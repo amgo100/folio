@@ -261,22 +261,27 @@ fn lay_from(
 /// set as one column, where it is not set on the page itself: in a table
 /// cell or a note, or to know how tall it is.
 /// `page_notes` where its notes go to the foot of the page, not into it,
-/// and `top` where its start drops the spaces before its first leaf, as in
-/// [`lay_container`].
+/// and `top` where its start drops the spaces before its first leaf, and
+/// `grid`, the baseline grid from its top, as in [`lay_container`]; one
+/// over the lines of a space keeps to theirs.
 pub(in crate::layout) fn lay_alone(
     leaf: &ContainerLeaf,
     caches: Caches<'_>,
     width: Abs,
     page_notes: bool,
     top: bool,
+    grid: Option<BaselineGrid>,
 ) -> Laid {
-    // Over the lines of a space, its lines may stand further apart.
-    let lines = |item: &Item| match &item.leaf {
-        Leaf::Paragraph(info) => info.layout.lines.len(),
-        _ => 1,
+    let grid = leaf.over.map_or(grid, |over| over.grid);
+    // Over the lines of a space, or on a grid, its lines may stand further
+    // apart.
+    let spread = match (leaf.over, grid) {
+        (Some(over), _) => over.spread(line_count(&leaf.flow)),
+        // Each line, and each part of the container, moves down by less than
+        // a step, and columns made level take one more.
+        (None, Some(grid)) => grid.step * (2 * line_count(&leaf.flow) + 1) as f64,
+        (None, None) => Abs::zero(),
     };
-    let lines: usize = leaf.flow.items.iter().map(lines).sum();
-    let spread = leaf.over.map_or(Abs::zero(), |over| over.spread(lines));
     let room = leaf.height + spread + Abs::pt(1.0);
     let lay = |room| {
         lay_container(
@@ -290,7 +295,7 @@ pub(in crate::layout) fn lay_alone(
             page_notes,
             top,
             Limits::DEFAULT,
-            leaf.over.and_then(|over| over.grid),
+            grid,
             None,
         )
         .ok()
@@ -308,8 +313,19 @@ pub(in crate::layout) fn lay_alone(
     let laid = laid
         // Its room is the height of the whole child flow.
         .map(|laid| Laid { read: None, ..laid })
-        .unwrap_or_else(|| lay_whole(leaf, caches, width, top));
+        .unwrap_or_else(|| lay_whole(leaf, caches, width, top, grid));
     whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
+}
+
+/// How many lines of text `flow` has, a leaf that is no paragraph counted
+/// as one, and the leaves of a layout container in it one by one.
+fn line_count(flow: &Flow) -> usize {
+    let lines = |item: &Item| match &item.leaf {
+        Leaf::Paragraph(info) => info.layout.lines.len(),
+        Leaf::Container(leaf) => 1 + line_count(&leaf.flow),
+        _ => 1,
+    };
+    flow.items.iter().map(lines).sum()
 }
 
 /// How tall the notes anchored in the paragraphs of `flow` are at a region's
@@ -336,7 +352,7 @@ pub(in crate::layout) fn alone_height(
     caches: Caches<'_>,
     page_notes: bool,
 ) -> Abs {
-    let laid = lay_alone(leaf, caches, leaf.width, page_notes, false);
+    let laid = lay_alone(leaf, caches, leaf.width, page_notes, false, None);
     let over = leaf.over.filter(|over| over.grid.is_some());
     whole(laid, over).fragment.size.height
 }
@@ -355,7 +371,13 @@ pub(super) fn whole(mut laid: Laid, over: Option<SetOver>) -> Laid {
 /// how a container is set inside a table cell or a note, whose flows are
 /// read whole, when the container does not fit it in one region as tall
 /// as its content set as one column.
-fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs, top: bool) -> Laid {
+fn lay_whole(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    width: Abs,
+    top: bool,
+    grid: Option<BaselineGrid>,
+) -> Laid {
     let cx = Cx {
         leaf,
         caches,
@@ -366,7 +388,7 @@ fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs, top: bool) ->
         limits: Limits::DEFAULT,
         columns: false,
         edges: None,
-        grid: leaf.over.and_then(|over| over.grid),
+        grid,
         note_grid: None,
         pieces: Vec::new(),
         read: ContainerRead::NONE,

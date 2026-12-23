@@ -1137,9 +1137,10 @@ pub(super) fn draw_band(
         // The boundary after the part is the one before the next leaf,
         // which the run gives without reading it, not the flow's end,
         // which closes every block of the cell (#593).
-        cell_run.get(kept - 1);
         if piece.band.areas.is_some() {
             cell_run.snap_area(kept);
+        } else {
+            cell_run.get(kept - 1);
         }
         let complete = kept == piece.total[c];
         let floor = if piece.band.areas.is_some() {

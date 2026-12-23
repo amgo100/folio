@@ -1,0 +1,58 @@
+#doc(title: [Columns in areas on a grid], subject: "Year 12 physics")
+
+#element aside() {
+  kind: block
+  body: blocks
+}
+
+#element across() {
+  kind: block
+  body: inline
+}
+
+#slide[
+  = Two methods
+
+  #styled(class: "pair")[
+    Resolve the forces along the slope and across it, so that only the weight has two parts.
+
+    Then add the parts.
+
+    #across[Both give the same acceleration.]
+
+    Or draw the forces head to tail and measure the third side of the triangle.
+
+    The scale limits how well it can be read.
+  ]
+
+  Compare them for a slope of 30°.
+
+  #aside[Beside both columns, a line of this text is level with one of theirs.]
+]
+
+#slide[
+  = Quantities and units
+
+  Each of these has a size, and some have a direction too.
+
+  #styled(class: "pair")[
+    - Force
+    - Mass
+    - Velocity
+    - Energy
+    - Time
+    - Displacement
+  ]
+
+  #aside[
+    #styled(class: "pair")[
+      newton
+
+      joule
+
+      second
+
+      metre
+    ]
+  ]
+]

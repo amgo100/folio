@@ -1,0 +1,15 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/areagrid.fsty"]
+
+[components]
+multicol = {}
+
+# Column sets in the areas of slides on a baseline grid (SPEC §7.3, §11.3,
+# D-1980-1): their lines stand on the slide's grid wherever the set starts in
+# its area, and in areas whose tops are not whole lines apart.
+[variants.slides]
+targets = ["pdf", "pptx"]

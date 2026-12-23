@@ -457,6 +457,130 @@ fn the_text_of_an_area_stands_on_the_masters_grid() {
     }
 }
 
+/// The baselines of a page's lines of text, by the first word of each run.
+fn lines(pages: &Pages, page: usize) -> Vec<(String, f64)> {
+    fn walk(fragment: &Fragment, y: Abs, out: &mut Vec<(String, f64)>) {
+        for (pos, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, y + pos.y, out),
+                FragmentItem::Text(run) => {
+                    let word = run.text.split_whitespace().next().unwrap_or_default();
+                    out.push((word.to_owned(), (y + pos.y).to_pt()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&pages.pages[page].fragment, Abs::zero(), &mut out);
+    out
+}
+
+/// A column set in an area stands on the slide's grid (#1980): balanced, with
+/// blocks across its columns, after other text and beside another area whose
+/// top is not a whole number of lines away. The sets of a table's cell in an
+/// area keep their own spacing, as in a page's body.
+#[test]
+fn columns_in_an_area_stand_on_the_masters_grid() {
+    let style = |grid: &str| {
+        DECK.replace("slide-size: 400pt 300pt;", "slide-size: 400pt 300pt; GRID")
+            .replace("GRID", grid)
+            + ".cols { columns: 2; }\n.wide { column-span: all; }\n"
+    };
+    let grid = "baseline-grid: 13pt; grid-offset: 4pt;";
+    let build = |grid: &str, text: &str| {
+        let mut world = world(&style(grid), text);
+        world
+            .set_manifest(
+                "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                 lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[components]\nmulticol = {}\n",
+            )
+            .unwrap();
+        world
+    };
+    let long = "Some words that fill a few lines of each column of the set. ".repeat(3);
+    let set = format!(
+        "#styled(class: \"cols\")[\n{long}\n\n#note(class: \"wide\")[Across them.]\n\n{long}\n\n\
+         Last.\n]"
+    );
+    let slides = [
+        // At the start of its area, and after other text there.
+        format!("#slide[\n= Title\n\n{set}\n\nAfter.\n\n#note(class: \"timer\")[Minutes]\n]\n"),
+        format!(
+            "#slide[\n= Title\n\nBefore.\n\n{set}\n\nAfter.\n\n\
+             #note(class: \"timer\")[\nBeside.\n\n#styled(class: \"cols\")[\nOne.\n\nTwo.\n]\n]\n]\n"
+        ),
+    ];
+    for align in ["start", "center"] {
+        let grid = format!("{grid} body {{ align-content: {align}; }}");
+        for slide in &slides {
+            let pages = pages(&build(&grid, slide));
+            let lines = lines(&pages, 0);
+            assert!(lines.len() > 12, "{lines:?}");
+            // A title is a block, which stands where its spaces put it.
+            for (word, y) in lines.into_iter().filter(|(word, _)| word != "Title") {
+                // The page's body starts at the top of `kicker`.
+                let on = (y - 6.0 - 4.0) / 13.0;
+                assert!((on - on.round()).abs() < 1e-6, "{word} at {y}, {align}");
+            }
+        }
+    }
+    let cell = format!(
+        "#slide[\n= Title\n\n#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]\n\n\
+         #note(class: \"timer\")[Minutes]\n]\n"
+    );
+    let steps = |grid: &str| {
+        let lines = lines(&pages(&build(grid, &cell)), 0);
+        let some = lines.iter().position(|(word, _)| word == "Some").unwrap();
+        (lines[some..].iter())
+            .take_while(|(word, _)| word != "Minutes")
+            .map(|(word, y)| (word.clone(), ((y - lines[some].1) * 1e6).round()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(steps(grid), steps(""));
+}
+
+/// An edit that moves a set in its area, or the grid, sets it on the grid
+/// again.
+#[test]
+fn an_edit_above_columns_in_an_area_keeps_them_on_the_grid() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[components]\nmulticol = {}\n";
+    let style = |step: &str| {
+        DECK.replace(
+            "slide-size: 400pt 300pt;",
+            &format!("slide-size: 400pt 300pt; baseline-grid: {step};"),
+        ) + ".cols { columns: 2; }\n.big { font-size: 17pt; }\n"
+    };
+    let text = |above: &str| {
+        let set = "#styled(class: \"cols\")[\nOne.\n\nTwo.\n\nThree.\n\nFour.\n]";
+        format!("#slide[\n= Title\n\n{above}\n\n{set}\n\n#note(class: \"timer\")[Minutes]\n]\n")
+    };
+    let fresh = |step: &str, above: &str| {
+        let mut world = world(&style(step), &text(above));
+        world.set_manifest(manifest).unwrap();
+        world
+    };
+    let plain = "Above.";
+    let big = "#styled(class: \"big\")[\nAbove.\n\nMore.\n]";
+    let mut edited = fresh("16pt", plain);
+    let first = lines(&pages(&edited), 0);
+    for (step, above) in [
+        ("16pt", big),
+        ("13pt", big),
+        ("13pt", plain),
+        ("16pt", plain),
+    ] {
+        edited.set_source("styles/main.fsty", &style(step)).unwrap();
+        edited
+            .set_source("main.fol", &format!("{NOTE}{}", text(above)))
+            .unwrap();
+        let after = lines(&pages(&edited), 0);
+        assert_eq!(after, lines(&pages(&fresh(step, above)), 0), "{step}");
+        assert_eq!(after == first, (step, above) == ("16pt", plain));
+    }
+}
+
 #[test]
 fn a_title_in_an_area_leaves_the_flow_its_alignment() {
     let style = DECK.replace("       body: area(5%, 25%, 60%, 65%);\n", "")

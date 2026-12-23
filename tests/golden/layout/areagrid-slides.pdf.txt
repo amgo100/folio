@@ -1,0 +1,111 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 2 page(s)
+page 1 960.00 × 540.00, 4 line(s)
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 30.00..182.00
+    box (0.00, 0.00) 844.80 × 464.40 main.fol:1:2 baselines 30.00..182.00
+      box (0.00, 0.00) 844.80 × 464.40 main.fol:13:2 baselines 30.00..182.00
+        box (0.00, 0.00) 844.80 × 39.78 baselines 30.00..30.00
+          box (0.00, 0.00) 844.80 × 39.78 main.fol:14:3 baselines 30.00..30.00 keep penalty 10000
+            text (0.00, 30.00) SourceSans3-Bold 30.00 w 178.35 11 glyph(s) "Two methods"
+        box (0.00, 97.20) 537.60 × 298.83 baselines 32.80..292.80
+          box (0.00, 0.00) 537.60 × 246.83 main.fol:16:4 baselines 32.80..214.80
+            box (0.00, 0.00) 537.60 × 246.83 main.fol:16:4 baselines 32.80..214.80
+              box (0.00, 0.00) 258.80 × 90.83 baselines 32.80..84.80
+                box (0.00, 0.00) 566.00 × 90.83 baselines 32.80..84.80
+                  box (0.00, 0.00) 258.80 × 90.83 baselines 32.80..84.80
+                    box (0.00, 0.00) 258.80 × 90.83 main.fol:17:5 baselines 32.80..84.80
+                      text (0.00, 32.80) SourceSerif4-Regular 18.00 w 258.80 28 glyph(s) "Resolve the forces along the"
+                      text (0.00, 58.80) SourceSerif4-Regular 18.00 w 258.80 33 glyph(s) "slope and across it, so that only"
+                      text (0.00, 84.80) SourceSerif4-Regular 18.00 w 199.60 25 glyph(s) "the weight has two parts."
+              box (278.80, 0.00) 258.80 × 38.83 baselines 32.80..32.80
+                box (0.00, 0.00) 566.00 × 38.83 baselines 32.80..32.80
+                  box (0.00, 0.00) 258.80 × 38.83 baselines 32.80..32.80
+                    box (0.00, 0.00) 258.80 × 38.83 main.fol:19:5 baselines 32.80..32.80
+                      text (0.00, 32.80) SourceSerif4-Regular 18.00 w 156.01 19 glyph(s) "Then add the parts."
+              box (0.00, 104.00) 537.60 × 38.83 baselines 32.80..32.80
+                box (0.00, 0.00) 844.80 × 38.83 baselines 32.80..32.80
+                  box (0.00, 0.00) 537.60 × 38.83 baselines 32.80..32.80
+                    box (0.00, 0.00) 537.60 × 38.83 main.fol:21:6 baselines 32.80..32.80
+                      text (0.00, 32.80) SourceSerif4-Bold 18.00 w 267.19 32 glyph(s) "Both give the same acceleration."
+              box (0.00, 156.00) 258.80 × 90.83 baselines 32.80..84.80
+                box (0.00, 0.00) 566.00 × 90.83 baselines 32.80..84.80
+                  box (0.00, 0.00) 258.80 × 90.83 baselines 32.80..84.80
+                    box (0.00, 0.00) 258.80 × 90.83 main.fol:23:5 baselines 32.80..84.80
+                      text (0.00, 32.80) SourceSerif4-Regular 18.00 w 258.80 31 glyph(s) "Or draw the forces head to tail"
+                      text (0.00, 58.80) SourceSerif4-Regular 18.00 w 258.80 33 glyph(s) "and measure the third side of the"
+                      text (0.00, 84.80) SourceSerif4-Regular 18.00 w 67.54 9 glyph(s) "triangle."
+              box (278.80, 156.00) 258.80 × 64.83 baselines 32.80..58.80
+                box (0.00, 0.00) 566.00 × 64.83 baselines 32.80..58.80
+                  box (0.00, 0.00) 258.80 × 64.83 baselines 32.80..58.80
+                    box (0.00, 0.00) 258.80 × 64.83 main.fol:25:5 baselines 32.80..58.80
+                      text (0.00, 32.80) SourceSerif4-Regular 18.00 w 258.80 32 glyph(s) "The scale limits how well it can"
+                      text (0.00, 58.80) SourceSerif4-Regular 18.00 w 64.96 8 glyph(s) "be read."
+          box (0.00, 255.83) 537.60 × 43.00 main.fol:28:3 baselines 36.97..36.97
+            text (0.00, 36.97) SourceSerif4-Regular 18.00 w 261.29 32 glyph(s) "Compare them for a slope of 30°."
+        box (576.00, 135.00) 268.80 × 52.02 baselines 21.00..47.00
+          box (0.00, 0.00) 268.80 × 52.02 main.fol:30:4 baselines 21.00..47.00
+            box (0.00, 0.00) 268.80 × 52.02 main.fol:30:10 baselines 21.00..47.00
+              text (0.00, 21.00) SourceSerif4-Regular 15.00 w 268.80 43 glyph(s) "Beside both columns, a line of this text is"
+              text (0.00, 47.00) SourceSerif4-Regular 15.00 w 156.45 25 glyph(s) "level with one of theirs."
+page 2 960.00 × 540.00, 2 line(s)
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 30.00..208.00
+    box (0.00, 0.00) 844.80 × 464.40 main.fol:1:2 baselines 30.00..208.00
+      box (0.00, 0.00) 844.80 × 464.40 main.fol:33:2 baselines 30.00..208.00
+        box (0.00, 0.00) 844.80 × 39.78 baselines 30.00..30.00
+          box (0.00, 0.00) 844.80 × 39.78 main.fol:34:3 baselines 30.00..30.00 keep penalty 10000
+            text (0.00, 30.00) SourceSans3-Bold 30.00 w 268.02 20 glyph(s) "Quantities and units"
+        box (0.00, 97.20) 537.60 × 194.83 baselines 32.80..188.80
+          box (0.00, 0.00) 537.60 × 44.68 main.fol:36:3 baselines 32.80..32.80
+            text (0.00, 32.80) SourceSerif4-Regular 18.00 w 440.80 56 glyph(s) "Each of these has a size, and some have a direction too."
+          box (0.00, 53.68) 537.60 × 141.15 main.fol:38:4 baselines 31.12..135.12
+            box (0.00, 5.85) 537.60 × 135.30 main.fol:38:4 baselines 25.27..129.27
+              box (0.00, 0.00) 258.80 × 135.30 baselines 25.27..129.27
+                box (0.00, 0.00) 566.00 × 135.30 baselines 25.27..129.27
+                  box (0.00, 0.00) 258.80 × 135.30 baselines 25.27..129.27
+                    box (0.00, 0.00) 258.80 × 135.30 main.fol:39:5 baselines 25.27..129.27
+                      box (27.00, 0.00) 231.80 × 37.15 main.fol:39:5 baselines 25.27..25.27
+                        box (27.00, 0.00) 204.80 × 37.15 main.fol:39:7 baselines 25.27..25.27
+                          text (-27.00, 25.27) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                          text (0.00, 25.27) SourceSerif4-Regular 18.00 w 44.96 5 glyph(s) "Force"
+                      box (27.00, 40.75) 231.80 × 48.40 main.fol:40:5 baselines 36.52..36.52
+                        box (27.00, 0.00) 204.80 × 48.40 main.fol:40:7 baselines 36.52..36.52
+                          text (-27.00, 36.52) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                          text (0.00, 36.52) SourceSerif4-Regular 18.00 w 40.66 4 glyph(s) "Mass"
+                      box (27.00, 92.75) 231.80 × 42.55 main.fol:41:5 baselines 36.52..36.52
+                        box (27.00, 0.00) 204.80 × 42.55 main.fol:41:7 baselines 36.52..36.52
+                          text (-27.00, 36.52) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                          text (0.00, 36.52) SourceSerif4-Regular 18.00 w 64.31 8 glyph(s) "Velocity"
+              box (278.80, 0.00) 258.80 × 135.30 baselines 25.27..129.27
+                box (0.00, 0.00) 566.00 × 135.30 baselines 25.27..129.27
+                  box (0.00, 0.00) 258.80 × 135.30 baselines 25.27..129.27
+                    box (0.00, 0.00) 258.80 × 135.30 main.fol:39:5 baselines 25.27..129.27
+                      box (27.00, 0.00) 231.80 × 37.15 main.fol:42:5 baselines 25.27..25.27
+                        box (27.00, 0.00) 204.80 × 37.15 main.fol:42:7 baselines 25.27..25.27
+                          text (-27.00, 25.27) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                          text (0.00, 25.27) SourceSerif4-Regular 18.00 w 57.10 6 glyph(s) "Energy"
+                      box (27.00, 40.75) 231.80 × 48.40 main.fol:43:5 baselines 36.52..36.52
+                        box (27.00, 0.00) 204.80 × 48.40 main.fol:43:7 baselines 36.52..36.52
+                          text (-27.00, 36.52) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                          text (0.00, 36.52) SourceSerif4-Regular 18.00 w 41.63 4 glyph(s) "Time"
+                      box (27.00, 92.75) 231.80 × 42.55 main.fol:44:5 baselines 36.52..36.52
+                        box (27.00, 0.00) 204.80 × 42.55 main.fol:44:7 baselines 36.52..36.52
+                          text (-27.00, 36.52) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                          text (0.00, 36.52) SourceSerif4-Regular 18.00 w 110.47 12 glyph(s) "Displacement"
+        box (576.00, 135.00) 268.80 × 78.03 baselines 21.00..73.00
+          box (0.00, 0.00) 268.80 × 78.03 main.fol:47:4 baselines 21.00..73.00
+            box (0.00, 0.00) 268.80 × 78.03 main.fol:48:6 baselines 21.00..73.00
+              box (0.00, 0.00) 268.80 × 78.03 main.fol:48:6 baselines 21.00..73.00
+                box (0.00, 0.00) 124.40 × 78.03 baselines 21.00..73.00
+                  box (-576.00, 0.00) 700.40 × 78.03 baselines 21.00..73.00
+                    box (576.00, 0.00) 124.40 × 78.03 baselines 21.00..73.00
+                      box (0.00, 0.00) 124.40 × 31.88 main.fol:49:7 baselines 21.00..21.00
+                        text (0.00, 21.00) SourceSerif4-Regular 15.00 w 50.40 6 glyph(s) "newton"
+                      box (0.00, 39.38) 124.40 × 38.65 main.fol:51:7 baselines 33.62..33.62
+                        text (0.00, 33.62) SourceSerif4-Regular 15.00 w 33.10 5 glyph(s) "joule"
+                box (144.40, 0.00) 124.40 × 78.03 baselines 21.00..73.00
+                  box (-576.00, 0.00) 700.40 × 78.03 baselines 21.00..73.00
+                    box (576.00, 0.00) 124.40 × 78.03 baselines 21.00..73.00
+                      box (0.00, 0.00) 124.40 × 31.88 main.fol:53:7 baselines 21.00..21.00
+                        text (0.00, 21.00) SourceSerif4-Regular 15.00 w 47.31 6 glyph(s) "second"
+                      box (0.00, 39.38) 124.40 × 38.65 main.fol:55:7 baselines 33.62..33.62
+                        text (0.00, 33.62) SourceSerif4-Regular 15.00 w 39.88 5 glyph(s) "metre"
