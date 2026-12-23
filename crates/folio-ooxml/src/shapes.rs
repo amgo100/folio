@@ -1937,6 +1937,7 @@ mod tests {
                         vector: folio_math::layout::VectorStyle::BoldUpright,
                         line: None,
                         display: false,
+                        enlarge: None,
                         paragraph: false,
                         provenance: ProvenanceId(0),
                     },
