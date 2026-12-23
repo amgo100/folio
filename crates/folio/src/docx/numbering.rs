@@ -110,18 +110,22 @@ pub(crate) fn hanging_start<'b>(
         .unwrap_or(blocks.len());
     blocks[from..]
         .iter()
-        .map(|b| {
-            folio_core::layout::BlockBox::of(
-                &b.style,
-                props,
-                b.span,
-                Abs::zero(),
-                Abs::pt(14_400.0),
-            )
-            .content()
-            .0
-        })
+        .map(|b| content_start(props, b))
         .fold(Abs::zero(), |a, b| a + b)
+}
+
+/// How far in from a block's box its content starts: its start border and
+/// padding, the gutter of its markers among them.
+pub(crate) fn content_start(props: &Properties, block: &TextBlock) -> Abs {
+    folio_core::layout::BlockBox::of(
+        &block.style,
+        props,
+        block.span,
+        Abs::zero(),
+        Abs::pt(14_400.0),
+    )
+    .content()
+    .0
 }
 
 /// Where the blocks being written stand in the lists around them, as
