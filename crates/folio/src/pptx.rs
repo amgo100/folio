@@ -7482,6 +7482,14 @@ impl<'a> Cx<'a> {
                             own_space: None,
                             inset: (0, 0),
                             line_spacing: None,
+                            level_hang: {
+                                let size = match self.on_template {
+                                    // Its master's levels are its own.
+                                    true => run_style(self.props, &block.style).size,
+                                    false => base.size,
+                                };
+                                size.map(|size| folio_ooxml::deck::level_hang(level, size))
+                            },
                             // A hanging marker (SPEC §4.5): the text where
                             // Folio starts it in its list, the first line
                             // its gutter before.

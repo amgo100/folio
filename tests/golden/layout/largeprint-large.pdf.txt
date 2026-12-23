@@ -26,38 +26,40 @@ page 1 419.53 × 595.28, 12 line(s)
             text (0.00, 21.35) SourceSans3-Bold 16.80 w 76.22 10 glyph(s) "The stores"
           box (0.00, 38.38) 335.53 × 52.04 main.fol:18:1 baselines 19.05..47.35
             box (21.00, 0.00) 314.53 × 52.04 main.fol:18:1 baselines 19.05..47.35
-              box (0.00, 0.00) 314.53 × 52.04 main.fol:18:3 baselines 19.05..47.35
-                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 7.91 2 glyph(s) "•\u{a0}"
-                text (7.91, 19.05) SourceSerif4-Regular 14.00 w 302.25 49 glyph(s) "Kinetic: anything that moves has energy in its ki"
-                text (310.16, 19.05) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
-                text (0.00, 47.35) SourceSerif4-Regular 14.00 w 69.59 12 glyph(s) "netic store."
+              box (21.00, 0.00) 293.53 × 52.04 main.fol:18:3 baselines 19.05..47.35
+                text (-21.00, 19.05) SourceSerif4-Regular 14.00 w 7.53 2 glyph(s) "•\u{a0}"
+                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 293.53 46 glyph(s) "Kinetic: anything that moves has energy in its"
+                text (0.00, 47.35) SourceSerif4-Regular 14.00 w 81.42 14 glyph(s) "kinetic store."
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.00, 559.60) 335.53 × 15.36
       text (164.96, 11.60) SourceSerif4-Regular 11.20 w 5.60 1 glyph(s) "1"
 page 2 419.53 × 595.28, 14 line(s)
-  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 14.50..443.63
-    box (0.00, 0.00) 335.53 × 456.01 main.fol:1:2 baselines 14.50..443.63
-      box (0.00, 0.00) 335.53 × 456.01 main.fol:8:1 baselines 14.50..443.63
-        box (0.00, 0.00) 335.53 × 153.72 main.fol:16:1 baselines 14.50..144.48
-          box (0.00, 0.00) 335.53 × 153.72 main.fol:18:1 baselines 14.50..144.48
+  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 14.50..443.43
+    box (0.00, 0.00) 335.53 × 447.42 main.fol:1:2 baselines 14.50..443.43
+      box (0.00, 0.00) 335.53 × 447.42 main.fol:8:1 baselines 14.50..443.43
+        box (0.00, 0.00) 335.53 × 210.31 main.fol:16:1 baselines 14.50..201.07
+          box (0.00, 0.00) 335.53 × 210.31 main.fol:18:1 baselines 14.50..201.07
             box (21.00, 0.00) 314.53 × 52.04 main.fol:19:1 baselines 14.50..42.80
-              box (0.00, 0.00) 314.53 × 52.04 main.fol:19:3 baselines 14.50..42.80
-                text (0.00, 14.50) SourceSerif4-Regular 14.00 w 7.36 2 glyph(s) "•\u{a0}"
-                text (7.36, 14.50) SourceSerif4-Regular 14.00 w 307.17 50 glyph(s) "Gravitational potential: anything raised above the"
-                text (0.00, 42.80) SourceSerif4-Regular 14.00 w 49.36 7 glyph(s) "ground."
-            box (21.00, 57.64) 314.53 × 28.29 main.fol:20:1 baselines 19.05..19.05
-              box (0.00, 0.00) 314.53 × 28.29 main.fol:20:3 baselines 19.05..19.05
-                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 7.44 2 glyph(s) "•\u{a0}"
-                text (7.44, 19.05) SourceSerif4-Regular 14.00 w 307.09 50 glyph(s) "Elastic potential: anything stretched or squashed."
-            box (21.00, 91.53) 314.53 × 28.29 main.fol:21:1 baselines 19.05..19.05
-              box (0.00, 0.00) 314.53 × 28.29 main.fol:21:3 baselines 19.05..19.05
-                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 7.02 2 glyph(s) "•\u{a0}"
-                text (7.02, 19.05) SourceSerif4-Regular 14.00 w 307.51 47 glyph(s) "Thermal: anything warmer than its surroundings."
-            box (21.00, 125.43) 314.53 × 28.29 main.fol:22:1 baselines 19.05..19.05
-              box (0.00, 0.00) 314.53 × 28.29 main.fol:22:3 baselines 19.05..19.05
-                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 7.53 2 glyph(s) "•\u{a0}"
-                text (7.53, 19.05) SourceSerif4-Regular 14.00 w 220.89 36 glyph(s) "Chemical: fuels, food and batteries."
-        box (0.00, 170.52) 335.53 × 285.49 main.fol:24:1 baselines 21.35..273.11
+              box (21.00, 0.00) 293.53 × 52.04 main.fol:19:3 baselines 14.50..42.80
+                text (-21.00, 14.50) SourceSerif4-Regular 14.00 w 7.53 2 glyph(s) "•\u{a0}"
+                text (0.00, 14.50) SourceSerif4-Regular 14.00 w 293.53 46 glyph(s) "Gravitational potential: anything raised above"
+                text (0.00, 42.80) SourceSerif4-Regular 14.00 w 72.73 11 glyph(s) "the ground."
+            box (21.00, 57.64) 314.53 × 56.59 main.fol:20:1 baselines 19.05..47.35
+              box (21.00, 0.00) 293.53 × 56.59 main.fol:20:3 baselines 19.05..47.35
+                text (-21.00, 19.05) SourceSerif4-Regular 14.00 w 7.53 2 glyph(s) "•\u{a0}"
+                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 293.53 40 glyph(s) "Elastic potential: anything stretched or"
+                text (0.00, 47.35) SourceSerif4-Regular 14.00 w 62.79 9 glyph(s) "squashed."
+            box (21.00, 119.83) 314.53 × 56.59 main.fol:21:1 baselines 19.05..47.35
+              box (21.00, 0.00) 293.53 × 56.59 main.fol:21:3 baselines 19.05..47.35
+                text (-21.00, 19.05) SourceSerif4-Regular 14.00 w 7.53 2 glyph(s) "•\u{a0}"
+                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 289.16 42 glyph(s) "Thermal: anything warmer than its surround"
+                text (289.16, 19.05) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
+                text (0.00, 47.35) SourceSerif4-Regular 14.00 w 29.90 5 glyph(s) "ings."
+            box (21.00, 182.01) 314.53 × 28.29 main.fol:22:1 baselines 19.05..19.05
+              box (21.00, 0.00) 293.53 × 28.29 main.fol:22:3 baselines 19.05..19.05
+                text (-21.00, 19.05) SourceSerif4-Regular 14.00 w 7.53 2 glyph(s) "•\u{a0}"
+                text (0.00, 19.05) SourceSerif4-Regular 14.00 w 220.89 36 glyph(s) "Chemical: fuels, food and batteries."
+        box (0.00, 227.11) 335.53 × 220.31 main.fol:24:1 baselines 21.35..216.33
           box (0.00, 0.00) 335.53 × 31.38 main.fol:24:1 baselines 21.35..21.35 keep penalty 10000
             text (0.00, 21.35) SourceSans3-Bold 16.80 w 72.27 9 glyph(s) "Efficiency"
           box (0.00, 38.38) 335.53 × 141.47 main.fol:26:1 baselines 19.05..132.23
@@ -67,26 +69,30 @@ page 2 419.53 × 595.28, 14 line(s)
             text (0.00, 75.64) SourceSerif4-Regular 14.00 w 335.53 50 glyph(s) "fully efficient, because some energy is always moved"
             text (0.00, 103.94) SourceSerif4-Regular 14.00 w 335.53 54 glyph(s) "to stores where it is not useful, most often by heating"
             text (0.00, 132.23) SourceSerif4-Regular 14.00 w 111.34 17 glyph(s) "the surroundings."
-          box (0.00, 191.05) 335.53 × 94.44 main.fol:28:2 baselines 25.28..82.06
-            shape (0.00, 0.00) M(0.00, 0.00) L(335.53, 0.00) L(335.53, 94.44) L(0.00, 94.44) Z fill #e8eef7ff NonZero main.fol:28:2
-            shape (0.00, 94.44) M(0.00, -94.44) L(5.60, -94.44) L(5.60, 0.00) L(0.00, 0.00) Z fill #1f5fa8ff EvenOdd styles/handout.fsty:22:13
-            box (16.80, 8.40) 307.53 × 25.41 main.fol:28:2 baselines 16.88..16.88
+          box (0.00, 191.05) 335.53 × 29.26 main.fol:28:2 baselines 25.28..25.28
+            shape (0.00, 0.00) M(0.00, 0.00) L(335.53, 0.00) L(335.53, 29.26) L(0.00, 29.26) Z fill #e8eef7ff NonZero main.fol:28:2
+            shape (0.00, 89.54) M(0.00, -89.54) L(5.60, -89.54) L(5.60, -60.28) L(0.00, -60.28) L(0.00, -89.54) Z fill #1f5fa8ff EvenOdd styles/handout.fsty:22:13
+            box (16.80, 8.40) 307.53 × 20.86 main.fol:28:2 baselines 16.88..16.88
               text (0.00, 16.88) SourceSerif4-Bold 11.90 w 60.99 8 glyph(s) fill #1f5fa8ff "Remember"
-            box (16.80, 39.76) 307.53 × 46.28 main.fol:29:3 baselines 16.88..42.29
-              text (0.00, 16.88) SourceSerif4-Regular 11.90 w 303.81 59 glyph(s) "Efficiency has no unit. Write it as a decimal or as a percent"
-              text (303.81, 16.88) SourceSerif4-Regular 11.90 w 3.71 1 glyph(s) "-"
-              text (0.00, 42.29) SourceSerif4-Regular 11.90 w 159.85 29 glyph(s) "age, never above one or 100%."
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.00, 559.60) 335.53 × 15.36
       text (164.96, 11.60) SourceSerif4-Regular 11.20 w 5.60 1 glyph(s) "2"
-page 3 419.53 × 595.28, 7 line(s)
-  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 16.80..194.35
-    box (0.00, 0.00) 335.53 × 199.04 main.fol:1:2 baselines 16.80..194.35
-      box (0.00, 0.00) 335.53 × 199.04 main.fol:8:1 baselines 16.80..194.35
-        box (0.00, 0.00) 335.53 × 199.04 main.fol:32:1 baselines 16.80..194.35
-          box (0.00, 0.00) 335.53 × 26.83 main.fol:32:1 baselines 16.80..16.80 keep penalty 10000
-            text (0.00, 16.80) SourceSans3-Bold 16.80 w 116.09 14 glyph(s) "Reducing waste"
-          box (0.00, 33.83) 335.53 × 165.21 main.fol:34:1 baselines 19.05..160.52
+page 3 419.53 × 595.28, 9 line(s)
+  box (42.00, 56.00) 335.53 × 483.28 main.fol:1:2 baselines 12.33..275.98
+    box (0.00, 0.00) 335.53 × 280.67 main.fol:1:2 baselines 12.33..275.98
+      box (0.00, 0.00) 335.53 × 280.67 main.fol:8:1 baselines 12.33..275.98
+        box (0.00, 0.00) 335.53 × 60.28 main.fol:24:1 baselines 12.33..37.74
+          box (0.00, 0.00) 335.53 × 60.28 main.fol:28:2 baselines 12.33..37.74
+            shape (0.00, 0.00) M(0.00, 0.00) L(335.53, 0.00) L(335.53, 60.28) L(0.00, 60.28) Z fill #e8eef7ff NonZero main.fol:28:2
+            shape (0.00, 60.28) M(5.60, -60.28) L(5.60, 0.00) L(0.00, 0.00) L(0.00, -60.28) Z fill #1f5fa8ff EvenOdd styles/handout.fsty:22:13
+            box (16.80, 0.00) 307.53 × 46.28 main.fol:29:3 baselines 12.33..37.74
+              text (0.00, 12.33) SourceSerif4-Regular 11.90 w 303.81 59 glyph(s) "Efficiency has no unit. Write it as a decimal or as a percent"
+              text (303.81, 12.33) SourceSerif4-Regular 11.90 w 3.71 1 glyph(s) "-"
+              text (0.00, 37.74) SourceSerif4-Regular 11.90 w 159.85 29 glyph(s) "age, never above one or 100%."
+        box (0.00, 77.08) 335.53 × 203.59 main.fol:32:1 baselines 21.35..198.90
+          box (0.00, 0.00) 335.53 × 31.38 main.fol:32:1 baselines 21.35..21.35 keep penalty 10000
+            text (0.00, 21.35) SourceSans3-Bold 16.80 w 116.09 14 glyph(s) "Reducing waste"
+          box (0.00, 38.38) 335.53 × 165.21 main.fol:34:1 baselines 19.05..160.52
             text (0.00, 19.05) SourceSerif4-Regular 14.00 w 335.53 50 glyph(s) "Lubrication reduces friction between moving parts,"
             text (0.00, 47.35) SourceSerif4-Regular 14.00 w 331.16 51 glyph(s) "and thermal insulation reduces the rate at which en"
             text (331.16, 47.35) SourceSerif4-Regular 14.00 w 4.37 1 glyph(s) "-"
