@@ -3741,7 +3741,7 @@ impl Collector<'_> {
         if out
             .pieces
             .iter()
-            .any(|p| p.range.end > start && !p.kind.is_text() && p.kind != PieceKind::Anchor)
+            .any(|p| p.range.end > start && !p.kind.is_text())
         {
             return None;
         }
@@ -3752,9 +3752,6 @@ impl Collector<'_> {
         for piece in &out.pieces {
             let from = piece.range.start.max(start);
             if from >= piece.range.end {
-                continue;
-            }
-            if piece.kind == PieceKind::Anchor {
                 continue;
             }
             if let PieceKind::Gap(width) = piece.kind {

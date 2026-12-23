@@ -362,13 +362,13 @@ page 8 595.28 × 841.89, 2 line(s)
                           text (233.24, 13.48) NewCMMath-Regular 10.04 w 7.81 1 glyph(s) "="
                           text (243.84, 13.48) NewCMMath-Regular 10.04 w 5.02 1 glyph(s) "0"
                         box (0.00, 81.46) 433.70 × 20.29 main.fol:144:4 baselines 13.66..13.66
-                          text (0.00, 13.66) SourceSerif4-Regular 10.04 w 77.26 19 glyph(s) " so, other than at "
-                          box (77.26, 7.38) 17.01 × 6.40 main.fol:144:28
+                          text (0.00, 13.66) SourceSerif4-Regular 10.04 w 74.92 18 glyph(s) "so, other than at "
+                          box (74.92, 7.38) 17.01 × 6.40 main.fol:144:28
                             text (0.00, 6.28) NewCMMath-Regular 10.04 w 3.62 1 glyph(s) "𝑡"
                             text (6.41, 6.28) NewCMMath-Regular 10.04 w 7.81 1 glyph(s) "="
-                          box (94.28, 6.98) 5.02 × 6.91 main.fol:144:28
+                          box (91.94, 6.98) 5.02 × 6.91 main.fol:144:28
                             text (0.00, 6.69) NewCMMath-Regular 10.04 w 5.02 1 glyph(s) "0"
-                          text (99.29, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) ","
+                          text (96.96, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) ","
                         box (0.00, 106.77) 433.70 × 22.82 main.fol:146:3 baselines 13.87..13.87
                           text (191.66, 13.87) NewCMMath-Regular 10.04 w 3.62 1 glyph(s) "𝑡"
                           text (198.08, 13.87) NewCMMath-Regular 10.04 w 7.81 1 glyph(s) "="
@@ -425,22 +425,22 @@ page 9 595.28 × 841.89, 2 line(s)
                           shape (259.66, 12.41) M(0.00, 0.00) L(35.43, 0.00) L(35.43, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:156:51
                         box (0.00, 85.16) 433.70 × 20.29 main.fol:161:4 baselines 13.66..13.66
                         box (0.00, 110.47) 433.70 × 17.03 main.fol:163:4 baselines 13.66..13.66
-                          text (0.00, 13.66) SourceSerif4-Regular 10.04 w 124.09 28 glyph(s) " The range is greatest when "
-                          box (124.09, 6.59) 37.33 × 7.19 main.fol:163:37
+                          text (0.00, 13.66) SourceSerif4-Regular 10.04 w 121.95 27 glyph(s) "The range is greatest when "
+                          box (121.95, 6.59) 37.33 × 7.19 main.fol:163:37
                             text (0.00, 7.08) NewCMMath-Regular 10.04 w 12.40 3 glyph(s) "sin"
                             text (14.07, 7.08) NewCMMath-Regular 10.04 w 5.02 1 glyph(s) "2"
                             text (19.09, 7.08) NewCMMath-Regular 10.04 w 4.85 1 glyph(s) "𝜃"
                             text (26.73, 7.08) NewCMMath-Regular 10.04 w 7.81 1 glyph(s) "="
-                          box (161.42, 6.98) 5.02 × 6.69 main.fol:163:37
+                          box (159.28, 6.98) 5.02 × 6.69 main.fol:163:37
                             text (0.00, 6.69) NewCMMath-Regular 10.04 w 5.02 1 glyph(s) "1"
-                          text (166.43, 13.66) SourceSerif4-Regular 10.04 w 45.76 13 glyph(s) ", that is at "
-                          box (212.19, 6.59) 18.24 × 7.19 main.fol:163:67
+                          text (164.30, 13.66) SourceSerif4-Regular 10.04 w 45.76 13 glyph(s) ", that is at "
+                          box (210.06, 6.59) 18.24 × 7.19 main.fol:163:67
                             text (0.00, 7.08) NewCMMath-Regular 10.04 w 4.85 1 glyph(s) "𝜃"
                             text (7.64, 7.08) NewCMMath-Regular 10.04 w 7.81 1 glyph(s) "="
-                          box (230.43, 6.81) 13.80 × 7.08 main.fol:163:67
+                          box (228.29, 6.81) 13.80 × 7.08 main.fol:163:67
                             text (0.00, 6.86) NewCMMath-Regular 10.04 w 10.04 2 glyph(s) "45"
                             text (10.04, 6.86) NewCMMath-Regular 10.04 w 3.76 1 glyph(s) "°"
-                          text (244.24, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) "."
+                          text (242.10, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) "."
               shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
         box (0.00, 282.34) 481.89 × 18.66 main.fol:166:1 baselines 14.97..14.97
           text (0.00, 14.97) SourceSerif4-Regular 11.00 w 402.06 84 glyph(s) "The range is the same for two launch angles that add up to 90°, such as 30° and 60°."

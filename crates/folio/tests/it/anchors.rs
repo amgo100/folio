@@ -102,7 +102,8 @@ fn text_is_set_as_without_its_anchors() {
                 for from in 0..3 {
                     let mut out = String::from(head);
                     for (i, word) in text.split(' ').enumerate() {
-                        if i > 0 && i % 3 == from {
+                        // A bracket after an anchor would be its call's.
+                        if i > 0 && i % 3 == from && !word.starts_with('(') {
                             out.push_str(&format!("{before}{}{after}", anchor(i)));
                         } else if i > 0 {
                             out.push(' ');
