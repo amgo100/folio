@@ -1,4 +1,4 @@
-"""Writes the hostile PDF figures of #376 and #382 beside this script.
+"""Writes the hostile PDF figures of #376, #382 and #1809 beside this script.
 
     python3 crates/folio-core/tests/untrusted/make.py
 
@@ -8,8 +8,15 @@
   10,000 deep.
 - deep-colour-spaces.pdf: a colour space whose alternate is the next, 10,000
   deep.
+- shading-texture.pdf: a gradient that fills a square of a million points.
+- mesh-triangle.pdf: a mesh of one triangle of 65,535 points a side.
+- width-table.pdf: a font that gives the width of four billion characters.
+- inline-image-ends.pdf: an inline image whose data ends in 300,000 places.
+- inline-images-nested.pdf: 100,000 inline images, each of which has to be
+  read to find where the one before it ends.
 """
 
+import struct
 import zlib
 from pathlib import Path
 
@@ -22,9 +29,10 @@ def stream(entries, data):
     return head.encode() + data + b"\nendstream"
 
 
-def pdf(page, content, packed=()):
+def pdf(page, content, packed=(), streams=()):
     """A PDF of one page, whose content stream is object 4; `packed` are
-    objects 6 onwards, in the object stream 5."""
+    objects 6 onwards, in the object stream 5, or `streams` are."""
+    assert not (packed and streams)
     head, body = [], b""
     for i, item in enumerate(packed):
         head.append(f"{6 + i} {len(body)}")
@@ -39,6 +47,7 @@ def pdf(page, content, packed=()):
             f"/Type /ObjStm /N {len(packed)} /First {len(head)} /Filter /FlateDecode",
             zlib.compress(head + body, 9),
         ),
+        *streams,
     ]
     out, entries = b"%PDF-1.7\n", b"\0" * 7
     for i, item in enumerate(objects):
@@ -46,7 +55,7 @@ def pdf(page, content, packed=()):
         out += f"{i + 1} 0 obj\n".encode() + item + b"\nendobj\n"
     for i in range(len(packed)):
         entries += b"\2" + (5).to_bytes(4, "big") + i.to_bytes(2, "big")
-    number, start = 6 + len(packed), len(out)
+    number, start = 6 + len(packed) + len(streams), len(out)
     entries += b"\1" + start.to_bytes(4, "big") + b"\0\0"
     table = stream(
         f"/Type /XRef /Size {number + 1} /W [1 4 2] /Root 1 0 R /Filter /FlateDecode",
@@ -82,4 +91,46 @@ spaces = [f"[/Separation/Ink {7 + i} 0 R {tint}]" for i in range(DEPTH)] + ["[/D
         stream("", b"/C cs 0 scn 0 0 50 50 re f"),
         spaces,
     )
+)
+
+gradient = "/ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function"
+gradient += " << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>"
+(HERE / "shading-texture.pdf").write_bytes(
+    pdf(
+        f"/Resources << /Pattern << /P << /PatternType 2 /Shading << {gradient} >> >> >> >>",
+        stream("", b"/Pattern cs /P scn 0 0 1000000 1000000 re f"),
+    )
+)
+
+corners = [(0, 0, 0), (65535, 0, 128), (0, 65535, 255)]
+mesh = stream(
+    "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 16 /BitsPerComponent 8"
+    " /BitsPerFlag 8 /Decode [0 65535 -65535 100 0 1]",
+    b"".join(struct.pack(">BHHB", 0, *corner) for corner in corners),
+)
+(HERE / "mesh-triangle.pdf").write_bytes(
+    pdf("/Resources << /Shading << /S 6 0 R >> >>", stream("", b"/S sh"), streams=[mesh])
+)
+
+font = HERE.parents[3] / "third_party/ttf-parser/tests/fonts/demo.ttf"
+descriptor = "/FontDescriptor << /Type /FontDescriptor /FontName /X /Flags 4 /FontFile2 6 0 R >>"
+descendant = f"/Type /Font /Subtype /CIDFontType2 /BaseFont /X {descriptor} /W [0 4294967295 500]"
+composite = "/Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H"
+(HERE / "width-table.pdf").write_bytes(
+    pdf(
+        f"/Resources << /Font << /F << {composite} /DescendantFonts [<< {descendant} >>] >> >> >>",
+        stream("", b"BT /F 10 Tf <0001> Tj ET"),
+        streams=[stream("", font.read_bytes())],
+    )
+)
+
+
+def packed_content(content):
+    return stream("/Filter /FlateDecode", zlib.compress(content, 9))
+
+
+image = b"BI /W 1 /H 1 /CS /G /BPC 8 ID "
+(HERE / "inline-image-ends.pdf").write_bytes(pdf("", packed_content(image + b"EI " * 300_000)))
+(HERE / "inline-images-nested.pdf").write_bytes(
+    pdf("", packed_content(b"BI ID x EI EI q " * 100_000))
 )

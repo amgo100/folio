@@ -5,7 +5,7 @@ use crate::font::{Font, StandardFont};
 use crate::interpret::state::{ClipType, State, TextStateFont};
 use crate::ocg::OcgState;
 use crate::util::{BezPathExt, Float64Ext};
-use crate::{ClipPath, Device, FillRule, InterpreterSettings, StrokeProps};
+use crate::{ClipPath, Device, FillRule, InterpreterSettings, Paint, StrokeProps};
 use hayro_syntax::content::ops::Transform;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Name;
@@ -64,6 +64,20 @@ pub struct Context<'a> {
 }
 
 impl<'a> Context<'a> {
+    /// The paint for a shape: `bounded_paint` within this context's limits
+    /// (Folio).
+    pub(crate) fn bounded_paint(
+        &self,
+        paint: Paint<'a>,
+        bbox: impl FnOnce() -> Rect,
+        transform: Affine,
+        width: Option<f32>,
+    ) -> Paint<'a> {
+        let cache = &self.interpreter_cache.object_cache;
+        let sink = &self.settings.warning_sink;
+        crate::pattern::bounded_paint(paint, bbox, transform, width, cache, sink)
+    }
+
     /// Create a new context.
     pub fn new(
         initial_transform: Affine,

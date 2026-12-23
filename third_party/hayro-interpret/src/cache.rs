@@ -25,8 +25,11 @@ pub(crate) const MAX_WORK: u64 = 10_000_000;
 /// The work a nested interpretation costs (Folio).
 pub(crate) const NESTED_COST: u64 = 50;
 
-/// The images an interpretation has decoded: their bytes together, and
-/// the objects among them, which count once however often they are drawn
+/// The work a shading's raster costs, however small (Folio).
+pub(crate) const SHADING_COST: u64 = 8;
+
+/// The images an interpretation has decoded, or the rasters of its
+/// shadings: their bytes together, and the objects among them, which count once however often they are drawn
 /// (Folio).
 #[derive(Default)]
 pub(crate) struct Images {
@@ -38,6 +41,7 @@ pub(crate) struct Images {
 pub(crate) struct Budget {
     work: AtomicU64,
     images: Mutex<Images>,
+    shadings: Mutex<Images>,
     exhausted: AtomicBool,
 }
 
@@ -86,6 +90,36 @@ impl Budget {
         }
         images.bytes = total;
         images.objects.insert(key);
+        true
+    }
+
+    /// Takes a raster of `width` × `height` pixels, which `hayro-svg` makes
+    /// of a shading for the area it fills; `false`, taking nothing, when it
+    /// is larger than an image may be, or all of them together would take
+    /// more than Folio draws of images. A raster (`key`) is made once,
+    /// however often it is drawn.
+    pub(crate) fn take_shading(
+        &self,
+        key: u128,
+        (width, height): (u32, u32),
+        sink: &crate::WarningSinkFn,
+    ) -> bool {
+        let mut shadings = self.shadings.lock().unwrap();
+        if shadings.objects.contains(&key) {
+            return true;
+        }
+        let bytes = (u64::from(width) * u64::from(height)).saturating_mul(4);
+        let total = shadings.bytes.saturating_add(bytes);
+        if bytes > hayro_syntax::MAX_IMAGE_BYTES || total > 4 * hayro_syntax::MAX_IMAGE_BYTES {
+            drop(shadings);
+            sink(crate::InterpreterWarning::ShadingTooLarge);
+            return false;
+        }
+        if !self.spend(SHADING_COST + bytes / 1024, sink) {
+            return false;
+        }
+        shadings.bytes = total;
+        shadings.objects.insert(key);
         true
     }
 }

@@ -115,8 +115,8 @@ impl Limits {
         }
     }
 
-    /// Records that a stream took more than it may.
-    pub(crate) fn reach(&self, limit: Limit) {
+    /// Records that something took more than it may.
+    pub fn reach(&self, limit: Limit) {
         if let Some(meter) = &self.0 {
             meter.get().reached.get_or_insert(limit);
         }

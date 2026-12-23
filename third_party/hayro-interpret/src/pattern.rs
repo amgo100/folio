@@ -21,6 +21,7 @@ use hayro_syntax::object::{Object, dict_or_stream};
 use hayro_syntax::page::Resources;
 use hayro_syntax::xref::XRef;
 use kurbo::{Affine, BezPath, Rect, Shape};
+use smallvec::smallvec;
 use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 
@@ -120,6 +121,47 @@ impl ShadingPattern {
 impl CacheKey for ShadingPattern {
     fn cache_key(&self) -> u128 {
         hash128(&(self.shading.cache_key(), self.matrix.cache_key()))
+    }
+}
+
+/// The paint for a shape with the bounding box `bbox`, stroked `width` wide
+/// or filled: `paint`, unless it is a shading of which `hayro-svg` would make
+/// too large a raster for the shape (`Budget::take_shading`), which is then
+/// left transparent. The raster has a pixel for each unit of the shape's
+/// bounding box on the page, as `hayro-svg` computes it, not cut to the page
+/// (Folio).
+pub(crate) fn bounded_paint<'a>(
+    paint: Paint<'a>,
+    bbox: impl FnOnce() -> Rect,
+    transform: Affine,
+    width: Option<f32>,
+    cache: &Cache,
+    sink: &crate::WarningSinkFn,
+) -> Paint<'a> {
+    let Paint::Pattern(pattern) = &paint else {
+        return paint;
+    };
+    let Pattern::Shading(shading) = pattern.as_ref() else {
+        return paint;
+    };
+    let mut bbox = bbox();
+    if let Some(width) = width {
+        bbox = bbox.inflate(f64::from(width), f64::from(width));
+    }
+    let bbox = (transform * bbox.to_path(0.0)).bounding_box();
+    let key = hash128(&(
+        shading.cache_key(),
+        bbox.x0.to_bits(),
+        bbox.x1.to_bits(),
+        bbox.y0.to_bits(),
+        bbox.y1.to_bits(),
+    ));
+    let side = |length: f64| (length as f32).max(1.0).ceil() as u32;
+    let size = (side(bbox.width()), side(bbox.height()));
+    if cache.1.take_shading(key, size, sink) {
+        paint
+    } else {
+        Paint::Color(Color::new(ColorSpace::device_gray(), smallvec![0.0], 0.0))
     }
 }
 
@@ -246,7 +288,7 @@ impl<'a> TilingPattern<'a> {
             self.stream.dict().get(RESOURCES).unwrap_or_default(),
             self.parent_resources.clone(),
         );
-        let iter = TypedIter::new(decoded.as_ref());
+        let iter = TypedIter::limited(decoded.as_ref(), self.stream.dict().limits());
 
         let clip_path = ClipPath {
             path: initial_transform * self.bbox.to_path(0.1),

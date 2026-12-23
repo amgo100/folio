@@ -86,6 +86,25 @@ too (#376, #382):
   a lattice of rows of fewer than two vertices is refused (rows of none had
   no end).
 
+What shadings and fonts make is bounded too (#1809):
+
+- `src/cache.rs`, `src/pattern.rs`, `src/context.rs`, `src/interpret/mod.rs`:
+  `hayro-svg` makes a raster of a shading with a pixel for each unit of the
+  area it fills, not cut to the page. `bounded_paint` computes that area as
+  `hayro-svg` does before a shape is drawn, and `Budget::take_shading`
+  refuses a raster larger than `hayro_syntax::MAX_IMAGE_BYTES`, and more than
+  four times that for all of a page's: the shape is then drawn transparent,
+  with a new warning, `ShadingTooLarge`. `src/interpret/path.rs`,
+  `src/interpret/text.rs`, `src/x_object.rs` and `src/font/type3.rs` ask it
+  for every fill, stroke, glyph and stencil mask.
+- `src/encode.rs`, `src/shading.rs`: the points that a mesh's triangles
+  cover are counted as steps of the file (`Limits::step`) before they are
+  sampled, and their colors take at most 1 GiB; the triangles of patches are
+  made one patch at a time. A shading keeps the limits of its file.
+- `src/font/cid.rs`: a range of a width table is charged for before its
+  entries are made. `src/font/true_type.rs`: the characters missing before a
+  simple font's `FirstChar` are made only up to the 256 codes it can have.
+
 The whole change is `third_party/patches/hayro-interpret.patch` in Folio's repository;
 `scripts/patch-third-party.sh` rebuilds this directory from the release and
 the patch, and `third_party/README.md` says how to move to a new release.

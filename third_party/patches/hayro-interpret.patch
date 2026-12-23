@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 22:12:02.692429861 +0000
++++ b/Cargo.toml	2026-12-23 00:02:15.519986047 +0000
 @@ -51,6 +51,11 @@
  name = "extract_images"
  path = "examples/extract_images.rs"
@@ -28,8 +28,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  version = "0.13.1"
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 22:12:02.692757168 +0000
-@@ -0,0 +1,91 @@
++++ b/FOLIO.md	2026-12-23 00:02:15.520135463 +0000
+@@ -0,0 +1,110 @@
 +# hayro-interpret 0.7.0, patched for Folio
 +
 +This is the crates.io release of `hayro-interpret` 0.7.0
@@ -118,13 +118,32 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  a lattice of rows of fewer than two vertices is refused (rows of none had
 +  no end).
 +
++What shadings and fonts make is bounded too (#1809):
++
++- `src/cache.rs`, `src/pattern.rs`, `src/context.rs`, `src/interpret/mod.rs`:
++  `hayro-svg` makes a raster of a shading with a pixel for each unit of the
++  area it fills, not cut to the page. `bounded_paint` computes that area as
++  `hayro-svg` does before a shape is drawn, and `Budget::take_shading`
++  refuses a raster larger than `hayro_syntax::MAX_IMAGE_BYTES`, and more than
++  four times that for all of a page's: the shape is then drawn transparent,
++  with a new warning, `ShadingTooLarge`. `src/interpret/path.rs`,
++  `src/interpret/text.rs`, `src/x_object.rs` and `src/font/type3.rs` ask it
++  for every fill, stroke, glyph and stencil mask.
++- `src/encode.rs`, `src/shading.rs`: the points that a mesh's triangles
++  cover are counted as steps of the file (`Limits::step`) before they are
++  sampled, and their colors take at most 1 GiB; the triangles of patches are
++  made one patch at a time. A shading keeps the limits of its file.
++- `src/font/cid.rs`: a range of a width table is charged for before its
++  entries are made. `src/font/true_type.rs`: the characters missing before a
++  simple font's `FirstChar` are made only up to the 256 codes it can have.
++
 +The whole change is `third_party/patches/hayro-interpret.patch` in Folio's repository;
 +`scripts/patch-third-party.sh` rebuilds this directory from the release and
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/cache.rs b/src/cache.rs
 --- a/src/cache.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/cache.rs	2026-12-22 22:12:02.696809941 +0000
-@@ -4,11 +4,91 @@
++++ b/src/cache.rs	2026-12-23 00:02:15.524288869 +0000
+@@ -4,11 +4,125 @@
  use std::any::Any;
  use std::collections::HashMap;
  use std::collections::hash_map::Entry;
@@ -150,8 +169,11 @@ diff -ruN a/src/cache.rs b/src/cache.rs
 +/// The work a nested interpretation costs (Folio).
 +pub(crate) const NESTED_COST: u64 = 50;
 +
-+/// The images an interpretation has decoded: their bytes together, and
-+/// the objects among them, which count once however often they are drawn
++/// The work a shading's raster costs, however small (Folio).
++pub(crate) const SHADING_COST: u64 = 8;
++
++/// The images an interpretation has decoded, or the rasters of its
++/// shadings: their bytes together, and the objects among them, which count once however often they are drawn
 +/// (Folio).
 +#[derive(Default)]
 +pub(crate) struct Images {
@@ -163,6 +185,7 @@ diff -ruN a/src/cache.rs b/src/cache.rs
 +pub(crate) struct Budget {
 +    work: AtomicU64,
 +    images: Mutex<Images>,
++    shadings: Mutex<Images>,
 +    exhausted: AtomicBool,
 +}
 +
@@ -213,11 +236,41 @@ diff -ruN a/src/cache.rs b/src/cache.rs
 +        images.objects.insert(key);
 +        true
 +    }
++
++    /// Takes a raster of `width` × `height` pixels, which `hayro-svg` makes
++    /// of a shading for the area it fills; `false`, taking nothing, when it
++    /// is larger than an image may be, or all of them together would take
++    /// more than Folio draws of images. A raster (`key`) is made once,
++    /// however often it is drawn.
++    pub(crate) fn take_shading(
++        &self,
++        key: u128,
++        (width, height): (u32, u32),
++        sink: &crate::WarningSinkFn,
++    ) -> bool {
++        let mut shadings = self.shadings.lock().unwrap();
++        if shadings.objects.contains(&key) {
++            return true;
++        }
++        let bytes = (u64::from(width) * u64::from(height)).saturating_mul(4);
++        let total = shadings.bytes.saturating_add(bytes);
++        if bytes > hayro_syntax::MAX_IMAGE_BYTES || total > 4 * hayro_syntax::MAX_IMAGE_BYTES {
++            drop(shadings);
++            sink(crate::InterpreterWarning::ShadingTooLarge);
++            return false;
++        }
++        if !self.spend(SHADING_COST + bytes / 1024, sink) {
++            return false;
++        }
++        shadings.bytes = total;
++        shadings.objects.insert(key);
++        true
++    }
 +}
  
  impl Default for Cache {
      fn default() -> Self {
-@@ -18,7 +98,7 @@
+@@ -18,7 +132,7 @@
  
  impl Cache {
      pub(crate) fn new() -> Self {
@@ -228,7 +281,7 @@ diff -ruN a/src/cache.rs b/src/cache.rs
      pub(crate) fn get_or_insert_with<T: Clone + Send + Sync + 'static>(
 diff -ruN a/src/color.rs b/src/color.rs
 --- a/src/color.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/color.rs	2026-12-22 22:12:02.696938875 +0000
++++ b/src/color.rs	2026-12-23 00:02:15.524554377 +0000
 @@ -85,6 +85,9 @@
      x as f32 * (1.0 / 255.0)
  }
@@ -434,8 +487,17 @@ diff -ruN a/src/color.rs b/src/color.rs
          if num_components == 0 {
 diff -ruN a/src/context.rs b/src/context.rs
 --- a/src/context.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/context.rs	2026-12-22 22:12:02.696997709 +0000
-@@ -59,6 +59,8 @@
++++ b/src/context.rs	2026-12-23 00:02:15.524918928 +0000
+@@ -5,7 +5,7 @@
+ use crate::interpret::state::{ClipType, State, TextStateFont};
+ use crate::ocg::OcgState;
+ use crate::util::{BezPathExt, Float64Ext};
+-use crate::{ClipPath, Device, FillRule, InterpreterSettings, StrokeProps};
++use crate::{ClipPath, Device, FillRule, InterpreterSettings, Paint, StrokeProps};
+ use hayro_syntax::content::ops::Transform;
+ use hayro_syntax::object::Dict;
+ use hayro_syntax::object::Name;
+@@ -59,9 +59,25 @@
      pub(crate) xref: &'a XRef,
      pub(crate) ocg_state: OcgState,
      nesting_depth: u32,
@@ -444,7 +506,24 @@ diff -ruN a/src/context.rs b/src/context.rs
  }
  
  impl<'a> Context<'a> {
-@@ -84,6 +86,14 @@
++    /// The paint for a shape: `bounded_paint` within this context's limits
++    /// (Folio).
++    pub(crate) fn bounded_paint(
++        &self,
++        paint: Paint<'a>,
++        bbox: impl FnOnce() -> Rect,
++        transform: Affine,
++        width: Option<f32>,
++    ) -> Paint<'a> {
++        let cache = &self.interpreter_cache.object_cache;
++        let sink = &self.settings.warning_sink;
++        crate::pattern::bounded_paint(paint, bbox, transform, width, cache, sink)
++    }
++
+     /// Create a new context.
+     pub fn new(
+         initial_transform: Affine,
+@@ -84,6 +100,14 @@
          state: State<'a>,
          nesting_depth: u32,
      ) -> Self {
@@ -459,7 +538,7 @@ diff -ruN a/src/context.rs b/src/context.rs
          let ocg_state = {
              let root_ref = xref.root_id();
              xref.get::<Dict<'_>>(root_ref)
-@@ -104,6 +114,7 @@
+@@ -104,6 +128,7 @@
              interpreter_cache: cache.clone(),
              ocg_state,
              nesting_depth,
@@ -467,7 +546,7 @@ diff -ruN a/src/context.rs b/src/context.rs
          }
      }
  
-@@ -294,6 +305,16 @@
+@@ -294,6 +319,16 @@
              return false;
          }
  
@@ -484,9 +563,354 @@ diff -ruN a/src/context.rs b/src/context.rs
          self.nesting_depth += 1;
  
          true
+diff -ruN a/src/encode.rs b/src/encode.rs
+--- a/src/encode.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/encode.rs	2026-12-23 00:02:15.528457680 +0000
+@@ -1,9 +1,12 @@
+ //! Encoding shading patterns for easy sampling.
+ 
++// Folio: the points a mesh covers are counted before they are sampled.
++
+ use crate::color::{AlphaColor, ColorComponents, ColorSpace};
+ use crate::interpret::state::ActiveTransferFunction;
+ use crate::pattern::ShadingPattern;
+ use crate::shading::{ShadingFunction, ShadingType, Triangle};
++use hayro_syntax::{Limit, Limits};
+ use kurbo::{Affine, Point};
+ use rustc_hash::FxHashMap;
+ use smallvec::{ToSmallVec, smallvec};
+@@ -73,44 +76,53 @@
+                 function,
+             } => {
+                 let full_transform = self.matrix;
+-                let samples = sample_triangles(triangles, full_transform);
++                let mut samples = Samples::new(&self.shading.limits);
++                samples.add(triangles, full_transform);
+ 
+                 base_transform = Affine::IDENTITY;
+ 
+                 EncodedShadingType::Sampled {
+-                    samples,
++                    samples: samples.map,
+                     function: function.clone(),
+                 }
+             }
+             ShadingType::CoonsPatchMesh { patches, function } => {
++                // Folio: one patch's triangles at a time.
++                let full_transform = self.matrix;
++                let mut samples = Samples::new(&self.shading.limits);
+                 let mut triangles = vec![];
+                 for patch in patches {
++                    triangles.clear();
+                     patch.to_triangles(&mut triangles);
++                    if !samples.add(&triangles, full_transform) {
++                        break;
++                    }
+                 }
+ 
+-                let full_transform = self.matrix;
+-                let samples = sample_triangles(&triangles, full_transform);
+-
+                 base_transform = Affine::IDENTITY;
+ 
+                 EncodedShadingType::Sampled {
+-                    samples,
++                    samples: samples.map,
+                     function: function.clone(),
+                 }
+             }
+             ShadingType::TensorProductPatchMesh { patches, function } => {
++                // Folio: one patch's triangles at a time.
++                let full_transform = self.matrix;
++                let mut samples = Samples::new(&self.shading.limits);
+                 let mut triangles = vec![];
+                 for patch in patches {
++                    triangles.clear();
+                     patch.to_triangles(&mut triangles);
++                    if !samples.add(&triangles, full_transform) {
++                        break;
++                    }
+                 }
+ 
+-                let full_transform = self.matrix;
+-                let samples = sample_triangles(&triangles, full_transform);
+-
+                 base_transform = Affine::IDENTITY;
+ 
+                 EncodedShadingType::Sampled {
+-                    samples,
++                    samples: samples.map,
+                     function: function.clone(),
+                 }
+             }
+@@ -185,41 +197,89 @@
+     )
+ }
+ 
+-fn sample_triangles(
+-    triangles: &[Triangle],
+-    transform: Affine,
+-) -> FxHashMap<(u16, u16), ColorComponents> {
+-    let mut map = FxHashMap::default();
+-
+-    for t in triangles {
+-        let t = {
+-            let p0 = transform * t.p0.point;
+-            let p1 = transform * t.p1.point;
+-            let p2 = transform * t.p2.point;
+-
+-            let mut v0 = t.p0.clone();
+-            v0.point = p0;
+-            let mut v1 = t.p1.clone();
+-            v1.point = p1;
+-            let mut v2 = t.p2.clone();
+-            v2.point = p2;
++/// The most the colors of one mesh's points may take, in bytes: some 11
++/// million points of up to four components (Folio).
++const MAX_SAMPLE_BYTES: u64 = 1 << 30;
++
++/// The steps (`Limits::step`) that drawing a triangle takes, and that each
++/// point of its bounding box and each point it covers take besides (Folio).
++const TRIANGLE_STEPS: u64 = 64;
++const POINT_STEPS: u64 = 2;
++const COLOR_STEPS: u64 = 32;
++
++/// The colors of the points that a mesh's triangles cover (Folio).
++struct Samples<'a> {
++    map: FxHashMap<(u16, u16), ColorComponents>,
++    limits: &'a Limits,
++}
+ 
+-            Triangle::new(v0, v1, v2)
+-        };
++impl<'a> Samples<'a> {
++    fn new(limits: &'a Limits) -> Self {
++        Self {
++            map: FxHashMap::default(),
++            limits,
++        }
++    }
+ 
+-        let bbox = t.bounding_box();
++    /// Adds the points of `triangles`; `false` when the mesh takes more work
++    /// or memory than the file may, which its limits then say.
++    fn add(&mut self, triangles: &[Triangle], transform: Affine) -> bool {
++        for t in triangles {
++            // What a point takes in the map with the room to grow, and the
++            // components that do not fit in the color itself.
++            let components = t.p0.colors.len() as u64;
++            let spilled = if components > 4 {
++                4 * components + 16
++            } else {
++                0
++            };
++            let max_points = (MAX_SAMPLE_BYTES / (96 + spilled)) as usize;
++
++            let t = {
++                let p0 = transform * t.p0.point;
++                let p1 = transform * t.p1.point;
++                let p2 = transform * t.p2.point;
++
++                let mut v0 = t.p0.clone();
++                v0.point = p0;
++                let mut v1 = t.p1.clone();
++                v1.point = p1;
++                let mut v2 = t.p2.clone();
++                v2.point = p2;
++
++                Triangle::new(v0, v1, v2)
++            };
++
++            let bbox = t.bounding_box();
++            let ys = (bbox.y0.floor() as u16)..(bbox.y1.ceil() as u16);
++            let xs = (bbox.x0.floor() as u16)..(bbox.x1.ceil() as u16);
++
++            let points = ys.len() as u64 * xs.len() as u64;
++            if !self.limits.step(TRIANGLE_STEPS + POINT_STEPS * points) {
++                return false;
++            }
+ 
+-        for y in (bbox.y0.floor() as u16)..(bbox.y1.ceil() as u16) {
+-            for x in (bbox.x0.floor() as u16)..(bbox.x1.ceil() as u16) {
+-                let point = Point::new(x as f64, y as f64);
+-                if t.contains_point(point) {
+-                    map.insert((x, y), t.interpolate(point));
++            for y in ys {
++                if self.map.len() > max_points {
++                    self.limits.reach(Limit::Read);
++                    return false;
++                }
++                let mut covered = 0;
++                for x in xs.clone() {
++                    let point = Point::new(x as f64, y as f64);
++                    if t.contains_point(point) {
++                        self.map.insert((x, y), t.interpolate(point));
++                        covered += 1;
++                    }
++                }
++                if !self.limits.step(COLOR_STEPS * covered) {
++                    return false;
+                 }
+             }
+         }
+-    }
+ 
+-    map
++        true
++    }
+ }
+ 
+ fn encode_function_shading(domain: &[f32; 4], function: &ShadingFunction) -> EncodedShadingType {
+diff -ruN a/src/font/cid.rs b/src/font/cid.rs
+--- a/src/font/cid.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/font/cid.rs	2026-12-23 00:02:15.525458748 +0000
+@@ -509,6 +509,14 @@
+     }
+ }
+ 
++/// Charges for the entries a range of a width table makes, some `bytes`
++/// each with the room a growing map takes; `None` when they are more than
++/// reading the file may take (Folio).
++fn charge_range(arr: &Array<'_>, first: u32, last: u32, bytes: u64) -> Option<()> {
++    let entries = (u64::from(last) + 1).saturating_sub(u64::from(first));
++    arr.limits().charge(entries * bytes).then_some(())
++}
++
+ fn read_widths(arr: &Array<'_>) -> Option<HashMap<u32, f32>> {
+     let mut map = HashMap::new();
+     let mut iter = arr.flex_iter();
+@@ -520,6 +528,7 @@
+                 first = first.checked_add(1)?;
+             }
+         } else if let Some((first, second, width)) = iter.next::<(u32, u32, f32)>() {
++            charge_range(arr, first, second, 64)?;
+             for i in first..=second {
+                 map.insert(i, width);
+             }
+@@ -546,6 +555,7 @@
+                 first = first.checked_add(1)?;
+             }
+         } else if let Some((first, second, w, v1, v2)) = iter.next::<(u32, u32, f32, f32, f32)>() {
++            charge_range(arr, first, second, 128)?;
+             for i in first..=second {
+                 map.insert(i, [w, v1, v2]);
+             }
+diff -ruN a/src/font/true_type.rs b/src/font/true_type.rs
+--- a/src/font/true_type.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/font/true_type.rs	2026-12-23 00:02:15.528060307 +0000
+@@ -401,7 +401,9 @@
+     if let (Some(fc), Some(lc), Some(w)) = (first_char, last_char, widths_arr) {
+         let iter = w.iter::<f32>().take(lc.checked_sub(fc)?.checked_add(1)?);
+ 
+-        for _ in 0..fc {
++        // Folio: a code is a byte, so no width past 255 is looked up, however
++        // large the first character is.
++        for _ in 0..fc.min(256) {
+             widths.push(Width::Missing);
+         }
+ 
+diff -ruN a/src/font/type3.rs b/src/font/type3.rs
+--- a/src/font/type3.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/font/type3.rs	2026-12-23 00:02:15.528316510 +0000
+@@ -5,6 +5,7 @@
+ use crate::font::true_type::{Width, read_encoding, read_widths};
+ use crate::font::{Encoding, Glyph, Type3Glyph, UNITS_PER_EM, read_to_unicode};
+ use crate::interpret::state::TextState;
++use crate::pattern::bounded_paint;
+ use crate::soft_mask::SoftMask;
+ use crate::util::RectExt;
+ use crate::{BlendMode, interpret};
+@@ -17,7 +18,7 @@
+ use hayro_syntax::object::Stream;
+ use hayro_syntax::object::dict::keys::{CHAR_PROCS, FONT_BBOX, FONT_MATRIX, RESOURCES};
+ use hayro_syntax::page::Resources;
+-use kurbo::{Affine, BezPath, Rect};
++use kurbo::{Affine, BezPath, Rect, Shape};
+ use skrifa::GlyphId;
+ use std::collections::HashMap;
+ 
+@@ -122,7 +123,7 @@
+         let name = self.glyph_simulator.glyph_to_string(glyph.glyph_id)?;
+         let program = self.char_procs.get(&name)?;
+         let decoded = program.decoded().ok()?;
+-        let iter = TypedIter::new(decoded.as_ref());
++        let iter = TypedIter::limited(decoded.as_ref(), self.dict.limits());
+ 
+         let is_shape_glyph = {
+             let mut iter = iter.clone();
+@@ -165,7 +166,7 @@
+         }
+ 
+         if is_shape_glyph {
+-            let mut device = Type3ShapeGlyphDevice::new(device, paint.clone());
++            let mut device = Type3ShapeGlyphDevice::new(device, paint.clone(), glyph);
+             interpret(iter, &resources, &mut context, &mut device);
+         } else {
+             interpret(iter, &resources, &mut context, device);
+@@ -184,13 +185,33 @@
+ struct Type3ShapeGlyphDevice<'a, 'b, T: Device<'a>> {
+     inner: &'b mut T,
+     paint: Paint<'a>,
++    glyph: &'b Type3Glyph<'a>,
+ }
+ 
+ impl<'a, 'b, T: Device<'a>> Type3ShapeGlyphDevice<'a, 'b, T> {
+-    pub(crate) fn new(device: &'b mut T, paint: Paint<'a>) -> Self {
++    /// The glyph's paint for a shape, unless it is a shading too large to
++    /// draw (Folio).
++    fn paint(
++        &self,
++        bbox: impl FnOnce() -> Rect,
++        transform: Affine,
++        width: Option<f32>,
++    ) -> Paint<'a> {
++        bounded_paint(
++            self.paint.clone(),
++            bbox,
++            transform,
++            width,
++            &self.glyph.cache.object_cache,
++            &self.glyph.settings.warning_sink,
++        )
++    }
++
++    pub(crate) fn new(device: &'b mut T, paint: Paint<'a>, glyph: &'b Type3Glyph<'a>) -> Self {
+         Self {
+             inner: device,
+             paint,
++            glyph,
+         }
+     }
+ }
+@@ -208,8 +229,12 @@
+         _: &Paint<'_>,
+         draw_mode: &PathDrawMode,
+     ) {
+-        self.inner
+-            .draw_path(path, transform, &self.paint, draw_mode);
++        let width = match draw_mode {
++            PathDrawMode::Fill(_) => None,
++            PathDrawMode::Stroke(stroke) => Some(stroke.line_width),
++        };
++        let paint = self.paint(|| path.bounding_box(), transform, width);
++        self.inner.draw_path(path, transform, &paint, draw_mode);
+     }
+ 
+     fn push_clip_path(&mut self, clip_path: &ClipPath) {
+@@ -238,7 +263,9 @@
+ 
+     fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
+         if let Image::Stencil(mut s) = image {
+-            s.paint = self.paint.clone();
++            let (width, height) = (s.image_xobject.width(), s.image_xobject.height());
++            let bbox = || Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
++            s.paint = self.paint(bbox, transform, None);
+             self.inner.draw_image(Image::Stencil(s), transform);
+         }
+     }
 diff -ruN a/src/function/mod.rs b/src/function/mod.rs
 --- a/src/function/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/mod.rs	2026-12-22 22:12:02.700010855 +0000
++++ b/src/function/mod.rs	2026-12-23 00:02:15.528650135 +0000
 @@ -12,6 +12,7 @@
  use crate::function::type2::Type2;
  use crate::function::type3::Type3;
@@ -591,7 +1015,7 @@ diff -ruN a/src/function/mod.rs b/src/function/mod.rs
      }
 diff -ruN a/src/function/type0.rs b/src/function/type0.rs
 --- a/src/function/type0.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type0.rs	2026-12-22 22:12:02.699751919 +0000
++++ b/src/function/type0.rs	2026-12-23 00:02:15.528835061 +0000
 @@ -1,16 +1,15 @@
 -use crate::function::{Clamper, TupleVec, Values, interpolate};
 +use crate::function::{Clamper, TupleVec, Values, interpolate, keeps};
@@ -856,7 +1280,7 @@ diff -ruN a/src/function/type0.rs b/src/function/type0.rs
  }
 diff -ruN a/src/function/type2.rs b/src/function/type2.rs
 --- a/src/function/type2.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type2.rs	2026-12-22 22:12:02.699857407 +0000
++++ b/src/function/type2.rs	2026-12-23 00:02:15.528958673 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Values};
 +use crate::function::{Clamper, Values, keeps};
@@ -897,7 +1321,7 @@ diff -ruN a/src/function/type2.rs b/src/function/type2.rs
          self.clamper.clamp_output(&mut out);
 diff -ruN a/src/function/type3.rs b/src/function/type3.rs
 --- a/src/function/type3.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type3.rs	2026-12-22 22:12:02.699950104 +0000
++++ b/src/function/type3.rs	2026-12-23 00:02:15.529075986 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Function, TupleVec, Values, interpolate};
 +use crate::function::{Clamper, Function, TupleVec, Values, interpolate, keeps};
@@ -937,7 +1361,7 @@ diff -ruN a/src/function/type3.rs b/src/function/type3.rs
              functions,
 diff -ruN a/src/function/type4.rs b/src/function/type4.rs
 --- a/src/function/type4.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type4.rs	2026-12-22 22:12:02.700083715 +0000
++++ b/src/function/type4.rs	2026-12-23 00:02:15.529215021 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Values};
 +use crate::function::{Clamper, MAX_DEPTH, Values};
@@ -1127,8 +1551,8 @@ diff -ruN a/src/function/type4.rs b/src/function/type4.rs
          let res = type4.eval(input).unwrap();
 diff -ruN a/src/interpret/mod.rs b/src/interpret/mod.rs
 --- a/src/interpret/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interpret/mod.rs	2026-12-22 22:12:02.700218023 +0000
-@@ -132,6 +132,16 @@
++++ b/src/interpret/mod.rs	2026-12-23 00:02:15.529381314 +0000
+@@ -132,6 +132,21 @@
      UnsupportedFont,
      /// An image failed to decode.
      ImageDecodeFailure,
@@ -1142,10 +1566,15 @@ diff -ruN a/src/interpret/mod.rs b/src/interpret/mod.rs
 +    /// decoded than `hayro_syntax::MAX_IMAGE_BYTES`; it is not drawn
 +    /// (Folio).
 +    ImageTooLarge,
++    /// A shading fills an area so large that the raster a device such as
++    /// `hayro-svg` makes of it would take more than
++    /// `hayro_syntax::MAX_IMAGE_BYTES`, or all shadings together more than
++    /// four times that; it is not drawn (Folio).
++    ShadingTooLarge,
  }
  
  /// interpret the contents of the page and render them into the device.
-@@ -227,6 +237,15 @@
+@@ -227,6 +242,15 @@
      context.save_state();
  
      while let Some(op) = ops.next() {
@@ -1161,10 +1590,249 @@ diff -ruN a/src/interpret/mod.rs b/src/interpret/mod.rs
          match op {
              TypedInstruction::SaveState(_) => context.save_state(),
              TypedInstruction::StrokeColorDeviceRgb(s) => {
+diff -ruN a/src/interpret/path.rs b/src/interpret/path.rs
+--- a/src/interpret/path.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interpret/path.rs	2026-12-23 00:02:15.529723595 +0000
+@@ -3,7 +3,7 @@
+ use crate::device::Device;
+ use crate::util::{BezPathExt, Float32Ext};
+ use crate::{FillRule, Paint, PathDrawMode, StrokeProps};
+-use kurbo::{BezPath, Cap, Join, PathEl};
++use kurbo::{BezPath, Cap, Join, PathEl, Shape};
+ use smallvec::smallvec;
+ 
+ pub(crate) fn fill_path<'a>(
+@@ -60,6 +60,10 @@
+     device.set_soft_mask(context.get().graphics_state.soft_mask.clone());
+     device.set_blend_mode(context.get().graphics_state.blend_mode);
+ 
++    // Folio: `paint` for a path, unless it is a shading too large to draw.
++    let bounded = |path: &BezPath, width: Option<f32>| {
++        context.bounded_paint(paint.clone(), || path.bounding_box(), base_transform, width)
++    };
+     let mut draw = |path: &BezPath| {
+         // pdf.js issue 4260: Replace zero-sized paths with a small stroke instead.
+         let bbox = path.fast_bounding_box();
+@@ -70,6 +74,7 @@
+         ) {
+             (false, false) => {
+                 let draw_mode = PathDrawMode::Fill(fill_rule);
++                let paint = bounded(path, None);
+                 if let Some(rect) = path_as_rect(path) {
+                     device.draw_rect(&rect, base_transform, &paint, &draw_mode);
+                 } else {
+@@ -89,6 +94,7 @@
+                     ..Default::default()
+                 };
+ 
++                let paint = bounded(&path, Some(stroke_props.line_width));
+                 device.draw_path(
+                     &path,
+                     base_transform,
+@@ -122,6 +128,12 @@
+     let paint = get_paint(context, true);
+ 
+     let path = path.unwrap_or(context.path());
++    let paint = context.bounded_paint(
++        paint,
++        || path.bounding_box(),
++        base_transform,
++        Some(stroke_props.line_width),
++    );
+     let draw_mode = PathDrawMode::Stroke(stroke_props);
+ 
+     if let Some(rect) = path_as_rect(path) {
+diff -ruN a/src/interpret/text.rs b/src/interpret/text.rs
+--- a/src/interpret/text.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interpret/text.rs	2026-12-23 00:02:15.529943073 +0000
+@@ -1,12 +1,12 @@
+-use crate::GlyphDrawMode;
+ use crate::context::Context;
+ use crate::device::Device;
+ use crate::font::Glyph;
+ use crate::interpret::path::get_paint;
+ use crate::interpret::state::TextStateFont;
++use crate::{GlyphDrawMode, Paint};
+ use hayro_syntax::object;
+ use hayro_syntax::page::Resources;
+-use kurbo::Affine;
++use kurbo::{Affine, Shape};
+ 
+ pub(crate) fn show_text_string<'a>(
+     ctx: &mut Context<'a>,
+@@ -75,7 +75,7 @@
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, false),
++                &glyph_paint(ctx, glyph, false),
+                 &GlyphDrawMode::Fill,
+             );
+         }
+@@ -84,7 +84,7 @@
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, true),
++                &glyph_paint(ctx, glyph, true),
+                 &GlyphDrawMode::Stroke(stroke_props),
+             );
+         }
+@@ -93,14 +93,14 @@
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, false),
++                &glyph_paint(ctx, glyph, false),
+                 &GlyphDrawMode::Fill,
+             );
+             device.draw_glyph(
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, true),
++                &glyph_paint(ctx, glyph, true),
+                 &GlyphDrawMode::Stroke(stroke_props),
+             );
+         }
+@@ -124,7 +124,7 @@
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, false),
++                &glyph_paint(ctx, glyph, false),
+                 &GlyphDrawMode::Fill,
+             );
+         }
+@@ -134,7 +134,7 @@
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, true),
++                &glyph_paint(ctx, glyph, true),
+                 &GlyphDrawMode::Stroke(stroke_props),
+             );
+         }
+@@ -144,20 +144,35 @@
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, false),
++                &glyph_paint(ctx, glyph, false),
+                 &GlyphDrawMode::Fill,
+             );
+             device.draw_glyph(
+                 glyph,
+                 ctx.get().ctm,
+                 glyph_transform,
+-                &get_paint(ctx, true),
++                &glyph_paint(ctx, glyph, true),
+                 &GlyphDrawMode::Stroke(stroke_props),
+             );
+         }
+     }
+ }
+ 
++/// The paint of a glyph, unless it is a shading too large to draw (Folio).
++fn glyph_paint<'a>(ctx: &Context<'a>, glyph: &Glyph<'a>, is_stroke: bool) -> Paint<'a> {
++    let paint = get_paint(ctx, is_stroke);
++    match glyph {
++        Glyph::Outline(outline) => ctx.bounded_paint(
++            paint,
++            || outline.outline().bounding_box(),
++            ctx.get().ctm,
++            is_stroke.then(|| ctx.stroke_props().line_width),
++        ),
++        // What it draws is checked as it is drawn.
++        Glyph::Type3(_) => paint,
++    }
++}
++
+ pub(crate) fn clip_glyph(context: &mut Context<'_>, glyph: &Glyph<'_>, transform: Affine) {
+     match glyph {
+         Glyph::Outline(o) => {
+diff -ruN a/src/pattern.rs b/src/pattern.rs
+--- a/src/pattern.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/pattern.rs	2026-12-23 00:02:15.530407147 +0000
+@@ -21,6 +21,7 @@
+ use hayro_syntax::page::Resources;
+ use hayro_syntax::xref::XRef;
+ use kurbo::{Affine, BezPath, Rect, Shape};
++use smallvec::smallvec;
+ use std::fmt::{Debug, Formatter};
+ use std::sync::Arc;
+ 
+@@ -123,6 +124,47 @@
+     }
+ }
+ 
++/// The paint for a shape with the bounding box `bbox`, stroked `width` wide
++/// or filled: `paint`, unless it is a shading of which `hayro-svg` would make
++/// too large a raster for the shape (`Budget::take_shading`), which is then
++/// left transparent. The raster has a pixel for each unit of the shape's
++/// bounding box on the page, as `hayro-svg` computes it, not cut to the page
++/// (Folio).
++pub(crate) fn bounded_paint<'a>(
++    paint: Paint<'a>,
++    bbox: impl FnOnce() -> Rect,
++    transform: Affine,
++    width: Option<f32>,
++    cache: &Cache,
++    sink: &crate::WarningSinkFn,
++) -> Paint<'a> {
++    let Paint::Pattern(pattern) = &paint else {
++        return paint;
++    };
++    let Pattern::Shading(shading) = pattern.as_ref() else {
++        return paint;
++    };
++    let mut bbox = bbox();
++    if let Some(width) = width {
++        bbox = bbox.inflate(f64::from(width), f64::from(width));
++    }
++    let bbox = (transform * bbox.to_path(0.0)).bounding_box();
++    let key = hash128(&(
++        shading.cache_key(),
++        bbox.x0.to_bits(),
++        bbox.x1.to_bits(),
++        bbox.y0.to_bits(),
++        bbox.y1.to_bits(),
++    ));
++    let side = |length: f64| (length as f32).max(1.0).ceil() as u32;
++    let size = (side(bbox.width()), side(bbox.height()));
++    if cache.1.take_shading(key, size, sink) {
++        paint
++    } else {
++        Paint::Color(Color::new(ColorSpace::device_gray(), smallvec![0.0], 0.0))
++    }
++}
++
+ /// A tiling pattern.
+ #[derive(Clone)]
+ pub struct TilingPattern<'a> {
+@@ -246,7 +288,7 @@
+             self.stream.dict().get(RESOURCES).unwrap_or_default(),
+             self.parent_resources.clone(),
+         );
+-        let iter = TypedIter::new(decoded.as_ref());
++        let iter = TypedIter::limited(decoded.as_ref(), self.stream.dict().limits());
+ 
+         let clip_path = ClipPath {
+             path: initial_transform * self.bbox.to_path(0.1),
 diff -ruN a/src/shading.rs b/src/shading.rs
 --- a/src/shading.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/shading.rs	2026-12-22 22:12:02.700841444 +0000
-@@ -186,6 +186,15 @@
++++ b/src/shading.rs	2026-12-23 00:02:15.530602388 +0000
+@@ -118,6 +118,9 @@
+     pub clip_path: Option<BezPath>,
+     /// The background color of the shading.
+     pub background: Option<SmallVec<[f32; 4]>>,
++    /// The limits of the file it is from, which drawing it counts towards
++    /// (Folio).
++    pub(crate) limits: hayro_syntax::Limits,
+ }
+ 
+ impl Shading {
+@@ -186,6 +189,15 @@
                      .iter::<f32>()
                      .collect::<Vec<_>>();
  
@@ -1180,7 +1848,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
                  let triangles = read_free_form_triangles(
                      stream_data.as_ref(),
                      bpf,
-@@ -212,6 +221,13 @@
+@@ -212,6 +224,13 @@
                      .collect::<Vec<_>>();
                  let vertices_per_row = dict.get::<u32>(VERTICES_PER_ROW)?;
  
@@ -1194,7 +1862,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
                  let triangles = read_lattice_triangles(
                      stream_data.as_ref(),
                      bp_coord,
-@@ -238,6 +254,15 @@
+@@ -238,6 +257,15 @@
                      .iter::<f32>()
                      .collect::<Vec<_>>();
  
@@ -1210,7 +1878,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
                  let patches = read_coons_patch_mesh(
                      stream_data.as_ref(),
                      bpf,
-@@ -261,6 +286,15 @@
+@@ -261,6 +289,15 @@
                      .iter::<f32>()
                      .collect::<Vec<_>>();
  
@@ -1226,7 +1894,15 @@ diff -ruN a/src/shading.rs b/src/shading.rs
                  let patches = read_tensor_product_patch_mesh(
                      stream_data.as_ref(),
                      bpf,
-@@ -465,10 +499,11 @@
+@@ -286,6 +323,7 @@
+             color_space,
+             clip_path: bbox.map(|r| r.to_path(0.1)),
+             background,
++            limits: dict.limits(),
+         })
+     }
+ }
+@@ -465,10 +503,11 @@
      /// Evaluate Bernstein polynomial `B_i(t)` for tensor-product patches.
      fn bernstein(i: usize, t: f64) -> f64 {
          match i {
@@ -1242,7 +1918,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
              _ => 0.0,
          }
      }
-@@ -614,8 +649,10 @@
+@@ -614,8 +653,10 @@
  
  impl InterpolationHelpers {
      fn new(bp_coord: u8, bp_comp: u8, x_min: f32, x_max: f32, y_min: f32, y_max: f32) -> Self {
@@ -1255,7 +1931,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
          Self {
              bp_coord,
              bp_comp,
-@@ -688,6 +725,41 @@
+@@ -688,6 +729,41 @@
      }
  }
  
@@ -1297,7 +1973,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
  /// Split decode array into coordinate bounds and component decode values.
  fn split_decode(decode: &[f32]) -> Option<([f32; 4], &[f32])> {
      decode.split_first_chunk::<4>().map(|(a, b)| (*a, b))
-@@ -787,6 +859,12 @@
+@@ -787,6 +863,12 @@
      vertices_per_row: u32,
      decode: &[f32],
  ) -> Option<Vec<Triangle>> {
@@ -1312,7 +1988,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
      let ([x_min, x_max, y_min, y_max], decode) = split_decode(decode)?;
 diff -ruN a/src/x_object.rs b/src/x_object.rs
 --- a/src/x_object.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/x_object.rs	2026-12-22 22:12:02.701153662 +0000
++++ b/src/x_object.rs	2026-12-23 00:02:15.531069800 +0000
 @@ -114,6 +114,36 @@
          return;
      }
@@ -1350,7 +2026,31 @@ diff -ruN a/src/x_object.rs b/src/x_object.rs
      let has_oc = xobject_oc(&x_object.dict, context);
      if !context.ocg_state.is_visible() {
          if has_oc {
-@@ -415,12 +445,60 @@
+@@ -123,7 +153,7 @@
+         return;
+     }
+ 
+-    let iter = TypedIter::new(x_object.decoded.as_ref());
++    let iter = TypedIter::limited(x_object.decoded.as_ref(), x_object.dict.limits());
+ 
+     context.path_mut().truncate(0);
+     context.save_state();
+@@ -231,7 +261,13 @@
+ 
+     let image = if x_object.is_mask {
+         Image::Stencil(StencilImage {
+-            paint: get_paint(context, false),
++            // Folio: unless it is a shading too large to draw.
++            paint: context.bounded_paint(
++                get_paint(context, false),
++                || Rect::new(0.0, 0.0, width, height),
++                transform,
++                None,
++            ),
+             image_xobject: x_object.clone(),
+         })
+     } else {
+@@ -415,12 +451,60 @@
          height: obj.height,
      };
  
@@ -1412,7 +2112,7 @@ diff -ruN a/src/x_object.rs b/src/x_object.rs
      let (mut scale_x, mut scale_y) = (1.0, 1.0);
  
      let (width, height) = decoded
-@@ -952,7 +1030,9 @@
+@@ -952,7 +1036,9 @@
          interpolate(
              n,
              0.0,
