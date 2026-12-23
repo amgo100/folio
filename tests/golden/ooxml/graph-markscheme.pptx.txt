@@ -826,9 +826,9 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-127255 bytes, sha256 083cdf14fd166311f7dc4d59848cd16885f991fe549c69a7e4fc91d81eb6901b
+134245 bytes, sha256 8b12deeaa017638970ec2c4c92886f0f62b8086d2a2ea7f76b7ef7469c8f5846
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-33166 bytes, sha256 5f9323ed0b591f7ac8a191ad5027f1b93d6316792fa10b6cbc8b553ce3982d52
+33926 bytes, sha256 2418be3503f5341bcbabcf8dfd25312cf442e1f7c895720b899bd723e6f90145
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

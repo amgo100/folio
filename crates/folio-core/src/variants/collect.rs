@@ -22,7 +22,9 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind, Location, Name, QualifiedName, Value as Style};
 use folio_syntax::Span;
 
-use super::select::{Edits, Measure, Out, Selection, Space, is_block, is_empty, made, tidy};
+use super::select::{
+    Edits, Measure, MeasuredNode, Out, Select, Selection, Space, is_block, is_empty, made, tidy,
+};
 use crate::db::{Build, Db, Project};
 use crate::diag::Diagnostic;
 use crate::eval::{Content, Element, Node, Value};
@@ -114,6 +116,7 @@ pub(super) fn collect(
     for space in &selection.spaces {
         match &space.measure {
             Some(Measure::Element(element, node)) => gather.measured(element, node),
+            Some(Measure::Node(measured)) => gather.measured(&measured.element, &measured.node),
             Some(Measure::Part(content, node)) => {
                 let mut kids = StyledChildren::new(node);
                 for child in elements(content) {
@@ -134,6 +137,7 @@ pub(super) fn collect(
         stay: &gather.stay,
         counted: false,
         numbered: EcoVec::new(),
+        hides: Select::of_entries(point, props),
         spaces: &[],
         copied: Vec::new(),
         relocated: Vec::new(),
@@ -144,6 +148,11 @@ pub(super) fn collect(
             Some(Measure::Element(element, node)) => {
                 if let Some((new, new_node)) = place.element(element, node) {
                     (*element, *node) = (new, new_node);
+                }
+            }
+            Some(Measure::Node(measured)) => {
+                if let Some((element, node)) = place.element(&measured.element, &measured.node) {
+                    (measured.element, measured.node) = (element, node);
                 }
             }
             Some(Measure::Part(content, node)) => {
@@ -169,6 +178,7 @@ pub(super) fn collect(
     }
     selection.copies = std::mem::take(&mut place.copies);
     let numbered = std::mem::take(&mut place.numbered);
+    let hides = std::mem::replace(&mut place.hides, Select::of_entries(point, props));
     let Some((printed, styled)) = printed else {
         return;
     };
@@ -177,6 +187,7 @@ pub(super) fn collect(
         let counted = place.element(&shown, &node);
         selection.counted = Some(Box::new(counted.unwrap_or((shown, node))));
     }
+    hides.add_to(selection);
     selection.numbered = numbered;
     selection.root = Some(printed);
     selection.styled = styled;
@@ -501,7 +512,11 @@ impl<'a> Gather<'a> {
 
     fn measured_child(&mut self, element: &Element, node: &StyledNode) {
         if self.name(node).is_some() {
-            self.moved.insert((element.location, false));
+            // One that a node of a template hides only part of is printed
+            // too, and counted where it is written.
+            if !self.moved.contains(&(element.location, true)) {
+                self.moved.insert((element.location, false));
+            }
         } else {
             self.measured(element, node);
         }
@@ -690,7 +705,7 @@ impl<'a> Gather<'a> {
 }
 
 /// Makes the trees with the collected content in its place.
-struct Place<'a> {
+struct Place<'a, 'p> {
     items: &'a HashMap<Location, Vec<Item<'a>>>,
     moved: &'a HashSet<(Location, bool)>,
     /// What stands where it is written ([`Gather::stay`]).
@@ -698,6 +713,8 @@ struct Place<'a> {
     /// Whether the tree made is the one that is counted.
     counted: bool,
     numbered: EcoVec<Numbered>,
+    /// Takes out what the nodes of the entries' template hide.
+    hides: Select<'p>,
     /// The spaces of the document, and those of the entries, which are
     /// copies of spaces in the bodies of `#collected`s.
     spaces: &'a [Space],
@@ -708,7 +725,7 @@ struct Place<'a> {
     copies: EcoVec<(Location, Location)>,
 }
 
-impl Place<'_> {
+impl Place<'_, '_> {
     /// An element with what it holds in its place, or `None` where that is
     /// where it was. Whoever holds the element says whether it stays.
     fn element(&mut self, element: &Element, node: &StyledNode) -> Option<(Element, StyledNode)> {
@@ -867,6 +884,7 @@ impl Place<'_> {
             return Vec::new();
         };
         let entries = grouped(items);
+        let hides = entry.iter().any(|(_, node)| withholds(node));
         let mut out = Vec::with_capacity(entries.len() * entry.len());
         for (of, links, items) in entries {
             // The counted tree holds what is collected where it is written.
@@ -877,12 +895,14 @@ impl Place<'_> {
                         .unwrap_or_else(|| (item.element.clone(), item.node.clone()))
                 })
                 .collect();
+            let start = out.len();
             let mut copy = Copy {
                 of,
                 content,
                 values: Vec::new(),
                 relocated: Vec::new(),
             };
+            let done: HashSet<_> = copy.content.iter().map(|(e, _)| e.location).collect();
             for (element, node) in entry {
                 let (mut element, mut node) = (copy.element(element), copy.node(node));
                 if links.is_empty() && is_builtin(&element, ENTRY) {
@@ -895,11 +915,42 @@ impl Place<'_> {
                         |child| !matches!(&child.name, NodeName::Part(name) if name.as_str() == POINT),
                     );
                 }
+                if hides && let Out::Changed(changed) = self.hides.entry(&element, &node, &done) {
+                    (element, node) = *changed;
+                }
                 out.push((element, node));
             }
             if !self.counted {
-                self.copies.extend(copy.relocated.iter().copied());
+                let printed = copy.relocated.iter().copied();
+                if hides {
+                    let mut shown = HashSet::new();
+                    for (_, node) in &out[start..] {
+                        locations(node, &mut shown);
+                    }
+                    self.copies
+                        .extend(printed.filter(|(_, new)| shown.contains(new)));
+                } else {
+                    self.copies.extend(printed);
+                }
+                let start = self.copied.len();
                 copy.spaces(self.spaces, &mut self.copied);
+                for space in &mut self.copied[start..] {
+                    match &mut space.measure {
+                        Some(Measure::Element(element, node)) if withholds(node) => {
+                            let out = self.hides.entry(element, node, &done);
+                            if let Out::Changed(changed) = out {
+                                (*element, *node) = *changed;
+                            }
+                        }
+                        Some(Measure::Part(content, node)) if withholds(node) => {
+                            let new = self.hides.entry_part(content, node, &done);
+                            if let Some(new) = new {
+                                (*content, *node) = new;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 self.relocated.append(&mut copy.relocated);
             }
             if !self.counted && !links.is_empty() {
@@ -911,6 +962,20 @@ impl Place<'_> {
             }
         }
         out
+    }
+}
+
+/// Whether the template of an element, or of one in it, hides a node.
+fn withholds(node: &StyledNode) -> bool {
+    let mut own = [&node.template, &node.trailer].into_iter().flatten();
+    own.any(|expansion| expansion.withheld.is_some()) || node.children.iter().any(withholds)
+}
+
+/// The locations of the elements of a styled tree.
+fn locations(node: &StyledNode, out: &mut HashSet<Location>) {
+    out.insert(node.location);
+    for child in &node.children {
+        locations(child, out);
     }
 }
 
@@ -987,6 +1052,11 @@ impl Copy {
                     Some(Measure::Part(content, node)) => {
                         Some(Measure::Part(self.nodes(content), self.node(node)))
                     }
+                    Some(Measure::Node(measured)) => Some(Measure::Node(Box::new(MeasuredNode {
+                        element: self.element(&measured.element),
+                        node: self.node(&measured.node),
+                        ..(**measured).clone()
+                    }))),
                     None => None,
                 };
                 out.push(Space {

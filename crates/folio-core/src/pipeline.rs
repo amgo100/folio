@@ -76,6 +76,9 @@ pub struct Selected {
     /// The elements whose content a placeholder replaced
     /// ([`Selection::replaced`](crate::variants::select::Selection::replaced)).
     pub replaced: EcoVec<folio_component::Location>,
+    /// The text that nodes of render templates withhold
+    /// ([`Selection::withheld`](crate::variants::select::Selection::withheld)).
+    pub withheld: EcoVec<crate::variants::select::WithheldText>,
     /// The tree that is counted, where content is collected
     /// ([`Selection::counted`](crate::variants::select::Selection::counted)).
     counted: Option<Box<(Element, crate::style::StyledNode)>>,
@@ -233,6 +236,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         spaces: selection.spaces,
         ghosts: selection.ghosts,
         replaced: selection.replaced,
+        withheld: selection.withheld,
         counted: selection.counted,
         numbered: selection.numbered,
         copies: selection.copies,

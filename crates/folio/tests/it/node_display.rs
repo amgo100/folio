@@ -1,0 +1,804 @@
+//! Display modes on the nodes of a render template (SPEC §5.3, §6.3,
+//! D-880-1): a cell, a row, a header or another block of a template that a
+//! variant shows as `hidden`, as `space` or as a placeholder keeps its
+//! place, and what it held reaches no output (SPEC §6.4).
+
+use std::io::{Cursor, Read};
+
+use folio::leaks::LEAK_TEXT;
+use folio::span_map::glyphs;
+use folio::{Abs, Name, Pages, Severity, Target, World};
+
+/// The element of every test: a stem, an answer and a field of each kind.
+/// Its law and verdict are answers too.
+const CONTENT: &str = "#element task(verdict: str = \"\", law: content = none) {\n  \
+                       kind: block\n  \
+                       body: slots(stem: blocks, answer: blocks)\n}\n\n\
+                       Before.\n\n\
+                       #task(verdict: \"SECRETVERDICT\", law: [SECRETLAW $x$])[\n  \
+                       #stem[Stem.]\n  \
+                       #answer[SECRETANSWER one two three four five six seven eight nine ten \
+                       eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen.]\n]\n\n\
+                       After.\n";
+
+const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                    margin-inner: 15mm; margin-outer: 15mm; }\n\
+                    doc { font: \"Source Serif 4\"; font-size: 11pt; }\n";
+
+/// A paper whose stylesheet adds `rules` to `template`, and the key, which
+/// does not.
+fn world_of(template: &str, rules: &str, content: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.paper]\ntargets = [\"pdf\", \"docx\", \"pptx\", \"live\"]\n\
+                    styles = [\"paper.fsty\"]\n\n\
+                    [variants.key]\ntargets = [\"pdf\"]\n\n\
+                    [numbering-groups.sheet]\nvariants = [\"paper\", \"key\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fsty", &format!("{PAGE}{template}"))
+        .unwrap();
+    world.set_source("paper.fsty", rules).unwrap();
+    world.set_source("main.fol", content).unwrap();
+    world
+}
+
+fn world(template: &str, rules: &str) -> World {
+    world_of(template, rules, CONTENT)
+}
+
+fn name(variant: &str) -> Name {
+    Name::new(variant).unwrap()
+}
+
+fn pages(world: &World, variant: &str) -> Pages {
+    folio::pages(world, Target::Pdf, Some(&name(variant)))
+        .unwrap()
+        .unwrap()
+}
+
+/// The text the pages show, without spaces.
+fn shown(pages: &Pages) -> String {
+    pages
+        .pages
+        .iter()
+        .flat_map(|page| glyphs(&page.fragment))
+        .flat_map(|glyph| glyph.text().chars().collect::<Vec<_>>())
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
+/// Where the first glyph of `word` stands, on the first page.
+#[track_caller]
+fn place(pages: &Pages, word: &str) -> (Abs, Abs) {
+    let glyphs = glyphs(&pages.pages[0].fragment);
+    let text: Vec<&str> = glyphs.iter().map(|g| g.text()).collect();
+    let at = (0..text.len())
+        .find(|&i| text[i..].concat().starts_with(word))
+        .unwrap_or_else(|| panic!("no {word:?} in {:?}", text.concat()));
+    (glyphs[at].pos.x, glyphs[at].pos.y)
+}
+
+#[track_caller]
+fn assert_same_place(world: &World, word: &str) {
+    let (a, b) = (
+        place(&pages(world, "paper"), word),
+        place(&pages(world, "key"), word),
+    );
+    let close = |a: Abs, b: Abs| (a.to_pt() - b.to_pt()).abs() < 0.01;
+    assert!(
+        close(a.0, b.0) && close(a.1, b.1),
+        "{word}: {a:?} and {b:?}"
+    );
+}
+
+/// The warnings and errors of the paper's PDF.
+fn diagnostics(world: &World) -> Vec<String> {
+    folio::compile(world, Target::Pdf, Some(&name("paper")))
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, Severity::Error | Severity::Warning))
+        .map(|d| d.message.to_string())
+        .collect()
+}
+
+/// Asserts that nothing marked SECRET is in any output of the paper, and
+/// that the leak check finds nothing.
+#[track_caller]
+fn assert_nothing_leaks(world: &World, what: &str) {
+    let paper = name("paper");
+    assert!(!shown(&pages(world, "paper")).contains("SECRET"), "{what}");
+    assert_no_leak_found(world);
+    for target in [Target::Docx, Target::Pptx] {
+        let compiled = folio::compile(world, target, Some(&paper)).unwrap();
+        let text = folio_ooxml::extract::extract_text(compiled.output.as_deref().unwrap()).unwrap();
+        assert!(
+            !format!("{text:?}").contains("SECRET"),
+            "{what}, {target:?}"
+        );
+    }
+}
+
+/// A template for each kind of block, with the selector of the node that
+/// holds an answer.
+const NODES: [(&str, &str); 8] = [
+    (
+        "body: grid(slot(stem), slot(answer), columns: 1fr 1fr);",
+        "task cell:nth-col(2)",
+    ),
+    (
+        "body: grid(slot(stem), field(verdict), columns: auto auto);",
+        "task cell:nth-col(2)",
+    ),
+    (
+        "body: slot(stem) grid(slot(answer), field(law), columns: 1fr 1fr);",
+        "task grid",
+    ),
+    (
+        "body: slot(stem) row(slot(answer), field(verdict));",
+        "task row",
+    ),
+    (
+        "body: slot(stem) stack(slot(answer), field(law));",
+        "task stack",
+    ),
+    (
+        "body: slot(stem) box(slot(answer) field(verdict));",
+        "task box",
+    ),
+    (
+        "header: field(law) field(verdict); body: slot(stem);",
+        "task header",
+    ),
+    (
+        "header: field(law); body: slot(stem) box(box(slot(answer)));",
+        "task header, task box box",
+    ),
+];
+
+fn render(template: &str) -> String {
+    format!("render task {{ {template} }}\n")
+}
+
+#[test]
+fn a_hidden_node_keeps_its_room_and_shows_nothing() {
+    for (template, node) in NODES {
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: hidden; }}\n"),
+        );
+        assert!(
+            shown(&pages(&world, "key")).contains("SECRET"),
+            "{template}"
+        );
+        assert_nothing_leaks(&world, template);
+        assert_eq!(diagnostics(&world), [] as [String; 0], "{template}");
+        for word in ["Before", "Stem", "After"] {
+            assert_same_place(&world, word);
+        }
+        assert!(!pages(&world, "paper").spaces.is_empty(), "{template}");
+    }
+}
+
+#[test]
+fn a_node_shown_as_a_space_is_answer_space() {
+    for (template, node) in NODES {
+        // At least as tall as what it holds: like an element's space, it
+        // keeps the spaces at its own edges, where the content's collapse.
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: space; }}\n"),
+        );
+        assert_nothing_leaks(&world, template);
+        let after = |variant| place(&pages(&world, variant), "After").1.to_pt();
+        let more = after("paper") - after("key");
+        assert!((-0.01..12.0).contains(&more), "{template}: {more}");
+    }
+    for (template, node) in NODES {
+        // Ruled lines of its own height.
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: space; rule-lines: 6; rule-spacing: 10mm; }}\n"),
+        );
+        assert_nothing_leaks(&world, template);
+        let (paper, key) = (pages(&world, "paper"), pages(&world, "key"));
+        assert!(
+            place(&paper, "After").1.to_pt() > place(&key, "After").1.to_pt() + 20.0,
+            "{template}"
+        );
+    }
+}
+
+#[test]
+fn a_placeholder_stands_in_the_place_of_a_node() {
+    for (template, node) in NODES {
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: placeholder(\"[blank]\"); }}\n"),
+        );
+        assert_nothing_leaks(&world, template);
+        assert_eq!(diagnostics(&world), [] as [String; 0], "{template}");
+        let text = shown(&pages(&world, "paper"));
+        assert_eq!(
+            text.matches("[blank]").count(),
+            node.split(',').count(),
+            "{template}: {text}"
+        );
+        assert!(text.contains("Stem."), "{template}: {text}");
+    }
+}
+
+#[test]
+fn a_rule_keeps_its_room() {
+    for mode in ["hidden", "space"] {
+        let world = world(
+            &render("body: slot(stem) rule(4pt);"),
+            &format!("task rule {{ display: {mode}; }}\n"),
+        );
+        assert_same_place(&world, "After");
+        assert_eq!(diagnostics(&world), [] as [String; 0]);
+    }
+}
+
+/// The answer line of #880: a hidden cell keeps its column, so the unit
+/// after it does not move.
+#[test]
+fn a_hidden_cell_of_an_answer_line_keeps_its_column() {
+    let content = "#element line(label: content, unit: str) { kind: block; body: inline }\n\n\
+                   #line(label: [$v$], unit: \"UNIT\")[SECRET80]\n\nAfter.\n";
+    for columns in [
+        "1fr auto 20mm auto",
+        "1fr auto auto auto",
+        "auto auto minmax(5mm, auto) auto",
+    ] {
+        let world = world_of(
+            &format!(
+                "render line {{ body: grid(\"\", field(label) \" =\", slot(), field(unit), \
+                 columns: {columns}); }}\n"
+            ),
+            "line cell:nth-col(3) { display: hidden; }\n",
+            content,
+        );
+        assert_nothing_leaks(&world, columns);
+        for word in ["=", "UNIT", "After"] {
+            assert_same_place(&world, word);
+        }
+        assert!(shown(&pages(&world, "key")).contains("SECRET80"));
+    }
+}
+
+#[test]
+fn visibility_hidden_hides_a_node() {
+    let (template, node) = NODES[0];
+    let world = world(
+        &render(template),
+        &format!("{node} {{ visibility: hidden; }}\n"),
+    );
+    assert_nothing_leaks(&world, "visibility");
+    assert_same_place(&world, "After");
+}
+
+#[test]
+fn a_node_in_a_line_is_left_out_with_a_warning() {
+    let template = render("body: slot(stem) box(\"Rule: \" strong(field(verdict)) \" end\");");
+    for (mode, says) in [("hidden", "keeps the space"), ("space", "makes space")] {
+        let world = world(&template, &format!("task strong {{ display: {mode}; }}\n"));
+        assert_nothing_leaks(&world, mode);
+        let found = diagnostics(&world);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains(says), "{found:?}");
+        assert!(shown(&pages(&world, "paper")).contains("Rule:end"));
+    }
+    let world = world(
+        &template,
+        "task strong { display: placeholder(\"[blank]\"); }\n",
+    );
+    assert_nothing_leaks(&world, "placeholder");
+    assert!(shown(&pages(&world, "paper")).contains("Rule:[blank]end"));
+}
+
+/// What a hidden node shows first is hidden wherever the template shows it
+/// again: the second place would print what the first hides.
+#[test]
+fn content_a_hidden_node_places_is_not_shown_by_a_later_one() {
+    let template = render("body: slot(stem) box(slot(answer)) stack(slot(answer));");
+    let world = world(&template, "task box { display: hidden; }\n");
+    assert_nothing_leaks(&world, "placed twice");
+}
+
+/// A part shown as a space that only a hidden node places keeps its space
+/// at that node, once (SPEC §6.3).
+#[test]
+fn a_space_part_of_a_hidden_node_keeps_its_space_there() {
+    let template = render("body: box(slot(answer)) slot(stem);");
+    let part = "task > answer { display: space; rule-lines: 3; rule-spacing: 10mm; }\n";
+    let alone = world(&template, part);
+    let hidden = world(
+        &template,
+        &format!("{part}task box {{ display: hidden; }}\n"),
+    );
+    let (alone, hidden) = (pages(&alone, "paper"), pages(&hidden, "paper"));
+    for word in ["Stem", "After"] {
+        let (a, b) = (place(&alone, word).1, place(&hidden, word).1);
+        assert!((a.to_pt() - b.to_pt()).abs() < 0.01, "{word}: {a:?}, {b:?}");
+    }
+}
+
+/// Labels and counters inside a hidden node: the variants number alike.
+#[test]
+fn numbers_after_a_hidden_node_do_not_change() {
+    let content = CONTENT
+        .replace(
+            "#answer[SECRET",
+            "#answer[#figure(caption: [SECRETCAPTION])[In] <fig:in>\n\nSECRET",
+        )
+        .replace(
+            "After.",
+            "#figure(caption: [Next])[Out] <fig:out>\n\nAfter @fig:out.",
+        );
+    let world = world_of(
+        &format!(
+            "figure {{ placement: here; }}\n{}",
+            render("body: slot(stem) box(slot(answer));")
+        ),
+        "task box { display: hidden; }\n",
+        &content,
+    );
+    assert_nothing_leaks(&world, "numbers");
+    assert!(shown(&pages(&world, "paper")).contains("AfterFigure2."));
+    assert_same_place(&world, "After");
+}
+
+/// The words of a field that only a hidden node shows are searched for in
+/// the written file, as the words of hidden content are.
+#[test]
+fn the_text_of_a_hidden_nodes_field_is_a_leak_elsewhere() {
+    let answer = "the resultant force on the trolley is zero throughout";
+    let content = CONTENT.replace("SECRETVERDICT", answer).replace(
+        "#element",
+        &format!("#doc(subject: \"{answer}\")\n\n#element"),
+    );
+    let template = render("body: slot(stem) box(field(verdict));");
+    for (rules, leaks) in [("task box { display: hidden; }\n", 1), ("", 0)] {
+        let world = world_of(&template, rules, &content);
+        for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+            let found = folio::check_leaks(&world, target, Some(&name("paper")), None).unwrap();
+            let codes: Vec<_> = found.iter().filter_map(|d| d.code.as_deref()).collect();
+            assert_eq!(codes, vec![LEAK_TEXT; leaks], "{target:?}: {found:?}");
+        }
+    }
+}
+
+const SENTENCE: &str = "the resultant force on the trolley is zero throughout";
+
+/// The leaks found when the verdict is a sentence that the document's
+/// subject repeats, by the paper's rules.
+fn subject_leaks(template: &str, rules: &str) -> usize {
+    let content = CONTENT.replace("SECRETVERDICT", SENTENCE).replace(
+        "#element",
+        &format!("#doc(subject: \"{SENTENCE}\")\n\n#element"),
+    );
+    let world = world_of(template, rules, &content);
+    folio::check_leaks(&world, Target::Pdf, Some(&name("paper")), None)
+        .unwrap()
+        .len()
+}
+
+/// So are those of a field in a line, a label or a trailer.
+#[test]
+fn text_hidden_in_a_line_is_a_leak_elsewhere() {
+    let line = render("body: slot(stem) box(\"Rule: \" strong(field(verdict)));");
+    for mode in ["hidden", "none", "placeholder(\"[blank]\")"] {
+        assert_eq!(
+            subject_leaks(&line, &format!("task strong {{ display: {mode}; }}\n")),
+            1,
+            "{mode}"
+        );
+    }
+    assert_eq!(subject_leaks(&line, ""), 0);
+
+    let label =
+        render("body: slot(stem) box(shape(circle((0, 0), 1), label: field(verdict)) field(law));");
+    assert_eq!(
+        subject_leaks(&label, "task shape label { display: none; }\n"),
+        1
+    );
+    assert_eq!(subject_leaks(&label, ""), 0);
+
+    // A trailer that hides something else does not hide that the template
+    // hides the verdict, and one that shows the verdict shows it.
+    let both = |trailer: &str| {
+        format!(
+            "{}task {{ trailer: {trailer}; }}\n",
+            render("body: slot(stem) box(field(verdict));")
+        )
+    };
+    let rules = "task box { display: hidden; }\ntask strong { display: hidden; }\n";
+    assert_eq!(subject_leaks(&both("strong(\"mark\")"), rules), 1);
+    assert_eq!(subject_leaks(&both("field(verdict)"), rules), 0);
+}
+
+/// Words of the template that one element hides and another shows are no
+/// leak.
+#[test]
+fn words_of_a_template_that_another_element_shows_are_no_leak() {
+    let words = "Show every step of your working in the space provided below";
+    let content = format!("{CONTENT}\n#task(class: \"open\")[#stem[Two.] #answer[Three.]]\n");
+    let world = world_of(
+        &render(&format!("body: slot(stem) box(\"{words}\");")),
+        "task.open box { display: hidden; }\n",
+        &content,
+    );
+    let found = folio::check_leaks(&world, Target::Pdf, Some(&name("paper")), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// Its space is not taken a second time after the body.
+#[test]
+fn a_space_part_shown_in_a_line_too_keeps_one_space() {
+    let part = "task > answer { display: space; rule-lines: 3; rule-spacing: 10mm; }\n";
+    let hidden = format!("{part}task box {{ display: hidden; }}\n");
+    let once = world(&render("body: slot(stem) box(slot(answer));"), &hidden);
+    let twice = world(
+        &render("body: slot(stem) field(answer) box(slot(answer));"),
+        &hidden,
+    );
+    let after = |world: &World| place(&pages(world, "paper"), "After").1.to_pt();
+    assert!((after(&once) - after(&twice)).abs() < 0.01);
+}
+
+/// `visibility: hidden` draws nothing of the block either.
+#[test]
+fn an_invisible_node_draws_no_grid() {
+    let shapes = |mode: &str| {
+        let world = world(
+            &render("body: slot(stem) box(slot(answer));"),
+            &format!("task box {{ background-grid: 5mm; {mode} }}\n"),
+        );
+        folio::pages(&world, Target::Pdf, Some(&name("paper")))
+            .unwrap()
+            .unwrap()
+            .pages
+            .iter()
+            .map(|page| format!("{:?}", page.fragment).matches("Shape").count())
+            .sum::<usize>()
+    };
+    assert!(shapes("") > 0);
+    assert_eq!(shapes("visibility: hidden;"), 0);
+    assert_eq!(shapes("display: hidden;"), 0);
+}
+
+/// A placeholder in the line of a run-in element runs in.
+#[test]
+fn a_placeholder_in_a_run_in_element_stays_in_the_line() {
+    let content = "#element lead() { kind: block; body: inline }\n\n\
+                   #lead[SECRETLEAD]\n\nText after it.\n";
+    let world = world_of(
+        "lead { display: run-in; }\nrender lead { body: strong(slot()); }\n",
+        "lead strong { display: placeholder(\"[blank]\"); }\n",
+        content,
+    );
+    assert_nothing_leaks(&world, "run-in");
+    assert_eq!(diagnostics(&world), [] as [String; 0]);
+    let paper = pages(&world, "paper");
+    assert_eq!(place(&paper, "[blank]").1, place(&paper, "Text").1);
+}
+
+/// A hidden header stays inside its element's frame in Word: the header
+/// and the body are rows of one table, as where it is shown.
+#[test]
+fn a_hidden_header_stays_in_its_frame_in_word() {
+    let template = format!(
+        "task {{ border: 1pt solid; padding: 2mm; }}\n{}",
+        render("header: field(law); body: slot(stem);")
+    );
+    for rules in [
+        "",
+        "task header { display: hidden; }\n",
+        "task header { display: space; }\n",
+        "task header { display: placeholder(\"[blank]\"); }\n",
+    ] {
+        let world = world(&template, rules);
+        let compiled = folio::compile(&world, Target::Docx, Some(&name("paper"))).unwrap();
+        let bytes = compiled.output.unwrap().to_vec();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut document = String::new();
+        (archive.by_name("word/document.xml").unwrap())
+            .read_to_string(&mut document)
+            .unwrap();
+        assert_eq!(
+            document.matches("</w:tr>").count(),
+            2,
+            "{rules}: {document}"
+        );
+    }
+}
+
+/// A rule that hides a header hides a part named `header` too: the header
+/// keeps the space of both once, wherever the template shows the part.
+#[test]
+fn a_part_named_header_is_hidden_once() {
+    for template in [
+        "header: field(header); body: slot(stem);",
+        "header: \"Law: \" field(header); body: slot(stem) slot(header);",
+        "body: slot(stem) box(slot(header));",
+    ] {
+        for mode in ["hidden", "space", "placeholder(\"[blank]\")"] {
+            let world = world_of(
+                &render(template),
+                &format!("task header {{ display: {mode}; }}\n"),
+                &CONTENT.replace("law:", "header:"),
+            );
+            assert_nothing_leaks(&world, &format!("{template} {mode}"));
+            if mode == "hidden" && !template.contains("slot(stem) slot") {
+                let after = |variant: &str| place(&pages(&world, variant), "After.");
+                assert_eq!(after("paper"), after("key"), "{template}");
+            }
+        }
+    }
+}
+
+/// Neither does one that a node in a line held first.
+#[test]
+fn content_a_node_in_a_line_holds_is_not_shown_by_a_later_one() {
+    let template = render("body: slot(stem) box(strong(field(law))) box(slot(law) \"end\");");
+    for mode in ["hidden", "space", "placeholder(\"[blank]\")"] {
+        let world = world(&template, &format!("task strong {{ display: {mode}; }}\n"));
+        assert_nothing_leaks(&world, mode);
+        assert!(shown(&pages(&world, "paper")).contains("end"));
+    }
+    // What a node before it shows stays shown.
+    let template = render("body: slot(stem) box(slot(law)) box(strong(field(law)) \"end\");");
+    let world = world(&template, "task strong { display: hidden; }\n");
+    assert!(shown(&pages(&world, "paper")).contains("SECRETLAW"));
+}
+
+/// A label shows none of the content that a node holds, wherever it stands.
+#[test]
+fn a_label_shows_nothing_of_held_content() {
+    let disc = "stack(shape(circle((0, 0), 1), label: field(law)))";
+    for body in [
+        format!("body: slot(stem) box(slot(law)) {disc};"),
+        format!("body: slot(stem) {disc} box(slot(law));"),
+        format!("body: slot(stem) {disc} box(strong(field(law)));"),
+    ] {
+        for rules in [
+            "task box, task strong { display: hidden; }\n",
+            "task box, task strong { display: placeholder(\"[blank]\"); }\n",
+        ] {
+            let world = world(&render(&body), rules);
+            assert!(shown(&pages(&world, "key")).contains("SECRETLAW"));
+            assert_nothing_leaks(&world, &body);
+        }
+    }
+}
+
+/// The template of a note is set in blocks, which keep their room in the
+/// margin.
+#[test]
+fn a_hidden_node_of_a_margin_note_keeps_its_room() {
+    let content = "#element rem(more: str) { kind: note; body: blocks }\n\n\
+                   Text#rem(more: \"MORE\")[SECRETNOTE] here.\n\nAfter.\n";
+    let world = world_of(
+        "page { margin-outer: 60mm; margin-column: outer width 45mm; }\n\
+         render rem { body: \"Note\" box(slot()) field(more); }\n",
+        "rem box { display: hidden; }\n",
+        content,
+    );
+    assert_nothing_leaks(&world, "note");
+    assert_eq!(diagnostics(&world), [] as [String; 0]);
+    for word in ["Note", "MORE"] {
+        assert_same_place(&world, word);
+    }
+}
+
+/// Lists show of a title what the page shows: nothing of a hidden one, and
+/// the text that stands for one replaced.
+#[test]
+fn lists_follow_the_nodes_that_hold_a_title() {
+    let figures = |rules: &str| {
+        let world = world_of(
+            "figure { placement: here; }\n\
+             render figure { body: slot() box(field(caption)); }\n",
+            rules,
+            "#list-of(target: figure)\n\n#figure(caption: [SECRETCAPTION])[Inside]\n",
+        );
+        assert!(shown(&pages(&world, "key")).starts_with("SECRETCAPTION"));
+        shown(&pages(&world, "paper"))
+    };
+    assert_eq!(figures("figure box { display: hidden; }\n"), "Inside");
+    let replaced = figures("figure box { display: placeholder(\"[gap]\"); }\n");
+    assert!(replaced.starts_with("[gap]"), "{replaced}");
+
+    let headings = |rules: &str| {
+        let world = world_of(
+            "render heading { body: counter() \" \" box(slot()); }\n",
+            rules,
+            "#outline(target: heading)\n\n= SECRETTITLE\n",
+        );
+        shown(&pages(&world, "paper"))
+    };
+    let replaced = headings("heading box { display: placeholder(\"[gap]\"); }\n");
+    assert_eq!(replaced.matches("[gap]").count(), 2, "{replaced}");
+    let hidden = headings("heading box { display: hidden; }\n");
+    assert!(!hidden.contains("SECRET"), "{hidden}");
+}
+
+/// A list with a body shows a field as the element's template does: nothing
+/// of one that a hidden node alone shows.
+#[test]
+fn a_list_with_a_body_leaves_out_a_hidden_field() {
+    let content = format!("{CONTENT}\n#list-of(task)[Listed #field(\"verdict\")]\n");
+    let template = render("body: slot(stem) box(field(verdict));");
+    for (rules, count) in [("", 2), ("task box { display: hidden; }\n", 0)] {
+        let shown = shown(&pages(&world_of(&template, rules, &content), "paper"));
+        assert!(shown.contains("Listed"), "{rules}: {shown}");
+        assert_eq!(
+            shown.matches("SECRETVERDICT").count(),
+            count,
+            "{rules}: {shown}"
+        );
+    }
+}
+
+/// A package's element that shows only a placeholder's text exports it, in
+/// a block or in a line.
+#[test]
+fn a_placeholder_is_content_to_a_mapping() {
+    for node in ["strong", "box"] {
+        let mut world = world_of(
+            &format!("render house.lead {{ body: {node}(slot()); }}\n"),
+            &format!("house.lead {node} {{ display: placeholder(\"[blank]\"); }}\n"),
+            "#house.lead[SECRETLEAD]\n",
+        );
+        let manifest = world.manifest_text().to_string();
+        world
+            .set_manifest(&format!(
+                "{manifest}\n[components]\n\"@school/house\" = {{ path = \"house\" }}\n"
+            ))
+            .unwrap();
+        world
+            .set_file(
+                "house/folio-package.toml",
+                b"[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
+                  folio-component = \"1\"\nedition = \"2027\"\n\n\
+                  [mappings.lead]\nfallback = \"text\"\n"
+                    .to_vec(),
+            )
+            .unwrap();
+        world
+            .set_source(
+                "house/lib.fol",
+                "#element lead() { kind: block; body: inline }\n",
+            )
+            .unwrap();
+        for target in [Target::Docx, Target::Pptx] {
+            let compiled = folio::compile(&world, target, Some(&name("paper"))).unwrap();
+            let text =
+                folio_ooxml::extract::extract_text(compiled.output.as_deref().unwrap()).unwrap();
+            let text = format!("{text:?}");
+            assert!(
+                text.contains("[blank]") && !text.contains("SECRET"),
+                "{text}"
+            );
+        }
+    }
+}
+
+/// Content a node in a line holds is not shown after a header without a
+/// body, nor by a later node of an inline element's template.
+#[test]
+fn content_held_without_a_block_stays_held() {
+    let header = render("header: \"H \" strong(field(law));");
+    let world = world_of(
+        &header,
+        "task strong { display: hidden; }\n",
+        "#element task(law: content) { kind: block; body: blocks }\n\n\
+         #task(law: [SECRETLAW])[Shown.]\n",
+    );
+    assert_nothing_leaks(&world, "header");
+    assert!(shown(&pages(&world, "paper")).contains("Shown."));
+
+    let content = "#element w(law: content) { kind: inline; body: inline }\n\n\
+                   A #w(law: [SECRETLAW])[word] here.\n";
+    for node in ["box", "row", "stack", "grid", "strong"] {
+        let world = world_of(
+            &format!("render w {{ body: {node}(field(law)) \" mid \" field(law) slot(); }}\n"),
+            &format!("w {node} {{ display: hidden; }}\n"),
+            content,
+        );
+        assert_nothing_leaks(&world, node);
+        assert!(shown(&pages(&world, "paper")).contains("midword"));
+    }
+}
+
+/// A list shows nothing for a title that no text on the page stands for.
+#[test]
+fn a_list_leaves_out_a_title_no_text_stands_for() {
+    for rules in [
+        "figure box { display: hidden; }\n\
+         figure box box { display: placeholder(\"[gap]\"); }\n",
+        "figure box box { display: placeholder(\"\"); }\n",
+    ] {
+        let world = world_of(
+            "figure { placement: here; }\n\
+             render figure { body: slot() box(\"x\" box(field(caption))); }\n",
+            rules,
+            "#list-of(target: figure)\n\n#figure(caption: [SECRETCAPTION])[Inside]\n",
+        );
+        let text = shown(&pages(&world, "paper"));
+        assert!(text.starts_with("Inside"), "{rules}: {text}");
+    }
+}
+
+/// The words of a template are not the element's to hide: a page header
+/// may say them too.
+#[test]
+fn words_of_a_template_elsewhere_in_the_file_are_no_leak() {
+    let words = "Show every step of your working in the space provided below";
+    for mode in ["none", "hidden"] {
+        let world = world(
+            &format!(
+                "page header {{ content: \"{words}\"; }}\n{}",
+                render(&format!("body: slot(stem) box(\"{words}\");"))
+            ),
+            &format!("task box {{ display: {mode}; }}\n"),
+        );
+        assert_no_leak_found(&world);
+    }
+}
+
+#[track_caller]
+fn assert_no_leak_found(world: &World) {
+    for target in [Target::Pdf, Target::Docx, Target::Pptx, Target::Live] {
+        let found = folio::check_leaks(world, target, Some(&name("paper")), None).unwrap();
+        assert!(found.is_empty(), "{target:?}: {found:?}");
+    }
+}
+
+/// A content field that a node hides counts where it is written for the
+/// numbering group, whichever variant hides it.
+#[test]
+fn a_hidden_field_counts_before_those_after_it() {
+    let content = "#element task() {\n  kind: block\n  \
+                   body: slots(law: blocks, note: blocks, stem: blocks)\n}\n\n\
+                   #task[\n  #law[#figure(caption: [One])[A.] <one>]\n  \
+                   #note[#figure(caption: [Two])[B.] <two>]\n  #stem[Stem.]\n]\n\n\
+                   See @two.\n";
+    let world = world_of(
+        &render("body: slot(stem) box(slot(law)) slot(note);"),
+        "task box { display: hidden; }\n",
+        content,
+    );
+    assert_eq!(diagnostics(&world), [] as [String; 0]);
+    for variant in ["paper", "key"] {
+        let text = folio::text(&world, Target::Pdf, Some(&name(variant)))
+            .unwrap()
+            .unwrap();
+        let last = text.paragraphs.last().map(|p| p.shaped.text());
+        assert_eq!(last, Some("See Figure\u{a0}2."), "{variant}");
+    }
+}
+
+/// A list shows no number that a node of the instance's template hides.
+#[test]
+fn a_list_leaves_out_a_hidden_number() {
+    let content = "#element task(marks: int = 0) {\n  kind: block\n  body: blocks\n}\n\n\
+                   #task(marks: 737)[Stem.]\n\n#list-of(task)[Worth #field(\"marks\").]\n";
+    let world = world_of(
+        &render("body: slot(body) box(field(marks));"),
+        "task box { display: hidden; }\n",
+        content,
+    );
+    let last = |variant: &str| {
+        let text = folio::text(&world, Target::Pdf, Some(&name(variant)))
+            .unwrap()
+            .unwrap();
+        let last = text.paragraphs.last().unwrap();
+        last.shaped.text().to_string()
+    };
+    assert!(last("key").contains("737"), "{}", last("key"));
+    assert!(!last("paper").contains("737"), "{}", last("paper"));
+}

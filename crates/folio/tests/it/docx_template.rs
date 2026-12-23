@@ -385,3 +385,22 @@ fn a_shifted_frame_counts_from_the_templates_indent() {
     assert!(style.contains(r#"<w:ind w:right="1"/>"#), "{style}");
     assert!(!style.contains("w:pBdr"), "{style}");
 }
+
+#[test]
+fn a_frame_in_a_style_of_the_templates_stays_words() {
+    // The template's style would stand for the one that sets the text in
+    // from shapes behind it (D-1767-1).
+    let text = "#element method() { kind: block\n body: blocks }\n\
+                #method[One.\n\n$ a = b $\n\nTwo.]\n";
+    for (name, drawn) in [("Question", false), ("Method", true)] {
+        let styles = format!(
+            "{STYLES}method {{ border: 1pt solid #112233; padding: 6pt; export-name: \"{name}\"; }}\n"
+        );
+        let mut world = world(&styles, Some(school()));
+        world.set_source("main.fol", text).unwrap();
+        let (parts, diagnostics) = compile(&world, "sheet", Target::Docx);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let body = part(&parts, "word/document.xml");
+        assert_eq!(body.contains("method backdrop"), drawn, "{name}: {body}");
+    }
+}

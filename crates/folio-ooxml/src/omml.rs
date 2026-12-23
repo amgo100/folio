@@ -157,6 +157,10 @@ pub struct LineNumber {
     /// [`write_numbered`], it is set beside all its lines
     /// ([`write_display_numbered`], #1071).
     pub whole: bool,
+    /// The spaces after it ([`spaces`]), which keep it off the margin: Word
+    /// heeds no indent of an equation's paragraph for its number (measured,
+    /// #1767).
+    pub after: String,
 }
 
 impl LineNumber {
@@ -167,6 +171,7 @@ impl LineNumber {
             bookmark: None,
             parts: Vec::new(),
             whole: false,
+            after: String::new(),
         }
     }
 
@@ -187,8 +192,20 @@ impl LineNumber {
             bookmark: None,
             parts,
             whole: true,
+            after: String::new(),
         }
     }
+}
+
+/// Spaces of Word's math font as wide as `ems`, to the nearest that em
+/// spaces and no-break spaces, 0.22 em wide, make.
+pub fn spaces(ems: f64) -> String {
+    const NARROW: f64 = 0.22;
+    let whole = ems.max(0.0).floor();
+    let rest = ((ems.max(0.0) - whole) / NARROW).round();
+    // As many as the widest page is wide.
+    let whole = "\u{2003}".repeat(whole.min(1440.0) as usize);
+    whole + &"\u{a0}".repeat(rest as usize)
 }
 
 /// A piece of an equation number in its row ([`LineNumber::parts`]), as
@@ -484,7 +501,6 @@ impl Writer<'_, '_> {
             if let Some((id, _)) = &number.bookmark {
                 self.bookmark_end(*id);
             }
-            return;
         }
         for part in &number.parts {
             match part {
@@ -515,6 +531,10 @@ impl Writer<'_, '_> {
                 NumberPart::BookmarkStart { id, name } => self.bookmark_start(*id, name),
                 NumberPart::BookmarkEnd { id } => self.bookmark_end(*id),
             }
+        }
+        if !number.after.is_empty() {
+            self.atom(&number.after, Kind::Text);
+            self.flush();
         }
     }
 

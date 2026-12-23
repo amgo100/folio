@@ -815,8 +815,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                             caps: run.style.caps,
                             hidden: run.style.hidden,
                             baseline: run.style.baseline,
-                            // The room kept for an icon (D-1642-3).
+                            // The room kept for an icon (D-1642-3), and
+                            // a horizontal space (D-1345-4), in the size
+                            // its spacing makes up the width at.
                             spacing: run.style.spacing,
+                            size: run.style.size.filter(|_| {
+                                run.style.spacing.is_some() && run.text.trim().is_empty()
+                            }),
                             ..TextStyle::default()
                         };
                     }
@@ -1450,32 +1455,31 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         })
     };
     // A slide taller than its page, whose pictures would run past its foot.
+    let before = |picture: Location| {
+        let block = cx.blocks.get(&picture);
+        match block.and_then(|block| grid::alignment(props, &block.style)) {
+            Some(folio_ooxml::deck::Align::Center) => 0.5,
+            Some(folio_ooxml::deck::Align::End) => 1.0,
+            _ => 0.0,
+        }
+    };
     let smaller = tall::fit_pictures(
         &deck_slides,
         scale,
         (&mut boxes, &mut extents),
         (&mut step_boxes, &mut step_extents),
         (&cx.in_text, &cx.opened),
-        (
-            |picture| {
-                let block = cx.blocks.get(&picture);
-                match block.and_then(|block| grid::alignment(props, &block.style)) {
-                    Some(folio_ooxml::deck::Align::Center) => 0.5,
-                    Some(folio_ooxml::deck::Align::End) => 1.0,
-                    _ => 0.0,
-                }
-            },
-            |text, opens| {
-                let block = cx.blocks.get(&text);
-                let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
-                let half = if opens { 0 } else { leading / 2 };
-                half + line_sets.get(&text).map_or(0, LineSet::lower)
-            },
-        ),
+        (before, |text, opens| {
+            let block = cx.blocks.get(&text);
+            let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
+            let half = if opens { 0 } else { leading / 2 };
+            half + line_sets.get(&text).map_or(0, LineSet::lower)
+        }),
     );
-    for (location, group) in smaller {
-        // Shapes' text keeps its size as they are made smaller, so a
-        // drawing written as shapes is its picture here.
+    // Their drawings are drawn again at that size, their text at its own.
+    refit::redraw(db, build, &smaller, (&mut boxes, &mut step_boxes), &before);
+    for (location, group, _) in smaller {
+        // A drawing written as shapes is its picture here.
         let drafts = deck_slides.iter_mut().filter(|made| made.group == group);
         for item in drafts.flat_map(|made| &mut made.free) {
             if item.location == location
@@ -6765,7 +6769,7 @@ impl<'a> Cx<'a> {
                 .any(|n| matches!(n, Node::Element(e) if folio_core::model::is_block(e.kind)))
         };
         let mut inline = NoteText::default();
-        for node in content.nodes() {
+        for node in folio_core::eval::read_nodes(content.nodes()) {
             match node {
                 Node::Element(element) if folio_core::model::is_block(element.kind) => {
                     out.push(std::mem::take(&mut inline));
@@ -6827,7 +6831,7 @@ impl<'a> Cx<'a> {
     }
 
     fn plain_content(&self, content: &Content, font: Option<&str>, out: &mut NoteText) {
-        for node in content.nodes() {
+        for node in folio_core::eval::read_nodes(content.nodes()) {
             self.plain_node(node, font, out);
         }
     }
@@ -7022,6 +7026,7 @@ impl<'a> Cx<'a> {
                                     style: TextStyle {
                                         hidden,
                                         baseline: None,
+                                        spacing: None,
                                         ..last.style
                                     },
                                     provenance,
@@ -7681,6 +7686,7 @@ impl<'a> Cx<'a> {
                 italic: style.italic.or(full.italic).unwrap_or(false),
                 caps: style.caps.or(full.caps).unwrap_or(false),
                 baseline: style.baseline.or(full.baseline).unwrap_or(0),
+                spacing: style.spacing.unwrap_or(0),
                 hidden: style.hidden,
             }
         };
@@ -8779,7 +8785,14 @@ impl<'a> Cx<'a> {
         };
         // And the space after the marker, however it is written.
         if skip > 0 {
-            skip += text[skip..].len() - text[skip..].trim_start().len();
+            let blank = text[skip..].len() - text[skip..].trim_start().len();
+            // A horizontal space that starts the item stays (SPEC §4.2).
+            let segments = paragraph.paragraph.segments.iter();
+            let gap = segments
+                .zip(&paragraph.segments)
+                .find(|(segment, style)| style.gap.is_some() && segment.range.start >= skip)
+                .map_or(text.len(), |(segment, _)| segment.range.start);
+            skip = (skip + blank).min(gap);
         }
         // Where the text the step's unreached pauses hide starts, as the
         // text stage recorded the pauses' places (SPEC §10.1).
@@ -9126,6 +9139,11 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        // A line that ends at a horizontal space drops it
+                        // (SPEC §4.2).
+                        if crate::office_shapes::dropped_gap(text, from..to, style) {
+                            continue;
+                        }
                         // PowerPoint sets capitals itself (`cap`), but has
                         // no small letters of its own: they are written so
                         // (D-1339-1), with
@@ -9225,6 +9243,7 @@ impl<'a> Cx<'a> {
                             .is_some()
                             .then(|| fonts.refer(&run_style(self.props, &style.style)));
                         let now = self.step_text(location, &style.style);
+                        let segment_style = style;
                         let mut style = fonts.refer(&now);
                         shown.apply(&mut style);
                         raised_size(&mut style);
@@ -9264,14 +9283,32 @@ impl<'a> Cx<'a> {
                                 provenance: id,
                             });
                         }
+                        // A horizontal space is one space, as wide as it is
+                        // by its character spacing (D-1345-4).
+                        let size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
+                        let spacing = crate::office_shapes::gap_spacing(
+                            segment_style,
+                            piece.chars().next(),
+                            size,
+                            self.faces,
+                        );
+                        if let Some(spacing) = spacing {
+                            style.spacing = Some((spacing * 100.0).round() as i32);
+                        }
                         if inset != 0 {
                             style.spacing = Some(style.spacing.unwrap_or(0) + inset);
+                        }
+                        let mut written = diff(&style, base);
+                        // It says its size, so that the look a template or
+                        // the master gives the text does not change it.
+                        if spacing.is_some() {
+                            written.size = style.size;
                         }
                         push_run_after(
                             &mut runs,
                             DeckRun {
                                 text: piece,
-                                style: diff(&style, base),
+                                style: written,
                                 provenance: id,
                             },
                             barrier,
@@ -9315,14 +9352,15 @@ impl<'a> Cx<'a> {
         }
         // A footnote anchor's marker, where a note is not shown, leaves
         // trailing spaces; PowerPoint's text needs no trailing space.
-        if maths.last().is_none_or(|m| m.at < runs.len())
+        while maths.last().is_none_or(|m| m.at < runs.len())
             && let Some(last) = runs.last_mut()
         {
             let trimmed = last.text.trim_end_matches(blank).len();
             last.text.truncate(trimmed);
-            if last.text.is_empty() {
-                runs.pop();
+            if !last.text.is_empty() {
+                break;
             }
+            runs.pop();
         }
         runs
     }
@@ -9812,7 +9850,9 @@ fn line_count(fragment: &Fragment) -> usize {
 
 /// Where the first line of a fragment's own text starts, whose first
 /// characters are `marker`, and where what follows the marker does: words,
-/// a picture or a formula. `None` where its text does not start with it.
+/// a picture, a formula or a horizontal space, which starts a line as a
+/// no-break space (SPEC §4.2) and is written in the text. `None` where its
+/// text does not start with it.
 fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
     let line = fragment.first_baseline;
     let mut items: Vec<_> = fragment
@@ -9826,6 +9866,8 @@ fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
         .collect();
     items.sort_by(|(a, _), (b, _)| a.x.to_pt().total_cmp(&b.x.to_pt()));
     let mut left = marker.trim_end();
+    // The spaces that part it from the text, one where it names none.
+    let mut parting = marker[left.len()..].chars().count().max(1);
     let mut start = None;
     let mut end = Abs::zero();
     for (at, item) in items {
@@ -9843,8 +9885,10 @@ fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
                 .get(glyph.range.start as usize..glyph.range.end as usize)?;
             if !left.is_empty() {
                 left = left.strip_prefix(text)?;
-            } else if !text.trim_start().is_empty() {
+            } else if !text.trim_start().is_empty() || (parting == 0 && text == "\u{a0}") {
                 return Some((start?, x));
+            } else {
+                parting = parting.saturating_sub(1);
             }
             x += glyph.x_advance.at(run.size);
         }
@@ -10938,6 +10982,7 @@ mod furniture;
 mod grid;
 mod motion;
 mod native;
+mod refit;
 mod tall;
 
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per

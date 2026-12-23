@@ -106,7 +106,7 @@ use crate::style::{
     Child, ComputedStyle, PropId, Properties, Styled, StyledNode, content_elements, styled_children,
 };
 use crate::variants::collect::{Link, Numbered};
-use crate::variants::select::{Measure, Space};
+use crate::variants::select::{Measure, Space, WithheldTitle};
 
 /// The no-break space between a word and its number, and after a marker,
 /// so that neither is left alone at the end of a line.
@@ -1518,7 +1518,15 @@ impl Walk<'_> {
             kept || role == crate::text::LayoutRole::Float || element.kind == ElementKind::Float;
         self.in_float += usize::from(float);
         self.held += usize::from(holds);
+        // What a block of its template measures is counted before the
+        // fields after it (D-880-1).
+        let mut kept = self.kept_nodes(element.location, node);
         for (child, child_node) in styled_children(element, node) {
+            let field = match child {
+                Child::Element(_) => folio_component::BODY,
+                Child::Part(name, _) => name,
+            };
+            self.measured_nodes(&mut kept, Some(field));
             match child {
                 Child::Element(child) => self.element(child, child_node),
                 Child::Part(name, content) => {
@@ -1536,6 +1544,7 @@ impl Walk<'_> {
                 }
             }
         }
+        self.measured_nodes(&mut kept, None);
         self.in_float -= usize::from(float);
         self.held -= usize::from(holds);
         self.measured(element.location, None);
@@ -1545,14 +1554,55 @@ impl Walk<'_> {
         self.close_scopes(scoped);
     }
 
+    /// The blocks of an element's render template that keep a space and
+    /// measure what they place, by the location and part of each.
+    fn kept_nodes(&self, element: Location, node: &StyledNode) -> Vec<(Location, Option<Name>)> {
+        let Some(expansion) = node.template.as_ref().filter(|t| t.withheld.is_some()) else {
+            return Vec::new();
+        };
+        self.kept_blocks(element, &expansion.spaces())
+    }
+
+    fn kept_blocks(
+        &self,
+        element: Location,
+        blocks: &[crate::style::TemplateBlock],
+    ) -> Vec<(Location, Option<Name>)> {
+        let key = |block: &crate::style::TemplateBlock| {
+            let at = block.space?.location(element);
+            Some((at, Name::new(block.kind.part())))
+        };
+        let keys = blocks.iter().filter_map(key);
+        keys.filter(|key| self.spaces.contains_key(key)).collect()
+    }
+
+    /// Resolves what the blocks `kept` measure that comes before the field
+    /// `field` of their element, or all that is left with `None`, and takes
+    /// them off `kept`.
+    fn measured_nodes(&mut self, kept: &mut Vec<(Location, Option<Name>)>, field: Option<&str>) {
+        let due = |key: &(Location, Option<Name>)| {
+            let Some(Measure::Node(node)) = self.spaces.get(key).and_then(|s| s.measure.as_ref())
+            else {
+                return true;
+            };
+            field.is_none_or(|field| node.before.iter().any(|f| f == field))
+        };
+        let (now, later) = std::mem::take(kept).into_iter().partition(due);
+        *kept = later;
+        let now: Vec<_> = now;
+        for (location, part) in now {
+            self.measured(location, part);
+        }
+    }
+
     /// Resolves the content that the space of an element instance, or of
     /// its part, measures (SPEC §6.3), as where it is shown: its counters
     /// go on from those of the space, so that its markers and references
     /// have the text they would have there. The rest of the document does
     /// not count it: the counters, lists and labels are restored after
-    /// it, its footnotes are not numbered and its queries not answered,
-    /// its labels are seen only by references in measured content, and it
-    /// reports nothing.
+    /// it, its footnotes are not numbered and of its queries only those of
+    /// entries answered, its labels are seen only by references in measured
+    /// content, and it reports nothing.
     fn measured(&mut self, location: Location, part: Option<Name>) {
         // A numbering group's common tree holds the content where a
         // variant shows it, so it is counted there already.
@@ -1579,10 +1629,28 @@ impl Walk<'_> {
         let measuring = std::mem::replace(&mut self.measuring, true);
         // The space's own element was counted where it stands; only what
         // it held is walked.
-        let (content, node): (Vec<&Element>, &StyledNode) = match measure {
-            Measure::Element(shown, node) => {
+        let whole = match measure {
+            Measure::Element(shown, node) => Some((shown, node)),
+            Measure::Node(measured) => Some((&measured.element, &measured.node)),
+            Measure::Part(..) => None,
+        };
+        let (content, node): (Vec<&Element>, &StyledNode) = match (measure, whole) {
+            (_, Some((shown, node))) => {
+                let mut kept = match measure {
+                    Measure::Node(measured) => {
+                        let mut inner = Vec::new();
+                        crate::style::spaces_in(&measured.block.children, &mut inner);
+                        self.kept_blocks(shown.location, &inner)
+                    }
+                    _ => self.kept_nodes(shown.location, node),
+                };
                 let children = styled_children(shown, node);
                 for (child, child_node) in children {
+                    let field = match child {
+                        Child::Element(_) => folio_component::BODY,
+                        Child::Part(name, _) => name,
+                    };
+                    self.measured_nodes(&mut kept, Some(field));
                     match child {
                         Child::Element(child) => self.element(child, child_node),
                         Child::Part(name, content) => {
@@ -1596,9 +1664,11 @@ impl Walk<'_> {
                         }
                     }
                 }
+                self.measured_nodes(&mut kept, None);
                 (Vec::new(), node)
             }
-            Measure::Part(content, node) => (content_elements(content).collect(), node),
+            (Measure::Part(content, node), _) => (content_elements(content).collect(), node),
+            _ => return,
         };
         let mut kids = StyledChildren::new(node);
         for child in content {
@@ -1612,8 +1682,17 @@ impl Walk<'_> {
         self.out.labels.truncate(labels);
         self.out.footnotes.truncate(footnotes);
         // Its queries are not answered: their text is left out of what
-        // layout measures.
-        self.pending_queries.truncate(queries);
+        // layout measures. But those of the entry of a list or a collection
+        // are, which read only what the entry is of, as a hidden line
+        // *Question 3(b)* takes the room of its number.
+        let measured = self.pending_queries.split_off(queries);
+        self.pending_queries
+            .extend(measured.into_iter().filter(|q| {
+                matches!(
+                    q.kind,
+                    query::Kind::Value { .. } | query::Kind::FullNumber { .. }
+                )
+            }));
         for r in &mut self.refs[refs..] {
             r.quiet = true;
         }
@@ -1863,6 +1942,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: target.clone(),
             kind,
         });
@@ -1899,6 +1979,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target,
             kind: query::Kind::Value {
                 instance,
@@ -1933,6 +2014,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: EcoString::new(),
             kind: query::Kind::FullNumber {
                 word: word.map(|(word, _)| capitalise(&word)),
@@ -1990,6 +2072,23 @@ impl Walk<'_> {
             query::ListValue::Term(word) => return (text_pieces(word.clone()), None),
             query::ListValue::Field(field) => field,
         };
+        // What the nodes of its own template hide (D-880-1).
+        let selected = crate::pipeline::select(self.db, self.build.base(self.db)).as_ref();
+        let withheld = selected.into_iter().flat_map(|s| &s.withheld);
+        for of in withheld.filter(|of| of.location == element.location) {
+            if of.fields.iter().any(|name| name.as_str() == field.as_str()) {
+                return Default::default();
+            }
+            let title = match written.field("caption") {
+                Some(Value::Content(_)) => "caption",
+                _ => folio_component::BODY,
+            };
+            if let WithheldTitle::Replaced(text) = &of.title
+                && field == title
+            {
+                return (text_pieces(text.clone()), None);
+            }
+        }
         let project = self.build.project(self.db);
         let value = match element.field(field) {
             Some(value) => value.clone(),
@@ -2076,6 +2175,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: element.name.to_string().into(),
             kind: query::Kind::Aggregate {
                 namespace: namespace.clone(),
@@ -2112,6 +2212,7 @@ impl Walk<'_> {
         // Only the instances the build styled are shown, so only they are
         // listed.
         let mut shown = HashSet::new();
+        let mut stands: HashMap<Location, EcoString> = HashMap::new();
         if pending
             .iter()
             .any(|q| matches!(q.kind, query::Kind::List { .. }))
@@ -2134,6 +2235,19 @@ impl Walk<'_> {
                     .filter(|s| s.part.as_ref().is_none_or(|p| p.as_str() == "caption"))
                 {
                     shown.remove(&space.location);
+                }
+                // So has one whose title a node of its template withholds,
+                // unless a placeholder's text stands for it (D-880-1).
+                for of in &selected.withheld {
+                    match &of.title {
+                        WithheldTitle::Shown => {}
+                        WithheldTitle::Hidden => {
+                            shown.remove(&of.location);
+                        }
+                        WithheldTitle::Replaced(text) => {
+                            stands.insert(of.location, text.clone());
+                        }
+                    }
                 }
             }
         }
@@ -2198,7 +2312,9 @@ impl Walk<'_> {
             });
             let pieces = match written.and_then(|w| Some((*in_root.get(&w.location)?, *w))) {
                 Some(pair) => {
+                    let measuring = std::mem::replace(&mut self.measuring, q.quiet);
                     let (pieces, paged) = self.list_value(pair, q.span, show, *number, lang);
+                    self.measuring = measuring;
                     self.out
                         .paged_values
                         .extend(paged.map(|source| PagedValue { query: i, source }));
@@ -2250,7 +2366,10 @@ impl Walk<'_> {
                                 let query::Title {
                                     pieces: title,
                                     no_alt: images,
-                                } = query::title(element, &reader);
+                                } = match stands.get(&element.location) {
+                                    Some(text) => query::Title::of_text(text),
+                                    None => query::title(element, &reader),
+                                };
                                 let title = if *drop_stop {
                                     query::drop_stop(title)
                                 } else {
