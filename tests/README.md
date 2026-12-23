@@ -762,4 +762,5 @@ session holds 110 MB once the reference document is compiled, 1,080 MB
 once it is laid out for the editor and 1,630 MB once it is laid out again
 with the pages before still held: the caret map of 100 pages, whose JSON
 is 41 MB as text and far more as the tree the core keeps, is most of the
-memory and of the time of `structural-figure`.
+memory and of the time of `structural-figure` (#1906). The PowerPoint
+export is #1907.
