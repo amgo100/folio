@@ -2718,12 +2718,12 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="grid"/>
-              <w:tblW w:type="dxa" w:w="4300"/>
+              <w:tblW w:type="dxa" w:w="1253"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="612"/>
-              <w:gridCol w:w="3688"/>
+              <w:gridCol w:w="641"/>
             </w:tblGrid>
             <w:tr>
               <w:trPr>
@@ -2744,7 +2744,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="3688"/>
+                  <w:tcW w:type="dxa" w:w="641"/>
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
