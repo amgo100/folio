@@ -660,7 +660,10 @@ struct Writer<'a, 'w> {
     style: Style,
     /// Whether the nodes written now are in a script or a limit.
     script: bool,
-    /// Whether the alignment points written now part a case.
+    /// Whether the rows of an array written now are cases, whose parts each
+    /// start at one place. An array sets what is before an odd `&` flush
+    /// right at it and what follows flush left, so each part starts with one,
+    /// and an even one ends it.
     cases: bool,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
@@ -751,7 +754,15 @@ impl Writer<'_, '_> {
                     self.line_number(number);
                     self.w.end("m:e");
                 }
-                None => self.arg("m:e", row.nodes(), align),
+                None => {
+                    self.w.start("m:e", &[]);
+                    if self.cases {
+                        self.atom("&", Kind::Mark);
+                    }
+                    self.row(row.nodes(), align);
+                    self.flush();
+                    self.w.end("m:e");
+                }
             }
         }
         self.w.end("m:eqArr");
@@ -944,7 +955,7 @@ impl Writer<'_, '_> {
             Node::AlignPoint(_) => {
                 if align && self.cases {
                     self.atom(CASES_SPACE, Kind::Text);
-                    self.atom("&", Kind::Mark);
+                    self.atom("&&", Kind::Mark);
                 } else if align {
                     self.atom("&", Kind::Mark);
                 }

@@ -100,10 +100,11 @@ fn quoted_text_and_cases_keep_their_spaces() {
             r"\left( \text{A} \middle| \text{B} \right)",
             "A\u{2004}\u{2004}B",
         ),
-        // A case's parts, each a quad from the last; not aligned lines.
+        // A case's parts, each a quad from the last and all starting at one
+        // place; not aligned lines.
         (
             r"\begin{cases} x & \text{if} y \\ 0 & z \end{cases}",
-            "x\u{2003}&\u{2004}if\u{2004}y0\u{2003}&z",
+            "&x\u{2003}&&\u{2004}if\u{2004}y&0\u{2003}&&z",
         ),
         (r"a &= b \\ c &= d", "a&=bc&=d"),
     ] {
