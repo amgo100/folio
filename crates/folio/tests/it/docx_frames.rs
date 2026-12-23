@@ -1133,7 +1133,8 @@ fn ruled_lines_in_shapes_stay_inside_them() {
     let mut sides: Vec<_> = ruled.iter().map(|p| set_in(&sheet, p)).collect();
     sides[..2].sort_unstable();
     sides[2..].sort_unstable();
-    assert_eq!(sides, [(140, 140), (140, 141), (0, 0), (0, 1)]);
+    // Word draws each rule 1.5pt past its paragraph's ends (D-1924-1).
+    assert_eq!(sides, [(170, 170), (170, 171), (30, 30), (30, 31)]);
 }
 
 /// How far in a paragraph starts and ends, by its style in `sheet` and what
@@ -1174,7 +1175,8 @@ fn shapes_frame_ruled_lines() {
     assert_eq!((height(lines[0]), height(lines[1])), (400 - 10 + 140, 390));
     let mut both = [set_in(&sheet, lines[0]), set_in(&sheet, lines[1])];
     both.sort_unstable();
-    assert_eq!(both, [(140, 140), (140, 141)]);
+    // Word draws each rule 1.5pt past its paragraph's ends (D-1924-1).
+    assert_eq!(both, [(170, 170), (170, 171)]);
     // The shapes hang on the first.
     assert!(lines[0].contains("outer backdrop"), "{document}");
     assert!(!lines[1].contains("wp:anchor"), "{document}");
@@ -1223,7 +1225,10 @@ fn shapes_frame_ruled_lines_below_text() {
     let lines = ruled(&document);
     assert_eq!(lines.len(), 2, "{document}");
     for line in lines {
-        assert_eq!((set_in(&sheet, line).0, said(line, "", "line")), (140, 390));
+        assert_eq!(
+            (set_in(&sheet, line).0, said(line, "", "line")),
+            (140 + 30, 390)
+        );
     }
     assert_eq!(left_out(&world), Vec::<String>::new());
 }
@@ -1287,7 +1292,7 @@ fn ruled_lines_around_a_float_do_not_join() {
         .filter(|p| !p.contains("wps:txbx"))
         .collect();
     let ends: Vec<i64> = own.iter().map(|p| said(p, "", "right")).collect();
-    assert!(ends.contains(&0) && ends.contains(&1), "{ends:?}");
+    assert!(ends.contains(&30) && ends.contains(&31), "{ends:?}");
 }
 
 #[test]
@@ -1298,7 +1303,7 @@ fn a_footnotes_ruled_line_leaves_the_bodys_apart() {
     let ends: Vec<i64> = (ruled(&document).iter())
         .map(|p| said(p, "", "right"))
         .collect();
-    assert_eq!(ends, [0, 1], "{document}");
+    assert_eq!(ends, [30, 31], "{document}");
 }
 
 #[test]
@@ -1436,7 +1441,9 @@ fn ruled_lines_in_a_narrow_frame_stay_inside_it() {
     let ruled = (document.split("<w:p>")).find(|p| p.contains("<w:pBdr><w:bottom"));
     let ruled = ruled.unwrap();
     for side in ["left", "right"] {
-        assert_eq!(said(ruled, "", side), said(one, style, side), "{ruled}");
+        // Word draws the rule 1.5pt past them (D-1924-1).
+        let text = said(one, style, side);
+        assert_eq!(said(ruled, "", side), text + 30, "{ruled}");
     }
 }
 

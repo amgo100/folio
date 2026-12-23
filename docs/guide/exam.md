@@ -266,6 +266,10 @@ parts and leaves out the question's own text, so a row holds the number,
 the answer, the notes for the marker, in a column of their own, and the
 marks.
 
+If you show a part without a template (`template: none`), its number
+stands in its first line on the page. Word hangs it in a column of its
+own, unless you also set `marker-position: inside` on that part.
+
 ## Mark schemes after the paper
 
 A mark scheme written inside its question can be printed at the end of the
