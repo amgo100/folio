@@ -161,10 +161,13 @@ impl ExportKey {
 /// or `None` where it cannot be exported.
 pub type Exported = Option<Arc<(Vec<u8>, LaterBytes)>>;
 
-/// Bytes made when they are first read, on any thread, and kept: the
-/// fallback of a box exported, which the writers have made in the
-/// background (D-1907-2).
-pub type LaterBytes = Arc<LazyLock<Vec<u8>, Box<dyn FnOnce() -> Vec<u8> + Send>>>;
+/// Bytes made when they are first read, on any thread, and kept, or the
+/// message of the panic that making them ended in: the fallback of a box
+/// exported, which the writers have made in the background (D-1907-2).
+pub type LaterBytes = Arc<LazyLock<MadeBytes, Box<dyn FnOnce() -> MadeBytes + Send>>>;
+
+/// What making [`LaterBytes`] gave.
+pub type MadeBytes = Result<Vec<u8>, String>;
 
 /// The fonts of text in SVG images that an export read, by identity: the
 /// font database the writer was given, or `None` for none.

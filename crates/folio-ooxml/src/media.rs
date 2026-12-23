@@ -29,8 +29,12 @@ pub enum Image {
     },
 }
 
-/// Bytes made when they are first read.
-pub type Later = Arc<LazyLock<Vec<u8>, Box<dyn FnOnce() -> Vec<u8> + Send>>>;
+/// Bytes made when they are first read, or the message of the panic that
+/// making them ended in.
+pub type Later = Arc<LazyLock<Made, Box<dyn FnOnce() -> Made + Send>>>;
+
+/// What making [`Later`] bytes gave.
+pub type Made = Result<Vec<u8>, String>;
 
 /// The PNG file of an SVG drawing's fallback, made when it is first read,
 /// on any thread, and kept: drawing and compressing it takes most of the
@@ -41,8 +45,15 @@ pub struct Fallback(Later);
 
 impl Fallback {
     /// The file, which this waits for where another thread is making it.
+    ///
+    /// # Panics
+    ///
+    /// When making it panicked, with the same message.
     pub fn bytes(&self) -> &[u8] {
-        &self.0
+        match &**self.0 {
+            Ok(bytes) => bytes,
+            Err(message) => panic!("{message}"),
+        }
     }
 }
 
@@ -54,7 +65,7 @@ impl From<Later> for Fallback {
 
 impl From<Vec<u8>> for Fallback {
     fn from(bytes: Vec<u8>) -> Self {
-        Self(Arc::new(LazyLock::new(Box::new(move || bytes))))
+        Self(Arc::new(LazyLock::new(Box::new(move || Ok(bytes)))))
     }
 }
 
@@ -217,7 +228,7 @@ mod tests {
         let count = made.clone();
         let later: Later = Arc::new(LazyLock::new(Box::new(move || {
             count.fetch_add(1, Ordering::Relaxed);
-            b"png".to_vec()
+            Ok(b"png".to_vec())
         })));
         let fallback = Fallback::from(later);
         assert!(fallback == fallback.clone());
@@ -225,6 +236,19 @@ mod tests {
         assert_eq!(fallback, Fallback::from(b"png".to_vec()));
         assert_ne!(fallback, Fallback::from(b"other".to_vec()));
         assert_eq!(made.load(Ordering::Relaxed), 1);
+    }
+
+    /// What making a fallback failed with reaches whoever reads it, each
+    /// time it is read.
+    #[test]
+    fn a_fallback_that_failed_says_why() {
+        let later: Later = Arc::new(LazyLock::new(Box::new(|| Err("no glyph".into()))));
+        let fallback = Fallback::from(later);
+        for _ in 0..2 {
+            let read = std::panic::AssertUnwindSafe(|| fallback.bytes().len());
+            let payload = std::panic::catch_unwind(read).unwrap_err();
+            assert_eq!(payload.downcast_ref::<String>().unwrap(), "no glyph");
+        }
     }
 
     #[test]

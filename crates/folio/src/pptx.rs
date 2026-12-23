@@ -12443,12 +12443,19 @@ pub(crate) fn export_box(
         };
         let (svg, fallback) =
             folio_render::export_svg(fragment, alt, &fonts, outlines, &options).ok()?;
-        let ahead = fallback.pixels() <= MAX_AHEAD;
-        let png = later(ahead, move || {
-            fallback
-                .png(&fonts, &mut folio_render::Outlines::default())
-                .expect("a fallback of a size checked is written")
-        });
+        let ahead = rayon::current_num_threads() > 1
+            && fallback.pixels() <= MAX_AHEAD
+            && !fallback.shows_image();
+        let png: folio_core::layout::LaterBytes = if ahead {
+            make_ahead(move || {
+                fallback
+                    .png(&fonts, &mut folio_render::Outlines::default())
+                    .expect("a fallback of a size checked is written")
+            })
+        } else {
+            let png = fallback.png(&fonts, outlines).ok()?;
+            Arc::new(std::sync::LazyLock::new(Box::new(move || Ok(png))))
+        };
         Some(Arc::new((svg, png)))
     });
     exported.map(|exported| Image::Svg {
@@ -12458,32 +12465,29 @@ pub(crate) fn export_box(
 }
 
 /// The most pixels of a fallback made ahead, a little more than an A4 page
-/// has at 300 dpi: larger ones are made one after another, when the file is
-/// written, so that their pixels are never in memory together.
+/// has at 300 dpi. A larger one, or one that shows an image, which may be
+/// decoded to far more pixels than its own, is made at once by the writer
+/// itself, so that such pixels are never in memory together and an image
+/// shown twice is decoded once. With one thread every fallback is, which
+/// also keeps the work on the thread that the instruction-count benchmarks
+/// measure.
 const MAX_AHEAD: u64 = 10_000_000;
 
-/// Bytes made when they are first read or, where `ahead`, already on
-/// another thread of the caller's `rayon` pool while the caller goes on
-/// (D-1907-2). `make` must be pure and wait for nothing, so that whoever
-/// reads the bytes waits for work that goes on. With one thread nothing is
-/// handed over, which also keeps the work on the thread that the
-/// instruction-count benchmarks measure.
-fn later(
-    ahead: bool,
-    make: impl FnOnce() -> Vec<u8> + Send + 'static,
-) -> folio_core::layout::LaterBytes {
+/// Bytes made on another thread of the caller's `rayon` pool while the
+/// caller goes on (D-1907-2). `make` must be pure and wait for nothing, so
+/// that whoever reads the bytes waits for work that goes on; a panic of its
+/// is for them, with its message.
+fn make_ahead(make: impl FnOnce() -> Vec<u8> + Send + 'static) -> folio_core::layout::LaterBytes {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::{Arc, LazyLock};
-    let later: folio_core::layout::LaterBytes = Arc::new(LazyLock::new(Box::new(make)));
-    if ahead && rayon::current_num_threads() > 1 {
-        let ahead = later.clone();
-        rayon::spawn(move || {
-            // A panic is for the reader, whose read panics too.
-            let make = std::panic::AssertUnwindSafe(|| {
-                LazyLock::force(&ahead);
-            });
-            let _ = std::panic::catch_unwind(make);
-        });
-    }
+    let later: folio_core::layout::LaterBytes = Arc::new(LazyLock::new(Box::new(move || {
+        catch_unwind(AssertUnwindSafe(make))
+            .map_err(|payload| crate::panic_message(&*payload).into())
+    })));
+    let ahead = later.clone();
+    rayon::spawn(move || {
+        LazyLock::force(&ahead);
+    });
     later
 }
 

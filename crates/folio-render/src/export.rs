@@ -4,7 +4,7 @@
 
 use folio_component::Fragment;
 
-use crate::list::DisplayList;
+use crate::list::{Command, DisplayList, Item};
 use crate::raster::{Fonts, MAX_SIDE, Outlines, RenderError, render_png, size};
 use crate::svg::{Style, write};
 
@@ -127,6 +127,14 @@ impl Fallback {
     /// while it is drawn.
     pub fn pixels(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
+    }
+
+    /// Whether it shows an image, which is decoded to draw it: at up to
+    /// four bytes for each of the image's own pixels, however small it is
+    /// drawn, and kept in the [`Outlines`] for the next that shows it.
+    pub fn shows_image(&self) -> bool {
+        let image = |item: &Item| matches!(item.command, Command::Image(_));
+        self.list.items.iter().any(image)
     }
 
     /// Draws and compresses the fallback: [`Exported::png`]. `fonts` are
