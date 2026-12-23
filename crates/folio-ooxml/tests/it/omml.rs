@@ -3,7 +3,7 @@
 
 use folio_math::layout::VectorStyle;
 use folio_math::{NumberFormat, tex};
-use folio_ooxml::omml::{self, Math, RunLook};
+use folio_ooxml::omml::{self, Enlarge, Math, RunLook, RunSize};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::xml::XmlWriter;
 use folio_syntax::Span;
@@ -15,6 +15,7 @@ fn math(latex: &str) -> Math {
         vector: VectorStyle::BoldUpright,
         line: None,
         display: false,
+        enlarge: None,
         paragraph: false,
         provenance: ProvenanceId(0),
     }
@@ -146,4 +147,129 @@ fn an_n_ary_operator_takes_the_next_with_its_term() {
         "{xml}"
     );
     assert!(!xml.contains("<m:e/></m:nary>"), "{xml}");
+}
+
+/// The OMML of an inline formula in display style, with each run and mark
+/// that is not in the text's size named by its size.
+fn enlarged(latex: &str, enlarge: Enlarge) -> String {
+    let math = Math {
+        enlarge: Some(enlarge),
+        ..math(latex)
+    };
+    let mut w = XmlWriter::new();
+    omml::write(&mut w, &math, &|w, look: RunLook| {
+        if look.size != RunSize::Text {
+            w.empty("size", &[("of", &look.size.of(20).to_string())]);
+        }
+    })
+    .expect("it fits");
+    let xml = String::from_utf8(w.finish()).unwrap();
+    xml.split_once("?>\n")
+        .unwrap()
+        .1
+        .replace(&format!(" xmlns:m=\"{}\"", omml::NAMESPACE), "")
+        .replace(" xml:space=\"preserve\"", "")
+}
+
+const WORD: Enlarge = Enlarge::Word(20);
+
+#[test]
+fn word_gets_the_parts_of_an_inline_display_fraction_in_larger_type() {
+    let part = |t: &str| format!(r#"<m:r><size of="28"/><m:t>{t}</m:t></m:r>"#);
+    let xml = enlarged(r"\frac{a}{b}", WORD);
+    let (a, b) = (part("a"), part("b"));
+    assert_eq!(
+        xml,
+        format!("<m:oMath><m:f><m:num>{a}</m:num><m:den>{b}</m:den></m:f></m:oMath>")
+    );
+    // Through brackets and roots, and a binomial's parts too.
+    for latex in [
+        r"\sqrt{\frac{a}{b}}",
+        r"\left(\frac{a}{b}\right)^2",
+        r"\binom{a}{b}",
+    ] {
+        let xml = enlarged(latex, WORD);
+        assert!(xml.contains(&a) && xml.contains(&b), "{latex}: {xml}");
+    }
+    // A script in a part is as small as any, and a fraction inside it as
+    // small as in a display.
+    let xml = enlarged(r"\frac{x^2 + \frac{a}{b}}{c}", WORD);
+    assert!(xml.contains(r#"<m:sup><m:r><size of="25"/>"#), "{xml}");
+    assert!(xml.contains(&part("c")), "{xml}");
+    assert!(
+        xml.contains("<m:num><m:r><m:t>a</m:t></m:r></m:num>"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn brackets_in_a_part_are_characters_unless_they_must_grow() {
+    let xml = enlarged(r"\frac{\left(a\right)^2}{\left[b\right]}", WORD);
+    let run = |t: &str| format!(r#"<m:r><size of="28"/><m:t>{t}</m:t></m:r>"#);
+    assert!(!xml.contains("<m:d>"), "{xml}");
+    let base = format!("<m:e>{}{}{}</m:e>", run("("), run("a"), run(")"));
+    assert!(xml.contains(&base), "{xml}");
+    assert!(xml.contains(&run("[")), "{xml}");
+    let tall = r"\frac{\left(\frac{a}{b}\right)}{c}";
+    assert!(enlarged(tall, WORD).contains("<m:d>"));
+    // Elsewhere, and in PowerPoint, they are delimiters.
+    assert!(enlarged(r"\left(a\right)", WORD).contains("<m:d>"));
+    let xml = enlarged(r"\frac{\left(a\right)}{c}", Enlarge::PowerPoint);
+    assert!(xml.contains("<m:d>"), "{xml}");
+}
+
+#[test]
+fn cells_in_a_part_are_left_for_word_to_shrink() {
+    let xml = enlarged(r"\frac{\begin{pmatrix} a \\ b \end{pmatrix}}{c}", WORD);
+    assert!(xml.contains("<m:e><m:r><m:t>a</m:t></m:r></m:e>"), "{xml}");
+}
+
+#[test]
+fn powerpoint_gets_the_parts_an_argument_size_larger() {
+    let larger = r#"<m:argPr><m:argSz m:val="1"/></m:argPr>"#;
+    let xml = enlarged(r"\frac{x^2 + \frac{a}{b}}{c}", Enlarge::PowerPoint);
+    assert_eq!(xml.matches(larger).count(), 2, "{xml}");
+    assert!(xml.contains(&format!("<m:num>{larger}")), "{xml}");
+    assert!(xml.contains(&format!("<m:den>{larger}")), "{xml}");
+    assert!(!xml.contains("<size"), "{xml}");
+}
+
+#[test]
+fn signs_and_limits_of_inline_display_formulas_are_a_displays() {
+    for enlarge in [WORD, Enlarge::PowerPoint] {
+        for latex in [r"\int_0^1 x", r"\sum_{i}^n x"] {
+            let xml = enlarged(latex, enlarge);
+            let sign = r#"<m:limLoc m:val="subSup"/><m:ctrlPr><size of="40"/></m:ctrlPr>"#;
+            assert!(xml.contains(sign), "{xml}");
+            assert_eq!(xml.matches("<size").count(), 1, "only the sign: {xml}");
+        }
+        let xml = enlarged(r"\lim_{x \to 0} f", enlarge);
+        assert!(xml.contains("<m:limLow>"), "{xml}");
+    }
+}
+
+#[test]
+fn scripts_and_cells_of_inline_display_formulas_stay_as_they_are() {
+    for latex in [
+        r"x^{\frac{a}{b}}",
+        r"\begin{pmatrix} \frac{a}{b} \end{pmatrix}",
+        r"\begin{cases} \frac{a}{b} \end{cases}",
+        r"E = m c^2",
+    ] {
+        assert_eq!(
+            enlarged(latex, WORD),
+            write(&math(latex)).0.replace(" xml:space=\"preserve\"", ""),
+            "{latex}"
+        );
+    }
+    // A display is not enlarged: the application sizes it.
+    let display = Math {
+        display: true,
+        ..math(r"\frac{a}{b}")
+    };
+    let asked = Math {
+        enlarge: Some(Enlarge::PowerPoint),
+        ..display.clone()
+    };
+    assert_eq!(write(&asked), write(&display));
 }

@@ -964,6 +964,29 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         let held = pictures.iter().map(|(l, _)| *l);
                         vacated.extend(held.filter(|l| cx.roomless.contains(l)));
                     }
+                    // The boxes of missing images in cells stand over the
+                    // table too, as it holds none.
+                    if mixed {
+                        for object in cx.missing_in(block, &in_cells) {
+                            let location = object.location;
+                            cx.over.insert(location);
+                            let shown = matches!(cx.shown(location), Shown::Visible(_));
+                            if let Some(area) = area {
+                                in_areas.push((area, location, shown));
+                            }
+                            if !shown {
+                                placed.push(location);
+                            } else if let Some(missing) = cx.missing(object, &fonts) {
+                                cx.drawn.insert(location);
+                                let around = [None, Some(block.location)];
+                                cx.opened.entry(location).or_insert(around);
+                                free.push(Free {
+                                    location,
+                                    kind: FreeKind::Native(Box::new(missing)),
+                                });
+                            }
+                        }
+                    }
                     for (location, picture) in pictures {
                         // A picture a step does not show is left off its slide.
                         let shown = matches!(cx.shown(location), Shown::Visible(_));
@@ -1356,7 +1379,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .as_ref()
                 .map(|pages| {
                     note_moves(pages, None);
-                    let (boxes, extents) = boxes(pages, &wanted, &measured, &marks, scale);
+                    let raised = raised(db, pass);
+                    let (boxes, extents) = boxes(pages, &wanted, &measured, &marks, &raised, scale);
                     let inline = match inline_wanted.is_empty() {
                         true => InlineParts::new(),
                         false => inline_parts(pages, &inline_wanted, scale),
@@ -1432,7 +1456,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let wanted_extents: HashSet<Location> = made.measured().collect();
             step_boxes.insert(
                 (made.group, made.step),
-                self::boxes(&on, &wanted, &HashSet::new(), &marks, scale).0,
+                self::boxes(&on, &wanted, &HashSet::new(), &marks, &Raised::new(), scale).0,
             );
             // And the inline boxes on the step's pages, all of them this
             // slide's.
@@ -1450,9 +1474,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 note_moves(laid, Some((made.group, made.step)));
                 let measured: HashSet<Location> =
                     wanted.iter().chain(&wanted_extents).copied().collect();
+                let raised = raised(db, at);
                 step_extents.insert(
                     (made.group, made.step),
-                    self::boxes(laid, &HashSet::new(), &measured, &marks, scale).1,
+                    self::boxes(laid, &HashSet::new(), &measured, &marks, &raised, scale).1,
                 );
             }
             let stepped = build.base(db).with_step(db, made.step);
@@ -1529,6 +1554,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
                     set.raised = 0.0;
                 }
+                // Nor is its last line deeper for one that hangs below it.
+                let last = lines.last()?.range.clone();
+                let objects = collected.paragraphs.get(*index)?.objects.iter();
+                let mut objects = objects.filter(|o| last.contains(&o.at)).peekable();
+                if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
+                    set.lowered = 0.0;
+                }
                 Some((*owner, set))
             };
             cx.first_paragraphs.iter().filter_map(set).collect()
@@ -1595,13 +1627,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             laid.for_each(|(_, first)| first.reach = reach);
         }
     }
-    for (location, group, _) in smaller.pictures {
-        // A drawing written as shapes is its picture here.
+    for (location, group, share) in smaller.pictures {
+        // A drawing written as shapes is its picture here; the box of a
+        // missing image is made smaller, its words at their own size.
         let drafts = deck_slides.iter_mut().filter(|made| made.group == group);
         for item in drafts.flat_map(|made| &mut made.free) {
             if item.location == location
-                && let FreeKind::Native(native) = &item.kind
+                && let FreeKind::Native(native) = &mut item.kind
             {
+                if native.missing.is_some() {
+                    native.share = share;
+                    continue;
+                }
                 item.kind = FreeKind::Laid {
                     alt: native.alt.clone(),
                     provenance: native.id,
@@ -2650,16 +2687,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
             footer,
             template: template.map(|(_, read)| read),
-            fonts: crate::docx::embed::deck_fonts(
-                db,
-                build,
-                &slides,
-                cx.stepped
-                    .iter()
-                    .chain(&footer_text)
-                    .chain(&backdrop_text)
-                    .chain(&furniture_text),
-            ),
+            // Read from the finished slides, below.
+            fonts: Vec::new(),
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
             over_text: std::mem::take(&mut cx.render.over_text),
@@ -2684,6 +2713,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         unplayed,
         played,
     };
+    let written = written::written(&made.deck, &fonts, &made.provenance);
+    made.deck.fonts = crate::docx::embed::deck_fonts(
+        db,
+        build,
+        &slides,
+        made.stepped
+            .iter()
+            .chain(&footer_text)
+            .chain(&backdrop_text)
+            .chain(&furniture_text),
+        &written,
+    );
     // Colours of the slots the stylesheets map are the slots themselves,
     // so that a theme change in PowerPoint restyles them (SPEC §11.2).
     scheme_colors(&mut made.deck, &mapped);
@@ -5396,7 +5437,7 @@ const SUPERSCRIPT: i32 = 30_000;
 const SUBSCRIPT: i32 = -25_000;
 
 /// The formatting a computed style gives text.
-fn run_style(props: &Properties, style: &ComputedStyle) -> TextStyle {
+pub(crate) fn run_style(props: &Properties, style: &ComputedStyle) -> TextStyle {
     let value = |name: &str| style.value(props, props.builtin(name));
     values_style(&|name| value(name).cloned())
 }
@@ -6441,6 +6482,12 @@ struct Native {
     /// leaves out or hides (SPEC §10.4): not drawn, the rest where the
     /// drawing's layout puts them, so what is hidden keeps its place.
     unshown: HashSet<(Span, Location)>,
+    /// For an image whose file does not exist, the box that stands for it
+    /// (SPEC §7.2, #1341), which its laid-out box sizes.
+    missing: Option<crate::missing::Missing>,
+    /// The share of its laid-out size that box keeps where its slide is too
+    /// full for its pictures (`tall`).
+    share: f64,
 }
 
 impl Native {
@@ -8484,7 +8531,51 @@ impl<'a> Cx<'a> {
             ids,
             labels,
             unshown,
+            missing: None,
+            share: 1.0,
         }
+    }
+
+    /// The box that stands for an object's image, where its file does not
+    /// exist.
+    fn missing(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        fonts: &ThemeFonts,
+    ) -> Option<Native> {
+        let (image, placeholder) = (object.image.as_ref()?, object.placeholder.as_ref()?);
+        let id = self.id(object.span, object.location);
+        // A step restyles the image and not its part: its words keep their
+        // own look, as on the PDF's step page.
+        let step = self.step.take();
+        let pieces = self
+            .label_pieces(placeholder.paragraph, fonts)
+            .unwrap_or_default();
+        self.step = step;
+        let text = folio_core::layout::BoxText::new(
+            self.render.db,
+            self.render.build,
+            self.props,
+            placeholder.paragraph,
+        );
+        let missing = crate::missing::Missing::new(
+            self.props,
+            image,
+            &placeholder.style,
+            object.span,
+            (pieces, text),
+            id,
+        );
+        Some(Native {
+            name: object.element.name.to_string(),
+            alt: missing.alt.clone(),
+            id,
+            ids: HashMap::new(),
+            labels: HashMap::new(),
+            unshown: HashSet::new(),
+            missing: Some(missing),
+            share: 1.0,
+        })
     }
 
     /// The primitives of a drawing, by node and instance, that the step
@@ -8970,6 +9061,27 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The missing images of a block among those at `at`.
+    fn missing_in(
+        &self,
+        block: &TextBlock,
+        at: &HashSet<Location>,
+    ) -> Vec<&'a folio_core::text::TextObject> {
+        let mut out = Vec::new();
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(index) => {
+                    let objects = self.collected.paragraphs[*index].objects.iter();
+                    out.extend(
+                        objects.filter(|o| o.placeholder.is_some() && at.contains(&o.location)),
+                    );
+                }
+                TextFlow::Block(child) => out.extend(self.missing_in(child, at)),
+            }
+        }
+        out
+    }
+
     /// The images of a block that stand in a grid's cell, in it or around it
     /// (`inside`), which a table would leave out.
     fn cell_images(&self, block: &TextBlock, inside: bool, out: &mut HashSet<Location>) {
@@ -9009,7 +9121,10 @@ impl<'a> Cx<'a> {
                 let marks = |at: usize| notes.iter().any(|n| n.range.contains(&at));
                 let mut text = paragraph.paragraph.text.char_indices();
                 text.any(|(at, c)| !c.is_whitespace() && c != folio_text::OBJECT && !marks(at))
-                    || paragraph.objects.iter().any(|o| o.image.is_none())
+                    // The box of a missing image, which no placeholder of a
+                    // layout holds, stands with the text (#1341).
+                    || (paragraph.objects.iter())
+                        .any(|o| o.image.is_none() || o.placeholder.is_some())
                     || (notes.iter())
                         .any(|n| self.collected.notes.get(n.note).is_some_and(|n| n.margin))
             }
@@ -9771,6 +9886,7 @@ impl<'a> Cx<'a> {
                     let paragraph = &self.collected.paragraphs[*index];
                     for object in &paragraph.objects {
                         if let Some(image) = &object.image
+                            && object.placeholder.is_none()
                             && let Some(picture) = self.picture(object.span, object.location, image)
                         {
                             out.push((object.location, picture));
@@ -9969,23 +10085,26 @@ impl<'a> Cx<'a> {
                             // One already on the slide, in a placeholder or
                             // over a table's cell, only keeps its room.
                             let drawn = self.drawn.contains(&object.location);
-                            let picture = if shown == Shown::Hidden || drawn {
+                            let kind = if shown == Shown::Hidden || drawn {
                                 None
+                            } else if object.placeholder.is_some() {
+                                self.missing(object, fonts)
+                                    .map(|missing| FreeKind::Native(Box::new(missing)))
                             } else {
                                 self.picture(object.span, object.location, image)
+                                    .map(|picture| {
+                                        FreeKind::Picture(picture, Some(Box::new(image.clone())))
+                                    })
                             };
-                            let placed = drawn || picture.is_some();
+                            let placed = drawn || kind.is_some();
                             // The cell's text stands clear of it.
                             if drawn && self.in_cell && in_text.is_none() {
                                 self.away.push(object.location);
                             }
-                            if let Some(picture) = picture {
-                                let image = Some(Box::new(image.clone()));
-                                free.push(Free {
-                                    location: object.location,
-                                    kind: FreeKind::Picture(picture, image),
-                                });
-                            }
+                            free.extend(kind.map(|kind| Free {
+                                location: object.location,
+                                kind,
+                            }));
                             if shown == Shown::Hidden || placed {
                                 // A picture among words, such as an icon
                                 // (SPEC §7.2, D-1642-3), stands over the text
@@ -10849,6 +10968,10 @@ fn omml(
         vector: math.settings.vector,
         line,
         display,
+        // An inline formula in display style (SPEC §8.3, D-1333-3).
+        enlarge: math
+            .display_style()
+            .then_some(folio_ooxml::omml::Enlarge::PowerPoint),
         paragraph: false,
         provenance,
     }
@@ -10927,6 +11050,33 @@ struct FirstLine {
     marker: Option<(i64, i64)>,
 }
 
+/// Where layout sets the pictures with points
+/// of their own in their lines (SPEC §7.1), by their elements' locations.
+type Raised = HashMap<Location, folio_core::layout::PlacedPicture>;
+
+/// Those of a build.
+fn raised(db: &dyn Db, build: Build<'_>) -> Raised {
+    folio_core::layout::placed_pictures(db, build)
+}
+
+/// The baseline of the line that `item`, whose top is at `top`, is on,
+/// where it is a picture in `raised`.
+fn own_line(item: &FragmentItem, top: Abs, raised: &Raised) -> Option<Abs> {
+    match item {
+        FragmentItem::Image(image) => {
+            let placed = raised.get(&image.location)?;
+            // It may be a share of the width of its slide's area.
+            let height = image.size.height;
+            Some(top + height + placed.raise_at(height))
+        }
+        FragmentItem::Group(group) => {
+            let placed = raised.get(&group.location())?;
+            Some(top + group.size.height + placed.raise)
+        }
+        _ => None,
+    }
+}
+
 /// The baselines of the lines of a fragment's own text, with the size of
 /// the largest text on each, in points: a run is on the line of another
 /// within half the size of the larger, as a raised or lowered one is.
@@ -10950,10 +11100,11 @@ fn text_lines(fragment: &Fragment) -> Vec<(f64, f64)> {
     lines
 }
 
-/// How many lines a fragment's own text has ([`text_lines`]): an image or a formula is on the line whose baseline its box
-/// holds. A line may hold only images and formulas. A note, which layout
-/// sets past the block's foot, is on none.
-fn line_count(fragment: &Fragment) -> usize {
+/// How many lines a fragment's own text has ([`text_lines`]): an image or a
+/// formula is on the line whose baseline its box holds, or, with a point of
+/// its own, on the one layout sets it by. A line may hold only images and
+/// formulas. A note, which layout sets past the block's foot, is on none.
+fn line_count(fragment: &Fragment, raised: &Raised) -> usize {
     let mut objects: Vec<(f64, f64)> = Vec::new();
     for (at, item) in &fragment.items {
         let height = match item {
@@ -10964,7 +11115,9 @@ fn line_count(fragment: &Fragment) -> usize {
         if at.y >= fragment.size.height {
             continue;
         }
-        objects.push((at.y.to_pt(), (at.y + height).to_pt()));
+        // As far as its line, which a raised or lowered one may not reach.
+        let line = own_line(item, at.y, raised).unwrap_or(at.y);
+        objects.push((at.y.min(line).to_pt(), (at.y + height).max(line).to_pt()));
     }
     let lines = text_lines(fragment);
     // An image stands on the baseline.
@@ -11135,14 +11288,17 @@ fn beside_words(
 /// a picture, a formula or a horizontal space, which starts a line as a
 /// no-break space (SPEC §4.2) and is written in the text. `None` where its
 /// text does not start with it.
-fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
+fn after_marker(fragment: &Fragment, marker: &str, raised: &Raised) -> Option<(Abs, Abs)> {
     let line = fragment.first_baseline;
     let mut items: Vec<_> = fragment
         .items
         .iter()
         .filter(|(at, item)| match item {
             FragmentItem::Text(_) => at.y <= line + Abs::pt(0.01),
-            FragmentItem::Image(_) | FragmentItem::Group(_) => at.y < line,
+            FragmentItem::Image(_) | FragmentItem::Group(_) => match own_line(item, at.y, raised) {
+                Some(own) => (own - line).to_pt().abs() < 0.01,
+                None => at.y < line,
+            },
             _ => false,
         })
         .collect();
@@ -11189,6 +11345,7 @@ fn boxes(
     wanted: &HashSet<Location>,
     measured: &HashSet<Location>,
     marks: &Marks<'_>,
+    raised: &Raised,
     scale: (f64, f64),
 ) -> (Boxes, Extents) {
     let Marks {
@@ -11206,6 +11363,7 @@ fn boxes(
         wanted: &'w HashSet<Location>,
         measured: &'w HashSet<Location>,
         markers: &'w HashMap<Location, EcoString>,
+        raised: &'w Raised,
         out: Boxes,
         on: On,
         first_lines: HashMap<Location, FirstLine>,
@@ -11270,12 +11428,13 @@ fn boxes(
                 }
                 self.first_lines.entry(location).or_insert_with(|| {
                     let marker = self.markers.get(&location);
-                    let marker = marker.and_then(|marker| after_marker(fragment, marker));
+                    let marker =
+                        marker.and_then(|marker| after_marker(fragment, marker, self.raised));
                     FirstLine {
                         page,
                         baseline: emu(origin.y + fragment.first_baseline),
                         reach: emu(fragment.last_baseline - fragment.first_baseline),
-                        lines: line_count(fragment),
+                        lines: line_count(fragment, self.raised),
                         marker: marker.map(|(a, b)| (emu(origin.x + a), emu(origin.x + b))),
                     }
                 });
@@ -11308,6 +11467,7 @@ fn boxes(
         wanted,
         measured,
         markers,
+        raised,
         out: HashMap::new(),
         on: Vec::new(),
         first_lines: HashMap::new(),
@@ -11660,24 +11820,36 @@ fn place(
                 // The drawing's own box: the innermost of its location, as
                 // its block may share it, measured in the whole box, scaled
                 // as the block's is.
+                // The box of a missing image on a slide too full for its
+                // pictures keeps a share of that.
+                let share = native.share;
                 let own = boxes.get(&location).map(|(origin, size, fragment)| {
                     let frame = frame_of(*origin, *size);
                     let (at, size) = innermost(fragment, location, folio_component::Point::zero())
                         .unwrap_or((folio_component::Point::zero(), fragment.size));
-                    Frame {
-                        x: frame.x + emu(at.x * scale.0),
-                        y: frame.y + emu(at.y * scale.1),
+                    let size = folio_component::Size::new(size.width * share, size.height * share);
+                    let frame = Frame {
+                        x: frame.x + emu(at.x * share * scale.0),
+                        y: frame.y + emu(at.y * share * scale.1),
                         width: emu(size.width * scale.0),
                         height: emu(size.height * scale.1),
-                    }
+                    };
+                    (frame, size)
                 });
                 let plain = drawings.get(&(location, 0));
                 let resolved = drawings.get(&(location, step)).or(plain);
-                let shapes = plain
-                    .zip(resolved)
-                    .map(|(plain, resolved)| native.shapes(plain, resolved));
+                let shapes = match &native.missing {
+                    Some(missing) => own.map(|(_, size)| {
+                        missing
+                            .drawing(size, render.db.layout_cache())
+                            .map(Box::new)
+                    }),
+                    None => plain
+                        .zip(resolved)
+                        .map(|(plain, resolved)| native.shapes(plain, resolved)),
+                };
                 match (own, shapes) {
-                    (Some(frame), Some(Ok(drawing))) => {
+                    (Some((frame, _)), Some(Ok(drawing))) => {
                         slide.shapes.push(Shape::Drawing { frame, drawing });
                         continue;
                     }
@@ -12312,6 +12484,7 @@ mod native;
 mod refit;
 mod ruled;
 mod tall;
+mod written;
 
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per
 /// sample of a region whose `live-static` is `samples`, after the slides

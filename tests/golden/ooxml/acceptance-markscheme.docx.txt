@@ -3769,7 +3769,7 @@
                     <w:top w:type="dxa" w:w="11"/>
                     <w:left w:type="dxa" w:w="110"/>
                     <w:bottom w:type="dxa" w:w="99"/>
-                    <w:right w:type="dxa" w:w="3559"/>
+                    <w:right w:type="dxa" w:w="3490"/>
                   </w:tcMar>
                 </w:tcPr>
                 <w:p>
@@ -3794,7 +3794,7 @@
                     <w:top w:type="dxa" w:w="11"/>
                     <w:left w:type="dxa" w:w="110"/>
                     <w:bottom w:type="dxa" w:w="99"/>
-                    <w:right w:type="dxa" w:w="110"/>
+                    <w:right w:type="dxa" w:w="0"/>
                   </w:tcMar>
                 </w:tcPr>
                 <w:p>
@@ -6695,9 +6695,9 @@
       <w:keepNext w:val="0"/>
       <w:pBdr>
         <w:top w:color="000000" w:space="12" w:sz="4" w:val="single"/>
-        <w:left w:color="000000" w:space="7" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
         <w:bottom w:color="000000" w:space="8" w:sz="4" w:val="single"/>
-        <w:right w:color="000000" w:space="7" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:spacing w:after="66" w:before="154" w:line="317" w:lineRule="auto"/>
       <w:ind w:left="150" w:right="150"/>
