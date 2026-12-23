@@ -154,7 +154,8 @@ fn parse_xml_node_children<'input>(
     doc: &mut Document<'input>,
     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
 ) -> Result<(), Error> {
-    for node in parent.children() {
+    // Folio: within limits, as `use` reads them again (#1851).
+    for node in parent.children().take_while(|_| folio_work::step(1)) {
         parse_xml_node(
             node,
             origin,
@@ -201,7 +202,7 @@ fn parse_xml_node<'input>(
 
     let node_id = parse_svg_element(node, parent_id, tag_name, style_sheet, ignore_ids, doc)?;
     if tag_name == EId::Text {
-        super::text::parse_svg_text_element(node, node_id, style_sheet, doc)?;
+        super::text::parse_svg_text_element(node, node_id, style_sheet, ignore_ids, doc)?;
     } else if tag_name == EId::Use {
         parse_svg_use_element(node, origin, node_id, style_sheet, depth + 1, doc, id_map)?;
     } else {
@@ -271,6 +272,12 @@ pub(crate) fn parse_svg_element<'input>(
     }
 
     let mut insert_attribute = |aid, value: &str, important: bool| {
+        // Folio: each looks through the attributes there are (#1851).
+        let there = (doc.attrs.len() - attrs_start_idx) as u64;
+        if !folio_work::step(2 + there / 8) {
+            return;
+        }
+
         // Check that attribute already exists.
         let idx = doc.attrs[attrs_start_idx..]
             .iter_mut()
@@ -398,7 +405,8 @@ pub(crate) fn parse_svg_element<'input>(
     }
 
     // Split a `style` attribute.
-    if let Some(value) = xml_node.attribute("style") {
+    // Folio: within limits (#1851).
+    if let Some(value) = xml_node.attribute("style").filter(|_| !folio_work::over()) {
         for declaration in simplecss::DeclarationTokenizer::from(value) {
             write_declaration(&declaration);
         }
@@ -406,6 +414,10 @@ pub(crate) fn parse_svg_element<'input>(
 
     if doc.nodes.len() > 1_000_000 {
         return Err(Error::NodesLimitReached);
+    }
+    // Folio: with those that `use` copies (#1851).
+    if doc.attrs.len() > roxmltree::MAX_ATTRIBUTES {
+        return Err(Error::AttributesLimitReached);
     }
 
     let node_id = doc.append(
@@ -449,14 +461,20 @@ fn append_attribute<'input>(
     true
 }
 
+/// Folio: the nearest element that has an attribute, from `id` up, within
+/// limits (#1851).
+pub(super) fn nearest(doc: &Document, id: NodeId, aid: AId) -> Option<NodeId> {
+    doc.get(id)
+        .ancestors()
+        .take_while(|n| folio_work::step(1 + n.attributes().len() as u64 / 8))
+        .find(|n| n.has_attribute(aid))
+        .map(|n| n.id)
+}
+
 fn resolve_inherit(parent_id: NodeId, aid: AId, doc: &mut Document) -> bool {
     if aid.is_inheritable() {
         // Inheritable attributes can inherit a value from an any ancestor.
-        let node_id = doc
-            .get(parent_id)
-            .ancestors()
-            .find(|n| n.has_attribute(aid))
-            .map(|n| n.id);
+        let node_id = nearest(doc, parent_id, aid);
         if let Some(node_id) = node_id {
             if let Some(attr) = doc
                 .get(node_id)
@@ -558,6 +576,16 @@ fn resolve_href<'a, 'input: 'a>(
     id_map.get(link_id).copied()
 }
 
+/// Folio: what reading an element, without its children, or a text takes, in
+/// steps: by its attributes, and by the bytes of their names and values, of
+/// its name and of the text (#1851).
+fn size(node: &roxmltree::Node) -> u64 {
+    let bytes = |a: roxmltree::Attribute| a.name().len() + a.value().len();
+    let text = if node.is_text() { node.text().map_or(0, str::len) } else { 0 };
+    let long = text + node.tag_name().name().len() + node.attributes().map(bytes).sum::<usize>();
+    1 + 2 * node.attributes().len() as u64 + long as u64 / 8
+}
+
 fn parse_svg_use_element<'input>(
     node: roxmltree::Node<'_, 'input>,
     origin: roxmltree::Node,
@@ -603,9 +631,13 @@ fn parse_svg_use_element<'input>(
     //
     // `use1` should be removed.
     let mut is_recursive = false;
+    folio_work::step(size(&link)); // Folio: as below.
     for link_child in link
         .descendants()
         .skip(1)
+        // Folio: within limits: each `use` searches what it shows, and then
+        // reads it as a copy (#1851).
+        .take_while(|n| folio_work::step(size(n)))
         .filter(|n| n.has_tag_name((SVG_NS, "use")))
     {
         if let Some(link2) = resolve_href(link_child, id_map) {
@@ -614,6 +646,11 @@ fn parse_svg_use_element<'input>(
                 break;
             }
         }
+    }
+
+    // Folio: past a limit, the drawing is refused (#1851).
+    if folio_work::over() {
+        return Ok(());
     }
 
     if is_recursive {
