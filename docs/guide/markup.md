@@ -371,6 +371,27 @@ An `#image` of such a drawing takes its text's colour too. `height` sets
 the height of any image whose `width` does not size it, keeping its shape
 (`icon { height: 1.2em; }`).
 
+A picture can name its own middle. A lens drawing whose rays reach further
+to the right is centred by the lens with `center`, a point in the drawing's
+coordinates, and an image takes shares of its width and height from its top
+left corner:
+
+```
+#draw(unit: 1mm, alt: "A lens", center: (0, 0))[
+  #path((-15, 0), (45, 0))
+  #shape(ellipse((0, 0), 3, 12))
+]
+
+#image("assets/ramp.svg", alt: "A block on a ramp", center: (35%, 50%))
+```
+
+`baseline` says which height of a picture stands on the line of the text:
+`baseline: 0` in a drawing, `baseline: 80%` from the top of an image. In a
+stylesheet, `image { align-point: center; }` sets images level with the
+middle of the small letters instead, and `align-point: top` with the top of
+the capitals. A picture alone on its line keeps its own `baseline`. Word files
+do not take these points yet.
+
 A figure stays where it is written, beside the question or the paragraph it
 belongs to. One that does not fit on what is left of the page starts the
 next page. In long notes you may prefer figures that float: with

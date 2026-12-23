@@ -531,7 +531,10 @@ pub(super) fn lines_at(
             .iter()
             .zip(input.objects.iter())
             .map(|(object, metrics)| match &object.image {
-                Some(image) => math::laid_image(image, object.location, slot.width, indent).metrics,
+                Some(image) => {
+                    math::laid_image(image, object.location, slot.width, indent, metrics.place)
+                        .metrics
+                }
                 None => *metrics,
             })
             .collect();
@@ -589,7 +592,10 @@ pub(super) fn paragraph_measures(
             *metrics = match &image.width {
                 // Sized by their lines, as `math::image_size` reads them.
                 Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
-                _ => math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics,
+                _ => {
+                    math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero(), None)
+                        .metrics
+                }
             };
         }
     }
@@ -857,6 +863,9 @@ pub mod codes {
     /// An `align-point: baseline(<part>)` on an element without that part,
     /// which stands by its own first baseline (SPEC §7.1).
     pub const ALIGN_POINT: &str = "align-point";
+    /// A picture whose own centre is not in the middle of its line, which
+    /// leaves no room to move it there (SPEC §7.1).
+    pub const ALIGN_CENTER_LIMITED: &str = "align-center-limited";
     /// A block whose `extend` asks for a margin column one of its pages
     /// does not have on that side, where it keeps the body's width (SPEC
     /// §7.1).
@@ -873,7 +882,8 @@ pub mod codes {
 /// normal form ([`crate::resolve::PAGE_REF_OFF_SLIDES`], D-1447-1).
 /// Content that runs off its line or page ([`codes::OVERFULL_LINE`],
 /// [`codes::PAGE_OVERFLOW`]) is not among them: it is always shown.
-pub const DETAIL_CODES: [&str; 9] = [
+pub const DETAIL_CODES: [&str; 10] = [
+    codes::ALIGN_CENTER_LIMITED,
     codes::UNDERFULL_LINE,
     codes::WIDOW,
     codes::ORPHAN,
@@ -914,6 +924,23 @@ pub(super) fn report_lines(
             _ => justify,
         });
     for line in &layout.lines {
+        if line.off_center > Abs::zero()
+            && let Some(object) = (paragraph.objects.iter()).find(|o| o.at == line.range.start)
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    object.span,
+                    eco_format!(
+                        "the `center` of this picture is {:.1}pt from the middle of its line, \
+                         which has no room to move it further",
+                        line.off_center.to_pt()
+                    ),
+                )
+                .with_code(codes::ALIGN_CENTER_LIMITED)
+                .with_hint("make the picture narrower with `width`"),
+            );
+        }
         if line.overflow > Abs::zero() {
             let message = eco_format!(
                 "this line is overfull: {:.1}pt wider than its space",
