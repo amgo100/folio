@@ -82,7 +82,9 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
     } else {
       body.append(this.columns(model, slide.index, slide.steps));
       const chosen = model.selected;
-      if (chosen && slide.controls.some((c) => sameControl(chosen, c))) body.append(this.control(model, chosen, slide.steps));
+      // Named by its place among the slide's controls, which edits elsewhere do not move.
+      const at = chosen ? slide.controls.findIndex((c) => sameControl(chosen, c)) : -1;
+      if (chosen && at >= 0) body.append(this.control(model, chosen, `${slide.index}:${at}`, slide.steps));
     }
     if (model.live) body.append(this.samples(model));
   }
@@ -149,11 +151,11 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
     return badge;
   }
 
-  private control(model: StepEditor, control: StepControl, steps: number): HTMLElement {
+  private control(model: StepEditor, control: StepControl, name: string, steps: number): HTMLElement {
     const box = el("div", "control");
     box.setAttribute("part", "control");
     box.append(el("div", "heading", badgeText(control)));
-    const key = `${control.place?.path}:${control.place?.range.start}`;
+    const key = `control:${name}`;
     const stepsRow = el("label", "field");
     const stepsInput = field(`${key}:steps`, control.steps, "Steps", (v) => void model.setSteps(control, v));
     stepsInput.disabled = !model.movable(control);

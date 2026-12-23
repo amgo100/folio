@@ -238,7 +238,7 @@ export class Inspector extends Model {
   /** What names the element across redraws: its file and node, or its first byte where it has none. */
   get key(): string {
     const element = this.inspection?.element;
-    return `${this.path}:${element?.node ?? `@${element?.range.start}`}`;
+    return `${this.path}:${element?.node ?? `${element?.name}@${element?.range.start}`}`;
   }
   /** Asks again for the element at its place. */
   async refresh(): Promise<void> {

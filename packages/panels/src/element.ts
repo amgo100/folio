@@ -200,14 +200,19 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const next = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `input[data-key="${CSS.escape(key)}"], textarea[data-key="${CSS.escape(key)}"]`);
     if (!next) return;
-    // One not typed in shows what its element has now.
-    if (kept.edited) {
-      const written = this.written.get(typed!);
+    // One not typed in shows what its element has now, and so does one whose
+    // value has been written since, by the field itself or elsewhere: the
+    // text was typed over another, or in another's field that had this key.
+    const written = this.written.get(typed!);
+    const now = this.drawn.get(next);
+    const carried = kept.edited && (now === this.drawn.get(typed!) || now === written);
+    if (carried) {
       if (written !== undefined) this.written.set(next, written);
       restoreTyped(next, kept.value, () => this.written.get(next));
+      if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
     }
-    if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
     next.focus();
+    if (!carried && kept.edited) return;
     try {
       next.setSelectionRange(kept.start, kept.end);
     } catch {
@@ -388,10 +393,18 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       input.value = shown;
     } else if (kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
       e.preventDefault();
-      // From the number typed, which is written first and then shown stepped.
-      commit();
+      // From the number typed, which is written first; from the one shown
+      // where the box is empty. A number refused stays, to be fixed.
+      const typed = input.value;
+      const direction = key === "ArrowUp" ? 1 : -1;
       input.value = shown;
-      void model.step(f.name, key === "ArrowUp" ? 1 : -1);
+      if (typed === "" || typed === shown) return void model.step(f.name, direction);
+      if (!still()) return;
+      void model.setInput(f.name, typed).then((made) => {
+        if (made) return still() && model.step(f.name, direction);
+        if (input.isConnected) input.value = typed;
+        return false;
+      });
     }
   });
   input.addEventListener("change", commit);
@@ -715,9 +728,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     }
     // Text being typed is kept across a redraw only for the same element:
     // a field of another element of the same name starts from its own value.
-    const whose = found.element.node !== null
-      ? `n${found.element.node}`
-      : `${found.element.name}@${found.element.range.start}`;
+    const whose = model.key;
     const still = shownNow(model);
     const fields = el("div", "fields");
     fields.setAttribute("part", "fields");
