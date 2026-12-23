@@ -104,6 +104,39 @@ fn grids_are_tables_with_layouts_tracks_spans_and_header_rows() {
     assert!(cells.is_sorted(), "{document}");
 }
 
+/// A table's columns are those of layout in the body of the master its page
+/// is on, not in the document's own (D-1943-1, #1943).
+#[test]
+fn a_grid_has_the_columns_of_its_own_pages_body() {
+    let grid = |class: &str, name: &str| {
+        format!(
+            "#grid(class: \"{class}\", column-tracks: (2cm, 1fr, 1fr))[\n\
+             | {name} | Length | Period |\n]\n\n"
+        )
+    };
+    let world = world(
+        "page.landscape { page-size: A4 landscape; margin-inner: 25mm; margin-outer: 25mm; }\n\
+         grid.wide { break-before: page(landscape); }\n",
+        &[
+            grid("own", "First"),
+            grid("wide", "Second"),
+            grid("own", "Third"),
+        ]
+        .concat(),
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found: Vec<Vec<u32>> = tables(&document).into_iter().map(columns).collect();
+    assert_eq!(found.len(), 3, "{document}");
+    // 160 mm between the margins of a portrait page, 247 mm of a landscape
+    // one.
+    for (widths, body) in found.iter().zip([9071_u32, 14003, 9071]) {
+        assert_eq!(widths[0], 1134, "{found:?}");
+        assert!(widths[1].abs_diff(widths[2]) <= 1, "{found:?}");
+        assert!(widths.iter().sum::<u32>().abs_diff(body) <= 2, "{found:?}");
+    }
+}
+
 /// The tables of a document.
 fn tables(document: &str) -> Vec<&str> {
     let ends = document.split("</w:tbl>");

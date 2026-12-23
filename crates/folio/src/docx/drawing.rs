@@ -739,7 +739,8 @@ fn stands(
     // descent of its first line and the height of its tallest.
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
-    let lines = folio_core::layout::lines(cx.db, pass).as_ref()?;
+    let width = super::sections::body_at(cx, float.drafts.start);
+    let lines = folio_core::layout::lines_in(cx.db, pass, width)?;
     let mut paragraphs = vec![None; blocks.len()];
     for draft in float.drafts.clone() {
         let at = cx.sections.block_of.get(draft)?.checked_sub(start)?;

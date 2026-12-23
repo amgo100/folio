@@ -206,22 +206,8 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let text = text(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
     let props = &styled.properties;
-    let fonts = fonts(db, build.project(db));
-    let maths = maths(db, build).unwrap_or_default();
-
     let width = PageMaster::of(&styled.page, props).body.size.width;
-    let host = component_host(db, build.project(db));
-    let containers = Containers::new(host.as_ref(), styled, build.target(db));
-    let broken = lines_at(
-        text,
-        props,
-        fonts,
-        maths,
-        db.layout_cache(),
-        &containers,
-        width,
-        &mut || db.unwind_if_revision_cancelled(),
-    );
+    let broken = broken_at(db, build, width)?;
     // A layout pass of the page-number fixpoint reports nothing: the build
     // reports its own lines (`crate::pipeline::settle`). Where the masters'
     // bodies differ in width, the page builder reports each paragraph,
@@ -240,6 +226,44 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         );
     }
     Some(broken.lines)
+}
+
+/// The paragraphs of a build broken into lines, and its grids laid out, in
+/// a body `width` wide, as the page builder sets them on the pages of a
+/// master with such a body: [`lines()`] where that is the default master's
+/// width. Reports nothing.
+pub fn lines_in<'db>(db: &'db dyn Db, build: Build<'db>, width: Abs) -> Option<&'db Lines> {
+    let default = lines(db, build).as_ref()?;
+    if default.width == width {
+        return Some(default);
+    }
+    lines_of_width(db, build, width).as_ref()
+}
+
+/// [`lines_in`] for a width that is not the default master's, kept per
+/// build and width. The line-break cache holds what the page builder broke
+/// at that width.
+#[salsa::tracked(returns(ref))]
+fn lines_of_width(db: &dyn Db, build: Build<'_>, width: Abs) -> Option<Lines> {
+    broken_at(db, build, width).map(|broken| broken.lines)
+}
+
+/// [`lines_at`] a body `width` wide, for a build.
+fn broken_at(db: &dyn Db, build: Build<'_>, width: Abs) -> Option<Broken> {
+    let text = text(db, build).as_ref()?;
+    let styled = step_styled(db, build)?;
+    let host = component_host(db, build.project(db));
+    let containers = Containers::new(host.as_ref(), styled, build.target(db));
+    Some(lines_at(
+        text,
+        &styled.properties,
+        fonts(db, build.project(db)),
+        maths(db, build).unwrap_or_default(),
+        db.layout_cache(),
+        &containers,
+        width,
+        &mut || db.unwind_if_revision_cancelled(),
+    ))
 }
 
 /// The paragraphs of each note of `text`, by the note's location, by index

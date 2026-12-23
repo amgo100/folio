@@ -101,6 +101,9 @@ pub(super) struct Tracker<'a> {
     /// The blocks of the body whose page is the document's own master's,
     /// each with whether layout sets the columns there as one ([`begin`]).
     runs: HashMap<Location, bool>,
+    /// From the draft at each index on, the width of the body of the master
+    /// its blocks are on; the document's own before the first.
+    bodies: Vec<(usize, Abs)>,
     /// The column sets and spanning blocks being written, outermost
     /// first: each the columns of the blocks inside it (`None` for one
     /// column) and the width outside it, which it gives back.
@@ -122,6 +125,7 @@ impl<'a> Tracker<'a> {
             stack: Vec::new(),
             one: vec![false],
             runs: HashMap::new(),
+            bodies: Vec::new(),
             sets: Vec::new(),
             changes: Vec::new(),
             marks: Vec::new(),
@@ -153,7 +157,25 @@ fn use_master(cx: &mut Cx<'_>) {
     cx.page = setup(&master, style, styled);
     let columns = own_columns(cx);
     cx.width = column_width(master.body.size.width, columns);
+    let from = cx.drafts.len();
+    cx.sections.bodies.push((from, master.body.size.width));
     super::grid::master(cx, master.grid.map(|g| g.step));
+}
+
+/// The width of the body of the master the draft at `index` is on.
+pub(super) fn body_at(cx: &Cx<'_>, index: usize) -> Abs {
+    let bodies = &cx.sections.bodies;
+    let at = bodies.partition_point(|(from, _)| *from <= index);
+    match at.checked_sub(1) {
+        Some(at) => bodies[at].1,
+        None => own_body(cx.sections.styled),
+    }
+}
+
+/// The width of the body of the document's own master.
+fn own_body(styled: &Styled) -> Abs {
+    let page = &styled.master(None, false, false).page;
+    PageMaster::of(page, &styled.properties).body.size.width
 }
 
 /// Whether the body of the master the blocks being written are on is as
@@ -172,8 +194,7 @@ pub(super) fn on_own_width(cx: &Cx<'_>) -> bool {
 /// The width the blocks of the body are measured by on the document's own
 /// master: its body's, or a column's where it sets the body in columns.
 pub(super) fn body_width(styled: &Styled) -> Abs {
-    let master = PageMaster::of(&styled.master(None, false, false).page, &styled.properties);
-    column_width(master.body.size.width, page_columns(styled, None))
+    column_width(own_body(styled), page_columns(styled, None))
 }
 
 /// The columns a block or page of `style` sets its content in (SPEC
