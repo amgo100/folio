@@ -1532,6 +1532,7 @@ impl super::Page {
             master,
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
+            beside: EcoVec::new(),
             regions: EcoVec::new(),
             master_name: None,
             furniture: EcoVec::new(),

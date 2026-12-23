@@ -39,6 +39,9 @@ pub(super) struct Render<'a> {
     /// Whether layout sets each float of the build out of the flow, `None`
     /// for one it places nowhere, as [`out_of_flow`] finds it in one walk.
     placed_out: std::cell::RefCell<HashMap<Location, Option<bool>>>,
+    /// The lines of their own paragraphs the build's `wrap` floats are level
+    /// with ([`Render::beside`]).
+    beside: OnceCell<HashMap<Location, folio_core::layout::BesideLine>>,
     /// The answer spaces (SPEC §6.3), each by its first draft, the first
     /// draft of the Word table cell or text box it is in (0 for the body)
     /// and its provenance, which the text before it in that cell keeps
@@ -66,10 +69,28 @@ impl<'a> Render<'a> {
             exported: Vec::new(),
             floats: Floats::default(),
             placed_out: Default::default(),
+            beside: OnceCell::new(),
             answers: Vec::new(),
             cells: Vec::new(),
             hidden: HashSet::new(),
         }
+    }
+
+    /// The line of its own paragraph that layout sets the `wrap` float
+    /// `location` level with (SPEC §7.7), where it stands beside one.
+    pub(super) fn beside(&self, location: Location) -> Option<&folio_core::layout::BesideLine> {
+        let lines = self.beside.get_or_init(|| {
+            let settled = folio_core::pipeline::settle(self.db, self.build).clone();
+            let pass = self.build.pass_of(self.db, settled);
+            let pages = folio_core::layout::pages(self.db, pass).as_ref();
+            pages
+                .iter()
+                .flat_map(|pages| pages.pages.iter())
+                .flat_map(|page| page.beside.iter())
+                .map(|line| (line.location, line.clone()))
+                .collect()
+        });
+        lines.get(&location)
     }
 
     /// A box as an SVG drawing with a PNG fallback, and its description,
@@ -517,6 +538,58 @@ pub(super) fn out_of_flow(
         Some(out) => kind != FloatKind::Placed || out,
     };
     out.then_some(kind)
+}
+
+/// The place in its paragraph's text of the `wrap` float `location`, level
+/// with the line it is written in, which [`super::body`] fills with its text
+/// box: an anchored drawing without a size.
+pub(super) fn line_mark(
+    cx: &mut super::Cx<'_>,
+    location: Location,
+    span: folio_syntax::Span,
+) -> Option<folio_ooxml::docx::Inline> {
+    use folio_ooxml::docx::drawing::{Anchored, Distance, Floated, Position, Relative, Wrap};
+    if cx.render.floats.open > 0 || cx.note_style || cx.render.beside(location)?.line == 0 {
+        return None;
+    }
+    let provenance = cx.id(span, location);
+    Some(folio_ooxml::docx::Inline::Anchored(Box::new(Anchored {
+        content: Floated::TextBox(Vec::new()),
+        width: 0,
+        height: 0,
+        horizontal: Position::Offset(Relative::Margin, 0),
+        vertical: Position::Offset(Relative::Line, 0),
+        wrap: Wrap::TopAndBottom,
+        distance: Distance::default(),
+        name: String::new(),
+        alt: String::new(),
+        overlap: false,
+        look: None,
+        provenance,
+    })))
+}
+
+/// How far below the top of a line of a paragraph of Word's of `format`
+/// the line's baseline is, and how tall the line is, where layout sets it
+/// as `line` says: Word sets what a line has beyond its text above it, and
+/// the baseline of an exact line four fifths down it (#1728).
+pub(super) fn word_line(
+    line: &folio_core::layout::BesideLine,
+    exact: Option<u32>,
+    height: Option<folio_ooxml::docx::LineHeight>,
+) -> (Abs, Abs) {
+    use super::styles::points;
+    use folio_ooxml::docx::LineHeight;
+    let text = line.ascent + line.descent;
+    match (exact, height) {
+        (Some(exact), _) => (points(exact) * 0.8, points(exact)),
+        (None, Some(LineHeight::AtLeast(least))) => {
+            let height = points(least).max(text);
+            (height - line.descent, height)
+        }
+        (None, Some(LineHeight::Multiple(n))) => (line.ascent, text * (f64::from(n) / 240.0)),
+        (None, None) => (line.ascent, text),
+    }
 }
 
 /// The side of the body a `wrap` float stands against.

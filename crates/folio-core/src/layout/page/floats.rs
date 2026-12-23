@@ -54,7 +54,7 @@ use super::super::flow::{
 };
 use super::super::footnote::NoteSet;
 use super::run::{PageRequest, Run, layout_page};
-use super::{EPSILON, State};
+use super::{BesideLine, EPSILON, State};
 use crate::locate::Location;
 
 /// The cost of a page break that leaves a float anchored on the page
@@ -232,6 +232,9 @@ pub(in crate::layout) struct Entry<'a> {
     /// it takes from the text above it, and the leaf of the run that is the
     /// line it is level with, which the page must hold.
     beside: Option<(Abs, usize)>,
+    /// For such a float, once its paragraph is broken, that line and how
+    /// far the float's top is below its baseline ([`BesideLine`]).
+    pub(in crate::layout) level: Option<BesideLine>,
 }
 
 /// The floats of a page: those carried over, then those anchored in the
@@ -394,6 +397,7 @@ impl<'a> FloatSet<'a> {
                         laid,
                         area: Some(Area::Here),
                         beside: None,
+                        level: None,
                     });
                     continue;
                 }
@@ -486,6 +490,7 @@ impl<'a> FloatSet<'a> {
             laid,
             area: None,
             beside: None,
+            level: None,
         });
         let i = self.entries.len() - 1;
         if !self.place_wrap(i, rules, top, space) {
@@ -575,6 +580,7 @@ impl<'a> FloatSet<'a> {
             laid,
             area: None,
             beside: None,
+            level: None,
         });
     }
 
@@ -624,6 +630,35 @@ impl<'a> FloatSet<'a> {
         if let Some((_, leaf)) = &mut self.entries[i].beside {
             *leaf = line;
         }
+    }
+
+    /// Notes the line float `i`, placed beside its paragraph at item `item`
+    /// of the flow, whose first line is leaf `k`, is level with, where the
+    /// lines of the paragraph, broken for good, stand as `line_at` says.
+    pub(in crate::layout) fn note_line(
+        &mut self,
+        i: usize,
+        item: usize,
+        k: usize,
+        line_at: &dyn Fn(usize) -> Option<LineAt>,
+    ) {
+        let e = &mut self.entries[i];
+        let (Some(Area::Wrap { y, .. }), Some((_, leaf))) = (e.area, e.beside) else {
+            return;
+        };
+        let line = leaf.checked_sub(k).and_then(line_at);
+        let Some((line, first)) = line.zip(line_at(0)) else {
+            return;
+        };
+        e.level = Some(BesideLine {
+            location: e.float.location,
+            paragraph: item,
+            line: leaf - k,
+            top: y - line.level.baseline,
+            below: y - first.top,
+            ascent: line.level.baseline - line.top,
+            descent: line.foot - line.level.baseline,
+        });
     }
 
     /// Whether `float` may stand level with its anchor's line, where its
@@ -783,6 +818,7 @@ impl<'a> FloatSet<'a> {
             top,
             area: None,
             beside: None,
+            level: None,
         });
         let i = self.entries.len() - 1;
         if self.blocked(i) {

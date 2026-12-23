@@ -283,10 +283,9 @@ fn a_wrap_float_stands_against_its_side_beside_the_text() {
     );
     let left = paragraph_starting(&xml, "Wrapped beside it.");
     assert_eq!(position(left, 'H'), ("margin".into(), "align=left".into()));
-    assert_eq!(
-        position(left, 'V'),
-        ("paragraph".into(), "posOffset=0".into())
-    );
+    let (from, offset) = line_offset(left);
+    assert_eq!(from, "line");
+    assert!((0.0..6.0).contains(&offset), "{offset}");
     assert!(
         left.contains(r#"<wp:wrapSquare wrapText="right"/>"#),
         "{left}"
@@ -441,6 +440,92 @@ fn the_text_after_a_page_of_floats_starts_a_page() {
     // page.
     let next = paragraphs.get(at + 1).expect(&xml);
     assert!(next.contains("<w:pageBreakBefore/>"), "{next}");
+}
+
+/// What the first drawing in some markup is offset from down the page, and
+/// by how many points.
+fn line_offset(markup: &str) -> (String, f64) {
+    let (from, offset) = position(markup, 'V');
+    let offset: f64 = offset.trim_start_matches("posOffset=").parse().unwrap();
+    (from, offset / 12_700.0)
+}
+
+/// The paragraph that anchors the figure written in it, in a build where
+/// `figure` has `style`; and its own text before the figure and after it.
+fn written_in(style: &str) -> (String, String, String) {
+    let text = format!(
+        "= Before it\n\nIts own text. {FILLER} {FILLER} It comes later on in its text Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+         width: 30mm)][A box] and on. {FILLER}\n\nThe paragraph after it. {FILLER}\n"
+    );
+    let (xml, _) = compile(&world(
+        &format!("figure {{ placement: wrap; wrap-gap: 9pt; {style} }}\n"),
+        &text,
+    ));
+    assert_eq!(xml.matches("<wp:anchor ").count(), 1, "{xml}");
+    let paragraph = paragraph_starting(&xml, "Its own text.");
+    let (before, rest) = paragraph.split_once("<wp:anchor ").expect(paragraph);
+    let (_, after) = rest.split_once("</wp:anchor>").unwrap();
+    assert!(rest.contains("<wp:wrapSquare"), "{rest}");
+    (paragraph.to_owned(), runs(before), runs(after))
+}
+
+/// A `wrap` figure is anchored in the paragraph it is written in, at its
+/// start, level with the first line (SPEC §7.7, D-1778-2).
+#[test]
+fn a_wrap_float_is_anchored_in_its_own_paragraph() {
+    let (paragraph, before, after) = written_in("");
+    assert_eq!(before, "");
+    assert!(after.starts_with("Its own text."), "{after}");
+    let (from, offset) = line_offset(&paragraph);
+    assert_eq!(from, "line");
+    assert!((0.0..6.0).contains(&offset), "{offset}");
+}
+
+/// Level with the line it is written in, it is anchored at its place in the
+/// text, and raised by as much as its alignment point asks.
+#[test]
+fn a_wrap_float_level_with_its_line_is_anchored_there() {
+    let (top, before, after) = written_in("wrap-align: anchor-line;");
+    assert!(before.ends_with(" Here"), "{before}");
+    assert!(after.starts_with(" and on."), "{after}");
+    let (from, offset) = line_offset(&top);
+    assert_eq!(from, "line");
+    assert!((0.0..6.0).contains(&offset), "{offset}");
+    assert!(top.contains(r#"distT="0" distB="114300""#), "{top}");
+
+    // By its foot: higher by its height, less that of the capitals.
+    let (foot, before, _) = written_in("wrap-align: anchor-line; align-point: bottom;");
+    assert!(before.ends_with(" Here"), "{before}");
+    let (from, raised) = line_offset(&foot);
+    assert_eq!(from, "line");
+    let extent = &foot[foot.find("<wp:extent ").unwrap()..];
+    let height = extent[extent.find("cy=\"").unwrap() + 4..]
+        .split('"')
+        .next()
+        .unwrap()
+        .parse::<f64>()
+        .unwrap()
+        / 12_700.0;
+    let capitals = raised + height - offset;
+    assert!((5.0..7.0).contains(&capitals), "{capitals}");
+    // The lines above it keep the gap.
+    assert!(foot.contains(r#"distT="114300""#), "{foot}");
+}
+
+/// A figure that layout sets at the top of the next page, beside the rest of
+/// its paragraph, is not level with the paragraph after it.
+#[test]
+fn a_wrap_float_beside_the_end_of_its_paragraph_stands_where_layout_sets_it() {
+    let words = "word ".repeat(184);
+    let text = format!(
+        "{FILLER} {FILLER} {FILLER} {FILLER} {FILLER} {words}\n\n\
+         Its own text. {FILLER} Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+         width: 30mm)][A box] and on. {FILLER}\n\nThe paragraph after it. {FILLER}\n"
+    );
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", &text));
+    let after = paragraph_starting(&xml, "The paragraph after it.");
+    let (from, offset) = position(after, 'V');
+    assert_eq!((from.as_str(), offset.as_str()), ("margin", "posOffset=0"));
 }
 
 #[test]

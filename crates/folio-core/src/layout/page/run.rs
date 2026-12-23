@@ -22,8 +22,8 @@ use super::super::overlay::{SetOver, past_line, whole_lines};
 use super::super::paragraph::{LineSlot, ParagraphLayout};
 use super::assemble::assemble;
 use super::container::{Laid, lay_alone, lay_container, whole};
-use super::floats::{DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
-use super::{Aligned, Aligning, CellAt, EPSILON, FILL, PageOut, State, content_hash};
+use super::floats::{Area, DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
+use super::{Aligned, Aligning, BesideLine, CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
 pub(in crate::layout) struct PageRequest<'a> {
@@ -2516,6 +2516,7 @@ fn wrap_own<'a>(
     let mut y = top;
     // The floats level with their anchors' lines, and the anchors.
     let mut level = Vec::new();
+    let mut beside = Vec::new();
     for wrapped in &flow.items[index].wraps {
         let float = &wrapped.float;
         let FloatPlace::Wrap(rules) = float.place else {
@@ -2533,6 +2534,7 @@ fn wrap_own<'a>(
             beside_first_line(run, floats, rules, k, &whole, &mut y, space, &bleeds)
         };
         if placed {
+            beside.push(floats.len() - 1);
             notes.beside(&float.notes, k, index, wrapped.at);
         }
     }
@@ -2544,6 +2546,9 @@ fn wrap_own<'a>(
         {
             floats.hold(i, k + n);
         }
+    }
+    for i in beside {
+        floats.note_line(i, index, k, &|n| line_at(run, k, n, y));
     }
     y - top
 }
@@ -3557,6 +3562,14 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         next,
         lines,
         rebroken,
+        beside: (floats.entries.iter())
+            .filter(|e| matches!(e.area, Some(Area::Wrap { .. })))
+            .filter_map(|e| e.level.clone())
+            .map(|level| BesideLine {
+                paragraph: level.paragraph - start,
+                ..level
+            })
+            .collect(),
         relaxed,
         overflow,
         queue,

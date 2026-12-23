@@ -437,6 +437,11 @@ pub struct Page {
     /// into the build's text: the typing fast path leaves them to the full
     /// path.
     pub rebroken: EcoVec<usize>,
+    /// The `wrap` floats of the page that stand beside their own paragraphs,
+    /// each with the line it is level with (SPEC §7.7, D-1778-1), in order:
+    /// what Word anchors them by. Not part of the page's content hash, which
+    /// its fragment gives.
+    pub beside: EcoVec<BesideLine>,
     /// The boxes its master's backdrop reserves by name (`region:`, SPEC
     /// §7.1). Not part of the page's content hash.
     pub regions: EcoVec<super::ReservedRegion>,
@@ -467,6 +472,29 @@ pub struct LineRef {
     pub paragraph: usize,
     /// The line of the paragraph.
     pub line: usize,
+}
+
+/// A `wrap` float beside the paragraph it is written in or before, and the
+/// line of that paragraph it is level with (SPEC §7.7, D-1778-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct BesideLine {
+    /// The float's instance.
+    pub location: Location,
+    /// The paragraph, as an index into the build's text.
+    pub paragraph: usize,
+    /// The line of the paragraph.
+    pub line: usize,
+    /// How far the top of the float is below the line's baseline: negative
+    /// above it.
+    pub top: Abs,
+    /// How far the top of the float is below the top of the paragraph's
+    /// first line.
+    pub below: Abs,
+    /// How far the line reaches above its baseline.
+    pub ascent: Abs,
+    /// How far the line reaches below its baseline.
+    pub descent: Abs,
 }
 
 /// Where a page starts in the flow, or a note on a page in its own flow:
@@ -643,6 +671,9 @@ struct PageOut {
     /// each a leaf counted from the page's first: their lines' diagnostics
     /// are the page's to report.
     rebroken: EcoVec<(usize, Arc<ParagraphLayout>)>,
+    /// As [`Page::beside`], the paragraphs leaves counted from the page's
+    /// first.
+    beside: EcoVec<BesideLine>,
     /// The constraints the break after the page goes against.
     relaxed: EcoVec<Constraint>,
     /// The source of the leaf that overflows the page, and by how much.
@@ -3538,6 +3569,7 @@ fn build_pages(
                 master: page_master,
                 baselines: EcoVec::new(),
                 rebroken: EcoVec::new(),
+                beside: EcoVec::new(),
                 regions: reserved,
                 master_name: blank.master.clone(),
                 furniture,
@@ -3911,6 +3943,14 @@ fn build_pages(
                 .map(|&b| page_master.body.origin.y + b)
                 .collect(),
             rebroken: rebroken_paragraphs,
+            beside: out
+                .beside
+                .iter()
+                .map(|b| BesideLine {
+                    paragraph: paragraph(state.item + b.paragraph),
+                    ..b.clone()
+                })
+                .collect(),
             regions: reserved,
             master_name: dressing.master.clone(),
             master: page_master,
@@ -4030,6 +4070,7 @@ fn build_pages(
             master: page_master,
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
+            beside: EcoVec::new(),
             regions: reserved,
             master_name: blank.master.clone(),
             furniture,

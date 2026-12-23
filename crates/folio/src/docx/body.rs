@@ -1847,6 +1847,11 @@ impl<'a> Cx<'a> {
                                     cropped: false,
                                 },
                             });
+                        } else if object.math.is_none() {
+                            // A `wrap` float level with the line it is
+                            // written in (SPEC §7.7, D-1778-2).
+                            let mark = drawing::line_mark(self, object.location, object.span);
+                            items.extend(mark.map(Item::Inline));
                         }
                     }
                 }
@@ -3599,11 +3604,14 @@ pub(super) fn in_effect<T>(
 /// anchored at the paragraph after it, or, where that paragraph starts on
 /// another page than the float is placed on, at the first paragraph that
 /// starts on its page or after it, so that Word sets it on the page Folio
-/// does where Word breaks pages as Folio does. A float out of the flow
+/// does where Word breaks pages as Folio does. A `wrap` float that layout
+/// sets beside the paragraph it is written in or before is anchored in that
+/// paragraph, at its start or, level with the line it is written in, at its
+/// place in the text ([`drawing::line_mark`]), as far from that line as
+/// layout sets it (D-1778-2). A float out of the flow
 /// stands where layout sets it from the top-left corner of the margins, a
 /// float on a page of floats at the top of a page of its own; a `wrap`
-/// float stands against its side level with the top of its paragraph,
-/// the text beside it. The blocks of the body each draft starts at
+/// float stands against its side, the text beside it. The blocks of the body each draft starts at
 /// ([`super::sections`]) are moved with the blocks.
 fn anchor_floats(
     cx: &mut Cx<'_>,
@@ -3762,8 +3770,44 @@ fn anchor_floats(
         let gap = laid.unwrap_or(float.space.0).max(Abs::zero());
         twips(gap).saturating_sub(before)
     };
+    // The instance a drawing shows.
+    let provenance = &cx.provenance;
+    let whose = |drawing: &Anchored| provenance[drawing.provenance.0 as usize].1;
+    // The block of the body with the mark of a float in its text.
+    let marked = |float: &drawing::Float| {
+        body.iter().position(|block| {
+            matches!(block, Block::Paragraph(p) if p.content.iter().any(|i| {
+                matches!(i, Inline::Anchored(a) if is_mark(a) && whose(a) == float.location)
+            }))
+        })
+    };
     let mut anchors = Vec::new();
     for &(float, place) in &chosen {
+        // The line of its own paragraph it is level with, the block of that
+        // paragraph and how far below the top of Word's line it stands.
+        let own_line = (cx.render.beside(float.location))
+            .filter(|_| matches!(float.kind, FloatKind::Wrap { .. }))
+            .and_then(|line| {
+                let mark = marked(float);
+                let draft = || draft_of.get(&line.paragraph).filter(|&&d| candidate(d));
+                let at = mark.or_else(|| draft().map(|&d| block_of[d]))?;
+                let Block::Paragraph(paragraph) = &body[at] else {
+                    return None;
+                };
+                let (baseline, height) = drawing::word_line(
+                    line,
+                    in_effect(paragraph, styles, |f| f.line_exact),
+                    in_effect(paragraph, styles, |f| f.line),
+                );
+                // From its paragraph's first line, where that anchors it.
+                let above = height
+                    * if mark.is_some() {
+                        0.0
+                    } else {
+                        line.line as f64
+                    };
+                Some((line, at, above + baseline + line.top))
+            });
         let after = (float.drafts.end..count).find(|&d| candidate(d));
         let default = after.or_else(|| (0..float.drafts.start).rev().find(|&d| candidate(d)));
         let mut anchor = default;
@@ -3796,7 +3840,18 @@ fn anchor_floats(
         }
         // Not at the paragraph after it, or not on its page: where layout
         // sets it on the page.
-        let moved = anchor != after || anchor.and_then(page_of) != Some(place.page);
+        let moved = anchor != after
+            || anchor.and_then(page_of) != Some(place.page)
+            // Beside the end of the paragraph before that one.
+            || own_line.is_none()
+                && matches!(float.kind, FloatKind::Wrap { .. })
+                && anchor
+                    .and_then(|d| floats.paragraphs.get(&d))
+                    .and_then(|p| cx.collected.paragraphs.get(*p))
+                    .and_then(|p| {
+                        drawing::places(pages, &HashSet::from([p.location])).remove(&p.location)
+                    })
+                    .is_some_and(|p| p.page == place.page && place.at.y < p.at.y - Abs::pt(1.0));
         let mut blocks = blocks_of(float.drafts.clone());
         // The break that clears it below a `wrap` float stays in the body,
         // above its box ([`clear_wraps`]).
@@ -3890,19 +3945,27 @@ fn anchor_floats(
                     Side::Inner => (PosAlign::Inside, WrapText::Largest),
                     Side::Outer => (PosAlign::Outside, WrapText::Largest),
                 };
-                let vertical = match (moved, line) {
-                    (true, _) => {
+                let vertical = match (own_line, moved, line) {
+                    (Some((_, _, offset)), ..) => Position::Offset(Relative::Line, emu(offset)),
+                    (None, true, _) => {
                         Position::Offset(Relative::Margin, emu(place.at.y.max(Abs::zero())))
                     }
-                    (false, true) => Position::Offset(Relative::Line, 0),
-                    (false, false) => Position::Offset(Relative::Paragraph, 0),
+                    (None, false, true) => Position::Offset(Relative::Line, 0),
+                    (None, false, false) => Position::Offset(Relative::Paragraph, 0),
                 };
+                // The lines of its paragraph above it keep the gap too, not
+                // the text above the paragraph.
+                let above = own_line
+                    .filter(|(.., offset)| *offset < Abs::zero())
+                    .map_or(Abs::zero(), |(line, ..)| {
+                        line.below.max(Abs::zero()).min(gap)
+                    });
                 (
                     Position::Align(Relative::Margin, align),
                     vertical,
                     Wrap::Square(if both { WrapText::Both } else { text }),
                     Distance {
-                        top: 0,
+                        top: emu(above),
                         bottom: emu(gap),
                         left: emu(gap),
                         right: emu(gap),
@@ -3949,8 +4012,12 @@ fn anchor_floats(
             continue;
         }
         anchors.push(Anchor {
-            at: block(anchor.unwrap_or(float.drafts.start)),
+            at: own_line.map_or_else(
+                || block(anchor.unwrap_or(float.drafts.start)),
+                |(_, at, _)| at,
+            ),
             own: match (alone, anchor) {
+                _ if own_line.is_some() => None,
                 (true, _) => Some(Own::Page(place.page)),
                 (false, None) => Some(Own::Alone(blocks.start)),
                 (false, Some(_)) if last => Some(Own::Alone(blocks.start)),
@@ -4009,10 +4076,27 @@ fn anchor_floats(
         match block {
             Block::Paragraph(mut paragraph) => {
                 moved.push(body.len());
-                let anchored = anchors
+                let mut anchored: Vec<&Anchor> = anchors
                     .iter()
                     .filter(|a| a.own.is_none() && a.at == index)
-                    .map(|a| Inline::Anchored(Box::new(a.drawing.clone())));
+                    .collect();
+                // Those with a mark in its text there, the others at its
+                // start.
+                paragraph.content.retain_mut(|inline| {
+                    let Inline::Anchored(mark) = inline else {
+                        return true;
+                    };
+                    if !is_mark(mark) {
+                        return true;
+                    }
+                    let own = (anchored.iter()).position(|a| whose(&a.drawing) == whose(mark));
+                    if let Some(own) = own {
+                        **mark = anchored.remove(own).drawing.clone();
+                    }
+                    own.is_some()
+                });
+                let anchored =
+                    (anchored.into_iter()).map(|a| Inline::Anchored(Box::new(a.drawing.clone())));
                 paragraph.content.splice(0..0, anchored);
                 if page {
                     paragraph.format.page_break_before = Some(true);
@@ -4066,6 +4150,12 @@ pub(super) fn low(page: bool) -> Paragraph {
     paragraph.format.space_before = Some(0);
     paragraph.format.space_after = Some(0);
     paragraph
+}
+
+/// Whether a drawing is the mark of a `wrap` float in its paragraph's text
+/// ([`drawing::line_mark`]), not one that is placed.
+fn is_mark(drawing: &Anchored) -> bool {
+    drawing.name.is_empty() && drawing.width == 0
 }
 
 /// Writes the paragraphs of their own that anchor floats before block
