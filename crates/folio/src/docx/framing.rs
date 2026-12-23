@@ -225,7 +225,11 @@ fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
 /// shows in a row of a table ([`super::tables::formula_item`]).
 fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
     let item = |m: &folio_core::text::TextMath| {
-        m.display && m.lead.is_some() && m.location == block.location
+        let marked = |lead: usize| {
+            let text = &cx.collected.paragraphs[lead].paragraph.text;
+            cx.marker_width(lead, text.len()).is_some()
+        };
+        m.display && m.location == block.location && m.lead.is_some_and(marked)
     };
     block.part.is_none() && cx.collected.maths.iter().any(item)
 }
@@ -259,14 +263,18 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
         Some(inset) => inset,
         None => block_box(cx.props, block).inset().top,
     });
-    let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(height == 0));
+    let flat = height == 0;
+    let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(flat));
     let height = height.clamp(20, super::body::MAX_LINE);
     let sides = cx.place.sides(false);
     let style = cx.styles.exact_paragraph(&cx.defaults, flow, sides);
-    super::grid::note(
-        cx,
-        super::grid::Snap::new(super::grid::SnapKind::Part, height),
-    );
+    // One that stands for no height takes no line of the grid.
+    if !flat {
+        super::grid::note(
+            cx,
+            super::grid::Snap::new(super::grid::SnapKind::Part, height),
+        );
+    }
     cx.drafts.push(Draft {
         style,
         format: ParagraphFormat {

@@ -701,6 +701,14 @@ fn a_formula_item_in_a_frame_of_shapes_keeps_the_grid() {
         let tall = value(edge, "w:line") + value(edge, "w:after");
         assert_eq!(tall % 280, 0, "{edge}");
     }
+
+    // One without a top border or padding takes no line of it.
+    let flat = styles.replace("padding: 6pt", "border-top: none; padding: 0pt 0pt 6pt");
+    let parts = compile(&world(&flat, text), "markscheme");
+    let (above, _) = parts.document.split_once("<w:tbl>").unwrap();
+    let strut = above.rsplit("<w:p>").next().unwrap();
+    assert_eq!(value(strut, "w:line"), 20, "{strut}");
+    assert!(!strut.contains("w:after=\"2"), "{strut}");
 }
 
 /// A page that holds only such rows of a frame has its part of the shapes,
