@@ -1196,7 +1196,7 @@ fn a_score_that_something_else_changes_stands_still() {
     // And one beside an animation whose frames are slides of their own.
     let moving = "  #score([Team A], target: 2)\n\n  #animate(from: 0s, to: 1s, start: on-step(1), t => [\n    \
                   #draw[#shape(circle((0, 0), 5 + 10 * (t / 1s)), class: \"ball\")]\n  ])";
-    let rules = "animate { animation-frames: 4; }\ndraw { export-as: native; }";
+    let rules = "animate { animation-frames: 4; }\ndraw { export-as: native; width: 2cm; }";
     let frames = styled(rules, &slide(moving));
     assert!(slides(&frames).len() > 1);
     // On a slide whose other drawings a step changes too.

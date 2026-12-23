@@ -65,3 +65,30 @@ Its shape repeats.
 
 - a longitudinal wave
 ]
+
+#slide[
+= A caption between paragraphs
+
+The wave starts at a trough:
+
+#figure[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 4cm)][Three halves of a wave]
+
+Count the crests.
+]
+
+#slide[
+= Pictures in a table
+
+#figure[
+#grid(class: "table", column-tracks: (1fr, 1fr))[
+#cell[
+Along a rope
+
+#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 3cm)
+
+is transverse.
+]
+#cell[Sound in air is longitudinal.]
+]
+][Two kinds of wave]
+]

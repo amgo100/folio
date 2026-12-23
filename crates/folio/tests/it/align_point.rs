@@ -364,6 +364,31 @@ fn the_mark_of_a_note_does_not_make_a_pictures_line_one_of_text() {
     close(top("numbering: \"1\";"), top(""));
 }
 
+/// The mark is the only text a picture's own point can go by, and the note
+/// goes with the picture.
+#[test]
+fn a_note_follows_a_picture_that_hangs_from_a_mark() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"80\">\
+               <rect width=\"60\" height=\"80\"/></svg>";
+    let style = "image { align-point: top; }\nparagraph { leading: 0pt; }\n\
+                 sidenote { align-point: top; numbering: \"1\"; baseline-shift: 0.35em; \
+                 font-size: 0.7em; }\n";
+    let text =
+        format!("{BEFORE}First. \\ #image(\"a.svg\", alt: \"A box.\")#sidenote[Words.] \\ Last.\n");
+    let mut world = world(style, &text);
+    world.set_file("a.svg", svg.as_bytes()).unwrap();
+    let pages = pages(&world);
+    let mut picture = None;
+    walk(&pages.pages[0].fragment, Point::zero(), &mut |at, item| {
+        if let FragmentItem::Image(_) = item {
+            picture.get_or_insert(at.y.to_pt());
+        }
+    });
+    let (top, picture) = (note(&pages).0, picture.unwrap());
+    // The note's own capitals start a little below its box.
+    assert!((picture - 5.0..=picture).contains(&top), "{top} {picture}");
+}
+
 #[test]
 fn a_figure_stays_below_the_wide_block_before_its_line() {
     let style = "wide { extend: outer; }\nmarginfigure { align-point: bottom; }\n";

@@ -20,8 +20,8 @@ use super::grid;
 use super::library;
 use super::ops::{self, a_type};
 use super::value::{
-    Angle, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, ITEM, Length, Module, NODE,
-    Scope, Value,
+    Angle, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, ITEM, KeepTexts, Length,
+    Module, NODE, Scope, Value,
 };
 use super::{
     Calls, Cost, Limits, MAX_NESTING, Memo, Mode, eval_file_for, globals, reachable, today,
@@ -186,6 +186,9 @@ pub(crate) struct Vm<'a> {
     /// their own ([`super::eval_item`]). [`Vm::markup_labelled`] takes it,
     /// so the markup nested in those items is not.
     top_items: bool,
+    /// Long strings are read once while an evaluation runs, however many
+    /// calls and closures hold them (D-1838-1).
+    _texts: KeepTexts,
 }
 
 /// How deeply the syntax of a markup item may nest for its query to be
@@ -395,6 +398,7 @@ impl<'a> Vm<'a> {
             list_call: None,
             peek_args: false,
             top_items: false,
+            _texts: KeepTexts::evaluation(project.limits(db).memory),
         }
     }
 

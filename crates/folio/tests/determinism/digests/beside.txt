@@ -1,2 +1,2 @@
-e1003d2e146b45180a73e93f90e8ee72d46d0dc40a2c81769a86007da2c441ad  beside-slides.pdf
-addd5d1c05c4ca409c14971cf9afdb1096070d867efb3ea9d2b8d43f30d48b8d  beside-slides.pptx
+c581c876a40a6370fbf047ca6fb4aad7f96ed558b3c0abb4caf12aa446e59287  beside-slides.pdf
+b51c7ba098ec89fafa11d988b64ad451bec8117ce2de4feb9e312cd34d391acb  beside-slides.pptx
