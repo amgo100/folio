@@ -189,7 +189,9 @@ body.comparing #compare-editor { display: block; }
 .semantic { position: absolute; top: 12px; left: 16px; width: max-content; z-index: 3; max-width: calc(100% - 32px);
   display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--studio-surface);
   border: 1px solid var(--studio-border-strong); border-radius: 10px; box-shadow: 0 4px 14px rgb(20 30 50 / 0.1); }
-.drawing-tools { display: inline-flex; gap: 4px; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--studio-border); }
+/* The drawing tools take a row of their own where the window is narrow. */
+.semantic:has(> .drawing-tools) { flex-wrap: wrap; }
+.drawing-tools { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--studio-border); }
 .drawing-tools button[aria-pressed="true"] { background: var(--studio-accent-soft); font-weight: 600; }
 .page-nav { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex;
   align-items: center; gap: 4px; padding: 3px; background: var(--studio-surface); border: 1px solid var(--studio-border-strong);
