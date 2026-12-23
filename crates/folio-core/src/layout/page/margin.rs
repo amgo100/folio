@@ -445,6 +445,7 @@ pub(super) fn lay(
         },
         places_notes: true,
         outer_right: true,
+        ends_spread: false,
         drops_start: false,
         container_floats: None,
         column_breaks: false,

@@ -64,7 +64,7 @@ use folio_component::{
 use folio_syntax::Span;
 
 pub(crate) use self::assemble::redecorated;
-pub use self::assemble::rounded_shapes;
+pub use self::assemble::{rounded_shapes, ruled_lines};
 use self::cache::RunPage;
 use self::floats::{Limits, Waiting};
 use super::cache::Cache;
@@ -74,7 +74,7 @@ use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
-use super::math::{LaidImage, shown_spans, state_items};
+use super::math::{Images, LaidImage, shown_spans, state_items};
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
 use crate::component::ComponentHost;
@@ -94,6 +94,7 @@ pub(super) mod container;
 pub(super) mod floats;
 mod margin;
 mod run;
+mod spread;
 
 pub use self::cache::{PageCache, PageStats};
 pub(super) use self::container::alone_height;
@@ -928,6 +929,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_hint("shorten the note, or widen the margin column"),
             );
         }
+        if spread::in_spreads(&styled.page, props) {
+            report_spreads(db, &spread::crossings(text, props, &pages));
+        }
         report_slide_overflow(db, build, &pages);
         for span in &placements.stuck {
             diag::report(
@@ -1394,6 +1398,175 @@ pub fn page_backdrop_pieces(
     .page_backdrop_pieces(text, master)
 }
 
+/// Calls `f` with each drawing and slide picture of `maths` whose size its
+/// lines' width sets, with the width of the lines `pages` have it in, once
+/// each where it is first drawn (D-1866-1).
+fn each_fitted<'m>(
+    pages: &Pages,
+    maths: &'m super::Maths,
+    mut f: impl FnMut(Location, &'m LaidImage, Abs),
+) {
+    fn walk<'m>(
+        fragment: &Fragment,
+        wanted: &mut HashMap<Location, &'m LaidImage>,
+        f: &mut dyn FnMut(Location, &'m LaidImage, Abs),
+    ) {
+        for (_, item) in &fragment.items {
+            let FragmentItem::Group(group) = item else {
+                continue;
+            };
+            if let Some(line) = group.line {
+                if let Some(laid) = wanted.remove(&group.location()) {
+                    f(group.location(), laid, line.sized);
+                }
+            } else {
+                walk(group, wanted, f);
+            }
+        }
+    }
+    let mut wanted: HashMap<Location, &LaidImage> = maths.fitted().collect();
+    for page in &pages.pages {
+        if wanted.is_empty() {
+            break;
+        }
+        walk(&page.fragment, &mut wanted, &mut f);
+    }
+}
+
+/// Reports the problems of the drawings of `build` whose size their lines'
+/// width sets, at the sizes its pages have them in (D-1866-1), for every
+/// target: a drawing on no page has none.
+pub fn check_fitted(db: &dyn Db, build: Build<'_>) {
+    // Only a build that has one is laid out for this.
+    let collected = crate::text::collect_text(db, build);
+    let fitted = collected.as_ref().is_some_and(|text| {
+        let mut objects = text.paragraphs.iter().flat_map(|p| &p.objects);
+        objects.any(|o| o.drawing.as_ref().is_some_and(|d| d.fraction.is_some()))
+    });
+    if !fitted {
+        return;
+    }
+    // The pages that the target's writer reads: Word's and PowerPoint's
+    // reads those of the layout pass that settled.
+    let read = match build.target(db) {
+        folio_component::Target::Pdf | folio_component::Target::Live => build,
+        folio_component::Target::Docx | folio_component::Target::Pptx => {
+            let settled = crate::pipeline::settle(db, build).clone();
+            build.pass_of(db, settled)
+        }
+    };
+    if let (Some(lines), Some(pages)) = (lines(db, read), pages(db, read)) {
+        report_fitted(db, &lines.maths, pages);
+    }
+}
+
+/// Reports the problems of the drawings on the pages of a deck at a step of
+/// its slides ([`slide_step_pages`], which reports none), as
+/// [`check_fitted`] does those of `build`, from inside a query.
+pub fn check_fitted_step(db: &dyn Db, build: Build<'_>, step: u32) {
+    let stepped = build.base(db).with_step(db, step);
+    if let (Some(lines), Some(pages)) = (lines(db, stepped), pages(db, stepped)) {
+        report_fitted(db, &lines.maths, pages);
+    }
+}
+
+/// Reports the problems of the drawings of `maths` that their lines size,
+/// at the sizes `pages` have them in.
+fn report_fitted(db: &dyn Db, maths: &super::Maths, pages: &Pages) {
+    each_fitted(pages, maths, |_, laid, line| {
+        if let Some(fit) = &laid.fit {
+            for problem in fit.checked(line, Abs::zero(), db.layout_cache()).1 {
+                diag::report(db, problem);
+            }
+        }
+    });
+}
+
+/// The drawings and slide pictures of a build whose size their lines' width
+/// sets, as [`pages()`] set them where that is another size than
+/// `Maths` has them in, which is that of the default master's body
+/// (D-1866-1): empty where there are none, and without those on no page.
+#[salsa::tracked(returns(ref))]
+fn placed_fits(db: &dyn Db, build: Build<'_>) -> Images {
+    let mut placed = Images::default();
+    let Some(lines) = lines(db, build) else {
+        return placed;
+    };
+    if lines.maths.fitted().next().is_none() {
+        return placed;
+    }
+    let Some(pages) = pages(db, build) else {
+        return placed;
+    };
+    each_fitted(pages, &lines.maths, |location, laid, line| {
+        if let Some(fit) = &laid.fit {
+            let again = fit.at(line, Abs::zero(), db.layout_cache());
+            if again.items != laid.items
+                || again.metrics != laid.metrics
+                || again.drawing != laid.drawing
+                || again.states != laid.states
+            {
+                placed.insert(location, again);
+            }
+        }
+    });
+    placed
+}
+
+/// The drawing of `build` at `location` resolved (SPEC §9.4), at the size
+/// its page has it in, which its line's width can set.
+pub fn placed_drawing<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    location: Location,
+) -> Option<&'db Arc<super::resolved::ResolvedDrawing>> {
+    let maths = &lines(db, build).as_ref()?.maths;
+    match placed_fits(db, build).get(location) {
+        Some(laid) => laid.drawing.as_ref(),
+        None => maths.drawing(location),
+    }
+}
+
+/// The other sampled states of the animation whose shown state is the
+/// drawing at `location` (`Maths::drawing_states`), in the box its page
+/// has it in.
+pub fn placed_states<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    location: Location,
+) -> &'db [Arc<super::resolved::ResolvedDrawing>] {
+    match (placed_fits(db, build).get(location), lines(db, build)) {
+        (Some(laid), _) => &laid.states,
+        (None, Some(lines)) => lines.maths.drawing_states(location),
+        (None, None) => &[],
+    }
+}
+
+/// The picture of a handout's slide (`Maths::slide`), at the size its
+/// page has it in.
+pub fn placed_slide<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    location: Location,
+) -> Option<&'db Fragment> {
+    let maths = &lines(db, build).as_ref()?.maths;
+    match placed_fits(db, build).get(location) {
+        Some(laid) => laid.picture(),
+        None => maths.slide(location),
+    }
+}
+
+/// The animations with sampled frames of `build` (`Maths::frames`), each
+/// at the size its page has it in.
+fn placed_frames<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+) -> impl Iterator<Item = (Location, &'db LaidImage)> {
+    let frames = lines(db, build).iter().flat_map(|l| l.maths.frames());
+    let placed = placed_fits(db, build);
+    frames.map(|(location, laid)| (location, placed.get(location).unwrap_or(laid)))
+}
+
 /// The pictures of the slides of a handout (SPEC §10.4), by the location
 /// of each `#slide` element: the first page of the slide in the deck of
 /// the handout ([`Build::deck_of_handout`]) at the step a handout shows
@@ -1413,6 +1586,9 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
     let numbers = slide_page_numbers(db, build, &sequenced.styled, slides);
     let stepped = deck.handout_deck_step(db, numbers, crate::db::HANDOUT);
     let pages = pages(db, stepped).as_ref()?;
+    if let Some(lines) = lines(db, stepped) {
+        report_fitted(db, &lines.maths, pages);
+    }
     let tree = step_styled(db, stepped)?;
     let ranges = slide_ranges(pages, slides);
     let mut pause_index = None;
@@ -1689,6 +1865,9 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 } else {
                     let stepped = build.base(db).with_step(db, key);
                     let pages = pages(db, stepped).as_ref()?;
+                    if let Some(lines) = lines(db, stepped) {
+                        report_fitted(db, &lines.maths, pages);
+                    }
                     let tree = step_styled(db, stepped)?;
                     entry.insert((pages, slide_ranges(pages, &slides), tree));
                 }
@@ -1721,10 +1900,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
             } else {
                 build.base(db).with_step(db, key)
             };
-            lines(db, stepped)
-                .as_ref()
-                .map(|lines| lines.maths.frames().collect())
-                .unwrap_or_default()
+            placed_frames(db, stepped).collect()
         };
         // The plain build's, which show every primitive any step shows.
         let all = framed_at(0);
@@ -1796,28 +1972,21 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 // The primitives each drawing shows on some step (`all`),
                 // which the states of this step leave out where its final
                 // state does.
-                lines(db, stepped)
-                    .as_ref()
-                    .map(|lines| {
-                        lines
-                            .maths
-                            .frames()
-                            .map(|(location, laid)| {
-                                let mut left_out = HashSet::new();
-                                if let (Some(every), Some(here)) = (
-                                    all.get(&location).and_then(|all| all.drawing.as_ref()),
-                                    laid.drawing.as_ref(),
-                                ) {
-                                    shown_spans(every, &mut left_out);
-                                    let mut shown = HashSet::new();
-                                    shown_spans(here, &mut shown);
-                                    left_out.retain(|span| !shown.contains(span));
-                                }
-                                (location, Framed { laid, left_out })
-                            })
-                            .collect()
+                placed_frames(db, stepped)
+                    .map(|(location, laid)| {
+                        let mut left_out = HashSet::new();
+                        if let (Some(every), Some(here)) = (
+                            all.get(&location).and_then(|all| all.drawing.as_ref()),
+                            laid.drawing.as_ref(),
+                        ) {
+                            shown_spans(every, &mut left_out);
+                            let mut shown = HashSet::new();
+                            shown_spans(here, &mut shown);
+                            left_out.retain(|span| !shown.contains(span));
+                        }
+                        (location, Framed { laid, left_out })
                     })
-                    .unwrap_or_default()
+                    .collect()
             } else {
                 HashMap::new()
             };
@@ -1974,6 +2143,9 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 None => sampled,
             };
             let pages = pages(db, stepped).as_ref()?;
+            if let Some(lines) = lines(db, stepped) {
+                report_fitted(db, &lines.maths, pages);
+            }
             let tree = step_styled(db, stepped)?;
             let (hidden, after_pause) = match sample.step {
                 Some(step) => (
@@ -2952,7 +3124,10 @@ fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
         .iter()
         .filter_map(|(name, value)| {
             let text = match value {
-                crate::eval::Value::Content(content) => crate::model::reading(db, build, content),
+                crate::eval::Value::Content(content) => {
+                    let at = crate::style::TextPlace::new(root.location, name);
+                    crate::model::reading(db, build, &at, content)
+                }
                 crate::eval::Value::Str(text) => text.clone(),
                 _ => return None,
             };
@@ -3024,7 +3199,10 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
         .iter()
         .map(|section| {
             let text = match headings.get(&section.heading).and_then(|h| h.field("body")) {
-                Some(crate::eval::Value::Content(body)) => crate::model::reading(db, build, body),
+                Some(crate::eval::Value::Content(body)) => {
+                    let at = crate::style::TextPlace::new(section.heading, "body");
+                    crate::model::reading(db, build, &at, body)
+                }
                 _ => EcoString::new(),
             };
             let words: Vec<&str> = text
@@ -3050,7 +3228,10 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
             .fields
             .iter()
             .filter(|(name, _)| crate::pipeline::slides::is_own_field(schema, name))
-            .filter_map(|(name, value)| Some((name.clone(), slide_value(db, build, value)?)))
+            .filter_map(|(name, value)| {
+                let at = crate::style::TextPlace::new(start, name);
+                Some((name.clone(), slide_value(db, build, &at, value)?))
+            })
             .collect()
     };
     Some(super::furniture::DeckSections::new(
@@ -3060,11 +3241,16 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
 
 /// A slide's field as furniture and packages read it (D-1638-1): content
 /// as its text on one line.
-fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Option<Value> {
+fn slide_value(
+    db: &dyn Db,
+    build: Build<'_>,
+    at: &crate::style::TextPlace<'_>,
+    value: &crate::eval::Value,
+) -> Option<Value> {
     use crate::eval::Value as V;
     Some(match value {
         V::Content(content) => {
-            let text = crate::model::reading(db, build, content);
+            let text = crate::model::reading(db, build, at, content);
             let words: Vec<&str> = text
                 .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
                 .filter(|w| !w.is_empty())
@@ -3078,7 +3264,7 @@ fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Opt
         V::Array(items) => Value::Array(
             items
                 .iter()
-                .filter_map(|item| slide_value(db, build, item))
+                .filter_map(|item| slide_value(db, build, at, item))
                 .collect(),
         ),
         _ => return None,
@@ -3314,7 +3500,8 @@ fn build_pages(
     // mirrored on a left-hand page of a two-sided document (D-77-1).
     // Pages count from 1, so the first is a right-hand page.
     let page_value = |name: &str| styled.page.value(props, super::builtin(props, name));
-    let two_sided = matches!(page_value("sides"), Some(Value::Keyword(k)) if k.as_str() == "two");
+    let two_sided = spread::in_spreads(&styled.page, props);
+    let keeps_spreads = two_sided && spread::any_kept(text, props);
     let multiple = match page_value("page-count-multiple") {
         Some(Value::Int(n @ (2 | 4))) => *n as usize,
         _ => 1,
@@ -3585,6 +3772,7 @@ fn build_pages(
             sought: None,
             places_notes: true,
             outer_right: !page_master.inner_right,
+            ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
             drops_start: false,
             container_floats: None,
             column_breaks: false,
@@ -4731,6 +4919,31 @@ fn first_namespace(host: Option<&ComponentHost>, name: &folio_component::Compone
         .map_or_else(|| name.namespace(), |c| c.manifest.namespace())
 }
 
+/// Reports the blocks with `keep-on-spread` set across spreads (SPEC §7.1,
+/// D-1340-1).
+fn report_spreads(db: &dyn Db, crossings: &[spread::Crossing]) {
+    for crossing in crossings {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                crossing.span,
+                eco_format!(
+                    "this block runs from page {} to page {}, which are not on one spread, \
+                     despite `keep-on-spread`",
+                    crossing.first + 1,
+                    crossing.last + 1
+                ),
+            )
+            .with_code(codes::CROSSES_SPREAD)
+            .with_hint(if crossing.starts_left {
+                "it does not fit on two facing pages: shorten it"
+            } else {
+                "start it on a left-hand page with `break-before: even-page`, or shorten it"
+            }),
+        );
+    }
+}
+
 fn report(db: &dyn Db, out: &PageOut) {
     for constraint in &out.relaxed {
         let (span, code, message, hint) = match *constraint {
@@ -4885,6 +5098,7 @@ mod tests {
             radius: Default::default(),
             keep_with_next: false,
             keep_together: false,
+            keep_on_spread: false,
             breakable: true,
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),

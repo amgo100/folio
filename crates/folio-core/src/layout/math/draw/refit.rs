@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::layout::StepHides;
-use crate::layout::lines;
+use crate::layout::{lines, placed_drawing};
 use crate::text::{collect_text, text};
 
 /// The least share of its size a drawing's geometry is drawn at: below it,
@@ -70,7 +70,7 @@ pub fn refitted(
         return None;
     }
     let maths = &lines(db, build).as_ref()?.maths;
-    let resolved = maths.drawing(location)?;
+    let resolved = placed_drawing(db, build, location)?;
     let [ux, uy] = resolved.unit.map(|u| u.get());
     if !(ux > 0.0 && uy > 0.0) {
         return None;

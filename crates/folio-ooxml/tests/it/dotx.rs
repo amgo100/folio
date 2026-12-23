@@ -269,6 +269,110 @@ fn links_in_a_template_s_footer_are_written() {
     );
 }
 
+/// The school's template with a picture for its bullets and one in its
+/// theme, which `assets/generate.py` writes too.
+fn pictures() -> Vec<u8> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/wordtemplate/assets/pictures.dotx"
+    );
+    std::fs::read(path).unwrap()
+}
+
+/// The targets of a part's relationships, by id, each a part the package
+/// holds.
+fn targets(parts: &[(String, String)], rels: &str) -> Vec<(String, String)> {
+    let dir = rels.split("/_rels/").next().unwrap();
+    let value = |rel: &str, key: &str| {
+        let rest = rel.split_once(&format!(" {key}=\"")).unwrap().1;
+        rest.split('"').next().unwrap().to_owned()
+    };
+    part(parts, rels)
+        .split("<Relationship ")
+        .skip(1)
+        .map(|rel| {
+            let rel = format!(" {rel}");
+            let mut path: Vec<&str> = dir.split('/').collect();
+            let target = value(&rel, "Target");
+            for segment in target.split('/') {
+                match segment {
+                    "" => path.clear(),
+                    ".." => drop(path.pop()),
+                    segment => path.push(segment),
+                }
+            }
+            let name = path.join("/");
+            part(parts, &name);
+            (value(&rel, "Id"), name)
+        })
+        .collect()
+}
+
+/// #1855: the parts a template's numbering and theme name are copied with
+/// them, each once, under the ids the markup names them by.
+#[test]
+fn a_template_s_numbering_and_theme_keep_their_pictures() {
+    let dotx = Arc::new(read_dotx(&pictures(), Limits::default()).unwrap());
+    assert!(dotx.unsupported.is_empty());
+    let mut template = DocxTemplate::new(dotx.clone());
+    // The parts are written anew where the document maps a colour.
+    template.colors = vec![(ColorSlot::Accent1, Rgb(0x1f, 0x5f, 0xa8))];
+    let docx = Docx {
+        template: Some(template),
+        ..Docx::of_paragraphs(vec![text("Normal", "Text.", 1)])
+    };
+    let bytes = docx.write(&ZipOptions::default()).unwrap().bytes;
+    assert_eq!(bytes, docx.write(&ZipOptions::default()).unwrap().bytes);
+    let written = parts(&bytes);
+
+    let theme = targets(&written, "word/theme/_rels/theme1.xml.rels");
+    let numbering = targets(&written, "word/_rels/numbering.xml.rels");
+    let header = targets(&written, "word/_rels/templateHeader2.xml.rels");
+    let media = |n: u32| format!("word/media/template{n}.png");
+    assert_eq!(theme, [("rId1".to_owned(), media(1))]);
+    assert_eq!(
+        numbering,
+        [("rId1".to_owned(), media(2)), ("rId2".to_owned(), media(3))]
+    );
+    // The crest, which a bullet and the first page's header show, once.
+    assert_eq!(header, [("rId1".to_owned(), media(3))]);
+    for (name, from) in [(1, "paper"), (2, "tick"), (3, "crest")] {
+        let from = &dotx.parts[&format!("word/media/{from}.png")];
+        assert_eq!(
+            part(&written, &media(name)),
+            String::from_utf8_lossy(&from.bytes)
+        );
+    }
+    assert!(part(&written, "word/theme/theme1.xml").contains(r#"r:embed="rId1""#));
+    let markup = part(&written, "word/numbering.xml");
+    assert!(markup.contains(r#"<v:imagedata r:id="rId1""#), "{markup}");
+    // The drawn bullet's id is no other drawing's.
+    assert!(markup.contains(r#"id="999000""#), "{markup}");
+    let first = part(&written, "word/templateHeader2.xml");
+    assert!(!first.contains(r#"id="999000""#), "{first}");
+}
+
+#[test]
+fn a_template_whose_theme_or_numbering_names_another_part_is_noted() {
+    let object = format!(
+        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIPS}/oleObject" Target="/word/embeddings/sheet.bin"/></Relationships>"#
+    );
+    for rels in [
+        "word/_rels/numbering.xml.rels",
+        "word/theme/_rels/theme1.xml.rels",
+    ] {
+        let file = with_entry(&school(), rels, object.as_bytes());
+        let dotx = read_dotx(&file, Limits::default()).unwrap();
+        assert_eq!(dotx.unsupported, ["word/embeddings/sheet.bin"], "{rels}");
+    }
+    // A picture is checked as a header's is: one that links out is refused.
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><image href="http://tracker.example/x.png"/></svg>"#;
+    for name in ["word/media/tick.png", "word/media/paper.png"] {
+        let file = with_entry(&pictures(), name, svg);
+        assert_eq!(reaching(&file).as_deref(), Some(name));
+    }
+}
+
 /// A document of a title, a heading, a question and a paragraph of
 /// Folio's own style, in one section with a footer, and a second section
 /// with no furniture.

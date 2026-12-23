@@ -1,0 +1,387 @@
+diff -ruN a/FOLIO.md b/FOLIO.md
+--- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
++++ b/FOLIO.md	2026-12-23 04:17:05.213313488 +0000
+@@ -0,0 +1,25 @@
++# roxmltree 0.21.3, patched for Folio
++
++This is the crates.io release of `roxmltree` 0.21.3
++(https://crates.io/crates/roxmltree/0.21.3), unpacked as published, with Folio's
++patch applied. Folio uses it through `[patch.crates-io]` in its root
++`Cargo.toml`. Its licence is unchanged: MIT OR Apache-2.0 (LICENSE-APACHE, LICENSE-MIT).
++
++Folio's change bounds what parsing an untrusted SVG drawing takes (Folio's
++SPEC §14.3, #1851). A document within the limit is parsed as by the release.
++Each changed place carries a comment that starts with `Folio:`.
++
++- `src/parse.rs`: the parser counts the names it compares an attribute, a
++  namespace, a prefix or an entity with (a long name for more), and the bytes
++  that references to entities give. Past four for each byte of the text and
++  `MAX_WORK` (2^25) more, the document is `Error::WorkLimitReached`. The
++  release compares up to 65,535 attributes of an element with each other,
++  which takes six seconds for each such element, and lets references outside
++  other entities give any amount of text. A document has at most
++  `MAX_ATTRIBUTES` (2^24). `ParsingOptions::work` tells the
++  caller how much of `MAX_WORK` a document took, malformed or not, so that
++  `usvg` can add up the drawings nested in one.
++
++The whole change is `third_party/patches/roxmltree.patch` in Folio's repository;
++`scripts/patch-third-party.sh` rebuilds this directory from the release and
++the patch, and `third_party/README.md` says how to move to a new release.
+diff -ruN a/src/parse.rs b/src/parse.rs
+--- a/src/parse.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parse.rs	2026-12-23 04:17:05.214475377 +0000
+@@ -1,13 +1,14 @@
+ use alloc::string::{String, ToString};
+ use alloc::{vec, vec::Vec};
+ use alloc::borrow::Cow;
++use core::cell::Cell;
+ use core::ops::Range;
+ use core::mem::take;
+ use core::fmt;
+ use memchr::{memchr, memchr2, memchr_iter};
+ 
+ use crate::{
+-    AttributeData, Document, ExpandedNameIndexed, NamespaceIdx, Namespaces, NodeData, NodeId,
++    AttributeData, Document, ExpandedNameIndexed, Namespace, NamespaceIdx, Namespaces, NodeData, NodeId,
+     NodeKind, ShortRange, StringStorage, TextPos, NS_XMLNS_URI, NS_XML_PREFIX, NS_XML_URI, PI,
+     XMLNS,
+ };
+@@ -102,6 +103,10 @@
+     /// or that elements are nested deeper than `u32::MAX` levels.
+     NodesLimitReached,
+ 
++    /// Folio: the attributes of an element, the namespaces or the references
++    /// to entities take more work than [`MAX_WORK`].
++    WorkLimitReached,
++
+     /// Indicates that too many attributes were parsed.
+     ///
+     /// Raised when one element has more than `u16::MAX` attributes, or when
+@@ -179,6 +184,7 @@
+             Error::UnexpectedDeclaration(pos) => pos,
+             Error::DtdDetected => TextPos::new(1, 1),
+             Error::NodesLimitReached => TextPos::new(1, 1),
++            Error::WorkLimitReached => TextPos::new(1, 1),
+             Error::AttributesLimitReached => TextPos::new(1, 1),
+             Error::NamespacesLimitReached => TextPos::new(1, 1),
+             Error::InvalidName(pos) => pos,
+@@ -273,6 +279,12 @@
+             Error::NodesLimitReached => {
+                 write!(f, "nodes limit reached")
+             }
++            Error::WorkLimitReached => {
++                write!(
++                    f,
++                    "its attributes, namespaces or entities take too much work to read"
++                )
++            }
+             Error::AttributesLimitReached => {
+                 write!(f, "too many attributes were parsed")
+             }
+@@ -360,6 +372,13 @@
+     /// See [`EntityResolver`] for the signature
+     /// and the expected behaviour.
+     pub entity_resolver: Option<&'input EntityResolver<'input>>,
++
++    /// Folio: where parsing leaves the work it did past what the length of
++    /// the text allows for, whether it succeeds or not: at most about
++    /// [`MAX_WORK`]. A caller that parses many texts can add it up.
++    ///
++    /// Default: None
++    pub work: Option<&'input Cell<u64>>,
+ }
+ 
+ /// Function to resolve external entities
+@@ -384,6 +403,7 @@
+             allow_dtd: false,
+             nodes_limit: u32::MAX,
+             entity_resolver: None,
++            work: None,
+         }
+     }
+ }
+@@ -404,6 +424,54 @@
+     }
+ }
+ 
++/// Folio: the most work that parsing may do past [`WORK_PER_BYTE`], in names
++/// compared and bytes that entities give (Folio's SPEC §14.3, #1851). An
++/// element may have about 8,000 attributes, and a drawing's entities give
++/// 32 MiB.
++pub const MAX_WORK: u64 = 1 << 25;
++
++/// Folio: the most attributes of a document, which take about a gigabyte
++/// (Folio's SPEC §14.3, #1851).
++pub const MAX_ATTRIBUTES: usize = 1 << 24;
++
++/// Folio: the work allowed for each byte of the text. An element of 60
++/// attributes, of ten bytes or more each, takes less.
++const WORK_PER_BYTE: u64 = 4;
++
++/// Folio: the work done where time or memory grows faster than the text: the
++/// names an attribute or a namespace is compared with, the namespaces an
++/// element takes from its parent, and what references to entities give.
++struct Work<'input> {
++    done: u64,
++    allowed: u64,
++    past: Option<&'input Cell<u64>>,
++}
++
++impl Work<'_> {
++    /// Counts `names` compared with one name of `length` bytes, which takes
++    /// longer where it is long and others are as long.
++    #[inline]
++    fn compare(&mut self, names: usize, length: usize) -> Result<()> {
++        self.add(names as u64 * (1 + length as u64 / 16))
++    }
++
++    #[inline]
++    fn add(&mut self, steps: u64) -> Result<()> {
++        self.done = self.done.saturating_add(steps);
++        if self.done <= self.allowed {
++            return Ok(());
++        }
++        let past = self.done - self.allowed;
++        if let Some(cell) = self.past {
++            cell.set(past);
++        }
++        if past > MAX_WORK {
++            return Err(Error::WorkLimitReached);
++        }
++        Ok(())
++    }
++}
++
+ struct TempAttributeData<'input> {
+     prefix: &'input str,
+     local: &'input str,
+@@ -564,6 +632,7 @@
+     parent_id: NodeId,
+     tag_name: TagNameSpan<'input>,
+     loop_detector: LoopDetector,
++    work: Work<'input>,
+     doc: Document<'input>,
+ }
+ 
+@@ -663,7 +732,8 @@
+     let attributes_capacity = memchr_iter(b'=', text.as_bytes())
+         .count()
+         .min(text.len() / 5)
+-        .min(u32::MAX as usize);
++        // Folio: within limits (#1851).
++        .min(MAX_ATTRIBUTES);
+ 
+     // Init document.
+     let mut doc = Document {
+@@ -688,6 +758,11 @@
+         .push_ns(Some(NS_XML_PREFIX), StringStorage::Borrowed(NS_XML_URI))?;
+ 
+     let allow_dtd = opt.allow_dtd;
++    let work = Work {
++        done: 0,
++        allowed: WORK_PER_BYTE * text.len() as u64,
++        past: opt.work,
++    };
+ 
+     let mut ctx = Context {
+         opt,
+@@ -700,6 +775,7 @@
+         parent_id: NodeId::new(0),
+         tag_name: TagNameSpan::new_null(),
+         loop_detector: LoopDetector::default(),
++        work,
+         doc,
+     };
+ 
+@@ -819,6 +895,10 @@
+             }
+         }
+ 
++        // Folio: within limits (#1851).
++        let declared = ctx.doc.namespaces.tree_order.len() - ctx.namespace_start_idx;
++        ctx.work.compare(declared, local.len())?;
++
+         // Check for duplicated namespaces.
+         let own_ns = ctx.namespace_start_idx..ctx.doc.namespaces.tree_order.len();
+         if ctx.doc.namespaces.exists(own_ns, Some(local)) {
+@@ -843,7 +923,9 @@
+             return Err(Error::UnexpectedXmlnsUri(pos));
+         }
+ 
++        // Folio: within limits (#1851).
+         let own_ns = ctx.namespace_start_idx..ctx.doc.namespaces.tree_order.len();
++        ctx.work.compare(own_ns.len(), 0)?;
+         if ctx.doc.namespaces.exists(own_ns, None) {
+             let pos = ctx.doc.text_pos_at(range.start);
+             return Err(Error::DuplicatedNamespace(String::new(), pos));
+@@ -854,6 +936,11 @@
+         #[cfg(not(feature = "positions"))]
+         let _ = (qname_len, eq_len);
+ 
++        // Folio: within limits (#1851).
++        if ctx.doc.attributes.len() + ctx.current_attributes.len() >= MAX_ATTRIBUTES {
++            return Err(Error::AttributesLimitReached);
++        }
++
+         ctx.current_attributes.push(TempAttributeData {
+             prefix,
+             local,
+@@ -888,11 +975,18 @@
+         }
+     }
+ 
+-    let namespaces = ctx.resolve_namespaces();
++    let namespaces = ctx.resolve_namespaces()?;
+     ctx.namespace_start_idx = ctx.doc.namespaces.tree_order.len();
+ 
+     let attributes = resolve_attributes(namespaces, ctx)?;
+ 
++    // Folio: the namespace of the element's own name is looked up below, within
++    // limits (#1851).
++    if !matches!(end_token, tokenizer::ElementEnd::Close(..)) {
++        ctx.work
++            .compare(namespaces.to_urange().len(), ctx.tag_name.prefix.len())?;
++    }
++
+     match end_token {
+         tokenizer::ElementEnd::Empty => {
+             let tag_ns_idx = get_ns_idx_by_prefix(
+@@ -976,13 +1070,13 @@
+ }
+ 
+ impl Context<'_> {
+-    fn resolve_namespaces(&mut self) -> ShortRange {
++    fn resolve_namespaces(&mut self) -> Result<ShortRange> {
+         if let NodeKind::Element { ref namespaces, .. } =
+             self.doc.nodes[self.parent_id.get_usize()].kind
+         {
+             let parent_ns = *namespaces;
+             if self.namespace_start_idx == self.doc.namespaces.tree_order.len() {
+-                return parent_ns;
++                return Ok(parent_ns);
+             }
+ 
+             // An inherited binding is shadowed only by the element's own
+@@ -996,13 +1090,15 @@
+                     .namespaces
+                     .get(self.doc.namespaces.tree_order[i])
+                     .name;
++                // Folio: within limits (#1851).
++                self.work.compare(own_ns.len(), name.map_or(0, str::len))?;
+                 if !self.doc.namespaces.exists(own_ns.clone(), name) {
+                     self.doc.namespaces.push_ref(i);
+                 }
+             }
+         }
+ 
+-        (self.namespace_start_idx..self.doc.namespaces.tree_order.len()).into()
++        Ok((self.namespace_start_idx..self.doc.namespaces.tree_order.len()).into())
+     }
+ }
+ 
+@@ -1033,6 +1129,8 @@
+             // always has no value.'
+             None
+         } else {
++            // Folio: within limits (#1851).
++            ctx.work.compare(namespaces.to_urange().len(), attr.prefix.len())?;
+             get_ns_idx_by_prefix(namespaces, attr.range.start, attr.prefix, &ctx.doc)?
+         };
+ 
+@@ -1041,12 +1139,25 @@
+             local_name: attr.local,
+         };
+ 
++        // Folio: within limits (#1851).
++        let before = ctx.doc.attributes.len() - start_idx;
++        ctx.work.compare(before, attr.local.len())?;
++
+         // Check for duplicated attributes. Local names are compared first,
+         // so a long namespace URI isn't compared for every pair.
+-        if ctx.doc.attributes[start_idx..].iter().any(|attr| {
+-            attr.name.local_name == attr_name.local_name
+-                && attr.name.as_expanded_name(&ctx.doc) == attr_name.as_expanded_name(&ctx.doc)
+-        }) {
++        // Folio: comparing the URIs counts too (#1851).
++        let mut duplicated = false;
++        for other in &ctx.doc.attributes[start_idx..] {
++            if other.name.local_name == attr_name.local_name {
++                let uri = attr_name.namespace(&ctx.doc).map_or("", Namespace::uri);
++                ctx.work.compare(1, uri.len())?;
++                if other.name.as_expanded_name(&ctx.doc) == attr_name.as_expanded_name(&ctx.doc) {
++                    duplicated = true;
++                    break;
++                }
++            }
++        }
++        if duplicated {
+             let pos = ctx.doc.text_pos_at(attr.range.start);
+             return Err(Error::DuplicatedAttribute(attr.local.to_string(), pos));
+         }
+@@ -1081,7 +1192,7 @@
+     let mut is_as_is = false; // TODO: explain
+     let mut stream = Stream::from_substr(ctx.doc.text, range.clone());
+     while !stream.at_end() {
+-        match parse_next_chunk(&mut stream, &ctx.entities)? {
++        match parse_next_chunk(&mut stream, &ctx.entities, &mut ctx.work)? {
+             NextChunk::Byte(c) => {
+                 if is_as_is {
+                     text_buffer.push_raw(c);
+@@ -1181,7 +1292,28 @@
+     Text(StrSpan<'a>),
+ }
+ 
+-fn parse_next_chunk<'a>(stream: &mut Stream<'a>, entities: &[Entity<'a>]) -> Result<NextChunk<'a>> {
++/// Folio: finds an entity by its name, within limits: the names compared and
++/// the text that the reference gives count (#1851).
++fn find_entity<'a>(
++    entities: &[Entity<'a>],
++    name: &str,
++    work: &mut Work<'_>,
++) -> Result<Option<StrSpan<'a>>> {
++    let position = entities.iter().position(|e| e.name == name);
++    work.compare(position.map_or(entities.len(), |i| i + 1), name.len())?;
++    let Some(position) = position else {
++        return Ok(None);
++    };
++    let value = entities[position].value;
++    work.add(value.as_str().len() as u64)?;
++    Ok(Some(value))
++}
++
++fn parse_next_chunk<'a>(
++    stream: &mut Stream<'a>,
++    entities: &[Entity<'a>],
++    work: &mut Work<'_>,
++) -> Result<NextChunk<'a>> {
+     debug_assert!(!stream.at_end());
+ 
+     // Safe, because we already checked that stream is not at the end.
+@@ -1193,10 +1325,8 @@
+         let start = stream.pos();
+         match stream.consume_reference() {
+             Some(Reference::Char(ch)) => Ok(NextChunk::Char(ch)),
+-            Some(Reference::Entity(name)) => entities
+-                .iter()
+-                .find(|e| e.name == name)
+-                .map(|e| NextChunk::Text(e.value))
++            Some(Reference::Entity(name)) => find_entity(entities, name, work)?
++                .map(NextChunk::Text)
+                 .ok_or_else(|| {
+                     let pos = stream.gen_text_pos_from(start);
+                     Error::UnknownEntityReference(name.into(), pos)
+@@ -1262,11 +1392,11 @@
+                     }
+                 }
+             }
+-            Some(Reference::Entity(name)) => match ctx.entities.iter().find(|e| e.name == name) {
+-                Some(entity) => {
++            Some(Reference::Entity(name)) => match find_entity(&ctx.entities, name, &mut ctx.work)? {
++                Some(value) => {
+                     ctx.loop_detector.inc_references(&stream)?;
+                     ctx.loop_detector.inc_depth(&stream)?;
+-                    _normalize_attribute(entity.value, buffer, ctx)?;
++                    _normalize_attribute(value, buffer, ctx)?;
+                     ctx.loop_detector.dec_depth();
+                 }
+                 None => {

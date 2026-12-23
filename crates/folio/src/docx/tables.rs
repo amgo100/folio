@@ -40,6 +40,7 @@ use folio_ooxml::theme::Rgb;
 use super::Cx;
 use super::body::{Draft, Hang, Item};
 use super::styles::{CellEdges, twips};
+use crate::office_shapes::{ends_fitted, line_wants};
 
 /// What the tables of a document keep track of while it is written.
 #[derive(Default)]
@@ -373,14 +374,46 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         .chain(std::iter::repeat(Abs::pt(1.0)))
         .take(columns)
         .collect();
-    // Tracks narrower than the grid's box leave room at its end, inside
-    // its borders: the last column's in Word.
+    // Tracks narrower than the grid's box leave room at its end (#1867),
+    // which its own lines and background reach over. Layout measures the
+    // tracks of a grid in a column set in the body's width.
     let inside = cx.width - grid_box.padding.left - grid_box.padding.right;
-    let room = inside - lengths.iter().fold(Abs::zero(), |a, b| a + *b);
-    if let Some(last) = lengths.last_mut()
-        && room > Abs::zero()
-    {
-        *last += room;
+    let tracks = lengths.iter().fold(Abs::zero(), |a, b| a + *b);
+    let mut room = twips(layout.width.min(inside) - tracks);
+    // The lines of a track as wide as its content just fit, where Word,
+    // which sets text a little wider, would break them ([`line_room`]).
+    let content = ends_fitted(props, &block.style, columns, inside);
+    let slack = match (content, lengths.last()) {
+        (true, Some(last)) => twips(line_wants(*last)).min(room),
+        _ => 0,
+    };
+    let taken = super::styles::points(slack);
+    room -= slack;
+    let reaches = |look: &CellLook| {
+        look.top.is_some() || look.right.is_some() || look.bottom.is_some() || look.fill.is_some()
+    };
+    // The room is the right margin of the last column's cells, so that text
+    // breaks where the track ends and the grid's lines go on. Where nothing
+    // of the grid's own is drawn there, or lines or a fill of those cells
+    // would be drawn too far, the table ends with its tracks.
+    let over = reaches(&grid_look) || (header_rows > 0 && header_rule.is_some());
+    let padded = room > 0
+        && over
+        && !owner.iter().any(|row| match row[columns - 1] {
+            Some(k) => reaches(&cells[k].2),
+            None => reaches(&common),
+        });
+    // What the table's column in Word has beyond the grid's box, such as its
+    // borders' width, too: the table is as wide as that column.
+    let rest = (inside - tracks - taken).max(Abs::zero());
+    if padded {
+        room = twips(rest);
+    }
+    if let Some(last) = lengths.last_mut() {
+        *last += taken;
+        if room == 0 {
+            *last += rest;
+        }
     }
     let mut widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
     let breakable = matches!(
@@ -567,6 +600,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     if hangs {
         widen_for_hung(cx, &mut widths, &mut rows_out, look.margins);
     }
+    if padded {
+        widen_last(room, &mut widths, &mut rows_out, look.margins);
+    }
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
@@ -590,15 +626,20 @@ fn widen_for_hung(cx: &Cx<'_>, widths: &mut [u32], rows: &mut [RowDraft], common
         .filter_map(|draft| draft.format.overhang)
         .max()
         .unwrap_or(0);
-    if over == 0 {
-        return;
+    if over > 0 {
+        widen_last(over, widths, rows, common);
     }
+}
+
+/// Makes the last column of a table wider by `by`, and its cells' right
+/// margins with it.
+fn widen_last(by: u32, widths: &mut [u32], rows: &mut [RowDraft], common: Margins) {
     if let Some(last) = widths.last_mut() {
-        *last += over;
+        *last += by;
     }
     for cell in rows.iter_mut().filter_map(|row| row.cells.last_mut()) {
-        cell.width += over;
-        cell.format.margins.get_or_insert(common).right += over;
+        cell.width += by;
+        cell.format.margins.get_or_insert(common).right += by;
     }
 }
 
@@ -729,6 +770,7 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
     GridLayout {
         location: block.location,
         span: block.span,
+        width: inside,
         columns: std::iter::repeat_n(each, columns).collect(),
         offsets: (0..columns).map(|i| each * i as f64).collect(),
         places: places.into_iter().collect(),
@@ -1130,8 +1172,7 @@ pub(super) fn line_room(boxed: &folio_component::Fragment) -> Option<LineRoom> {
         return None;
     }
     let text = end - start;
-    // A twentieth of the line and two points.
-    let wanted = twips(text * 0.05) + 40;
+    let wanted = twips(line_wants(text));
     Some(LineRoom { text, wanted })
 }
 

@@ -2736,7 +2736,7 @@ impl<'a> Walker<'a> {
     /// conditions say: `#in-variant` of this variant, `#except-variant` of
     /// another (SPEC §6.2).
     fn kept(&self, element: &Element) -> bool {
-        condition::shows(self.switches(), self.variant.as_ref(), element)
+        condition::shows(|| self.switches(), self.variant.as_ref(), element)
     }
 
     /// The value of each switch in the build's variant.
