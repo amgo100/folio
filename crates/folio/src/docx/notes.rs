@@ -64,6 +64,9 @@ pub(super) struct State {
     pub(super) tops: HashMap<ProvenanceId, Abs>,
     /// What a placed text box is level with, by its note ([`level`]).
     levels: HashMap<ProvenanceId, Level>,
+    /// The margin columns of the notes layout sets in one, with the widths
+    /// of the bodies beside them ([`columns`]), once one is written.
+    columns: Option<HashMap<Location, (Column, Abs)>>,
     /// Whether the walk is in a note's blocks.
     inside: bool,
     /// Whether it is in the blocks of a note's text box.
@@ -191,8 +194,7 @@ struct Note {
     /// Its `wrap-gap`, the distance a margin figure that `bleed` lets into
     /// the body keeps from the text beside it (SPEC §7.6).
     gap: Abs,
-    /// The margin column of the page master it is written on, and the width
-    /// of that master's body.
+    /// Its margin column and the width of the body beside it ([`column`]).
     column: (Column, Abs),
 }
 
@@ -336,6 +338,7 @@ fn plan(
         .filter(|c| *c != folio_text::OBJECT)
         .collect();
     let resolution = folio_core::pipeline::resolution(cx.db, cx.build);
+    let column = column(cx, note);
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
@@ -356,7 +359,7 @@ fn plan(
         ends: false,
         element: note.element.to_string(),
         gap: wrap_gap(cx, note),
-        column: column(cx),
+        column,
     };
     if !wants_footnote(cx, note) {
         // A text box (a float out of the flow, [`super::drawing::out_of_flow`],
@@ -428,7 +431,7 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
     // A margin note's pictures, and a text box's, are as wide as the margin
     // column lets them be.
     if is_margin_note(note) || matches!(plan, Plan::Box(_)) {
-        cx.width = column(cx).0.width;
+        cx.width = column(cx, note).0.width;
     }
     match plan {
         Plan::After => {
@@ -501,6 +504,7 @@ pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, ends: bool) -> b
         write(cx, block, Plan::After);
         return true;
     }
+    let column = column(cx, block);
     let mut made = Note {
         drafts: 0..0,
         location: block.location,
@@ -517,7 +521,7 @@ pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, ends: bool) -> b
         ends,
         element: block.element.to_string(),
         gap: wrap_gap(cx, block),
-        column: column(cx),
+        column,
     };
     let plan = if wants_footnote(cx, block) {
         made.custom = Some(UNMARKED.to_owned());
@@ -565,11 +569,56 @@ impl Column {
     }
 }
 
-/// The margin column of the master of the page the blocks being written are
-/// on, and the width of its body.
-fn column(cx: &Cx<'_>) -> (Column, Abs) {
+/// The margin column of the page layout sets `note` on, which one moved on
+/// from a full column may not share with its anchor (SPEC §7.6), and the
+/// width of that page's body: for a note layout sets in no margin, those of
+/// the master the blocks being written are on.
+fn column(cx: &mut Cx<'_>, note: &TextBlock) -> (Column, Abs) {
+    if cx.notes.columns.is_none() {
+        cx.notes.columns = Some(columns(cx));
+    }
+    let set = cx.notes.columns.as_ref();
+    if let Some(column) = set.and_then(|columns| columns.get(&note.location)) {
+        return *column;
+    }
     let master = super::sections::page_master(cx);
     (Column::of(&master), master.body.size.width)
+}
+
+/// The margin columns, with the widths of the bodies, of the pages layout
+/// sets the build's margin notes on.
+fn columns(cx: &Cx<'_>) -> HashMap<Location, (Column, Abs)> {
+    fn margin(block: &TextBlock, out: &mut HashSet<Location>) {
+        if is_margin_note(block) {
+            out.insert(block.location);
+        }
+        for child in &block.children {
+            if let TextFlow::Block(child) = child {
+                margin(child, out);
+            }
+        }
+    }
+    let mut wanted = HashSet::new();
+    margin(&cx.collected.root, &mut wanted);
+    for note in cx.collected.notes.iter() {
+        margin(note, &mut wanted);
+    }
+    if wanted.is_empty() {
+        return HashMap::new();
+    }
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
+        return HashMap::new();
+    };
+    super::drawing::places(pages, &wanted)
+        .into_iter()
+        .filter_map(|(location, place)| {
+            let master = &pages.pages.get(place.page)?.master;
+            master.margin_column.as_ref()?;
+            Some((location, (Column::of(master), master.body.size.width)))
+        })
+        .collect()
 }
 
 /// Takes the drafts of footnotes and of margin notes in text boxes out of

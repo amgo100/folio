@@ -779,6 +779,30 @@ fn margin_notes_on_pages_of_a_wider_master_stand_by_its_lines() {
     assert_eq!(named, own);
 }
 
+/// The picture of a figure that moves on from a full margin column to a page
+/// of another master is as wide as the column it lands in (#1946).
+#[test]
+fn a_picture_moved_to_a_page_of_another_master_fits_the_column_there() {
+    let note = format!("#sidenote[{}]", "A long note in the margin. ".repeat(14));
+    let text = format!(
+        "#section(class: \"wide\")[Text.{note}{note} The end.\
+         #marginfigure[#image(\"wave.svg\", width: 100%, alt: \"A wave\")]]\n\n\
+         After it, on a narrow page.\n"
+    );
+    let (parts, _) = compile(&world(
+        "page { page-size: A5; margin-inner: 15mm; margin-outer: 45mm; \
+         margin-column: outer, width 34mm, gap 5mm; }\n\
+         page.wide { page-size: A5 landscape; margin-outer: 60mm; \
+         margin-column: outer, width 48mm, gap 6mm; }\n\
+         section.wide { break-before: page(wide); }\n",
+        &text,
+    ));
+    let document = part(&parts, "word/document.xml");
+    let size = &document[document.find("<pic:spPr>").unwrap()..];
+    let picture = attr(&size[size.find("<a:ext ").unwrap()..], "cx").unwrap();
+    assert_eq!(picture, (34 * 36_000).to_string());
+}
+
 /// Small pages whose margin column holds one of the long notes.
 const SMALL: &str = "page { page-size: 105mm 148mm; margin-top: 10mm; margin-bottom: 10mm; \
                      margin-inner: 10mm; margin-outer: 40mm; margin-column: outer, width 32mm, \
