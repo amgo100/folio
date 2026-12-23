@@ -1239,6 +1239,30 @@ impl<'a> Cx<'a> {
         });
     }
 
+    /// Has Word break no word of the paragraph of the text stage at
+    /// `index`, written next as `noted` says, where it is in a cell of a
+    /// grid and Folio's lines break none (D-1894-1): cells are narrow, and
+    /// Word's lines in one, a little wider or shorter than Folio's, would
+    /// often end inside a word. Where Word hangs a number that Folio's
+    /// lines hold (`hung`), as a part's of an exam, they are not the lines
+    /// of the PDF, and what they break says nothing.
+    fn whole_words(
+        &mut self,
+        index: Option<usize>,
+        hung: bool,
+        mut noted: Option<Noted>,
+    ) -> Option<Noted> {
+        let cell = |b: &&TextBlock| matches!(b.table, Some(TableRole::Cell(_)));
+        if let (Some(index), Some((_, _, _, Some(flow)))) = (index, &mut noted)
+            && flow.hyphenate
+            && self.enclosing.iter().any(cell)
+            && let Some(layout) = super::grid::lines(self).and_then(|l| l.paragraphs.get(index))
+        {
+            flow.hyphenate = !hung && layout.lines.iter().any(|line| line.hyphen);
+        }
+        noted
+    }
+
     /// The style of the paragraphs written now: the source of the nearest
     /// enclosing block that gives one, else `Normal` (D-988-1), with the
     /// paragraph's signature, the source of the nearest exported block
@@ -1516,6 +1540,8 @@ impl<'a> Cx<'a> {
         {
             format.text_tab = Some(format.indent_start.unwrap_or(0) - gutter + width);
         }
+        // Before the tab that only brings a label in from a frame's edge.
+        let hung = start.skip > 0 && paragraph.hang.is_none() && format.hanging.is_some();
         if start.tabbed {
             place.hang(&mut format);
         }
@@ -1581,6 +1607,7 @@ impl<'a> Cx<'a> {
         let item = noted
             .as_ref()
             .is_some_and(|(_, signature, _, _)| signature.paragraph.outline_level.is_none());
+        let noted = self.whole_words(at, hung, noted);
         let style = match !written {
             false => self.note_paragraph(noted, mask),
             true => "Normal".into(),
