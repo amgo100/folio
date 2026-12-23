@@ -2552,8 +2552,10 @@ fn beside_first_line<'a>(
     space: Abs,
     bleeds: &[Exclusion],
 ) -> bool {
-    // Level with its first line as the floats before it leave it.
     run.set_lines(k, whole);
+    // How tall its first line is at its full width, as it is below them.
+    let full = line_at(run, k, 0, *y).map_or(Abs::zero(), |line| line.foot - line.top);
+    // Level with its first line as the floats before it leave it.
     clear_floats(run, k, y, &around(floats, bleeds));
     let first = line_at(run, k, 0, *y);
     let slot = run.leaves[k].line.as_ref().map(|(info, _)| info.slot);
@@ -2563,12 +2565,13 @@ fn beside_first_line<'a>(
         // beside it or below it.
         let fits = |floats: &[Exclusion]| {
             let all: Vec<_> = floats.iter().chain(bleeds).copied().collect();
-            let (mut top, height) = (first.top, first.foot - first.top);
+            let (mut top, mut height) = (first.top, first.foot - first.top);
             for _ in 0..=all.len() {
                 if k > run.fixed || free(slot, &all, top, top + height, true).is_some() {
                     break;
                 }
                 top = below(&all, top, top + height);
+                height = height.max(full);
             }
             k > run.fixed || (top + height).to_pt() <= room.to_pt() + EPSILON
         };
