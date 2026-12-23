@@ -592,3 +592,42 @@ fn a_margin_box_stands_by_a_framed_spaced_or_gridded_line() {
     let (gridded, free) = (grid("baseline-grid: 20pt;"), grid(""));
     assert!((gridded - free).abs() < 8.0, "{gridded} {free}");
 }
+
+/// Larger words on a note's line count as Word sets them, and the space
+/// before a paragraph only where Word keeps it (#1819).
+#[test]
+fn a_margin_box_counts_larger_words_and_spaces_word_keeps() {
+    let offsets = |styles: &str, text: &str| -> Vec<f64> {
+        let document = document(&world(
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; }}\n\
+                 page {{ page-size: 200mm 60mm; margin: 10mm; margin-outer: 60mm; \
+                 margin-column: outer, width 40mm, gap 5mm; }}\n\
+                 paragraph {{ space-before: 0pt; space-after: 0pt; }}\n{styles}"
+            ),
+            text,
+        ));
+        (document.split("<wp:anchor ").skip(1))
+            .map(|at| values(at, "<wp:posOffset>")[1] / 12_700.0)
+            .collect()
+    };
+    let words = "Words of the text that go on.\n\n";
+    // Word's line is taller above its baseline by the single spacing of
+    // the larger words, Folio's by their ascent.
+    let large = "strong { font-size: 20pt; }\n";
+    let plain = offsets(large, "Line#sidenote[A note.] of *it*.\n")[0];
+    let level = offsets("", "Line#sidenote[A note.] of *it*.\n")[0];
+    assert!(plain > level + 3.0, "{plain} {level}");
+    // A heading at the top of a page, where Word drops the space before it.
+    let spaced = |space: &str, before: usize| {
+        let styles = format!("heading {{ space-before: {space}; break-after: auto; }}\n");
+        let text = format!(
+            "{}= Title#sidenote[A note.]\n\nWords.\n",
+            words.repeat(before)
+        );
+        offsets(&styles, &text)[0]
+    };
+    close(spaced("20pt", 1), spaced("0pt", 1) + 20.0, 0.3);
+    let at_top = (2..12).any(|n| (spaced("20pt", n) - spaced("0pt", n)).abs() < 0.3);
+    assert!(at_top);
+}

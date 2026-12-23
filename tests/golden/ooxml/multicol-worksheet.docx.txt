@@ -77,7 +77,7 @@
                   <wp:posOffset>3420000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>420903</wp:posOffset>
+                  <wp:posOffset>347472</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="936000" cy="788314"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>

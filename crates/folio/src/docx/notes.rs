@@ -33,7 +33,7 @@ use folio_ooxml::docx::drawing::{
 };
 use folio_ooxml::docx::{
     Block, Docx, Inline, LineHeight, NoteFormat, NoteMark, NoteNumbering, Paragraph,
-    ParagraphFormat, Restart, Run, VertAlign,
+    ParagraphFormat, Restart, Run, SectionStart, VertAlign,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
@@ -810,9 +810,11 @@ pub(super) fn take(
             let at = note.paragraph.map_or(0, |(_, at)| at);
             // A paragraph written line by line has its place by its lines.
             let by_lines = moved.is_none() && cx.notes.tops.contains_key(&note.provenance);
-            let page_top = starts
-                .get(&host)
-                .is_some_and(|s| s.page > 0 && s.at.y.to_pt() < 0.01);
+            let start = match moved {
+                Some(_) => starts.get(&host),
+                None => note.anchor.and_then(|anchor| paragraphs.get(&anchor)),
+            };
+            let page_top = start.is_some_and(|s| s.page > 0 && s.at.y.to_pt() < 0.01);
             let host = (!by_lines).then_some(host);
             let level = Level {
                 host,
@@ -918,12 +920,31 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             return None;
         }
         let text = super::styles::line_height(cx.props, &paragraph.style, cx.faces);
-        Some(laid(index, at).map_or(text, |l| text.holding(l.ascent, l.descent)))
+        let Some(line) = laid(index, at) else {
+            return Some(text);
+        };
+        let segments = paragraph.paragraph.segments.iter();
+        let on_it = segments.zip(&paragraph.segments).filter(|(segment, _)| {
+            matches!(segment.kind, folio_text::SegmentKind::Text { .. })
+                && segment.range.start < line.range.end
+                && segment.range.end > line.range.start
+        });
+        let text = on_it.fold(text, |text, (_, own)| {
+            text.beside(super::styles::line_height(cx.props, &own.style, cx.faces))
+        });
+        Some(text.holding(line.ascent, line.descent))
     };
+    let runs_in = |b: &Block| matches!(b, Block::Paragraph(p) if p.run_in);
     // How much lower a box's content starts than its top.
     let start = |blocks: &[Block], level: &Level| -> f64 {
         let Some(Block::Paragraph(paragraph)) = blocks.first() else {
             return 0.0;
+        };
+        // Word takes the space, frame and height of a line from what a title
+        // runs in to.
+        let set = match blocks.iter().find(|b| !runs_in(b)) {
+            Some(Block::Paragraph(set)) => set,
+            _ => paragraph,
         };
         let mut shown = (paragraph.content.iter())
             .filter(|inline| !matches!(inline, Inline::Mark(_) | Inline::Anchored(_)));
@@ -934,7 +955,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         };
         let ours = level.start.to_pt() * 20.0;
         let first = level.first.and_then(|first| text(first, 0));
-        let lower = line(paragraph)
+        let lower = line(set)
             .zip(first)
             .map_or(0.0, |(line, text)| match alone {
                 // On the foot of its line.
@@ -953,11 +974,12 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                 }
                 None => line.baseline(text) - ours,
             });
-        f64::from(space_before(paragraph)) + frame(paragraph) + lower
+        f64::from(space_before(set)) + frame(set) + lower
     };
     // How much lower Word sets the lines the boxes are level with.
     let mut lower = HashMap::new();
     let sections: HashSet<usize> = (docx.sections.iter().skip(1))
+        .filter(|section| section.start != SectionStart::Continuous)
         .map(|section| section.from)
         .collect();
     each_story(&docx.body, &mut |blocks, body| {
@@ -970,31 +992,33 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                 _ => None,
             });
             // What runs in to the paragraph after it stands on its line.
-            let runs_in = |b: &&Block| matches!(b, Block::Paragraph(p) if p.run_in);
             let set = match blocks[index..].iter().find(|b| !runs_in(b)) {
                 Some(Block::Paragraph(set)) => set,
                 _ => paragraph,
             };
             for (provenance, level) in boxed {
                 let at = level.baseline.map_or(level.at, |_| 0);
-                let text = match level.host {
-                    Some(host) => text(host, at),
-                    None => {
-                        lower.insert(provenance, 0.0);
-                        continue;
-                    }
-                };
+                let text = level.host.and_then(|host| text(host, at));
                 let (Some(text), Some(line)) = (text, line(set)) else {
+                    lower.insert(provenance, 0.0);
                     continue;
                 };
                 let by = match level.baseline {
                     None => line.baseline(text) - text.baseline(),
                     Some(ours) => {
-                        let starts_page = index == 0
-                            || body && sections.contains(&index)
-                            || in_word(paragraph, styles, template, |f| f.page_break_before)
-                                == Some(true);
-                        let above = match index.checked_sub(1).and_then(|above| blocks.get(above)) {
+                        // Where its line starts, with what runs in to it.
+                        let run_in = blocks[..index].iter().rev().take_while(|b| runs_in(b));
+                        let from = index - run_in.count();
+                        let breaks = |block: &Block| match block {
+                            Block::Paragraph(p) => {
+                                in_word(p, styles, template, |f| f.page_break_before) == Some(true)
+                            }
+                            Block::Table(_) => false,
+                        };
+                        let starts_page = from == 0
+                            || body && sections.contains(&from)
+                            || blocks[from..=index].iter().any(breaks);
+                        let above = match from.checked_sub(1).and_then(|above| blocks.get(above)) {
                             Some(Block::Paragraph(above)) if !starts_page => Some(above),
                             _ => None,
                         };
@@ -1015,9 +1039,11 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                             let indent = |get: fn(&ParagraphFormat) -> Option<i32>| {
                                 in_word(p, styles, template, get).unwrap_or(0)
                             };
+                            // From the lesser of its indent and first line.
+                            let first = indent(|f| f.first_line).min(0) - indent(|f| f.hanging);
                             (
                                 borders(p),
-                                indent(|f| f.indent_start),
+                                indent(|f| f.indent_start) + first,
                                 indent(|f| f.indent_end),
                             )
                         };

@@ -268,6 +268,8 @@ pub(super) struct TextLine {
     /// How far something taller than its text reaches above and below the
     /// baseline ([`Self::holding`]).
     held: (f64, f64),
+    /// The same of larger text in Word's lines ([`Self::beside`]).
+    larger: (f64, f64),
 }
 
 impl TextLine {
@@ -295,9 +297,10 @@ impl TextLine {
     /// single spacing.
     pub(super) fn word_baseline(self, line: LineHeight) -> f64 {
         let single = self.single.unwrap_or(0.0);
-        let descent = self.descent.max(self.held.1);
+        let descent = self.descent.max(self.held.1).max(self.larger.1);
         // Something taller than the text makes the line as tall as it needs.
-        let needs = (single - self.descent).max(self.held.0) + descent;
+        let own = (single - self.descent).max(self.held.0);
+        let needs = own.max(self.larger.0) + descent;
         let height = match line {
             LineHeight::AtLeast(height) => needs.max(f64::from(height)),
             LineHeight::Multiple(_) => needs,
@@ -327,6 +330,18 @@ impl TextLine {
             ),
             ..self
         }
+    }
+
+    /// The same line where it holds `text` too, which Word gives single
+    /// spacing of its own where that is larger.
+    pub(super) fn beside(mut self, text: Self) -> Self {
+        if let Some(single) = text.single
+            && single > self.single.unwrap_or(0.0)
+        {
+            self.larger.0 = self.larger.0.max(single - text.descent);
+            self.larger.1 = self.larger.1.max(text.descent);
+        }
+        self
     }
 
     /// How much higher Folio's line is than Word's at single spacing, where
@@ -414,6 +429,7 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
         half,
         descent: ((size * below - shift).max(Abs::zero())).to_pt() * 20.0,
         held: (0.0, 0.0),
+        larger: (0.0, 0.0),
     }
 }
 
