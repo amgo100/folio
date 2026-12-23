@@ -1762,6 +1762,22 @@ impl<'a> Walker<'a> {
             }
             Child::Part(..) => None,
         };
+        // The gutter of a marker that hangs goes with the marker, which an
+        // element whose template places its number does not have (SPEC §4.5,
+        // D-1924-1). The document's own marker hangs in none.
+        let position = style.value(&self.cascade.properties, builtin_id!("marker-position"));
+        let gutter = match position {
+            Some(folio_component::Value::Keyword(k)) => k.as_str() == "hanging",
+            Some(folio_component::Value::Array(_)) => true,
+            _ => false,
+        };
+        let style = match (&template, &self.root_style) {
+            (Some(template), Some(root)) if gutter && template.numbers() => {
+                self.styler
+                    .adopt(&style, root, &[builtin_id!("marker-position")])
+            }
+            _ => style,
+        };
 
         StyledNode {
             name: name_of(child),

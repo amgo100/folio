@@ -762,7 +762,11 @@ impl<'a> Cx<'a> {
         super::templates::unframed(self, Some(block));
         let breakable = kind != SpaceKind::Sized || self.space_breakable(block);
         let flow = self.body_flow(self.framed_by(block, borders, shading));
-        let sides = self.place.sides(borders.is_some() || shading.is_some());
+        let framed = borders.is_some() || shading.is_some();
+        let sides = self.place.sides(framed);
+        // A box starts where layout sets it; what draws nothing, anywhere.
+        let indent_start =
+            (self.place.indent(borders.is_some(), shading.is_some())).filter(|_| framed);
         let style = self.styles.exact_paragraph(&self.defaults, flow, sides);
         // Its height is known once layout has laid the build out
         // ([`finish`]); the frame adds to it.
@@ -779,6 +783,7 @@ impl<'a> Cx<'a> {
                 keep_lines: (!breakable).then_some(true),
                 borders,
                 shading,
+                indent_start,
                 ..ParagraphFormat::default()
             },
             items: vec![Item::Space {
@@ -829,7 +834,6 @@ impl<'a> Cx<'a> {
         // that of one around it.
         let drawn = super::framing::drawn(self, block);
         super::templates::unframed(self, drawn.then_some(block));
-        // Inside the shapes that draw a frame around them, as wide as there.
         let mut around = ParagraphFormat::default();
         let frame = match drawn {
             true => {
@@ -838,8 +842,8 @@ impl<'a> Cx<'a> {
             }
             false => super::templates::frame(self, &mut around).filter(|f| f.borders.behind),
         };
-        let framed = |b: &&TextBlock| super::framing::drawn(self, b);
-        let indent_start = (self.enclosing.iter().any(framed)).then(|| self.place.text().0);
+        // They start where the text around them does (D-1924-1).
+        let indent_start = self.place.indent(false, false);
         // Where nothing is above them, the first is taller by the border and
         // padding above it.
         let above = match drawn && super::framing::lines_alone(self, block) {
@@ -1025,6 +1029,8 @@ impl<'a> Cx<'a> {
         } else {
             0
         };
+        let indent_start = (self.place.indent(borders.is_some(), shading.is_some()))
+            .filter(|_| borders.is_some() || shading.is_some());
         loop {
             let line = left.min(slice);
             left -= line;
@@ -1049,6 +1055,7 @@ impl<'a> Cx<'a> {
                     line_exact: Some(line),
                     borders,
                     shading,
+                    indent_start,
                     ..ParagraphFormat::default()
                 },
                 items: Vec::new(),

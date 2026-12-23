@@ -240,3 +240,26 @@ fn right_to_left_items_keep_their_markers_in_the_line_and_no_gutter() {
     assert!(text.paragraphs.iter().all(|p| p.hang.is_none()));
     assert_eq!(runs(&hung), runs(&inside));
 }
+
+#[test]
+fn an_element_whose_template_places_its_number_has_no_gutter() {
+    // The template says where the number stands (D-1924-1).
+    let left = |template: &str| {
+        let w = world(
+            "#element task() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+             #task[Alpha]\n",
+            &format!(
+                "task {{ numbering: \"1\"; marker-position: hanging 20pt; }}\n\
+                 task > grid > cell {{ padding: 0pt; }}\n\
+                 render task {{ {template} }}\n"
+            ),
+        );
+        at(&runs(&w), "Alpha").0
+    };
+    assert!(close(
+        left("body: grid(counter(), slot(), columns: 30pt 1fr);"),
+        30.0
+    ));
+    // One that shows no number keeps it.
+    assert!(close(left("body: box(slot());"), 20.0));
+}

@@ -769,3 +769,85 @@ fn hung_marks_stand_in_words_margin() {
     assert_eq!(reported(Target::Docx), [(true, "paragraph".to_owned())]);
     assert_eq!(reported(Target::Pptx), [(false, "exam.part".to_owned())]);
 }
+
+/// The start indent and the hang of a paragraph, in twentieths of a point.
+fn indents(paragraph: &str) -> (i32, i32) {
+    let ind = paragraph.split("<w:ind ").nth(1).unwrap_or("");
+    let ind = ind.split("/>").next().unwrap_or("");
+    let read = |name: &str| {
+        let after = ind.split(&format!("w:{name}=\"")).nth(1);
+        after.map_or(0, |v| v.split('"').next().unwrap().parse().unwrap())
+    };
+    (read("left"), read("hanging"))
+}
+
+#[test]
+fn a_part_s_text_and_answer_lines_start_past_its_number_s_column() {
+    // 9mm, the number's column on the page (D-1924-1).
+    const COLUMN: i32 = 510;
+    let exam = build(&project("acceptance"), "exam");
+    let paragraphs = paragraphs(exam.document());
+    let at = |text: &str| {
+        (paragraphs.iter())
+            .position(|p| text_of(p).starts_with(text))
+            .unwrap_or_else(|| panic!("no paragraph {text:?}"))
+    };
+    for (text, level, lines) in [
+        ("Calculate her speed at the end", 1, 3),
+        ("The combined mass of the cyclist", 1, 0),
+        ("Explain why the law is written", 2, 2),
+        ("Calculate the resultant force on the cyclist", 2, 2),
+    ] {
+        let part = at(text);
+        assert_eq!(
+            indents(paragraphs[part]),
+            (level * COLUMN, COLUMN),
+            "{text}"
+        );
+        for line in &paragraphs[part + 1..][..lines] {
+            assert!(line.contains("<w:between "), "{line}");
+            assert_eq!(indents(line), (level * COLUMN, 0), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_part_s_answer_box_and_table_start_under_its_text() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\
+                    [components]\nexam = {}\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#question[Stem.\n  #part[Part.\n    #grid[\n      | a | b |\n    ]\n    #answer[Hidden]\n  ]\n]\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "answer { space-height: 60pt; border: 1pt solid #000000; }\n",
+        )
+        .unwrap();
+    let output = folio::compile(&world, Target::Docx, None).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(output.output.unwrap().to_vec())).unwrap();
+    let mut document = String::new();
+    zip.by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut document)
+        .unwrap();
+    assert!(
+        document.contains("<w:tblInd w:w=\"510\" w:type=\"dxa\"/>"),
+        "{document}"
+    );
+    let framed: Vec<&str> = paragraphs(&document)
+        .into_iter()
+        .filter(|p| p.contains("<w:left w:val=\"single\""))
+        .collect();
+    assert_eq!(framed.len(), 1, "{document}");
+    // As far from the edge of the part's text as from the end of the line,
+    // which leaves room for the border in the question's cell (#1884).
+    let end = framed[0].split("w:right=\"").nth(1).unwrap();
+    let end: i32 = end.split('"').next().unwrap().parse().unwrap();
+    assert_eq!(indents(framed[0]).0, 510 + end, "{}", framed[0]);
+}

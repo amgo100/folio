@@ -2644,6 +2644,18 @@ impl Expansion {
         self.placed = Some(out);
     }
 
+    /// Whether it shows the element's number as text, `counter()`.
+    pub(super) fn numbers(&self) -> bool {
+        fn any(pieces: &[Piece]) -> bool {
+            pieces.iter().any(|piece| match piece {
+                Piece::Counter { .. } => true,
+                Piece::Block(block) => any(&block.children),
+                _ => false,
+            })
+        }
+        self.header.as_ref().is_some_and(|h| any(&h.items)) || self.body.as_deref().is_some_and(any)
+    }
+
     /// The blocks whose space it keeps, outermost ones first; those inside
     /// another are not among them.
     pub fn spaces(&self) -> Vec<Block> {
