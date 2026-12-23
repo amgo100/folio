@@ -2,7 +2,7 @@ use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode};
 use skrifa::outline::DrawSettings;
 use skrifa::raw::tables::colr::{Colr, Paint};
 use skrifa::raw::types::BoundingBox;
-use skrifa::raw::TableProvider;
+use skrifa::raw::{ReadError, TableProvider};
 use skrifa::MetadataProvider;
 use tiny_skia_path::{Path, PathBuilder};
 
@@ -69,6 +69,10 @@ const MAX_PAINTS: usize = 10_000;
 /// Folio: how deeply paints may nest: skrifa's own limit.
 const MAX_DEPTH: usize = 64;
 
+/// Folio: the path segments a colour glyph may draw and clip with, each
+/// counted as often as it is used, since every fill writes its outlines.
+const MAX_SEGMENTS: usize = 1 << 20;
+
 /// Folio: whether painting a glyph visits at most [`MAX_PAINTS`] paints.
 /// What cannot be read counts as nothing; skrifa refuses the glyph for it.
 fn within_max_paints(font: &Font, glyph: GlyphId) -> bool {
@@ -114,15 +118,63 @@ fn count_paints(colr: &Colr, paint: &Paint, depth: usize, left: &mut usize) -> O
             }
             composite.source_paint()
         }
+        Paint::Solid(_) | Paint::VarSolid(_) => return Some(()),
+        Paint::LinearGradient(p) => return count_stops(p.color_line().map(|l| l.num_stops()), left),
+        Paint::VarLinearGradient(p) => {
+            return count_stops(p.color_line().map(|l| l.num_stops()), left)
+        }
+        Paint::RadialGradient(p) => return count_stops(p.color_line().map(|l| l.num_stops()), left),
+        Paint::VarRadialGradient(p) => {
+            return count_stops(p.color_line().map(|l| l.num_stops()), left)
+        }
+        Paint::SweepGradient(p) => return count_stops(p.color_line().map(|l| l.num_stops()), left),
+        Paint::VarSweepGradient(p) => {
+            return count_stops(p.color_line().map(|l| l.num_stops()), left)
+        }
+        // skrifa visits what a glyph is filled with to see whether it is a
+        // plain fill, and again when it is not, at each level.
+        Paint::Glyph(p) => {
+            if let Some(child) = p.paint().ok().filter(|p| !is_plain_fill(p)) {
+                count_paints(colr, &child, depth, left)?;
+            }
+            p.paint()
+        }
+        // Every other paint transforms one.
+        paint => return count_paints(colr, &transformed(paint)?, depth, left),
+    };
+    match child {
+        Ok(child) => count_paints(colr, &child, depth, left),
+        Err(_) => Some(()),
+    }
+}
+
+/// Folio: whether a paint is a colour or a gradient, transformed or not,
+/// which skrifa fills an outline with in one visit.
+fn is_plain_fill(paint: &Paint) -> bool {
+    let mut paint = paint.clone();
+    for _ in 0..MAX_DEPTH {
+        match transformed(&paint) {
+            Some(child) => paint = child,
+            None => break,
+        }
+    }
+    matches!(
+        paint,
         Paint::Solid(_)
-        | Paint::VarSolid(_)
-        | Paint::LinearGradient(_)
-        | Paint::VarLinearGradient(_)
-        | Paint::RadialGradient(_)
-        | Paint::VarRadialGradient(_)
-        | Paint::SweepGradient(_)
-        | Paint::VarSweepGradient(_) => return Some(()),
-        Paint::Glyph(p) => p.paint(),
+            | Paint::VarSolid(_)
+            | Paint::LinearGradient(_)
+            | Paint::VarLinearGradient(_)
+            | Paint::RadialGradient(_)
+            | Paint::VarRadialGradient(_)
+            | Paint::SweepGradient(_)
+            | Paint::VarSweepGradient(_)
+    )
+}
+
+/// Folio: the paint that a transform is of; `None` for other paints and one
+/// that cannot be read.
+fn transformed<'a>(paint: &Paint<'a>) -> Option<Paint<'a>> {
+    match paint {
         Paint::Transform(p) => p.paint(),
         Paint::VarTransform(p) => p.paint(),
         Paint::Translate(p) => p.paint(),
@@ -143,11 +195,15 @@ fn count_paints(colr: &Colr, paint: &Paint, depth: usize, left: &mut usize) -> O
         Paint::VarSkew(p) => p.paint(),
         Paint::SkewAroundCenter(p) => p.paint(),
         Paint::VarSkewAroundCenter(p) => p.paint(),
-    };
-    match child {
-        Ok(child) => count_paints(colr, &child, depth, left),
-        Err(_) => Some(()),
+        _ => return None,
     }
+    .ok()
+}
+
+/// Folio: takes a gradient's stops from `left`, sixteen for a paint.
+fn count_stops(stops: Result<u16, ReadError>, left: &mut usize) -> Option<()> {
+    *left = left.checked_sub(usize::from(stops.unwrap_or(0)) / 16)?;
+    Some(())
 }
 
 // Interpret the glyph bytecode
@@ -270,6 +326,8 @@ struct ColrBuilder {
     layers: Vec<CompositeMode>,
     transforms: Vec<Transform>,
     error: bool,
+    /// Folio: the path segments used so far, at most [`MAX_SEGMENTS`].
+    segments: usize,
 }
 
 /// A bytecode instruction for drawing a COLR glyph.
@@ -321,6 +379,7 @@ impl ColrBuilder {
             clips: vec![vec![]],
             layers: vec![],
             error: false,
+            segments: 0,
         }
     }
 
@@ -336,6 +395,15 @@ impl ColrBuilder {
 }
 
 impl ColrBuilder {
+    /// Folio: counts the segments of the paths in use, and gives the glyph
+    /// up when there are too many. Whether it is still being painted.
+    fn count_segments(&mut self) -> bool {
+        let used: usize = self.clips.last().map_or(0, |c| c.iter().map(Path::len).sum());
+        self.segments = self.segments.saturating_add(used);
+        self.error |= self.segments > MAX_SEGMENTS;
+        !self.error
+    }
+
     fn palette_index_to_color(
         &self,
         palette_index: u16,
@@ -348,7 +416,9 @@ impl ColrBuilder {
                 .cpal()
                 .ok()?
                 .color_records_array()?
-                .ok()?[palette_index as usize];
+                .ok()?
+                // Folio: a font may name a colour its palette does not have.
+                .get(palette_index as usize)?;
 
             Some((
                 rgb::Color::new(color.red, color.green, color.blue),
@@ -417,6 +487,11 @@ impl ColorPainter for ColrBuilder {
     }
 
     fn push_clip_glyph(&mut self, glyph_id: skrifa::GlyphId) {
+        // Folio: a glyph with an error is not painted.
+        if !self.count_segments() {
+            return;
+        }
+
         let Some(mut old) = self.clips.last().cloned() else {
             self.error = true;
             return;
@@ -451,6 +526,11 @@ impl ColorPainter for ColrBuilder {
     }
 
     fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
+        // Folio: a glyph with an error is not painted.
+        if !self.count_segments() {
+            return;
+        }
+
         let Some(mut old) = self.clips.last().cloned() else {
             self.error = true;
             return;
@@ -483,6 +563,11 @@ impl ColorPainter for ColrBuilder {
     }
 
     fn fill(&mut self, brush: Brush<'_>) {
+        // Folio: a glyph with an error is not painted.
+        if !self.count_segments() {
+            return;
+        }
+
         if let Some(fill) = match brush {
             Brush::Solid {
                 palette_index,
@@ -624,7 +709,13 @@ impl ColorPainter for ColrBuilder {
             // whole "visible" area with the fill. However, this seems to produce artifacts in
             // Google Chrome when zooming. So instead, what we do is that we apply all clip paths except
             // for the last one, and the last one we use to actually perform the fill.
-            let Some(clips) = self.clips.last().map(|paths| paths.to_vec()) else {
+            // Folio: a fill outside every clip has no outline to draw.
+            let Some(clips) = self
+                .clips
+                .last()
+                .filter(|paths| !paths.is_empty())
+                .map(|paths| paths.to_vec())
+            else {
                 self.error = true;
                 return;
             };

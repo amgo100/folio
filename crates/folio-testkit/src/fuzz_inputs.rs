@@ -221,6 +221,7 @@ pub fn font_seeds() -> Vec<(String, Vec<u8>)> {
         "crates/folio/tests/fonts/FolioCarets.ttf",
         "crates/folio-pdf/tests/data/colr-nested.ttf",
         "crates/folio-pdf/tests/data/bitmap-large.ttf",
+        "crates/folio-pdf/tests/data/colr-hostile.ttf",
         "crates/folio-math/tests/fonts/FiraMath-Regular.otf",
     ]
     .into_iter()

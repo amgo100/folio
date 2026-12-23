@@ -527,6 +527,24 @@ fn colour_glyphs_in_text_stop() {
     );
 }
 
+/// Colour glyphs that no font maker would draw are drawn as their outlines
+/// (`data/colr-hostile.py`): outlines nested in one another, a colour the
+/// palette lacks, a fill outside every outline, and a long outline filled
+/// over and over (SPEC §14.3, #166).
+#[test]
+fn hostile_colour_glyphs_are_outlines() {
+    let font = include_bytes!("../../../folio-pdf/tests/data/colr-hostile.ttf");
+    for glyph in ["A", "B", "C", "D"] {
+        let pdf = text_in(font, "Folio Hostile", &format!("{glyph}\n"));
+        // In colour, `D` alone takes megabytes.
+        assert!(
+            (1..40_000).contains(&pdf.len()),
+            "{glyph}: {} bytes",
+            pdf.len()
+        );
+    }
+}
+
 /// A bitmap glyph is drawn as an image, and one of more pixels than Folio
 /// decodes for a glyph as its outline (SPEC §14.3, #166).
 #[test]
