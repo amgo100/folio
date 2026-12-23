@@ -111,7 +111,8 @@ writer) until a release has them (#911), and in the same way what PDF/UA-2
 needs: the level itself, the namespaces of PDF 2.0 and MathML, files
 associated with structure elements and destinations that name elements
 (#162; `krilla/FOLIO.md` lists the steps). The copy also takes the angle of
-a PostScript shading's axis from `libm::atan2f`, as the other copies do.
+a PostScript shading's axis from `libm::atan2f`, as the other copies do, and
+encodes pages and images in a thread pool of its own (#165).
 It limits the colour glyphs of a project's own fonts, which it paints
 through `skrifa` in ordinary text: a COLR glyph of more than 10,000 paints,
 the limit of `ttf-parser`'s copy, or 2²⁰ path segments, every COLR glyph

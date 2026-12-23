@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-23 01:23:52.603431472 +0000
++++ b/Cargo.toml	2026-12-23 12:08:49.826489481 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 01:23:52.651933915 +0000
-@@ -0,0 +1,56 @@
++++ b/FOLIO.md	2026-12-23 12:08:49.826954555 +0000
+@@ -0,0 +1,63 @@
 +# krilla 0.8.2, patched for Folio
 +
 +This is the crates.io release of `krilla` 0.8.2
@@ -41,6 +41,13 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  `atan2`, whose result comes from the platform's maths library, so that
 +  gradients give the same PDF bytes on every platform (Folio's SPEC §2.4,
 +  decision D-300-1).
++- `src/util.rs`: with the feature `rayon`, deferred values (pages,
++  images and embedded PDF figures) are computed in a thread pool of
++  krilla's own, not rayon's global one, so that a thread waiting for one never
++  runs other work of Folio's meanwhile, such as another build's queries; at
++  once where there is one thread only or none can be started, as in
++  WebAssembly; and a panic in one reaches the thread that waits for it,
++  where rayon would end the process.
 +
 +PDF/UA-2, in the order the parts build on each other:
 +
@@ -75,7 +82,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
 --- a/src/chunk_container.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/chunk_container.rs	2026-12-23 01:23:52.655584245 +0000
++++ b/src/chunk_container.rs	2026-12-23 12:08:49.833082383 +0000
 @@ -291,7 +291,9 @@
  
              let settings = sc.serialize_settings();
@@ -89,7 +96,7 @@ diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
              if !named_destinations.is_empty() || write_embedded_files {
 diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
 --- a/src/configure/validate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/configure/validate.rs	2026-12-23 01:23:52.656840644 +0000
++++ b/src/configure/validate.rs	2026-12-23 12:08:49.834195425 +0000
 @@ -123,6 +123,9 @@
      MissingDocumentOutline,
      /// An annotation is missing an alt text.
@@ -233,7 +240,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
  }
 diff -ruN a/src/data.rs b/src/data.rs
 --- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/data.rs	2026-12-23 01:23:52.657145899 +0000
++++ b/src/data.rs	2026-12-23 12:08:49.834933864 +0000
 @@ -12,6 +12,13 @@
      }
  }
@@ -250,7 +257,7 @@ diff -ruN a/src/data.rs b/src/data.rs
          self.as_ref().hash(state);
 diff -ruN a/src/graphics/image.rs b/src/graphics/image.rs
 --- a/src/graphics/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/image.rs	2026-12-23 01:23:52.657814794 +0000
++++ b/src/graphics/image.rs	2026-12-23 12:08:49.836702746 +0000
 @@ -515,6 +515,11 @@
  
  const PNG_TRANSFORMATIONS: Transformations = Transformations::EXPAND;
@@ -265,7 +272,7 @@ diff -ruN a/src/graphics/image.rs b/src/graphics/image.rs
      let mut decoder = png::Decoder::new(cursor);
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-23 01:23:52.658190517 +0000
++++ b/src/graphics/shading_function.rs	2026-12-23 12:08:49.837167804 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -279,7 +286,7 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
          Transform::from_rotate_at(angle, start.x, start.y),
 diff -ruN a/src/interactive/action.rs b/src/interactive/action.rs
 --- a/src/interactive/action.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/action.rs	2026-12-23 01:23:52.658581997 +0000
++++ b/src/interactive/action.rs	2026-12-23 12:08:49.837667565 +0000
 @@ -35,7 +35,10 @@
              }
              Action::Goto(dest) => {
@@ -294,7 +301,7 @@ diff -ruN a/src/interactive/action.rs b/src/interactive/action.rs
      }
 diff -ruN a/src/interactive/annotation.rs b/src/interactive/annotation.rs
 --- a/src/interactive/annotation.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/annotation.rs	2026-12-23 01:23:52.658808826 +0000
++++ b/src/interactive/annotation.rs	2026-12-23 12:08:49.837804953 +0000
 @@ -8,7 +8,7 @@
  
  use core::f32;
@@ -324,7 +331,7 @@ diff -ruN a/src/interactive/annotation.rs b/src/interactive/annotation.rs
              }
 diff -ruN a/src/interactive/destination.rs b/src/interactive/destination.rs
 --- a/src/interactive/destination.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/destination.rs	2026-12-23 01:23:52.658911925 +0000
++++ b/src/interactive/destination.rs	2026-12-23 12:08:49.837914707 +0000
 @@ -8,12 +8,15 @@
  use std::hash::{Hash, Hasher};
  use std::sync::Arc;
@@ -490,7 +497,7 @@ diff -ruN a/src/interactive/destination.rs b/src/interactive/destination.rs
  
 diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
 --- a/src/interchange/embed.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/embed.rs	2026-12-23 01:23:52.659052301 +0000
++++ b/src/interchange/embed.rs	2026-12-23 12:08:49.838097745 +0000
 @@ -29,7 +29,8 @@
  }
  
@@ -512,7 +519,7 @@ diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
  impl MimeType {
 diff -ruN a/src/interchange/outline.rs b/src/interchange/outline.rs
 --- a/src/interchange/outline.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/outline.rs	2026-12-23 01:23:52.659357212 +0000
++++ b/src/interchange/outline.rs	2026-12-23 12:08:49.838470810 +0000
 @@ -18,7 +18,8 @@
  //! [`Document`]: crate::Document
  //! [`Document::set_outline`]: crate::Document::set_outline
@@ -544,7 +551,7 @@ diff -ruN a/src/interchange/outline.rs b/src/interchange/outline.rs
  
 diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
 --- a/src/interchange/tagging/fmt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/fmt.rs	2026-12-23 01:23:52.659408649 +0000
++++ b/src/interchange/tagging/fmt.rs	2026-12-23 12:08:49.838576820 +0000
 @@ -7,7 +7,7 @@
  use crate::tagging::{
      Attr, BBox, BlockAlign, BorderStyle, ColumnDimensions, GlyphOrientationVertical, Identifier,
@@ -612,7 +619,7 @@ diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
  impl Output for TableHeaderScope {
 diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/generate.toml
 --- a/src/interchange/tagging/generate.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generate.toml	2026-12-23 01:23:52.659694233 +0000
++++ b/src/interchange/tagging/generate.toml	2026-12-23 12:08:49.838792878 +0000
 @@ -235,8 +235,11 @@
  # A foot- or endnote, potentially referred to from within the text.
  #
@@ -657,7 +664,7 @@ diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/gene
  Numbering = { type = "ListNumbering", accessor = "Copy" }
 diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/generated.rs
 --- a/src/interchange/tagging/generated.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generated.rs	2026-12-23 01:23:52.660098417 +0000
++++ b/src/interchange/tagging/generated.rs	2026-12-23 12:08:49.838950658 +0000
 @@ -83,6 +83,8 @@
      /// A foot- or endnote, potentially referred to from within the text.
      ///
@@ -1009,7 +1016,7 @@ diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/gener
          fn unwrap_placement(&self) -> Placement {
 diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 --- a/src/interchange/tagging/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/mod.rs	2026-12-23 01:23:52.660635810 +0000
++++ b/src/interchange/tagging/mod.rs	2026-12-23 12:08:49.839230628 +0000
 @@ -141,6 +141,7 @@
  use crate::configure::{PdfVersion, ValidationError};
  use crate::error::{KrillaError, KrillaResult};
@@ -1297,7 +1304,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
              if sc.serialize_settings().pdf_version() >= PdfVersion::Pdf14 {
 diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
 --- a/src/interchange/tagging/tag.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/tag.rs	2026-12-23 01:23:52.660817180 +0000
++++ b/src/interchange/tagging/tag.rs	2026-12-23 12:08:49.839369673 +0000
 @@ -3,6 +3,7 @@
  
  use smallvec::SmallVec;
@@ -1371,7 +1378,7 @@ diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
  #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-23 01:23:52.661084561 +0000
++++ b/src/page.rs	2026-12-23 12:08:49.839883514 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -1538,7 +1545,7 @@ diff -ruN a/src/page.rs b/src/page.rs
          }
 diff -ruN a/src/serialize.rs b/src/serialize.rs
 --- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/serialize.rs	2026-12-23 01:23:52.662119201 +0000
++++ b/src/serialize.rs	2026-12-23 12:08:49.841070236 +0000
 @@ -21,10 +21,10 @@
  #[cfg(feature = "raster-images")]
  use crate::graphics::image::Image;
@@ -1787,7 +1794,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
          assert!(self.pdf_ctx.is_taken());
 diff -ruN a/src/text/cid.rs b/src/text/cid.rs
 --- a/src/text/cid.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/cid.rs	2026-12-23 01:23:52.661456452 +0000
++++ b/src/text/cid.rs	2026-12-23 12:08:49.841995871 +0000
 @@ -427,7 +427,8 @@
  
      let postscript_name = font.postscript_name().unwrap_or("unknown");
@@ -1800,7 +1807,7 @@ diff -ruN a/src/text/cid.rs b/src/text/cid.rs
      format!("{subset_tag}+{trimmed}")
 diff -ruN a/src/text/font.rs b/src/text/font.rs
 --- a/src/text/font.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/font.rs	2026-12-23 01:23:52.661485579 +0000
++++ b/src/text/font.rs	2026-12-23 12:08:49.842232962 +0000
 @@ -279,6 +279,10 @@
          let weight = FiniteF32::new(font_ref.attributes().weight.value())?;
          let stretch = FiniteF32::new(font_ref.attributes().stretch.ratio())?;
@@ -1814,7 +1821,7 @@ diff -ruN a/src/text/font.rs b/src/text/font.rs
              .bounds
 diff -ruN a/src/text/glyph/bitmap.rs b/src/text/glyph/bitmap.rs
 --- a/src/text/glyph/bitmap.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/glyph/bitmap.rs	2026-12-23 01:23:52.661521799 +0000
++++ b/src/text/glyph/bitmap.rs	2026-12-23 12:08:49.842324886 +0000
 @@ -2,11 +2,19 @@
  use skrifa::MetadataProvider;
  
@@ -1865,7 +1872,7 @@ diff -ruN a/src/text/glyph/bitmap.rs b/src/text/glyph/bitmap.rs
              // Adapted from vello.
 diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
 --- a/src/text/glyph/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/glyph/colr.rs	2026-12-23 01:23:52.661541643 +0000
++++ b/src/text/glyph/colr.rs	2026-12-23 12:08:49.842560820 +0000
 @@ -1,7 +1,8 @@
  use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode};
  use skrifa::outline::DrawSettings;
@@ -2176,7 +2183,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
              };
 diff -ruN a/src/text/type3.rs b/src/text/type3.rs
 --- a/src/text/type3.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/type3.rs	2026-12-23 01:23:52.662013544 +0000
++++ b/src/text/type3.rs	2026-12-23 12:08:49.844569559 +0000
 @@ -480,7 +480,8 @@
  
      let max_len = 127 - REST_LEN;
@@ -2186,4 +2193,139 @@ diff -ruN a/src/text/type3.rs b/src/text/type3.rs
 +    let trimmed = &postscript_name[..postscript_name.floor_char_boundary(max_len)];
  
      trimmed.to_string()
+ }
+diff -ruN a/src/util.rs b/src/util.rs
+--- a/src/util.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/util.rs	2026-12-23 12:08:49.845043332 +0000
+@@ -210,12 +210,38 @@
+ 
+ #[cfg(feature = "rayon")]
+ mod deferred {
+-    /// A value that is lazily executed on another thread.
++    // Folio: a pool of krilla's own, and panics handed to the waiting
++    // thread (FOLIO.md).
++    use std::any::Any;
++    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
++    use std::sync::{Arc, LazyLock, Mutex, OnceLock};
++
++    use rayon::{ThreadPool, ThreadPoolBuilder, Yield};
++
++    /// The threads that compute deferred values, or `None` where there is
++    /// one thread only or none can be started (as in WebAssembly): values
++    /// are then computed at once, on the thread that asks for them.
++    ///
++    /// They run nothing else, so that a thread waiting for a value never
++    /// runs other work of its caller's pool meanwhile, which could need
++    /// what the waiting thread holds.
++    static POOL: LazyLock<Option<ThreadPool>> = LazyLock::new(|| {
++        ThreadPoolBuilder::new()
++            .thread_name(|i| format!("krilla-{i}"))
++            .build()
++            .ok()
++            .filter(|pool| pool.current_num_threads() > 1)
++    });
++
++    /// What computing a value gave: the value, or the panic, until a
++    /// thread that waits for it takes it.
++    type Outcome<T> = Result<T, Mutex<Option<Box<dyn Any + Send>>>>;
++
++    /// A value that is executed on another thread.
+     ///
+     /// Execution will be started in the background and can be waited on.
+-    pub(crate) struct Deferred<T>(std::sync::Arc<std::sync::OnceLock<T>>);
++    pub(crate) struct Deferred<T>(Arc<OnceLock<Outcome<T>>>);
+ 
+-    #[cfg(feature = "rayon")]
+     impl<T: Send + Sync + 'static> Deferred<T> {
+         /// Creates a new deferred value.
+         ///
+@@ -225,12 +251,17 @@
+         where
+             F: FnOnce() -> T + Send + Sync + 'static,
+         {
+-            let inner = std::sync::Arc::new(std::sync::OnceLock::new());
+-            let cloned = std::sync::Arc::clone(&inner);
+-            rayon::spawn(move || {
+-                // Initialize the value if it hasn't been initialized yet.
+-                // We do this to avoid panicking in case it was set externally.
+-                cloned.get_or_init(f);
++            let Some(pool) = POOL.as_ref() else {
++                return Self(Arc::new(OnceLock::from(Ok(f()))));
++            };
++            let inner = Arc::new(OnceLock::new());
++            let weak = Arc::downgrade(&inner);
++            pool.spawn(move || {
++                // Nobody waits any more: the document was dropped.
++                let Some(cell) = weak.upgrade() else { return };
++                // A panic that left the closure would abort the process.
++                let outcome = catch_unwind(AssertUnwindSafe(f));
++                let _ = cell.set(outcome.map_err(|panic| Mutex::new(Some(panic))));
+             });
+             Self(inner)
+         }
+@@ -239,19 +270,56 @@
+         ///
+         /// If the value has already been initialized, this will return
+         /// immediately. Otherwise, this will block until the value is
+-        /// initialized in another thread.
++        /// initialized in another thread. Panics if computing it did.
+         pub fn wait(&self) -> &T {
+-            // Fast path if the value is already available. We don't want to yield
+-            // to rayon in that case.
+-            if let Some(value) = self.0.get() {
+-                return value;
++            if self.0.get().is_none() {
++                // A value that waits for another, on a thread of the pool,
++                // runs the work queued there first, so that the threads
++                // never all wait for work that none of them runs. Other
++                // threads get `None` and block.
++                while let Some(Yield::Executed) = POOL.as_ref().and_then(ThreadPool::yield_now) {
++                    if self.0.get().is_some() {
++                        break;
++                    }
++                }
++            }
++            match self.0.wait() {
++                Ok(value) => value,
++                Err(panic) => {
++                    let panic = panic.lock().ok().and_then(|mut panic| panic.take());
++                    resume_unwind(
++                        panic.unwrap_or_else(|| Box::new("computing a deferred value panicked")),
++                    )
++                }
+             }
++        }
++    }
++
++    #[cfg(test)]
++    mod tests {
++        use super::*;
+ 
+-            // Ensure that we yield to give the deferred value a chance to compute
+-            // single-threaded platforms (for WASM compatibility).
+-            while let Some(rayon::Yield::Executed) = rayon::yield_now() {}
++        #[test]
++        fn values_that_wait_for_others() {
++            let values: Vec<_> = (0..500)
++                .map(|i| {
++                    let inner = Deferred::new(move || i);
++                    Deferred::new(move || *inner.wait() + 1)
++                })
++                .collect();
++            for (i, value) in values.iter().enumerate() {
++                assert_eq!(*value.wait(), i + 1);
++            }
++        }
+ 
+-            self.0.wait()
++        #[test]
++        fn a_panic_reaches_the_waiting_thread() {
++            let caught = catch_unwind(|| {
++                let value: Deferred<()> = Deferred::new(|| panic!("no value"));
++                value.wait();
++            });
++            let panic = caught.expect_err("it panics");
++            assert_eq!(panic.downcast_ref::<&str>(), Some(&"no value"));
+         }
+     }
  }

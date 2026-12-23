@@ -22,6 +22,13 @@ a krilla release has them. Each changed place carries a comment that starts with
   `atan2`, whose result comes from the platform's maths library, so that
   gradients give the same PDF bytes on every platform (Folio's SPEC §2.4,
   decision D-300-1).
+- `src/util.rs`: with the feature `rayon`, deferred values (pages,
+  images and embedded PDF figures) are computed in a thread pool of
+  krilla's own, not rayon's global one, so that a thread waiting for one never
+  runs other work of Folio's meanwhile, such as another build's queries; at
+  once where there is one thread only or none can be started, as in
+  WebAssembly; and a panic in one reaches the thread that waits for it,
+  where rayon would end the process.
 
 PDF/UA-2, in the order the parts build on each other:
 

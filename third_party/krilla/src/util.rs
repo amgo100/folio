@@ -210,12 +210,38 @@ mod deferred {
 
 #[cfg(feature = "rayon")]
 mod deferred {
-    /// A value that is lazily executed on another thread.
+    // Folio: a pool of krilla's own, and panics handed to the waiting
+    // thread (FOLIO.md).
+    use std::any::Any;
+    use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+    use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+
+    use rayon::{ThreadPool, ThreadPoolBuilder, Yield};
+
+    /// The threads that compute deferred values, or `None` where there is
+    /// one thread only or none can be started (as in WebAssembly): values
+    /// are then computed at once, on the thread that asks for them.
+    ///
+    /// They run nothing else, so that a thread waiting for a value never
+    /// runs other work of its caller's pool meanwhile, which could need
+    /// what the waiting thread holds.
+    static POOL: LazyLock<Option<ThreadPool>> = LazyLock::new(|| {
+        ThreadPoolBuilder::new()
+            .thread_name(|i| format!("krilla-{i}"))
+            .build()
+            .ok()
+            .filter(|pool| pool.current_num_threads() > 1)
+    });
+
+    /// What computing a value gave: the value, or the panic, until a
+    /// thread that waits for it takes it.
+    type Outcome<T> = Result<T, Mutex<Option<Box<dyn Any + Send>>>>;
+
+    /// A value that is executed on another thread.
     ///
     /// Execution will be started in the background and can be waited on.
-    pub(crate) struct Deferred<T>(std::sync::Arc<std::sync::OnceLock<T>>);
+    pub(crate) struct Deferred<T>(Arc<OnceLock<Outcome<T>>>);
 
-    #[cfg(feature = "rayon")]
     impl<T: Send + Sync + 'static> Deferred<T> {
         /// Creates a new deferred value.
         ///
@@ -225,12 +251,17 @@ mod deferred {
         where
             F: FnOnce() -> T + Send + Sync + 'static,
         {
-            let inner = std::sync::Arc::new(std::sync::OnceLock::new());
-            let cloned = std::sync::Arc::clone(&inner);
-            rayon::spawn(move || {
-                // Initialize the value if it hasn't been initialized yet.
-                // We do this to avoid panicking in case it was set externally.
-                cloned.get_or_init(f);
+            let Some(pool) = POOL.as_ref() else {
+                return Self(Arc::new(OnceLock::from(Ok(f()))));
+            };
+            let inner = Arc::new(OnceLock::new());
+            let weak = Arc::downgrade(&inner);
+            pool.spawn(move || {
+                // Nobody waits any more: the document was dropped.
+                let Some(cell) = weak.upgrade() else { return };
+                // A panic that left the closure would abort the process.
+                let outcome = catch_unwind(AssertUnwindSafe(f));
+                let _ = cell.set(outcome.map_err(|panic| Mutex::new(Some(panic))));
             });
             Self(inner)
         }
@@ -239,19 +270,56 @@ mod deferred {
         ///
         /// If the value has already been initialized, this will return
         /// immediately. Otherwise, this will block until the value is
-        /// initialized in another thread.
+        /// initialized in another thread. Panics if computing it did.
         pub fn wait(&self) -> &T {
-            // Fast path if the value is already available. We don't want to yield
-            // to rayon in that case.
-            if let Some(value) = self.0.get() {
-                return value;
+            if self.0.get().is_none() {
+                // A value that waits for another, on a thread of the pool,
+                // runs the work queued there first, so that the threads
+                // never all wait for work that none of them runs. Other
+                // threads get `None` and block.
+                while let Some(Yield::Executed) = POOL.as_ref().and_then(ThreadPool::yield_now) {
+                    if self.0.get().is_some() {
+                        break;
+                    }
+                }
             }
+            match self.0.wait() {
+                Ok(value) => value,
+                Err(panic) => {
+                    let panic = panic.lock().ok().and_then(|mut panic| panic.take());
+                    resume_unwind(
+                        panic.unwrap_or_else(|| Box::new("computing a deferred value panicked")),
+                    )
+                }
+            }
+        }
+    }
 
-            // Ensure that we yield to give the deferred value a chance to compute
-            // single-threaded platforms (for WASM compatibility).
-            while let Some(rayon::Yield::Executed) = rayon::yield_now() {}
+    #[cfg(test)]
+    mod tests {
+        use super::*;
 
-            self.0.wait()
+        #[test]
+        fn values_that_wait_for_others() {
+            let values: Vec<_> = (0..500)
+                .map(|i| {
+                    let inner = Deferred::new(move || i);
+                    Deferred::new(move || *inner.wait() + 1)
+                })
+                .collect();
+            for (i, value) in values.iter().enumerate() {
+                assert_eq!(*value.wait(), i + 1);
+            }
+        }
+
+        #[test]
+        fn a_panic_reaches_the_waiting_thread() {
+            let caught = catch_unwind(|| {
+                let value: Deferred<()> = Deferred::new(|| panic!("no value"));
+                value.wait();
+            });
+            let panic = caught.expect_err("it panics");
+            assert_eq!(panic.downcast_ref::<&str>(), Some(&"no value"));
         }
     }
 }
