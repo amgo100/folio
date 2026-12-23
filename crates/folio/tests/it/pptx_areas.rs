@@ -374,6 +374,31 @@ fn frame(shape: &str) -> [i64; 4] {
     ]
 }
 
+#[test]
+fn an_areas_text_keeps_no_leading_above_it_on_a_template() {
+    // An area starts as a page does (D-1977-1), without the half leading
+    // above its first line, where text placed for its steps starts.
+    let place = |leading: &str| {
+        let styles = STYLES.replace(
+            "slide-size: 400pt 300pt;",
+            "slide-size: 400pt 300pt; pptx-template: \"../school.potx\";",
+        );
+        let styles = format!(
+            "{styles}slide {{ align-content: center; }}\nparagraph {{ leading: {leading}; }}\n"
+        );
+        let text = "#slide[\n  = Title\n\n  Text\n\n  #only(\"2-\")[More]\n]\n";
+        let mut world = world(&styles, text);
+        world
+            .set_file("school.potx", template(&["Clock", "Aside"]))
+            .unwrap();
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 1);
+        frame(shape(&slides[0], "Text"))[1]
+    };
+    // Two centred lines, the leading between them alone: half of it higher.
+    assert_eq!(place("0pt") - place("20pt"), 10);
+}
+
 const LINE: &str = "#draw(unit: 1cm, alt: \"A line.\")[#path((0, 0), (2, 1))]";
 
 #[test]

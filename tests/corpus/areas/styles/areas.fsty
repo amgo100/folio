@@ -32,8 +32,18 @@ slide-layout "Text" {
   body: area(6%, 28%, 88%, 64%);
 }
 
+slide-layout "Pair" {
+  title: area(6%, 12%, 88%, 12%);
+  body: area(6%, 28%, 42%, 64%);
+  aside: area(52%, 28%, 42%, 64%);
+}
+
 slide {
   slide-layout: "Task";
+}
+
+slide.pair {
+  slide-layout: "Pair";
 }
 
 slide.text {
