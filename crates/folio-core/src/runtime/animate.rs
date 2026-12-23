@@ -644,7 +644,6 @@ pub fn paint_frames(
         return None;
     }
     let collected = crate::text::collect_text(db, build).as_ref()?;
-    let lines = crate::layout::lines(db, build).as_ref()?;
     let mut out: Option<Fragment> = None;
     for (animation, frame) in frames {
         if frame.is_final() {
@@ -660,7 +659,7 @@ pub fn paint_frames(
             else {
                 continue;
             };
-            let Some(resolved) = lines.maths.drawing(draw) else {
+            let Some(resolved) = crate::layout::placed_drawing(db, build, draw) else {
                 continue;
             };
             let items = crate::layout::redraw(

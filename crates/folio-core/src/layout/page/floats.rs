@@ -1140,7 +1140,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         return measure(page, float, false);
     }
     let request = PageRequest {
-        flow: &float.flow,
+        flow: float.held.as_deref().unwrap_or(&float.flow),
         caches: page.caches,
         region: Size::new(width, Abs::inf()),
         state: State::START,

@@ -192,6 +192,7 @@ fn emu(abs: Abs) -> i64 {
 /// Makes the deck of a build of the PPTX target, or `None` when the
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
+    folio_core::layout::check_fitted(db, build);
     let sequenced = sequence(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
     let collected = collect_text(db, build).as_ref()?;
@@ -1339,15 +1340,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         false => {
             let settled = folio_core::pipeline::settle(db, build).clone();
             let pass = build.pass_of(db, settled);
-            folio_core::layout::lines(db, pass)
-                .as_ref()
-                .map(|lines| {
-                    natives
-                        .iter()
-                        .filter_map(|l| Some(((*l, 0), lines.maths.drawing(*l)?.clone())))
-                        .collect()
+            natives
+                .iter()
+                .filter_map(|l| {
+                    let drawing = folio_core::layout::placed_drawing(db, pass, *l)?;
+                    Some(((*l, 0), drawing.clone()))
                 })
-                .unwrap_or_default()
+                .collect()
         }
     };
     // The slides a step of which changes a drawing on them place their
@@ -1368,6 +1367,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let settled = folio_core::pipeline::settle(db, build).clone();
         let pass = build.pass_of(db, settled);
         let plain = folio_core::layout::pages(db, pass).as_ref();
+        let steps = deck_slides.iter().filter(|m| changed.contains(&m.group));
+        let steps: std::collections::BTreeSet<u32> = steps.map(|m| m.step).collect();
+        for &step in steps.iter().filter(|&&step| step != 0) {
+            folio_core::layout::check_fitted_step(db, pass, step);
+        }
         for made in deck_slides
             .iter()
             .filter(|made| made.step != 0 && changed.contains(&made.group))
@@ -1410,19 +1414,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 );
             }
             let stepped = build.base(db).with_step(db, made.step);
-            if let (Some(lines), Some(step_text)) = (
-                folio_core::layout::lines(db, stepped).as_ref(),
-                collect_text(db, stepped).as_ref(),
-            ) {
+            if let Some(step_text) = collect_text(db, stepped).as_ref() {
                 let natives = made.free.iter().flat_map(|f| match &f.kind {
                     FreeKind::Native(_) => vec![f.location],
                     FreeKind::Dynamic(dynamic) => dynamic.drawings.iter().copied().collect(),
                     _ => Vec::new(),
                 });
                 for location in natives {
-                    if let (Some(drawing), Some(plain)) =
-                        (lines.maths.drawing(location), drawings.get(&(location, 0)))
-                    {
+                    if let (Some(drawing), Some(plain)) = (
+                        folio_core::layout::placed_drawing(db, stepped, location),
+                        drawings.get(&(location, 0)),
+                    ) {
                         let drawing = with_paragraphs_of(drawing, step_text, plain, collected);
                         drawings.insert((location, made.step), std::sync::Arc::new(drawing));
                     }
