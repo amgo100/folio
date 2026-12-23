@@ -40,6 +40,8 @@ pub(super) fn tallest(
     let mut pieces: Vec<Frame> = Vec::new();
     let mut on: Option<usize> = None;
     let mut columns: Vec<i64> = Vec::new();
+    // The space above each piece and its height, in the order of the text.
+    let mut run: Vec<(i64, i64)> = Vec::new();
     for (i, (paragraph, owner)) in text.paragraphs.iter().zip(owners).enumerate() {
         // A block's later paragraphs are in its boxes already.
         if owners[..i].contains(owner) {
@@ -53,13 +55,12 @@ pub(super) fn tallest(
             let height = text_height(paragraph, *owner, *frame, measured, scale);
             let below = pieces
                 .last()
-                .is_some_and(|p| frame.y + TEXT_SLACK >= p.y + p.height);
+                .is_some_and(|p| across(*p, *frame) && frame.y + TEXT_SLACK >= p.y + p.height);
+            let space = paragraph.space_before.or(paragraph.own_space);
+            let space = i64::from(space.filter(|_| n == 0).unwrap_or(0)) * 127;
+            run.push((space, height));
             match columns.last_mut().filter(|_| below) {
-                Some(column) => {
-                    let space = paragraph.space_before.or(paragraph.own_space);
-                    let space = space.filter(|_| n == 0).unwrap_or(0);
-                    *column += i64::from(space) * 127 + height;
-                }
+                Some(column) => *column += space + height,
                 None => columns.push(height),
             }
             pieces.push(*frame);
@@ -78,11 +79,41 @@ pub(super) fn tallest(
     {
         return None;
     }
-    // Sets one below the other are one text to PowerPoint.
+    // Sets one below the other are one text to PowerPoint, which shares it
+    // out over the columns anew.
     match columns.len() > count {
-        true => Some(columns.iter().sum::<i64>() / count as i64),
+        true => Some(shared(&run, count)),
         false => columns.into_iter().max(),
     }
+}
+
+/// The least height of `count` columns that hold the pieces of `run` in
+/// order, each a space, left out at the top of a column, and a height.
+fn shared(run: &[(i64, i64)], count: usize) -> i64 {
+    let fits = |tall: i64| {
+        let (mut columns, mut used) = (1, 0);
+        for (i, (space, height)) in run.iter().enumerate() {
+            if i > 0 && used + space + height > tall {
+                (columns, used) = (columns + 1, *height);
+            } else {
+                used += height + if i > 0 { *space } else { 0 };
+            }
+        }
+        columns <= count
+    };
+    let mut low = run.iter().map(|(_, height)| *height).max().unwrap_or(0);
+    let mut high = run
+        .iter()
+        .map(|(space, height)| space + height)
+        .sum::<i64>();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        match fits(middle) {
+            true => high = middle,
+            false => low = middle + 1,
+        }
+    }
+    low
 }
 
 /// How tall PowerPoint sets a block's text in a box of layout's.

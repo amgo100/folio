@@ -2342,27 +2342,35 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         }
         // How tall the columns of the texts in columns are, whose boxes
         // follow them (D-1902-1).
-        let mut heights = columns::Heights::new();
         let mut tops: HashMap<Option<usize>, columns::Tops> = HashMap::new();
-        for (at, (out, owners, _)) in steps.iter().enumerate() {
-            let step = numbers[at].0;
-            let measured = Measured {
-                extents: step_inner.get(&(group, step)).unwrap_or(measured.extents),
-                ..measured
-            };
-            let body = out.body.as_ref();
-            let body = body.map(|b| (None, b, &**owners, &*step_laid[at]));
-            let areas = out.areas.iter().zip(&step_parts[at]);
-            let areas =
-                areas.map(|(text, part)| (Some(part.area), &text.body, &*part.owners, &*part.laid));
-            for (area, text, owners, laid) in body.into_iter().chain(areas) {
-                if text.grows {
-                    let height = columns::tallest(text, owners, laid, measured, scale);
-                    heights.insert((step, area), height);
-                    tops.entry(area).or_default().add(text, owners, measured);
+        let in_columns =
+            |steps: &[(DeckSlide, Vec<Location>, _)],
+             mut read: Option<&mut HashMap<Option<usize>, columns::Tops>>| {
+                let mut heights = columns::Heights::new();
+                for (at, (out, owners, _)) in steps.iter().enumerate() {
+                    let step = numbers[at].0;
+                    let measured = Measured {
+                        extents: step_inner.get(&(group, step)).unwrap_or(measured.extents),
+                        ..measured
+                    };
+                    let body = out.body.as_ref();
+                    let body = body.map(|b| (None, b, &**owners, &*step_laid[at]));
+                    let areas = out.areas.iter().zip(&step_parts[at]).map(|(text, part)| {
+                        (Some(part.area), &text.body, &*part.owners, &*part.laid)
+                    });
+                    for (area, text, owners, laid) in body.into_iter().chain(areas) {
+                        if text.grows {
+                            let height = columns::tallest(text, owners, laid, measured, scale);
+                            heights.insert((step, area), height);
+                            if let Some(tops) = &mut read {
+                                tops.entry(area).or_default().add(text, owners, measured);
+                            }
+                        }
+                    }
                 }
-            }
-        }
+                heights
+            };
+        let heights = in_columns(&steps, Some(&mut tops));
         // Not in a box that stays tall, whose first column holds them all.
         tops.retain(|area, _| heights.iter().all(|((_, of), h)| of != area || h.is_some()));
         for ((out, owners, _), parts) in steps.iter_mut().zip(&step_parts) {
@@ -2375,6 +2383,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 }
             }
         }
+        // With the spaces just given.
+        let heights = in_columns(&steps, None);
         let step_areas: Vec<Vec<usize>> = step_parts
             .iter()
             .map(|parts| parts.iter().map(|part| part.area).collect())

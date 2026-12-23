@@ -2160,6 +2160,19 @@ fn room_kept_for_a_formula_is_not_the_space_of_a_column() {
 }
 
 #[test]
+fn sets_one_below_the_other_share_a_box_as_tall_as_their_text_needs() {
+    // PowerPoint sets the two as one text: a tall line and one, then three.
+    let slides = slides_in_columns(
+        ".big { font-size: 30pt; }",
+        "== Sets\n\n#cols[\n#strong(class: \"big\")[One]\n\nTwo\n]\n\n\
+         #cols[\nThree\n\nFour\n\nFive\n]\n",
+    );
+    let (_, height, settings) = column_box(&slides[0]).expect("a box of its own");
+    assert_eq!(height, box_of(3), "{}", slides[0]);
+    assert!(settings.contains("<a:spAutoFit/>"), "{settings}");
+}
+
+#[test]
 fn larger_words_make_a_box_in_columns_taller() {
     let slides = slides_in_columns(
         ".big { font-size: 30pt; }",
