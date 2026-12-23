@@ -192,6 +192,12 @@ fn emu(abs: Abs) -> i64 {
 /// Makes the deck of a build of the PPTX target, or `None` when the
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
+    deck_of(db, build, &|_| true)
+}
+
+/// The deck of a build with only those of its slides that `wanted_slide`
+/// names by their index.
+fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) -> Option<Made> {
     folio_core::layout::check_fitted(db, build);
     let sequenced = sequence(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
@@ -588,6 +594,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The last slide that held nothing but notes, for a slide of their own
     // where no slide takes them.
     let mut notes_from: Option<(usize, &Slide)> = None;
+    // Whether the last slide is not wanted.
+    let mut left_out = false;
     for (index, slide) in slides.slides.iter().enumerate() {
         // A slide that holds nothing, such as an empty `#slide` or one of
         // speaker notes alone, is no slide, as it is no page of the PDF
@@ -598,6 +606,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 notes_from = Some((index, slide));
             }
             carried.extend(slide.notes.iter().copied());
+            continue;
+        }
+        // The notes it would take are left out with it.
+        left_out = !wanted_slide(index);
+        if left_out {
+            carried.clear();
             continue;
         }
         let layout = layout_of(slide.layout.as_ref());
@@ -1243,6 +1257,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         if std::mem::take(&mut cx.changes) || aligned || ruled {
             changed.insert(index);
         }
+    }
+    if left_out {
+        carried.clear();
     }
     // Notes after the last slide go with it: with each slide its steps
     // split into. Where no slide holds anything, they go on a slide of
@@ -12400,9 +12417,13 @@ mod samples {
             let start = out.len();
             out.extend(fitted[range].iter_mut().filter_map(Option::take));
             for page in pages.get(group).into_iter().flatten() {
-                let made = decks
-                    .entry(page.sample)
-                    .or_insert_with(|| super::deck(db, build.with_sample(db, page.sample)));
+                let made = decks.entry(page.sample).or_insert_with(|| {
+                    let sampled = |slide: usize| {
+                        let mut own = pages.get(slide).into_iter().flatten();
+                        own.any(|own| own.sample == page.sample)
+                    };
+                    super::deck_of(db, build.with_sample(db, page.sample), &sampled)
+                });
                 let Some(made) = made else {
                     continue;
                 };
