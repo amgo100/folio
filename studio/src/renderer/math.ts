@@ -100,6 +100,9 @@ export class MathEditing {
         this.draw();
         // The formula's speech, from the pages laid out after an edit.
         this.run(() => this.speak(math, false));
+      } else if (change.kind === "carets") {
+        // The formula's page came into view: its caret has a place now.
+        this.draw();
       }
     }));
   }
@@ -291,6 +294,9 @@ export class MathEditing {
     let math: MathEditor | null = null;
     math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
     if (!(await math.open(range.start))) return;
+    // Its page may just have come into view, its caret map on its way.
+    const { start, end } = math.state.formula!.range;
+    await this.session.showRange(path, start, end);
     this.adopt(math, path);
     const f = math.state.formula!;
     const offset = mathHit(this.map(), path, f.range, at.page, at.x, at.y);
@@ -358,6 +364,26 @@ export class MathEditing {
     const f = math?.state.formula;
     if (!math || !f || !path || e.button > 0) return;
     const at = this.at(e);
+    if (at && !this.session.caretMap.has(at.page)) {
+      // The page came into view and its caret map is on its way: where the
+      // press is, is known once it is here.
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      this.run(async () => {
+        await this.session.showRange(path, f.range.start, f.range.end);
+        const now = this.math === math ? math.state.formula : null;
+        if (!now) return;
+        const offset = mathHit(this.map(), path, now.range, at.page, at.x, at.y);
+        if (offset !== null && this.inside(now, path, at)) {
+          const caret = stopAt(now, offset);
+          if (caret) await math.moveTo(caret);
+          return;
+        }
+        this.close();
+        await this.session.click(at.page, at.x, at.y, e.shiftKey);
+      });
+      return;
+    }
     const offset = at ? mathHit(this.map(), path, f.range, at.page, at.x, at.y) : null;
     if (!at || offset === null || !this.inside(f, path, at)) {
       this.close();

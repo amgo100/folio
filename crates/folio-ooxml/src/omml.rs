@@ -1114,12 +1114,7 @@ impl Writer<'_, '_> {
             self.opt("m:sup", attach.pre_sup.as_ref());
             self.w.start("m:e", &[]);
         }
-        let limits = match attach.base.single() {
-            Some(Node::Operator(op)) => op.limits && (self.display || self.level == Level::Display),
-            Some(Node::Symbol(atom)) => atom.class == MathClass::Relation,
-            Some(Node::Limits(_)) => true,
-            _ => false,
-        };
+        let limits = has_limits(attach, self.display || self.level == Level::Display);
         // Primes, then the superscript, as one superscript.
         let mut sup: Vec<Node> = Vec::new();
         if attach.primes > 0 {
@@ -1407,6 +1402,35 @@ fn flat(nodes: &[Node]) -> Vec<Node> {
         }
     }
     out
+}
+
+impl Math {
+    /// Whether it holds what stands taller than letters with scripts.
+    pub(crate) fn tall(&self) -> bool {
+        fn limits(row: &Row, display: bool) -> bool {
+            row.nodes().iter().any(|node| {
+                matches!(node, Node::Attach(attach) if has_limits(attach, display))
+                    || node.rows().into_iter().any(|row| limits(row, display))
+            })
+        }
+        let display = self.display || self.enlarge.is_some();
+        let lines = self.formula.lines();
+        lines.len() > 1
+            || lines
+                .iter()
+                .any(|line| tall_row(&line.row) || limits(&line.row, display))
+    }
+}
+
+/// Whether scripts stand above and below their base, as limits do, in
+/// display style or not.
+fn has_limits(attach: &Attach, display: bool) -> bool {
+    match attach.base.single() {
+        Some(Node::Operator(op)) => op.limits && display,
+        Some(Node::Symbol(atom)) => atom.class == MathClass::Relation,
+        Some(Node::Limits(_)) => true,
+        _ => false,
+    }
 }
 
 /// Whether a row holds what stands taller than letters with scripts, which

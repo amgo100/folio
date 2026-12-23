@@ -163,6 +163,153 @@ fn a_drawings_label_that_is_a_formula_has_a_zero_width_space_beside_it() {
 }
 
 #[test]
+fn a_drawings_label_has_a_box_as_tall_as_word_sets_it() {
+    // Word cuts what reaches past a label's box, and its math font is
+    // taller than Folio's (D-1900-1, #1900).
+    let world = world(
+        "draw { export-as: native; font-size: 11pt; }\n",
+        "#draw(width: 6cm, alt: \"Two forces\")[\
+         #arrow((0, 0), (4, 0), label: $F / 2$)\
+         #arrow((0, 0), (0, 2), label: $W = m g$)\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let number = |text: &str, key: &str| -> f64 {
+        let at = text.find(key).expect(text) + key.len();
+        let rest = &text[at..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let mut boxes = document.split("<wps:cNvSpPr txBox=\"1\"/>").skip(1);
+    for _ in 0..2 {
+        let label = boxes.next().expect(&document);
+        assert!(label.contains("w:lineRule=\"exact\""), "{label}");
+        let line = number(label, "w:line=\"") / 20.0;
+        let height = number(label, " cy=\"") / 12_700.0;
+        // The baseline is four fifths of the line down. In Word's PDF 11pt
+        // Cambria Math reached 11.8pt above that of `F / 2` and 5.5pt
+        // below it, and `W = m g` 8pt and 2.6pt.
+        let (above, below) = match label.contains("m:den") {
+            true => (12.0, 6.0),
+            false => (9.5, 3.0),
+        };
+        assert!(line * 0.8 > above, "{line}: {label}");
+        assert!(height - line * 0.8 > below, "{height}: {label}");
+    }
+    assert!(boxes.next().is_none(), "{document}");
+}
+
+#[test]
+fn a_drawing_in_word_is_as_large_as_its_labels_need() {
+    // Word sizes a group by what it holds, and moved a label where that was
+    // more than the group said (#1900), so the group says it.
+    let world = world(
+        "draw { export-as: native; font-size: 11pt; }\n",
+        "#draw(width: 6cm, alt: \"A force\")[\
+         #arrow((0, 0), (4, 0), label: $F / 2$)\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let number = |text: &str, key: &str| -> i64 {
+        let at = text.find(key).expect(text) + key.len();
+        let rest = &text[at..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let extent = number(&document[document.find("<wp:extent").unwrap()..], " cy=\"");
+    let group = &document[document.find("<wpg:grpSpPr>").unwrap()..];
+    let top = number(&group[group.find("<a:chOff").unwrap()..], " y=\"");
+    assert_eq!(number(group, " cy=\""), extent);
+    assert_eq!(
+        number(&group[group.find("<a:chExt").unwrap()..], " cy=\""),
+        extent
+    );
+    let label = document.split("<wps:cNvSpPr txBox=\"1\"/>").nth(1);
+    let label = label.expect(&document);
+    let (y, height) = (number(label, " y=\""), number(label, " cy=\""));
+    assert!(top < 0, "{document}");
+    assert!(y >= top && y + height <= top + extent, "{document}");
+}
+
+#[test]
+fn a_line_on_a_grid_holds_a_drawing_whose_labels_need_room() {
+    // Word clips what an exact line does not hold.
+    let world = world(
+        "page { baseline-grid: 1pt; }\n\
+         draw { export-as: native; font-size: 11pt; }\n",
+        "#draw(width: 6cm, alt: \"A force\")[\
+         #arrow((0, 0), (4, 0), label: $F / 2$)\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let number = |text: &str, key: &str| -> f64 {
+        let at = text.find(key).expect(text) + key.len();
+        let rest = &text[at..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let paragraph = &document[document.find("<w:p>").unwrap()..];
+    let line = number(paragraph, "w:line=\"") / 20.0;
+    let extent = &paragraph[paragraph.find("<wp:extent").unwrap()..];
+    let height = number(extent, " cy=\"") / 12_700.0;
+    let group = &paragraph[paragraph.find("<a:chOff").unwrap()..];
+    assert!(number(group, " y=\"") < 0.0, "{document}");
+    assert!(paragraph.contains("w:lineRule=\"exact\""), "{document}");
+    assert!(line >= height, "{line} {height}: {document}");
+}
+
+#[test]
+fn a_drawing_with_room_at_its_foot_stands_as_high_in_its_line() {
+    // Word stands a drawing's foot on the line, so what its label needs
+    // below the foot lowers it.
+    let world = world(
+        "draw { export-as: native; font-size: 11pt; }\narrow { label-side: right; }\n",
+        "Text #draw(width: 6cm, alt: \"A force\")[\
+         #arrow((0, 0), (4, 0), label: $F / 2$)\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let run = &document[..document.find("<mc:AlternateContent").unwrap()];
+    let run = &run[run.rfind("<w:r>").unwrap()..];
+    assert!(run.contains("<w:position w:val=\"-"), "{run}: {document}");
+}
+
+#[test]
+fn a_drawings_text_label_of_several_lines_keeps_their_distance() {
+    let world = world(
+        "draw { export-as: native; font-size: 11pt; leading: 23pt; }\n",
+        "#draw(width: 6cm, alt: \"Lines\")[\
+         #arrow((0, 0), (4, 0), label: [one \\ two])\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let label = document.split("<wps:cNvSpPr txBox=\"1\"/>").nth(1);
+    let label = label.expect(&document);
+    // 23pt of leading and the 15.1pt of the font's line.
+    assert!(
+        label.contains("w:line=\"762\" w:lineRule=\"exact\""),
+        "{label}"
+    );
+}
+
+#[test]
+fn a_drawings_label_of_several_lines_has_room_above_its_middle() {
+    // Word sets a formula of several lines centred on its axis, not with
+    // the baseline of its first line (D-1900-1).
+    let world = world(
+        "draw { export-as: native; font-size: 11pt; }\n",
+        "#draw(width: 6cm, alt: \"Lines\")[\
+         #arrow((0, 0), (4, 0), label: $a = 1 \\ b = 2 \\ c = 3$)\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let label = document.split("<wps:cNvSpPr txBox=\"1\"/>").nth(1);
+    let label = label.expect(&document);
+    let line = label.split("w:line=\"").nth(1).expect(label);
+    let line: f64 = line[..line.find('"').unwrap()].parse().unwrap();
+    assert!(label.contains("m:eqArr"), "{label}");
+    // Three lines of 13pt or so: half of them, and the axis's height.
+    assert!(line / 20.0 * 0.8 > 22.0, "{line}: {label}");
+}
+
+#[test]
 fn inline_formulas_take_the_format_of_their_text() {
     // A formula in coloured, larger, bold text has that colour, size and
     // weight on its runs, beside the math font, as the text's runs have

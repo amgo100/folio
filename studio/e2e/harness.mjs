@@ -65,12 +65,23 @@ export const bytes = (s) => Buffer.byteLength(s);
 /**
  * Where `locator` stands once it has stopped moving: a panel drawn again
  * between finding an element and measuring it gives no box, and one still
- * being placed gives a box the pointer would then miss.
+ * being placed gives a box the pointer would then miss. With `scroll`, it is
+ * scrolled into view first, again if a redraw takes the element away while
+ * that is under way, where Playwright's own call fails.
  */
-export async function steadyBox(locator) {
+export async function steadyBox(locator, { scroll = false } = {}) {
   let last = null;
   for (const end = Date.now() + 10_000; Date.now() < end;) {
     await locator.waitFor();
+    if (scroll) {
+      try {
+        await locator.scrollIntoViewIfNeeded();
+      } catch (error) {
+        if (!/not attached/u.test(String(error))) throw error;
+        last = null;
+        continue;
+      }
+    }
     const box = await locator.boundingBox();
     if (box && JSON.stringify(box) === JSON.stringify(last)) return box;
     last = box;
