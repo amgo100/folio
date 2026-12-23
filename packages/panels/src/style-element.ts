@@ -148,19 +148,20 @@ export class FolioStyleEditorElement extends PanelElement<StyleEditor> {
       body.append(box);
     }
 
+    const forShown = model.forShown();
     const mode = el("div", "mode");
     mode.setAttribute("part", "formatting");
     if (model.localFormatting) {
       mode.append(el("div", "heading", "Local formatting"),
         el("div", "muted", "Tracked overrides on this element only."));
-      mode.append(addRow("local", null, (p, v) => void model.format(p, v)));
+      mode.append(addRow("local", null, (p, v) => void forShown(() => model.format(p, v))));
       const promote = el("button", undefined, "Move its overrides to an id rule");
-      promote.addEventListener("click", () => void model.promote({ kind: "id" }));
+      promote.addEventListener("click", () => void forShown(() => model.promote({ kind: "id" })));
       mode.append(promote);
     } else if (model.idRule) {
       mode.append(el("div", "heading", "This element only"),
         el("div", "muted", "Strict mode: writes its id rule in the overrides sheet."));
-      mode.append(addRow("id", null, (p, v) => void model.format(p, v)));
+      mode.append(addRow("id", null, (p, v) => void forShown(() => model.format(p, v))));
     } else if (model.classesOnly) {
       mode.append(el("div", "heading", "New class"),
         el("div", "muted", "Strict mode: formatting is possible only by creating or editing classes."));
@@ -170,7 +171,7 @@ export class FolioStyleEditorElement extends PanelElement<StyleEditor> {
       cls.placeholder = "class";
       cls.setAttribute("aria-label", "Class name");
       row.append(cls);
-      mode.append(row, addRow("class", null, (p, v) => void model.addClass(cls.value.trim(), p, v)));
+      mode.append(row, addRow("class", null, (p, v) => void forShown(() => model.addClass(cls.value.trim(), p, v))));
     }
     body.append(mode);
   }

@@ -247,6 +247,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         slots: Default::default(),
         owners: None,
         columns: None,
+        one_column: crate::one_column::OneColumn::new(db, build),
         owner_columns: Vec::new(),
         set_span: None,
         away: Vec::new(),
@@ -1337,6 +1338,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             moves.insert((group, step, area), moved);
         }
     };
+    let mut marks = Marks {
+        markers: &cx.markers,
+        led: HashSet::new(),
+        columned: HashSet::new(),
+    };
+    marks.add(&collected.root, props);
     let (mut boxes, mut extents, inline) = match wanted.is_empty() && measured.is_empty() {
         true => Default::default(),
         false => {
@@ -1350,7 +1357,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .as_ref()
                 .map(|pages| {
                     note_moves(pages, None);
-                    let (boxes, extents) = boxes(pages, &wanted, &measured, &cx.markers, scale);
+                    let (boxes, extents) = boxes(pages, &wanted, &measured, &marks, scale);
                     let inline = match inline_wanted.is_empty() {
                         true => InlineParts::new(),
                         false => inline_parts(pages, &inline_wanted, scale),
@@ -1426,7 +1433,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let wanted_extents: HashSet<Location> = made.measured().collect();
             step_boxes.insert(
                 (made.group, made.step),
-                self::boxes(&on, &wanted, &HashSet::new(), &cx.markers, scale).0,
+                self::boxes(&on, &wanted, &HashSet::new(), &marks, scale).0,
             );
             // And the inline boxes on the step's pages, all of them this
             // slide's.
@@ -1446,7 +1453,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     wanted.iter().chain(&wanted_extents).copied().collect();
                 step_extents.insert(
                     (made.group, made.step),
-                    self::boxes(laid, &HashSet::new(), &measured, &cx.markers, scale).1,
+                    self::boxes(laid, &HashSet::new(), &measured, &marks, scale).1,
                 );
             }
             let stepped = build.base(db).with_step(db, made.step);
@@ -3405,13 +3412,18 @@ fn natural_spaces(
             .map(|(l, _, f)| (f.y + f.height, half(l)))
             .filter(|(foot, _)| *foot <= frame.y + TEXT_SLACK)
             .max();
+        // The leading above a set's first line is above its box already.
+        let above = match extents.unled.contains(owner) {
+            true => 0,
+            false => half(owner),
+        };
         let space = match foot {
-            Some((foot, below)) => (frame.y - foot).max(0) + below + half(owner),
+            Some((foot, below)) => (frame.y - foot).max(0) + below + above,
             // Layout drops the space at the top of the pages after the
             // first, which are one slide here.
             None => match out.last() {
                 Some((_, last)) if topmost.is_some_and(|(first, _)| page > first) => *last,
-                _ => half(owner),
+                _ => above,
             },
         };
         out.push((*owner, space));
@@ -3658,7 +3670,9 @@ impl Measured<'_> {
     /// The part of a block's leading that layout sets above its first line
     /// and PowerPoint does not, its text starting at `top` on `page`.
     fn half_leading(&self, owner: &Location, page: usize, top: i64) -> i64 {
-        if self.tops.get(&page).is_some_and(|first| top <= *first) {
+        if self.tops.get(&page).is_some_and(|first| top <= *first)
+            || self.extents.unled.contains(owner)
+        {
             return 0;
         }
         self.leadings.get(owner).map_or(0, |leading| leading / 2)
@@ -3773,6 +3787,16 @@ impl Measured<'_> {
             .filter_map(|o| self.extents.get(o)?.first())
             .map(|(_, f)| (x(f.x), x(f.x + f.width)))
             .collect();
+        // A step whose set is one column (D-1344-3) on a slide that has it
+        // in columns on others: the text is as wide as the set.
+        let sets: Option<Vec<(i64, i64)>> = (owners.iter())
+            .map(|o| self.extents.single.get(o).copied())
+            .collect();
+        if let Some(sets) = sets.filter(|sets| !sets.is_empty()) {
+            let left = sets.iter().map(|(l, _)| *l).min()?;
+            let right = sets.iter().map(|(_, r)| *r).max()?;
+            return Some((x(left), x(right) - x(left)));
+        }
         let near = |a: i64, b: i64| (a - b).abs() <= TEXT_SLACK;
         let first = *boxes.iter().min_by_key(|(l, r)| (*l, -*r))?;
         let next = boxes.iter().filter(|(l, _)| *l >= first.1);
@@ -4469,7 +4493,12 @@ fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64,
                     let (page, f) = boxed(i)?.first()?;
                     let line = measured.on_first_line(owners[i]);
                     let line = line.filter(|(p, ..)| p == page);
-                    (*page, line.map_or(f.y + half(i), |(_, top, _)| top))
+                    // Above the box already, at the top of a one-column set.
+                    let above = match measured.extents.unled.contains(&owners[i]) {
+                        true => 0,
+                        false => half(i),
+                    };
+                    (*page, line.map_or(f.y + above, |(_, top, _)| top))
                 }
             };
             let above = on_lines(before).filter(|(p, ..)| *p == page);
@@ -5755,6 +5784,37 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
     }
 }
 
+/// What [`boxes`] needs to know of a build's elements to measure them.
+struct Marks<'a> {
+    /// The items' markers.
+    markers: &'a HashMap<Location, EcoString>,
+    /// The elements whose box, or a part's, keeps the leading above its
+    /// first line inside it wherever it stands: one that shows, or with
+    /// room at its top.
+    led: HashSet<Location>,
+    /// The elements that ask for columns.
+    columned: HashSet<Location>,
+}
+
+impl Marks<'_> {
+    /// Adds the elements of `block`.
+    fn add(&mut self, block: &TextBlock, props: &Properties) {
+        let zero = Abs::zero();
+        let boxed = folio_core::layout::BlockBox::of(&block.style, props, block.span, zero, zero);
+        if boxed.shows() || boxed.padding.top > zero {
+            self.led.insert(block.location);
+        }
+        if crate::docx::columns_of(props, &block.style).is_some() {
+            self.columned.insert(block.location);
+        }
+        for child in &block.children {
+            if let TextFlow::Block(child) = child {
+                self.add(child, props);
+            }
+        }
+    }
+}
+
 /// The elements that stand in the margin (SPEC §7.6), and those they hold.
 fn margin_blocks(block: &TextBlock, inside: bool, out: &mut HashSet<Location>) {
     let inside = inside || block.margin;
@@ -5914,6 +5974,8 @@ struct Cx<'a> {
     /// The columns of the column set or spanning block the blocks being
     /// written stand in (SPEC §13.2), `None` for one column.
     columns: Option<folio_ooxml::docx::Columns>,
+    /// The column sets that layout sets as one column.
+    one_column: crate::one_column::OneColumn<'a>,
     /// While the slide's body is written, the columns each of its
     /// paragraphs stands in, beside [`Cx::owners`].
     owner_columns: Vec<Option<folio_ooxml::docx::Columns>>,
@@ -7795,7 +7857,10 @@ impl<'a> Cx<'a> {
         // or none.
         let columns = self.columns;
         if self.owners.is_some() && !self.grouping {
-            if let Some(own) = crate::docx::columns_of(self.props, &block.style) {
+            // One column where layout sets it as one (D-1344-3).
+            let own = crate::docx::columns_of(self.props, &block.style)
+                .filter(|_| !self.one_column.set(block));
+            if let Some(own) = own {
                 if columns.is_none() {
                     self.columns = Some(own);
                     self.set_span.get_or_insert(block.span);
@@ -7804,6 +7869,10 @@ impl<'a> Cx<'a> {
                 // A float takes no `column-span` (D-1127-1 = C).
                 && !block.float
                 && crate::docx::spans_columns(self.props, &block.style)
+                // In a set of one column there are none to span.
+                && !(self.enclosing_blocks.iter().rev())
+                    .find(|b| crate::docx::columns_of(self.props, &b.style).is_some())
+                    .is_some_and(|b| self.one_column.set(b))
             {
                 self.columns = None;
             }
@@ -10877,6 +10946,12 @@ type Extent = Vec<(usize, Frame)>;
 struct Extents {
     boxes: HashMap<Location, Extent>,
     first_lines: HashMap<Location, FirstLine>,
+    /// The blocks whose first line starts a column set of one column, which
+    /// layout keeps the leading above it outside of (SPEC §3.3).
+    unled: HashSet<Location>,
+    /// The left and right edges of the column set of one column each block
+    /// in one stands in, in EMU.
+    single: HashMap<Location, (i64, i64)>,
 }
 
 impl std::ops::Deref for Extents {
@@ -11165,9 +11240,14 @@ fn boxes(
     pages: &folio_core::layout::Pages,
     wanted: &HashSet<Location>,
     measured: &HashSet<Location>,
-    markers: &HashMap<Location, EcoString>,
+    marks: &Marks<'_>,
     scale: (f64, f64),
 ) -> (Boxes, Extents) {
+    let Marks {
+        markers,
+        led,
+        columned,
+    } = marks;
     type On = Vec<(
         Location,
         usize,
@@ -11181,10 +11261,44 @@ fn boxes(
         out: Boxes,
         on: On,
         first_lines: HashMap<Location, FirstLine>,
+        led: &'w HashSet<Location>,
+        columned: &'w HashSet<Location>,
+        /// The innermost column set, where it is one of one column: its
+        /// element, its corner and its width.
+        set: Option<(Location, folio_component::Point, Abs)>,
+        /// The element of the outermost set around that has its columns.
+        columns: Option<Location>,
+        /// Whether a box there keeps the leading at the set's top.
+        kept: bool,
+        unled: HashSet<Location>,
+        single: HashMap<Location, (i64, i64)>,
     }
     impl Walk<'_> {
         fn walk(&mut self, fragment: &Fragment, origin: folio_component::Point, page: usize) {
             let location = fragment.location();
+            let outer = (self.set, self.columns, self.kept);
+            if fragment.one_column {
+                self.set = Some((location, origin, fragment.size.width));
+                self.columns = self.columns.filter(|of| *of != location);
+                self.kept = false;
+            } else {
+                // A set in it that has its columns.
+                if self.columned.contains(&location) {
+                    let own = self.set.is_some_and(|(set, ..)| set == location);
+                    if !own {
+                        self.set = None;
+                        self.columns.get_or_insert(location);
+                    }
+                }
+                self.kept |= self.led.contains(&location);
+            }
+            if let Some((_, corner, width)) = self.set
+                && self.columns.is_none()
+                && self.measured.contains(&location)
+            {
+                let edges = (emu(corner.x), emu(corner.x + width));
+                self.single.entry(location).or_insert(edges);
+            }
             if self.wanted.contains(&location) {
                 self.out
                     .entry(location)
@@ -11197,6 +11311,15 @@ fn boxes(
             // its figure's.
             let text = |(_, item): &(_, FragmentItem)| matches!(item, FragmentItem::Text(_));
             if self.measured.contains(&location) && fragment.items.iter().any(text) {
+                let starts = |(_, corner, _): (_, folio_component::Point, _)| {
+                    (corner.y - origin.y).to_pt().abs() < 0.01
+                };
+                if self.set.is_some_and(starts)
+                    && !self.kept
+                    && !self.first_lines.contains_key(&location)
+                {
+                    self.unled.insert(location);
+                }
                 self.first_lines.entry(location).or_insert_with(|| {
                     let marker = self.markers.get(&location);
                     let marker = marker.and_then(|marker| after_marker(fragment, marker));
@@ -11230,6 +11353,7 @@ fn boxes(
                     _ => {}
                 }
             }
+            (self.set, self.columns, self.kept) = outer;
         }
     }
     let mut walk = Walk {
@@ -11239,6 +11363,13 @@ fn boxes(
         out: HashMap::new(),
         on: Vec::new(),
         first_lines: HashMap::new(),
+        led,
+        columned,
+        set: None,
+        columns: None,
+        kept: false,
+        unled: HashSet::new(),
+        single: HashMap::new(),
     };
     for (i, page) in pages.pages.iter().enumerate() {
         walk.walk(&page.fragment, folio_component::Point::zero(), i);
@@ -11247,6 +11378,8 @@ fn boxes(
         mut out,
         on,
         first_lines,
+        unled,
+        single,
         ..
     } = walk;
     // On a slide of another size than layout's, at the same place in
@@ -11264,6 +11397,8 @@ fn boxes(
     }
     let mut extents = Extents {
         first_lines,
+        unled,
+        single,
         ..Extents::default()
     };
     // Text is measured at its own size, which PowerPoint does not scale.
