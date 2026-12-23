@@ -424,6 +424,123 @@ fn a_cell_that_looks_otherwise_keeps_the_styles_other_sides() {
     assert!(!document.contains(r#"w:val="nil""#), "{document}");
 }
 
+/// Which sides each cell of a table gives a border of its own, by the
+/// first letters of their names.
+fn own_borders(table: &str) -> Vec<String> {
+    let cells = table.split("<w:tc>").skip(1);
+    cells
+        .map(|cell| {
+            let borders = cell
+                .split_once("<w:tcBorders>")
+                .and_then(|(_, rest)| rest.split_once("</w:tcBorders>"))
+                .map_or("", |(borders, _)| borders);
+            let sides = ["top", "left", "bottom", "right"].into_iter();
+            sides
+                .filter(|side| borders.contains(&format!("<w:{side} ")))
+                .map(|side| &side[..1])
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn the_grids_own_lines_win_over_its_cells() {
+    // Most cells have no borders, so the last row's are its cells' own: they
+    // give way to the grid's lines and the rule below its header, and stay
+    // between rows and columns, and at an edge where the grid has no line
+    // (#1926).
+    let grid = |class: &str, hints: &str| {
+        format!(
+            "#grid(column-tracks: (1fr, 1fr, 1fr), class: \"{class}\"{hints})[\n\
+             a\n\nb\n\n#cell[c]\n\nd\n\ne\n\nf\n\n#cell[g]\n\n#cell[h]\n\n#cell[i]\n]\n\n"
+        )
+    };
+    let world = world(
+        "grid cell { border: 0.5pt solid #808080; }\n\
+         grid.boxed { border: 1pt solid; }\n\
+         grid.open { border-top: none; border-bottom: none; }\n",
+        &[
+            grid("rules", ""),
+            grid("boxed", ""),
+            grid("open", ""),
+            grid("rules", ", header-rows: 1"),
+            // A cell that ends in the last row from the row above.
+            "#grid(column-tracks: (1fr, 1fr))[\na\n\n#cell(rowspan: 2)[b]\n\nc\n]\n".to_owned(),
+        ]
+        .concat(),
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let tables: Vec<_> = tables(&document).into_iter().map(own_borders).collect();
+    let row = |cells: [&str; 3]| cells.map(str::to_owned).to_vec();
+    let none = row(["", "", ""]);
+    let expected =
+        |first: &str, last: [&str; 3]| [row(["", "", first]), none.clone(), row(last)].concat();
+    assert_eq!(tables[0], expected("lbr", ["tlr", "tlr", "tlr"]));
+    assert_eq!(tables[1], expected("lb", ["tr", "tlr", "tl"]));
+    assert_eq!(tables[2], expected("tlbr", ["tlbr", "tlbr", "tlbr"]));
+    assert_eq!(tables[3], expected("lr", ["tlr", "tlr", "tlr"]));
+    assert_eq!(tables[4], ["", "lr", "", "lr"]);
+}
+
+#[test]
+fn a_header_rule_runs_below_empty_places_and_hides_with_its_colour() {
+    let grid = |class: &str, rows: &str| {
+        format!(
+            "#grid(class: \"{class}\", column-tracks: (1fr, 1fr), {rows})[\n\
+             a\n\nb\n\nc\n\n#cell(row: 3, column: 1)[d]\n\n\
+             #cell(row: 3, column: 2)[e]\n\nf\n\ng\n]\n\n"
+        )
+    };
+    let world = world(
+        "grid > cell { border-top: 1pt solid #c00000; }\n\
+         grid.unseen { header-rule: 1pt solid #00000000; }\n",
+        &[
+            grid("seen", "header-rows: 2"),
+            grid("unseen", "header-rows: 2"),
+        ]
+        .concat(),
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let tables: Vec<_> = tables(&document).into_iter().map(own_borders).collect();
+    // The second header row ends in an empty place. The cells below it leave
+    // their line to the rule, which is below that place too.
+    assert_eq!(tables[0], ["", "", "b", "b", "", "", "", ""]);
+    assert_eq!(tables[1], ["", "", "", "", "t", "t", "", ""]);
+}
+
+#[test]
+fn a_nested_tables_rules_go_on_beside_its_cells() {
+    // The lines below the cells of its only row are under the grid's own, so
+    // nothing of the cells reaches too far (#1926); a line between two rows
+    // would, and that table ends with its tracks.
+    let world = world(
+        "cell { padding: 2pt 4pt; border-bottom: 0.4pt solid #808080; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[a]\n#cell[\n\
+         #grid(column-tracks: 2)[\n| x | y |\n]\n\n\
+         #grid(column-tracks: 2, header-rows: 1)[\n| x | y |\n| z | w |\n]\n\n\
+         #grid(column-tracks: 2)[\n| x | y |\n| z | w |\n]\n]\n]\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let widths: Vec<u32> = document
+        .split("<w:tblGrid>")
+        .skip(1)
+        .map(|rest| {
+            columns(&rest[..rest.find("</w:tblGrid>").unwrap()])
+                .iter()
+                .sum()
+        })
+        .collect();
+    // Half of the body's 9,071 twentieths of a point, less the padding.
+    let inside = 9071 / 2 - 160;
+    assert_eq!(widths.len(), 4);
+    assert!(widths[1].abs_diff(inside) <= 2, "{widths:?}");
+    assert!(widths[2].abs_diff(inside) <= 2, "{widths:?}");
+    assert!(widths[3] < 1000, "{widths:?}");
+}
+
 #[test]
 fn a_section_that_ends_with_a_table_ends_after_it() {
     let world = world(

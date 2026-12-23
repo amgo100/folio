@@ -1133,7 +1133,8 @@ fn ruled_lines_in_shapes_stay_inside_them() {
     let mut sides: Vec<_> = ruled.iter().map(|p| set_in(&sheet, p)).collect();
     sides[..2].sort_unstable();
     sides[2..].sort_unstable();
-    assert_eq!(sides, [(140, 140), (140, 141), (0, 0), (0, 1)]);
+    // Word draws each rule 1.5pt past its paragraph's ends (D-1924-1).
+    assert_eq!(sides, [(170, 170), (170, 171), (30, 30), (30, 31)]);
 }
 
 /// How far in a paragraph starts and ends, by its style in `sheet` and what
@@ -1174,7 +1175,8 @@ fn shapes_frame_ruled_lines() {
     assert_eq!((height(lines[0]), height(lines[1])), (400 - 10 + 140, 390));
     let mut both = [set_in(&sheet, lines[0]), set_in(&sheet, lines[1])];
     both.sort_unstable();
-    assert_eq!(both, [(140, 140), (140, 141)]);
+    // Word draws each rule 1.5pt past its paragraph's ends (D-1924-1).
+    assert_eq!(both, [(170, 170), (170, 171)]);
     // The shapes hang on the first.
     assert!(lines[0].contains("outer backdrop"), "{document}");
     assert!(!lines[1].contains("wp:anchor"), "{document}");
@@ -1223,7 +1225,10 @@ fn shapes_frame_ruled_lines_below_text() {
     let lines = ruled(&document);
     assert_eq!(lines.len(), 2, "{document}");
     for line in lines {
-        assert_eq!((set_in(&sheet, line).0, said(line, "", "line")), (140, 390));
+        assert_eq!(
+            (set_in(&sheet, line).0, said(line, "", "line")),
+            (140 + 30, 390)
+        );
     }
     assert_eq!(left_out(&world), Vec::<String>::new());
 }
@@ -1287,7 +1292,7 @@ fn ruled_lines_around_a_float_do_not_join() {
         .filter(|p| !p.contains("wps:txbx"))
         .collect();
     let ends: Vec<i64> = own.iter().map(|p| said(p, "", "right")).collect();
-    assert!(ends.contains(&0) && ends.contains(&1), "{ends:?}");
+    assert!(ends.contains(&30) && ends.contains(&31), "{ends:?}");
 }
 
 #[test]
@@ -1298,7 +1303,7 @@ fn a_footnotes_ruled_line_leaves_the_bodys_apart() {
     let ends: Vec<i64> = (ruled(&document).iter())
         .map(|p| said(p, "", "right"))
         .collect();
-    assert_eq!(ends, [0, 1], "{document}");
+    assert_eq!(ends, [30, 31], "{document}");
 }
 
 #[test]
@@ -1436,7 +1441,9 @@ fn ruled_lines_in_a_narrow_frame_stay_inside_it() {
     let ruled = (document.split("<w:p>")).find(|p| p.contains("<w:pBdr><w:bottom"));
     let ruled = ruled.unwrap();
     for side in ["left", "right"] {
-        assert_eq!(said(ruled, "", side), said(one, style, side), "{ruled}");
+        // Word draws the rule 1.5pt past them (D-1924-1).
+        let text = said(one, style, side);
+        assert_eq!(said(ruled, "", side), text + 30, "{ruled}");
     }
 }
 
@@ -1759,6 +1766,47 @@ fn a_frame_in_a_table_s_cell_is_drawn_inside_it() {
     sides("Inside.", 3, 110);
     // Padding of less than 2pt has the rest from the indents.
     sides("Tight.", 0, 50);
+}
+
+/// The distances of the frame of `text`'s style from the text above and
+/// below it, in points.
+fn distances(document: &str, styles: &str, text: &str) -> (u32, u32) {
+    let (_, style) = paragraph(document, styles, text);
+    let of = |side: &str| {
+        let (_, rest) = style.split_once(&format!("<w:{side} w:val=")).unwrap();
+        let (_, rest) = rest.split_once("w:space=\"").unwrap();
+        rest.split('"').next().unwrap().parse().unwrap()
+    };
+    (of("top"), of("bottom"))
+}
+
+/// Layout drops the spaces at the top and foot of a grid's cell inside a
+/// box too, so its frame holds none there (#1891), and holds the others.
+#[test]
+fn a_frame_at_a_cells_edge_holds_no_space_there() {
+    let world = world(
+        "paragraph { space-before: 6pt; space-after: 5pt; }\n\
+         outer { border: 0.5pt solid #112233; padding: 4pt; }\n",
+        "#outer[Outside.]\n\n#grid(column-tracks: (1fr,))[\n\
+         #cell[#outer[Alone.]]\n\
+         #cell[#outer[First.\n\nSecond.]]\n\
+         #cell[Above.\n\n#outer[At the foot.]]\n\
+         #cell[#outer[At the top.]\n\nBelow.]\n\
+         #cell[Over.\n\n#outer[Between.]\n\nUnder.]\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (top, bottom) = distances(&document, &styles, "Outside.");
+    for (text, above, below) in [
+        ("Alone.", 6, 5),
+        ("First.", 6, 5),
+        ("Second.", 6, 5),
+        ("At the foot.", 0, 5),
+        ("At the top.", 6, 0),
+        ("Between.", 0, 0),
+    ] {
+        let found = distances(&document, &styles, text);
+        assert_eq!(found, (top - above, bottom - below), "{text}");
+    }
 }
 
 /// The `w:ind` in `xml`, as its left and right indents.

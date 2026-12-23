@@ -151,6 +151,7 @@ fn deck() -> Deck {
                             colspan: 2,
                             rowspan: 1,
                             top: None,
+                            left: None,
                             right: None,
                         },
                         TableCell::Covered {
@@ -162,6 +163,7 @@ fn deck() -> Deck {
                             colspan: 1,
                             rowspan: 1,
                             top: None,
+                            left: None,
                             right: None,
                         },
                     ],
@@ -174,6 +176,7 @@ fn deck() -> Deck {
                             colspan: 1,
                             rowspan: 1,
                             top: None,
+                            left: None,
                             right: None,
                         },
                         TableCell::Cell {
@@ -181,6 +184,7 @@ fn deck() -> Deck {
                             colspan: 1,
                             rowspan: 1,
                             top: None,
+                            left: None,
                             right: None,
                         },
                         TableCell::Cell {
@@ -188,6 +192,7 @@ fn deck() -> Deck {
                             colspan: 1,
                             rowspan: 1,
                             top: None,
+                            left: None,
                             right: None,
                         },
                     ],
