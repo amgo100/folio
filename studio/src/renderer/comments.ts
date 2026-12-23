@@ -361,8 +361,10 @@ export class Comments {
       text.addEventListener("click", (e) => e.stopPropagation());
       li.append(text);
       actions.append(this.button("Send", `${key}:send`, async () => {
+        // Found before the reply is cleared, so that nothing written is lost.
+        const to = now().id;
         this.replying = null;
-        if (replying.text.trim() !== "") await this.panel.reply(now().id, replying.text);
+        if (replying.text.trim() !== "") await this.panel.reply(to, replying.text);
         else this.render();
       }), this.button("Cancel", `${key}:cancel`, () => {
         this.replying = null;

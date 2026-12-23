@@ -277,7 +277,10 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place || control.first === to) return Promise.resolve(false);
     return this.make(`Move to step ${to}`,
-      () => this.core.moveStep(this.panels.build, place.path, place.range.start, place.range.end, to));
+      () => {
+        const { path, range } = this.placeNow(control);
+        return this.core.moveStep(this.panels.build, path, range.start, range.end, to);
+      });
   }
 
   /** Writes a control's steps (`2-`, `1,3-4`); whether it was made. */
@@ -285,7 +288,10 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place) return Promise.resolve(false);
     return this.make(`Steps ${steps}`,
-      () => this.core.setSteps(this.panels.build, place.path, place.range.start, place.range.end, steps));
+      () => {
+        const { path, range } = this.placeNow(control);
+        return this.core.setSteps(this.panels.build, path, range.start, range.end, steps);
+      });
   }
 
   /** Sets an effect of a control's element (or takes it away with null); whether it was made. */
@@ -293,7 +299,23 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place) return Promise.resolve(false);
     return this.make(value === null ? `Remove ${property}` : `Set ${property}`,
-      () => this.core.formatElement(this.panels.build, place.path, place.range.start, place.range.end, property, value));
+      () => {
+        const { path, range } = this.placeNow(control);
+        return this.core.formatElement(this.panels.build, path, range.start, range.end, property, value);
+      });
+  }
+
+  /**
+   * Where a control is written once the edits before have been read back:
+   * its end may have moved. Refused where an edit before it moved its
+   * start, by which it is known.
+   */
+  private placeNow(control: StepControl): SourcePlace {
+    const place = control.place!;
+    const now = this.slides.flatMap((s) => s.controls).find((c) => c.kind === control.kind && c.place?.path === place.path
+      && c.place.range.start === place.range.start)?.place;
+    if (!now) throw new Error("An edit moved the step control: try again.");
+    return now;
   }
 
   /** The samples of the live region written at `place` (bytes of its file). */

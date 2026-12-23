@@ -215,6 +215,17 @@ export function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * A rule as `rules` has it now, its start moved by the edits since it was
+ * read; as given where none or several there are like it, which the core
+ * refuses where no rule starts at its byte.
+ */
+export function ruleNow(rule: SheetRule, rules: readonly SheetRule[]): SheetRule {
+  const same = rules.filter((r) => r.path === rule.path && r.kind === rule.kind && r.selector === rule.selector
+    && r.master === rule.master && r.scopes.join("\n") === rule.scopes.join("\n"));
+  return same.length === 1 ? same[0]! : rule;
+}
+
 /** The key of a rule: its sheet and first byte. */
 export function ruleRef(rule: SheetRule): RuleRef {
   return { path: rule.path, start: rule.range.start };
@@ -247,6 +258,8 @@ export class StyleEditor extends Model {
   /** Why the last edit was refused, until the next one. */
   error: string | null = null;
   private readonly latest = new Latest();
+  /** The last edit asked for, which the next waits for; it never fails. */
+  private queue: Promise<unknown> = Promise.resolve();
   readonly panels: Panels;
   readonly core: StyleCore;
   private readonly stop: () => void;
@@ -313,9 +326,9 @@ export class StyleEditor extends Model {
 
   /** Sets a property in a rule (or takes it away with null); whether it was made. */
   setProperty(rule: SheetRule | RuleRef, property: string, value: string | null): Promise<boolean> {
-    const ref = "range" in rule ? ruleRef(rule) : rule;
     const label = value === null ? `Remove ${property}` : `Set ${property}`;
-    return this.make(label, () => this.core.setDeclaration(ref, property, value));
+    return this.make(label, () =>
+      this.core.setDeclaration("range" in rule ? ruleRef(ruleNow(rule, this.element?.rules ?? [])) : rule, property, value));
   }
 
   /**
@@ -378,7 +391,14 @@ export class StyleEditor extends Model {
   }
 
   /** Asks the core for a change and makes it; refusals go to `error`. */
-  private async make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
+  private make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
+    // One at a time, each asked for on the text the one before left.
+    const made = this.queue.then(() => this.edit(label, ask));
+    this.queue = made;
+    return made;
+  }
+
+  private async edit(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
     this.error = null;
     try {
       await this.panels.session.drained();

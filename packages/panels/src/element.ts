@@ -37,6 +37,7 @@ import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSour
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
+import { shownNow } from "./models.ts";
 import { PressGate } from "./press.ts";
 import { openSource, revealBytes } from "./source.ts";
 
@@ -272,21 +273,6 @@ export class FolioDiagnosticsElement extends PanelElement<DiagnosticsPanel> {
     b.addEventListener("click", () => void model.reveal(d));
     return b;
   }
-}
-
-/**
- * Whether the inspector still shows the element it does now. A control
- * pressed while the inspector moves on stays until its click (`PressGate`),
- * and acts only on the element it was drawn for.
- */
-function shownNow(model: Inspector): () => boolean {
-  const path = model.path;
-  const { node, name, range } = model.inspection?.element ?? { node: null, name: "", range: { start: 0 } };
-  return () => {
-    const now = model.inspection?.element;
-    return now !== undefined && model.path === path && now.node === node
-      && (node !== null || (now.name === name && now.range.start === range.start));
-  };
 }
 
 /**
@@ -684,7 +670,13 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       const b = el("button", e === found.element ? "current" : undefined, e.name);
       if (e === found.element) b.setAttribute("aria-current", "true");
       // The element shown unpins: the caret's own element is shown again.
-      b.addEventListener("click", () => void model.choose(e === found.element ? null : e));
+      b.addEventListener("click", () => {
+        if (e === found.element) return void model.choose(null);
+        // As it is written now: an edit may have moved it since.
+        const chain = model.inspection ? [...model.inspection.ancestors, model.inspection.element] : [];
+        const now = chain.find((x) => (e.node !== null ? x.node === e.node : x.name === e.name && x.range.start === e.range.start));
+        if (now) void model.choose(now);
+      });
       crumbs.append(b);
     });
     body.append(crumbs);

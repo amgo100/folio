@@ -14,7 +14,7 @@
 import type { BlockKind, EmphasisStyle } from "@folio/editor";
 import type { FormField, InspectedElement } from "./core.ts";
 import { stepped } from "./inspector.ts";
-import { Model, type Panels } from "./models.ts";
+import { Model, type Panels, shownNow } from "./models.ts";
 import type { InsertItem } from "./insert.ts";
 import type { SheetRule, StyleCore } from "./style.ts";
 
@@ -263,11 +263,8 @@ export class Toolbar extends Model {
    * shows another, the action is refused.
    */
   forShown(): (run: () => Promise<boolean>) => Promise<boolean> {
-    const shown = this.objectNow();
-    return async (run) => {
-      const now = this.objectNow();
-      return shown?.path === now?.path && shown?.node === now?.node ? run() : this.done(false, MOVED);
-    };
+    const still = shownNow(this.panels.inspector);
+    return async (run) => (still() ? run() : this.done(false, MOVED));
   }
 
   /** Shows the elements to insert, through the host. */

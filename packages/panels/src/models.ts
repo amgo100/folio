@@ -356,6 +356,21 @@ export class Inspector extends Model {
   }
 }
 
+/**
+ * Whether the inspector still shows the element it does now. A control
+ * pressed while the inspector moves on stays until its click (`PressGate`),
+ * and acts only on the element it was drawn for.
+ */
+export function shownNow(model: Inspector): () => boolean {
+  const path = model.path;
+  const { node, name, range } = model.inspection?.element ?? { node: null, name: "", range: { start: 0 } };
+  return () => {
+    const now = model.inspection?.element;
+    return now !== undefined && model.path === path && now.node === node
+      && (node !== null || (now.name === name && now.range.start === range.start));
+  };
+}
+
 /** A group of computed properties, as the style panel shows them. */
 export interface StyleGroup { group: string; properties: StyleProperty[] }
 
