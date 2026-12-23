@@ -825,9 +825,14 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
         .unwrap_or_else(|| cx.place.around().text());
     format.indent_start = Some(start).filter(|at| *at != 0);
     format.indent_end = Some(end).filter(|at| *at != 0);
-    // One in a frame Word draws ends at the frame's sides.
-    if format.borders.as_ref().is_none_or(|b| b.behind) {
+    // One in a frame or fill Word draws ends at its sides.
+    let framed = format.borders.as_ref().is_some_and(|b| !b.behind);
+    if !framed && format.shading.is_none() {
         cx.drawn_past.push(cx.drafts.len());
+        // Word draws paragraphs of the same borders and indents as one
+        // group, its rules at other heights: not with the ruled lines of an
+        // answer below or above, which shift at their end.
+        format.indent_start = Some(start + super::styles::SHIFT);
     }
     cx.drafts.push(Draft {
         style: "Normal".into(),

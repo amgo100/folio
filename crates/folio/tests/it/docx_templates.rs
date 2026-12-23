@@ -769,7 +769,8 @@ fn normal_is_not_framed_by_most_paragraphs() {
 
 /// A template's rule is as wide as the text around it: in padding, beside a
 /// frame's side, and in padding inside that, which moves no side. Outside a
-/// frame its paragraph stands in by the 1.5pt Word draws it past (D-1924-1).
+/// frame its paragraph stands in by the 1.5pt Word draws it past (D-1924-1), and
+/// a twentieth of a point, so that Word joins it to no ruled line beside it.
 #[test]
 fn a_rule_is_as_wide_as_the_text_around_it() {
     for (style, past) in [
@@ -805,10 +806,39 @@ fn a_rule_is_as_wide_as_the_text_around_it() {
         let (left, right) = indent(framed);
         assert_eq!(
             indent(rule),
-            (left + past, right + past),
+            (left + past + i32::from(past > 0), right + past),
             "{style}: {rule}\n{above}\n{framed}"
         );
     }
+}
+
+/// A rule above an answer's lines is no line of theirs to Word, which draws
+/// paragraphs of the same borders and indents as one group; one in a fill is
+/// as wide as the fill.
+#[test]
+fn a_rule_stands_apart_from_answer_lines_and_fills_its_background() {
+    let indent = |style: &str| {
+        let (document, ..) = compile(&world(
+            &format!("{style}\nrender note {{ body: slot(a) rule() slot(b); }}\n"),
+            "#element note() { kind: block\n body: slots(a: blocks, b: blocks) }\n\n\
+             #note[#a[Above.] #b[#figure(class: \"lines\")[]]]\n",
+        ));
+        let blocks = top_level(&document);
+        let lines: Vec<String> = (blocks.iter())
+            .filter(|b| text(b).is_empty() && b.contains("<w:bottom "))
+            .map(|b| {
+                let ind = b.split_once("<w:ind ").map_or("", |(_, rest)| rest);
+                ind.split("/>").next().unwrap().to_owned()
+            })
+            .collect();
+        assert!(!lines.is_empty(), "{document}");
+        lines
+    };
+    let lines = indent("figure.lines { display: space; rule-lines: 2; }");
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_ne!(lines[0], lines[1]);
+    let filled = indent("note { background: #eeeeee; }");
+    assert_eq!(filled, [""]);
 }
 
 /// A trailer hung in the padding of a block around its paragraph takes the
