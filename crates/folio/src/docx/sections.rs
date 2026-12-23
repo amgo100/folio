@@ -262,6 +262,28 @@ pub(crate) fn spans_columns(props: &folio_core::style::Properties, style: &Compu
     })
 }
 
+/// Whether a column set of `style` fills its columns in order, each to its
+/// foot, rather than evenly (SPEC §13.2).
+pub(crate) fn fills_in_order(props: &folio_core::style::Properties, style: &ComputedStyle) -> bool {
+    column_set(props, style)
+        .and_then(|(_, mapping)| mapping.in_order.as_ref())
+        .is_some_and(|(property, keyword)| is_keyword(props, style, *property, keyword))
+}
+
+/// Whether a property of `style` has the value `keyword` names.
+fn is_keyword(
+    props: &folio_core::style::Properties,
+    style: &ComputedStyle,
+    property: folio_core::style::PropId,
+    keyword: &folio_component::Name,
+) -> bool {
+    match style.value(props, property) {
+        Some(Value::Keyword(k)) => k == keyword,
+        Some(Value::Auto) => keyword.as_str() == "auto",
+        _ => false,
+    }
+}
+
 /// The properties of a column set's style that its mapping says the Office
 /// writers cannot express, by their names (#1558).
 fn unexpressed<'p>(
@@ -272,31 +294,9 @@ fn unexpressed<'p>(
     mapping
         .unexpressed
         .iter()
-        .filter(|(property, keyword)| takes(props, style, *property, keyword.as_str()))
+        .filter(|(property, keyword)| is_keyword(props, style, *property, keyword))
         .map(|(property, _)| props.get(*property).name.name.as_str())
         .collect()
-}
-
-/// Whether the value of `property` in `style` is `keyword`.
-fn takes(
-    props: &folio_core::style::Properties,
-    style: &ComputedStyle,
-    property: folio_core::style::PropId,
-    keyword: &str,
-) -> bool {
-    match style.value(props, property) {
-        Some(Value::Keyword(k)) => k.as_str() == keyword,
-        Some(Value::Auto) => keyword == "auto",
-        _ => false,
-    }
-}
-
-/// Whether the columns a style sets its content in are filled in order,
-/// not balanced.
-fn in_order(props: &folio_core::style::Properties, style: &ComputedStyle) -> bool {
-    column_set(props, style)
-        .and_then(|(_, mapping)| mapping.in_order.as_ref())
-        .is_some_and(|(property, keyword)| takes(props, style, *property, keyword.as_str()))
 }
 
 /// The columns the page of master `name` sets the body in (#1128).
@@ -655,7 +655,7 @@ pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered)
         && let Some((_, outer)) = cx.sections.sets.pop()
     {
         cx.width = outer;
-        if in_order(cx.props, &block.style) {
+        if fills_in_order(cx.props, &block.style) {
             cx.sections.in_order.push(to);
         }
     }
@@ -987,7 +987,7 @@ fn ends_balanced(cx: &Cx<'_>, styled: &Styled, plans: &[Plan], at: usize) -> boo
         Some(set) => (set, cx.sections.in_order.contains(&next.from)),
         None => (
             columns_of(cx.props, page),
-            in_order(cx.props, page) && next.master != before.master,
+            fills_in_order(cx.props, page) && next.master != before.master,
         ),
     };
     next.ends_set && columns.is_some() && !ordered

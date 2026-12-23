@@ -1083,6 +1083,9 @@ fn joined(
     };
     let bodies: Vec<_> = made.iter().map(|m| m.slide.body.as_ref()).collect();
     slide.body = text_of(&bodies, &Key::Paragraph);
+    if let Some(step) = bodies.iter().position(Option::is_some) {
+        slide.body_frame = made[step].slide.body_frame;
+    }
     // The areas' texts likewise, in the order of the areas.
     let mut areas: Vec<usize> = made
         .iter()

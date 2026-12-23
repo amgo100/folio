@@ -182,8 +182,8 @@ impl Component for Multicol {
             .with_gap(name("column-gap"))
             .with_rule(name("column-rule"))
             .with_span(name("column-span"))
-            .with_unexpressed(name("column-fill"), name("auto"))
             .with_in_order(name("column-fill"), name("auto"))
+            .with_unexpressed(name("column-fill"), name("auto"))
             .with_unexpressed(name("footnote-columns"), name("per-column"));
         declarations.containers =
             EcoVec::from([
