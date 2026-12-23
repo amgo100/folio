@@ -678,11 +678,10 @@ fn placed(cx: &mut super::Cx<'_>, location: Location) -> Option<folio_core::layo
 /// Has the image at `location` stand by its points as large as Word sets
 /// it, `size`, in lines `line` wide: those of its column or section.
 pub(super) fn resize(cx: &mut super::Cx<'_>, location: Location, size: Size, line: Abs) {
-    let body = cx.width;
     if placed(cx, location).is_some()
         && let Some(placed) = cx.placed.as_mut().and_then(|p| p.get_mut(&location))
     {
-        placed.resize(size, line, body);
+        placed.resize(size, line);
     }
 }
 

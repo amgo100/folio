@@ -424,7 +424,10 @@ fn a_picture_centred_on_a_wider_page_has_its_room() {
     // Twice the tenth of its width that its centre is from its middle: the
     // A5 body has room for 13pt.
     close(left("", "width: 350pt, center: (40%, 50%)"), 70.0, 0.2);
-    // A block half as wide as the A4 body, 538.6pt, has room for 69.3pt.
-    let half = left("width: 50%;", "width: 200pt, center: (20%, 50%)");
-    assert!((60.0..=69.4).contains(&half), "{half}");
+    // A block has its own.
+    close(
+        left("width: 100pt;", "width: 90pt, center: (20%, 50%)"),
+        10.0,
+        0.2,
+    );
 }

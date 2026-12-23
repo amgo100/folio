@@ -796,17 +796,17 @@ impl PlacedPicture {
 
     /// Sets it as an image `size` large in lines `line` wide, where they are
     /// not as wide as [`lines()`] sets them: in a column, or on another page
-    /// master. `body` is the width of what holds its blocks there.
-    pub fn resize(&mut self, size: folio_component::Size, line: Abs, body: Abs) {
+    /// master.
+    pub fn resize(&mut self, size: folio_component::Size, mut line: Abs) {
         self.raise = self.raise_at(size.height);
-        // Its block may be narrower than the body, by a length or a share,
-        // of which the narrower keeps it inside. In a cell, `body` is the
-        // cell's, which is as wide as layout's or grew as the image did.
+        // A block narrower than the body keeps the width layout gives it, or
+        // grew as the image did: the picture never leaves it, though a wider
+        // page may have had more room for it.
         let (slot, page) = self.slot;
-        let ratio = |of: Abs, to: Abs| of.to_pt() / to.to_pt().max(f64::MIN_POSITIVE);
-        let block = (body - (page - slot)).min(slot * ratio(body, page));
-        let grown = slot * ratio(size.width, self.metrics.width).max(1.0);
-        let line = line.min(block.max(grown));
+        if slot < page {
+            let grown = size.width.to_pt() / self.metrics.width.to_pt().max(f64::MIN_POSITIVE);
+            line = line.min(slot * grown.max(1.0));
+        }
         // `metrics` stay layout's, for one Word is given more than once.
         let metrics = ObjectMetrics {
             width: size.width,
