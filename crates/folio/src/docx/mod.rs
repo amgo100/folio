@@ -236,6 +236,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         notes: notes::State::default(),
         comments: comments::State::new(db, build),
         grid: grid::Grid::default(),
+        placed: None,
+        aside: Vec::new(),
         paragraph_at: None,
         run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
@@ -658,6 +660,13 @@ struct Cx<'a> {
     comments: comments::State,
     /// What the baseline grid needs ([`grid`]).
     grid: grid::Grid<'a>,
+    /// Where layout sets the pictures that stand by points of their own,
+    /// once asked for ([`drawing::placed`]).
+    placed: Option<HashMap<Location, folio_core::layout::PlacedPicture>>,
+    /// The drafts of the pictures centred by their own centre, each with
+    /// how far to the right of the middle it stands, in twentieths of a
+    /// point ([`drawing::set_aside`]).
+    aside: Vec<(usize, i32)>,
     /// The paragraph of the text stage written next, by index.
     paragraph_at: Option<usize>,
     /// The run-in elements and the paragraphs they run in to.

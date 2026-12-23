@@ -60,6 +60,9 @@ pub(super) enum Item {
     /// A drawing with `export-as: native` (SPEC §9.4): its shapes as
     /// layout resolves it, its picture where they cannot express it.
     Native(Box<NativeDrawing>),
+    /// The box of an image whose file does not exist (SPEC §7.2, #1341), by
+    /// its location.
+    Missing(Location, Box<crate::missing::Missing>),
     /// An element whose states follow a clock, such as a timer (SPEC
     /// §10.5): its start state as shapes, its picture where they cannot
     /// show it.
@@ -110,6 +113,16 @@ pub(super) struct Draft {
     pub(super) style: String,
     pub(super) format: ParagraphFormat,
     pub(super) items: Vec<Item>,
+}
+
+/// What the lines of a paragraph hold ([`Cx::style_for`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Text,
+    /// A display formula, as Office Math.
+    Formula,
+    /// Another thing alone, such as a picture.
+    Other,
 }
 
 /// Whether a trailer that hangs in the margin (`trailer-position: margin`,
@@ -413,7 +426,7 @@ impl<'a> Cx<'a> {
     /// Whether Word draws a frame or a fill around the text of `style`
     /// written now.
     pub(super) fn framed_text(&mut self, style: &ComputedStyle) -> bool {
-        let (noted, _) = self.style_for(style, false);
+        let (noted, _) = self.style_for(style, Holds::Other);
         framed(noted.as_ref()).1
     }
 
@@ -651,7 +664,7 @@ impl<'a> Cx<'a> {
             super::numbering::unmarked(self, math);
             self.display_gap(math.location);
             let first = self.drafts.len();
-            self.display_math(math, block);
+            self.display_math(math, block, false);
             self.display_over(math.location, first);
         }
         // A sized block's ruled lines after its content, or the box of one
@@ -707,6 +720,7 @@ impl<'a> Cx<'a> {
                     drafts: start..end,
                     kind,
                     space,
+                    framed: drawing::has_frame(self.props, block),
                     look: None,
                 });
             }
@@ -1205,13 +1219,13 @@ impl<'a> Cx<'a> {
     /// around that one and, in the body, the blocks around it; and the
     /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
-        self.style_for(&paragraph.style, true)
+        self.style_for(&paragraph.style, Holds::Text)
     }
 
     /// The style of a paragraph in the computed style `style`, written now,
-    /// as [`Self::style_of`] gives a paragraph's; `text` says whether it
-    /// holds lines of text, not a formula or a picture alone.
-    fn style_for(&mut self, style: &ComputedStyle, text: bool) -> (Option<Noted>, Mask) {
+    /// as [`Self::style_of`] gives a paragraph's; `holds` says what its
+    /// lines are of.
+    fn style_for(&mut self, style: &ComputedStyle, holds: Holds) -> (Option<Noted>, Mask) {
         let around = super::run_in::around(&self.enclosing);
         let mut mask = around
             .iter()
@@ -1222,9 +1236,9 @@ impl<'a> Cx<'a> {
         // Its lines at least as high as Folio sets them.
         let height = styles::line_height(props, style, self.faces);
         let line = Some(height.at_least());
-        let first_line = match text {
-            true => styles::first_line(props, style),
-            false => None,
+        let first_line = match holds {
+            Holds::Text => styles::first_line(props, style),
+            Holds::Formula | Holds::Other => None,
         };
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
@@ -1275,9 +1289,17 @@ impl<'a> Cx<'a> {
         // the frame, unless the lines are a multiple of the font's single
         // spacing (D-1763-1). Lines over ruled ones and on a baseline grid
         // are exact.
-        let extra = match text && self.over.is_empty() && !super::grid::gridded(self) {
-            true => height.extra(),
-            false => 0,
+        let free = self.over.is_empty() && !super::grid::gridded(self);
+        let (lines, extra) = match holds {
+            Holds::Text if free => (styles::Lines::Text(height.multiple()), height.extra()),
+            Holds::Formula if free => {
+                // At least as high as Folio's text, Word would leave what
+                // the line has beyond a low formula above it (D-1780-1).
+                format.line = Some(folio_ooxml::docx::LineHeight::Multiple(240));
+                let formula = styles::FormulaLine::new(props, style, height);
+                (styles::Lines::Formula(formula), 0)
+            }
+            _ => (styles::Lines::Other, 0),
         };
         if extra > 0 && frame.is_some() {
             format.line = height.multiple();
@@ -1285,7 +1307,10 @@ impl<'a> Cx<'a> {
             mask = styles::with_frame_lines(mask);
         }
         let Some((source, block, above)) = found else {
-            let flow = self.flow(None, frame).with_lines(text, extra);
+            let flow = self
+                .flow(None, frame)
+                .with_lines(lines, holds == Holds::Text, extra)
+                .with_least(line);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -1312,7 +1337,10 @@ impl<'a> Cx<'a> {
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
-        let flow = self.flow(at, frame).with_lines(text, extra);
+        let flow = self
+            .flow(at, frame)
+            .with_lines(lines, holds == Holds::Text, extra)
+            .with_least(line);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
@@ -1390,7 +1418,7 @@ impl<'a> Cx<'a> {
     /// content that is not the text stage's, such as a picture of an
     /// element (#983).
     pub(super) fn paragraph_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style, false);
+        let (noted, mask) = self.style_for(style, Holds::Other);
         self.note_paragraph(noted, mask)
     }
 
@@ -1407,14 +1435,14 @@ impl<'a> Cx<'a> {
     /// The same for a paragraph with lines of text, such as those of a
     /// component's output.
     pub(super) fn text_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style, true);
+        let (noted, mask) = self.style_for(style, Holds::Text);
         self.note_paragraph(noted, mask)
     }
 
     /// The indent of such a paragraph where it is written now, in twentieths
     /// of a point, from its frame where its style has one.
     pub(super) fn text_indent(&mut self, style: &ComputedStyle) -> i32 {
-        let (noted, _) = self.style_for(style, true);
+        let (noted, _) = self.style_for(style, Holds::Text);
         let (bordered, framed) = framed(noted.as_ref());
         self.place.indent(bordered, framed).unwrap_or(0)
     }
@@ -1577,6 +1605,13 @@ impl<'a> Cx<'a> {
                     .paragraphs
                     .insert(self.drafts.len(), index);
             }
+            if let Some(index) = at.filter(|_| self.render.floats.open > 0) {
+                (self.render.floats.inside).insert(self.drafts.len(), index);
+            }
+            // A picture centred by its own centre (SPEC §7.1).
+            for object in &paragraph.objects {
+                drawing::note_aside(self, object.location, framed, provenance);
+            }
             // Its lines over those of its block's space (SPEC §6.3).
             if let Some(pieces) = &pieces {
                 // Word sets the last line of a paragraph as it falls, which
@@ -1669,6 +1704,31 @@ impl<'a> Cx<'a> {
             ids,
             labels,
         }
+    }
+
+    /// The box that stands for an object's image, where its file does not
+    /// exist.
+    fn missing(
+        &mut self,
+        object: &folio_core::text::TextObject,
+    ) -> Option<crate::missing::Missing> {
+        let (image, placeholder) = (object.image.as_ref()?, object.placeholder.as_ref()?);
+        let id = self.id(object.span, object.location);
+        let pieces = self.label_pieces(placeholder.paragraph).unwrap_or_default();
+        let text = folio_core::layout::BoxText::new(
+            self.render.db,
+            self.render.build,
+            self.props,
+            placeholder.paragraph,
+        );
+        Some(crate::missing::Missing::new(
+            self.props,
+            image,
+            &placeholder.style,
+            object.span,
+            (pieces, text),
+            id,
+        ))
     }
 
     /// A label's paragraph as the shapes writer's runs and formulas, each
@@ -1889,7 +1949,9 @@ impl<'a> Cx<'a> {
                             // it shows: Word sets the text as it is.
                             continue;
                         }
-                        if let Some(image) = &object.image {
+                        if let Some(missing) = self.missing(object) {
+                            items.push(Item::Missing(object.location, Box::new(missing)));
+                        } else if let Some(image) = &object.image {
                             let provenance = self.id(object.span, object.location);
                             let (start, end) = self.place.sides(false);
                             let indent = format.indent_start.unwrap_or(start) + end;
@@ -1909,15 +1971,23 @@ impl<'a> Cx<'a> {
                                 Some(picture) => {
                                     // A picture `contain` makes smaller than its
                                     // box: Word keeps no room around it (#1633).
-                                    let fitted = crate::office_shapes::picture_clip(
-                                        image,
-                                        folio_core::layout::image_size(image, line, first),
-                                    )
-                                    .offset
-                                    .is_some();
-                                    if fitted {
+                                    let size = folio_core::layout::image_size(image, line, first);
+                                    let clip = crate::office_shapes::picture_clip(image, size);
+                                    // How far its foot is above its box's.
+                                    let above = clip.offset.map_or(Abs::zero(), |at| {
+                                        size.height - at.y - clip.size.height
+                                    });
+                                    if clip.offset.is_some() {
                                         self.report_fitted(provenance);
                                     }
+                                    drawing::resize(self, object.location, size, line);
+                                    boxed.position = drawing::position(
+                                        self,
+                                        object.location,
+                                        picture.height,
+                                        above,
+                                        provenance,
+                                    );
                                     items.push(Item::Inline(if boxed != RunFormat::default() {
                                         Inline::FormattedPicture(picture, boxed)
                                     } else {
@@ -2012,6 +2082,11 @@ impl<'a> Cx<'a> {
                                     cropped: false,
                                 },
                             });
+                        } else if object.math.is_none() {
+                            // A `wrap` float level with the line it is
+                            // written in (SPEC §7.7, D-1778-2).
+                            let mark = drawing::line_mark(self, object.location, object.span);
+                            items.extend(mark.map(Item::Inline));
                         }
                     }
                 }
@@ -2369,10 +2444,21 @@ impl<'a> Cx<'a> {
     /// paragraph of its own, or, where its lines align, the lines one
     /// equation array with their numbers after `#`; and one too large for
     /// Word's equations a
-    /// picture of its box with its reading as its description.
-    pub(super) fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
+    /// picture of its box with its reading as its description. In the `row` of
+    /// an item, which sets its lines itself, its style says nothing of them.
+    pub(super) fn display_math(
+        &mut self,
+        math: &'a folio_core::text::TextMath,
+        block: &TextBlock,
+        row: bool,
+    ) {
         let provenance = self.id(math.span, math.location);
-        let (noted, mask) = self.style_for(&block.style, false);
+        let fits = folio_ooxml::omml::fits(&math.formula);
+        let holds = match fits && !row {
+            true => Holds::Formula,
+            false => Holds::Other,
+        };
+        let (noted, mask) = self.style_for(&block.style, holds);
         // Further in than its frame, it starts at the frame's edge as text
         // does (D-1759-1), but without a tab, which would make it inline.
         let mut format = ParagraphFormat::default();
@@ -2385,9 +2471,9 @@ impl<'a> Cx<'a> {
         } else {
             format.indent_start = self.place.display_indent();
         }
-        let style = self.note_paragraph(noted, mask);
         self.displays.insert(self.drafts.len(), math.location);
-        if !folio_ooxml::omml::fits(&math.formula) {
+        if !fits {
+            let style = self.note_paragraph(noted, mask);
             self.warn_once(
                 "math-too-large-display",
                 math.span,
@@ -2503,8 +2589,11 @@ impl<'a> Cx<'a> {
                     )
                 },
             );
+            // Each of its lines in a paragraph of its own has the spaces of
+            // its place.
+            let style = self.note_paragraph(noted.clone(), mask);
             self.drafts.push(Draft {
-                style: style.clone(),
+                style,
                 format: format.clone(),
                 items,
             });
@@ -2914,9 +3003,20 @@ fn omml(
         vector: math.settings.vector,
         line,
         display,
+        enlarge: enlarge(math),
         paragraph: false,
         provenance,
     }
+}
+
+/// How an inline formula in display style is enlarged in Word (SPEC §8.3,
+/// D-1333-3), against its text's size.
+pub(super) fn enlarge(math: &folio_core::text::TextMath) -> Option<folio_ooxml::omml::Enlarge> {
+    let size = (math.settings.size.to_pt() * 2.0)
+        .round()
+        .clamp(2.0, 3276.0) as u32;
+    math.display_style()
+        .then_some(folio_ooxml::omml::Enlarge::Word(size))
 }
 
 /// The quantity a formula is, when it is one quantity alone and nothing
@@ -2939,6 +3039,31 @@ fn in_text_box(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes
     }
 }
 
+/// Why a shape with text in a footnote is its picture.
+fn in_footnote(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes::Fallback {
+    folio_ooxml::shapes::Fallback {
+        element,
+        uncovered: folio_ooxml::shapes::Uncovered {
+            reason: "it stands in a footnote, where Word has no text boxes".into(),
+            provenance,
+        },
+    }
+}
+
+/// A picture in the line, raised by `position` ([`RunFormat::position`]).
+fn raised(picture: folio_ooxml::content::Picture, position: Option<i32>) -> Inline {
+    match position {
+        None => Inline::Picture(picture),
+        position => Inline::FormattedPicture(
+            picture,
+            RunFormat {
+                position,
+                ..RunFormat::default()
+            },
+        ),
+    }
+}
+
 /// Shapes in the line with their picture as fallback; their picture alone,
 /// reported, where shapes cannot show it; their description in italics
 /// where there is no picture, or nothing.
@@ -2948,12 +3073,17 @@ fn shapes_or_picture(
     picture: Option<folio_ooxml::content::Picture>,
     alt: String,
     provenance: ProvenanceId,
+    location: Location,
 ) -> Option<Inline> {
+    let position = (picture.as_ref())
+        .map(|p| p.height)
+        .and_then(|height| drawing::position(cx, location, height, Abs::zero(), provenance));
     match (shapes, picture) {
         (Some(Ok(shapes)), Some(picture)) => Some(Inline::Drawing(Box::new(
             folio_ooxml::docx::drawing::InlineDrawing {
                 drawing: shapes,
                 fallback: picture,
+                position,
             },
         ))),
         (shapes, picture) => {
@@ -2961,7 +3091,7 @@ fn shapes_or_picture(
                 cx.pictures.push(fallback);
             }
             match picture {
-                Some(picture) => Some(Inline::Picture(picture)),
+                Some(picture) => Some(raised(picture, position)),
                 None if !alt.is_empty() => Some(Inline::Run(Run {
                     text: alt,
                     format: RunFormat {
@@ -2993,6 +3123,8 @@ pub(super) fn finish(
 ) {
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
+    super::tables::share_leading(cx, &drafts);
+    super::framing::high_lines(cx, &drafts, &floats.paragraphs);
     let mut made = cx.styles.make(&cx.defaults);
     cx.shifts = std::mem::take(&mut made.shifts);
     // The space inside a frame that Word cannot set there.
@@ -3020,6 +3152,9 @@ pub(super) fn finish(
             Item::Native(native) => {
                 wanted.insert(native.location);
                 natives.push(native.location);
+            }
+            Item::Missing(location, _) => {
+                wanted.insert(*location);
             }
             Item::Dynamic(location, dynamic) => {
                 wanted.insert(*location);
@@ -3087,6 +3222,7 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         super::tables::fit_tabs(cx, pages);
     }
+    drawing::set_aside(cx, &mut drafts);
     // The frames that a paragraph set further in, such as the second of a
     // list item, breaks up.
     let sides = (drafts.iter())
@@ -3114,7 +3250,7 @@ pub(super) fn finish(
     }
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {
-        super::backdrop::anchor(cx, &mut drafts, pages, &floats);
+        super::backdrop::anchor(cx, &mut drafts, pages, &floats, &made);
     }
     let mut blocks = Vec::with_capacity(drafts.len());
     // The page break of a space of no height, which is not written: the
@@ -3146,6 +3282,7 @@ pub(super) fn finish(
             .get(index)
             .is_some_and(|d| d.items.iter().any(|i| matches!(i, Item::Table(_))))
     });
+    let footnoted = cx.notes.footnoted();
     let off_flow = |index: usize| {
         floats.body.is_some_and(|body| index >= body)
             || floated.iter().any(|drafts| drafts.contains(&index))
@@ -3319,7 +3456,16 @@ pub(super) fn finish(
                         .filter(|f| drawing::shown(f.size))
                         .and_then(|f| cx.render.export(&f, &alt, provenance));
                     match picture {
-                        Some(picture) => paragraph.content.push(Inline::Picture(picture)),
+                        Some(picture) => {
+                            let position = drawing::position(
+                                cx,
+                                location,
+                                picture.height,
+                                Abs::zero(),
+                                provenance,
+                            );
+                            paragraph.content.push(raised(picture, position));
+                        }
                         None if !alt.is_empty() => paragraph.content.push(Inline::Run(Run {
                             text: alt,
                             format: RunFormat {
@@ -3382,7 +3528,22 @@ pub(super) fn finish(
                             crate::office_shapes::native(r, &name, provenance, &ids, &labels)
                         }),
                     };
-                    let inline = shapes_or_picture(cx, shapes, picture, alt, provenance);
+                    let inline = shapes_or_picture(cx, shapes, picture, alt, provenance, location);
+                    paragraph.content.extend(inline);
+                }
+                Item::Missing(location, missing) => {
+                    let fragment = boxes.get(&location).filter(|f| drawing::shown(f.size));
+                    let picture =
+                        fragment.and_then(|f| cx.render.export(f, &missing.alt, missing.id));
+                    let shapes = match in_box(index) {
+                        true => Some(Err(in_text_box("image".into(), missing.id))),
+                        false if footnoted.iter().any(|drafts| drafts.contains(&index)) => {
+                            Some(Err(in_footnote("image".into(), missing.id)))
+                        }
+                        false => fragment.map(|f| missing.drawing(f.size, cx.db.layout_cache())),
+                    };
+                    let inline =
+                        shapes_or_picture(cx, shapes, picture, missing.alt, missing.id, location);
                     paragraph.content.extend(inline);
                 }
                 Item::Dynamic(location, dynamic) => {
@@ -3393,7 +3554,8 @@ pub(super) fn finish(
                         true => Some(Err(in_text_box(dynamic.name.clone(), dynamic.id))),
                         false => fragment.map(|f| dynamic.framed(f, &resolved)),
                     };
-                    let inline = shapes_or_picture(cx, shapes, picture, dynamic.alt, dynamic.id);
+                    let inline =
+                        shapes_or_picture(cx, shapes, picture, dynamic.alt, dynamic.id, location);
                     paragraph.content.extend(inline);
                 }
                 Item::Space { location, part } => {
@@ -3480,7 +3642,8 @@ pub(super) fn finish(
             }
             if let Some(mut head) = running {
                 // The frame it starts holds the spaces inside it.
-                head.above = head.above.filter(|_| !held.top);
+                let cut = made.cut(&draft_style);
+                head.above = (head.above.filter(|_| !held.top)).map(|a| a.saturating_sub(cut));
                 heads.push((index, head, own.cloned().unwrap_or_default()));
             } else if !heads.is_empty() {
                 super::run_in::join(cx, &mut blocks, &heads, &mut first.format, own);
@@ -3532,7 +3695,16 @@ pub(super) fn finish(
     keep_spacers(&mut body);
     if let Some(pages) = pages {
         clear_wraps(cx, &floats, pages, &mut body);
-        anchor_floats(cx, &floats, pages, &made.styles, &mut body);
+        anchor_floats(cx, &floats, pages, &made.styles, template, &mut body);
+    }
+    // The mark of a float written in the flow, as its component's own
+    // output, a picture or a placeholder.
+    for block in &mut body {
+        if let Block::Paragraph(paragraph) = block {
+            (paragraph.content).retain(|i| !matches!(i, Inline::Anchored(a) if is_mark(a)));
+        }
+    }
+    if pages.is_some() {
         super::backdrop::settle(cx, &grid, &made.styles, template, &mut body);
     }
     (
@@ -3778,17 +3950,21 @@ pub(super) fn in_effect<T>(
 /// anchored at the paragraph after it, or, where that paragraph starts on
 /// another page than the float is placed on, at the first paragraph that
 /// starts on its page or after it, so that Word sets it on the page Folio
-/// does where Word breaks pages as Folio does. A float out of the flow
+/// does where Word breaks pages as Folio does. A `wrap` float that layout
+/// sets beside the paragraph it is written in or before is anchored in that
+/// paragraph, at its start or, level with the line it is written in, at its
+/// place in the text ([`drawing::line_mark`]), as far from that line as
+/// layout sets it (D-1778-2). A float out of the flow
 /// stands where layout sets it from the top-left corner of the margins, a
 /// float on a page of floats at the top of a page of its own; a `wrap`
-/// float stands against its side level with the top of its paragraph,
-/// the text beside it. The blocks of the body each draft starts at
+/// float stands against its side, the text beside it. The blocks of the body each draft starts at
 /// ([`super::sections`]) are moved with the blocks.
 fn anchor_floats(
     cx: &mut Cx<'_>,
     floats: &drawing::Floats,
     pages: &folio_core::layout::Pages,
     styles: &[folio_ooxml::docx::ParagraphStyle],
+    template: Option<&folio_ooxml::docx::Dotx>,
     body: &mut Vec<Block>,
 ) {
     use drawing::{FloatKind, Side};
@@ -3941,8 +4117,70 @@ fn anchor_floats(
         let gap = laid.unwrap_or(float.space.0).max(Abs::zero());
         twips(gap).saturating_sub(before)
     };
+    // The instance a drawing shows.
+    let provenance = &cx.provenance;
+    let whose = |drawing: &Anchored| provenance[drawing.provenance.0 as usize].1;
+    // The block of the body with the mark of a float in its text.
+    let marked = |float: &drawing::Float| {
+        body.iter().position(|block| {
+            matches!(block, Block::Paragraph(p) if p.content.iter().any(|i| {
+                matches!(i, Inline::Anchored(a) if is_mark(a) && whose(a) == float.location)
+            }))
+        })
+    };
+    // How far below the top of one of its lines in Word the baseline of a
+    // paragraph is, whose line has that ascent and descent, and how tall the
+    // line is: by the template's own defaults, or else Folio's.
+    let word_line = |paragraph: &Paragraph, ascent: Abs, descent: Abs| {
+        // What says a line's height says it whole.
+        let spacing = |f: &ParagraphFormat| {
+            (f.line_exact.is_some() || f.line.is_some()).then_some((f.line_exact, f.line))
+        };
+        let defaults = (template.is_none()).then_some(&cx.defaults.paragraph);
+        let (exact, least) = super::backdrop::in_word(paragraph, styles, template, spacing)
+            .or_else(|| defaults.and_then(spacing))
+            .unwrap_or_default();
+        drawing::word_line((ascent, descent), exact, least)
+    };
+    // Word swaps its outside and inside on every second page, whether the
+    // margins mirror or not; Folio's are the right and the left where they
+    // do not.
+    let mirrored = super::notes::mirrored(cx);
     let mut anchors = Vec::new();
     for &(float, place) in &chosen {
+        // The line of its own paragraph it is level with, the block of that
+        // paragraph and how far it stands below the top of the line Word
+        // sets it from, and below that of the line it is level with.
+        let own_line = (cx.render.beside(float.location))
+            .filter(|_| matches!(float.kind, FloatKind::Wrap { .. }))
+            .and_then(|line| {
+                let mark = marked(float);
+                let draft = || draft_of.get(&line.paragraph).filter(|&&d| candidate(d));
+                let at = mark.or_else(|| draft().map(|&d| block_of[d]))?;
+                let Block::Paragraph(paragraph) = &body[at] else {
+                    return None;
+                };
+                let (baseline, height) = word_line(paragraph, line.ascent, line.descent);
+                // Word sets it from where the line that anchors it stands
+                // before the text wraps around it, and leaves it there when
+                // that moves the line: from its own line, or, where that
+                // anchors it, its paragraph's first.
+                let lines = if mark.is_some() {
+                    line.pushed
+                } else {
+                    line.line
+                };
+                let above = height * lines as f64;
+                // Where the paragraph found no room beside its floats and
+                // moved below them, Word moves its lines too: the float
+                // stands at the paragraph's top.
+                let below = line.below < -Abs::pt(1.0);
+                Some((
+                    line,
+                    at,
+                    (!below).then(|| (above + baseline + line.top, baseline + line.top)),
+                ))
+            });
         let after = (float.drafts.end..count).find(|&d| candidate(d));
         let default = after.or_else(|| (0..float.drafts.start).rev().find(|&d| candidate(d)));
         let mut anchor = default;
@@ -3975,7 +4213,23 @@ fn anchor_floats(
         }
         // Not at the paragraph after it, or not on its page: where layout
         // sets it on the page.
-        let moved = anchor != after || anchor.and_then(page_of) != Some(place.page);
+        let moved = anchor != after
+            || anchor.and_then(page_of) != Some(place.page)
+            // Beside the end of the paragraph before that one.
+            || own_line.is_none()
+                && matches!(float.kind, FloatKind::Wrap { .. })
+                && anchor
+                    // A block cleared below it has a paragraph level with it.
+                    .filter(|&d| {
+                        !matches!(body.get(block_of[d]), Some(Block::Paragraph(p))
+                            if matches!(p.content.as_slice(), [Inline::ClearBreak]))
+                    })
+                    .and_then(|d| floats.paragraphs.get(&d))
+                    .and_then(|p| cx.collected.paragraphs.get(*p))
+                    .and_then(|p| {
+                        drawing::places(pages, &HashSet::from([p.location])).remove(&p.location)
+                    })
+                    .is_some_and(|p| p.page == place.page && place.at.y < p.at.y - Abs::pt(1.0));
         let mut blocks = blocks_of(float.drafts.clone());
         // The break that clears it below a `wrap` float stays in the body,
         // above its box ([`clear_wraps`]).
@@ -4027,6 +4281,26 @@ fn anchor_floats(
                 Position::Offset(Relative::Paragraph, above + emu(at.y)),
             )
         };
+        // Its blocks in its text box, and how far above its top that starts.
+        let mut content = body[blocks.clone()].to_vec();
+        let lifted = match float.kind {
+            FloatKind::Wrap { .. } if float.framed => {
+                let spaces = |paragraph: &Paragraph| {
+                    let read = |get: fn(&ParagraphFormat) -> Option<u32>| {
+                        super::backdrop::in_word(paragraph, styles, template, get).unwrap_or(0)
+                    };
+                    (read(|f| f.space_before), read(|f| f.space_after))
+                };
+                drawing::unspace_framed(float, &mut content, &spaces);
+                Abs::zero()
+            }
+            FloatKind::Wrap { .. } => {
+                let float = (float, &place);
+                let start = blocks.start;
+                drawing::space_box(cx, pages, floats, float, start, &mut content, &word_line)
+            }
+            _ => Abs::zero(),
+        };
         let (horizontal, vertical, wrap, distance) = match float.kind {
             FloatKind::Framed { .. } => {
                 let (horizontal, vertical) = framed(Point::new(-widened.0, Abs::zero()));
@@ -4064,24 +4338,38 @@ fn anchor_floats(
                 line,
             } => {
                 let (align, text) = match side {
+                    Side::Inner if !mirrored => (PosAlign::Left, WrapText::Right),
+                    Side::Outer if !mirrored => (PosAlign::Right, WrapText::Left),
                     Side::Left => (PosAlign::Left, WrapText::Right),
                     Side::Right => (PosAlign::Right, WrapText::Left),
                     Side::Inner => (PosAlign::Inside, WrapText::Largest),
                     Side::Outer => (PosAlign::Outside, WrapText::Largest),
                 };
-                let vertical = match (moved, line) {
-                    (true, _) => {
-                        Position::Offset(Relative::Margin, emu(place.at.y.max(Abs::zero())))
+                let vertical = match (own_line, moved, line) {
+                    (Some((_, _, Some((offset, _)))), ..) => {
+                        Position::Offset(Relative::Line, emu(offset - lifted))
                     }
-                    (false, true) => Position::Offset(Relative::Line, 0),
-                    (false, false) => Position::Offset(Relative::Paragraph, 0),
+                    (Some((_, _, None)), ..) => Position::Offset(Relative::Paragraph, emu(-lifted)),
+                    (None, true, _) => Position::Offset(
+                        Relative::Margin,
+                        emu(place.at.y.max(Abs::zero()) - lifted),
+                    ),
+                    (None, false, true) => Position::Offset(Relative::Line, emu(-lifted)),
+                    (None, false, false) => Position::Offset(Relative::Paragraph, emu(-lifted)),
                 };
+                // The lines of its paragraph above it keep the gap too, not
+                // the text above the paragraph.
+                let above = own_line
+                    .filter(|(.., offset)| offset.is_some_and(|(_, own)| own < Abs::zero()))
+                    .map_or(Abs::zero(), |(line, ..)| {
+                        line.below.max(Abs::zero()).min(gap)
+                    });
                 (
                     Position::Align(Relative::Margin, align),
                     vertical,
                     Wrap::Square(if both { WrapText::Both } else { text }),
                     Distance {
-                        top: 0,
+                        top: emu(above),
                         bottom: emu(gap),
                         left: emu(gap),
                         right: emu(gap),
@@ -4128,8 +4416,12 @@ fn anchor_floats(
             continue;
         }
         anchors.push(Anchor {
-            at: block(anchor.unwrap_or(float.drafts.start)),
+            at: own_line.map_or_else(
+                || block(anchor.unwrap_or(float.drafts.start)),
+                |(_, at, _)| at,
+            ),
             own: match (alone, anchor) {
+                _ if own_line.is_some() => None,
                 (true, _) => Some(Own::Page(place.page)),
                 (false, None) => Some(Own::Alone(blocks.start)),
                 (false, Some(_)) if last => Some(Own::Alone(blocks.start)),
@@ -4137,7 +4429,7 @@ fn anchor_floats(
             },
             after: 0,
             drawing: Anchored {
-                content: Floated::TextBox(body[blocks.clone()].to_vec()),
+                content: Floated::TextBox(content),
                 width: emu(size.width),
                 height: emu(size.height),
                 horizontal,
@@ -4188,10 +4480,27 @@ fn anchor_floats(
         match block {
             Block::Paragraph(mut paragraph) => {
                 moved.push(body.len());
-                let anchored = anchors
+                let mut anchored: Vec<&Anchor> = anchors
                     .iter()
                     .filter(|a| a.own.is_none() && a.at == index)
-                    .map(|a| Inline::Anchored(Box::new(a.drawing.clone())));
+                    .collect();
+                // Those with a mark in its text there, the others at its
+                // start.
+                paragraph.content.retain_mut(|inline| {
+                    let Inline::Anchored(mark) = inline else {
+                        return true;
+                    };
+                    if !is_mark(mark) {
+                        return true;
+                    }
+                    let own = (anchored.iter()).position(|a| whose(&a.drawing) == whose(mark));
+                    if let Some(own) = own {
+                        **mark = anchored.remove(own).drawing.clone();
+                    }
+                    own.is_some()
+                });
+                let anchored =
+                    (anchored.into_iter()).map(|a| Inline::Anchored(Box::new(a.drawing.clone())));
                 paragraph.content.splice(0..0, anchored);
                 if page {
                     paragraph.format.page_break_before = Some(true);
@@ -4245,6 +4554,12 @@ pub(super) fn low(page: bool) -> Paragraph {
     paragraph.format.space_before = Some(0);
     paragraph.format.space_after = Some(0);
     paragraph
+}
+
+/// Whether a drawing is the mark of a `wrap` float in its paragraph's text
+/// ([`drawing::line_mark`]), not one that is placed.
+fn is_mark(drawing: &Anchored) -> bool {
+    drawing.name.is_empty() && drawing.width == 0
 }
 
 /// Writes the paragraphs of their own that anchor floats before block

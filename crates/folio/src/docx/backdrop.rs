@@ -322,6 +322,37 @@ pub(super) fn slices<'p>(
     out
 }
 
+/// How much more room Word leaves above the first line of text that `page`
+/// has of the element of drafts `range`, broken across pages, than Folio,
+/// which drops half the leading of a line at the top of a page (D-1780-1):
+/// all of it above lines at least as high as Folio's, and none above a
+/// multiple of single spacing. At the element's own start (`first`), where
+/// the margin of its cell or its frame's edge makes up for the side Word
+/// sets it on, the half that Folio drops.
+fn page_leading(
+    (cx, made): (&Cx<'_>, &super::styles::Made),
+    drafts: &[Draft],
+    pages: &folio_core::layout::Pages,
+    paragraphs: &HashMap<usize, usize>,
+    (range, page, first): (&Range<usize>, usize, bool),
+) -> Abs {
+    let on_page = |d: &usize| {
+        let paragraph = paragraphs.get(d);
+        let lines = &pages.pages[page].lines;
+        paragraph.is_some() && lines.iter().any(|l| Some(&l.paragraph) == paragraph)
+    };
+    let Some(draft) = range.clone().find(on_page) else {
+        return Abs::zero();
+    };
+    let style = &drafts[draft].style;
+    let leading = cx.styles.extra(style);
+    super::styles::points(match (first, made.spaced_below(style)) {
+        (true, _) => leading / 2,
+        (false, false) => leading,
+        (false, true) => 0,
+    })
+}
+
 /// EMU of a length in points.
 fn emu(length: Abs) -> i64 {
     (length.to_pt() * EMU_PER_PT as f64).round() as i64
@@ -335,6 +366,7 @@ pub(super) fn anchor(
     drafts: &mut [Draft],
     pages: &folio_core::layout::Pages,
     floats: &super::drawing::Floats,
+    made: &super::styles::Made,
 ) {
     let paragraphs = &floats.paragraphs;
     let decorated = std::mem::take(&mut cx.backdrops);
@@ -443,12 +475,30 @@ pub(super) fn anchor(
         // are shapes, those a break cuts, which Word cannot cut, a picture
         // of their parts. A stack too tall draws each slice whole, as
         // layout does.
+        // Taller by what Word leaves above the first line of a page and
+        // Folio does not.
+        let heights: Vec<Abs> = (laid.iter().enumerate())
+            .map(|(k, &(page, at, slice))| {
+                let height = slice.size.height;
+                let body = pages.pages[page].master.body;
+                let starts = (at.y - body.origin.y).to_pt().abs() < 0.01;
+                let more = match laid.len() > 1 && !rooms && starts {
+                    true => {
+                        let on = (&range, page, k == 0);
+                        page_leading((cx, made), drafts, pages, paragraphs, on)
+                    }
+                    false => Abs::zero(),
+                };
+                height.max((height + more).min(body.size.height))
+            })
+            .collect();
         let stacked = Size::new(
             laid.iter()
                 .map(|(_, _, slice)| slice.size.width)
                 .fold(Abs::zero(), Abs::max),
-            laid.iter()
-                .fold(Abs::zero(), |sum, (_, _, slice)| sum + slice.size.height),
+            heights
+                .iter()
+                .fold(Abs::zero(), |sum, height| sum + *height),
         );
         let sliced = drawn.slice
             && laid.len() > 1
@@ -496,7 +546,10 @@ pub(super) fn anchor(
         // follows Folio's pages (D-1241-1).
         let mut framed = false;
         for (k, &(page, at, slice)) in laid.iter().enumerate() {
-            let mut size = if joined { stacked } else { slice.size };
+            let mut size = match joined {
+                true => stacked,
+                false => Size::new(slice.size.width, heights[k]),
+            };
             // A later slice that starts its page's body, the only one on the
             // page: placed from the body's top, wherever Word breaks the
             // lines that stand on the page (#1727).
@@ -905,6 +958,18 @@ pub(super) fn anchor(
             if inside.is_some() {
                 at_place.1 = Position::Offset(Relative::Margin, -emu(cell_top));
             }
+            // The cell's top margin is not its padding, by what Word sets the
+            // text further down or up in its lines (D-1780-1), and the
+            // paragraph may stand in a cell of a table the element holds.
+            if k == 0 {
+                let (right, down) = super::tables::inset(cx, &range, in_cell, draft);
+                if let Position::Offset(Relative::Column, offset) = &mut at_place.0 {
+                    *offset -= emu(right);
+                }
+                if let Position::Offset(Relative::Paragraph, offset) = &mut at_place.1 {
+                    *offset -= emu(down);
+                }
+            }
             // Beside the element, where layout sets the slice on its page.
             if outside.is_some() {
                 at_place = (
@@ -927,6 +992,7 @@ pub(super) fn anchor(
                     Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
                         drawing: shapes,
                         fallback: picture,
+                        position: None,
                     })),
                     Err(uncovered) => {
                         cx.pictures.push(folio_ooxml::shapes::Fallback {
@@ -1221,7 +1287,7 @@ pub(super) fn settle(
 /// What `get` reads of a paragraph's formatting as Word will have it: its
 /// own, or else its style's, which is `template`'s where that has one of
 /// its name.
-fn in_word<T>(
+pub(super) fn in_word<T>(
     paragraph: &Paragraph,
     styles: &[ParagraphStyle],
     template: Option<&Dotx>,

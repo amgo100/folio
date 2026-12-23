@@ -722,7 +722,7 @@ fn half_the_leading_stands_above_a_frames_text_and_outside_a_run_of_frames() {
 }
 
 #[test]
-fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
+fn lines_no_higher_than_single_spacing_and_formulas_have_none_to_share() {
     let text = "Before.\n\n#outer[One.\n\n$ a = b $]\n\nAfter.\n";
     let (document, styles) = compile(&world(&format!("doc {{ leading: 0pt; }}\n{BOX}"), text));
     let (_, style) = paragraph(&document, &styles, "One.");
@@ -732,7 +732,8 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
     let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
-    assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
+    assert_eq!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
+    assert_eq!(spacing(formula, "line"), Some("240"), "{formula}");
     // Shapes draw the frame of the block that holds it.
     assert!(
         border(formula, "left").is_none_or(|b| b.contains("nil")),
@@ -752,6 +753,87 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     let text = "#outer[$ a = b $\n\nOne.]\n";
     assert_eq!(after(text, "0pt", "One."), 200 + 140);
     assert!(after(text, "8pt", "One.") < 200 + 140);
+}
+
+/// A multiple would make a line with a fraction higher than Folio's
+/// (D-1780-1): it adds the leading to it. The leading of 10 pt is all beyond
+/// single spacing, 5 pt on each side of a line.
+#[test]
+fn a_framed_paragraph_with_a_fraction_keeps_its_lines() {
+    let rules = format!(
+        "doc {{ leading: 10pt; }}\nparagraph {{ space-before: 8pt; space-after: 8pt; }}\n{BOX}"
+    );
+    let text = "#outer[One $a / b$.\n\nTwo $a / b$.\n\nThree.\n\nFour.]\n";
+    let (document, styles) = compile(&world(&rules, text));
+    let style = |text| paragraph(&document, &styles, text).1;
+    for text in ["One ", "Two "] {
+        assert_ne!(spacing(style(text), "lineRule"), Some("auto"), "{text}");
+    }
+    for text in ["Three.", "Four."] {
+        assert_eq!(spacing(style(text), "lineRule"), Some("auto"), "{text}");
+    }
+    let space = |before: &str, after: &str| {
+        let (own, style) = paragraph(&document, &styles, before);
+        let above = said(own, style, "after");
+        let (own, style) = paragraph(&document, &styles, after);
+        above.max(said(own, style, "before"))
+    };
+    // The frame is as high as Folio's.
+    assert_eq!(space("One ", "Two "), 160);
+    assert_eq!(space("Two ", "Three."), 160);
+    assert_eq!(space("Three.", "Four."), 160);
+
+    // The borders stand as far off as text's, so that a style says them once.
+    for text in ["One ", "Two "] {
+        assert_eq!(inner(style(text)), inner(style("Three.")), "{text}");
+    }
+
+    // A script is no higher than the text.
+    let (document, styles) = compile(&world(&rules, "#outer[One $a^2$.]\n"));
+    let (_, style) = paragraph(&document, &styles, "One ");
+    assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    // Word leaves the leading of a first line of text alone out of the
+    // frame, and that of a last one belongs above the border.
+    for text in ["One \\ two $a / b$.", "One $a / b$ \\ two."] {
+        let (document, styles) = compile(&world(&rules, &format!("#outer[{text}]\n")));
+        let (_, style) = paragraph(&document, &styles, "One");
+        assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    }
+}
+
+#[test]
+fn ruled_lines_stand_as_far_below_a_fraction_as_below_text() {
+    let rules = format!(
+        "doc {{ leading: 10pt; }}\nparagraph {{ space-before: 8pt; space-after: 8pt; }}\n\
+         {BOX}outer {{ rule-lines: 2; }}\n"
+    );
+    // What stands above and below the text's lines, from the edge of the box
+    // to its ruled lines, in twentieths of a point.
+    let spaces = |text: &str| {
+        let (document, styles) = compile(&world(&rules, &format!("#outer[{text}]\n")));
+        let (own, style) = paragraph(&document, &styles, "One");
+        let held = border(style, "top").and_then(|b| b.split("w:space=\"").nth(1));
+        let held: i64 = held.unwrap().split('"').next().unwrap().parse().unwrap();
+        let first = held * 20 + said(own, style, "after");
+        if !text.contains("Two") {
+            return first;
+        }
+        let (own, style) = paragraph(&document, &styles, "Two");
+        let between = said(own, style, "before").max(first - held * 20);
+        held * 20 + between + said(own, style, "after")
+    };
+    // Whichever side of the text Word leaves the leading on.
+    let text = spaces("One \\ two.");
+    assert_eq!(text, 400);
+    assert_eq!(spaces("One $a / b$ \\ two."), text);
+    assert_eq!(spaces("One $a / b$."), text);
+    // Less what a multiple of single spacing adds to a fraction's line.
+    assert!(spaces("One \\ two $a / b$.") < text);
+    let two = spaces("One.\n\nTwo.");
+    assert_eq!(two, text + 160);
+    assert_eq!(spaces("One.\n\nTwo $a / b$."), two);
+    assert_eq!(spaces("One $a / b$.\n\nTwo."), two);
+    assert_eq!(spaces("One.\n\nTwo \\ and $a / b$."), two);
 }
 
 #[test]
@@ -888,8 +970,10 @@ fn an_empty_paragraph_holds_the_padding_above_a_formula() {
     let (formula, _) = paragraph(&document, &styles, "<m:oMathPara");
     assert!(!formula.contains("wp:anchor"), "{formula}");
     let (strut, _) = paragraph(&document, &styles, "wp:anchor");
+    // The padding and the border, less the 3pt that Word leaves above the
+    // formula itself (D-1780-1).
     assert!(
-        strut.contains(r#"w:line="140" w:lineRule="exact""#),
+        strut.contains(r#"w:line="80" w:lineRule="exact""#),
         "{strut}"
     );
     assert!(
@@ -1646,6 +1730,35 @@ fn only_the_first_line_over_ruled_ones_is_moved() {
             assert!(line.contains("w:firstLine=\"0\""), "{line}");
         }
     }
+}
+
+#[test]
+fn a_frame_in_a_table_s_cell_is_drawn_inside_it() {
+    // #1884: the sides 2pt closer to the text in a cell than outside one,
+    // and the text where it was.
+    let world = world(
+        "paragraph { space-before: 0pt; space-after: 0pt; }\n\
+         outer { border: 0.5pt solid #112233; padding: 5pt; }\n\
+         inner { border: 0.5pt solid #112233; padding: 1pt; }\n",
+        "#outer[Outside.]\n\n#grid(column-tracks: (1fr,))[\n\
+         #cell[#outer[Inside.]]\n#cell[#inner[Tight.]]\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let sides = |text: &str, space: u32, indent: u32| {
+        let (_, style) = paragraph(&document, &styles, text);
+        for side in ["left", "right"] {
+            let border = format!(
+                r#"<w:{side} w:val="single" w:sz="4" w:space="{space}" w:color="112233"/>"#
+            );
+            assert!(style.contains(&border), "{text} {border}: {style}");
+        }
+        let indents = format!(r#"<w:ind w:left="{indent}" w:right="{indent}"/>"#);
+        assert!(style.contains(&indents), "{text} {indents}: {style}");
+    };
+    sides("Outside.", 5, 110);
+    sides("Inside.", 3, 110);
+    // Padding of less than 2pt has the rest from the indents.
+    sides("Tight.", 0, 50);
 }
 
 /// The `w:ind` in `xml`, as its left and right indents.

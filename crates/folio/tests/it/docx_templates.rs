@@ -909,7 +909,8 @@ fn a_float_in_a_template_grid_stays_in_its_cell() {
 /// The element's padding is its cells' margins only where it is in
 /// Folio's layout, above the header and below the body, and the space
 /// between them is the greater of the two that meet, not their sum
-/// (#1241).
+/// (#1241), but for half of what a line has beyond its text, which moves
+/// between each cell's own margins (D-1780-1).
 #[test]
 fn a_header_and_a_body_keep_the_padding_at_the_box_edges() {
     let (document, styles, _) = compile(&world(
@@ -928,8 +929,8 @@ fn a_header_and_a_body_keep_the_padding_at_the_box_edges() {
     assert_eq!(
         margins,
         [
-            r#"<w:top w:w="180" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
-            r#"<w:top w:w="0" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
+            r#"<w:top w:w="109" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="71" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
+            r#"<w:top w:w="71" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="49" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
         ],
         "{document}"
     );

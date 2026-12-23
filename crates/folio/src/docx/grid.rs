@@ -197,7 +197,7 @@ pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).
-fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
+pub(super) fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
     if let Some(lines) = cx.grid.lines {
         return lines;
     }
@@ -459,22 +459,32 @@ fn whole_lines(height: u32, step: u32) -> u32 {
     ((height + room).div_ceil(step).max(1) * step).min(MAX_LINE)
 }
 
-/// How tall the pictures a paragraph holds and nothing else are, in
+/// How far the pictures a paragraph holds reach from the highest top to the
+/// lowest foot, those off the line by their own points included, in
 /// twentieths of a point; `None` for one that holds anything else.
 fn pictures(paragraph: &Paragraph) -> Option<u32> {
     if paragraph.content.is_empty() || paragraph.format.line_exact.is_some() {
         return None;
     }
-    paragraph
-        .content
-        .iter()
-        .map(|inline| match inline {
-            Inline::Picture(picture) | Inline::FormattedPicture(picture, _) => {
-                Some(u32::try_from(picture.height.max(0) / EMU_PER_TWIP).unwrap_or(MAX_LINE))
+    let (mut above, mut below) = (0, 0);
+    for inline in &paragraph.content {
+        let (picture, raise) = match inline {
+            Inline::Picture(picture) => (picture, 0),
+            // In half-points.
+            Inline::FormattedPicture(picture, format) => {
+                (picture, 10 * i64::from(format.position.unwrap_or(0)))
             }
+            // Shapes, as tall as the picture that is their fallback.
+            Inline::Drawing(shapes) => (
+                &shapes.fallback,
+                10 * i64::from(shapes.position.unwrap_or(0)),
+            ),
             // A bookmark around them (#108).
-            Inline::Mark(_) => Some(0),
-            _ => None,
-        })
-        .try_fold(0, |tallest: u32, h| h.map(|h| tallest.max(h)))
+            Inline::Mark(_) => continue,
+            _ => return None,
+        };
+        above = above.max(picture.height.max(0) / EMU_PER_TWIP + raise);
+        below = below.max(-raise);
+    }
+    Some(u32::try_from(above + below).unwrap_or(MAX_LINE))
 }

@@ -75,6 +75,11 @@ pub struct RunFormat {
     /// Space added after every character, in twentieths of a point
     /// (`w:spacing`): negative for text set tighter.
     pub tracking: Option<i32>,
+    /// How far what the run holds is raised above the baseline, in
+    /// half-points (`w:position`), or lowered where negative: a picture in
+    /// its line (SPEC §7.1, D-965-4). Word lowers a picture by its own
+    /// height at most.
+    pub position: Option<i32>,
     /// The border around the text (`w:bdr`), with the space between it and
     /// the text in points: the border of the inline element's box it is
     /// in, or of a piece of page furniture (D-1331-1). Word draws one
@@ -102,6 +107,7 @@ impl RunFormat {
             border: self.border.or(base.border),
             caps: self.caps.or(base.caps),
             tracking: self.tracking.or(base.tracking),
+            position: self.position.or(base.position),
         }
     }
 
@@ -122,6 +128,7 @@ impl RunFormat {
             border: alike(&self.border, &other.border),
             caps: alike(&self.caps, &other.caps),
             tracking: alike(&self.tracking, &other.tracking),
+            position: alike(&self.position, &other.position),
         }
     }
 
@@ -152,6 +159,7 @@ impl RunFormat {
             border: differs(&self.border, &base.border),
             caps: flag(self.caps, base.caps),
             tracking: differs(&self.tracking, &base.tracking),
+            position: differs(&self.position, &base.position),
         }
     }
 
@@ -188,6 +196,9 @@ impl RunFormat {
         }
         if self.tracking.is_some() {
             out.push("tracking");
+        }
+        if self.position.is_some() {
+            out.push("align-point");
         }
         out
     }
@@ -238,6 +249,9 @@ impl RunFormat {
         }
         if let Some(tracking) = self.tracking {
             w.empty("w:spacing", &[("w:val", &tracking.to_string())]);
+        }
+        if let Some(position) = self.position {
+            w.empty("w:position", &[("w:val", &position.to_string())]);
         }
         if let Some(size) = self.size {
             let size = size.to_string();
@@ -401,9 +415,37 @@ pub struct ParagraphBorders {
     /// How far below the top edge of such a frame its first paragraph
     /// starts, below its space before, in twentieths of a point.
     pub below_top: u32,
+    /// Whether its sides stand closer to the text than the paragraph's
+    /// indents make room for ([`Self::in_cell`]).
+    pub drawn_in: bool,
 }
 
+/// How much closer to the text the sides of a frame in a table's cell are
+/// written, in points: Word draws them 1.5pt further out than their space
+/// and width say, and a cell cuts off what is drawn past its edge (#1884).
+const DRAWN_IN: u32 = 2;
+
 impl ParagraphBorders {
+    /// The same frame in a table's cell: its sides 2pt closer to
+    /// the text, which stays where it is, so that Word draws them inside
+    /// the cell. A frame that shapes draw, or without sides, is as it was.
+    pub fn in_cell(self) -> Self {
+        if self.behind || self.drawn_in || (self.left.is_none() && self.right.is_none()) {
+            return self;
+        }
+        let most = self.most_space();
+        let closer = |side: FrameSide| FrameSide {
+            space: side.space.min(most).saturating_sub(DRAWN_IN),
+            ..side
+        };
+        Self {
+            left: self.left.map(closer),
+            right: self.right.map(closer),
+            drawn_in: true,
+            ..self
+        }
+    }
+
     /// The most space between a side and the text, in points: what Word
     /// sets, or any where shapes draw the frame.
     pub fn most_space(&self) -> u32 {
@@ -453,9 +495,14 @@ impl ParagraphBorders {
     /// end, in twentieths of a point: each side's space and width, as
     /// they are written ([`ParagraphFormat`]'s `w:pBdr`). A framed
     /// paragraph is indented by them, so that its frame stands inside the
-    /// column as Folio's box does (#1100).
+    /// column as Folio's box does (#1100), and in a cell by what its sides
+    /// are drawn in too ([`Self::in_cell`]).
     pub fn inset(&self) -> (i32, i32) {
-        (self.side(self.left), self.side(self.right))
+        let across = |side: Option<FrameSide>| match side {
+            Some(_) if self.drawn_in => self.side(side) + DRAWN_IN as i32 * 20,
+            _ => self.side(side),
+        };
+        (across(self.left), across(self.right))
     }
 }
 
