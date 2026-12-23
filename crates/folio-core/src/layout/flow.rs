@@ -568,6 +568,16 @@ fn area_of<'a>(areas: &'a SlideAreas, block: &TextBlock) -> Option<(usize, &'a P
     Some((index, &areas.areas[index]))
 }
 
+/// Whether everything `block` holds leaves it for the areas of its slide, as
+/// what a step control holds may: it takes no room where it stands.
+fn emptied(areas: &SlideAreas, block: &TextBlock) -> bool {
+    !block.children.is_empty()
+        && block.children.iter().all(|child| match child {
+            TextFlow::Block(b) => area_of(areas, b).is_some() || emptied(areas, b),
+            TextFlow::Paragraph(_) => false,
+        })
+}
+
 /// Whether a block of `style` draws no box and asks nothing of its breaks:
 /// what it holds would be set the same without it.
 pub(crate) fn draws_no_box(style: &ComputedStyle, props: &Properties, span: Span) -> bool {
@@ -5864,12 +5874,10 @@ impl Builder<'_> {
     /// an area, or holds only blocks that do, as a slide's section may.
     fn leaves_flow(&self, block: &TextBlock) -> bool {
         self.in_area(block)
-            || self.areas.is_some()
-                && !block.children.is_empty()
-                && block.children.iter().all(|child| match child {
-                    TextFlow::Block(b) => self.leaves_flow(b),
-                    TextFlow::Paragraph(_) => false,
-                })
+            || self
+                .areas
+                .as_ref()
+                .is_some_and(|areas| emptied(areas, block))
     }
 
     /// Adds the areas of a slide (SPEC §11.3, D-1640-1) to the flow of its
@@ -5877,17 +5885,25 @@ impl Builder<'_> {
     /// area, of the blocks of the slide that stand in it in the order of the
     /// source.
     fn slide_areas(&mut self, block: &TextBlock, areas: &Arc<SlideAreas>) {
-        fn collect<'b>(block: &'b TextBlock, areas: &SlideAreas, out: &mut [Vec<&'b TextBlock>]) {
+        fn collect<'b>(
+            block: &'b TextBlock,
+            areas: &SlideAreas,
+            props: &Properties,
+            out: &mut [Vec<&'b TextBlock>],
+        ) {
             for child in &block.children {
                 let TextFlow::Block(b) = child else { continue };
-                if let Some((index, _)) = area_of(areas, b) {
+                // One whose content is all in areas is there for its box
+                // alone, where it draws one.
+                let gone = || emptied(areas, b) && draws_no_box(&b.style, props, b.span);
+                if let Some((index, _)) = area_of(areas, b).filter(|_| !gone()) {
                     out[index].push(b);
                 }
-                collect(b, areas, out);
+                collect(b, areas, props, out);
             }
         }
         let mut held = vec![Vec::new(); areas.areas.len()];
-        collect(block, areas, &mut held);
+        collect(block, areas, self.props, &mut held);
         let mut cells = EcoVec::new();
         let mut origins = Vec::new();
         let mut marks = Vec::new();
