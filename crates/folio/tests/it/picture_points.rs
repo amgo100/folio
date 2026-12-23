@@ -112,6 +112,14 @@ fn a_centred_picture_is_centred_by_its_own_centre() {
     let [left, _, right, _] = image(", center: (20%, 50%)");
     close(right - left, 45.0);
     close(left + 9.0, middle());
+    // Marks hung in the margin take no room beside it.
+    let [marked, ..] = picture(&pages(
+        &format!(
+            "{CENTRED}paragraph {{ trailer: align-end(\"(2)\"); trailer-position: margin; }}\n"
+        ),
+        "#image(\"a.svg\", alt: \"A box.\", center: (20%, 50%))\n",
+    ));
+    close(marked, left);
     // The coordinate 1 of a drawing 4 units wide.
     let drawing = |fields: &str| {
         picture(&pages(

@@ -818,11 +818,15 @@ impl Prepared {
                 input.style.align
             };
             // A picture alone on its line is centred by its own centre, as
-            // far as the slot has room (SPEC §7.1, D-965-3).
+            // far as the slot has room (SPEC §7.1, D-965-3). Text hung in
+            // the margin takes no room beside it.
+            let shown_end = (input.style.hung_from)
+                .filter(|_| !self.rtl)
+                .map_or(content_end, |from| content_end.min(from));
             let own = (align == Align::Center && end.kind != BreakKind::Hyphenate)
                 .then(|| offsets.binary_search(&start.offset).ok())
                 .flatten()
-                .filter(|_| content_end == start.offset + folio_text::OBJECT.len_utf8())
+                .filter(|_| shown_end == start.offset + folio_text::OBJECT.len_utf8())
                 .and_then(|i| input.objects.get(i)?.center());
             // What stands before it on the line: the indent, and the start
             // of the boxes around it.
