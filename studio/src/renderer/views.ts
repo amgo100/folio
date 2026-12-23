@@ -16,7 +16,7 @@
 // their order in the manifest, the first two in the canvas's blue and orange.
 
 import type { EditorSession } from "@folio/editor";
-import { type DeckManifest, type DeckPage, type Panels, PressGate } from "@folio/panels";
+import { type DeckManifest, type DeckPage, pageNow, type Panels, PressGate, slideNow } from "@folio/panels";
 import type { FolioPageElement } from "@folio/viewer/element";
 
 /** The variants' colours by order: the canvas's paper blue and mark-scheme orange first. */
@@ -137,6 +137,8 @@ export class Views {
   /** Where the outline lives in the dock, to put it back. */
   private outlineHome: { parent: Node; next: Node | null } | null = null;
   private stopCompare: (() => void) | null = null;
+  /** The manifest the sorter and the step cards were last drawn from, which their slides and pages index. */
+  private deck: DeckManifest | null = null;
   /** The slides drawn in the sorter, so that a change of layout alone redraws only the thumbnails. */
   private drawn = "";
   /**
@@ -341,6 +343,7 @@ export class Views {
     const panels = this.host.panels();
     const manifest = panels?.steps.manifest ?? null;
     const slides = manifest?.slides ?? [];
+    this.deck = manifest;
     if (!panels || !manifest || slides.length === 0) {
       this.sorter.replaceChildren();
       this.stepCards.replaceChildren();
@@ -380,7 +383,10 @@ export class Views {
         card.append(thumb, title, steps);
         item.append(number, card);
         item.setAttribute("aria-label", `${s.index + 1}: ${s.title ?? `Slide ${s.index + 1}`}, ${s.steps} step${s.steps === 1 ? "" : "s"}`);
-        item.addEventListener("click", () => this.chooseSlide(s.index));
+        item.addEventListener("click", () => {
+          const now = this.deck && slideNow(this.deck, s.index, this.host.panels()?.steps.manifest ?? null);
+          if (now !== null) this.chooseSlide(now);
+        });
         return item;
       }));
     }
@@ -426,7 +432,10 @@ export class Views {
         b.type = "button";
         b.className = "step-card";
         b.dataset.step = String(p.step);
-        b.addEventListener("click", () => this.choosePage(p.index));
+        b.addEventListener("click", () => {
+          const now = this.deck && pageNow(this.deck, p.index, this.host.panels()?.steps.manifest ?? null);
+          if (now) this.choosePage(now.index);
+        });
         return b;
       }));
     }

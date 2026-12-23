@@ -5,7 +5,7 @@
 // (`folio::manifest_edit`); a change the manifest's rules refuse is shown
 // in the dialog and nothing is written.
 
-import { PressGate } from "@folio/panels";
+import { PressGate, Refusals } from "@folio/panels";
 
 /** What `Project.settings()` answers. */
 export interface Settings {
@@ -56,10 +56,7 @@ export class SettingsDialog {
   private shown: Settings | null = null;
   /** The last change asked for, which the next waits for; it never fails. */
   private queue: Promise<unknown> = Promise.resolve();
-  /** How many changes the core has refused. */
-  private refused = 0;
-  /** Whether the refusal shown came while a control was pressed, so that its own change must not clear it. */
-  private kept = false;
+  private readonly refusals = new Refusals();
   /** How many changes have been made since the dialog opened. */
   changes = 0;
 
@@ -75,7 +72,6 @@ export class SettingsDialog {
   /** Shows the dialog with the project's settings. */
   async open(): Promise<void> {
     this.error.textContent = "";
-    this.kept = false;
     this.changes = 0;
     this.draw(await this.core.settings());
     if (!this.dialog.open) this.dialog.showModal();
@@ -102,27 +98,25 @@ export class SettingsDialog {
    * the changes before it left, null where it has nothing left to change.
    */
   change(change: SettingsChange | ((now: Settings) => SettingsChange | null)): Promise<boolean> {
-    const refused = this.refused;
-    const made = this.queue.then(() => this.make(change, refused));
+    const at = this.refusals.asked();
+    const made = this.queue.then(() => this.make(change, at));
     this.queue = made;
     return made;
   }
 
-  private async make(change: SettingsChange | ((now: Settings) => SettingsChange | null), refused: number): Promise<boolean> {
+  private async make(change: SettingsChange | ((now: Settings) => SettingsChange | null), at: number): Promise<boolean> {
     try {
       const asked = typeof change !== "function" ? change : this.shown && change(this.shown);
       if (!asked) return false;
       const settings = await this.core.editSettings(asked);
       // Why a change before it was refused, since it was asked for, stays.
-      if (refused === this.refused && !this.kept) this.error.textContent = "";
-      this.kept = false;
+      if (this.refusals.clears(at)) this.error.textContent = "";
       this.changes += 1;
       this.draw(settings);
       return true;
     } catch (e) {
       // The controls go back to what the manifest holds.
-      this.refused += 1;
-      this.kept = this.press.pressed;
+      this.refusals.refused();
       if (this.shown) this.draw(this.shown);
       this.error.textContent = e instanceof Error ? e.message.replace(/^Error: /u, "") : String(e);
       return false;

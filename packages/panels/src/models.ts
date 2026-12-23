@@ -672,6 +672,28 @@ export class StepStrip extends Model {
   }
 }
 
+/**
+ * The page of `now` that shows what page `index` of `drawn` did: the same
+ * step of the same slide, where slides or steps were added or taken away
+ * since `drawn` was shown. Null where it is gone.
+ */
+export function pageNow(drawn: DeckManifest, index: number, now: DeckManifest | null): DeckPage | null {
+  const page = drawn.pages.find((p) => p.index === index);
+  const slide = page && now ? slideNow(drawn, page.slide, now) : null;
+  if (!page || !now || slide === null) return null;
+  const like = (m: DeckManifest, of: number) => m.pages.filter((p) => p.slide === of && p.kind === page.kind
+    && p.step === page.step && (p.part ?? 0) === (page.part ?? 0));
+  return like(now, slide)[like(drawn, page.slide).indexOf(page)] ?? null;
+}
+
+/** The index in `now` of slide `index` of `drawn`, by the element that makes it; null where it is gone. */
+export function slideNow(drawn: DeckManifest, index: number, now: DeckManifest | null): number | null {
+  const node = drawn.slides.find((s) => s.index === index)?.node;
+  if (node === undefined || node === null) return now?.slides.some((s) => s.index === index) ? index : null;
+  const by = (m: DeckManifest) => m.slides.filter((s) => s.node === node).map((s) => s.index);
+  return now ? by(now)[by(drawn).indexOf(index)] ?? null : null;
+}
+
 /** What `Panels` is made with. */
 export interface PanelsOptions {
   /** How long to wait after the text changes before checking again, in ms (default 300). */

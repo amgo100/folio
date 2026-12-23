@@ -37,7 +37,7 @@ import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSour
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
-import { shownNow } from "./models.ts";
+import { pageNow, shownNow } from "./models.ts";
 import { PressGate } from "./press.ts";
 import { openSource, revealBytes } from "./source.ts";
 
@@ -886,6 +886,7 @@ export class FolioStepStripElement extends PanelElement<StepStrip> {
       return;
     }
     const current = model.current;
+    const drawn = model.manifest;
     for (const s of slides) {
       const box = el("div", "slide");
       box.setAttribute("part", "slide");
@@ -895,7 +896,10 @@ export class FolioStepStripElement extends PanelElement<StepStrip> {
         const b = el("button", undefined, p.label);
         b.title = p.kind === "step" ? `Step ${p.step}` : `${p.kind} ${p.label}`;
         if (p.index === current) b.setAttribute("aria-current", "true");
-        b.addEventListener("click", () => model.choose(p.index));
+        b.addEventListener("click", () => {
+          const now = drawn && pageNow(drawn, p.index, model.manifest);
+          if (now) model.choose(now.index);
+        });
         steps.append(b);
       }
       box.append(steps);

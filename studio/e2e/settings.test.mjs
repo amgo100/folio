@@ -72,6 +72,23 @@ test("settings change folio.toml through a form", { skip }, async () => {
   await until("the counters are written", (s) => s.settings?.groups.includes("paper: exam markscheme / question part figure"));
   await window.mouse.up();
   await until("the variant joins the group", (s) => s.settings?.groups.includes("paper: exam markscheme notes / question part figure"));
+
+  // A refusal that came while the box was down stays with the box's own
+  // change, and goes with the next one.
+  const joined = "paper: exam markscheme notes / question part figure";
+  const left = "paper: exam markscheme / question part figure";
+  await dialog.getByLabel("Language").fill("not a tag");
+  await box.scrollIntoViewIfNeeded();
+  const to = await box.boundingBox();
+  await window.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
+  await window.mouse.down();
+  await until("the language is refused", (s) => s.settings?.error !== "");
+  await window.mouse.up();
+  s = await until("the variant leaves the group", (s) => s.settings?.groups.includes(left));
+  assert.notEqual(s.settings.error, "", "the refusal stays");
+  await box.check();
+  s = await until("the variant joins the group again", (s) => s.settings?.groups.includes(joined));
+  assert.equal(s.settings.error, "", "the refusal goes");
   await box.uncheck();
   await counters.fill("question, part");
   await counters.press("Enter");

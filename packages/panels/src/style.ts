@@ -14,6 +14,7 @@ import type { EditorSession } from "@folio/editor";
 import { byteLength, utf16At } from "@folio/editor";
 import type { Build, ByteRange } from "./core.ts";
 import { Model } from "./models.ts";
+import { Refusals } from "./press.ts";
 import type { Panels } from "./models.ts";
 
 /** A replacement of a byte range of a file's text. */
@@ -224,8 +225,11 @@ const MOVED = "The caret moved to another element before the edit was made.";
  * refuses where no rule starts at its byte.
  */
 export function ruleNow(rule: SheetRule, rules: readonly SheetRule[]): SheetRule {
+  // A rule for several masters is listed under each of them.
+  const starts = new Set<number>();
   const same = rules.filter((r) => r.path === rule.path && r.kind === rule.kind && r.selector === rule.selector
-    && r.master === rule.master && r.scopes.join("\n") === rule.scopes.join("\n"));
+    && r.master === rule.master && r.scopes.join("\n") === rule.scopes.join("\n")
+    && !starts.has(r.range.start) && starts.add(r.range.start));
   return same.length === 1 ? same[0]! : rule;
 }
 
@@ -260,6 +264,7 @@ export class StyleEditor extends Model {
   sheets: string[] = [];
   /** Why the last edit was refused, until the next one. */
   error: string | null = null;
+  private readonly refusals = new Refusals();
   private readonly latest = new Latest();
   /** The last edit asked for, which the next waits for; it never fails. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -321,6 +326,7 @@ export class StyleEditor extends Model {
     const shown = at();
     return async (run) => {
       if (at() === shown) return run();
+      this.refusals.refused();
       this.error = MOVED;
       this.changed();
       return false;
@@ -410,20 +416,23 @@ export class StyleEditor extends Model {
   }
 
   private fail(error: unknown): void {
+    this.refusals.refused();
     this.error = message(error);
     this.changed();
   }
 
   /** Asks the core for a change and makes it; refusals go to `error`. */
   private make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
+    const asked = this.refusals.asked();
     // One at a time, each asked for on the text the one before left.
-    const made = this.queue.then(() => this.edit(label, ask));
+    const made = this.queue.then(() => this.edit(label, ask, asked));
     this.queue = made;
     return made;
   }
 
-  private async edit(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
-    this.error = null;
+  private async edit(label: string, ask: () => Maybe<StyleChange>, asked: number): Promise<boolean> {
+    // Why an edit was refused since this one was asked for stays.
+    if (this.refusals.clears(asked)) this.error = null;
     try {
       await this.panels.session.drained();
       const change = await ask();

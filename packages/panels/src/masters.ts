@@ -7,6 +7,7 @@
 
 import type { Panels } from "./models.ts";
 import { Model } from "./models.ts";
+import { Refusals } from "./press.ts";
 import type { Masters, MasterTarget, SheetRule, StyleChange, StyleCore } from "./style.ts";
 import { Latest, makeChange, message, ruleNow, ruleRef } from "./style.ts";
 
@@ -24,6 +25,7 @@ export class MasterEditor extends Model {
   masters: Masters | null = null;
   /** Why the last edit was refused, until the next one. */
   error: string | null = null;
+  private readonly refusals = new Refusals();
   private readonly latest = new Latest();
   /** The last edit asked for, which the next waits for; it never fails. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -139,19 +141,22 @@ export class MasterEditor extends Model {
   }
 
   private fail(error: unknown): void {
+    this.refusals.refused();
     this.error = message(error);
     this.changed();
   }
 
   private make(label: string, ask: () => StyleChange | Promise<StyleChange>): Promise<boolean> {
+    const asked = this.refusals.asked();
     // One at a time, each asked for on the text the one before left.
-    const made = this.queue.then(() => this.edit(label, ask));
+    const made = this.queue.then(() => this.edit(label, ask, asked));
     this.queue = made;
     return made;
   }
 
-  private async edit(label: string, ask: () => StyleChange | Promise<StyleChange>): Promise<boolean> {
-    this.error = null;
+  private async edit(label: string, ask: () => StyleChange | Promise<StyleChange>, asked: number): Promise<boolean> {
+    // Why an edit was refused since this one was asked for stays.
+    if (this.refusals.clears(asked)) this.error = null;
     try {
       await this.panels.session.drained();
       const change = await ask();

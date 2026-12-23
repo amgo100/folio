@@ -11,10 +11,43 @@ const KEYED = "button, summary, input[type=checkbox], input[type=radio]";
 /** How long a tap's click may follow the finger leaving the screen, in milliseconds. */
 const TAP = 500;
 
+/** The press under way, until what waits for it has been drawn; the last one where hosts overlap. */
+let current: AbortController | null = null;
+
+/**
+ * What an edit asked for may clear: the reason an edit was refused stays
+ * until one asked for after it was seen. Leaving a field for a button makes
+ * the field's edit while the button is pressed, and the button's own edit
+ * then follows a refusal that nothing has shown yet.
+ */
+export class Refusals {
+  private count = 0;
+  /** The press the last refusal came in. */
+  private during: AbortController | null = null;
+
+  /** An edit was refused. */
+  refused(): void {
+    this.count++;
+    this.during = current;
+  }
+
+  /** An edit is asked for: what `clears` takes when it is made. */
+  asked(): number {
+    return this.during !== null && this.during === current ? this.count - 1 : this.count;
+  }
+
+  /** Whether an edit asked for at `asked` may clear the reason shown. */
+  clears(asked: number): boolean {
+    return asked === this.count;
+  }
+}
+
 /** Holds the redraws of some elements while one of their controls is pressed. */
 export class PressGate {
   /** What ends the press: the window's listeners; null while nothing is pressed. */
   private press: AbortController | null = null;
+  /** The press as `Refusals` knows it, until the redraw put off is made. */
+  private held: AbortController | null = null;
   /** The redraw put off, the last asked for. */
   private waiting: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -52,6 +85,8 @@ export class PressGate {
   cancel(): void {
     this.press?.abort();
     this.press = null;
+    if (this.held !== null && this.held === current) current = null;
+    this.held = null;
     this.waiting = null;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
@@ -61,6 +96,8 @@ export class PressGate {
   private start(by: "pointer" | "key", wait = 0): void {
     this.press?.abort();
     this.press = new AbortController();
+    this.held = this.press;
+    current = this.press;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     const options = { capture: true, signal: this.press.signal };

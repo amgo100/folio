@@ -19,6 +19,7 @@ import { Connection, serve } from "@folio/client";
 import type { Build, ByteRange, SourcePlace } from "./core.ts";
 import { Latest, makeChange, message, type StyleChange } from "./style.ts";
 import { Model, type Panels } from "./models.ts";
+import { Refusals } from "./press.ts";
 
 /** A step control of a slide (SPEC §10.1). */
 export interface StepControl {
@@ -153,6 +154,7 @@ export class StepEditor extends Model {
   slides: SlideSteps[] = [];
   /** Why the last edit was refused, until the next one. */
   error: string | null = null;
+  private readonly refusals = new Refusals();
   /** The control chosen for editing, found again by where its element starts after each edit. */
   selected: StepControl | null = null;
   /** The samples of the live region the inspector shows, if it shows one. */
@@ -349,6 +351,7 @@ export class StepEditor extends Model {
   }
 
   private fail(error: unknown): void {
+    this.refusals.refused();
     this.error = message(error);
     this.changed();
   }
@@ -359,15 +362,17 @@ export class StepEditor extends Model {
   }
 
   private make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
+    const asked = this.refusals.asked();
     // One at a time, each asked once the one before is read back.
-    const made = Promise.allSettled([...this.pending]).then(() => this.edit(label, ask));
+    const made = Promise.allSettled([...this.pending]).then(() => this.edit(label, ask, asked));
     this.pending.add(made);
     void made.finally(() => this.pending.delete(made));
     return made;
   }
 
-  private async edit(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
-    this.error = null;
+  private async edit(label: string, ask: () => Maybe<StyleChange>, asked: number): Promise<boolean> {
+    // Why an edit was refused since this one was asked for stays.
+    if (this.refusals.clears(asked)) this.error = null;
     try {
       await this.panels.session.drained();
       const change = await ask();
