@@ -116,6 +116,7 @@ mod multicol;
 mod namespaces;
 mod nested_header_grid;
 mod nesting;
+mod node_display;
 mod numbering_groups;
 mod office_align;
 mod office_dynamic;

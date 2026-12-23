@@ -134,6 +134,14 @@ impl SvgFonts {
         })
     }
 
+    /// Why an SVG drawing with its text in these fonts is not drawn: its
+    /// filters, those on its text among them, take more work than Folio
+    /// does (SPEC §14.3). `None` for a drawing that is, or is no SVG.
+    pub fn refuses(&self, svg: &[u8]) -> Option<EcoString> {
+        let tree = usvg::Tree::from_data(svg, &self.options()).ok()?;
+        (!resvg::TreeFilterWork::fits(&tree)).then(|| resvg::TOO_MUCH_WORK.into())
+    }
+
     /// The characters of an SVG drawing's text that are not drawn, in the
     /// order of their first use. A text that finds no face to be set in
     /// (none of its families and not the document's `font` is among the

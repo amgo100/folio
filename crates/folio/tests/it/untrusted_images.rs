@@ -1,5 +1,6 @@
-//! Untrusted figures (SPEC §14.3, #333, #376, #382, #1809): an image file that would hang the
-//! build, take more memory than the machine has or overflow the stack is
+//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809): an image
+//! file that would hang the build, take more memory than the machine has or
+//! overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
 //! document, so that PDF figures are converted to vector paths (PDF/UA),
@@ -1038,4 +1039,245 @@ impl ReplaceFirst for Vec<u8> {
         self[at..at + from.len()].copy_from_slice(&to);
         self
     }
+}
+
+const WIDE_FILTER: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/wide-filter.svg");
+
+/// An SVG drawing of 100 × 100 with `defs` and `body`.
+fn svg(defs: &str, body: &str) -> Vec<u8> {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs>{body}</svg>"#
+    )
+    .into_bytes()
+}
+
+/// A drawing whose filter, over all of it, is `primitives`.
+fn filtered(primitives: &str) -> Vec<u8> {
+    svg(
+        &format!(
+            r#"<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">{primitives}</filter>"#
+        ),
+        r#"<path d="M9 9h80v80H9z" filter="url(#f)"/>"#,
+    )
+}
+
+/// The error of a drawing whose filters take too much work.
+fn overworks(bytes: Vec<u8>) {
+    let message = error(bytes, "filters.svg");
+    cannot_be_read(&message, "SVG");
+    assert!(message.contains("more work to draw"), "{message}");
+}
+
+/// A blur and a spread of a region ten times as wide as the drawing
+/// (#377), and a spread whose radius grows with the pixels it is drawn at:
+/// drawn, with fewer pixels.
+#[test]
+fn a_filter_over_a_wide_region_is_drawn() {
+    read(WIDE_FILTER.to_vec(), "wide.svg");
+    for (from, size) in [("-450", "1000"), ("-49950", "100000")] {
+        let wider = String::from_utf8(WIDE_FILTER.to_vec()).unwrap();
+        let wider = wider
+            .replace(r#"x="-450" y="20""#, &format!(r#"x="{from}" y="{from}""#))
+            .replace(
+                r#"width="1000" height="50""#,
+                &format!(r#"width="{size}" height="{size}""#),
+            );
+        assert!(wider.matches(size).count() == 2);
+        read(wider.into_bytes(), "wider.svg");
+    }
+    read(filtered(r#"<feMorphology radius="45"/>"#), "spread.svg");
+}
+
+/// Filters of many primitives, which each kept a layer of 100 MB, and of
+/// primitives that take long for each pixel (#377).
+#[test]
+fn filters_of_much_work() {
+    overworks(filtered(
+        &r#"<feGaussianBlur stdDeviation="9"/>"#.repeat(1000),
+    ));
+    let kernel = "1 ".repeat(101 * 101);
+    overworks(filtered(&format!(
+        r#"<feConvolveMatrix order="101" kernelMatrix="{kernel}"/>"#
+    )));
+}
+
+/// Filters on text, which the core reads without fonts: the PDF writer
+/// refuses them, in `check` too.
+#[test]
+fn filters_of_much_work_on_text() {
+    let blurs = r#"<feGaussianBlur stdDeviation="9"/>"#.repeat(1000);
+    let drawing = svg(
+        &format!(r#"<filter id="f" x="-9" y="-9" width="20" height="20">{blurs}</filter>"#),
+        r##"<text y="50" font-size="50" font-family="Source Sans 3" filter="url(#f)">x</text>"##,
+    );
+    overworks(drawing.clone());
+    // In a drawing that has no text but in the drawing it holds, beside one
+    // that has.
+    let nested = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><image width="100" height="100" href="data:image/svg+xml;base64,{}"/></svg>"#,
+        base64(&drawing)
+    );
+    let mut both = world(nested.into_bytes(), "nested.svg");
+    let text = r#"<text y="50" font-family="Source Sans 3">x</text>"#;
+    both.set_file("text.svg", svg("", text)).unwrap();
+    both.set_source(
+        "main.fol",
+        "#image(\"nested.svg\", alt: \"x\")\n\n#image(\"text.svg\", alt: \"x\")\n",
+    )
+    .unwrap();
+    let checked = folio::check(&both, Target::Pdf, None).unwrap();
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("more work to draw")),
+        "{:#?}",
+        checked.diagnostics
+    );
+    for target in [Target::Live, Target::Docx, Target::Pptx] {
+        let world = world(drawing.clone(), "filters.svg");
+        let checked = folio::check(&world, target, None).unwrap();
+        assert!(
+            checked
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error && d.message.contains("more work to draw")),
+            "{target:?}: {:#?}",
+            checked.diagnostics
+        );
+    }
+}
+
+/// Primitives that took long for each pixel, however few (#377): four
+/// billion octaves of noise, also at frequencies past the range of an
+/// integer, and a kernel much wider than the image it wraps around.
+#[test]
+fn filters_that_took_long_for_each_pixel() {
+    for frequency in ["0.1", "1e30"] {
+        for stitch in ["", r#"stitchTiles="stitch""#] {
+            let noise = format!(
+                r#"<feTurbulence baseFrequency="{frequency}" numOctaves="4000000000" {stitch}/>"#
+            );
+            read(filtered(&noise), "noise.svg");
+        }
+    }
+    for odd in [
+        r#"<feFlood x="3e9" y="0" width="1000" height="20"/>"#,
+        r#"<feFlood x="-3e9" y="-3e9" width="6e9" height="6e9"/><feTile/>"#,
+        r#"<feOffset dx="3e9" dy="-3e9"/>"#,
+        r#"<feDropShadow dx="3e9" stdDeviation="3e9"/>"#,
+        r#"<feTurbulence baseFrequency="0.1" seed="-1e10"/>"#,
+        r#"<feMorphology radius="3e9"/>"#,
+        r#"<feGaussianBlur stdDeviation="3e9"/>"#,
+    ] {
+        read(filtered(odd), "odd.svg");
+    }
+    let kernel = "1 ".repeat(100_000);
+    let wrap = format!(
+        r#"<feConvolveMatrix order="100000 1" targetX="99999" edgeMode="wrap" kernelMatrix="{kernel}"/>"#
+    );
+    read(
+        svg(
+            &format!(
+                r#"<filter id="f" filterUnits="userSpaceOnUse" x="50" y="50" width="0.1" height="0.1">{wrap}</filter>"#
+            ),
+            r##"<path d="M9 9h80v80H9z" filter="url(#f)"/>"##,
+        ),
+        "wrap.svg",
+    );
+}
+
+/// Layers inside a filter: groups with an opacity, masks and clip paths,
+/// each as large as the drawing (#377).
+#[test]
+fn layers_inside_a_filter_count() {
+    let shape = r#"<path d="M0 0h99v99H0z"/>"#;
+    let defs = format!(
+        r#"<filter id="f"><feOffset dx="1"/></filter><mask id="m">{shape}</mask><clipPath id="c">{shape}</clipPath>"#
+    );
+    for layer in [
+        r#"opacity="0.5""#,
+        r##"mask="url(#m)""##,
+        r##"clip-path="url(#c)""##,
+    ] {
+        let group = format!("<g {layer}>{shape}</g>").repeat(2000);
+        overworks(svg(&defs, &format!(r##"<g filter="url(#f)">{group}</g>"##)));
+    }
+}
+
+/// Masks, patterns and clip paths that each draw the next twice: 21 deep, millions of
+/// shapes from a few kilobytes, refused, and 18 deep, drawn (#377). Much
+/// deeper ones still take `usvg` long to read (#1814).
+#[test]
+fn masks_and_patterns_that_double() {
+    let doubled = |part: &str, by: &str, depth: usize| {
+        let mut defs = String::new();
+        for i in 0..depth {
+            let next = format!(r##"<path d="M0 0h50v50H0z" {by}="url(#p{})"/>"##, i + 1);
+            defs.push_str(&format!(r#"<{part} id="p{i}""#));
+            if part == "mask" {
+                defs.push_str(r#" maskUnits="userSpaceOnUse" width="60" height="60""#);
+            } else {
+                defs.push_str(r#" width="60" height="60" patternUnits="userSpaceOnUse""#);
+            }
+            defs.push_str(&format!(">{next}{next}</{part}>"));
+        }
+        defs.push_str(&format!(
+            r#"<{part} id="p{depth}" width="60" height="60"><path d="M0 0h50v50H0z"/></{part}>"#
+        ));
+        svg(
+            &defs,
+            &format!(r##"<path d="M0 0h50v50H0z" {by}="url(#p0)"/>"##),
+        )
+    };
+    for (part, by) in [
+        ("mask", "mask"),
+        ("pattern", "fill"),
+        ("clipPath", "clip-path"),
+    ] {
+        overworks(doubled(part, by, 21));
+        read(doubled(part, by, 18), "doubled.svg");
+    }
+    // A long path, drawn by a pattern of many shapes.
+    let long = format!(
+        r#"<pattern id="p" patternUnits="userSpaceOnUse" width="9" height="9"><path d="M0 0{}"/></pattern>"#,
+        "l1 1l1 0".repeat(50_000)
+    );
+    overworks(svg(
+        &long,
+        &r##"<path d="M0 0h9v9H0z" fill="url(#p)"/>"##.repeat(10_000),
+    ));
+}
+
+/// Reads a drawing as the core does, without writing it.
+fn read_quickly(bytes: Vec<u8>) {
+    let start = Instant::now();
+    folio_core::image::read_image(bytes.into()).unwrap();
+    assert!(start.elapsed() < BOUND, "it took {:?}", start.elapsed());
+}
+
+/// Drawings that people make: 200 boxes with shadows, a map of hatched
+/// shapes, and a figure whose
+/// every shape goes through one filter of ten primitives.
+#[test]
+fn filters_of_ordinary_drawings_are_drawn() {
+    let boxes: String = (0..200)
+        .map(|i| {
+            let (x, y) = (i % 10 * 10, i / 10 * 5);
+            format!(r##"<path d="M{x} {y}h8v4h-8z" filter="url(#s)"/>"##)
+        })
+        .collect();
+    let shadow = r##"<filter id="s"><feGaussianBlur in="SourceAlpha" stdDeviation="0.5"/><feOffset dx="0.5" dy="0.5"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>"##;
+    read(svg(shadow, &boxes), "boxes.svg");
+    // Many shapes filled by one pattern of many, without a filter.
+    let hatch = format!(
+        r#"<pattern id="h" patternUnits="userSpaceOnUse" width="9" height="9">{}</pattern>"#,
+        r#"<path d="M0 0l9 9l1 0z"/>"#.repeat(1000)
+    );
+    let hatched = r##"<path d="M0 0h9v9H0z" fill="url(#h)"/>"##.repeat(9000);
+    read_quickly(svg(&hatch, &hatched));
+    read(
+        filtered(&r#"<feGaussianBlur stdDeviation="1"/><feOffset dx="0"/>"#.repeat(5)),
+        "ten.svg",
+    );
 }
