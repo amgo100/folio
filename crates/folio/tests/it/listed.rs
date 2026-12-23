@@ -361,6 +361,9 @@ fn an_entry_follows_the_references_of_what_it_shows() {
 fn the_entries_of_a_document_are_limited_by_their_text() {
     let message = "the entries of the document's outlines, lists and collections hold more than \
                    16 MiB";
+    // Without a numbering group, whose leak check would look for the text
+    // of the hidden list.
+    let (manifest, _) = MANIFEST.split_once("[numbering-groups").unwrap();
     let long = "#let s = \"xy z\" * 4000\n= T #s\n\n";
     let question = "#exam.question[#s]\n\n";
     for (name, text) in [
@@ -393,7 +396,7 @@ fn the_entries_of_a_document_are_limited_by_their_text() {
             ),
         ),
     ] {
-        let world = world(&text);
+        let world = world_with(manifest, &text);
         let mut found = diagnostics(&world, Target::Pdf, "exam");
         found.retain(|(severity, _)| *severity == Severity::Error);
         assert_eq!(found, [(Severity::Error, message.into())], "{name}");
