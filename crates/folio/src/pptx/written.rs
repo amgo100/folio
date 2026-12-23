@@ -180,6 +180,8 @@ impl Written<'_> {
             .looks
             .entry((text.family, text.bold, text.italic))
             .or_default();
+        // PowerPoint exports a paragraph's end as a space in its last look.
+        chars.insert(' ');
         // Line breaks and tabs are not characters of the font.
         chars.extend(text.text.chars().filter(|c| !c.is_control()));
         if first.is_none() {

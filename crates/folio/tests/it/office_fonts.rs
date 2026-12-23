@@ -879,7 +879,8 @@ fn pptx_embeds_the_characters_of_quantities() {
 }
 
 /// #1897: PowerPoint's table style sets a header row in bold, so the bold
-/// face holds its letters, and the regular one those of the other rows.
+/// face holds its letters, and the regular one those of the other rows. It
+/// holds a space too, which PowerPoint writes at a paragraph's end.
 #[test]
 fn pptx_embeds_the_bold_of_header_rows() {
     let (pptx, messages) = stix_deck(
@@ -890,7 +891,7 @@ fn pptx_embeds_the_bold_of_header_rows() {
     assert!(messages.is_empty(), "{messages:?}");
     assert!(text(&pptx, "ppt/slides/slide1.xml").contains("firstRow=\"1\""));
     let faces = embedded_faces(&pptx, Target::Pptx);
-    assert_covers(&faces, "STIX Two Text", true, false, "QuantityValue");
+    assert_covers(&faces, "STIX Two Text", true, false, "Quantity Value");
     assert_covers(
         &faces,
         "STIX Two Text",
