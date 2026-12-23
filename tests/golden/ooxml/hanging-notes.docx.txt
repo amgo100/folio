@@ -110,6 +110,7 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
+          <w:trHeight w:hRule="atLeast" w:val="406"/>
         </w:trPr>
         <w:tc>
           <w:tcPr>
@@ -123,6 +124,7 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
               </w:numPr>
+              <w:spacing w:before="60" w:line="240" w:lineRule="auto"/>
               <w:ind w:hanging="360" w:left="360"/>
             </w:pPr>
           </w:p>
@@ -135,6 +137,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:spacing w:line="240" w:lineRule="auto"/>
             </w:pPr>
             <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:oMathParaPr>

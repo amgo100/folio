@@ -136,9 +136,9 @@ pub(crate) use self::page::without;
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
     PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
-    SlideFurniture, SlideLabel, SpaceHeight, deck_pages, handout_slides, page_backdrop_pieces,
-    pages, pages_through, paginate, rounded_shapes, slide_furniture, slide_starts,
-    slide_step_pages,
+    SlideFurniture, SlideLabel, SpaceHeight, check_fitted, check_fitted_step, deck_pages,
+    handout_slides, page_backdrop_pieces, pages, pages_through, paginate, placed_drawing,
+    placed_slide, placed_states, rounded_shapes, slide_furniture, slide_starts, slide_step_pages,
 };
 pub use self::page_backdrop::{
     PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion,
@@ -515,13 +515,15 @@ pub(super) fn lines_at(
         Some(&mut measurer),
     );
     let slots: EcoVec<LineSlot> = slots.into();
-    // Images were sized before grids were laid out, in lines as wide as a
-    // grid: those in cells are sized again in their cells' widths, as the
-    // page builder draws them (SPEC §7.4).
+    // Images were sized before grids were laid out, in lines of the default
+    // master's body and as wide as a grid: they are sized again in the
+    // widths of their paragraphs' lines, as are the drawings that take a
+    // part of them, as the page builder draws them (SPEC §7.2, D-1866-1).
     let mut inputs = inputs;
     for ((paragraph, input), slot) in text.paragraphs.iter().zip(&mut inputs).zip(&slots) {
-        if !paragraph.objects.iter().any(|o| o.image.is_some())
-            || input.objects.len() != paragraph.objects.len()
+        let maths = &maths;
+        let follows = |o: &TextObject| o.image.is_some() || maths.fit(o).is_some();
+        if !paragraph.objects.iter().any(follows) || input.objects.len() != paragraph.objects.len()
         {
             continue;
         }
@@ -530,13 +532,16 @@ pub(super) fn lines_at(
             .objects
             .iter()
             .zip(input.objects.iter())
-            .map(|(object, metrics)| match &object.image {
-                Some(image) => {
-                    math::laid_image(image, object.location, slot.width, indent, metrics.place)
-                        .metrics
-                }
-                None => *metrics,
-            })
+            .map(
+                |(object, metrics)| match (&object.image, maths.fit(object)) {
+                    (Some(image), _) => {
+                        math::laid_image(image, object.location, slot.width, indent, metrics.place)
+                            .metrics
+                    }
+                    (None, Some(fit)) => fit.at(slot.width, indent, cache).metrics,
+                    (None, None) => *metrics,
+                },
+            )
             .collect();
     }
     // The paragraph builder places lines relative to their slots.
@@ -575,8 +580,35 @@ pub(super) fn lines_at(
 
 /// The measures of a paragraph whose input to the paragraph builder is
 /// `input` (SPEC §7.4): its images at their natural widths, or at none
-/// where their width is a ratio of their lines'.
+/// where their width is a ratio of their lines'. A drawing whose width is
+/// such a part asks for no least width, as its lines give it one, and at
+/// most for the width it was sized at before its lines were known
+/// (D-1866-1).
 pub(super) fn paragraph_measures(
+    paragraph: &TextParagraph,
+    input: &ParagraphInput<'_>,
+    cache: &Cache,
+) -> Measures {
+    let part = |o: &TextObject| o.drawing.as_ref().is_some_and(|d| d.fraction.is_some());
+    if paragraph.objects.iter().any(part) {
+        let mut least = input.clone();
+        let mut objects: Vec<ObjectMetrics> = input.objects.iter().copied().collect();
+        for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
+            if part(object) {
+                *metrics = ObjectMetrics::default();
+            }
+        }
+        least.objects = objects.into_iter().collect();
+        return Measures {
+            min: image_measures(paragraph, &least, cache).min,
+            max: image_measures(paragraph, input, cache).max,
+        };
+    }
+    image_measures(paragraph, input, cache)
+}
+
+/// [`paragraph_measures`] with the sizes `input` gives drawings.
+fn image_measures(
     paragraph: &TextParagraph,
     input: &ParagraphInput<'_>,
     cache: &Cache,
@@ -872,6 +904,9 @@ pub mod codes {
     pub const BROKEN_KEEP_WITH_NEXT: &str = "broken-keep-with-next";
     /// A page break inside a block with `keep-together`.
     pub const BROKEN_KEEP_TOGETHER: &str = "broken-keep-together";
+    /// A block with `keep-on-spread` that runs from one spread to another
+    /// (SPEC §7.1).
+    pub const CROSSES_SPREAD: &str = "crosses-spread";
     /// A page break inside a block with `breakable: false`.
     pub const BROKEN_UNBREAKABLE: &str = "broken-unbreakable";
     /// Content taller than the space a page has for it.

@@ -25,14 +25,14 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Grow, Place, Sides};
+use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
 use folio_ooxml::docx::{
-    Block, BuiltinStyle, Cell, CellAlign, Inline, ParagraphStyle, Row, RowMerge, Table,
+    Block, BuiltinStyle, Cell, CellAlign, Inline, LineHeight, ParagraphStyle, Row, RowMerge, Table,
 };
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
@@ -40,6 +40,7 @@ use folio_ooxml::theme::Rgb;
 use super::Cx;
 use super::body::{Draft, Hang, Item};
 use super::styles::{CellEdges, twips};
+use crate::office_shapes::{ends_fitted, line_wants};
 
 /// What the tables of a document keep track of while it is written.
 #[derive(Default)]
@@ -74,6 +75,10 @@ impl Tables {
         self.items.len()
     }
 }
+
+/// The room Word leaves above a formula on a line of its own, in ems
+/// (measured).
+const ABOVE_FORMULA: f64 = 0.3;
 
 /// Where the row of an item that is a formula stands, in twentieths of a
 /// point: from the start of its column, before the column's end, and the
@@ -451,12 +456,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let mut room = twips(layout.width.min(inside) - tracks);
     // The lines of a track as wide as its content just fit, where Word,
     // which sets text a little wider, would break them ([`line_room`]).
-    let content = (value(props, &block.style, "column-tracks"))
-        .and_then(|v| folio_core::layout::parse_tracks(v, Abs::pt(11.0), inside))
-        .and_then(|tracks| tracks.get(columns - 1).copied())
-        .is_none_or(|track| track.max == Grow::Auto);
+    let content = ends_fitted(props, &block.style, columns, inside);
     let slack = match (content, lengths.last()) {
-        (true, Some(last)) => line_wants(*last).min(room),
+        (true, Some(last)) => twips(line_wants(*last)).min(room),
         _ => 0,
     };
     let taken = super::styles::points(slack);
@@ -1029,6 +1031,8 @@ pub(super) fn formula_item<'a>(
     };
     if cx.note_style
         || !cx.over.is_empty()
+        // The line of its marks has the number already.
+        || super::numbering::marked_already(cx)
         || cx.enclosing.iter().any(|b| super::notes::is_margin_note(b))
         || cx.framed_text(&block.style)
     {
@@ -1061,8 +1065,24 @@ pub(super) fn formula_item<'a>(
     let keep_next = cx.kept_with_next();
     // Whole lines of the baseline grid, as the formula's block is padded to
     // in Folio's layout.
-    let min_height = super::grid::row_step(cx)
-        .and_then(|step| Some(whole_rows(laid_height(cx, block.location)?, step)));
+    let step = super::grid::row_step(cx);
+    let min_height = laid_height(cx, block.location).map(|height| match step {
+        Some(step) => whole_rows(height, step),
+        None => twips(height),
+    });
+    // Off the grid both paragraphs are single-spaced, so that the number is
+    // level with the formula: at least as high as the text's lines, Word
+    // would put what they have beyond their text above it, more for the
+    // number than for a tall formula. Word leaves room above a formula,
+    // which the number has as its space before.
+    let single = step.is_none().then(|| {
+        let size = block.style.value(cx.props, cx.props.builtin("font-size"));
+        let size = match size {
+            Some(Value::Length(size)) => *size,
+            _ => Abs::zero(),
+        };
+        twips(size * ABOVE_FORMULA)
+    });
     let style = cx.table_mark();
     cx.drafts.push(Draft {
         style,
@@ -1116,6 +1136,10 @@ pub(super) fn formula_item<'a>(
         {
             draft.format.text_tab = Some(first);
         }
+        if let (Some(above), Some(draft)) = (single, cx.drafts.get_mut(from)) {
+            draft.format.line = Some(LineHeight::Multiple(240));
+            draft.format.space_before = Some(above);
+        }
     });
     // Layout centres it in the item, a marker in its line and all.
     let centred = Margins {
@@ -1126,7 +1150,11 @@ pub(super) fn formula_item<'a>(
         ..Margins::default()
     };
     cell(cx, widths[1], centred, Default::default(), &|cx| {
+        let from = cx.drafts.len();
         cx.display_math(math, block);
+        for draft in &mut cx.drafts[from..] {
+            draft.format.line = single.map(|_| LineHeight::Multiple(240));
+        }
     });
     (cx.width, cx.place) = (outer, place);
     cx.frame_floor = floor;
@@ -1377,12 +1405,6 @@ pub(super) struct LineRoom {
     pub(super) wanted: u32,
 }
 
-/// The room Word needs beside a line `text` wide: a twentieth of it and two
-/// points.
-fn line_wants(text: Abs) -> u32 {
-    twips(text * 0.05) + 40
-}
-
 /// The room Word needs beside the text of `boxed`, where it is one line, as
 /// in a box as wide as its content (#1727): Word sets text without Folio's
 /// kerning and at its own font's widths, so a line that just fits in Folio
@@ -1429,7 +1451,7 @@ pub(super) fn line_room(boxed: &folio_component::Fragment) -> Option<LineRoom> {
         return None;
     }
     let text = end - start;
-    let wanted = line_wants(text);
+    let wanted = twips(line_wants(text));
     Some(LineRoom { text, wanted })
 }
 

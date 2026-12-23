@@ -53,7 +53,8 @@ const PROVISIONAL: char = '\u{1}';
 /// Whether a block is a list item's own block, which nests what it holds
 /// a level deeper: a list's item, or the element of a component that maps
 /// it to DOCX itself (an exam's part in Word) whose marker starts its
-/// first paragraph, which [`start`] makes an item of a list.
+/// first paragraph, or stands beside the formula below it, which [`start`]
+/// makes an item of a list.
 pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
     match &block.element.namespace {
         None => matches!(
@@ -75,10 +76,13 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
             loop {
                 match children.first() {
                     Some(TextFlow::Paragraph(index)) => {
-                        break cx.collected.paragraphs[*index]
-                            .paragraph
-                            .text
-                            .starts_with(marker.text.as_str());
+                        let first = &cx.collected.paragraphs[*index];
+                        let marker = marker.text.as_str();
+                        // Its marks alone take the number of a formula below.
+                        break first.paragraph.text.starts_with(marker)
+                            || first.trailer == Some(0)
+                                && beside_formula(cx, &[(block.location, false)], marker)
+                                    .is_some();
                     }
                     Some(TextFlow::Block(inner)) => children = &inner.children,
                     None => break false,
@@ -448,6 +452,9 @@ pub(super) struct Start {
     pub(super) numbered: bool,
     /// Whether its label starts with a tab, for [`Place::hang`].
     pub(super) tabbed: bool,
+    /// The paragraph of the marker, where it is none of this one's text:
+    /// beside the formula below it.
+    pub(super) lead: Option<usize>,
 }
 
 /// Notes the markers a block's paragraph will start with: its element's,
@@ -480,6 +487,11 @@ pub(super) fn waits<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
         [(location, false)] => own_block(cx, location),
         _ => None,
     }
+}
+
+/// Whether no marker waits for a paragraph: one written before has it.
+pub(super) fn marked_already(cx: &Cx<'_>) -> bool {
+    cx.numbers.waiting.is_empty()
 }
 
 /// Notes in the export report that the markers which layout sets beside a
@@ -620,10 +632,17 @@ fn marked(
         .filter_map(|(location, _)| resolution.marker(*location))
         .map(|m| m.text.as_str())
         .collect();
-    if joined.is_empty() || !text.starts_with(&joined) {
-        // Another paragraph of the item comes first, such as its marks: the
-        // marker is beside the formula that starts it.
-        if beside_formula(cx, &waiting, &joined) {
+    let beside = match text.starts_with(&joined) {
+        true => None,
+        false => beside_formula(cx, &waiting, &joined),
+    };
+    // The marks of an item that starts with a formula stand on a line of
+    // their own above it, which takes the number, as on the page.
+    let marks = beside.filter(|_| waiting.len() == 1 && paragraph.trailer == Some(0));
+    if (joined.is_empty() || !text.starts_with(&joined)) && marks.is_none() {
+        // Another paragraph of the item comes first: the marker is beside
+        // the formula that starts it.
+        if beside.is_some() {
             cx.numbers.waiting = waiting;
         }
         // A render template sets no marker: it places the number itself.
@@ -673,7 +692,8 @@ fn marked(
                 format.hanging = Some(LIST_INDENT);
             }
             Start {
-                skip: joined.len(),
+                skip: if marks.is_some() { 0 } else { joined.len() },
+                lead: marks,
                 field: None,
                 numbered: true,
                 tabbed,
@@ -686,10 +706,11 @@ fn marked(
     }
 }
 
-/// Whether the markers `waiting`, whose text is `joined`, stand beside a
-/// display formula that starts the innermost of their elements
+/// The paragraph of the markers `waiting`, whose text is `joined`, where
+/// they stand beside a display formula that starts the innermost of their
+/// elements
 /// ([`super::tables::formula_item`]).
-fn beside_formula(cx: &Cx<'_>, waiting: &[(Location, bool)], joined: &str) -> bool {
+fn beside_formula(cx: &Cx<'_>, waiting: &[(Location, bool)], joined: &str) -> Option<usize> {
     fn holds(block: &TextBlock, at: Location) -> bool {
         block.location == at
             || (block.children.iter()).any(|child| match child {
@@ -697,16 +718,16 @@ fn beside_formula(cx: &Cx<'_>, waiting: &[(Location, bool)], joined: &str) -> bo
                 TextFlow::Paragraph(_) => false,
             })
     }
-    let Some(block) = waiting.last().and_then(|w| own_block(cx, w.0)) else {
-        return false;
-    };
-    !joined.is_empty()
-        && cx.collected.maths.iter().any(|math| {
-            math.lead.is_some_and(|lead| {
-                let text = &cx.collected.paragraphs[lead].paragraph.text;
-                text.starts_with(joined) && holds(block, math.location)
-            })
+    let block = waiting.last().and_then(|w| own_block(cx, w.0))?;
+    if joined.is_empty() {
+        return None;
+    }
+    cx.collected.maths.iter().find_map(|math| {
+        math.lead.filter(|&lead| {
+            let text = &cx.collected.paragraphs[lead].paragraph.text;
+            text.starts_with(joined) && holds(block, math.location)
         })
+    })
 }
 
 /// The element's own block among the blocks being written.
@@ -796,6 +817,7 @@ fn counter_cell(
         Some(reference) => {
             format.numbering = Some(reference);
             Start {
+                lead: None,
                 skip: text.len(),
                 field: None,
                 numbered: true,
@@ -1046,6 +1068,7 @@ fn caption_field(
             };
             let from = at + shown.prefix;
             Start {
+                lead: None,
                 skip: 0,
                 field: Some((from..from + shown.value.len(), field)),
                 numbered: false,

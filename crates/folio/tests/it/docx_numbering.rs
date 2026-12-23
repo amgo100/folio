@@ -821,18 +821,45 @@ fn a_formula_item_keeps_the_grid_and_its_keeps() {
     );
 }
 
-/// An exam's part that starts with a formula has its marks first in Word,
-/// and keeps its number beside the formula.
+/// An exam's part that starts with a formula has its marks on a line above
+/// it, which takes its number, as on the page; the formula stays a
+/// paragraph.
 #[test]
-fn a_part_that_starts_with_a_formula_keeps_its_number() {
+fn a_part_that_starts_with_a_formula_is_numbered_at_its_marks() {
     let text =
         "#question(marks: 4)[Find it. #part(marks: 2)[Say.] #part(marks: 2)[\n$ s = u t $\n]]\n";
-    let parts = compile(&world("", text), "exam");
-    let rows = rows(&parts.document);
-    let row = rows.iter().find(|r| r.contains("<m:oMathPara ")).unwrap();
-    let cells: Vec<&str> = row.split("<w:tc>").skip(1).collect();
-    assert!(cells[0].contains("<w:numPr>"), "{row}");
-    assert!(cells[1].contains("<m:oMathPara "), "{row}");
+    let world = world("", text);
+    let parts = compile(&world, "exam");
+    assert!(
+        !parts.document.contains("FormulaItem"),
+        "{}",
+        parts.document
+    );
+    let (above, _) = parts.document.split_once("<m:oMathPara ").unwrap();
+    let marks = above.rsplit("<w:p>").nth(1).unwrap();
+    assert!(marks.contains("<w:numPr>"), "{marks}");
+    assert!(marks.contains("[2]"), "{marks}");
+    // The tab after the number stops before the one to the marks.
+    assert!(
+        value(marks, "<w:tab w:val=\"left\" w:pos") < 1000,
+        "{marks}"
+    );
+    assert_eq!(numbered(&parts.document).len(), 2, "{}", parts.document);
+}
+
+/// The number and the formula of a row are single-spaced, the number with
+/// the room above it that Word leaves above a formula, so that they stand
+/// level beside a tall formula too, in a row no lower than the formula's
+/// box.
+#[test]
+fn a_formula_items_number_is_level_with_it() {
+    let styles = format!("doc {{ font-size: 10pt; }}\n{HUNG}");
+    let parts = compile(&world(&styles, "+ $ s = u / t $\n"), "markscheme");
+    let row = rows(&parts.document)[0];
+    assert_eq!(row.matches(r#"w:line="240" w:lineRule="auto""#).count(), 2);
+    let number = row.split("</w:p>").next().unwrap();
+    assert_eq!(value(number, "w:before"), 60, "{number}");
+    assert!(value(row, "<w:trHeight w:val") > 200, "{row}");
 }
 
 /// Whether the mark scheme's export report says an item's number is left out.

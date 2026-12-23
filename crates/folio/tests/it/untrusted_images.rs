@@ -1,5 +1,5 @@
 //! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809, #1814,
-//! #1821, #1846, #1851): an image file that would hang the build, take more memory than
+//! #1821, #1846, #1851, #1865): an image file that would hang the build, take more memory than
 //! the machine has or overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
@@ -1788,4 +1788,15 @@ fn many_elements_of_ordinary_attributes() {
     let body = format!("<g{namespaces}>{}</g>", path.repeat(20_000));
     drawing.extend(svg("", &body));
     read_quickly(drawing);
+}
+
+/// Texts along one long path, which each of them reads again, are refused
+/// when they are too many (#1865).
+#[test]
+fn texts_along_one_long_path() {
+    let along = "l9 9l9-9".repeat(25_000);
+    entangled(svg(
+        &format!("<path id='p' d='M0 0{along}'/>"),
+        &"<text><textPath href='#p'>a</textPath></text>".repeat(5_000),
+    ));
 }
