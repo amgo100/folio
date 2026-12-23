@@ -239,9 +239,9 @@ fn the_line_above_the_notes_says_where_it_stands() {
         },
         ..document()
     });
-    // Each as high as asked, both lines 6pt below the text: 0.7pt down their
-    // own lines, lowered by what their paragraphs lack.
-    for (before, lowered) in [(80, 3), (60, 5)] {
+    // Each as high as asked, both lines 6pt below the text, by lowering
+    // them by what their paragraphs lack.
+    for (before, lowered) in [(80, 8), (60, 10)] {
         let spacing = format!(r#"<w:spacing w:before="{before}" w:after="0" w:line="20""#);
         let position = format!(r#"<w:position w:val="-{lowered}"/>"#);
         assert!(

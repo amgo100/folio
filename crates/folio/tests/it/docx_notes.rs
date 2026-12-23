@@ -972,3 +972,21 @@ fn the_line_above_footnotes_is_words_own_length_where_widths_differ() {
     let line = separator(&parts);
     assert_eq!(property(line, "w:right"), "0", "{line} {messages:?}");
 }
+
+#[test]
+fn the_line_above_footnotes_reads_lines_only_the_document_says() {
+    // Notes set as the body is take their lines from the document's
+    // defaults, no style saying how high they are.
+    let styles = "doc, paragraph, footnote paragraph { leading: 5pt; }\n\
+                  footnote { baseline-shift: 0pt; }\n\
+                  footnote > paragraph { font-size: 11pt; }\n";
+    let text = "A period.#footnote[Galileo noticed it.]\n";
+    let (parts, _) = compile(&world(styles, text));
+    let xml = part(&parts, "word/styles.xml");
+    let at = xml.find(r#"w:styleId="FootnoteText""#).unwrap();
+    let style = &xml[at..at + xml[at..].find("</w:style>").unwrap()];
+    assert!(!style.contains("w:line="), "{style}");
+    // 9pt less the leading of 5pt.
+    let line = separator(&parts);
+    assert_eq!(room(line), 80, "{line}");
+}

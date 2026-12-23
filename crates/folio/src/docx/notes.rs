@@ -32,7 +32,7 @@ use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
 };
 use folio_ooxml::docx::{
-    Block, Docx, Inline, LineHeight, NoteFormat, NoteMark, NoteNumbering, NoteSeparator, Paragraph,
+    Block, Docx, Inline, NoteFormat, NoteMark, NoteNumbering, NoteSeparator, Paragraph,
     ParagraphFormat, Restart, Run, VertAlign,
 };
 use folio_ooxml::provenance::ProvenanceId;
@@ -1431,52 +1431,67 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
 /// for `notes`, the document's footnotes in order. Word has one for the
 /// whole document, measured at the first note, and one above a note that
 /// goes on from the page before, measured at the first of several lines. As
-/// long as Folio's where every section's text is as wide, else as long as
-/// Word draws it.
+/// long as Folio's where every section's text is as wide, but at most the
+/// two inches Word draws, which is also its length elsewhere.
 fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSeparator {
     use folio_core::layout::{NOTE_RULE_ABOVE, NOTE_SKIP, note_rule_length};
     let lines = super::grid::lines(cx);
-    // How high the text of line `line` of note `at` is in Folio.
+    let run_ins = &cx.run_ins;
+    let template = docx.template.as_ref();
+    // How far the text of line `line` of note `at` reaches above and below
+    // its baseline in Folio.
     let text = |at: usize, line: usize| {
-        let paragraph = lines?.paragraphs.get((*notes.get(at)?)?)?;
-        let line = paragraph.lines.get(line)?;
-        Some(twips(line.ascent + line.descent))
+        let (laid, _) = run_ins.laid((*notes.get(at)?)?);
+        let line = lines?.paragraphs.get(laid)?.lines.get(line)?;
+        Some((line.ascent, line.descent))
     };
     // What Word sets above that line at the top of the notes and Folio,
-    // which drops it there, does not: what a line at least so high has
-    // beyond its text, and above a note's first line the space before it.
+    // which drops it there, does not: what the line has above its text, and
+    // above a note's first line the space before it.
     let above = |at: usize, line: usize| {
         let Some(Block::Paragraph(paragraph)) =
             (docx.footnotes.get(at)).and_then(|note| note.blocks.first())
         else {
             return 0;
         };
-        let effect = |get: fn(&ParagraphFormat) -> Option<u32>| {
-            super::body::in_effect(paragraph, &docx.styles, get)
+        let dotx = template.map(|t| &*t.dotx);
+        let spacing = |f: &ParagraphFormat| {
+            (f.line_exact.is_some() || f.line.is_some()).then_some((f.line_exact, f.line))
         };
-        let least = effect(|f| match f.line {
-            Some(LineHeight::AtLeast(least)) => Some(least),
-            _ => None,
+        let spaced = super::backdrop::in_word(paragraph, &docx.styles, dotx, spacing);
+        let spaced = spaced.or_else(|| match template {
+            None => spacing(&docx.defaults.paragraph),
+            Some(_) => None,
         });
-        let extra = match (effect(|f| f.line_exact), least, text(at, line)) {
-            (None, Some(least), Some(text)) => least.saturating_sub(text),
-            _ => 0,
-        };
+        let (exact, least) = spaced.unwrap_or_default();
+        let extra = text(at, line).map_or(0, |text| {
+            let (baseline, _) = super::drawing::word_line(text, exact, least);
+            twips((baseline - text.0).max(Abs::zero()))
+        });
+        let before = |f: &ParagraphFormat| f.space_before;
         match line {
-            0 => extra + effect(|f| f.space_before).unwrap_or(0),
+            0 => {
+                let before = super::backdrop::in_word(paragraph, &docx.styles, dotx, before);
+                extra + before.unwrap_or(0)
+            }
             _ => extra,
         }
     };
     let long = (0..notes.len()).find(|at| text(*at, 1).is_some());
     let height = twips(NOTE_SKIP).saturating_sub(above(0, 0));
     let continued = long.map_or(height, |at| twips(NOTE_SKIP).saturating_sub(above(at, 1)));
+    // Of the page the file has, which may be its template's.
+    let text_width = |mut page: folio_ooxml::docx::PageSetup| {
+        if let Some(template) = template {
+            template.set_page(&mut page);
+        }
+        page.text_width()
+    };
     let mut widths = docx.sections.iter().map(|s| match &s.columns {
-        None => Some(s.page.text_width()),
+        None => Some(text_width(s.page)),
         Some(_) => None,
     });
-    let width = widths
-        .next()
-        .unwrap_or_else(|| Some(docx.page.text_width()));
+    let width = widths.next().unwrap_or_else(|| Some(text_width(docx.page)));
     let width = width.filter(|width| widths.all(|w| w == Some(*width)));
     let inset = width.map(|width| {
         let width = f64::from(width) / 20.0;

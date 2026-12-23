@@ -219,8 +219,8 @@ pub struct NoteSeparator {
     pub rule: u32,
     /// Whether it starts at the right of the text, not at the left.
     pub right: bool,
-    /// How much shorter than the text it is, `None` for as long as Word
-    /// draws it: two inches, or the text's width where that is less.
+    /// How much shorter than the text it is, where that is less than the two
+    /// inches Word draws; `None` for Word's length.
     pub inset: Option<u32>,
 }
 
@@ -238,21 +238,24 @@ impl Default for NoteSeparator {
 }
 
 impl NoteSeparator {
-    /// The height of the line of text Word draws it on, of 1pt text.
+    /// The height of the line of text Word draws it on.
     const LINE: u32 = 20;
-    /// How far below the top of that line Word draws it, as measured: about
-    /// at the baseline, 0.8 of the line down.
-    const DRAWN: u32 = 14;
+    /// The size of that text, in half-points: Word draws the line a
+    /// twentieth of it thick, here as Folio's 0.5pt.
+    const SIZE: &str = "20";
+    /// How far above the top of that line of text Word draws it, as
+    /// measured: a quarter of the text's size above its baseline, which is
+    /// 0.8 of the line down.
+    const RAISED: u32 = 35;
 
     /// Writes the paragraph of `mark`, Word's separator, `height` high.
     fn write(&self, w: &mut XmlWriter, mark: &str, height: u32) {
         let line = Self::LINE.to_string();
         let room = height.saturating_sub(Self::LINE);
-        let above = self.rule.saturating_sub(Self::DRAWN);
+        let above = self.rule + Self::RAISED;
         let before = above.min(room);
-        // Word sets the extra height of a note's first line above its text,
-        // so the line may stand in it, below its own paragraph: lowered text,
-        // in half-points.
+        // The rest by lowering the text, in half-points: past its paragraph
+        // too, into what Word sets above the text of a note's first line.
         let lowered = (above - before + 5) / 10;
         let after = (room - before).to_string();
         let before = before.to_string();
@@ -283,8 +286,8 @@ impl NoteSeparator {
         if lowered > 0 {
             w.empty("w:position", &[("w:val", &format!("-{lowered}"))]);
         }
-        w.empty("w:sz", &[("w:val", "2")]);
-        w.empty("w:szCs", &[("w:val", "2")]);
+        w.empty("w:sz", &[("w:val", Self::SIZE)]);
+        w.empty("w:szCs", &[("w:val", Self::SIZE)]);
         w.end("w:rPr");
         w.empty(mark, &[]);
         w.end("w:r");

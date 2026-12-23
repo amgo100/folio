@@ -7064,9 +7064,9 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:position w:val="-2"/>
-          <w:sz w:val="2"/>
-          <w:szCs w:val="2"/>
+          <w:position w:val="-7"/>
+          <w:sz w:val="20"/>
+          <w:szCs w:val="20"/>
         </w:rPr>
         <w:separator/>
       </w:r>
@@ -7081,9 +7081,9 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:position w:val="-2"/>
-          <w:sz w:val="2"/>
-          <w:szCs w:val="2"/>
+          <w:position w:val="-7"/>
+          <w:sz w:val="20"/>
+          <w:szCs w:val="20"/>
         </w:rPr>
         <w:continuationSeparator/>
       </w:r>
