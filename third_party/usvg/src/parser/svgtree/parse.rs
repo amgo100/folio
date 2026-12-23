@@ -7,6 +7,7 @@ use roxmltree::Error;
 use simplecss::Declaration;
 use svgtypes::FontShorthand;
 
+use super::super::folio_work;
 use super::{AId, Attribute, Document, EId, NodeData, NodeId, NodeKind, ShortRange};
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
@@ -323,6 +324,11 @@ pub(crate) fn parse_svg_element<'input>(
         let imp = declaration.important;
         let val = declaration.value;
 
+        // Folio: a rule's value is copied for each element (#1814).
+        if !folio_work::step(1 + val.len() as u64 / 8) {
+            return;
+        }
+
         if declaration.name == "marker" {
             insert_attribute(AId::MarkerStart, val, imp);
             insert_attribute(AId::MarkerMid, val, imp);
@@ -374,11 +380,20 @@ pub(crate) fn parse_svg_element<'input>(
     };
 
     // Apply CSS.
-    for rule in &style_sheet.rules {
+    // Folio: within limits (#1814).
+    let rules = match folio_work::matches(1 + style_sheet.rules.len() as u64 / 2) {
+        true => &style_sheet.rules[..],
+        false => &[],
+    };
+    for rule in rules {
         if rule.selector.matches(&XmlNode(xml_node)) {
-            for declaration in &rule.declarations {
+            for declaration in rule.declarations.iter() {
                 write_declaration(declaration);
             }
+        }
+        // Folio: past a limit, the drawing is refused (#1846).
+        if folio_work::over() {
+            break;
         }
     }
 
@@ -626,6 +641,7 @@ fn resolve_css<'a>(
     style_sheet: Option<&'a str>,
 ) -> simplecss::StyleSheet<'a> {
     let mut sheet = simplecss::StyleSheet::new();
+    let mut length = 0;
 
     // Injected style sheets do not override internal ones (we mimic the logic of rsvg-convert),
     // so we need to parse it first.
@@ -645,6 +661,19 @@ fn resolve_css<'a>(
             None => continue,
         };
 
+        // Folio: each selector, part of one and declaration takes up to a
+        // quarter of what an element does, and starts after one of these
+        // (#1846).
+        let starts = text.bytes().filter(|b| b" ,{;.#:[>+\n\t/".contains(b));
+        if !folio_work::take(starts.count() as u64 / 4) {
+            break;
+        }
+        // Folio: all the rules are sorted again after each sheet, by what
+        // is in their selectors (#1846).
+        length += text.len() as u64;
+        if !folio_work::matches(1 + length / 2) {
+            break;
+        }
         sheet.parse_more(text);
     }
 
@@ -655,11 +684,22 @@ struct XmlNode<'a, 'input: 'a>(roxmltree::Node<'a, 'input>);
 
 impl simplecss::Element for XmlNode<'_, '_> {
     fn parent_element(&self) -> Option<Self> {
+        // Folio: within limits, as a selector is tried from each ancestor
+        // (#1846).
+        if !folio_work::matches(1) {
+            return None;
+        }
         self.0.parent_element().map(XmlNode)
     }
 
     fn prev_sibling_element(&self) -> Option<Self> {
-        self.0.prev_sibling_element().map(XmlNode)
+        // Folio: within limits (#1846).
+        self.0
+            .prev_siblings()
+            .skip(1)
+            .take_while(|_| folio_work::matches(1))
+            .find(|n| n.is_element())
+            .map(XmlNode)
     }
 
     fn has_local_name(&self, local_name: &str) -> bool {
@@ -667,13 +707,26 @@ impl simplecss::Element for XmlNode<'_, '_> {
     }
 
     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
+        // Folio: within limits (#1846).
+        if !folio_work::matches(1 + self.0.attributes().len() as u64 / 8) {
+            return false;
+        }
         match self.0.attribute(local_name) {
-            Some(value) => operator.matches(value),
+            // Folio: within limits (#1846), a long value as it is split into
+            // words.
+            Some(value) => {
+                let long = if value.len() < 64 { 0 } else { value.len() as u64 / 2 };
+                folio_work::matches(long) && operator.matches(value)
+            }
             None => false,
         }
     }
 
     fn pseudo_class_matches(&self, class: simplecss::PseudoClass) -> bool {
+        // Folio: within limits (#1846).
+        if !folio_work::matches(1) {
+            return false;
+        }
         match class {
             simplecss::PseudoClass::FirstChild => self.prev_sibling_element().is_none(),
             // TODO: lang
@@ -695,12 +748,19 @@ fn fix_recursive_patterns(doc: &mut Document) {
 }
 
 fn find_recursive_pattern(aid: AId, doc: &mut Document) -> Option<NodeId> {
+    // Folio: each search counts, as it starts again after each link that it
+    // finds (#1814).
     for pattern_node in doc
         .root()
         .descendants()
+        .take_while(|_| folio_work::step(1))
         .filter(|n| n.tag_name() == Some(EId::Pattern))
     {
         for node in pattern_node.descendants() {
+            // Folio: within limits (#1814).
+            if !folio_work::search(&node, aid) {
+                return None;
+            }
             let value = match node.attribute(aid) {
                 Some(v) => v,
                 None => continue,
@@ -716,6 +776,9 @@ fn find_recursive_pattern(aid: AId, doc: &mut Document) -> Option<NodeId> {
                     // Check that linked node children doesn't link this pattern.
                     if let Some(linked_node) = doc.element_by_id(link_id) {
                         for node2 in linked_node.descendants() {
+                            if !folio_work::search(&node2, aid) {
+                                return None;
+                            }
                             let value2 = match node2.attribute(aid) {
                                 Some(v) => v,
                                 None => continue,
@@ -746,12 +809,19 @@ fn fix_recursive_links(eid: EId, aid: AId, doc: &mut Document) {
 }
 
 fn find_recursive_link(eid: EId, aid: AId, doc: &Document) -> Option<NodeId> {
+    // Folio: each search counts, as it starts again after each link that it
+    // finds (#1814).
     for node in doc
         .root()
         .descendants()
+        .take_while(|_| folio_work::step(1))
         .filter(|n| n.tag_name() == Some(eid))
     {
         for child in node.descendants() {
+            // Folio: within limits (#1814).
+            if !folio_work::search(&child, aid) {
+                return None;
+            }
             if let Some(link) = child.node_attribute(aid) {
                 if link == node {
                     // If an element child has a link to the element itself
@@ -761,6 +831,9 @@ fn find_recursive_link(eid: EId, aid: AId, doc: &Document) -> Option<NodeId> {
                 } else {
                     // Check that linked node children doesn't link this element.
                     for node2 in link.descendants() {
+                        if !folio_work::search(&node2, aid) {
+                            return None;
+                        }
                         if let Some(link2) = node2.node_attribute(aid) {
                             if link2 == node {
                                 return Some(node2.id);
@@ -792,11 +865,17 @@ fn fix_recursive_fe_image(doc: &mut Document) {
     {
         if let Some(link) = fe_node.node_attribute(AId::Href) {
             if let Some(filter_uri) = link.attribute::<&str>(AId::Filter) {
+                // Folio: within limits (#1814).
+                if !folio_work::search(&link, AId::Filter) {
+                    return;
+                }
                 let filter_id = fe_node.parent().unwrap().element_id();
                 for func in svgtypes::FilterValueListParser::from(filter_uri).flatten() {
                     if let svgtypes::FilterValue::Url(url) = func {
                         if url == filter_id {
                             ids.push(link.id);
+                            // Folio: once is enough.
+                            break;
                         }
                     }
                 }

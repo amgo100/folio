@@ -21,6 +21,15 @@ use usvg::{Group, Node, Paint};
 /// unit a pixel: about 3 seconds and 512 MB.
 pub const MAX_FILTER_WORK: f64 = (1u32 << 27) as f64;
 
+/// The most work the layers and pattern tiles outside filters may take: a
+/// unit is one pass over a pixel, as in [`MAX_FILTER_WORK`]. About 25
+/// seconds, as drawings hold many clipped groups (#1821).
+pub const MAX_LAYER_WORK: f64 = (1u32 << 30) as f64;
+
+/// The most pixels that layers, masks and pattern tiles may hold at once, of
+/// four bytes each: 1 GB (#1821).
+pub const MAX_LAYER_PIXELS: f64 = (1u32 << 28) as f64;
+
 /// Why a drawing that does not [fit](TreeFilterWork::fits) is refused.
 pub const TOO_MUCH_WORK: &str = "its filters, masks or patterns take more work to draw than \
      Folio does; make the filter regions smaller or use fewer filters";
@@ -96,6 +105,8 @@ impl FilterWork {
 #[derive(Clone, Debug, Default)]
 pub struct TreeFilterWork {
     total: FilterWork,
+    layers: FilterWork,
+    peak: FilterWork,
     groups: HashMap<*const Group, FilterWork>,
     drawn: u32,
 }
@@ -126,13 +137,19 @@ impl TreeFilterWork {
     fn of_group(group: &Group, canvas: Canvas) -> Self {
         let mut walk = Walk {
             work: FilterWork::default(),
+            layers: FilterWork::default(),
+            held: FilterWork::default(),
+            peak: FilterWork::default(),
             groups: HashMap::new(),
             drawn: 0,
+            inside: false,
             canvas,
         };
-        walk.group(group, Transform::identity(), None);
+        walk.group(group, Transform::identity(), canvas.pixmap());
         TreeFilterWork {
             total: walk.work,
+            layers: walk.layers,
+            peak: walk.peak,
             groups: walk.groups,
             drawn: walk.drawn,
         }
@@ -154,6 +171,17 @@ impl TreeFilterWork {
         self.total
     }
 
+    /// The scale, at most, to rasterise the whole tree at, in pixels per
+    /// unit: where its filters take at most [`MAX_FILTER_WORK`], the layers
+    /// and pattern tiles outside them at most [`MAX_LAYER_WORK`], and what is
+    /// held at once at most [`MAX_LAYER_PIXELS`].
+    pub fn tree_scale(&self) -> f64 {
+        self.total
+            .scale_within(MAX_FILTER_WORK)
+            .min(self.layers.scale_within(MAX_LAYER_WORK))
+            .min(self.peak.scale_within(MAX_LAYER_PIXELS))
+    }
+
     /// The scale, at most, to draw one of the groups at in its own units
     /// (its transform included), so that all of them together take at most
     /// [`MAX_FILTER_WORK`]: each gets its part of that work, by its part
@@ -173,8 +201,15 @@ impl TreeFilterWork {
 
 struct Walk {
     work: FilterWork,
+    /// The work of the layers and pattern tiles outside filters.
+    layers: FilterWork,
+    /// The pixels that are held where the walk is, and the most that were.
+    held: FilterWork,
+    peak: FilterWork,
     groups: HashMap<*const Group, FilterWork>,
     drawn: u32,
+    /// Whether the walk is inside a filter.
+    inside: bool,
     canvas: Canvas,
 }
 
@@ -193,6 +228,14 @@ impl Canvas {
             height: f64::from(height) * 5.0,
         }
     }
+
+    /// The canvas itself.
+    fn pixmap(self) -> Layer {
+        Layer {
+            width: self.width / 5.0,
+            height: self.height / 5.0,
+        }
+    }
 }
 
 /// The pixels of a layer at scale 1, with those it is rounded out by.
@@ -203,6 +246,16 @@ struct Layer {
 }
 
 impl Layer {
+    /// So many times its pixels.
+    fn pixels(self, times: f64) -> FilterWork {
+        FilterWork {
+            area: self.width * self.height * times,
+            // Up to two pixels and the rounding on each side.
+            edge: 5.0 * (self.width + self.height) * times,
+            fixed: 25.0 * times,
+        }
+    }
+
     fn new(width: f32, height: f32) -> Self {
         Layer {
             width: f64::from(width),
@@ -225,35 +278,48 @@ impl Walk {
     }
 
     /// Counts a node drawn, inside a filter as work too.
-    fn node(&mut self, inside: bool, segments: usize) {
+    fn node(&mut self, segments: usize) {
         let sixteens = u32::try_from(segments / 16).unwrap_or(u32::MAX);
         self.drawn = self.drawn.saturating_add(sixteens).saturating_add(1);
-        if inside {
+        if self.inside {
             self.work.fixed += NODE + segments as f64;
         }
     }
 
     /// Counts passes over a layer.
     fn passes(&mut self, layer: Layer, passes: f64) {
-        self.work.add(FilterWork {
-            area: layer.width * layer.height * passes,
-            // Up to two pixels and the rounding on each side.
-            edge: 5.0 * (layer.width + layer.height) * passes,
-            fixed: 25.0 * passes,
-        });
+        let work = if self.inside {
+            &mut self.work
+        } else {
+            &mut self.layers
+        };
+        work.add(layer.pixels(passes));
     }
 
-    /// A group drawn into `layer`, or outside any filter, where only the
-    /// groups with filters are looked for.
-    fn group(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
-        self.node(layer.is_some(), 0);
+    /// Counts the pixels of `layers` layers, held until `held` is set back.
+    fn hold(&mut self, layer: Layer, layers: f64) {
+        self.held.add(layer.pixels(layers));
+        // Each of the three at its most, which is no less than any sum of
+        // them that was held.
+        self.peak = FilterWork {
+            area: self.peak.area.max(self.held.area),
+            edge: self.peak.edge.max(self.held.edge),
+            fixed: self.peak.fixed.max(self.held.fixed),
+        };
+    }
+
+    /// A group drawn into `layer`.
+    fn group(&mut self, group: &Group, ts: Transform, layer: Layer) {
+        self.node(0);
         if self.over() {
             return;
         }
         let ts = ts.pre_concat(group.transform());
-        if layer.is_none() && !group.filters().is_empty() {
+        if !self.inside && !group.filters().is_empty() {
             let before = std::mem::take(&mut self.work);
+            self.inside = true;
             self.isolated(group, ts);
+            self.inside = false;
             let own = std::mem::replace(&mut self.work, before);
             // A group drawn more than once, by a pattern or a mask, may
             // take the least of its parts each time.
@@ -266,11 +332,10 @@ impl Walk {
                 })
                 .or_insert(own);
             self.work.add(own);
-        } else if layer.is_some() && group.should_isolate() {
+        } else if group.should_isolate() {
             self.isolated(group, ts);
         } else {
             self.children(group, ts, layer);
-            self.clip_and_mask(group, ts, layer);
         }
     }
 
@@ -281,8 +346,10 @@ impl Walk {
         };
         let layer =
             Layer::new(bounds.width(), bounds.height()).cut(self.canvas.width, self.canvas.height);
+        let held = self.held;
+        self.hold(layer, 1.0);
         self.passes(layer, 2.0);
-        self.children(group, ts, Some(layer));
+        self.children(group, ts, layer);
         for filter in group.filters() {
             // `render` keeps the whole region of a filter with a tile.
             let mut layer = layer;
@@ -298,14 +365,15 @@ impl Walk {
                 self.passes(layer, passes_of(primitive.kind()));
                 if let Kind::Image(image) = primitive.kind() {
                     let (sx, sy) = ts.get_scale();
-                    self.group(image.root(), Transform::from_scale(sx, sy), Some(layer));
+                    self.group(image.root(), Transform::from_scale(sx, sy), layer);
                 }
             }
         }
-        self.clip_and_mask(group, ts, Some(layer));
+        self.clip_and_mask(group, ts, layer);
+        self.held = held;
     }
 
-    fn children(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
+    fn children(&mut self, group: &Group, ts: Transform, layer: Layer) {
         for node in group.children() {
             if self.over() {
                 return;
@@ -315,27 +383,34 @@ impl Walk {
                 Node::Path(path) => self.path(path, ts, layer),
                 Node::Text(text) => self.group(text.flattened(), ts, layer),
                 Node::Image(image) => {
-                    let canvas = self.canvas;
-                    if let Some(layer) = layer {
+                    let drawing = match image.kind() {
+                        usvg::ImageKind::SVG(tree) => Some(tree),
+                        _ => None,
+                    };
+                    // A drawing is drawn into a layer as large as the one it
+                    // is in, and has it as its canvas; outside filters, a
+                    // raster is drawn as a shape is.
+                    if self.inside || drawing.is_some() {
                         self.passes(layer, 2.0);
-                        // A drawing in a layer has the layer as its canvas.
+                    }
+                    if let Some(tree) = drawing {
+                        let (canvas, held) = (self.canvas, self.held);
+                        self.hold(layer, 1.0);
                         self.canvas = Canvas {
                             width: layer.width * 5.0,
                             height: layer.height * 5.0,
                         };
-                    }
-                    if let usvg::ImageKind::SVG(tree) = image.kind() {
                         self.group(tree.root(), ts, layer);
+                        (self.canvas, self.held) = (canvas, held);
                     }
-                    self.canvas = canvas;
                 }
             }
         }
     }
 
-    fn path(&mut self, path: &usvg::Path, ts: Transform, layer: Option<Layer>) {
-        self.node(layer.is_some(), path.data().len());
-        if let Some(layer) = layer {
+    fn path(&mut self, path: &usvg::Path, ts: Transform, layer: Layer) {
+        self.node(path.data().len());
+        if self.inside {
             // Painting a shape is much faster than a pass of a filter.
             const PAINT: f64 = 1.0 / 16.0;
             let bounds = path.stroke_bounding_box().transform(ts);
@@ -353,52 +428,56 @@ impl Walk {
                 self.drawn = self.drawn.saturating_add(REUSE);
                 let (sx, sy) = ts.pre_concat(pattern.transform()).get_scale();
                 let rect = pattern.rect();
-                let tile = layer.map(|_| Layer::new(rect.width() * sx, rect.height() * sy));
-                if let Some(tile) = tile {
-                    self.passes(tile, 1.0);
-                }
+                // A tile is not cut to the canvas.
+                let tile = Layer::new(rect.width() * sx, rect.height() * sy);
+                let held = self.held;
+                self.hold(tile, 1.0);
+                self.passes(tile, 1.0);
                 self.group(pattern.root(), Transform::from_scale(sx, sy), tile);
+                self.held = held;
             }
         }
     }
 
-    fn clip_and_mask(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
+    fn clip_and_mask(&mut self, group: &Group, ts: Transform, layer: Layer) {
         if let Some(clip) = group.clip_path() {
             self.clip(clip, ts, layer);
         }
+        let held = self.held;
         let mut mask = group.mask();
         while let Some(this) = mask {
             if self.over() {
                 return;
             }
-            if let Some(layer) = layer {
-                self.passes(layer, 3.0);
-            }
+            self.hold(layer, 1.25);
+            self.passes(layer, 3.0);
             self.drawn = self.drawn.saturating_add(REUSE);
             self.group(this.root(), ts, layer);
             mask = this.mask();
         }
+        self.held = held;
     }
 
-    fn clip(&mut self, clip: &usvg::ClipPath, ts: Transform, layer: Option<Layer>) {
+    fn clip(&mut self, clip: &usvg::ClipPath, ts: Transform, layer: Layer) {
+        let held = self.held;
         let mut clip = Some(clip);
         while let Some(this) = clip {
             if self.over() {
                 return;
             }
-            if let Some(layer) = layer {
-                self.passes(layer, 2.0);
-            }
+            self.hold(layer, 1.25);
+            self.passes(layer, 2.0);
             self.drawn = self.drawn.saturating_add(REUSE);
             self.clip_children(this.root(), ts.pre_concat(this.transform()), layer);
             clip = this.clip_path();
         }
+        self.held = held;
     }
 
     /// What a clip path draws: paths alone, a group with a clip path of its
     /// own in a layer as large as the one it clips.
-    fn clip_children(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
-        self.node(layer.is_some(), 0);
+    fn clip_children(&mut self, group: &Group, ts: Transform, layer: Layer) {
+        self.node(0);
         for node in group.children() {
             if self.over() {
                 return;
@@ -406,13 +485,14 @@ impl Walk {
             match node {
                 Node::Group(group) => {
                     let ts = ts.pre_concat(group.transform());
+                    let held = self.held;
                     if let Some(clip) = group.clip_path() {
-                        if let Some(layer) = layer {
-                            self.passes(layer, 2.0);
-                        }
+                        self.hold(layer, 1.0);
+                        self.passes(layer, 2.0);
                         self.clip(clip, ts, layer);
                     }
                     self.clip_children(group, ts, layer);
+                    self.held = held;
                 }
                 Node::Path(path) => self.path(path, ts, layer),
                 Node::Text(text) => self.clip_children(text.flattened(), ts, layer),
