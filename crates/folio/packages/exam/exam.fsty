@@ -70,11 +70,13 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
   answer { export-name: "Answer"; }
   mark { export-name: "Mark Code"; }
   // In Folio's pages an answer ends the cell its part is set in, which
-  // drops the space below its last paragraph. Word has no cell there, so
+  // drops the space below its last block. Word has no cell there, so
   // its box says so itself (#1891).
   @variant markscheme {
-    part > answer:last > paragraph:last,
-    part > answer:last > markscheme-note:last > paragraph:last { space-after: 0pt; }
+    part > answer:last > :last,
+    part > answer:last > list:last > list-item:last > paragraph:last,
+    part > answer:last > enum:last > enum-item:last > paragraph:last,
+    part > answer:last > markscheme-note:last > :last { space-after: 0pt; }
   }
   // In the mark scheme the text of a part that has an answer keeps with
   // what follows it in the part, its framed answer, so that Word sets them on one page as
