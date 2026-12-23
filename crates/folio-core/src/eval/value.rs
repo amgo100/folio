@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter, Write};
 use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -515,70 +516,164 @@ pub(crate) fn caches_hash(depth: u32, size: u64) -> bool {
     depth >= 2 || size >= LONG
 }
 
-/// The hashes running on a thread, and what they found the long strings in
-/// the value being hashed to hash to, by the address and the length of the
-/// string.
-type Texts = (u32, HashMap<(usize, usize), u64>);
+/// The long strings read in full on a thread, by the address of their
+/// storage, while evaluations and hashes run on it ([`KeepTexts`]).
+///
+/// Each is held here, so that its storage is neither freed nor changed in
+/// place, and what was read of it stays true.
+#[derive(Default)]
+struct Texts {
+    /// How many evaluations and hashes run.
+    running: u32,
+    kept: HashMap<usize, KeptText>,
+    /// The bytes of the kept strings.
+    bytes: u64,
+    /// The most bytes kept, after which it starts anew: the memory limit of
+    /// the evaluations running. What an evaluation counts stops it before
+    /// it reaches them, but a sum such as `d.x += y` does not count the
+    /// string it may copy. Outside an evaluation nothing limits them, since
+    /// the value being hashed holds them anyway.
+    limit: Option<u64>,
+}
+
+struct KeptText {
+    text: EcoString,
+    hash: u64,
+    /// The lowest address of a string this one was found equal to, or its
+    /// own.
+    same: usize,
+}
 
 thread_local! {
-    static TEXTS: RefCell<Texts> = RefCell::new((0, HashMap::new()));
+    static TEXTS: RefCell<Texts> = RefCell::default();
+}
+
+impl Texts {
+    fn keep(&mut self, text: &EcoString, hash: u64, same: usize) {
+        if self.running == 0 {
+            return;
+        }
+        let len = text.len() as u64;
+        if self.limit.is_some_and(|limit| self.bytes + len > limit) {
+            self.kept.clear();
+            self.bytes = 0;
+        }
+        let kept = KeptText {
+            text: text.clone(),
+            hash,
+            same,
+        };
+        if self.kept.insert(text.as_ptr() as usize, kept).is_none() {
+            self.bytes += len;
+        }
+    }
+
+    fn get(&self, text: &EcoString) -> Option<&KeptText> {
+        let kept = self.kept.get(&(text.as_ptr() as usize))?;
+        debug_assert_eq!(kept.text.len(), text.len());
+        Some(kept)
+    }
 }
 
 /// Hashes a string. A long one writes a hash of its own, which is computed
-/// once while the hash of a value that holds it runs ([`LazyHash::write`]):
-/// `(s,) * 60000` holds one string that often, in 64 bytes each. That value
-/// is borrowed meanwhile, so the string cannot move or change.
-pub(crate) fn hash_text<H: Hasher>(text: &str, state: &mut H) {
+/// once per storage while an evaluation runs, or outside one while the hash
+/// of a value that holds it does: `(s,) * 60000` holds one string that
+/// often, and a loop can pass one to as many calls (D-1838-1).
+pub(crate) fn hash_text<H: Hasher>(text: &EcoString, state: &mut H) {
     if (text.len() as u64) < LONG {
         text.hash(state);
         return;
     }
-    let key = (text.as_ptr() as usize, text.len());
-    let known = TEXTS.with_borrow(|(_, texts)| texts.get(&key).copied());
-    state.write_u64(known.unwrap_or_else(|| {
-        let mut hasher = crate::hash::keyed();
-        text.hash(&mut hasher);
-        let hash = hasher.finish();
-        TEXTS.with_borrow_mut(|(running, texts)| {
-            if *running > 0 {
-                texts.insert(key, hash);
-            }
-        });
+    state.write_u64(kept_hash(text).unwrap_or_else(|| {
+        let hash = long_hash(text);
+        TEXTS.with_borrow_mut(|texts| texts.keep(text, hash, text.as_ptr() as usize));
         hash
     }));
 }
 
-/// Remembers the hashes of long strings until the outermost of the hashes
-/// running on the thread ends.
-struct HashingTexts;
+/// The hash of a long string, read in full.
+pub(crate) fn long_hash(text: &str) -> u64 {
+    let mut hasher = crate::hash::keyed();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
 
-impl HashingTexts {
+/// The hash of a long string ([`long_hash`]) that was read before.
+pub(crate) fn kept_hash(text: &EcoString) -> Option<u64> {
+    TEXTS.with_borrow(|texts| texts.get(text).map(|kept| kept.hash))
+}
+
+/// Remembers the long strings that are hashed ([`hash_text`]) until the
+/// outermost of the evaluations and hashes running on the thread ends.
+pub(crate) struct KeepTexts(
+    /// It counts on the thread it was made on.
+    PhantomData<*const ()>,
+);
+
+impl KeepTexts {
     fn enter() -> Self {
-        TEXTS.with_borrow_mut(|(running, _)| *running += 1);
-        Self
+        TEXTS.with_borrow_mut(|texts| texts.running += 1);
+        Self(PhantomData)
+    }
+
+    /// For an evaluation of this memory limit.
+    pub(crate) fn evaluation(memory: u64) -> Self {
+        TEXTS.with_borrow_mut(|texts| texts.limit = texts.limit.max(Some(memory)));
+        Self::enter()
     }
 }
 
-impl Drop for HashingTexts {
+impl Drop for KeepTexts {
     fn drop(&mut self) {
-        TEXTS.with_borrow_mut(|(running, texts)| {
-            *running -= 1;
-            if *running == 0 && !texts.is_empty() {
-                texts.clear();
+        TEXTS.with_borrow_mut(|texts| {
+            texts.running -= 1;
+            if texts.running == 0 {
+                texts.limit = None;
+                if !texts.kept.is_empty() {
+                    *texts = Texts::default();
+                }
             }
         });
     }
 }
 
-/// Whether two strings are equal. Two long ones are compared once while a
-/// comparison of values that hold them runs ([`compare_once`]), and not at
-/// all where they share their storage.
-pub(crate) fn same_text(a: &str, b: &str) -> bool {
+/// Whether two strings are equal. Two long ones are not compared where they
+/// share their storage, and once while a comparison of values that hold
+/// them runs ([`compare_once`]). Where one is kept because it was hashed
+/// ([`hash_text`]), they are compared once while it is kept: a call finds
+/// the memo an earlier evaluation left by arguments of other storage.
+pub(crate) fn same_text(a: &EcoString, b: &EcoString) -> bool {
     if a.len() != b.len() || (a.len() as u64) < LONG {
         return a == b;
     }
     let (at, other) = (a.as_ptr() as usize, b.as_ptr() as usize);
-    at == other || compare_once(at, other, Equality::Strict, || a == b)
+    if at == other {
+        return true;
+    }
+    let known = TEXTS.with_borrow(|texts| match (texts.get(a), texts.get(b)) {
+        (Some(a), Some(b)) if a.same == b.same => Some(true),
+        (Some(a), Some(b)) if a.hash != b.hash => Some(false),
+        _ => None,
+    });
+    if let Some(known) = known {
+        return known;
+    }
+    let equal = compare_once(at, other, Equality::Strict, || a == b);
+    if equal {
+        TEXTS.with_borrow_mut(|texts| {
+            let (x, y) = (texts.get(a), texts.get(b));
+            // Two strings that were not hashed are not kept: one of them
+            // may be a variable that the script goes on extending in place.
+            let Some(hash) = x.or(y).map(|kept| kept.hash) else {
+                return;
+            };
+            let same = |kept: Option<&KeptText>, own| kept.map_or(own, |kept| kept.same);
+            let same = same(x, at).min(same(y, other));
+            texts.keep(a, hash, same);
+            texts.keep(b, hash, same);
+        });
+    }
+    equal
 }
 
 /// Writes a string as code writes it, or fails without writing it when it
@@ -686,7 +781,7 @@ impl LazyHash {
     pub(crate) fn write<H: Hasher>(&self, state: &mut H, parts: impl FnOnce(&mut dyn Hasher)) {
         match &self.0 {
             Some(cell) => state.write_u64(*cell.get_or_init(|| {
-                let _texts = HashingTexts::enter();
+                let _texts = KeepTexts::enter();
                 let mut hasher = crate::hash::keyed();
                 parts(&mut hasher);
                 hasher.finish()

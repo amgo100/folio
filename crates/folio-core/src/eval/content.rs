@@ -182,7 +182,7 @@ impl Content {
                         (Node::Element(a), Node::Element(b)) => {
                             a.name == b.name
                                 && a.kind == b.kind
-                                && same_label(a.label.as_deref(), b.label.as_deref())
+                                && same_label(a.label.as_ref(), b.label.as_ref())
                                 && a.span == b.span
                                 && a.location == b.location
                                 && dicts_same_but_origins(&a.fields, &b.fields)
@@ -682,7 +682,7 @@ impl PartialEq for Element {
             && *span == other.span
             && *location == other.location
             && *origin == other.origin
-            && same_label(label.as_deref(), other.label.as_deref())
+            && same_label(label.as_ref(), other.label.as_ref())
             && *fields == other.fields
     }
 }
@@ -714,7 +714,7 @@ impl Hash for Element {
 }
 
 /// Whether two labels are equal; a script can make a long one (`id: s`).
-fn same_label(a: Option<&str>, b: Option<&str>) -> bool {
+fn same_label(a: Option<&EcoString>, b: Option<&EcoString>) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => same_text(a, b),
         (a, b) => a.is_none() && b.is_none(),
