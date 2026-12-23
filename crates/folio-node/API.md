@@ -24,6 +24,20 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.53
+
+The caret maps of some pages (#1906). `Pages.caretPages(request)` answers
+the caret map of the pages `request` asks for, as JSON text: what
+`Pages.caret` holds of them, with `pages`, the indices of the pages it is
+of. Each field of the request adds pages: `pages`, their indices; `at`
+`{ path, offset }`, the page of the stop at a byte offset or of the nearest;
+`range` `{ path, start, end }`, every page that shows text between two
+bytes; `around`, a page and the nearest page with a stop on each side of it;
+`file`, the page of the first stop of a file; `first` and `last`, the first
+and last page with a stop. `have` leaves out pages the editor has.
+`Pages.caret` is now made each time it is read, over a second for a hundred
+pages, and no longer costs `Project.pages` anything. Breaks nothing.
+
 ## 0.2.52
 
 What a host must not write an output over (#1826). Each `Built` has

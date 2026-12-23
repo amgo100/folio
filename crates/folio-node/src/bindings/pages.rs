@@ -6,6 +6,8 @@ use napi::Task;
 use napi::bindgen_prelude::{AbortSignal, Buffer, Error, PromiseRaw, Result};
 use napi_derive::napi;
 
+use folio::caret::{CaretPlace, CaretRange, CaretRequest};
+
 use super::jobs::{Cancellable, job_error, spawn};
 use super::{JsFontBytes, JsProject, js};
 use crate::jobs::Cancel;
@@ -55,7 +57,7 @@ pub struct JsOverlayRequest {
     pub misspellings: Option<Vec<JsOverlayPlace>>,
 }
 
-/// Bytes of a project file to mark.
+/// Bytes of a project file.
 #[napi(object, js_name = "OverlayPlace")]
 pub struct JsOverlayPlace {
     /// The file's project path.
@@ -91,6 +93,63 @@ impl From<JsOverlayRequest> for OverlayRequest {
                 .into_iter()
                 .map(|m| (m.path, m.start as usize..m.end as usize))
                 .collect(),
+        }
+    }
+}
+
+/// The pages whose caret maps to answer (`folio::caret::CaretRequest`):
+/// each field adds pages.
+#[napi(object, js_name = "CaretRequest")]
+pub struct JsCaretRequest {
+    /// These pages.
+    pub pages: Option<Vec<u32>>,
+    /// The page of the stop at a byte offset of a file, or of the nearest.
+    pub at: Option<JsCaretPlace>,
+    /// Every page that shows text between two bytes of a file.
+    pub range: Option<JsOverlayPlace>,
+    /// This page and the nearest page with a stop on each side of it.
+    pub around: Option<u32>,
+    /// The page of the first stop of the file at this path.
+    pub file: Option<String>,
+    /// The first page with a stop.
+    pub first: Option<bool>,
+    /// The last page with a stop.
+    pub last: Option<bool>,
+    /// Pages to leave out, as the editor has their maps.
+    pub have: Option<Vec<u32>>,
+}
+
+/// A byte offset in a project file.
+#[napi(object, js_name = "CaretPlace")]
+pub struct JsCaretPlace {
+    /// The file's project path.
+    pub path: String,
+    /// The byte offset in its text.
+    pub offset: u32,
+}
+
+impl From<JsCaretRequest> for CaretRequest {
+    fn from(request: JsCaretRequest) -> Self {
+        let indices = |pages: Option<Vec<u32>>| {
+            let pages = pages.unwrap_or_default();
+            pages.into_iter().map(|page| page as usize).collect()
+        };
+        Self {
+            pages: indices(request.pages),
+            at: request.at.map(|at| CaretPlace {
+                path: at.path,
+                offset: at.offset as usize,
+            }),
+            range: request.range.map(|range| CaretRange {
+                path: range.path,
+                start: range.start as usize,
+                end: range.end as usize,
+            }),
+            around: request.around.map(|page| page as usize),
+            file: request.file,
+            first: request.first.unwrap_or(false),
+            last: request.last.unwrap_or(false),
+            have: indices(request.have),
         }
     }
 }
@@ -138,10 +197,20 @@ impl JsPages {
     }
 
     /// The caret map of the pages: `{ paths, lines, stops, segments }`,
-    /// lengths in points (`folio::caret::CaretMap::to_json`).
+    /// lengths in points (`folio::caret::CaretMap::to_json`). Made at each
+    /// read, which is slow for a long document: `caretPages` answers for
+    /// the pages an editor shows.
     #[napi(getter)]
     pub fn caret(&self) -> serde_json::Value {
-        self.pages.caret.clone()
+        self.pages.caret()
+    }
+
+    /// The caret maps of the pages `request` asks for, as JSON text: one
+    /// map of them all as `caret` gives it, with `pages`, the indices of
+    /// the pages it is of.
+    #[napi]
+    pub fn caret_pages(&self, request: JsCaretRequest) -> String {
+        self.pages.caret_pages(&request.into())
     }
 
     /// The font a display list names by id, or `null`.

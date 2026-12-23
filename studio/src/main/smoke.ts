@@ -681,8 +681,10 @@ async function run(): Promise<void> {
     const s = (await state(window))!;
     return s.text === before + formula && s.laidOut;
   }, 30_000), "a formula added to the source is laid out");
-  const glyph = await page<{ page: number; x: number; y: number } | null>(window, `(() => {
+  const glyph = await page<{ page: number; x: number; y: number } | null>(window, `(async () => {
     const studio = window.folioStudio;
+    // The formula may stand on a page out of view.
+    await studio.session.showRange("main.fol", ${formulaAt}, ${formulaAt + Buffer.byteLength(formula)});
     const map = studio.session.caretMap;
     const file = map.paths.indexOf("main.fol");
     const s = map.segments.find((s) => s.file === file && s.start >= ${formulaAt + Buffer.byteLength("\nThe sum $")}

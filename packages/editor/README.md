@@ -75,7 +75,13 @@ Three layers:
 The core's end: `EditorCore` is what the editor needs of a core (`open`,
 `transact`, `undo`, `redo`, `layout`: a build's display lists with span
 maps and their caret map, and `glyphs` of the pages a layout's `token`
-names, so that a layout made while glyphs are fetched does not change them). `addonCore(project, editor,
+names, so that a layout made while glyphs are fetched does not change them).
+A core with `carets` leaves the caret map out of the layouts a session asks
+for (`byPage`) and answers `carets` instead, the caret maps of the pages the session asks for (`CaretRequest`;
+`folio-node`'s `Pages.caretPages`, API 0.2.53): those a view shows, which it
+names with `showPages`, and those the caret and the selection need.
+`caretMap` then holds these pages alone (`CaretMap.pages`); a host that reads
+it elsewhere asks for a range of a file with `showRange` first. `addonCore(project, editor,
 build)` makes one from `folio-node`'s `Project` and `Editor`, and
 `serveEditorCore(port, core)` serves one over a MessagePort to an
 `EditorCoreClient` on the page, as @folio/client serves projects. Given
