@@ -412,7 +412,7 @@ pub struct ParagraphBorders {
 const DRAWN_IN: u32 = 2;
 
 impl ParagraphBorders {
-    /// The same frame in a table's cell: its sides [`DRAWN_IN`] closer to
+    /// The same frame in a table's cell: its sides 2pt closer to
     /// the text, which stays where it is, so that Word draws them inside
     /// the cell. A frame that shapes draw, or without sides, is as it was.
     pub fn in_cell(self) -> Self {
