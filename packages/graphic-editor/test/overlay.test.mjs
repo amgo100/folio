@@ -23,6 +23,21 @@ test("the frame, the selected part and its points", () => {
   assert.deepEqual(dragging.overlay.marks.at(-1).rect, { x: 7.5, y: 17.5, width: 5, height: 5 });
 });
 
+test("the own centre is a cross and the baseline a line with a grip", () => {
+  const { frame } = graphic;
+  const own = (x, y, draggable) => ({ at: [0, 0], page: { x, y }, written: true, draggable });
+  const g = { ...graphic, center: own(100, 90, true), baseline: own(frame.x, 120, true) };
+  const rects = (g) => graphicOverlay({ graphic: g, selected: null, drag: null }).overlay.marks.slice(1).map((m) => m.rect);
+  assert.deepEqual(rects(g), [
+    { x: 96, y: 90, width: 8, height: 0 },
+    { x: 100, y: 86, width: 0, height: 8 },
+    { x: frame.x - 5, y: 120, width: frame.width + 10, height: 0 },
+    { x: frame.x - 7.5, y: 117.5, width: 5, height: 5 },
+  ]);
+  // No grip on one the source computes.
+  assert.equal(rects({ ...g, baseline: own(frame.x, 120, false) }).length, 3);
+});
+
 test("a part's status line names the rule that styles it", () => {
   assert.equal(describePart({ graphic, selected: null, drag: null }), null);
   const text = describePart({ graphic, selected: 2, drag: null });

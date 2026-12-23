@@ -8,20 +8,22 @@
 // a new primitive: a rectangle, circle or arrow dragged from corner to
 // corner, centre to edge or tail to head (a click makes one of a set
 // size), a path clicked point by point and finished by `finish`, a label
-// placed by a click; the selected part is taken away by `remove`. A
+// placed by a click; the selected part is taken away by `remove`. The
+// drawing's own centre and baseline (SPEC §7.1) are dragged by their marks,
+// or placed anywhere by the tools `center` and `baseline`. A
 // front end draws the parts' outlines, points, the selection and the
 // draft from `state` and feeds pointer events in page points.
 
 import type { GraphicCore } from "./core.ts";
-import { fromPage, holds, partAt, pointAt, snap } from "./geometry.ts";
+import { fromPage, holds, ownAt, partAt, pointAt, snap } from "./geometry.ts";
 import type { EditEvent, Graphic, NewPrimitive, PagePoint, Replacement } from "./types.ts";
 
 /** What a press does: select and drag, or draw a new primitive. */
-export type Tool = "select" | "rect" | "circle" | "path" | "arrow" | "label";
+export type Tool = "select" | "rect" | "circle" | "path" | "arrow" | "label" | "center" | "baseline";
 
 /** A primitive being drawn, its points in the drawing's units: the last follows the pointer. */
 export interface Draft {
-  kind: Exclude<Tool, "select">;
+  kind: Exclude<Tool, "select" | "center" | "baseline">;
   points: [number, number][];
 }
 
@@ -30,7 +32,9 @@ export type Drag =
   | { kind: "point"; part: number; point: number; at: [number, number] }
   | { kind: "move"; part: number; from: [number, number]; moved: [number, number] }
   | { kind: "label"; part: number; from: PagePoint; to: PagePoint }
-  | { kind: "create" };
+  | { kind: "create" }
+  /** The drawing's own centre or baseline; `at` null until one a tool places is written. */
+  | { kind: "own"; own: "center" | "baseline"; at: [number, number] | null };
 
 /** What the editor shows. */
 export interface GraphicEditorState {
@@ -157,6 +161,11 @@ export class GraphicEditor {
     if (this.#tool !== "select") {
       // A drawing a function, loop or `#let` makes takes no new part.
       if (g.extendable === false) return null;
+      if (this.#tool === "center" || this.#tool === "baseline") {
+        const own = this.#tool;
+        this.#tool = "select";
+        return this.#start(null, { kind: "own", own, at: null });
+      }
       const at = snap(g, fromPage(g, point));
       if (this.#tool === "path" && this.#draft) {
         // A path's next point, and a new one to follow the pointer.
@@ -189,14 +198,18 @@ export class GraphicEditor {
         return this.#start(labelled, { kind: "label", part: labelled, from: point, to: point });
       }
     }
+    // A part under the pointer goes before the drawing's own centre, which
+    // the tool `center` places anywhere.
     const hit = partAt(g, point, this.#tolerance);
+    const own = hit === null || g.center?.written ? ownAt(g, point, this.#radius) : null;
+    if (own && this.#selected === null) return this.#start(null, { kind: "own", own, at: snap(g, g[own]!.at) });
     this.select(hit);
     if (hit === null || !g.parts[hit]!.movable) return null;
     const from = snap(g, fromPage(g, point));
     return this.#start(hit, { kind: "move", part: hit, from, moved: [0, 0] });
   }
 
-  #start(part: number, drag: Drag): Drag {
+  #start(part: number | null, drag: Drag): Drag {
     this.#group += 1;
     this.#frozen = this.#graphic;
     this.#selected = part;
@@ -232,6 +245,15 @@ export class GraphicEditor {
       const target = g.parts[drag.part]?.points[drag.point];
       if (!target) return;
       await this.#edit("Drag point", { op: "setPoint", point: target.range, x: at[0], y: at[1] });
+      next = { ...drag, at };
+    } else if (drag.kind === "own") {
+      const same = drag.own === "center" ? at[0] === drag.at?.[0] && at[1] === drag.at[1] : at[1] === drag.at?.[1];
+      if (same) return;
+      // Where the drawing is now, as for a new part.
+      const draw = { start: this.#at, end: this.#at };
+      await (drag.own === "center"
+        ? this.#edit("Move centre", { op: "setCenter", draw, x: at[0], y: at[1] })
+        : this.#edit("Move baseline", { op: "setBaseline", draw, y: at[1] }));
       next = { ...drag, at };
     } else {
       const dx = round(at[0] - drag.from[0] - drag.moved[0]);
@@ -276,6 +298,8 @@ export class GraphicEditor {
       this.#adding += 1;
     }
     return this.#run(async () => {
+      // One a tool places stands where the button is released, moved or not.
+      if (this.#drag?.kind === "own" && this.#drag.at === null && point) await this.#move(point);
       const drag = this.#drag;
       const g = this.#graphic;
       const frozen = this.#frozen ?? g;
@@ -322,6 +346,8 @@ export class GraphicEditor {
   setTool(tool: Tool) {
     // A drawing a function, loop or `#let` makes takes no new part.
     if (tool !== "select" && this.#graphic?.extendable === false) return;
+    // Nor is a centre or baseline written as an expression placed.
+    if ((tool === "center" || tool === "baseline") && !this.#graphic?.[tool]?.draggable) return;
     this.#tool = tool;
     this.#draft = null;
     // Delete takes the part selected, which drawing leaves none.

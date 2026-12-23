@@ -22,6 +22,11 @@
 //! line where it stands alone on it and with a call around it that shows
 //! nothing else (`#only("2-")[#arrow(..)]`).
 //!
+//! A drawing's own centre and baseline (SPEC §7.1) are fields of its `#draw`
+//! call: [`own_points`] reads them, and [`Transaction::graphic_set_center`]
+//! and [`Transaction::graphic_set_baseline`] write them, adding the field
+//! where the call does not give it.
+//!
 //! Which points a primitive gives:
 //!
 //! - `path`, `arrow`: each positional point, or the items of `points:`.
@@ -275,6 +280,32 @@ pub fn coordinate(value: f64) -> EcoString {
 /// A point as a drag writes it: `(1.5, 3)`.
 pub fn point_text(x: f64, y: f64) -> EcoString {
     eco_format!("({}, {})", coordinate(x), coordinate(y))
+}
+
+/// The own points a `#draw` call gives (SPEC §7.1), as [`own_points`] reads
+/// them: for each, whether it is written, and as a literal, which a drag
+/// may replace.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OwnPoints {
+    /// `center: (x, y)`: `None` where the call does not give it.
+    pub center: Option<bool>,
+    /// `baseline: y`: `None` where the call does not give it.
+    pub baseline: Option<bool>,
+}
+
+/// Reads the own points of the `#draw` call at or around `draw` in a
+/// source's tree and text.
+pub fn own_points(root: &SyntaxNode, text: &str, draw: Range<usize>) -> OwnPoints {
+    let root = LinkedNode::new(root);
+    let Some(call) = draw_call(&root, text, &(draw.start..draw.start)) else {
+        return OwnPoints::default();
+    };
+    let (_, named) = args(&call);
+    let field = |name: &str| named.iter().find(|(n, _)| n == name).map(|(_, v)| v);
+    OwnPoints {
+        center: field("center").map(|v| point(v).value.is_some()),
+        baseline: field("baseline").map(|v| number(v).is_some()),
+    }
 }
 
 /// Checks that coordinates are ones a drawing takes.
@@ -633,6 +664,49 @@ fn indent_at(text: &str, at: usize) -> &str {
 }
 
 impl Transaction<'_> {
+    /// Sets the own centre of the drawing whose `#draw` call is at or around
+    /// `draw`, in its units (`center: (1.5, 0)`, SPEC §7.1). Refused where
+    /// the call gives one that is no literal, and for a drawing made more
+    /// than once ([`repeats`]).
+    pub fn graphic_set_center(
+        &mut self,
+        draw: Range<usize>,
+        x: f64,
+        y: f64,
+    ) -> Result<(), EditError> {
+        check(x, y)?;
+        self.set_own_point(draw, "center", |own| own.center, &point_text(x, y))
+    }
+
+    /// Sets the own baseline of the drawing whose `#draw` call is at or
+    /// around `draw`, a height in its units (`baseline: 0.5`), as
+    /// [`Self::graphic_set_center`] sets its centre.
+    pub fn graphic_set_baseline(&mut self, draw: Range<usize>, y: f64) -> Result<(), EditError> {
+        check(0.0, y)?;
+        self.set_own_point(draw, "baseline", |own| own.baseline, &coordinate(y))
+    }
+
+    fn set_own_point(
+        &mut self,
+        draw: Range<usize>,
+        field: &str,
+        written: impl Fn(OwnPoints) -> Option<bool>,
+        value: &str,
+    ) -> Result<(), EditError> {
+        check_range(self.text(), &draw)?;
+        single(self.source().root(), draw.start)?;
+        if written(own_points(self.source().root(), self.text(), draw.clone())) == Some(false) {
+            return Err(EditError::NotAPoint(draw.start));
+        }
+        let call = {
+            let root = LinkedNode::new(self.source().root());
+            draw_call(&root, self.text(), &(draw.start..draw.start))
+                .and_then(|node| self.id_of(node.span()))
+                .ok_or(EditError::NotADrawing(draw.start))?
+        };
+        self.set_field(call, field, value)
+    }
+
     /// Writes a new primitive at the end of the body of the `#draw` call
     /// at or around `draw`, on a line of its own at the indentation of the
     /// body's lines. Answers the bytes of its call (without its `#`), as a

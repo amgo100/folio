@@ -59,6 +59,18 @@ export interface GraphicPart {
   rules: PartRule[];
 }
 
+/** A point of a drawing's own (SPEC §7.1): its centre, or where its baseline starts. */
+export interface OwnPoint {
+  /** Its coordinates in the drawing's units. */
+  at: [number, number];
+  /** Where it stands on the page. */
+  page: PagePoint;
+  /** Whether the drawing's call gives it; else it is the middle or the foot of its box. */
+  written: boolean;
+  /** Whether a drag can write it. */
+  draggable: boolean;
+}
+
 /** A drawing as an editor edits it (`Project.graphic`). */
 export interface Graphic {
   path: string;
@@ -79,6 +91,10 @@ export interface Graphic {
    * taken as true where a core does not say).
    */
   extendable?: boolean;
+  /** Its own centre (API 0.2.53). */
+  center?: OwnPoint;
+  /** Its own baseline, at the left of its box (API 0.2.53). */
+  baseline?: OwnPoint;
 }
 
 /** A primitive a drawing gains, in its units (API 0.2.37). */
@@ -89,12 +105,14 @@ export type NewPrimitive =
   | { kind: "arrow"; from: [number, number]; to: [number, number] }
   | { kind: "label"; at: [number, number]; text: string };
 
-/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.37). */
+/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.37), or the drawing's own centre or baseline set (API 0.2.53). */
 export type GraphicOp =
   | { op: "setPoint"; point: ByteRange; x: number; y: number }
   | { op: "move"; call: ByteRange; dx: number; dy: number }
   | { op: "add"; draw: ByteRange; primitive: NewPrimitive }
-  | { op: "delete"; call: ByteRange };
+  | { op: "delete"; call: ByteRange }
+  | { op: "setCenter"; draw: ByteRange; x: number; y: number }
+  | { op: "setBaseline"; draw: ByteRange; y: number };
 
 /** One replacement of an edit, in the text before it. */
 export interface Replacement { start: number; end: number; text: string }

@@ -289,3 +289,55 @@ test("a double click draws once; parts and drawings code makes are left alone", 
   assert.equal(await plain.remove(), false);
   assert.equal(core.calls.filter((c) => c.op.op === "delete").length, 0);
 });
+
+test("the own centre and baseline are dragged, or placed by their tools", async () => {
+  // As `Project.graphic` gives them from API 0.2.53, unwritten: the middle and the foot of the box.
+  const { frame } = graphic;
+  const own = (at, page, more = {}) => ({ at, page, written: false, draggable: true, ...more });
+  const foot = frame.y + frame.height;
+  const unset = {
+    ...graphic,
+    center: own(fromPage(graphic, { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 }), { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 }),
+    baseline: own(fromPage(graphic, { x: frame.x, y: foot }), { x: frame.x, y: foot }),
+  };
+  const make = async (g) => {
+    const core = { ...scripted() };
+    core.graphic = () => g;
+    const editor = new GraphicEditor(core, "main.fol");
+    await editor.open(3);
+    return { core, editor };
+  };
+  const draw = { start: graphic.call.start + 1, end: graphic.call.start + 1 };
+  // The grip at the left end of the baseline; a press alone writes nothing.
+  let { core, editor } = await make(unset);
+  const grip = { x: frame.x - 5, y: foot };
+  assert.equal(editor.pointerDown(0, grip).own, "baseline");
+  await editor.pointerMove({ x: grip.x + 40, y: grip.y });
+  await editor.pointerUp(grip);
+  assert.equal(core.calls.length, 0, "along the line writes nothing");
+  editor.pointerDown(0, grip);
+  await editor.pointerMove(toPage(graphic, [-1, 0]));
+  await editor.pointerUp();
+  assert.deepEqual(core.calls.map((c) => c.op), [{ op: "setBaseline", draw, y: 0 }]);
+  // Over the block, a press takes the block, not the centre nobody has
+  // written; the tool places it there, and a written one is dragged.
+  const inBlock = toPage(graphic, [1, 0.5]);
+  ({ core, editor } = await make({ ...unset, center: own([1, 0.5], inBlock) }));
+  assert.equal(editor.pointerDown(0, inBlock).kind, "move");
+  await editor.pointerUp();
+  editor.setTool("center");
+  assert.equal(editor.pointerDown(0, inBlock).own, "center");
+  assert.equal(editor.state.tool, "select");
+  await editor.pointerUp(inBlock);
+  assert.deepEqual(core.calls.map((c) => c.op), [{ op: "setCenter", draw, x: 1, y: 0.5 }]);
+  ({ core, editor } = await make({ ...unset, center: own([1, 0.5], inBlock, { written: true }) }));
+  assert.equal(editor.pointerDown(0, inBlock).own, "center");
+  await editor.pointerUp(inBlock);
+  assert.equal(core.calls.length, 0);
+  // One the source computes is neither dragged nor placed.
+  ({ core, editor } = await make({ ...unset, center: own([1, 0.5], inBlock, { written: true, draggable: false }) }));
+  assert.equal(editor.pointerDown(0, inBlock).kind, "move");
+  await editor.pointerUp();
+  editor.setTool("center");
+  assert.equal(editor.state.tool, "select");
+});

@@ -347,3 +347,90 @@ fn a_smooth_path_and_a_call_made_twice() {
     assert!(!g.extendable);
     assert!(g.parts.iter().all(|p| !p.deletable));
 }
+
+/// A drawing's own centre and baseline (SPEC §7.1, #965): the middle and
+/// the foot of its box until its call gives them, written by a drag, and
+/// left alone where the call computes them.
+#[test]
+fn a_drawings_own_centre_and_baseline_are_written_by_dragging() {
+    let mut world = world_with(MANIFEST);
+    let mut editor = Editor::new();
+    editor.open(&world, "main.fol").unwrap();
+    let g = read(&world);
+    let (frame, middle, foot) = (g.frame, g.center, g.baseline);
+    assert!(!middle.written && middle.draggable && !foot.written && foot.draggable);
+    let half = |a: Abs, b: Abs| a + b / 2.0;
+    assert!(close(
+        middle.page,
+        Point::new(
+            half(frame.origin.x, frame.size.width),
+            half(frame.origin.y, frame.size.height)
+        )
+    ));
+    assert!(close(
+        foot.page,
+        Point::new(frame.origin.x, frame.origin.y + frame.size.height)
+    ));
+    let mut set = |world: &mut World, y: f64| {
+        let draw = read(world).call;
+        editor
+            .transact(world, "main.fol", "Move centre", None, |tx| {
+                tx.graphic_set_center(draw.clone(), 1.5, y)
+            })
+            .unwrap();
+        let draw = read(world).call;
+        editor
+            .transact(world, "main.fol", "Move baseline", None, |tx| {
+                tx.graphic_set_baseline(draw.clone(), y)
+            })
+            .unwrap();
+    };
+    set(&mut world, 0.75);
+    set(&mut world, -0.5);
+    assert_eq!(
+        text(&world, "main.fol"),
+        FBD.replace(
+            "#draw(unit: 1cm)",
+            "#draw(unit: 1cm, center: (1.5, -0.5), baseline: -0.5)"
+        )
+    );
+    let g = read(&world);
+    assert_eq!(g.center.at, [1.5, -0.5]);
+    assert_eq!(g.baseline.at[1], -0.5);
+    assert!(g.center.written && g.baseline.written);
+    assert!(close(g.center.page, g.to_page([1.5, -0.5])));
+    // Still where the page draws the block's corner.
+    let corner = g.to_page([3.0, 1.5]);
+    assert!(drawn_points(&world).iter().any(|p| close(*p, corner)));
+
+    // One written as an expression, and one of a drawing a function makes.
+    for (source, at) in [
+        (
+            "#let y = 1\n#draw(baseline: y, center: (0, y))[#arrow((0, 0), (1, 0))]\n",
+            "draw(",
+        ),
+        (
+            "#let f() = draw(baseline: 1)[#arrow((0, 0), (1, 0))]\n#f()\n",
+            "draw(",
+        ),
+    ] {
+        world.set_source("main.fol", source).unwrap();
+        let g = graphic(
+            &world,
+            Target::Pdf,
+            None,
+            "main.fol",
+            source.find(at).unwrap() + 1,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(!g.center.draggable && !g.baseline.draggable, "{source}");
+        assert!(g.baseline.written);
+        let mut editor = Editor::new();
+        editor.open(&world, "main.fol").unwrap();
+        let refused = editor.transact(&mut world, "main.fol", "Move", None, |tx| {
+            tx.graphic_set_baseline(g.call.clone(), 0.0)
+        });
+        assert!(refused.is_err(), "{source}");
+    }
+}

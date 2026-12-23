@@ -2,13 +2,14 @@
 // `@folio/viewer`'s overlay (`Overlay`, `Mark`), so that a host hands them
 // to its page as it hands the core's: the drawing's frame dashed, the
 // selected part's bounds outlined, a square at each point a drag can
-// write, while a label is dragged, where it goes, and a primitive being
+// write, a small cross at the drawing's own centre and a line at its
+// baseline with a square to drag it by, while a label is dragged, where it goes, and a primitive being
 // drawn as its bounds and points. Types only from the
 // viewer: they are written here structurally, so this package depends on
 // nothing.
 
 import type { GraphicEditorState } from "./editor.ts";
-import { toPage } from "./geometry.ts";
+import { BASELINE_REACH, toPage } from "./geometry.ts";
 import type { PageRect } from "./types.ts";
 
 /** A mark of `@folio/viewer`'s overlay that this package makes. */
@@ -31,6 +32,9 @@ export interface GraphicOverlayOptions {
   /** The side of a point's square, in points. */
   handle?: number;
 }
+
+/** Half the length of the arms of the centre's cross, in points. */
+const CROSS = 4;
 
 const NONE = { source: 0n, instance: 0n };
 
@@ -56,6 +60,18 @@ export function graphicOverlay(state: GraphicEditorState, options: GraphicOverla
   const side = options.handle ?? 5;
   const square = (x: number, y: number): PageRect => ({ x: x - side / 2, y: y - side / 2, width: side, height: side });
   const marks: GraphicMark[] = [{ kind: "handle", handle: "breadcrumb", rect: g.frame, span: NONE, element: "draw" }];
+  const own = (rect: PageRect) => marks.push({ kind: "handle", handle: "snap", rect, span: NONE, element: "draw" });
+  if (g.center) {
+    const { x, y } = g.center.page;
+    own({ x: x - CROSS, y, width: 2 * CROSS, height: 0 });
+    own({ x, y: y - CROSS, width: 0, height: 2 * CROSS });
+  }
+  if (g.baseline) {
+    const { y } = g.baseline.page;
+    const left = g.frame.x - BASELINE_REACH;
+    own({ x: left, y, width: g.frame.width + 2 * BASELINE_REACH, height: 0 });
+    if (g.baseline.draggable) own(square(left, y));
+  }
   const part = state.selected !== null ? g.parts[state.selected] : undefined;
   if (part) {
     const box = bounds(part.outline);

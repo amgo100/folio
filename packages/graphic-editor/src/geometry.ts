@@ -82,3 +82,14 @@ export function pointAt(part: GraphicPart, p: PagePoint, radius = 5): number | n
   });
   return best;
 }
+
+/** How far past a drawing's box the line of its baseline reaches at either side, in points: its grip is at the left end. */
+export const BASELINE_REACH = 5;
+
+/** Which of a drawing's own points is within `radius` of `p` and can be dragged: its centre, the grip of its baseline, or neither. */
+export function ownAt(graphic: Graphic, p: PagePoint, radius = 5): "center" | "baseline" | null {
+  const { center, baseline, frame } = graphic;
+  if (center?.draggable && Math.hypot(p.x - center.page.x, p.y - center.page.y) <= radius) return "center";
+  if (baseline?.draggable && Math.hypot(p.x - (frame.x - BASELINE_REACH), p.y - baseline.page.y) <= radius) return "baseline";
+  return null;
+}

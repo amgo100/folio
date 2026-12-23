@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use folio::Point;
 use folio::edit::graphic::NewPrimitive;
-use folio::graphic::{Graphic, Part};
+use folio::graphic::{Graphic, OwnPoint, Part};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -58,6 +58,24 @@ pub enum GraphicOp {
     Delete {
         /// The call's bytes.
         call: Range<usize>,
+    },
+    /// `{"op": "setCenter", "draw": {start, end}, "x": 1.5, "y": 0}`: the
+    /// drawing's own centre (API 0.2.53).
+    SetCenter {
+        /// The `#draw` call's bytes.
+        draw: Range<usize>,
+        /// Its `x`, in the drawing's units.
+        x: f64,
+        /// Its `y`.
+        y: f64,
+    },
+    /// `{"op": "setBaseline", "draw": {start, end}, "y": 0.5}`: the
+    /// drawing's own baseline (API 0.2.53).
+    SetBaseline {
+        /// The `#draw` call's bytes.
+        draw: Range<usize>,
+        /// Its height, in the drawing's units.
+        y: f64,
     },
 }
 
@@ -134,6 +152,15 @@ fn point(p: Point) -> Value {
     json!({ "x": p.x.to_pt(), "y": p.y.to_pt() })
 }
 
+fn own_json(p: &OwnPoint) -> Value {
+    json!({
+        "at": p.at,
+        "page": point(p.page),
+        "written": p.written,
+        "draggable": p.draggable,
+    })
+}
+
 fn part_json(part: &Part) -> Value {
     json!({
         "element": part.element.as_str(),
@@ -167,13 +194,15 @@ fn part_json(part: &Part) -> Value {
 }
 
 /// A drawing as JSON: `{ path, call, page, frame, origin, unit, grid, parts,
-/// extendable }`, `frame` its box on the page (`{ x, y, width, height }`), `origin`
+/// extendable, center, baseline }`, `frame` its box on the page (`{ x, y, width, height }`), `origin`
 /// where its point `(0, 0)` stands, `unit` the length of its units in
 /// points along `x` and `y`, `grid` the grid drags snap to in its units,
 /// and each part `{ element, classes, label, call, geometry, outline,
 /// closed, labelBox, points, movable, deletable, rules }`, each point `{ at: [x, y],
 /// page: { x, y }, range, draggable }`, each rule `{ selector, path,
-/// range, properties }`, highest priority first.
+/// range, properties }`, highest priority first. `center` and `baseline`
+/// are its own points (SPEC §7.1), or the middle and the foot of its box:
+/// `{ at, page, written, draggable }`.
 pub fn graphic_json(graphic: &Graphic) -> Value {
     json!({
         "path": graphic.path.as_str(),
@@ -190,6 +219,8 @@ pub fn graphic_json(graphic: &Graphic) -> Value {
         "grid": graphic.grid,
         "parts": graphic.parts.iter().map(part_json).collect::<Vec<_>>(),
         "extendable": graphic.extendable,
+        "center": own_json(&graphic.center),
+        "baseline": own_json(&graphic.baseline),
     })
 }
 
@@ -328,6 +359,8 @@ impl Editing {
                     .graphic_add(draw.clone(), &NewPrimitive::from(primitive))
                     .map(drop),
                 GraphicOp::Delete { call } => tx.graphic_delete(call.clone()),
+                GraphicOp::SetCenter { draw, x, y } => tx.graphic_set_center(draw.clone(), *x, *y),
+                GraphicOp::SetBaseline { draw, y } => tx.graphic_set_baseline(draw.clone(), *y),
             })
             .map_err(error)?;
         self.event(path, changes)
