@@ -196,13 +196,14 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
             grid("", "speed"),
             "#grid(column-tracks: (4cm, 1fr))[\n| $v$ = | x |\n]\n\n".into(),
             "#grid(column-tracks: (auto, 1fr))[\n| $v = s \\/ t$ | x |\n| $v$ | x |\n]\n\n".into(),
+            "#grid(column-tracks: (auto, 1fr))[\n#cell[\n$v$ =\n\n$v$\n]\n#cell[x]\n]\n\n".into(),
         ]
         .concat(),
     );
     let (document, _, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let tables = tables(&document);
-    assert_eq!(tables.len(), 7);
+    assert_eq!(tables.len(), 8);
     // Half of 11pt at each side.
     let full = 110;
     let sides: Vec<_> = tables.iter().map(|t| cell_sides(t)).collect();
@@ -221,7 +222,13 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
     assert_eq!(sides[4], [None, None, None]);
     assert_eq!(sides[5], [None, None]);
     // Of a column, the cell that is as wide as it.
-    assert!(sides[6][0].is_some() && sides[6][2].is_none(), "{sides:?}");
+    // Word centres a formula alone in its cell, which gives on both sides.
+    let (left, right) = sides[6][0].unwrap();
+    assert!(left == right && left < full, "{left} {right}");
+    assert_eq!(sides[6][2], None);
+    // Beside text it goes with the text, which stays where it is.
+    let (left, right) = sides[7][0].unwrap();
+    assert!(left == full && (40..70).contains(&right), "{left} {right}");
     // The columns are those of the same grid without a formula's allowance.
     let widths = columns(tables[0]);
     assert!(widths.iter().sum::<u32>().abs_diff(9071) <= 2, "{widths:?}");

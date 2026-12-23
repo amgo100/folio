@@ -27,7 +27,7 @@ use std::ops::Range;
 use folio_component::{Abs, Location, Paint, Stroke, Value};
 use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Lines, Place, Sides};
 use folio_core::style::ComputedStyle;
-use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
+use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow, TextObject};
 use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
@@ -749,9 +749,12 @@ fn formula_room(
     }
     impl Needs {
         /// `None` where its sides are not those of the lines before it.
-        fn line(&mut self, lacking: u32, open: (bool, bool)) -> Option<()> {
+        /// A formula Word centres has none of its own (`open`): it goes
+        /// with the text beside it.
+        fn line(&mut self, lacking: u32, open: Option<(bool, bool)>) -> Option<()> {
             self.lacking = self.lacking.max(lacking);
-            (*self.open.get_or_insert(open) == open).then_some(())
+            open.is_none_or(|open| *self.open.get_or_insert(open) == open)
+                .then_some(())
         }
     }
     fn lacks(width: Abs, slot: Abs) -> u32 {
@@ -803,7 +806,7 @@ fn formula_room(
             if display.whole.is_some() || display.lines.iter().any(Option::is_some) {
                 return None;
             }
-            needs.line(lacks(display.math.width, inner), (true, true))?;
+            needs.line(lacks(display.math.width, inner), None)?;
         }
         block
             .children
@@ -818,8 +821,24 @@ fn formula_room(
         if cx.run_ins.laid(index) != (index, 0) || paragraph.trailer.is_some() {
             return None;
         }
-        let open = room_sides(super::styles::paragraph_format(cx.props, &paragraph.style).align);
         let text = &paragraph.paragraph.text;
+        // Word centres a formula that is alone in its paragraph, whatever
+        // its alignment, but not a quantity, which is written as text.
+        let written = |object: &TextObject| {
+            object.math.is_some_and(|chunk| {
+                let formula = &cx.collected.maths[chunk.formula].formula;
+                super::body::lone_quantity(formula).is_none() && folio_ooxml::omml::fits(formula)
+            })
+        };
+        let alone = !paragraph.objects.is_empty()
+            && paragraph.objects.len() == text.chars().count()
+            && paragraph.objects.iter().all(written);
+        let open = match alone {
+            true => None,
+            false => Some(room_sides(
+                super::styles::paragraph_format(cx.props, &paragraph.style).align,
+            )),
+        };
         for (i, line) in laid.lines.iter().enumerate() {
             let ended =
                 i + 1 == laid.lines.len() || text.get(line.range.clone())?.ends_with('\u{2028}');
@@ -844,7 +863,7 @@ fn formula_room(
         open: None,
     };
     walk(cx, lines, cell, true, width, &mut needs)?;
-    Some((needs.lacking, needs.open?)).filter(|(lacking, _)| *lacking > 0)
+    Some((needs.lacking, needs.open.unwrap_or((true, true)))).filter(|(lacking, _)| *lacking > 0)
 }
 
 /// The columns, cells' places, rows and header rows of a grid, as the
