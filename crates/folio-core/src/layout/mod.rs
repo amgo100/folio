@@ -683,19 +683,21 @@ fn input_with<'a>(
             .iter()
             .map(|s| {
                 let size = length(&s.style, props, "font-size");
-                let (ascent, descent) = s
+                let heights = s
                     .face
                     .and_then(|face| metrics.get(face))
-                    .unwrap_or((FALLBACK_ASCENT, FALLBACK_DESCENT));
+                    .unwrap_or(FALLBACK_HEIGHTS);
                 // Raised text makes its line reach higher, lowered text
                 // lower (SPEC §5.2).
                 let shift = length(&s.style, props, "baseline-shift");
                 SegmentMetrics {
                     size,
                     tracking: length(&s.style, props, "tracking"),
-                    ascent: (size * ascent + shift).max(Abs::zero()),
-                    descent: (size * descent - shift).max(Abs::zero()),
+                    ascent: (size * heights.ascent + shift).max(Abs::zero()),
+                    descent: (size * heights.descent - shift).max(Abs::zero()),
                     shift,
+                    cap_height: size * heights.cap_height,
+                    x_height: size * heights.x_height,
                     gap: s.gap,
                 }
             })
@@ -710,9 +712,18 @@ fn input_with<'a>(
 }
 
 /// The ascent and descent of faces in ems, each read once.
+/// The heights of a face, in ems.
+#[derive(Debug, Copy, Clone)]
+struct FaceHeights {
+    ascent: f64,
+    descent: f64,
+    cap_height: f64,
+    x_height: f64,
+}
+
 struct FaceMetrics<'a> {
     fonts: &'a Fonts,
-    faces: HashMap<usize, Option<(f64, f64)>>,
+    faces: HashMap<usize, Option<FaceHeights>>,
 }
 
 impl<'a> FaceMetrics<'a> {
@@ -723,20 +734,28 @@ impl<'a> FaceMetrics<'a> {
         }
     }
 
-    fn get(&mut self, face: usize) -> Option<(f64, f64)> {
+    fn get(&mut self, face: usize) -> Option<FaceHeights> {
         let fonts = self.fonts;
         *self.faces.entry(face).or_insert_with(|| {
             let font = fonts.faces()[face].font()?;
             let m = font.metrics();
-            Some((m.to_em(m.ascender), -m.to_em(m.descender)))
+            Some(FaceHeights {
+                ascent: m.to_em(m.ascender),
+                descent: -m.to_em(m.descender),
+                cap_height: m.to_em(m.cap_height),
+                x_height: m.to_em(m.x_height),
+            })
         })
     }
 }
 
-/// The ascent of a segment without a face, in ems.
-const FALLBACK_ASCENT: f64 = 0.8;
-/// Its descent.
-const FALLBACK_DESCENT: f64 = 0.2;
+/// The heights of a segment without a face.
+const FALLBACK_HEIGHTS: FaceHeights = FaceHeights {
+    ascent: 0.8,
+    descent: 0.2,
+    cap_height: 0.7,
+    x_height: 0.5,
+};
 
 /// How far past the end of its line the hung text of the paragraph at
 /// `index` of the build's text reaches (`trailer-position: margin`, SPEC
@@ -835,6 +854,9 @@ pub mod codes {
     /// A margin note set below its anchor, past a block that reaches into
     /// the margin column, or after the one it is anchored in (SPEC §7.6).
     pub const NOTE_DISPLACED: &str = "note-displaced";
+    /// An `align-point: baseline(<part>)` on an element without that part,
+    /// which stands by its own first baseline (SPEC §7.1).
+    pub const ALIGN_POINT: &str = "align-point";
     /// A block whose `extend` asks for a margin column one of its pages
     /// does not have on that side, where it keeps the body's width (SPEC
     /// §7.1).

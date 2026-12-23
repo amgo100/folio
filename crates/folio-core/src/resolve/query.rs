@@ -27,7 +27,7 @@ use folio_math::NumberFormat;
 use folio_syntax::Span;
 
 use crate::diag::Diagnostic;
-use crate::eval::{Element, Node, Value};
+use crate::eval::{Element, NODE, Node, Value};
 
 /// What a query element resolved to.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -99,10 +99,27 @@ impl Entry {
         )
     }
 
+    /// What the entry costs where it is listed, in the bytes placed
+    /// content counts ([`crate::eval::Content::placed_size`]).
+    pub(super) fn placed_size(&self) -> u64 {
+        let marker = self.marker.as_ref().map_or(0, EcoString::len);
+        NODE + marker as u64 + placed_size(&self.title)
+    }
+
     /// The title's text, with its formulas as their readings.
     pub fn title_text(&self) -> EcoString {
         pieces_text(&self.title)
     }
+}
+
+/// What pieces cost where they are shown, in the bytes placed content
+/// counts ([`crate::eval::Content::placed_size`]).
+pub(super) fn placed_size(pieces: &[TitlePiece]) -> u64 {
+    let sizes = pieces.iter().map(|piece| match piece {
+        TitlePiece::Text(text) => NODE + text.len() as u64,
+        TitlePiece::Formula { math, reading } => math.placed_size() + reading.len() as u64,
+    });
+    sizes.sum()
 }
 
 /// The text of pieces, with their formulas as their readings.

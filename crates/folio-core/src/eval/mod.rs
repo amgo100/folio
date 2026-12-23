@@ -180,6 +180,7 @@ pub use self::value::{
     Angle, Applied, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, Length, Module,
     NativeFunc, Scope, Value,
 };
+pub(crate) use self::value::{LONG, NODE};
 pub(crate) use self::vm::float_spelling;
 
 use self::error::Stop;

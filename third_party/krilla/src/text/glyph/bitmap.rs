@@ -2,10 +2,18 @@ use skrifa::bitmap::{BitmapData, BitmapFormat, BitmapGlyph, Origin};
 use skrifa::MetadataProvider;
 
 use crate::geom::{Size, Transform};
-use crate::graphics::image::Image;
+use crate::graphics::image::{png_size, Image};
 use crate::surface::Surface;
 use crate::text::Font;
 use crate::text::GlyphId;
+
+/// Folio: the pixels a bitmap glyph may have, 2,048 × 2,048: 32 MB decoded
+/// at most.
+const MAX_PIXELS: u64 = 1 << 22;
+
+/// Folio: the pixels a document's bitmap glyphs may have together, each
+/// glyph once however often it is set.
+const MAX_DOCUMENT_PIXELS: u64 = 1 << 27;
 
 pub(crate) fn has_bitmap_data(font: &Font, glyph: GlyphId) -> bool {
     // We only support PNG.
@@ -31,7 +39,25 @@ pub(crate) fn draw_glyph(font: Font, glyph: GlyphId, surface: &mut Surface) -> O
 
     match bitmap_glyph.data {
         BitmapData::Png(data) => {
-            let image = Image::from_png(data.to_vec().into(), false).ok()?;
+            // Folio: a larger strike is not decoded, since a small file can
+            // hold a PNG that takes gigabytes decoded.
+            let key = (font.clone(), glyph);
+            let image = match surface.sc.bitmap_glyphs.get(&key) {
+                Some(image) => image.clone(),
+                None => {
+                    let (width, height) = png_size(data)?;
+                    let pixels = u64::from(width) * u64::from(height);
+                    if pixels > MAX_PIXELS
+                        || surface.sc.bitmap_pixels + pixels > MAX_DOCUMENT_PIXELS
+                    {
+                        return None;
+                    }
+                    surface.sc.bitmap_pixels += pixels;
+                    let image = Image::from_png(data.to_vec().into(), false).ok()?;
+                    surface.sc.bitmap_glyphs.insert(key, image.clone());
+                    image
+                }
+            };
             let size = Size::from_wh(image.size().0 as f32, image.size().1 as f32).unwrap();
 
             // Adapted from vello.
