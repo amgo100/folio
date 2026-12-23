@@ -947,6 +947,9 @@ fn the_line_above_footnotes_stands_where_the_pdf_has_it() {
     // text.
     let height = room(line);
     assert!((80..180).contains(&height), "{line}");
+    // 6pt below the text, in the note's own space: lowered.
+    let xml = part(&parts, "word/footnotes.xml");
+    assert!(xml.contains(r#"<w:position w:val="-"#), "{xml}");
     // More leading leaves less room.
     let loose = format!("{end}footnote paragraph {{ leading: 0.8em; }}\n");
     let (parts, _) = compile(&world(&loose, text));

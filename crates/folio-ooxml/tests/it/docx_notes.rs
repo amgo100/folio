@@ -233,10 +233,22 @@ fn the_line_above_the_notes_says_where_it_stands() {
         footnote_separator: NoteSeparator {
             right: true,
             inset: Some(3000),
+            height: 100,
+            continued: 80,
             ..NoteSeparator::default()
         },
         ..document()
     });
+    // Each as high as asked, both lines 6pt below the text: 0.7pt down their
+    // own lines, lowered by what their paragraphs lack.
+    for (before, lowered) in [(80, 3), (60, 5)] {
+        let spacing = format!(r#"<w:spacing w:before="{before}" w:after="0" w:line="20""#);
+        let position = format!(r#"<w:position w:val="-{lowered}"/>"#);
+        assert!(
+            right.contains(&spacing) && right.contains(&position),
+            "{right}"
+        );
+    }
     let inset = r#"<w:ind w:left="3000" w:right="0" w:firstLine="0"/><w:jc w:val="right"/>"#;
     assert_eq!(right.matches(inset).count(), 2, "{right}");
 }

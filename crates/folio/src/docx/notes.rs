@@ -33,7 +33,7 @@ use folio_ooxml::docx::drawing::{
 };
 use folio_ooxml::docx::{
     Block, Docx, Inline, LineHeight, NoteFormat, NoteMark, NoteNumbering, NoteSeparator, Paragraph,
-    Restart, Run, VertAlign,
+    ParagraphFormat, Restart, Run, VertAlign,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
@@ -1325,8 +1325,10 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
     docx.omitted.append(&mut cx.omitted);
     docx.footnotes = footnotes;
     docx.footnote_numbering = numbering;
-    let first = order.first().and_then(|&(old, _)| pending.get(old));
-    docx.footnote_separator = separator(cx, first, docx);
+    let firsts: Vec<Option<usize>> = (order.iter())
+        .map(|&(old, _)| pending.get(old)?.first)
+        .collect();
+    docx.footnote_separator = separator(cx, &firsts, docx);
     for section in &mut docx.sections {
         section.footnotes = numbering;
     }
@@ -1426,36 +1428,48 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
 }
 
 /// The line above the footnotes where Folio's layout draws it (D-1925-1),
-/// measured at `first`, the document's first footnote: Word has one line
-/// for the whole document. As long as Folio's where every section's text is
-/// as wide, else as long as Word draws it.
-fn separator(cx: &mut Cx<'_>, first: Option<&Note>, docx: &Docx) -> NoteSeparator {
+/// for `notes`, the document's footnotes in order. Word has one for the
+/// whole document, measured at the first note, and one above a note that
+/// goes on from the page before, measured at the first of several lines. As
+/// long as Folio's where every section's text is as wide, else as long as
+/// Word draws it.
+fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSeparator {
     use folio_core::layout::{NOTE_RULE_ABOVE, NOTE_SKIP, note_rule_length};
-    let index = first.and_then(|note| note.first);
-    let line = index.and_then(|index| {
-        let lines = super::grid::lines(cx)?.paragraphs.get(index)?;
-        lines.lines.first().map(|l| twips(l.ascent + l.descent))
-    });
-    let paragraph = docx.footnotes.first().and_then(|f| match f.blocks.first() {
-        Some(Block::Paragraph(paragraph)) => Some(paragraph),
-        _ => None,
-    });
-    // What Word sets above the first line of the notes and Folio, which
-    // drops it at the top of their area, does not: the space before the
-    // note, and what a line at least so high has beyond its text.
-    let above = paragraph.map_or(0, |paragraph| {
-        let exact = super::body::in_effect(paragraph, &docx.styles, |f| f.line_exact);
-        let least = super::body::in_effect(paragraph, &docx.styles, |f| match f.line {
+    let lines = super::grid::lines(cx);
+    // How high the text of line `line` of note `at` is in Folio.
+    let text = |at: usize, line: usize| {
+        let paragraph = lines?.paragraphs.get((*notes.get(at)?)?)?;
+        let line = paragraph.lines.get(line)?;
+        Some(twips(line.ascent + line.descent))
+    };
+    // What Word sets above that line at the top of the notes and Folio,
+    // which drops it there, does not: what a line at least so high has
+    // beyond its text, and above a note's first line the space before it.
+    let above = |at: usize, line: usize| {
+        let Some(Block::Paragraph(paragraph)) =
+            (docx.footnotes.get(at)).and_then(|note| note.blocks.first())
+        else {
+            return 0;
+        };
+        let effect = |get: fn(&ParagraphFormat) -> Option<u32>| {
+            super::body::in_effect(paragraph, &docx.styles, get)
+        };
+        let least = effect(|f| match f.line {
             Some(LineHeight::AtLeast(least)) => Some(least),
             _ => None,
         });
-        let before = super::body::in_effect(paragraph, &docx.styles, |f| f.space_before);
-        let extra = match (exact, least, line) {
-            (None, Some(least), Some(line)) => least.saturating_sub(line),
+        let extra = match (effect(|f| f.line_exact), least, text(at, line)) {
+            (None, Some(least), Some(text)) => least.saturating_sub(text),
             _ => 0,
         };
-        before.unwrap_or(0) + extra
-    });
+        match line {
+            0 => extra + effect(|f| f.space_before).unwrap_or(0),
+            _ => extra,
+        }
+    };
+    let long = (0..notes.len()).find(|at| text(*at, 1).is_some());
+    let height = twips(NOTE_SKIP).saturating_sub(above(0, 0));
+    let continued = long.map_or(height, |at| twips(NOTE_SKIP).saturating_sub(above(at, 1)));
     let mut widths = docx.sections.iter().map(|s| match &s.columns {
         None => Some(s.page.text_width()),
         Some(_) => None,
@@ -1469,12 +1483,14 @@ fn separator(cx: &mut Cx<'_>, first: Option<&Note>, docx: &Docx) -> NoteSeparato
         twips(Abs::pt(width) - note_rule_length(Abs::pt(width)))
     });
     // At the side the first note's language starts at, as in layout.
-    let right = index
+    let first = notes.first().copied().flatten();
+    let right = first
         .and_then(|index| cx.collected.paragraphs.get(index))
         .and_then(|p| p.paragraph.segments.first()?.lang.as_ref())
         .is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl);
     NoteSeparator {
-        height: twips(NOTE_SKIP).saturating_sub(above),
+        height,
+        continued,
         rule: twips(NOTE_SKIP - NOTE_RULE_ABOVE),
         right,
         inset,

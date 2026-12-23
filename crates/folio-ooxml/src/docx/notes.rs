@@ -213,14 +213,14 @@ impl NoteNumbering {
 pub struct NoteSeparator {
     /// How much room it takes between the text and the notes.
     pub height: u32,
-    /// How far below the top of that room it stands, as far as the room
-    /// goes.
+    /// How much it takes above a note that goes on from the page before.
+    pub continued: u32,
+    /// How far below the text it stands.
     pub rule: u32,
     /// Whether it starts at the right of the text, not at the left.
     pub right: bool,
     /// How much shorter than the text it is, `None` for as long as Word
-    /// draws it: two inches, and across the text above a note that goes on
-    /// from the page before.
+    /// draws it: two inches, or the text's width where that is less.
     pub inset: Option<u32>,
 }
 
@@ -229,6 +229,7 @@ impl Default for NoteSeparator {
     fn default() -> Self {
         Self {
             height: 180,
+            continued: 180,
             rule: 120,
             right: false,
             inset: None,
@@ -237,14 +238,22 @@ impl Default for NoteSeparator {
 }
 
 impl NoteSeparator {
-    /// The height of the line of text Word draws it on.
+    /// The height of the line of text Word draws it on, of 1pt text.
     const LINE: u32 = 20;
+    /// How far below the top of that line Word draws it, as measured: about
+    /// at the baseline, 0.8 of the line down.
+    const DRAWN: u32 = 14;
 
-    /// Writes the paragraph of `mark`, Word's separator.
-    fn write(&self, w: &mut XmlWriter, mark: &str) {
+    /// Writes the paragraph of `mark`, Word's separator, `height` high.
+    fn write(&self, w: &mut XmlWriter, mark: &str, height: u32) {
         let line = Self::LINE.to_string();
-        let room = self.height.saturating_sub(Self::LINE);
-        let before = self.rule.saturating_sub(Self::LINE).min(room);
+        let room = height.saturating_sub(Self::LINE);
+        let above = self.rule.saturating_sub(Self::DRAWN);
+        let before = above.min(room);
+        // Word sets the extra height of a note's first line above its text,
+        // so the line may stand in it, below its own paragraph: lowered text,
+        // in half-points.
+        let lowered = (above - before + 5) / 10;
         let after = (room - before).to_string();
         let before = before.to_string();
         let inset = self.inset.unwrap_or(0).to_string();
@@ -271,6 +280,9 @@ impl NoteSeparator {
         w.end("w:pPr");
         w.start("w:r", &[]);
         w.start("w:rPr", &[]);
+        if lowered > 0 {
+            w.empty("w:position", &[("w:val", &format!("-{lowered}"))]);
+        }
         w.empty("w:sz", &[("w:val", "2")]);
         w.empty("w:szCs", &[("w:val", "2")]);
         w.end("w:rPr");
@@ -317,12 +329,18 @@ pub(crate) fn add_part(
             ("xmlns:mc", super::drawing::COMPATIBILITY),
         ],
     );
-    for (kind, id, mark) in [
-        ("separator", "-1", "w:separator"),
-        ("continuationSeparator", "0", "w:continuationSeparator"),
+    let (first, continued) = (separator.height, separator.continued);
+    for (kind, id, mark, height) in [
+        ("separator", "-1", "w:separator", first),
+        (
+            "continuationSeparator",
+            "0",
+            "w:continuationSeparator",
+            continued,
+        ),
     ] {
         w.start("w:footnote", &[("w:type", kind), ("w:id", id)]);
-        separator.write(&mut w, mark);
+        separator.write(&mut w, mark, height);
         w.end("w:footnote");
     }
     let mut out = body::Out {
