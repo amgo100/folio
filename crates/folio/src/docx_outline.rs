@@ -130,7 +130,8 @@ pub fn docx_outline(
         let mut paragraphs = Vec::new();
         walk(&made.docx.body, 0, &mut paragraphs);
         // The writer ends the body, and each section, that ends with a
-        // table with an empty paragraph.
+        // table with an empty paragraph, and writes one for each empty
+        // section between two blocks.
         let sections = made.docx.kept_sections();
         let mut ended = Vec::new();
         let mut at = 0;
@@ -139,6 +140,10 @@ pub fn docx_outline(
             let ends = index + 1 == made.docx.body.len()
                 || sections.iter().skip(1).any(|s| s.from == index + 1);
             if matches!(block, Block::Table(_)) && ends {
+                ended.push(at + ended.len());
+            }
+            let starts = sections.iter().skip(1).filter(|s| s.from == index + 1);
+            if index + 1 < made.docx.body.len() && starts.count() > 1 {
                 ended.push(at + ended.len());
             }
         }

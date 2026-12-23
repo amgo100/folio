@@ -123,6 +123,8 @@ pub struct ColumnProps {
     pub span: Option<PropId>,
     /// A property and its keyword the writers cannot express.
     pub unexpressed: Vec<(PropId, Name)>,
+    /// A property and its keyword that fill the columns in order.
+    pub in_order: Option<(PropId, Name)>,
 }
 
 impl Debug for Properties {
@@ -235,6 +237,8 @@ impl Properties {
                         .iter()
                         .filter_map(|(property, keyword)| Some((find(property)?, keyword.clone())))
                         .collect(),
+                    in_order: (columns.in_order.as_ref())
+                        .and_then(|(property, keyword)| Some((find(property)?, keyword.clone()))),
                 };
                 office_columns.push(mapped);
             }

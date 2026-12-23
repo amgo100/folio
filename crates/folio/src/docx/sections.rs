@@ -110,6 +110,8 @@ pub(super) struct Tracker<'a> {
     sets: Vec<(Option<Columns>, Abs)>,
     /// Where the master, the columns or the start of a section change.
     changes: Vec<Change>,
+    /// The drafts after the column sets that are filled in order.
+    in_order: Vec<usize>,
     /// The blocks that may set running marks, with the draft of their
     /// first paragraph of text.
     marks: Vec<(&'a TextBlock, usize)>,
@@ -128,6 +130,7 @@ impl<'a> Tracker<'a> {
             bodies: Vec::new(),
             sets: Vec::new(),
             changes: Vec::new(),
+            in_order: Vec::new(),
             marks: Vec::new(),
             block_of: Vec::new(),
         }
@@ -269,13 +272,31 @@ fn unexpressed<'p>(
     mapping
         .unexpressed
         .iter()
-        .filter(|(property, keyword)| match style.value(props, *property) {
-            Some(Value::Keyword(k)) => k == keyword,
-            Some(Value::Auto) => keyword.as_str() == "auto",
-            _ => false,
-        })
+        .filter(|(property, keyword)| takes(props, style, *property, keyword.as_str()))
         .map(|(property, _)| props.get(*property).name.name.as_str())
         .collect()
+}
+
+/// Whether the value of `property` in `style` is `keyword`.
+fn takes(
+    props: &folio_core::style::Properties,
+    style: &ComputedStyle,
+    property: folio_core::style::PropId,
+    keyword: &str,
+) -> bool {
+    match style.value(props, property) {
+        Some(Value::Keyword(k)) => k.as_str() == keyword,
+        Some(Value::Auto) => keyword == "auto",
+        _ => false,
+    }
+}
+
+/// Whether the columns a style sets its content in are filled in order,
+/// not balanced.
+fn in_order(props: &folio_core::style::Properties, style: &ComputedStyle) -> bool {
+    column_set(props, style)
+        .and_then(|(_, mapping)| mapping.in_order.as_ref())
+        .is_some_and(|(property, keyword)| takes(props, style, *property, keyword.as_str()))
 }
 
 /// The columns the page of master `name` sets the body in (#1128).
@@ -634,6 +655,9 @@ pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered)
         && let Some((_, outer)) = cx.sections.sets.pop()
     {
         cx.width = outer;
+        if in_order(cx.props, &block.style) {
+            cx.sections.in_order.push(to);
+        }
     }
     if entered.named {
         cx.sections.stack.pop();
@@ -731,6 +755,9 @@ struct Plan {
     master: Option<EcoString>,
     set: Option<Option<Columns>>,
     start: SectionStart,
+    /// Whether the columns of the section before it end where it starts,
+    /// and do not only go on from another page.
+    ends_set: bool,
 }
 
 /// Makes the sections from what the walk recorded, with their headers and
@@ -759,9 +786,11 @@ pub(super) fn make(
                 master: last.master.clone(),
                 set: Some(None),
                 start: SectionStart::Continuous,
+                ends_set: true,
             });
         }
     }
+    balance(cx, styled, &mut plans);
     // Each section but the first starts a page, which the baseline grid's
     // padding starts anew from, unless it only changes the columns.
     let starts = plans
@@ -943,6 +972,34 @@ pub(super) fn make(
     }
 }
 
+/// Puts an empty continuous section of one column between a set of columns
+/// that ends and a section after it that starts a page, as Word balances
+/// columns only before a continuous section (SPEC §13.2, D-1956-1). A set
+/// filled in order needs none: so Word fills it before a new page.
+fn balance(cx: &Cx<'_>, styled: &Styled, plans: &mut Vec<Plan>) {
+    for at in (1..plans.len()).rev() {
+        let (before, next) = (&plans[at - 1], &plans[at]);
+        if next.start == SectionStart::Continuous || !next.ends_set {
+            continue;
+        }
+        let page = &styled.master(before.master.as_deref(), false, false).page;
+        let (columns, ordered) = match before.set {
+            Some(set) => (set, cx.sections.in_order.contains(&next.from)),
+            None => (columns_of(cx.props, page), in_order(cx.props, page)),
+        };
+        if columns.is_some() && !ordered {
+            let empty = Plan {
+                from: next.from,
+                master: before.master.clone(),
+                set: Some(None),
+                start: SectionStart::Continuous,
+                ends_set: true,
+            };
+            plans.insert(at, empty);
+        }
+    }
+}
+
 /// The sections of the drafts: one from the first draft, and another
 /// wherever the master or the columns change or a page is asked for.
 /// Consecutive blocks of one master and columns share a section. A
@@ -956,6 +1013,7 @@ fn plans(changes: &[Change]) -> Vec<Plan> {
             master: None,
             set: None,
             start: SectionStart::NextPage,
+            ends_set: false,
         },
         None,
     )];
@@ -975,12 +1033,18 @@ fn plans(changes: &[Change]) -> Vec<Plan> {
                     master: change.master.clone(),
                     set: change.set,
                     start: SectionStart::NextPage,
+                    ends_set: false,
                 },
                 change.start,
             ));
         }
-        // A section that only continues the one before it is not one.
         let n = plans.len();
+        if n > 1 {
+            let before = &plans[n - 2].0;
+            let ends = change.master != before.master || change.set != before.set;
+            plans[n - 1].0.ends_set |= ends;
+        }
+        // A section that only continues the one before it is not one.
         if n > 1
             && plans[n - 1].1.is_none()
             && plans[n - 2].0.master == plans[n - 1].0.master

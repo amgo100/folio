@@ -290,6 +290,10 @@ pub struct OfficeColumns {
     /// (`auto` also matching the value `auto`): an element that takes one
     /// is listed in the export report.
     pub unexpressed: EcoVec<(Name, Name)>,
+    /// The property whose keyword (`auto` also matching the value `auto`)
+    /// fills the columns in order instead of balancing them: Word does so
+    /// where the next section starts a page.
+    pub in_order: Option<(Name, Name)>,
 }
 
 impl OfficeColumns {
@@ -302,6 +306,7 @@ impl OfficeColumns {
             rule: None,
             span: None,
             unexpressed: EcoVec::new(),
+            in_order: None,
         }
     }
 
@@ -330,6 +335,13 @@ impl OfficeColumns {
         self
     }
 
+    /// The columns, which `keyword` of `property` fills in order instead
+    /// of balancing them.
+    pub fn with_in_order(mut self, property: Name, keyword: Name) -> Self {
+        self.in_order = Some((property, keyword));
+        self
+    }
+
     /// Every property the mapping names.
     pub fn properties(&self) -> impl Iterator<Item = &Name> {
         std::iter::once(&self.count)
@@ -337,6 +349,7 @@ impl OfficeColumns {
             .chain(&self.rule)
             .chain(&self.span)
             .chain(self.unexpressed.iter().map(|(p, _)| p))
+            .chain(self.in_order.iter().map(|(p, _)| p))
     }
 }
 

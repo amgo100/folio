@@ -186,11 +186,106 @@ fn a_page_in_columns_is_a_section_in_columns() {
         kinds,
         [
             ("first", Some("<w:cols w:num=\"2\" w:space=\"227\"/>")),
+            // Each ends in columns before a page: an empty continuous
+            // section balances them.
+            ("continuous", None),
             ("nextPage", Some("<w:cols w:num=\"3\" w:space=\"227\"/>")),
+            ("continuous", None),
             ("nextPage", Some("<w:cols w:num=\"2\" w:space=\"227\"/>")),
             // The document ends in columns: an empty continuous section
             // balances them.
             ("continuous", None),
+        ],
+        "{document}"
+    );
+}
+
+/// The kinds of the sections of a set, whose last block is `last`, before
+/// `next` under `styles`, and the document.
+fn before(styles: &str, last: &str, next: &str) -> (Vec<(String, bool)>, String) {
+    let text = format!(
+        "{ELEMENT}Before.\n\n#notes(class: \"two\")[\n{}\n\n{last}\n]\n\n{next}\n\nAfter.\n",
+        words(80)
+    );
+    let styles = format!(
+        ".two {{ columns: 2; }}\n.wide {{ break-before: page(wide); }}\n\
+         page.wide {{ page-size: A5 landscape; }}\n.odd {{ break-before: odd-page; }}\n{styles}"
+    );
+    let document = document(&world(&styles, &text));
+    let kinds = (sections(&document).into_iter().map(kind))
+        .map(|(start, cols)| (start.to_owned(), cols.is_some()))
+        .collect();
+    (kinds, document)
+}
+
+#[test]
+fn a_set_before_another_masters_page_is_balanced() {
+    // Word balances a set only before a continuous section: an empty one
+    // stands between it and the section on the new page (D-1956-1).
+    let kinds = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+        list.iter().map(|(s, c)| ((*s).to_owned(), *c)).collect()
+    };
+    let wide = "#notes(class: \"wide\")[Wide.]";
+    let balanced = kinds(&[
+        ("first", false),
+        ("continuous", true),
+        ("continuous", false),
+        ("nextPage", false),
+        ("nextPage", false),
+    ]);
+    let table = "#grid(column-tracks: 2)[\n| a | b |\n| c | d |\n]";
+    for last in ["The last.", table] {
+        let (found, document) = before("", last, wide);
+        assert_eq!(found, balanced, "{document}");
+        // One empty paragraph, which ends the empty section, on the set's
+        // own page.
+        assert_eq!(document.matches("w:line=\"20\"").count(), 1, "{document}");
+        let empty = document.find("w:line=\"20\"").unwrap();
+        let paragraph = &document[empty..empty + document[empty..].find("</w:p>").unwrap()];
+        assert!(
+            paragraph.contains("<w:type w:val=\"continuous\"/>"),
+            "{paragraph}"
+        );
+        assert!(!paragraph.contains("landscape"), "{paragraph}");
+    }
+    // A section on an odd page ends a set too.
+    let (found, document) = before("", "The last.", "#notes(class: \"odd\")[Odd.]");
+    assert_eq!(
+        found,
+        kinds(&[
+            ("first", false),
+            ("continuous", true),
+            ("continuous", false),
+            ("oddPage", false),
+        ]),
+        "{document}"
+    );
+    // Word fills a set in order before a new page, as `column-fill: auto`
+    // asks.
+    let (found, document) = before(".two { column-fill: auto; }", "The last.", wide);
+    assert_eq!(
+        found,
+        kinds(&[
+            ("first", false),
+            ("continuous", true),
+            ("nextPage", false),
+            ("nextPage", false),
+        ]),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_set_that_goes_on_from_an_odd_page_is_not_ended_before_it() {
+    let (found, document) = before("", "#notes(class: \"odd\")[Odd.]", "Next.");
+    let found: Vec<_> = found.iter().map(|(s, c)| (s.as_str(), *c)).collect();
+    assert_eq!(
+        found,
+        [
+            ("first", false),
+            ("continuous", true),
+            ("oddPage", true),
+            ("continuous", false),
         ],
         "{document}"
     );
@@ -447,10 +542,13 @@ fn a_page_whose_columns_are_short_is_a_section_of_one_column() {
                   .gloss { break-before: page(glossary); }\n\
                   page.glossary { columns: 3; column-gap: 4mm; column-min-lines: 6; }\n";
     let of = |a, b, c| columns_of(styles, &text(a, b, c)).0;
-    assert_eq!(of(200, 300, 200), [Some(2), Some(3), Some(2), None]);
-    assert_eq!(of(20, 300, 200), [None, Some(3), Some(2), None]);
-    assert_eq!(of(200, 20, 200), [Some(2), None, Some(2), None]);
-    assert_eq!(of(200, 300, 20), [Some(2), Some(3), None]);
+    assert_eq!(
+        of(200, 300, 200),
+        [Some(2), None, Some(3), None, Some(2), None]
+    );
+    assert_eq!(of(20, 300, 200), [None, Some(3), None, Some(2), None]);
+    assert_eq!(of(200, 20, 200), [Some(2), None, None, Some(2), None]);
+    assert_eq!(of(200, 300, 20), [Some(2), None, Some(3), None, None]);
     assert_eq!(of(20, 20, 20), [None, None, None]);
     // A block inside a section that starts another master's page stays in
     // the set around the section.
