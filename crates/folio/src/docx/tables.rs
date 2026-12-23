@@ -34,6 +34,7 @@ use folio_ooxml::docx::tables::{
 use folio_ooxml::docx::{
     Block, BuiltinStyle, Cell, CellAlign, Direct, Inline, ParagraphStyle, Row, RowMerge, Table,
 };
+use folio_ooxml::omml;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
@@ -1078,7 +1079,10 @@ fn blocks(
 /// Folio's, with it all above the text, and half goes from the top margin to
 /// the bottom one. Else, as in the body of a box with a header, the lines are
 /// a multiple of single spacing, with it all below, and half goes from the
-/// bottom margin to the top one.
+/// bottom margin to the top one. A multiple would make a line with a
+/// fraction or a picture higher than Folio's: text with one keeps its lines,
+/// and what the top margin has no room for comes off the foot of the row
+/// above, as far as that has it.
 pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
     let Cx {
         tables: Tables {
@@ -1094,18 +1098,39 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
     for table in tables.iter_mut().flatten() {
         let common = table.look.margins;
         let mut moved = false;
-        for row in &mut table.rows {
+        let ruled = table.look.borders.inside_h.is_some() || table.look.header_rule.is_some();
+        for at in 0..table.rows.len() {
+            let (before, rest) = table.rows.split_at_mut(at);
+            let row = &mut rest[0];
+            // The one cell above a row of one, with nothing drawn between.
+            let mut over = match (before.last_mut().map(|r| &mut r.cells[..]), &row.cells[..]) {
+                (Some([over]), [cell])
+                    if !ruled
+                        && over.format.borders.is_none()
+                        && cell.format.borders.is_none()
+                        && over.format.shading == cell.format.shading =>
+                {
+                    Some(&mut over.format.margins)
+                }
+                _ => None,
+            };
             // The top margin each cell needs, and the first paragraph that
             // can take the rest of one above its row's.
             let mut tops: Vec<Option<(u32, Option<&str>)>> = Vec::new();
-            // The top margin of each cell with content, before.
+            // The top margin of each cell with content, before, and what the
+            // row above gave it.
             let mut paddings: Vec<(Range<usize>, u32)> = Vec::new();
             for cell in &mut row.cells {
                 let content = (cell.content.clone())
                     .filter(|&at| !notes.holds(at))
                     .filter_map(|at| Some((at, drafts.get(at)?)));
+                let mut high = Vec::new();
                 let placed: Vec<_> = content
-                    .map(|(_, draft)| (draft.style.as_str(), styles.placed(&draft.style)))
+                    .map(|(_, draft)| {
+                        let placed = styles.placed(&draft.style);
+                        high.extend(placed.filter(|_| high_line(draft)));
+                        (draft.style.as_str(), placed)
+                    })
                     .collect();
                 let (Some(&(first, start)), Some(&(_, end))) = (placed.first(), placed.last())
                 else {
@@ -1123,10 +1148,21 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 let (above, below) = (half(start), half(end));
                 let mut margins = cell.format.margins.unwrap_or(common);
                 let (top, bottom) = (margins.top, margins.bottom);
-                if top >= above || top >= bottom {
-                    let up = above.min(top);
+                // What the row above gives.
+                let mut given = 0;
+                let keeps = (high.iter()).any(|p| Some(p.story) == story && p.half > 0);
+                if keeps && let Some(over) = &mut over {
+                    let mut foot = over.unwrap_or(common);
+                    given = above.saturating_sub(top).min(foot.bottom);
+                    if given > 0 {
+                        foot.bottom -= given;
+                        **over = Some(foot);
+                    }
+                }
+                if keeps || top >= above || top >= bottom {
+                    let up = above.min(top + given);
                     whole = up == above;
-                    margins.top -= up;
+                    margins.top -= up - given;
                     margins.bottom += if up == above { below } else { below.min(up) };
                 } else {
                     let down = below.min(bottom);
@@ -1151,7 +1187,7 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 }
                 let carrier = start.filter(|p| p.spaced).map(|_| first);
                 tops.push(Some((margins.top, carrier)));
-                paddings.push((cell.content.clone(), top));
+                paddings.push((cell.content.clone(), top + given));
             }
             // Word gives every cell of a row the largest of their top
             // margins, so all take the smallest that one needs, and the
@@ -1195,6 +1231,21 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
             });
         }
     }
+}
+
+/// Whether a paragraph has a line that a formula or a picture may make
+/// higher than its text.
+fn high_line(draft: &Draft) -> bool {
+    draft.items.iter().any(|item| match item {
+        Item::Styled { math, .. } => (math.as_ref()).is_some_and(|m| omml::tall(&m.formula)),
+        Item::Inline(inline) => match inline {
+            Inline::Math(m) => omml::tall(&m.formula),
+            Inline::Picture(_) | Inline::FormattedPicture(..) | Inline::Drawing(_) => true,
+            _ => false,
+        },
+        Item::Laid { .. } | Item::Native(_) | Item::Dynamic(..) | Item::Slide { .. } => true,
+        Item::Space { .. } | Item::Line(_) | Item::Table(_) => false,
+    })
 }
 
 /// How far right and down of where an element's own padding sets its text

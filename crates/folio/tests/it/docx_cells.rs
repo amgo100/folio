@@ -138,6 +138,41 @@ fn a_cell_without_room_above_its_text_has_multiple_lines() {
     }
 }
 
+/// A multiple would make a line with a fraction higher than Folio's, so that
+/// a long text ran out of the shapes behind it.
+#[test]
+fn a_cell_whose_text_has_a_fraction_keeps_its_lines() {
+    let card = "render card { header: field(title); body: slot(); }\n";
+    let of = |styles: &str, formula: &str| {
+        compile(
+            &format!("{card}{styles}"),
+            &format!("#card(title: \"Head\")[First.\n\nSo {formula} here.\n\nLast.]\n"),
+        )
+    };
+    // The room its text needs comes off the foot of the header above it.
+    let (document, styles) = of("card { padding: 8pt; }\n", "$a = b / c$");
+    for text in ["First.", "here.", "Last."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+    }
+    let (top, bottom) = margins(&document, "Head").unwrap();
+    near(top, 160 - HALF);
+    assert_eq!(bottom, 0);
+    let (top, bottom) = margins(&document, "First.").unwrap();
+    assert_eq!(top, 0);
+    near(bottom, 160 + HALF);
+    // A header with a fill of its own keeps its height.
+    let filled = "card { padding: 8pt; }\ncard header { background: #eee; }\n";
+    let (document, styles) = of(filled, "$a = b / c$");
+    assert_eq!(spacing(&document, &styles, "First.", "lineRule"), "atLeast");
+    let (_, bottom) = margins(&document, "First.").unwrap();
+    assert_eq!(bottom, 160);
+    // A formula no higher than the text leaves the lines a multiple.
+    for formula in ["$a = b^2$", "$v = 3 x_1$"] {
+        let (document, styles) = of("card { padding: 8pt; }\n", formula);
+        assert_eq!(spacing(&document, &styles, "First.", "lineRule"), "auto");
+    }
+}
+
 #[test]
 fn a_cell_without_padding_or_leading_moves_nothing() {
     let grid = "#grid(column-tracks: (1fr, 1fr))[\n| Left | Right |\n]\n";

@@ -157,9 +157,9 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="65"/>
+              <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="227"/>
-              <w:bottom w:type="dxa" w:w="105"/>
+              <w:bottom w:type="dxa" w:w="170"/>
               <w:right w:type="dxa" w:w="227"/>
             </w:tcMar>
           </w:tcPr>
@@ -411,9 +411,9 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="65"/>
+              <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="227"/>
-              <w:bottom w:type="dxa" w:w="105"/>
+              <w:bottom w:type="dxa" w:w="170"/>
               <w:right w:type="dxa" w:w="227"/>
             </w:tcMar>
           </w:tcPr>
@@ -1028,7 +1028,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0" w:line="404" w:lineRule="atLeast"/>
+      <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Example3" w:type="paragraph">
@@ -1053,7 +1053,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens w:val="0"/>
-      <w:spacing w:after="60" w:before="100" w:line="354" w:lineRule="auto"/>
+      <w:spacing w:after="60" w:before="100"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
@@ -1070,7 +1070,7 @@
         <w:right w:color="E8EEF7" w:space="11" w:sz="2" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
-      <w:spacing w:after="95" w:before="160"/>
+      <w:spacing w:after="95" w:before="160" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="250" w:right="225"/>
     </w:pPr>
   </w:style>
