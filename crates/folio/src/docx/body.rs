@@ -1576,6 +1576,8 @@ impl<'a> Cx<'a> {
                 Some(VertAlign::Subscript) => -25_000,
                 _ => 0,
             },
+            // From twentieths of a point.
+            spacing: run.tracking.unwrap_or(0) * 5,
             hidden: false,
         };
         let mut pieces = Vec::new();
@@ -1892,6 +1894,11 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        // A line that ends at a horizontal space drops it
+                        // (SPEC §4.2).
+                        if crate::office_shapes::dropped_gap(text, from..to, style) {
+                            continue;
+                        }
                         while let Some((line, (_, hyphen, repeats))) =
                             starts.next_if(|(_, (at, ..))| *at <= from)
                         {
@@ -1987,6 +1994,16 @@ impl<'a> Cx<'a> {
                         }
                         let mut run = styles::run_format(self.props, &style.style, &self.refs);
                         self.inline_boxes(paragraph, from..to, &mut run);
+                        // A horizontal space is one space, as wide as it
+                        // is by its character spacing (D-1345-4).
+                        let size = f64::from(run.size.unwrap_or(22)) / 2.0;
+                        run.tracking = crate::office_shapes::gap_spacing(
+                            style,
+                            piece.chars().next(),
+                            size,
+                            self.faces,
+                        )
+                        .map(styles::tracking);
                         // A note's anchor: Word's mark, or raised text
                         // (#110).
                         if let Some(anchor) = paragraph
@@ -2570,7 +2587,10 @@ impl<'a> Cx<'a> {
 /// spaces are left of is no paragraph. One that `continues` the line of a
 /// run-in element starts with the element's separator.
 pub(super) fn trim(items: &mut Vec<Item>, continues: bool) {
-    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
+    // A horizontal space that no line breaks at stays, as one that starts
+    // its line is there on purpose (SPEC §4.2).
+    let kept = |run: &Run| run.format.tracking.is_some() && run.text.contains('\u{a0}');
+    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t') && !kept(run));
     // A comment's marks hold no text: what is at the edges is looked for
     // past them (SPEC §12.5).
     let mark = |item: &Item| {

@@ -171,6 +171,19 @@ fn runs(
                 _ => "none",
             };
             let text = &written.text[segment.range.clone()];
+            let size = match value("font-size") {
+                Some(Value::Length(size)) => {
+                    (size.to_pt() * 100.0).round().clamp(100.0, 400_000.0) as u32
+                }
+                _ => 1000,
+            };
+            // A horizontal space as wide as it is (D-1345-4).
+            let spacing = crate::office_shapes::gap_spacing(
+                info,
+                text.chars().next(),
+                f64::from(size) / 100.0,
+                fonts,
+            );
             pieces.push(shapes::Piece::Run {
                 // Office shows capitals itself; small letters are written
                 // so (D-1339-1).
@@ -184,12 +197,7 @@ fn runs(
                 },
                 look: Look {
                     font: face.family.to_string(),
-                    size: match value("font-size") {
-                        Some(Value::Length(size)) => {
-                            (size.to_pt() * 100.0).round().clamp(100.0, 400_000.0) as u32
-                        }
-                        _ => 1000,
-                    },
+                    size,
                     color: match value("color") {
                         Some(Value::Color(c)) => Rgb(c.r, c.g, c.b),
                         _ => Rgb(0, 0, 0),
@@ -205,6 +213,7 @@ fn runs(
                     ),
                     caps: transform == "uppercase",
                     baseline: 0,
+                    spacing: spacing.map_or(0, |s| (s * 100.0).round() as i32),
                     hidden: false,
                 },
                 provenance,

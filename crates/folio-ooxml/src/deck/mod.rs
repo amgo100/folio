@@ -1525,6 +1525,7 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         italic: font.then_some(look.italic),
         caps: (font && look.caps).then_some(true),
         baseline: (look.baseline != 0).then_some(look.baseline),
+        spacing: (font && look.spacing != 0).then_some(look.spacing),
         hidden: look.hidden,
         ..TextStyle::default()
     };
