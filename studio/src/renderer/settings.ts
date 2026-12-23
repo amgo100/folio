@@ -144,17 +144,19 @@ export class SettingsDialog {
     // Text typed and not yet committed stays: a reload while a new
     // variant's name is typed must not take it away, nor the answer to a
     // change what is typed in the next field by then.
-    const typed = new Map<string, string>();
+    const typed = new Map<string, { value: string; drawn: string | undefined }>();
     for (const i of this.body.querySelectorAll<HTMLInputElement>("input[type=text][data-key]")) {
-      if ((keepTyped || i === document.activeElement) && i.value !== i.dataset.drawn) typed.set(i.dataset.key!, i.value);
+      if ((keepTyped || i === document.activeElement) && i.value !== i.dataset.drawn) typed.set(i.dataset.key!, { value: i.value, drawn: i.dataset.drawn });
     }
     const sections: HTMLElement[] = [
       this.general(settings), this.switches(settings), this.variants(settings), this.groups(settings), this.output(settings),
     ];
     redrawFields(this.body, () => this.body.replaceChildren(...sections));
-    for (const [key, value] of typed) {
+    for (const [key, { value, drawn }] of typed) {
       const i = this.body.querySelector<HTMLInputElement>(`input[type=text][data-key="${CSS.escape(key)}"]`);
-      if (i) restoreTyped(i, value);
+      // Not over a value the file has been given since.
+      if (i && i.dataset.drawn === drawn) restoreTyped(i, value);
+      else typed.delete(key);
     }
     if (focused) this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
     const now = document.activeElement;

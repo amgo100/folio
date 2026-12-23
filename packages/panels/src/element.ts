@@ -33,7 +33,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
+import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, sourceOf, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -205,7 +205,10 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     // text was typed over another, or in another's field that had this key.
     const written = this.written.get(typed!);
     const now = this.drawn.get(next);
-    const carried = kept.edited && (now === this.drawn.get(typed!) || now === written);
+    const stepped = typed!.dataset.stepped !== undefined;
+    if (stepped) next.dataset.stepped = "";
+    const carried = kept.edited
+      && (now === this.drawn.get(typed!) || now === written || now === kept.value || stepped);
     if (carried) {
       if (written !== undefined) this.written.set(next, written);
       restoreTyped(next, kept.value, () => this.written.get(next));
@@ -398,13 +401,17 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       const typed = input.value;
       const direction = key === "ArrowUp" ? 1 : -1;
       input.value = shown;
-      if (typed === "" || typed === shown) return void model.step(f.name, direction);
       if (!still()) return;
-      void model.setInput(f.name, typed).then((made) => {
-        if (made) return still() && model.step(f.name, direction);
-        if (input.isConnected) input.value = typed;
-        return false;
-      });
+      if (typed !== "" && typed !== shown) {
+        if (sourceOf(f, typed) === null) {
+          input.value = typed;
+          return;
+        }
+        void model.setInput(f.name, typed);
+      }
+      // What the step writes is the field's own: text typed since stays.
+      input.dataset.stepped = "";
+      void model.step(f.name, direction);
     }
   });
   input.addEventListener("change", commit);

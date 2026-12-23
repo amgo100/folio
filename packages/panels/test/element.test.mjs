@@ -262,6 +262,18 @@ test("the panels draw their models, make their edits, and the source pane edits 
     s = await settled();
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
 
+    // Typed right after a step, before it is read back: what is typed stays.
+    await marks.press("ArrowUp");
+    await marks.fill("25");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 8)["), s.core);
+    assert.equal(await marks.inputValue(), "25");
+    // Written, then stepped before it is read back.
+    await marks.press("Enter");
+    await marks.press("ArrowUp");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 26)["), s.core);
+
     // A number typed, then stepped by a key: stepped from what was typed, once.
     await marks.fill("9");
     await marks.press("ArrowUp");
