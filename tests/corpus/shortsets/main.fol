@@ -1,0 +1,109 @@
+#doc(title: [Short sets], subject: "Year 12 physics")
+
+#element callout() {
+  kind: block
+  body: blocks
+}
+
+#element summary() {
+  kind: block
+  body: blocks
+}
+
+#element appendix() {
+  kind: block
+  body: blocks
+}
+
+#let short = [
+A wave carries energy from one place to another.
+
+The matter it passes through stays where it was.
+]
+
+#let long = [
+In a transverse wave the particles move at right angles to the direction in which the wave carries energy. Light, waves on a string and ripples on water are transverse, and only transverse waves can be polarised.
+
+In a longitudinal wave the particles move to and fro along the direction in which the wave carries energy, so the wave is a row of compressions and rarefactions. Sound is a longitudinal wave, in air as in water and in steel.
+
+Both kinds obey the same wave equation, and both are reflected, refracted and diffracted.
+]
+
+#in-variant("notes")[
+= A short callout
+
+#callout[#short]
+
+The text goes on after it.
+
+= A short callout in a box
+
+#callout(class: "boxed")[#short]
+
+The text goes on after it.
+
+= A long callout
+
+#callout[#long]
+
+The text goes on after it.
+
+= A short callout with a list and a summary
+
+#callout[
+- The amplitude is the height of a crest.
+- The wavelength is the distance between two crests.
+
+#summary[Neither depends on the other.]
+
+Both are lengths.
+]
+
+= A short set in a long one
+
+#callout[
+#long
+
+#callout(class: "three")[Amplitude, wavelength and frequency.]
+
+#long
+]
+
+#appendix[
+= Symbols
+
+Amplitude is written _A_.
+
+Wavelength is written _λ_.
+
+Frequency is written _f_.
+]
+
+= After the symbols
+
+The page is in one column again.
+]
+
+#in-variant("slides")[
+#slide[
+= A short set
+
+#callout[#short]
+]
+
+#slide[
+= A short set after other text
+
+What does a wave carry?
+
+#callout[#short]
+
+Energy, not matter.
+]
+
+#slide[
+= A long set
+
+#callout[#long]
+]
+]

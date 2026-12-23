@@ -651,6 +651,11 @@ async function run(): Promise<void> {
         tool: await page<string>(window, 'document.querySelector(".drawing-tools [aria-pressed=true]")?.dataset.tool ?? null') };
       return s.text === boxed && s.laidOut;
     }, 30_000), "a click with the Rectangle tool writes a rectangle in the drawing");
+    // It is selected once the drawing is read again, after its text shows;
+    // Delete's button turns on with it.
+    check(await until("the rectangle is selected", async () =>
+      page<boolean>(window, `document.querySelector('.drawing-tools [data-tool="delete"]')?.disabled === false`), 30_000),
+      "the new rectangle is selected");
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Delete", bubbles: true, composed: true }))`);
     check(await until("the rectangle is deleted", async () => {

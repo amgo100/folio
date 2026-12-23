@@ -188,26 +188,47 @@ fn world_outside() -> World {
     )
 }
 
-#[test]
-fn macros_are_left_out_with_a_warning() {
+/// The template with a part added, or in place of its own of that name.
+fn school_with(part: &str, bytes: &[u8]) -> Vec<u8> {
     let mut archive = zip::ZipArchive::new(Cursor::new(school())).unwrap();
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
         let name = entry.name().unwrap().into_owned();
+        if name == part {
+            continue;
+        }
         let mut data = Vec::new();
         entry.read_to_end(&mut data).unwrap();
-        out.start_file(name, zip::write::SimpleFileOptions::default())
-            .unwrap();
+        out.start_file(name, options).unwrap();
         out.write_all(&data).unwrap();
     }
-    out.start_file(
-        "word/vbaProject.bin",
-        zip::write::SimpleFileOptions::default(),
-    )
-    .unwrap();
-    out.write_all(b"macros").unwrap();
-    let file = out.finish().unwrap().into_inner();
+    out.start_file(part, options).unwrap();
+    out.write_all(bytes).unwrap();
+    out.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_template_that_reaches_outside_the_document_is_an_error() {
+    let header = r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:fldSimple w:instr="INCLUDEPICTURE &quot;http://tracker.example/x.png&quot;"/></w:p></w:hdr>"#;
+    let file = school_with("word/header1.xml", header.as_bytes());
+    let (parts, diagnostics) = compile(&world(STYLES, Some(file)), "sheet", Target::Docx);
+    assert_eq!(
+        errors(&diagnostics, "docx-template"),
+        [
+            "cannot use the template `templates/school.dotx`: the template's part \
+             `word/header1.xml` reaches outside the document: a field that reads another file \
+             or address (`INCLUDEPICTURE`)"
+        ]
+    );
+    // The document is written with Folio's own styles.
+    assert!(!parts.iter().any(|(_, xml)| xml.contains("tracker.example")));
+}
+
+#[test]
+fn macros_are_left_out_with_a_warning() {
+    let file = school_with("word/vbaProject.bin", b"macros");
     let (parts, diagnostics) = compile(&world(STYLES, Some(file)), "sheet", Target::Docx);
     assert_eq!(
         diagnostics
@@ -384,4 +405,23 @@ fn a_shifted_frame_counts_from_the_templates_indent() {
     let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
     assert!(style.contains(r#"<w:ind w:right="1"/>"#), "{style}");
     assert!(!style.contains("w:pBdr"), "{style}");
+}
+
+#[test]
+fn a_frame_in_a_style_of_the_templates_stays_words() {
+    // The template's style would stand for the one that sets the text in
+    // from shapes behind it (D-1767-1).
+    let text = "#element method() { kind: block\n body: blocks }\n\
+                #method[One.\n\n$ a = b $\n\nTwo.]\n";
+    for (name, drawn) in [("Question", false), ("Method", true)] {
+        let styles = format!(
+            "{STYLES}method {{ border: 1pt solid #112233; padding: 6pt; export-name: \"{name}\"; }}\n"
+        );
+        let mut world = world(&styles, Some(school()));
+        world.set_source("main.fol", text).unwrap();
+        let (parts, diagnostics) = compile(&world, "sheet", Target::Docx);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let body = part(&parts, "word/document.xml");
+        assert_eq!(body.contains("method backdrop"), drawn, "{name}: {body}");
+    }
 }

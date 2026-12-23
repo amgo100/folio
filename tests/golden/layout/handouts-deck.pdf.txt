@@ -19,13 +19,13 @@ page 2 960.00 × 540.00, 6 line(s)
               text (0.00, 30.00) SourceSans3-Bold 30.00 w 207.63 15 glyph(s) fill #1f5fa8ff "Balanced forces"
             box (0.00, 61.28) 864.00 × 84.84 main.fol:20:3 baselines 27.22..71.64
               box (30.00, 0.00) 834.00 × 40.42 main.fol:20:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:20:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 305.60 34 glyph(s) "The forces on the book cancel out."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:20:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 305.60 34 glyph(s) "The forces on the book cancel out."
               box (30.00, 44.42) 834.00 × 40.42 main.fol:21:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:21:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 359.36 42 glyph(s) "Its speed and its direction stay the same."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:21:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 359.36 42 glyph(s) "Its speed and its direction stay the same."
             box (0.00, 156.12) 864.00 × 40.42 main.fol:23:4 baselines 27.22..27.22
               text (0.00, 27.22) SourceSerif4-Regular 20.00 w 380.90 42 glyph(s) "What happens to a book resting on a table?"
             box (0.00, 206.54) 864.00 × 40.42 main.fol:25:4 baselines 27.22..27.22
@@ -66,10 +66,10 @@ page 4 960.00 × 540.00, 3 line(s)
               text (0.00, 30.00) SourceSans3-Bold 30.00 w 132.66 9 glyph(s) fill #1f5fa8ff "Questions"
             box (0.00, 61.28) 864.00 × 78.34 main.fol:69:3 baselines 27.22..71.64
               box (30.00, 0.00) 834.00 × 40.42 main.fol:69:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:69:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 730.02 86 glyph(s) "A lift is pulled up with 9000 N, and its weight is 8000 N. What is the resultant force?"
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:69:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 730.02 86 glyph(s) "A lift is pulled up with 9000 N, and its weight is 8000 N. What is the resultant force?"
               box (30.00, 44.42) 834.00 × 33.92 main.fol:70:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 33.92 main.fol:70:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 402.94 44 glyph(s) "Why does a parachutist reach a steady speed?"
+                box (30.00, 0.00) 804.00 × 33.92 main.fol:70:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 402.94 44 glyph(s) "Why does a parachutist reach a steady speed?"

@@ -62,7 +62,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Target, Value,
+    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Scalar, Target, Value,
 };
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
@@ -78,8 +78,8 @@ use crate::pipeline::steps::ControlKind;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, UNRESOLVED};
 use crate::style::{
-    BlockKind, Child, ComputedStyle, Expansion, HEADER_PART, Piece as TemplatePiece, Properties,
-    StyledNode, TemplateBlock, content_elements, styled_children,
+    BlockKind, Child, ComputedStyle, Expansion, Piece as TemplatePiece, Properties, StyledNode,
+    TemplateBlock, content_elements, styled_children,
 };
 use crate::variants::select::{Measure, Space};
 
@@ -445,6 +445,8 @@ pub struct TextParagraph {
     /// §5.2): an `align-end` trailer, which the line it is on sets flush
     /// with the end of the line's slot.
     pub trailer: Option<usize>,
+    /// Where the `#pause`s written in it stand in its text, in order.
+    pub pauses: EcoVec<usize>,
     /// Where text that hangs past the end of its line starts: the gap
     /// before a trailer with `trailer-position: margin` (D-1343-1).
     pub hung_from: Option<usize>,
@@ -652,6 +654,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             objects: p.objects.clone(),
             notes: p.notes.clone(),
             trailer: p.trailer,
+            pauses: p.pauses.iter().map(|(at, _)| *at).collect(),
             boxes: p.boxes.clone(),
             run_ins: p.run_ins.clone(),
             hang: p.hang,
@@ -697,6 +700,35 @@ pub struct Collected {
     pub spaces: EcoVec<TextSpace>,
     /// The blocks sized as pictures, as [`Text::pictures`].
     pub pictures: EcoVec<Location>,
+    /// The points of the pictures in the paragraphs that have some, by the
+    /// location of their objects (SPEC §7.1): only layout reads them.
+    pub points: EcoVec<(Location, PicturePoints)>,
+}
+
+/// Which point of a picture in a line is level with the line, and its own
+/// points (SPEC §7.1, D-965-2, D-965-3).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct PicturePoints {
+    /// Its own centre: for a drawing, in its coordinates; for an image,
+    /// shares of its width from the left and of its height from the top.
+    pub center: Option<(Scalar, Scalar)>,
+    /// Its own baseline, a height given as `center`'s is.
+    pub baseline: Option<Scalar>,
+    /// Its `align-point`.
+    pub align: PictureAlign,
+}
+
+/// The `align-point` of a picture in a line (SPEC §7.1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum PictureAlign {
+    /// Its own baseline, or else its foot, on the baseline.
+    Baseline,
+    /// Its top at the top of the text's capitals.
+    Top,
+    /// Its centre half the height of an "x" above the baseline.
+    Center,
+    /// Its foot on the baseline.
+    Bottom,
 }
 
 /// A paragraph of a build, split into segments set in their fonts, before
@@ -777,6 +809,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
         continued: collector.continued.into_iter().collect(),
         spaces: collector.measured.into_iter().collect(),
         pictures: collector.pictures.into_iter().collect(),
+        points: collector.points.into_iter().collect(),
     })
 }
 
@@ -835,6 +868,7 @@ fn collector<'a>(
         measuring: None,
         measured: Vec::new(),
         pictures: Vec::new(),
+        points: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
         run_ins: Vec::new(),
         animations: &styled.frames,
@@ -898,6 +932,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             objects: p.objects,
             notes: p.notes,
             trailer: p.trailer,
+            pauses: p.pauses.iter().map(|(at, _)| *at).collect(),
             boxes: p.boxes,
             run_ins: p.run_ins,
             hang: p.hang,
@@ -1019,6 +1054,8 @@ struct Collector<'a> {
     measured: Vec<TextSpace>,
     /// The blocks sized as pictures, as [`Text::pictures`].
     pictures: Vec<Location>,
+    /// As [`Collected::points`].
+    points: Vec<(Location, PicturePoints)>,
     /// While a generated drawing is collected: the instance's children it
     /// visits, by span, and the primitives drawn from one of them, which
     /// take its style where they stand outside it (SPEC §3.2, #1255).
@@ -1060,8 +1097,12 @@ struct Builder {
     /// A quotation mark whose form waits for the character after it.
     quote: Option<Quote>,
     /// Where the paragraph's own text starts, after the run-in elements
-    /// before it: a quotation mark there opens (SPEC §7.2).
+    /// before it, or a field after what its template drew: a quotation
+    /// mark there opens (SPEC §7.2).
     fresh: usize,
+    /// Where the text ended after what a render template drew last: a
+    /// quotation mark that starts a field placed there opens (SPEC §7.2).
+    drawn: usize,
     /// Where the paragraph's own text starts, after its markers and run-in
     /// elements: a horizontal space there starts the paragraph (SPEC §4.2).
     starts: usize,
@@ -1099,8 +1140,13 @@ struct Piece {
 enum PieceKind {
     /// Text.
     Text,
+    /// The marker of a note: text that a line does not break before.
+    Marker,
     /// The object character of an element or image.
     Object,
+    /// The object character of an anchor that draws nothing, such as an
+    /// unmarked note's or a float's (SPEC §7.2, D-1833-1).
+    Anchor,
     /// The object characters of the chunks of an inline formula, as an
     /// index into [`Text::maths`]: they are one piece and one object
     /// segment, which runs left to right as a unit in right-to-left text
@@ -1109,6 +1155,13 @@ enum PieceKind {
     /// The space character of a horizontal space of this width (SPEC
     /// §4.2), a segment of its own.
     Gap(Abs),
+}
+
+impl PieceKind {
+    /// Whether it is text, which has a font.
+    fn is_text(self) -> bool {
+        matches!(self, Self::Text | Self::Marker | Self::Gap(_))
+    }
 }
 
 impl Collector<'_> {
@@ -1236,7 +1289,7 @@ impl Collector<'_> {
         // place of its own, as an inline element does (SPEC §10.5).
         let instead = match crate::runtime::static_fallback(
             self.db,
-            self.project,
+            self.build,
             element,
             node.style.value(self.props, builtin_id!("fallback")),
         ) {
@@ -1535,6 +1588,19 @@ impl Collector<'_> {
                     self.owner = owner;
                     self.close();
                 }
+                // As the template places it where it is shown (D-880-1).
+                Measure::Node(measured) => {
+                    let placed = std::mem::take(&mut self.placed);
+                    let owner = self.own(element);
+                    self.template_block_at(
+                        &measured.element,
+                        &measured.node,
+                        &measured.block,
+                        space.location,
+                    );
+                    self.owner = owner;
+                    self.placed = placed;
+                }
             }
             let measured = self.root.take();
             self.root = root;
@@ -1566,25 +1632,7 @@ impl Collector<'_> {
 
     fn templated_content(&mut self, element: &Element, node: &StyledNode, expansion: &Expansion) {
         if let Some(header) = &expansion.header {
-            let backdrop = self.background_grid(element, &header.style);
-            self.blocks.push(TextBlock {
-                style: header.style.clone(),
-                span: element.span,
-                location: element.location,
-                element: element.name.clone(),
-                part: Name::new(HEADER_PART),
-                children: EcoVec::new(),
-                table: None,
-                number: None,
-                float: false,
-                margin: false,
-                note: false,
-                backdrop,
-                areas: None,
-                run_in: None,
-            });
-            self.pieces(element, node, &header.items, &header.style);
-            self.close();
+            self.template_block(element, node, &header.block());
         }
         match &expansion.body {
             Some(body) => {
@@ -1669,6 +1717,7 @@ impl Collector<'_> {
                     let mut kids = StyledChildren::new(part);
                     if is_inline(content) {
                         let b = builder.get_or_insert_with(|| self.builder());
+                        b.start_field();
                         self.inline(content, style, element.span, &mut kids, b, &mut anchored);
                     } else {
                         self.flush(builder.take(), style, element, &mut anchored);
@@ -1685,10 +1734,12 @@ impl Collector<'_> {
                     let image = self.template_image(path, width, alt, style, *span);
                     let b = builder.get_or_insert_with(|| self.builder());
                     b.object_with(style, element, element.location, None, image);
+                    b.drawn = b.text.len();
                 }
                 TemplatePiece::Drawing(drawing) => {
                     let b = builder.get_or_insert_with(|| self.builder());
                     self.template_drawing(element, drawing, b);
+                    b.drawn = b.text.len();
                 }
                 TemplatePiece::Slot {
                     name, only, except, ..
@@ -1801,6 +1852,7 @@ impl Collector<'_> {
                         && is_inline(content)
                     {
                         let mut kids = StyledChildren::new(part);
+                        out.start_field();
                         self.inline(content, style, element.span, &mut kids, out, anchored);
                     }
                 }
@@ -1828,6 +1880,7 @@ impl Collector<'_> {
                         && is_inline(content)
                     {
                         let mut kids = StyledChildren::new(kids_node);
+                        out.start_field();
                         self.inline(content, style, element.span, &mut kids, out, anchored);
                     }
                 }
@@ -1840,8 +1893,12 @@ impl Collector<'_> {
                 } => {
                     let image = self.template_image(path, width, alt, style, *span);
                     out.object_with(style, element, element.location, None, image);
+                    out.drawn = out.text.len();
                 }
-                TemplatePiece::Drawing(drawing) => self.template_drawing(element, drawing, out),
+                TemplatePiece::Drawing(drawing) => {
+                    self.template_drawing(element, drawing, out);
+                    out.drawn = out.text.len();
+                }
                 TemplatePiece::Block(block) => {
                     self.inline_pieces(element, node, &block.children, out, anchored);
                 }
@@ -1900,16 +1957,29 @@ impl Collector<'_> {
     /// Collects a block of a template: a row or grid as a grid of cells
     /// (SPEC §7.4), the others as blocks of their part.
     fn template_block(&mut self, element: &Element, node: &StyledNode, block: &TemplateBlock) {
-        let table = match block.kind {
-            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid { header_rows: 0 }),
-            BlockKind::Cell => Some(TableRole::Cell(CellSpec {
-                colspan: 1,
-                rowspan: 1,
-                column: None,
-                row: None,
-            })),
-            _ => None,
-        };
+        // One whose space `hidden` or `space` keeps is found by a location
+        // of its own; Select left it empty (SPEC §6.3, D-880-1).
+        if let Some(space) = block.space {
+            let location = space.location(element.location);
+            self.template_block_at(element, node, block, location);
+            // An emptied grid lays out no cells; the grid it measures does.
+            if let Some(parent) = self.blocks.last_mut()
+                && let Some(TextFlow::Block(kept)) = parent.children.make_mut().last_mut()
+            {
+                if matches!(kept.table, Some(TableRole::Grid { .. })) {
+                    kept.table = None;
+                }
+                // A hidden block draws nothing, by `visibility` too.
+                if space.kind == SpaceKind::Hidden {
+                    kept.backdrop = None;
+                }
+            }
+            let key = (location, Name::new(block.kind.part()));
+            if let Some(space) = self.spaces.get(&key).copied() {
+                self.space(space, element);
+            }
+            return;
+        }
         // Layout lays a grid out by its location, so each grid of an
         // instance has one of its own, made from the instance's; so does
         // each cell, so that PDF's structure tells the cells' boxes apart
@@ -1923,6 +1993,27 @@ impl Collector<'_> {
             }
         } else {
             element.location
+        };
+        self.template_block_at(element, node, block, location);
+    }
+
+    /// [`Self::template_block`], for the block at `location`.
+    fn template_block_at(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        block: &TemplateBlock,
+        location: Location,
+    ) {
+        let table = match block.kind {
+            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid { header_rows: 0 }),
+            BlockKind::Cell => Some(TableRole::Cell(CellSpec {
+                colspan: 1,
+                rowspan: 1,
+                column: None,
+                row: None,
+            })),
+            _ => None,
         };
         let backdrop = self.background_grid(element, &block.style);
         self.blocks.push(TextBlock {
@@ -2514,7 +2605,7 @@ impl Collector<'_> {
         } else if next.is_some_and(|(e, n)| {
             is_builtin(&e.name, "paragraph")
                 && n.template.is_none()
-                && self.one_line(e)
+                && self.one_line(e, n)
                 && layout_role(e, &n.style, self.props) == LayoutRole::Flow
         }) {
             // A slide's title or picture is taken out of its text (SPEC
@@ -2558,7 +2649,7 @@ impl Collector<'_> {
         let mut content = fields.filter(|(key, v)| {
             *key != BODY && matches!(v, eval::Value::Content(_)) && node.template.is_none()
         });
-        if !self.one_line(element) || content.next().is_some() {
+        if !self.one_line(element, node) || content.next().is_some() {
             return Some(
                 "only a heading or another block whose content is text in one paragraph can run in",
             );
@@ -2658,13 +2749,24 @@ impl Collector<'_> {
         )
     }
 
-    /// Whether an element is a block whose body is one paragraph's text.
-    fn one_line(&self, element: &Element) -> bool {
+    /// Whether an element is a block whose body is one paragraph's text, or
+    /// whose template sets no block and shows none of the body, as where a
+    /// placeholder replaces it in its line.
+    fn one_line(&self, element: &Element, node: &StyledNode) -> bool {
+        let of_template = |expansion: &Expansion| {
+            let header = expansion.header.iter().flat_map(|h| h.items.iter());
+            let body = expansion.body.iter().flatten();
+            expansion.body.is_some()
+                && header.chain(body).all(|piece| {
+                    !matches!(piece, TemplatePiece::Block(_) | TemplatePiece::Slot { .. })
+                })
+        };
         element.kind == ElementKind::Block
             && !is_builtin(&element.name, "raw")
             && !self.is_generated(&element.name)
             && !self.spaces.keys().any(|(at, _)| *at == element.location)
-            && matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+            && (matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+                || node.template.as_deref().is_some_and(of_template))
     }
 
     /// Collects the block of a run-in element, which holds nothing: its
@@ -2716,7 +2818,7 @@ impl Collector<'_> {
         // separator.
         out.flush_quote(None);
         // Not into the separator of the one before it.
-        if out.text.len() > start {
+        if out.shown().len() > start {
             out.trim_space();
         }
         let separator = out.text.len();
@@ -2851,11 +2953,14 @@ impl Collector<'_> {
                 Node::Text { text, span: own } => out.push(text, style, *own),
                 // A space next to a forced line break would start or end a
                 // line, so it is dropped; one next to a horizontal space
-                // is that space (SPEC §4.2, D-1345-2).
+                // is that space (SPEC §4.2, D-1345-2). Spaces on both sides
+                // of what draws nothing, such as a note's unmarked anchor,
+                // are one (SPEC §7.2, D-1833-1).
                 Node::Space(own) | Node::Parbreak(own) => {
-                    let doubled =
-                        after_left_out && (out.text.is_empty() || out.text.ends_with(' '));
-                    if !out.text.ends_with('\u{2028}') && !doubled && !out.ends_in_gap() {
+                    let shown = out.shown();
+                    let doubled = after_left_out && (shown.is_empty() || shown.ends_with(' '))
+                        || out.ends_unseen() && out.ends_in_own_space();
+                    if !shown.ends_with('\u{2028}') && !doubled && !out.ends_in_gap() {
                         out.push_implied(" ", style, own.or(span));
                     }
                 }
@@ -2951,7 +3056,7 @@ impl Collector<'_> {
         // in place of its own (SPEC §10.5).
         match crate::runtime::static_fallback(
             self.db,
-            self.project,
+            self.build,
             element,
             style.value(self.props, builtin_id!("fallback")),
         ) {
@@ -3034,10 +3139,8 @@ impl Collector<'_> {
                 ));
                 let start = out.text.len();
                 match marker {
-                    Some(text) => {
-                        out.push_part(text, style, element.span, TextSource::WHOLE, false);
-                    }
-                    None => out.object(style, element, node.location),
+                    Some(text) => out.marker(text, style, element.span),
+                    None => out.anchor(style, element, node.location),
                 }
                 out.anchors.push(TextAnchor {
                     range: start..out.text.len(),
@@ -3048,7 +3151,7 @@ impl Collector<'_> {
             }
             // A note or float anchored here: its content is blocks.
             _ => {
-                out.object(style, element, node.location);
+                out.anchor(style, element, node.location);
                 anchored.push((element, node, None));
                 return;
             }
@@ -3175,7 +3278,7 @@ impl Collector<'_> {
             return;
         }
         self.not_laid_out(element);
-        out.object(style, element, node.location);
+        out.anchor(style, element, node.location);
     }
 
     /// Collects a horizontal space (`#h(18pt)`, SPEC §4.2): one space
@@ -3300,7 +3403,8 @@ impl Collector<'_> {
                 state.absent.into_iter().chain(state.hidden).collect()
             })
             .unwrap_or_default();
-        let alt = first_heading(element, &unseen)
+        let languages = crate::style::languages(self.db, self.build);
+        let alt = first_heading(element, &unseen, languages)
             .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|title| !title.is_empty())
             .map_or_else(|| eco_format!("Slide {number}"), EcoString::from);
@@ -3343,6 +3447,7 @@ impl Collector<'_> {
         node: &StyledNode,
         out: &mut Builder,
     ) {
+        self.picture_points(element, node);
         let missing = self.laid_out && element.field(eval::MISSING).is_some();
         let Some(part) = node.part(crate::style::PLACEHOLDER_PART).filter(|part| {
             let display = part.style.value(self.props, builtin_id!("display"));
@@ -3403,6 +3508,74 @@ impl Collector<'_> {
                 }
                 None
             }
+        }
+    }
+
+    /// Records the points of the picture `element`, an image, an icon or a
+    /// drawing, where it has some or an `align-point` (SPEC §7.1).
+    fn picture_points(&mut self, element: &Element, node: &StyledNode) {
+        let number = |value: &eval::Value| match value {
+            eval::Value::Int(n) => Some(Scalar::new(*n as f64)),
+            eval::Value::Float(n) => Some(*n),
+            eval::Value::Ratio(r) => Some(Scalar::new(r.get())),
+            _ => None,
+        };
+        let field = |own: &str, drawn: &str| element.field(own).or_else(|| element.field(drawn));
+        let generated = self.is_generated(&element.name);
+        let named = |own: &'static str| if generated { "" } else { own };
+        let center = match field(named("center"), eval::DRAWN_CENTER) {
+            Some(eval::Value::Array(xy)) => match xy.as_slice() {
+                [x, y] => number(x).zip(number(y)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let baseline = field(named("baseline"), eval::DRAWN_BASELINE).and_then(number);
+        // The `align-point` of a picture that is a margin note is the note's
+        // (SPEC §7.6), and that of a drawing with text wrapped around it the
+        // float's (§7.7): only an image can be in a line.
+        let image = !generated && element.field("path").is_some();
+        let own = match node.style.value(self.props, builtin_id!("placement")) {
+            Some(Value::Keyword(k)) => k.as_str() != "margin" && (image || k.as_str() != "wrap"),
+            _ => true,
+        };
+        let asked = node.style.value(self.props, builtin_id!("align-point"));
+        let asked = asked.filter(|_| own);
+        let align = match asked {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "top" => PictureAlign::Top,
+                "center" => PictureAlign::Center,
+                "bottom" => PictureAlign::Bottom,
+                _ => PictureAlign::Baseline,
+            },
+            Some(Value::Call(_, args)) => {
+                if self.laid_out
+                    && let [Value::Keyword(part)] = args.as_slice()
+                {
+                    self.report_once(
+                        eco_format!("align-point:{:?}", element.span),
+                        Diagnostic::warning(
+                            element.span,
+                            eco_format!(
+                                "a picture has no part `{part}`, which its `align-point` names, \
+                                 so it stands by its baseline"
+                            ),
+                        )
+                        .with_code(crate::layout::codes::ALIGN_POINT)
+                        .with_hint("give the picture a `baseline`, or set another `align-point`"),
+                    );
+                }
+                PictureAlign::Baseline
+            }
+            _ => PictureAlign::Baseline,
+        };
+        if center.is_some() || baseline.is_some() || align != PictureAlign::Baseline {
+            let points = PicturePoints {
+                center,
+                baseline,
+                align,
+            };
+            self.points.push((node.location, points));
         }
     }
 
@@ -3564,14 +3737,8 @@ impl Collector<'_> {
         let language = self.project.manifest(self.db).project.lang.v.language();
         let props = self.props;
         let keyword = |property: &str| crate::variants::select::keyword_of(style, props, property);
-        let mut texts = crate::runtime::renderings(
-            self.db,
-            self.project,
-            element,
-            &language,
-            &format,
-            &keyword,
-        )?;
+        let mut texts =
+            crate::runtime::renderings(self.db, self.build, element, &language, &format, &keyword)?;
         if texts.is_empty() {
             return None;
         }
@@ -3690,7 +3857,7 @@ impl Collector<'_> {
         if out
             .pieces
             .iter()
-            .any(|p| p.range.end > start && !matches!(p.kind, PieceKind::Text | PieceKind::Gap(_)))
+            .any(|p| p.range.end > start && !p.kind.is_text())
         {
             return None;
         }
@@ -3962,12 +4129,14 @@ impl Collector<'_> {
                 PieceKind::Gap(width) => Some(width),
                 _ => None,
             };
-            if !matches!(piece.kind, PieceKind::Text | PieceKind::Gap(_)) {
+            let anchor = matches!(piece.kind, PieceKind::Anchor | PieceKind::Marker);
+            if !piece.kind.is_text() {
                 segments.push(Segment {
                     range: piece.range.clone(),
                     kind: SegmentKind::Object,
                     lang,
                     hyphenate: settings.hyphenate,
+                    anchor,
                 });
                 styles.push(SegmentStyle {
                     style: piece.style.clone(),
@@ -3992,6 +4161,7 @@ impl Collector<'_> {
                     },
                     lang: lang.clone(),
                     hyphenate: settings.hyphenate,
+                    anchor,
                 });
                 styles.push(SegmentStyle {
                     style: piece.style.clone(),
@@ -4191,6 +4361,55 @@ impl Builder {
         self.extend(start..end, style, PieceKind::Text, report);
     }
 
+    /// Appends the marker of a note, `text`, which stands for the whole
+    /// element at `span`. A line does not break before it, but at a space.
+    fn marker(&mut self, text: &str, style: &ComputedStyle, span: Span) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        let end = self.text.len();
+        if !span.is_detached() {
+            self.sources.push(TextSource {
+                range: start..end,
+                span,
+                within: TextSource::WHOLE,
+                location: self.within,
+            });
+        }
+        self.extend(start..end, style, PieceKind::Marker, span);
+    }
+
+    /// The text without the anchors that draw nothing at its end.
+    fn shown(&self) -> &str {
+        let anchors = self.pieces.iter().rev();
+        let end = anchors
+            .take_while(|p| p.kind == PieceKind::Anchor)
+            .last()
+            .map_or(self.text.len(), |p| p.range.start);
+        &self.text[..end]
+    }
+
+    /// Whether a space would follow another of the element that text
+    /// appended now is in, past the anchors that draw nothing, or start the
+    /// paragraph. A space inside an element that has closed is that
+    /// element's, which a slide's step may leave out.
+    fn ends_in_own_space(&self) -> bool {
+        let end = self.shown().len();
+        end <= self.starts
+            || self.shown().ends_with(' ')
+                && matches!(
+                    self.sources.last(),
+                    Some(s) if s.range.end == end && s.location == self.within
+                )
+    }
+
+    /// Whether what was collected last draws nothing: an unmarked anchor,
+    /// or a `#pause`.
+    fn ends_unseen(&self) -> bool {
+        self.quote.is_none()
+            && (matches!(self.pieces.last(), Some(p) if p.kind == PieceKind::Anchor)
+                || matches!(self.pauses.last(), Some((at, _)) if *at == self.text.len()))
+    }
+
     /// Appends the text of a `raw` element, `text`, with its line breaks as
     /// forced ones. Each line is the same part of the element's text, and
     /// each break stands for the newline it replaces.
@@ -4205,11 +4424,33 @@ impl Builder {
         }
     }
 
-    /// The boxes of the paragraph: each without the spaces at its ends,
+    /// The boxes of the paragraph: each without the spaces, and the
+    /// anchors that draw nothing, at its ends,
     /// within the text as it ends, and none that holds nothing; outer
     /// boxes before those inside them, in the order of the text.
     fn boxes(&mut self) -> EcoVec<TextBox> {
         let text = self.text.as_str();
+        // The bytes of `range` that show something, from its first to its
+        // last.
+        let pieces = &self.pieces;
+        let seen = |range: Range<usize>| {
+            let mut seen = range.start..range.start;
+            let first = pieces.partition_point(|p| p.range.end <= range.start);
+            for piece in pieces[first..]
+                .iter()
+                .take_while(|p| p.range.start < range.end)
+                .filter(|p| p.kind != PieceKind::Anchor)
+            {
+                let from = piece.range.start.max(range.start);
+                let part = text.get(from..piece.range.end.min(range.end))?;
+                let start = from + part.len() - part.trim_start().len();
+                let end = from + part.trim_end().len();
+                if start < end {
+                    seen = if seen.is_empty() { start } else { seen.start }..end;
+                }
+            }
+            (!seen.is_empty()).then_some(seen)
+        };
         // An element's box is pushed as it closes, after those inside it:
         // reversed, an outer box comes first of boxes that hold the same
         // text, which the stable sort keeps.
@@ -4219,11 +4460,8 @@ impl Builder {
             .filter_map(|mut b| {
                 let end = b.range.end.min(text.len());
                 let start = b.range.start.min(end);
-                let inner = text.get(start..end)?;
-                let lead = inner.len() - inner.trim_start().len();
-                let trail = inner.len() - inner.trim_end().len();
-                b.range = start + lead..end - trail.min(inner.len() - lead);
-                (!b.range.is_empty()).then_some(b)
+                b.range = seen(start..end)?;
+                Some(b)
             })
             .collect();
         boxes.sort_by(|a, b| {
@@ -4241,11 +4479,10 @@ impl Builder {
         // A space that starts a line was put there on purpose, so no line
         // breaks after it, and the markers or run-in elements before it
         // keep the space they end with.
-        let mut starts = self.quote.is_none() && self.text.len() == self.starts;
+        let mut starts = self.quote.is_none() && self.shown().len() <= self.starts;
         if !starts {
-            // One on each side of a pause, which writes nothing.
-            while self.text.len() > self.starts && self.trim_space() {}
-            starts = self.quote.is_none() && self.text.ends_with('\u{2028}');
+            while self.shown().len() > self.starts && self.trim_space() {}
+            starts = self.quote.is_none() && self.shown().ends_with('\u{2028}');
         }
         let space = if breakable && !starts { ' ' } else { '\u{a0}' };
         self.flush_quote(Some(space));
@@ -4270,40 +4507,51 @@ impl Builder {
     /// Whether the text ends in a horizontal space.
     fn ends_in_gap(&self) -> bool {
         self.quote.is_none()
-            && matches!(self.pieces.last(), Some(p) if matches!(p.kind, PieceKind::Gap(_)))
+            && matches!(
+                self.pieces.iter().rev().find(|p| p.kind != PieceKind::Anchor),
+                Some(p) if matches!(p.kind, PieceKind::Gap(_))
+            )
     }
 
-    /// Removes a space that ends the text, which markup's spaces give. A
-    /// horizontal space stays. Whether there was one.
+    /// Removes a space that ends the text, but for the anchors that draw
+    /// nothing after it, which markup's spaces give. A horizontal space
+    /// stays. Whether there was one.
     fn trim_space(&mut self) -> bool {
-        if self.quote.is_some() || !self.text.ends_with(' ') || self.ends_in_gap() {
+        let shown = self.shown();
+        if self.quote.is_some() || !shown.ends_with(' ') || self.ends_in_gap() {
             return false;
         }
-        let end = self.text.len() - 1;
-        self.text.truncate(end);
-        // What stands after the space or holds it ends before it.
+        let end = shown.len() - 1;
+        self.text.remove(end);
+        // What stands after the space, or holds it, moves with the text.
+        let moved = |at: usize| if at > end { at - 1 } else { at };
+        let moved_range = |range: &mut Range<usize>| {
+            *range = moved(range.start)..moved(range.end);
+        };
         for held in &mut self.boxes {
-            held.range = held.range.start.min(end)..held.range.end.min(end);
+            moved_range(&mut held.range);
         }
-        for at in self
-            .pauses
-            .iter_mut()
-            .map(|(at, _)| at)
+        for at in (self.pauses.iter_mut().map(|(at, _)| at))
             .chain(&mut self.open)
+            .chain(self.objects.iter_mut().rev().map(|o| &mut o.at))
         {
-            *at = (*at).min(end);
+            *at = moved(*at);
         }
-        if let Some(last) = self.pieces.last_mut() {
-            last.range.end = end;
-            if last.range.is_empty() {
-                self.pieces.pop();
-            }
+        for anchor in self.anchors.iter_mut().rev() {
+            moved_range(&mut anchor.range);
+        }
+        let first = self.pieces.partition_point(|p| p.range.end <= end);
+        for piece in &mut self.pieces[first..] {
+            moved_range(&mut piece.range);
+        }
+        if self.pieces.get(first).is_some_and(|p| p.range.is_empty()) {
+            self.pieces.remove(first);
         }
         if let Some(last) = self.sources.last_mut()
             && last.range.end > end
         {
             if last.range.len() == last.within.len() {
-                last.within.end -= last.range.end - end;
+                last.within.end -= 1;
             }
             last.range.end = end;
             if last.range.is_empty() {
@@ -4313,10 +4561,13 @@ impl Builder {
         true
     }
 
-    /// Appends an object in a style, standing for the instance `location`
-    /// of `element`.
-    fn object(&mut self, style: &ComputedStyle, element: &Element, location: Location) {
+    /// Appends the anchor of `element`, an object that draws nothing, in a
+    /// style, standing for its instance `location`.
+    fn anchor(&mut self, style: &ComputedStyle, element: &Element, location: Location) {
         self.object_with(style, element, location, None, None);
+        if let Some(last) = self.pieces.last_mut() {
+            last.kind = PieceKind::Anchor;
+        }
     }
 
     /// An object character for an element, for a chunk of its formula, or
@@ -4367,7 +4618,7 @@ impl Builder {
     /// style, or both are chunks of one formula.
     fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, kind: PieceKind, span: Span) {
         if let Some(last) = self.pieces.last_mut()
-            && !matches!(kind, PieceKind::Object | PieceKind::Gap(_))
+            && matches!(kind, PieceKind::Text | PieceKind::Formula(_))
             && last.kind == kind
             && last.range.end == range.start
             && (last.style.ptr_eq(style) || last.style == *style)
@@ -4386,6 +4637,15 @@ impl Builder {
         });
     }
 
+    /// Starts a field that a render template places: straight after what the
+    /// template drew, a quotation mark is at the start of the field's text.
+    /// One that waits for its form stands between the two.
+    fn start_field(&mut self) {
+        if self.quote.is_none() && self.drawn == self.text.len() {
+            self.fresh = self.drawn;
+        }
+    }
+
     /// Adds a quotation mark, whose form waits for the character after it.
     fn quote(&mut self, quote: Quote) {
         let mark = if quote.double { '"' } else { '\'' };
@@ -4399,9 +4659,9 @@ impl Builder {
         let Some(quote) = self.quote.take() else {
             return;
         };
-        let before = match self.text.len() == self.fresh {
+        let before = match self.shown().len() <= self.fresh {
             true => None,
-            false => self.text.chars().next_back(),
+            false => self.shown().chars().next_back(),
         };
         let mark = quote.lang.quotes().mark(quote.double, before, after);
         let mut buf = [0; 4];
@@ -4576,7 +4836,7 @@ pub fn is_margin_note(element: &Element) -> bool {
 
 /// Whether the template an element is shown with places the instances of
 /// `element` with `slot(s, element)` itself: those inside it are its.
-fn takes(node: &StyledNode, element: &QualifiedName) -> bool {
+pub(crate) fn takes(node: &StyledNode, element: &QualifiedName) -> bool {
     fn walk(pieces: &[TemplatePiece], element: &QualifiedName) -> bool {
         pieces.iter().any(|piece| match piece {
             TemplatePiece::Slot { only: Some(e), .. } => e == element,
@@ -4710,31 +4970,21 @@ fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Op
 /// of its picture in a handout (SPEC §10.4), without what its picture does
 /// not show: the elements at `unseen` and all they hold, notes and speaker
 /// notes; `None` where it holds no such heading.
-fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoString> {
+fn first_heading(
+    element: &Element,
+    unseen: &HashSet<Location>,
+    languages: &crate::style::Languages,
+) -> Option<EcoString> {
     fn skipped(element: &Element, unseen: &HashSet<Location>) -> bool {
         unseen.contains(&element.location)
             || element.kind == ElementKind::Note
             || is_builtin(&element.name, "speaker")
     }
-    fn plain(content: &Content, unseen: &HashSet<Location>, out: &mut EcoString) {
-        for node in content.nodes() {
-            match node {
-                Node::Text { text, .. } => out.push_str(text),
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
-                Node::Element(element) if !skipped(element, unseen) => {
-                    for (key, value) in element.fields.iter() {
-                        if let eval::Value::Content(body) = value
-                            && key != "numbers"
-                        {
-                            plain(body, unseen, out);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    fn find(content: &Content, unseen: &HashSet<Location>) -> Option<EcoString> {
+    fn find(
+        content: &Content,
+        unseen: &HashSet<Location>,
+        languages: &crate::style::Languages,
+    ) -> Option<EcoString> {
         for node in content.nodes() {
             let Node::Element(element) = node else {
                 continue;
@@ -4743,15 +4993,16 @@ fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoStr
                 continue;
             }
             if is_builtin(&element.name, "heading") {
-                let mut out = EcoString::new();
-                if let Some(eval::Value::Content(body)) = element.field(BODY) {
-                    plain(body, unseen, &mut out);
-                }
-                return Some(out);
+                let Some(eval::Value::Content(body)) = element.field(BODY) else {
+                    return Some(EcoString::new());
+                };
+                let at = crate::style::TextPlace::new(element.location, BODY);
+                let skipped = |element: &Element| skipped(element, unseen);
+                return Some(body.shown_text_without(languages, &at, &skipped));
             }
             for (_, value) in element.fields.iter() {
                 if let eval::Value::Content(body) = value
-                    && let Some(found) = find(body, unseen)
+                    && let Some(found) = find(body, unseen, languages)
                 {
                     return Some(found);
                 }
@@ -4760,7 +5011,7 @@ fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoStr
         None
     }
     element.fields.iter().find_map(|(_, value)| match value {
-        eval::Value::Content(body) => find(body, unseen),
+        eval::Value::Content(body) => find(body, unseen, languages),
         _ => None,
     })
 }

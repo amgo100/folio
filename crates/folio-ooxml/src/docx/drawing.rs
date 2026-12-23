@@ -102,6 +102,18 @@ pub struct InlineDrawing {
     pub drawing: shapes::Drawing,
     /// Its picture, at its size.
     pub fallback: Picture,
+    /// How far it is raised in its line ([`super::RunFormat::position`]).
+    pub position: Option<i32>,
+}
+
+impl InlineDrawing {
+    /// The format of its run.
+    fn format(&self) -> super::RunFormat {
+        super::RunFormat {
+            position: self.position,
+            ..super::RunFormat::default()
+        }
+    }
 }
 
 /// A position along one axis of the page.
@@ -591,6 +603,7 @@ impl Parts<'_> {
             shapes.height.max(0).to_string(),
         );
         w.start("w:r", &[]);
+        drawing.format().write(w, None);
         w.start("mc:AlternateContent", &[]);
         w.start(
             "mc:Choice",
@@ -803,7 +816,9 @@ fn write_boxed_paragraph(
             }
             // Word nests no text box in another, and a drawing's labels
             // are text boxes: in a text box, a drawing is its picture.
-            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback, None)?,
+            Inline::Drawing(drawing) => {
+                parts.inline_picture(w, &drawing.fallback, Some(&drawing.format()))?
+            }
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
                 write_run(w, &mark.text, &mark.format);
@@ -901,6 +916,9 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
         caps: (font && look.caps).then_some(true),
+        // To twentieths of a point.
+        tracking: (font && look.spacing != 0)
+            .then_some((f64::from(look.spacing) / 5.0).round() as i32),
         vert: match look.baseline {
             0 => None,
             1.. => Some(VertAlign::Superscript),

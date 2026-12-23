@@ -80,10 +80,11 @@ pub(super) fn set_line(
     // The explicit hyphen a line repeats, which shows the hyphen that ends
     // the line before, and the one a break inserts, which shows no text.
     let start_hyphen = if line.repeated_hyphen {
-        text[..line.range.start]
+        let end = shaped.paragraph.before_anchors(line.range.start);
+        text[..end]
             .chars()
             .next_back()
-            .map(|c| (line.range.start - c.len_utf8()..line.range.start, c))
+            .map(|c| (end - c.len_utf8()..end, c))
     } else {
         None
     };
@@ -126,9 +127,11 @@ pub(super) fn set_line(
             // Objects without a size are as wide as nothing, and missing
             // text is drawn as nothing.
             if matches!(item.kind, ItemKind::Object) && !info.objects.is_empty() {
+                // An anchor that draws nothing has no tracking either.
                 let tracking = info
                     .segments
                     .get(item.segment)
+                    .filter(|_| !segments[item.segment].is_hidden())
                     .map_or(Abs::zero(), |paint| paint.tracking);
                 let mut at: Vec<usize> = text[range.clone()]
                     .char_indices()
@@ -145,7 +148,7 @@ pub(super) fn set_line(
                     pen = past_markers(&mut hang, &mut runs, at, pen);
                     pen = frame.open(&mut runs, &chars, rtl_run, pen);
                     let from = pen;
-                    pen = runs.object(info, at, tracking, pen);
+                    pen = runs.object(info, line.heights, at, tracking, pen);
                     frame.covered(&chars, from, pen);
                     frame.pending = Some((chars, rtl_run));
                 }
@@ -259,7 +262,7 @@ pub(super) fn set_line(
         }
         // An object, such as a formula or an image, as far as it does.
         for object in info.objects.iter().filter(|o| range.contains(&o.at)) {
-            if let Some(m) = &object.metrics {
+            if let Some(m) = object.metrics.map(|m| m.beside(line.heights)) {
                 up = up.max(m.ascent + m.shift);
                 down = down.max(m.descent - m.shift);
             }
@@ -475,6 +478,7 @@ fn line_glyphs(
             kind: segment.kind.clone(),
             lang: segment.lang.clone(),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let reshaped = folio_text::shape(&part);
@@ -644,15 +648,23 @@ impl Runs<'_> {
     /// Places the object whose character is at byte `at` of the
     /// paragraph's text at `pen`, if it has a size, and returns the pen
     /// after it and its tracking. Called only for paragraphs with sized
-    /// objects, which list every object.
-    fn object(&mut self, info: &ParagraphInfo, at: usize, tracking: Abs, pen: Abs) -> Abs {
+    /// objects, which list every object. `heights` are its line's
+    /// ([`super::paragraph::Line::heights`]).
+    fn object(
+        &mut self,
+        info: &ParagraphInfo,
+        heights: Option<(Abs, Abs)>,
+        at: usize,
+        tracking: Abs,
+        pen: Abs,
+    ) -> Abs {
         let Ok(i) = info.objects.binary_search_by_key(&at, |o| o.at) else {
             return pen;
         };
         let object = &info.objects[i];
         // An object without a size takes no space but its tracking, as the
         // paragraph builder measured it.
-        let Some(m) = object.metrics else {
+        let Some(m) = object.metrics.map(|m| m.beside(heights)) else {
             return pen + tracking;
         };
         self.flush();
@@ -664,6 +676,7 @@ impl Runs<'_> {
             let mut chunk = Fragment::new(Size::new(m.width, m.ascent + m.descent))
                 .with_location(object.location);
             chunk.artifact = object.decorative;
+            chunk.line = object.line;
             chunk.items = items
                 .iter()
                 .map(|(pos, item)| (Point::new(pos.x, m.ascent + pos.y), item.clone()))

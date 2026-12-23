@@ -102,6 +102,11 @@ impl Limits {
         Self(Some(Arc::default()))
     }
 
+    /// Whether anything is limited: a file read with `Pdf::new_limited`.
+    pub fn is_limited(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// The first limit reached, if any.
     pub(crate) fn reached(&self) -> Option<Limit> {
         self.0.as_ref()?.get().reached
@@ -115,8 +120,8 @@ impl Limits {
         }
     }
 
-    /// Records that a stream took more than it may.
-    pub(crate) fn reach(&self, limit: Limit) {
+    /// Records that something took more than it may.
+    pub fn reach(&self, limit: Limit) {
         if let Some(meter) = &self.0 {
             meter.get().reached.get_or_insert(limit);
         }

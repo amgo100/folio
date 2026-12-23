@@ -1,5 +1,5 @@
 {
-  "api": "0.2.51",
+  "api": "0.2.52",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -123,6 +123,7 @@
       "elementStyle",
       "exportComments",
       "exportPortable",
+      "filesRead",
       "formatElement",
       "formatFloat",
       "formulaSpeech",

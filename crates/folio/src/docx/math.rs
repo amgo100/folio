@@ -15,14 +15,18 @@
 //! ([`folio_ooxml::omml::write_display_numbered`]).
 
 use folio_ooxml::docx::fields::Mark;
-use folio_ooxml::docx::{Docx, Inline, Paragraph, paragraphs_mut};
-use folio_ooxml::omml::{LineNumber, NumberPart, PositionTab};
+use folio_ooxml::docx::{Defaults, Docx, Inline, Paragraph, ParagraphStyle, paragraphs_mut};
+use folio_ooxml::omml::{LineNumber, NumberPart, PositionTab, spaces};
+
+use super::body::in_effect;
 
 /// Folds every numbered display of the document, in its body, text boxes,
 /// tables and footnotes; headers and footers hold no displays.
 pub(super) fn fold(docx: &mut Docx) {
+    let (styles, defaults) = (&docx.styles, &docx.defaults);
     let mut each = |paragraph: &mut Paragraph, _| {
         fold_paragraph(paragraph);
+        inset(paragraph, styles, defaults);
         // A numbered display left between its tabs would be inline in
         // Word: whatever [`super::body`] puts in its paragraph, it folds.
         debug_assert!(
@@ -37,6 +41,45 @@ pub(super) fn fold(docx: &mut Docx) {
     paragraphs_mut(&mut docx.body, &mut each);
     for note in &mut docx.footnotes {
         paragraphs_mut(&mut note.blocks, &mut each);
+    }
+}
+
+/// Keeps the numbers of a display in a frame that shapes draw
+/// ([`super::framing`]) as far off the end of the text's width as the
+/// paragraph is set in there, by spaces after them: Word heeds no indent of
+/// a display's paragraph for its number (measured, #1767).
+fn inset(paragraph: &mut Paragraph, styles: &[ParagraphStyle], defaults: &Defaults) {
+    let numbered = |i: &Inline| matches!(i, Inline::Math(m) if !m.numbers.is_empty());
+    if !paragraph.content.iter().any(numbered) {
+        return;
+    }
+    let borders = in_effect(paragraph, styles, |f| f.borders);
+    let Some(borders) = borders.filter(|b| b.behind) else {
+        return;
+    };
+    let indent = in_effect(paragraph, styles, |f| f.indent_end).unwrap_or(0);
+    let indent = indent + borders.inset().1;
+    // Its style's, or that of the nearest it is based on.
+    let mut style = styles.iter().find(|s| s.id == paragraph.style);
+    let mut size = None;
+    for _ in 0..16 {
+        let Some(at) = style.filter(|_| size.is_none()) else {
+            break;
+        };
+        size = at.run.size;
+        style = styles.iter().find(|s| Some(&s.id) == at.based_on.as_ref());
+    }
+    let size = size.or(defaults.run.size);
+    for inline in &mut paragraph.content {
+        let Inline::Math(math) = inline else { continue };
+        // In half points, of which a twentieth of a point is a tenth.
+        let Some(size) = math.format.size.or(size).filter(|size| *size > 0) else {
+            continue;
+        };
+        let after = spaces(f64::from(indent) / 10.0 / f64::from(size));
+        for number in math.numbers.iter_mut().flatten() {
+            number.after.clone_from(&after);
+        }
     }
 }
 

@@ -21,6 +21,10 @@
 //! | `wire` | a display list message | decoding finishes without a panic; what decodes encodes and decodes to the same |
 //! | `tex` | the body of a LaTeX equation | reading it into the math tree finishes without a panic, and its errors point into the equation |
 //! | `image` | a byte saying how the figure is placed, then an image file | reading it, writing it to PDF and rendering its page finish without a panic, within libFuzzer's time and memory limits (`crate::fuzz_image`) |
+//! | `data` | a byte choosing a reader, then a data file | a script reads the file as text, JSON, TOML, CSV, YAML, BibTeX or CSL-JSON, and a bibliography is listed, without a panic (`crate::fuzz_inputs`) |
+//! | `font` | a font file | a document set in it goes to PDF, to Word with its fonts embedded and to page images without a panic (`crate::fuzz_inputs`) |
+//! | `package` | a `folio-package.toml`, an entry file and a document | checking the document with the package finishes without a panic (`crate::fuzz_inputs`) |
+//! | `portable` | the zip of a portable project | reading it finishes without a panic; what reads packs to the same files and is imported (`crate::fuzz_inputs`) |
 //! | `differential` | a corpus project and a sequence of edits to its content, stylesheets, manifest, data files and images | after each edit, every build of a world edited in place has the outputs, diagnostics and span maps of a world built afresh from the same files |
 //!
 //! A target panics when a check fails; libFuzzer records the input.
@@ -38,6 +42,7 @@ use folio_syntax::{NodeIds, Source, SyntaxNode, parse, parse_stylesheet};
 use crate::corpus;
 
 pub use crate::fuzz_image::image;
+pub use crate::fuzz_inputs::{data, font, package, portable};
 pub use crate::fuzz_template::template;
 
 /// The body of a fuzz target.
@@ -61,6 +66,10 @@ pub const TARGETS: &[(&str, Body)] = &[
     ("omml", omml),
     ("image", image),
     ("template", template),
+    ("data", data),
+    ("font", font),
+    ("package", package),
+    ("portable", portable),
 ];
 
 /// The regression inputs of a target: `fuzz/regressions/<target>/`.
@@ -406,7 +415,7 @@ plot = {}
 
 /// The limits of the evaluator in [`style`]: low, so that one input stays
 /// fast whatever its scripts do.
-const STYLE_LIMITS: Limits = Limits {
+pub(crate) const STYLE_LIMITS: Limits = Limits {
     steps: 100_000,
     memory: 16 * 1024 * 1024,
     depth: 32,
@@ -478,10 +487,16 @@ pub fn nesting_script(data: &[u8]) -> String {
 /// PDF, on a thread with the stack of the threads that compile builds in
 /// parallel. Any nesting is either within the limit, and goes through
 /// every stage, or an error where it is made.
+///
+/// `cargo fuzz` builds with a sanitizer, whose frames are several times
+/// larger, so the thread's stack is too there; the replay of the seeds and
+/// regressions by `cargo test` holds the shipped size.
+#[allow(unexpected_cfgs, reason = "`cargo fuzz` sets `fuzzing`")]
 pub fn nesting(data: &[u8]) {
     let script = nesting_script(data);
+    let stack = if cfg!(fuzzing) { 16 } else { 2 };
     std::thread::Builder::new()
-        .stack_size(2 * 1024 * 1024)
+        .stack_size(stack * 1024 * 1024)
         .spawn(move || {
             let mut world = World::builder()
                 .limits(STYLE_LIMITS)
@@ -2079,6 +2094,14 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
             .into_iter()
             .map(|(name, bytes)| ("template", name, bytes)),
     );
+    for (target, seeds) in [
+        ("data", crate::fuzz_inputs::data_seeds()),
+        ("font", crate::fuzz_inputs::font_seeds()),
+        ("package", crate::fuzz_inputs::package_seeds()),
+        ("portable", crate::fuzz_inputs::portable_seeds()),
+    ] {
+        out.extend(seeds.into_iter().map(|(name, bytes)| (target, name, bytes)));
+    }
     out
 }
 

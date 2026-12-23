@@ -59,6 +59,7 @@ mod dotx;
 mod drawing;
 pub(crate) mod embed;
 mod fields;
+mod framing;
 mod grid;
 mod math;
 mod notes;
@@ -89,6 +90,8 @@ use folio_ooxml::docx::{Defaults, Docx, ParagraphFormat};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
+
+use crate::one_column::OneColumn;
 
 use self::styles::{Mask, Styles, ThemeRefs};
 
@@ -213,6 +216,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         faces,
         page,
         sections: sections::Tracker::new(styled),
+        one_column: OneColumn::new(db, build),
         omitted: Vec::new(),
         reported_boxes: HashSet::new(),
         furniture_looks: Vec::new(),
@@ -220,6 +224,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: Vec::new(),
         place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
+        grid_cell: None,
         cells: 0,
         hang: body::Hang::Page,
         note_style: false,
@@ -230,10 +235,20 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         notes: notes::State::default(),
         comments: comments::State::new(db, build),
         grid: grid::Grid::default(),
+        placed: None,
+        aside: Vec::new(),
         paragraph_at: None,
         run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
         backgrounds: Default::default(),
+        drawn: Default::default(),
+        template_styles: (template.iter().filter_map(|t| t.dotx.styles.as_ref()))
+            .flat_map(|s| &s.styles)
+            .filter(|s| s.kind == folio_ooxml::docx::dotx::DotxStyleKind::Paragraph)
+            .map(|s| s.name.to_lowercase())
+            .collect(),
+        set_in: Vec::new(),
+        displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
         boxes: Default::default(),
@@ -252,6 +267,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
+    sections::begin(&mut cx, &collected.root);
     cx.block(&collected.root);
     fields::finish(&mut cx);
 
@@ -596,6 +612,8 @@ struct Cx<'a> {
     page: folio_ooxml::docx::PageSetup,
     /// What the walk records for sections.
     sections: sections::Tracker<'a>,
+    /// The column sets that layout sets as one column.
+    one_column: OneColumn<'a>,
     /// What Word cannot express, for the export report.
     omitted: Vec<folio_ooxml::docx::Omitted>,
     /// The inline boxes whose dropped padding or border is reported.
@@ -613,6 +631,8 @@ struct Cx<'a> {
     /// number (both 0 outside tables), and how the spaces at its edges
     /// meet what is around them.
     cell: (usize, usize, styles::CellEdges),
+    /// The cell of a grid that is written, whose Word cell has its look.
+    grid_cell: Option<&'a TextBlock>,
     /// The Word table cells written so far.
     cells: usize,
     /// Where a trailer may hang past the end of what is written now.
@@ -634,6 +654,13 @@ struct Cx<'a> {
     comments: comments::State,
     /// What the baseline grid needs ([`grid`]).
     grid: grid::Grid<'a>,
+    /// Where layout sets the pictures that stand by points of their own,
+    /// once asked for ([`drawing::placed`]).
+    placed: Option<HashMap<Location, folio_core::layout::PlacedPicture>>,
+    /// The drafts of the pictures centred by their own centre, each with
+    /// how far to the right of the middle it stands, in twentieths of a
+    /// point ([`drawing::set_aside`]).
+    aside: Vec<(usize, i32)>,
     /// The paragraph of the text stage written next, by index.
     paragraph_at: Option<usize>,
     /// The run-in elements and the paragraphs they run in to.
@@ -644,6 +671,17 @@ struct Cx<'a> {
     /// The elements whose backdrop Word anchors, whose background is a
     /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
     backgrounds: HashSet<Location>,
+    /// The elements whose frames shapes behind their text draw, as they hold
+    /// a display formula ([`framing`]).
+    drawn: HashSet<Location>,
+    /// The names of the Word template's paragraph styles, in lower case,
+    /// which stand for Folio's of the same name.
+    template_styles: HashSet<String>,
+    /// The ruled lines inside a frame that shapes draw, by their drafts, with
+    /// how far it sets them in at the start and the end.
+    set_in: Vec<(usize, (i32, i32))>,
+    /// The display formulas, by the first draft each is written in.
+    displays: HashMap<usize, Location>,
     /// The paragraphs of the body that backdrops are anchored at, which
     /// [`backdrop::settle`] places them by.
     raised: Vec<backdrop::Raised>,

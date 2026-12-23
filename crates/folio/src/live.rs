@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use folio_component::{Fragment, FragmentItem, Location, Name, Target};
+use folio_core::style::TextPlace;
 use folio_render::DisplayList;
 
 use crate::{Failed, Page, Slide, Slides, World, stage};
@@ -384,6 +385,7 @@ fn same_element(element: Location, at: Location) -> bool {
 /// lays them out, so that a check of the build reports what laying them out
 /// finds; a build without slides lays out its pages.
 pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) {
+    folio_core::layout::check_fitted(db, build);
     let slides = folio_core::pipeline::sequence(db, build)
         .as_ref()
         .and_then(|sequenced| sequenced.slides.clone());
@@ -395,6 +397,10 @@ pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_
         for step in 1..=slide.steps.max(1) {
             folio_core::layout::slide_step_pages(db, build, i, step);
         }
+    }
+    let steps = slides.slides.iter().map(|slide| slide.steps.max(1));
+    for step in 1..=steps.max().unwrap_or(0) {
+        folio_core::layout::check_fitted_step(db, build, step);
     }
 }
 
@@ -704,9 +710,10 @@ fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -
                 // A `#speaker`'s blocks are a paragraph each (D-1014-4);
                 // another note element is one.
                 if folio_core::model::is_speaker(&element.name) {
-                    for (_, value) in element.fields.iter() {
+                    for (name, value) in element.fields.iter() {
                         if let folio_core::eval::Value::Content(content) = value {
-                            note_blocks(db, build, content, &mut notes);
+                            let at = TextPlace::new(element.location, name);
+                            note_blocks(db, build, &at, content, &mut notes);
                         }
                     }
                 } else {
@@ -830,8 +837,11 @@ fn element_text(
     let texts: Vec<String> = element
         .fields
         .iter()
-        .filter_map(|(_, value)| match value {
-            folio_core::eval::Value::Content(content) => Some(read(db, build, content)),
+        .filter_map(|(name, value)| match value {
+            folio_core::eval::Value::Content(content) => {
+                let at = TextPlace::new(element.location, name);
+                Some(read(db, build, &at, content))
+            }
             _ => None,
         })
         .collect();
@@ -844,9 +854,10 @@ fn element_text(
 fn read(
     db: &dyn folio_core::db::Db,
     build: folio_core::db::Build<'_>,
+    at: &TextPlace<'_>,
     content: &folio_core::eval::Content,
 ) -> String {
-    collapse(&folio_core::model::reading(db, build, content).replace("\u{FFFC}", ""))
+    collapse(&folio_core::model::reading(db, build, at, content).replace("\u{FFFC}", ""))
 }
 
 /// The paragraphs of blocks of speaker notes: one for each block that
@@ -856,6 +867,7 @@ fn read(
 fn note_blocks(
     db: &dyn folio_core::db::Db,
     build: folio_core::db::Build<'_>,
+    at: &TextPlace<'_>,
     content: &folio_core::eval::Content,
     out: &mut Vec<String>,
 ) {
@@ -868,27 +880,28 @@ fn note_blocks(
     let flush = |inline: &mut Vec<Node>, out: &mut Vec<String>| {
         if !inline.is_empty() {
             let content: Content = inline.drain(..).collect();
-            out.push(read(db, build, &content));
+            out.push(read(db, build, at, &content));
         }
     };
     for node in content.nodes() {
         match node {
             Node::Element(element) if folio_core::model::is_block(element.kind) => {
                 flush(&mut inline, out);
-                let fields: Vec<&Content> = element
+                let fields: Vec<(&str, &Content)> = element
                     .fields
                     .iter()
-                    .filter_map(|(_, value)| match value {
-                        Value::Content(content) => Some(content),
+                    .filter_map(|(name, value)| match value {
+                        Value::Content(content) => Some((name.as_str(), content)),
                         _ => None,
                     })
                     .collect();
-                if fields.iter().any(|content| holds_blocks(content)) {
-                    for content in fields {
+                if fields.iter().any(|(_, content)| holds_blocks(content)) {
+                    for (name, content) in fields {
+                        let at = TextPlace::new(element.location, name);
                         if holds_blocks(content) {
-                            note_blocks(db, build, content, out);
+                            note_blocks(db, build, &at, content, out);
                         } else {
-                            out.push(read(db, build, content));
+                            out.push(read(db, build, &at, content));
                         }
                     }
                 } else {

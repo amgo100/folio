@@ -1323,7 +1323,6 @@ impl<'s> Parser<'s> {
                 self.leave();
                 Ok(Row::new(items.into_nodes()))
             }
-            Tok::Cmd("") => Err(TexError::new(range, "a backslash ends the formula")),
             Tok::Cmd(name) if command(name).is_none() => Err(unknown_command(name, range)),
             _ => Err(missing()),
         }
@@ -1353,7 +1352,9 @@ impl<'s> Parser<'s> {
 
 /// Commands.
 impl<'s> Parser<'s> {
-    /// A control sequence and its arguments.
+    /// A control sequence and its arguments. Commands nest, so each one
+    /// that reads math has a method of its own, which holds only what it
+    /// needs on the stack, and the rest are read by [`Self::leaf`].
     fn command(
         &mut self,
         name: &'s str,
@@ -1363,16 +1364,47 @@ impl<'s> Parser<'s> {
     ) -> TexResult<()> {
         let span = self.span_at(&range);
         let Some(cmd) = command(name) else {
-            if name.is_empty() {
-                return Err(TexError::new(range, "a backslash ends the formula"));
-            }
             return Err(unknown_command(name, range));
         };
         match cmd {
+            Cmd::Symbol(c) if is_opener(c) => self.bracket(c, range, ctx, items),
+            Cmd::Size => self.sized(name, range, ctx, items),
+            Cmd::Mod(paren) => self.modulus(paren, range, span, items),
+            Cmd::Frac => self.frac(range, span, items),
+            Cmd::Sqrt => self.sqrt(range, span, items),
+            Cmd::Accent(accent) => self.accent(accent, range, span, items),
+            Cmd::Set(over) => self.set(over, range, span, items),
+            Cmd::ExtArrow(arrow) => self.ext_arrow(arrow, range, span, items),
+            Cmd::Binom => self.binom(range, span, items),
+            Cmd::Choose => self.choose(range, ctx, span, items),
+            Cmd::Substack => self.substack(range, span, items),
+            Cmd::MathOp => self.math_op(range, span, items),
+            Cmd::Class(class) => self.class(class, name, range, span, items),
+            Cmd::Boxed => self.boxed(range, span, items),
+            Cmd::Cancel(stroke) => self.cancel(stroke, range, span, items),
+            Cmd::Phantom { width, height } => self.phantom(width, height, range, span, items),
+            Cmd::Smash => self.smash(range, items),
+            Cmd::Vector => self.vector(range, span, items),
+            Cmd::Decoration(kind) => self.decoration(kind, range, span, items),
+            Cmd::Style(variant) => self.style(variant, range, span, items),
+            Cmd::Left => self.left_right(range, span, items),
+            Cmd::Begin => self.begin(range, items),
+            cmd => self.leaf(cmd, name, range, ctx, items),
+        }
+    }
+
+    /// A control sequence that reads no math after it.
+    fn leaf(
+        &mut self,
+        cmd: Cmd,
+        name: &'s str,
+        range: Range<usize>,
+        ctx: Ctx,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let span = self.span_at(&range);
+        match cmd {
             Cmd::Symbol(c) => {
-                if is_opener(c) {
-                    return self.bracket(c, range, ctx, items);
-                }
                 items.push(Node::symbol(c, span));
             }
             Cmd::Spaces(n) => {
@@ -1382,17 +1414,6 @@ impl<'s> Parser<'s> {
             }
             Cmd::Ignore => {}
             Cmd::DisplayStyle => self.display_style |= ctx.outer,
-            Cmd::Size => {
-                let (tok, next) = self.peek();
-                if !is_delimiter(tok) {
-                    return Err(
-                        TexError::new(range, eco_format!("`\\{name}` takes a delimiter"))
-                            .with_hint("as in `\\big(` or `\\Bigl\\{`"),
-                    );
-                }
-                self.pos = next.end;
-                self.token(tok, next, ctx, items)?;
-            }
             Cmd::Operator(limits) => items.push(Node::Operator(Operator {
                 name: name.into(),
                 limits,
@@ -1419,115 +1440,6 @@ impl<'s> Parser<'s> {
                 }
             }
             Cmd::Differential => self.differential(items),
-            Cmd::Mod(paren) => {
-                let op = Node::Operator(Operator {
-                    name: "mod".into(),
-                    limits: false,
-                    span,
-                });
-                if paren {
-                    let arg = self.arg(range, "the modulus")?;
-                    let mut body = vec![op];
-                    body.extend(arg.nodes().iter().cloned());
-                    items.push(Node::Delimited(Arc::new(Delimited {
-                        open: Some('('),
-                        body: Row::new(body),
-                        close: Some(')'),
-                        span,
-                    })));
-                } else {
-                    items.push(op);
-                }
-            }
-            Cmd::Frac => {
-                let num = self.arg(range.clone(), "numerator")?;
-                let den = self.arg(range, "denominator")?;
-                items.push(Node::Frac(Arc::new(Frac {
-                    num,
-                    den,
-                    linear: false,
-                    span,
-                })));
-            }
-            Cmd::Sqrt => {
-                let index = self.optional_arg()?;
-                let radicand = self.arg(range, "radicand")?;
-                items.push(Node::Root(Arc::new(Root {
-                    index,
-                    radicand,
-                    span,
-                })));
-            }
-            Cmd::Accent(accent) => {
-                let base = self.arg(range, "base")?;
-                items.push(Node::Accent(Arc::new(Accent { base, accent, span })));
-            }
-            Cmd::Set(over) => {
-                let annotation = self.arg(range.clone(), "annotation")?;
-                let mut base = self.arg(range.clone(), "base")?;
-                // A relation's annotations are its limits; any other body
-                // is marked as taking limits.
-                if !matches!(base.nodes(), [Node::Symbol(atom)] if atom.class == MathClass::Relation)
-                {
-                    base = Row::new([Node::Limits(Arc::new(Limits { body: base, span }))]);
-                }
-                let (sub, sup) = if over {
-                    (None, Some(annotation))
-                } else {
-                    (Some(annotation), None)
-                };
-                items.push(Node::Attach(Arc::new(Attach {
-                    base,
-                    sub,
-                    sup,
-                    primes: 0,
-                    pre_sub: None,
-                    pre_sup: None,
-                    span,
-                })));
-            }
-            Cmd::ExtArrow(arrow) => {
-                let sub = self.optional_arg()?;
-                let sup = self.arg(range, "annotation")?;
-                let limits = Node::Limits(Arc::new(Limits {
-                    body: Row::new([Node::symbol(arrow, span)]),
-                    span,
-                }));
-                let sub = sub.filter(|row| !row.is_empty());
-                let sup = Some(sup).filter(|row| !row.is_empty());
-                if sub.is_none() && sup.is_none() {
-                    items.push(limits);
-                } else {
-                    items.push(Node::Attach(Arc::new(Attach {
-                        base: Row::new([limits]),
-                        sub,
-                        sup,
-                        primes: 0,
-                        pre_sub: None,
-                        pre_sup: None,
-                        span,
-                    })));
-                }
-            }
-            Cmd::Binom => {
-                let upper = self.arg(range.clone(), "upper row")?;
-                let lower = self.arg(range, "lower row")?;
-                items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
-            }
-            Cmd::Choose => {
-                if let Some(align) = &items.align {
-                    return Err(TexError::new(
-                        align.clone(),
-                        "`\\choose` takes what stands before it in its group, which cannot hold an alignment point",
-                    )
-                    .with_hint("write the binomial as `\\binom{n}{k}`"));
-                }
-                let upper = Row::new(std::mem::take(items).into_nodes());
-                self.enter(&range)?;
-                let lower = Row::new(self.row_items(ctx)?.into_nodes());
-                self.leave();
-                items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
-            }
             Cmd::Dots => items.push(Node::dots(span)),
             Cmd::Middle => {
                 if let Some(c) = self.delimiter(range)? {
@@ -1538,174 +1450,18 @@ impl<'s> Parser<'s> {
                     }));
                 }
             }
-            Cmd::Substack => {
-                let (tok, open) = self.next();
-                if tok != Tok::Open {
-                    return Err(
-                        TexError::new(range, "`\\substack` takes its lines in braces")
-                            .with_hint("as in `\\sum_{\\substack{i < n \\\\ i \\neq j}}`"),
-                    );
-                }
-                self.enter(&open)?;
-                let mut rows = Vec::new();
-                loop {
-                    let cell = self.row_items(Ctx::new(Level::Cell))?.into_nodes();
-                    let (tok, at) = self.next();
-                    match tok {
-                        Tok::Cmd("\\") => {
-                            self.line_break_args();
-                            rows.push(vec![Row::new(cell)]);
-                        }
-                        Tok::Close => {
-                            if !cell.is_empty() || rows.is_empty() {
-                                rows.push(vec![Row::new(cell)]);
-                            }
-                            break;
-                        }
-                        Tok::Eof => return Err(TexError::new(open, "unclosed brace")),
-                        tok => return Err(self.stray(tok, at)),
-                    }
-                }
-                self.leave();
-                items.push(Node::Matrix(Arc::new(Matrix {
-                    rows,
-                    open: None,
-                    close: None,
-                    align: Vec::new(),
-                    span,
-                })));
-            }
-            Cmd::MathOp => {
-                let body = self.arg(range.clone(), "operator")?;
-                match plain_text(&body) {
-                    Some(name) if name.chars().count() > 1 => {
-                        items.push(Node::Operator(Operator {
-                            name,
-                            limits: true,
-                            span,
-                        }));
-                    }
-                    _ => {
-                        return Err(TexError::new(
-                            range,
-                            "`\\mathop` takes an operator's name of letters here",
-                        )
-                        .with_hint("a large operator is its symbol: `\\sum`, `\\bigcup`"));
-                    }
-                }
-            }
-            Cmd::Class(class) => {
-                let body = self.arg(range.clone(), "symbol")?;
-                match body.nodes() {
-                    [node @ (Node::Symbol(atom) | Node::Ident(atom) | Node::Number(atom))]
-                        if atom.text.chars().count() == 1 =>
-                    {
-                        let symbol = Node::Symbol(crate::Atom {
-                            text: atom.text.clone(),
-                            class,
-                            span,
-                        });
-                        // A letter stays italic, as TeX keeps it.
-                        items.push(match node {
-                            Node::Ident(_) => Node::Styled(Arc::new(Styled {
-                                variant: MathVariant::Italic,
-                                body: Row::new([symbol]),
-                                span,
-                            })),
-                            _ => symbol,
-                        });
-                    }
-                    _ => {
-                        return Err(TexError::new(
-                            range,
-                            eco_format!("`\\{name}` takes one symbol here"),
-                        )
-                        .with_hint("the math tree gives a class to a symbol, not to a group"));
-                    }
-                }
-            }
-            Cmd::Boxed => {
-                let body = self.arg(range, "body")?;
-                items.push(Node::Boxed(Arc::new(Boxed { body, span })));
-            }
-            Cmd::Cancel(stroke) => {
-                let body = self.arg(range, "body")?;
-                items.push(Node::Cancel(Arc::new(Cancel { body, stroke, span })));
-            }
-            Cmd::Phantom { width, height } => {
-                let body = self.arg(range, "body")?;
-                items.push(Node::Phantom(Arc::new(Phantom {
-                    body,
-                    width,
-                    height,
-                    span,
-                })));
-            }
             Cmd::Strut => items.push(Node::Phantom(Arc::new(Phantom {
                 body: Row::new([Node::symbol('(', span)]),
                 width: false,
                 height: true,
                 span,
             }))),
-            Cmd::Smash => {
-                // Only layout would see the height it takes away.
-                if self.eat_char('[').is_some() {
-                    let (tok, range) = self.next();
-                    let side = matches!(tok, Tok::Char('t' | 'b'));
-                    if !side || self.eat_char(']').is_none() {
-                        return Err(TexError::new(range, "`\\smash` takes `[t]` or `[b]`"));
-                    }
-                }
-                let body = self.arg(range, "body")?;
-                items.push_group(body);
-            }
             Cmd::Shape(variant, c) => items.push(Node::Styled(Arc::new(Styled {
                 variant,
                 body: Row::new([Node::symbol(c, span)]),
                 span,
             }))),
             Cmd::Upright(text) => items.push(Node::text(text.into(), span)),
-            Cmd::Vector => {
-                let base = self.arg(range, "vector")?;
-                items.push(Node::Vector(Arc::new(Vector {
-                    base,
-                    unit: false,
-                    span,
-                })));
-            }
-            Cmd::Decoration(kind) => {
-                let body = self.arg(range, "body")?;
-                let braces = !matches!(kind, DecorationKind::Overline | DecorationKind::Underline);
-                let script = if kind.is_over() { Tok::Sup } else { Tok::Sub };
-                let annotation = match self.peek() {
-                    (tok, script_range) if braces && tok == script => {
-                        self.pos = script_range.end;
-                        Some(self.arg(script_range, "annotation")?)
-                    }
-                    _ => None,
-                };
-                items.push(Node::Decoration(Arc::new(Decoration {
-                    kind,
-                    body,
-                    annotation,
-                    span,
-                })));
-            }
-            Cmd::Style(variant) => {
-                let body = self.arg(range, "body")?;
-                if variant == MathVariant::Upright
-                    && let [Node::Ident(atom)] = body.nodes()
-                    && atom.text == "d"
-                {
-                    self.differential(items);
-                    return Ok(());
-                }
-                items.push(Node::Styled(Arc::new(Styled {
-                    variant,
-                    body,
-                    span,
-                })));
-            }
             Cmd::Text(variant) => {
                 let (text, inner) = self.raw_arg(range, "text")?;
                 if text.is_empty() {
@@ -1736,32 +1492,6 @@ impl<'s> Parser<'s> {
                     .with_hint("write the negated relation itself, such as `\\neq`, `\\notin` or `\\nleq`"));
                 };
                 items.push(Node::symbol(c, span));
-            }
-            Cmd::Left => {
-                let open = self.delimiter(range.clone())?;
-                self.enter(&range)?;
-                let inner = self.row_items(Ctx::new(Level::Nested))?;
-                self.leave();
-                let (tok, right) = self.next();
-                if tok != Tok::Cmd("right") {
-                    return Err(match tok {
-                        Tok::Eof => TexError::new(range, "`\\left` without `\\right`"),
-                        tok => self.stray(tok, right),
-                    });
-                }
-                let close = self.delimiter(right)?;
-                items.push(Node::Delimited(Arc::new(Delimited {
-                    open,
-                    body: Row::new(inner.into_nodes()),
-                    close,
-                    span,
-                })));
-            }
-            Cmd::Begin => {
-                self.enter(&range)?;
-                let node = self.environment(range)?;
-                self.leave();
-                items.push(node);
             }
             Cmd::Label => {
                 let (text, text_range) = self.raw_arg(range.clone(), "a label's name")?;
@@ -1798,7 +1528,459 @@ impl<'s> Parser<'s> {
                 });
             }
             Cmd::Structural => return Err(self.stray(Tok::Cmd(name), range)),
+            Cmd::Size
+            | Cmd::Mod(_)
+            | Cmd::Frac
+            | Cmd::Sqrt
+            | Cmd::Accent(_)
+            | Cmd::Set(_)
+            | Cmd::ExtArrow(_)
+            | Cmd::Binom
+            | Cmd::Choose
+            | Cmd::Substack
+            | Cmd::MathOp
+            | Cmd::Class(_)
+            | Cmd::Boxed
+            | Cmd::Cancel(_)
+            | Cmd::Phantom { .. }
+            | Cmd::Smash
+            | Cmd::Vector
+            | Cmd::Decoration(_)
+            | Cmd::Style(_)
+            | Cmd::Left
+            | Cmd::Begin => unreachable!("`command` reads what holds math"),
         }
+        Ok(())
+    }
+
+    /// A size command such as `\big` and the delimiter it takes.
+    fn sized(
+        &mut self,
+        name: &str,
+        range: Range<usize>,
+        ctx: Ctx,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let (tok, next) = self.peek();
+        if !is_delimiter(tok) {
+            return Err(
+                TexError::new(range, eco_format!("`\\{name}` takes a delimiter"))
+                    .with_hint("as in `\\big(` or `\\Bigl\\{`"),
+            );
+        }
+        self.pos = next.end;
+        self.token(tok, next, ctx, items)?;
+        Ok(())
+    }
+
+    /// `\bmod` and `\pmod{..}`.
+    fn modulus(
+        &mut self,
+        paren: bool,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let op = Node::Operator(Operator {
+            name: "mod".into(),
+            limits: false,
+            span,
+        });
+        if paren {
+            let arg = self.arg(range, "the modulus")?;
+            let mut body = vec![op];
+            body.extend(arg.nodes().iter().cloned());
+            items.push(Node::Delimited(Arc::new(Delimited {
+                open: Some('('),
+                body: Row::new(body),
+                close: Some(')'),
+                span,
+            })));
+        } else {
+            items.push(op);
+        }
+        Ok(())
+    }
+
+    /// `\frac{..}{..}`.
+    fn frac(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let num = self.arg(range.clone(), "numerator")?;
+        let den = self.arg(range, "denominator")?;
+        items.push(Node::Frac(Arc::new(Frac {
+            num,
+            den,
+            linear: false,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// `\sqrt[..]{..}`.
+    fn sqrt(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let index = self.optional_arg()?;
+        let radicand = self.arg(range, "radicand")?;
+        items.push(Node::Root(Arc::new(Root {
+            index,
+            radicand,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// An accent over its base.
+    fn accent(
+        &mut self,
+        accent: char,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let base = self.arg(range, "base")?;
+        items.push(Node::Accent(Arc::new(Accent { base, accent, span })));
+        Ok(())
+    }
+
+    /// `\overset{..}{..}` and `\underset{..}{..}`.
+    fn set(
+        &mut self,
+        over: bool,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let annotation = self.arg(range.clone(), "annotation")?;
+        let mut base = self.arg(range.clone(), "base")?;
+        // A relation's annotations are its limits; any other body
+        // is marked as taking limits.
+        if !matches!(base.nodes(), [Node::Symbol(atom)] if atom.class == MathClass::Relation) {
+            base = Row::new([Node::Limits(Arc::new(Limits { body: base, span }))]);
+        }
+        let (sub, sup) = if over {
+            (None, Some(annotation))
+        } else {
+            (Some(annotation), None)
+        };
+        items.push(Node::Attach(Arc::new(Attach {
+            base,
+            sub,
+            sup,
+            primes: 0,
+            pre_sub: None,
+            pre_sup: None,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// An arrow with annotations.
+    fn ext_arrow(
+        &mut self,
+        arrow: char,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let sub = self.optional_arg()?;
+        let sup = self.arg(range, "annotation")?;
+        let limits = Node::Limits(Arc::new(Limits {
+            body: Row::new([Node::symbol(arrow, span)]),
+            span,
+        }));
+        let sub = sub.filter(|row| !row.is_empty());
+        let sup = Some(sup).filter(|row| !row.is_empty());
+        if sub.is_none() && sup.is_none() {
+            items.push(limits);
+        } else {
+            items.push(Node::Attach(Arc::new(Attach {
+                base: Row::new([limits]),
+                sub,
+                sup,
+                primes: 0,
+                pre_sub: None,
+                pre_sup: None,
+                span,
+            })));
+        }
+        Ok(())
+    }
+
+    /// `\binom{..}{..}`.
+    fn binom(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let upper = self.arg(range.clone(), "upper row")?;
+        let lower = self.arg(range, "lower row")?;
+        items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
+        Ok(())
+    }
+
+    /// `{.. \choose ..}`.
+    fn choose(
+        &mut self,
+        range: Range<usize>,
+        ctx: Ctx,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        if let Some(align) = &items.align {
+            return Err(TexError::new(
+                align.clone(),
+                "`\\choose` takes what stands before it in its group, which cannot hold an alignment point",
+            )
+            .with_hint("write the binomial as `\\binom{n}{k}`"));
+        }
+        let upper = Row::new(std::mem::take(items).into_nodes());
+        self.enter(&range)?;
+        let lower = Row::new(self.row_items(ctx)?.into_nodes());
+        self.leave();
+        items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
+        Ok(())
+    }
+
+    /// `\substack{..}`.
+    fn substack(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let (tok, open) = self.next();
+        if tok != Tok::Open {
+            return Err(
+                TexError::new(range, "`\\substack` takes its lines in braces")
+                    .with_hint("as in `\\sum_{\\substack{i < n \\\\ i \\neq j}}`"),
+            );
+        }
+        self.enter(&open)?;
+        let mut rows = Vec::new();
+        loop {
+            let cell = self.row_items(Ctx::new(Level::Cell))?.into_nodes();
+            let (tok, at) = self.next();
+            match tok {
+                Tok::Cmd("\\") => {
+                    self.line_break_args();
+                    rows.push(vec![Row::new(cell)]);
+                }
+                Tok::Close => {
+                    if !cell.is_empty() || rows.is_empty() {
+                        rows.push(vec![Row::new(cell)]);
+                    }
+                    break;
+                }
+                Tok::Eof => return Err(TexError::new(open, "unclosed brace")),
+                tok => return Err(self.stray(tok, at)),
+            }
+        }
+        self.leave();
+        items.push(Node::Matrix(Arc::new(Matrix {
+            rows,
+            open: None,
+            close: None,
+            align: Vec::new(),
+            span,
+        })));
+        Ok(())
+    }
+
+    /// `\mathop{..}`.
+    fn math_op(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let body = self.arg(range.clone(), "operator")?;
+        match plain_text(&body) {
+            Some(name) if name.chars().count() > 1 => {
+                items.push(Node::Operator(Operator {
+                    name,
+                    limits: true,
+                    span,
+                }));
+            }
+            _ => {
+                return Err(TexError::new(
+                    range,
+                    "`\\mathop` takes an operator's name of letters here",
+                )
+                .with_hint("a large operator is its symbol: `\\sum`, `\\bigcup`"));
+            }
+        }
+        Ok(())
+    }
+
+    /// `\mathrel{..}` and the other classes of a symbol.
+    fn class(
+        &mut self,
+        class: MathClass,
+        name: &str,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let body = self.arg(range.clone(), "symbol")?;
+        match body.nodes() {
+            [node @ (Node::Symbol(atom) | Node::Ident(atom) | Node::Number(atom))]
+                if atom.text.chars().count() == 1 =>
+            {
+                let symbol = Node::Symbol(crate::Atom {
+                    text: atom.text.clone(),
+                    class,
+                    span,
+                });
+                // A letter stays italic, as TeX keeps it.
+                items.push(match node {
+                    Node::Ident(_) => Node::Styled(Arc::new(Styled {
+                        variant: MathVariant::Italic,
+                        body: Row::new([symbol]),
+                        span,
+                    })),
+                    _ => symbol,
+                });
+            }
+            _ => {
+                return Err(
+                    TexError::new(range, eco_format!("`\\{name}` takes one symbol here"))
+                        .with_hint("the math tree gives a class to a symbol, not to a group"),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// `\boxed{..}`.
+    fn boxed(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let body = self.arg(range, "body")?;
+        items.push(Node::Boxed(Arc::new(Boxed { body, span })));
+        Ok(())
+    }
+
+    /// `\cancel{..}` and its kin.
+    fn cancel(
+        &mut self,
+        stroke: CancelStroke,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let body = self.arg(range, "body")?;
+        items.push(Node::Cancel(Arc::new(Cancel { body, stroke, span })));
+        Ok(())
+    }
+
+    /// `\phantom{..}` and its kin.
+    fn phantom(
+        &mut self,
+        width: bool,
+        height: bool,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let body = self.arg(range, "body")?;
+        items.push(Node::Phantom(Arc::new(Phantom {
+            body,
+            width,
+            height,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// `\smash[..]{..}`.
+    fn smash(&mut self, range: Range<usize>, items: &mut Items) -> TexResult<()> {
+        // Only layout would see the height it takes away.
+        if self.eat_char('[').is_some() {
+            let (tok, range) = self.next();
+            let side = matches!(tok, Tok::Char('t' | 'b'));
+            if !side || self.eat_char(']').is_none() {
+                return Err(TexError::new(range, "`\\smash` takes `[t]` or `[b]`"));
+            }
+        }
+        let body = self.arg(range, "body")?;
+        items.push_group(body);
+        Ok(())
+    }
+
+    /// `\vec{..}`.
+    fn vector(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let base = self.arg(range, "vector")?;
+        items.push(Node::Vector(Arc::new(Vector {
+            base,
+            unit: false,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// A line or brace over or under its body.
+    fn decoration(
+        &mut self,
+        kind: DecorationKind,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let body = self.arg(range, "body")?;
+        let braces = !matches!(kind, DecorationKind::Overline | DecorationKind::Underline);
+        let script = if kind.is_over() { Tok::Sup } else { Tok::Sub };
+        let annotation = match self.peek() {
+            (tok, script_range) if braces && tok == script => {
+                self.pos = script_range.end;
+                Some(self.arg(script_range, "annotation")?)
+            }
+            _ => None,
+        };
+        items.push(Node::Decoration(Arc::new(Decoration {
+            kind,
+            body,
+            annotation,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// `\mathbf{..}` and the other letter styles.
+    fn style(
+        &mut self,
+        variant: MathVariant,
+        range: Range<usize>,
+        span: Span,
+        items: &mut Items,
+    ) -> TexResult<()> {
+        let body = self.arg(range, "body")?;
+        if variant == MathVariant::Upright
+            && let [Node::Ident(atom)] = body.nodes()
+            && atom.text == "d"
+        {
+            self.differential(items);
+            return Ok(());
+        }
+        items.push(Node::Styled(Arc::new(Styled {
+            variant,
+            body,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// `\left( .. \right)`.
+    fn left_right(&mut self, range: Range<usize>, span: Span, items: &mut Items) -> TexResult<()> {
+        let open = self.delimiter(range.clone())?;
+        self.enter(&range)?;
+        let inner = self.row_items(Ctx::new(Level::Nested))?;
+        self.leave();
+        let (tok, right) = self.next();
+        if tok != Tok::Cmd("right") {
+            return Err(match tok {
+                Tok::Eof => TexError::new(range, "`\\left` without `\\right`"),
+                tok => self.stray(tok, right),
+            });
+        }
+        let close = self.delimiter(right)?;
+        items.push(Node::Delimited(Arc::new(Delimited {
+            open,
+            body: Row::new(inner.into_nodes()),
+            close,
+            span,
+        })));
+        Ok(())
+    }
+
+    /// `\begin{..} .. \end{..}`.
+    fn begin(&mut self, range: Range<usize>, items: &mut Items) -> TexResult<()> {
+        self.enter(&range)?;
+        let node = self.environment(range)?;
+        self.leave();
+        items.push(node);
         Ok(())
     }
 
@@ -2420,6 +2602,9 @@ fn double_script(sup: bool, range: Range<usize>) -> TexError {
 /// The error of an unknown control sequence, with the known one it is
 /// closest to as a hint.
 fn unknown_command(name: &str, range: Range<usize>) -> TexError {
+    if name.is_empty() {
+        return TexError::new(range, "a backslash ends the formula");
+    }
     let error = TexError::new(range, eco_format!("unknown LaTeX command `\\{name}`"))
         .with_code("tex-unknown-command");
     let names = SYMBOLS

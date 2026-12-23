@@ -65,6 +65,7 @@ pub mod margin_note;
 pub mod mirror;
 mod office_backdrops;
 mod office_shapes;
+mod one_column;
 pub mod outline;
 pub mod outputs;
 mod pipeline;
@@ -868,10 +869,8 @@ pub fn select(
         )
         .clone()
         .unwrap_or_default();
-        folio_core::pipeline::selected_root(db, build).map(|root| model::Document {
-            root: root.clone(),
-            uses,
-        })
+        folio_core::pipeline::selected_root(db, build)
+            .map(|root| model::Document::new(root.clone(), uses))
     })
 }
 

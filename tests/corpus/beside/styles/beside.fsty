@@ -12,3 +12,4 @@ slide { slide-layout: "Text"; }
 slide.beside { slide-layout: "Text and picture"; }
 heading { slide-role: title; }
 figure { slide-role: picture; }
+grid.table { pptx-grid: table; }

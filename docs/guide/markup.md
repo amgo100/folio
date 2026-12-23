@@ -51,7 +51,9 @@ Radius: 0.40 m #h(18pt) Mass: 0.15 kg #h(18pt) Period: 1.2 s
 Name #h(6em, breakable: false) Class
 ```
 
-In Word and PowerPoint the gap is an ordinary space for now.
+In Word and PowerPoint the gap is one space, set as wide as you asked, so
+one keystroke deletes it. In a justified line Word stretches or shrinks
+it with the line's other spaces; with `breakable: false` it does not.
 
 `//` starts a comment, which runs to the end of the line and reaches no
 output; `/* … */` comments out several lines.
@@ -190,7 +192,10 @@ margin column (`margin-column`, see the [property reference](properties.md))
 beside the line it is anchored on. A page without a margin column cannot set
 it, and the build stops with an error at the note.
 `#marginfigure[...][caption]` is a figure set there in the same way,
-numbered with the figures and referred to as one.
+numbered with the figures and referred to as one. The top of its picture is
+level with the line it is written in. `align-point` in a stylesheet chooses which point of a note is level with the line:
+`marginfigure { align-point: baseline(caption); }` lines figures up by their
+captions.
 
 A project can declare notes of its own, such as hints:
 
@@ -365,6 +370,28 @@ file serves a grey line, a blue heading and a white tag:
 An `#image` of such a drawing takes its text's colour too. `height` sets
 the height of any image whose `width` does not size it, keeping its shape
 (`icon { height: 1.2em; }`).
+
+A picture can name its own middle. A lens drawing whose rays reach further
+to the right is centred by the lens with `center`, a point in the drawing's
+coordinates, and an image takes shares of its width and height from its top
+left corner:
+
+```
+#draw(unit: 1mm, alt: "A lens", center: (0, 0))[
+  #path((-15, 0), (45, 0))
+  #shape(ellipse((0, 0), 3, 12))
+]
+
+#image("assets/ramp.svg", alt: "A block on a ramp", center: (35%, 50%))
+```
+
+`baseline` says which height of a picture stands on the line of the text:
+`baseline: 0` in a drawing, `baseline: 80%` from the top of an image. In a
+stylesheet, `image { align-point: center; }` sets images level with the
+middle of the small letters instead, and `align-point: top` with the top of
+the capitals. A picture alone on its line keeps its own `baseline`. Word files
+take these points too, as the picture's position in its line and an indent on
+one side of its paragraph.
 
 A figure stays where it is written, beside the question or the paragraph it
 belongs to. One that does not fit on what is left of the page starts the

@@ -160,7 +160,7 @@ impl<'a> Cx<'a> {
             b.location != table.location
                 && (matches!(b.table, Some(TableRole::Grid { .. }))
                     && super::body::block_box(self.props, b).grid_snap != GridSnap::Rows
-                    || super::sections::columns_of(self.props, &b.style).is_some())
+                    || super::sections::opens(self, b).is_some())
         };
         if self.enclosing.iter().skip(over.depth).any(apart) {
             return None;
@@ -332,7 +332,8 @@ impl<'a> Cx<'a> {
                 if let Some(tighter) = pieces.tightening(from, &text, size) {
                     for item in &mut items {
                         if let Item::Styled { run, .. } = item {
-                            run.format.tracking = Some(tighter);
+                            // On top of what makes a horizontal space.
+                            run.format.tracking = Some(run.format.tracking.unwrap_or(0) + tighter);
                         }
                     }
                 }
@@ -394,7 +395,10 @@ impl<'a> Cx<'a> {
             Item::Styled { math, .. } => math.is_some(),
             Item::Inline(inline) => matches!(
                 inline,
-                Inline::Math(_) | Inline::Picture(_) | Inline::Drawing(_)
+                Inline::Math(_)
+                    | Inline::Picture(_)
+                    | Inline::FormattedPicture(..)
+                    | Inline::Drawing(_)
             ),
             Item::Laid { .. } | Item::Native(_) | Item::Slide { .. } => true,
             _ => false,

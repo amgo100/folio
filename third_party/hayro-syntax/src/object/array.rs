@@ -48,6 +48,11 @@ impl<'a> Array<'a> {
         FlexArrayIter::new(self.data, &self.ctx)
     }
 
+    /// The limits of the file the array is from (Folio).
+    pub fn limits(&self) -> crate::Limits {
+        self.ctx.xref().limits()
+    }
+
     /// Return the raw data of the array.
     pub fn data(&self) -> &'a [u8] {
         self.data

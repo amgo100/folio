@@ -107,6 +107,9 @@ pub struct Handles {
     items: Vec<Item>,
     /// The boxes, in page order and on each page in painting order.
     boxes: Vec<Placed>,
+    /// How wide the lines are that a picture's `width` is a part of, by its
+    /// page and element.
+    lines: HashMap<(usize, usize), Abs>,
 }
 
 impl Handles {
@@ -123,7 +126,13 @@ impl Handles {
             .collect();
         for (page, fragment) in pages.iter().enumerate() {
             let mut found = Vec::new();
-            located_boxes(fragment, Point::zero(), &mut found);
+            let mut lines = Vec::new();
+            located_boxes(fragment, Point::zero(), &mut found, &mut lines);
+            for (location, line) in lines {
+                if let Some(&element) = by_location.get(&location) {
+                    handles.lines.entry((page, element)).or_insert(line);
+                }
+            }
             let placed: Vec<Placed> = found
                 .into_iter()
                 .filter_map(|(location, rect)| {
@@ -248,6 +257,14 @@ impl Handles {
             .iter()
             .filter(move |b| b.element == element)
             .map(|b| (b.page, b.rect))
+    }
+
+    /// How wide the lines are that the `width` of the picture `element` is a
+    /// part of on page `page` (SPEC §7.2): in a float beside text, those it
+    /// would have in the body (§7.7, D-1866-2). `None` for an element that
+    /// is no picture there.
+    pub fn picture_line(&self, page: usize, element: usize) -> Option<Abs> {
+        self.lines.get(&(page, element)).copied()
     }
 
     /// Whether an element is of kind `float` (SPEC §7.5): a figure, a
@@ -538,7 +555,12 @@ fn wire_rect(rect: Rect) -> folio_render::Rect {
 
 /// The boxes of a fragment that name an element instance, with where they
 /// are on the page.
-fn located_boxes(fragment: &Fragment, at: Point, out: &mut Vec<(Location, Rect)>) {
+fn located_boxes(
+    fragment: &Fragment,
+    at: Point,
+    out: &mut Vec<(Location, Rect)>,
+    lines: &mut Vec<(Location, Abs)>,
+) {
     for (pos, item) in &fragment.items {
         let origin = Point::new(at.x + pos.x, at.y + pos.y);
         let (location, size) = match item {
@@ -550,7 +572,8 @@ fn located_boxes(fragment: &Fragment, at: Point, out: &mut Vec<(Location, Rect)>
                 if !group.source.is_detached() {
                     out.push((location, Rect::new(origin, group.size)));
                 }
-                located_boxes(group, origin, out);
+                lines.extend(group.line.map(|line| (group.location(), line.of)));
+                located_boxes(group, origin, out, lines);
                 continue;
             }
             FragmentItem::Object(object) => (object.location, object.size),

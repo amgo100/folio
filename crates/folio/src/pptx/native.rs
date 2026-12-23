@@ -1030,6 +1030,19 @@ pub(super) fn frame_of(shape: &Shape) -> Frame {
     }
 }
 
+/// Sets where a shape is.
+pub(super) fn set_frame(shape: &mut Shape, at: Frame) {
+    match shape {
+        Shape::Math { frame, .. }
+        | Shape::Text { frame, .. }
+        | Shape::Picture { frame, .. }
+        | Shape::Table { frame, .. }
+        | Shape::Drawing { frame, .. }
+        | Shape::Lone { frame, .. }
+        | Shape::Group { frame, .. } => *frame = at,
+    }
+}
+
 /// One slide of the steps `made`, each object as the first of them that
 /// shows it has it, with a click for each step after the first.
 fn joined(

@@ -107,7 +107,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ecow::{EcoVec, eco_format};
-use folio_component::{Abs, Location, Name, Value};
+use folio_component::{Abs, Location, Name, QualifiedName, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
@@ -126,8 +126,9 @@ use self::math::maths;
 pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
-    MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
-    background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,
+    MAX_BACKDROP_STACK, Refit, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
+    background_grid, clip_below, drawing_items, grid_slice, refitted, resolve_backdrop, resolved,
+    scaled, trim_grid,
 };
 pub(crate) use self::page::StepHides;
 pub(crate) use self::page::redecorated;
@@ -135,8 +136,9 @@ pub(crate) use self::page::without;
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
     PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
-    SlideFurniture, SlideLabel, SpaceHeight, deck_pages, handout_slides, page_backdrop_pieces,
-    pages, pages_through, paginate, rounded_shapes, slide_furniture, slide_starts,
+    SlideFurniture, SlideLabel, SpaceHeight, check_fitted, check_fitted_step, deck_pages,
+    handout_slides, page_backdrop_pieces, pages, pages_through, paginate, placed_drawing,
+    placed_slide, placed_states, rounded_shapes, ruled_lines, slide_furniture, slide_starts,
     slide_step_pages,
 };
 pub use self::page_backdrop::{
@@ -514,13 +516,15 @@ pub(super) fn lines_at(
         Some(&mut measurer),
     );
     let slots: EcoVec<LineSlot> = slots.into();
-    // Images were sized before grids were laid out, in lines as wide as a
-    // grid: those in cells are sized again in their cells' widths, as the
-    // page builder draws them (SPEC §7.4).
+    // Images were sized before grids were laid out, in lines of the default
+    // master's body and as wide as a grid: they are sized again in the
+    // widths of their paragraphs' lines, as are the drawings that take a
+    // part of them, as the page builder draws them (SPEC §7.2, D-1866-1).
     let mut inputs = inputs;
     for ((paragraph, input), slot) in text.paragraphs.iter().zip(&mut inputs).zip(&slots) {
-        if !paragraph.objects.iter().any(|o| o.image.is_some())
-            || input.objects.len() != paragraph.objects.len()
+        let maths = &maths;
+        let follows = |o: &TextObject| o.image.is_some() || maths.fit(o).is_some();
+        if !paragraph.objects.iter().any(follows) || input.objects.len() != paragraph.objects.len()
         {
             continue;
         }
@@ -529,10 +533,7 @@ pub(super) fn lines_at(
             .objects
             .iter()
             .zip(input.objects.iter())
-            .map(|(object, metrics)| match &object.image {
-                Some(image) => math::laid_image(image, object.location, slot.width, indent).metrics,
-                None => *metrics,
-            })
+            .map(|(object, metrics)| in_slot(object, metrics, maths, slot.width, indent, cache))
             .collect();
     }
     // The paragraph builder places lines relative to their slots.
@@ -571,8 +572,35 @@ pub(super) fn lines_at(
 
 /// The measures of a paragraph whose input to the paragraph builder is
 /// `input` (SPEC §7.4): its images at their natural widths, or at none
-/// where their width is a ratio of their lines'.
+/// where their width is a ratio of their lines'. A drawing whose width is
+/// such a part asks for no least width, as its lines give it one, and at
+/// most for the width it was sized at before its lines were known
+/// (D-1866-1).
 pub(super) fn paragraph_measures(
+    paragraph: &TextParagraph,
+    input: &ParagraphInput<'_>,
+    cache: &Cache,
+) -> Measures {
+    let part = |o: &TextObject| o.drawing.as_ref().is_some_and(|d| d.fraction.is_some());
+    if paragraph.objects.iter().any(part) {
+        let mut least = input.clone();
+        let mut objects: Vec<ObjectMetrics> = input.objects.iter().copied().collect();
+        for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
+            if part(object) {
+                *metrics = ObjectMetrics::default();
+            }
+        }
+        least.objects = objects.into_iter().collect();
+        return Measures {
+            min: image_measures(paragraph, &least, cache).min,
+            max: image_measures(paragraph, input, cache).max,
+        };
+    }
+    image_measures(paragraph, input, cache)
+}
+
+/// [`paragraph_measures`] with the sizes `input` gives drawings.
+fn image_measures(
     paragraph: &TextParagraph,
     input: &ParagraphInput<'_>,
     cache: &Cache,
@@ -588,7 +616,10 @@ pub(super) fn paragraph_measures(
             *metrics = match &image.width {
                 // Sized by their lines, as `math::image_size` reads them.
                 Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
-                _ => math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics,
+                _ => {
+                    math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero(), None)
+                        .metrics
+                }
             };
         }
     }
@@ -682,19 +713,21 @@ fn input_with<'a>(
             .iter()
             .map(|s| {
                 let size = length(&s.style, props, "font-size");
-                let (ascent, descent) = s
+                let heights = s
                     .face
                     .and_then(|face| metrics.get(face))
-                    .unwrap_or((FALLBACK_ASCENT, FALLBACK_DESCENT));
+                    .unwrap_or(FALLBACK_HEIGHTS);
                 // Raised text makes its line reach higher, lowered text
                 // lower (SPEC §5.2).
                 let shift = length(&s.style, props, "baseline-shift");
                 SegmentMetrics {
                     size,
                     tracking: length(&s.style, props, "tracking"),
-                    ascent: (size * ascent + shift).max(Abs::zero()),
-                    descent: (size * descent - shift).max(Abs::zero()),
+                    ascent: (size * heights.ascent + shift).max(Abs::zero()),
+                    descent: (size * heights.descent - shift).max(Abs::zero()),
                     shift,
+                    cap_height: size * heights.cap_height,
+                    x_height: size * heights.x_height,
                     gap: s.gap,
                 }
             })
@@ -709,9 +742,18 @@ fn input_with<'a>(
 }
 
 /// The ascent and descent of faces in ems, each read once.
+/// The heights of a face, in ems.
+#[derive(Debug, Copy, Clone)]
+struct FaceHeights {
+    ascent: f64,
+    descent: f64,
+    cap_height: f64,
+    x_height: f64,
+}
+
 struct FaceMetrics<'a> {
     fonts: &'a Fonts,
-    faces: HashMap<usize, Option<(f64, f64)>>,
+    faces: HashMap<usize, Option<FaceHeights>>,
 }
 
 impl<'a> FaceMetrics<'a> {
@@ -722,20 +764,217 @@ impl<'a> FaceMetrics<'a> {
         }
     }
 
-    fn get(&mut self, face: usize) -> Option<(f64, f64)> {
+    fn get(&mut self, face: usize) -> Option<FaceHeights> {
         let fonts = self.fonts;
         *self.faces.entry(face).or_insert_with(|| {
             let font = fonts.faces()[face].font()?;
             let m = font.metrics();
-            Some((m.to_em(m.ascender), -m.to_em(m.descender)))
+            Some(FaceHeights {
+                ascent: m.to_em(m.ascender),
+                descent: -m.to_em(m.descender),
+                cap_height: m.to_em(m.cap_height),
+                x_height: m.to_em(m.x_height),
+            })
         })
     }
 }
 
-/// The ascent of a segment without a face, in ems.
-const FALLBACK_ASCENT: f64 = 0.8;
-/// Its descent.
-const FALLBACK_DESCENT: f64 = 0.2;
+/// The heights of a segment without a face.
+const FALLBACK_HEIGHTS: FaceHeights = FaceHeights {
+    ascent: 0.8,
+    descent: 0.2,
+    cap_height: 0.7,
+    x_height: 0.5,
+};
+
+/// Where layout sets a picture in its line by its own points (SPEC §7.1),
+/// for the Office writers, which set it so by settings of their own (§11.2,
+/// §11.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PlacedPicture {
+    /// Its element.
+    pub element: QualifiedName,
+    /// How far its foot is above the line's baseline, or below it where
+    /// negative.
+    pub raise: Abs,
+    /// How far to the right of the middle of its line's slot it stands, or
+    /// to the left where negative, where it is centred by its own centre.
+    pub aside: Abs,
+    /// Whether it is all its paragraph holds.
+    pub alone: bool,
+    /// Its size and points as [`lines()`] sets it.
+    metrics: ObjectMetrics,
+    /// The heights of its line's text, where it has some.
+    heights: Option<(Abs, Abs)>,
+    /// What stands before it on its line, where it is centred by its own
+    /// centre there, and what stands beside it at either side: an indent
+    /// and the edges of inline boxes.
+    beside: Option<(Abs, Abs)>,
+    /// How wide its line's slot is, and the body [`lines()`] sets it in.
+    slot: (Abs, Abs),
+}
+
+impl PlacedPicture {
+    /// Its [`raise`](Self::raise) as an image `height` tall.
+    pub fn raise_at(&self, height: Abs) -> Abs {
+        let metrics = ObjectMetrics {
+            ascent: height,
+            ..self.metrics
+        };
+        metrics.placed(metrics.place).beside(self.heights).shift
+    }
+
+    /// Sets it as an image `size` large in lines `line` wide, where they are
+    /// not as wide as [`lines()`] sets them: in a column, or on another page
+    /// master.
+    pub fn resize(&mut self, size: folio_component::Size, line: Abs) {
+        self.raise = self.raise_at(size.height);
+        // `metrics` stay layout's, for one Word is given more than once.
+        let metrics = ObjectMetrics {
+            width: size.width,
+            ..self.metrics
+        };
+        self.center_in(&metrics, line);
+    }
+
+    /// Sets it as a drawing its lines size, with the `metrics` it has in
+    /// those of its page, `line` wide.
+    fn refit(&mut self, metrics: ObjectMetrics, line: Abs) {
+        self.raise = metrics.beside(self.heights).shift;
+        self.center_in(&metrics, line);
+        self.metrics = metrics;
+    }
+
+    /// Sets it aside, with `metrics`, in lines `line` wide.
+    fn center_in(&mut self, metrics: &ObjectMetrics, mut line: Abs) {
+        // A block narrower than the body keeps the width layout gives it, or
+        // grew as the image did, so that the picture stays in it on a wider
+        // page. A block that is a share of a narrower one counts as wider
+        // than it is.
+        let (slot, page) = self.slot;
+        if slot < page {
+            let grown = metrics.width.to_pt() / self.metrics.width.to_pt().max(f64::MIN_POSITIVE);
+            line = line.min(slot * grown.max(1.0));
+        }
+        if let Some((center, (before, beside))) = metrics.center().zip(self.beside) {
+            // As layout centres a line, as far as it has room.
+            let free = line - metrics.width - beside;
+            let wanted = line / 2.0 - center - before;
+            let shift = wanted.max(free.min(Abs::zero())).min(free.max(Abs::zero()));
+            self.aside = shift - free / 2.0;
+        }
+    }
+}
+
+/// The `metrics` of an object, those of a picture its lines size as in lines
+/// `width` wide, the first indented by `indent`.
+fn in_slot(
+    object: &TextObject,
+    metrics: &ObjectMetrics,
+    maths: &Maths,
+    width: Abs,
+    indent: Abs,
+    cache: &Cache,
+) -> ObjectMetrics {
+    match (&object.image, maths.fit(object)) {
+        (Some(image), _) => {
+            math::laid_image(image, object.location, width, indent, metrics.place).metrics
+        }
+        (None, Some(fit)) => fit.at(width, indent, cache).metrics,
+        (None, None) => *metrics,
+    }
+}
+
+/// The pictures of a build with points of their own or an `align-point`, by
+/// the location of their elements, as [`lines()`] sets them.
+pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, PlacedPicture> {
+    let mut out = HashMap::new();
+    // Most documents name no such point.
+    let named: HashSet<Location> = match crate::text::collect_text(db, build) {
+        Some(collected) if !collected.points.is_empty() => {
+            collected.points.iter().map(|(at, _)| *at).collect()
+        }
+        _ => return out,
+    };
+    let (Some(text), Some(lines), Some(styled)) = (
+        text(db, build).as_ref(),
+        lines(db, build).as_ref(),
+        step_styled(db, build),
+    ) else {
+        return out;
+    };
+    for ((paragraph, laid), slot) in
+        (text.paragraphs.iter().zip(&lines.paragraphs)).zip(&lines.slots)
+    {
+        if !paragraph
+            .objects
+            .iter()
+            .any(|o| named.contains(&o.location))
+        {
+            continue;
+        }
+        let style = paragraph_style(paragraph, &styled.properties);
+        let metrics = lines.maths.metrics(&paragraph.objects);
+        for (object, metrics) in paragraph.objects.iter().zip(&metrics) {
+            // An image in a cell is sized in the cell's width.
+            let metrics = &in_slot(
+                object,
+                metrics,
+                &lines.maths,
+                slot.width,
+                style.indent,
+                db.layout_cache(),
+            );
+            let line = laid
+                .lines
+                .iter()
+                .find(|line| line.range.contains(&object.at));
+            let Some(line) = line.filter(|_| named.contains(&object.location)) else {
+                continue;
+            };
+            let end = object.at + folio_text::OBJECT.len_utf8();
+            let alone = line.range.start == object.at && line.content_end == end;
+            // Marks hung in the margin take no room beside it.
+            let shown_end = (paragraph.hung_from)
+                .filter(|_| paragraph.shaped.level.is_multiple_of(2))
+                .map_or(line.content_end, |from| line.content_end.min(from));
+            let alone_shown = line.range.start == object.at && shown_end == end;
+            let centred =
+                metrics.place.is_some_and(|p| p.center.is_some()) && style.align == Align::Center;
+            let mut picture = PlacedPicture {
+                element: object.element.clone(),
+                raise: metrics.beside(line.heights).shift,
+                aside: match alone_shown && centred {
+                    true => line.x - (slot.width - line.width) / 2.0,
+                    false => Abs::zero(),
+                },
+                alone: alone && laid.lines.len() == 1,
+                metrics: *metrics,
+                heights: line.heights,
+                slot: (slot.width, lines.width),
+                beside: metrics
+                    .center()
+                    .filter(|_| alone_shown && centred)
+                    .map(|center| {
+                        let beside = line.width - metrics.width;
+                        // Where it would stand with room to be centred.
+                        let wanted = match line.x > (slot.width - line.width) / 2.0 {
+                            true => line.x + line.off_center,
+                            false => line.x - line.off_center,
+                        };
+                        let before = slot.width / 2.0 - center - wanted;
+                        (before, beside)
+                    }),
+            };
+            // A drawing its lines size, on a page whose lines are not as wide.
+            if let Some((metrics, line)) = page::placed_metrics(db, build, object) {
+                picture.refit(metrics, line);
+            }
+            out.insert(object.location, picture);
+        }
+    }
+    out
+}
 
 /// How far past the end of its line the hung text of the paragraph at
 /// `index` of the build's text reaches (`trailer-position: margin`, SPEC
@@ -824,6 +1063,9 @@ pub mod codes {
     pub const BROKEN_KEEP_WITH_NEXT: &str = "broken-keep-with-next";
     /// A page break inside a block with `keep-together`.
     pub const BROKEN_KEEP_TOGETHER: &str = "broken-keep-together";
+    /// A block with `keep-on-spread` that runs from one spread to another
+    /// (SPEC §7.1).
+    pub const CROSSES_SPREAD: &str = "crosses-spread";
     /// A page break inside a block with `breakable: false`.
     pub const BROKEN_UNBREAKABLE: &str = "broken-unbreakable";
     /// Content taller than the space a page has for it.
@@ -834,6 +1076,12 @@ pub mod codes {
     /// A margin note set below its anchor, past a block that reaches into
     /// the margin column, or after the one it is anchored in (SPEC §7.6).
     pub const NOTE_DISPLACED: &str = "note-displaced";
+    /// An `align-point: baseline(<part>)` on an element without that part,
+    /// which stands by its own first baseline (SPEC §7.1).
+    pub const ALIGN_POINT: &str = "align-point";
+    /// A picture whose own centre is not in the middle of its line, which
+    /// leaves no room to move it there (SPEC §7.1).
+    pub const ALIGN_CENTER_LIMITED: &str = "align-center-limited";
     /// A block whose `extend` asks for a margin column one of its pages
     /// does not have on that side, where it keeps the body's width (SPEC
     /// §7.1).
@@ -850,7 +1098,8 @@ pub mod codes {
 /// normal form ([`crate::resolve::PAGE_REF_OFF_SLIDES`], D-1447-1).
 /// Content that runs off its line or page ([`codes::OVERFULL_LINE`],
 /// [`codes::PAGE_OVERFLOW`]) is not among them: it is always shown.
-pub const DETAIL_CODES: [&str; 9] = [
+pub const DETAIL_CODES: [&str; 10] = [
+    codes::ALIGN_CENTER_LIMITED,
     codes::UNDERFULL_LINE,
     codes::WIDOW,
     codes::ORPHAN,
@@ -891,6 +1140,25 @@ pub(super) fn report_lines(
             _ => justify,
         });
     for line in &layout.lines {
+        if line.off_center > Abs::zero()
+            && let Some(object) = (paragraph.objects.iter())
+                .filter(|o| o.image.is_some() || o.drawing.is_some())
+                .find(|o| line.range.contains(&o.at))
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    object.span,
+                    eco_format!(
+                        "the `center` of this picture is {:.1}pt from the middle of its line, \
+                         which has no room to move it further",
+                        line.off_center.to_pt()
+                    ),
+                )
+                .with_code(codes::ALIGN_CENTER_LIMITED)
+                .with_hint("make the picture narrower with `width`"),
+            );
+        }
         if line.overflow > Abs::zero() {
             let message = eco_format!(
                 "this line is overfull: {:.1}pt wider than its space",

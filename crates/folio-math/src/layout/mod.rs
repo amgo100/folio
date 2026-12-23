@@ -31,7 +31,7 @@
 //! interface. Nothing here reads a clock or depends on hash order (SPEC
 //! §2.4).
 
-mod accent;
+pub(crate) mod accent;
 pub(crate) mod alphabet;
 mod enclose;
 mod fenced;
@@ -1104,7 +1104,7 @@ fn spacing(l: &mut Prepared, r: &mut Prepared, script: bool) {
 /// spaces of Unicode at their widths, a thin or narrow no-break space as
 /// TeX's thin space, a medium mathematical space as its medium one, and
 /// other spaces as a word space.
-fn space_width(c: char) -> f64 {
+pub(crate) fn space_width(c: char) -> f64 {
     match c {
         '\u{2001}' | '\u{2003}' | '\u{3000}' => 1.0,
         '\u{2000}' | '\u{2002}' => 0.5,

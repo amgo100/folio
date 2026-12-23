@@ -531,6 +531,7 @@ impl Collector<'_> {
             return;
         }
         let mut drawing = self.drawing_of(element, node);
+        self.picture_points(element, node);
         // A state that draws nothing keeps its place among the states, as
         // a drawing of no primitives, so that each frame shows the state
         // sampled for it.
@@ -1756,11 +1757,13 @@ impl Collector<'_> {
     /// variant decides: not content for other variants.
     fn selects(&self, child: &Element) -> bool {
         crate::variants::condition::shows(
-            crate::variants::condition::values(
-                self.db,
-                self.build.project(self.db),
-                self.build.variant(self.db).clone(),
-            ),
+            || {
+                crate::variants::condition::values(
+                    self.db,
+                    self.build.project(self.db),
+                    self.build.variant(self.db).clone(),
+                )
+            },
             self.build.variant(self.db).as_ref(),
             child,
         )

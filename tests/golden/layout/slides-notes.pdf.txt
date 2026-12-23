@@ -29,13 +29,13 @@ page 1 419.53 × 595.28, 4 line(s)
                               text (1.97, 3.72) SourceSerif4-Regular 3.07 w 59.01 42 glyph(s) "Remind them that displacement is a vector."
                         box (0.00, 20.55) 301.04 × 15.01 main.fol:14:3 baselines 5.22..13.73
                           box (5.75, 0.00) 295.29 × 7.75 main.fol:14:3 baselines 5.22..5.22
-                            box (0.00, 0.00) 295.29 × 7.75 main.fol:14:5 baselines 5.22..5.22
-                              text (0.00, 5.22) SourceSerif4-Regular 3.83 w 2.06 2 glyph(s) "•\u{a0}"
-                              text (2.06, 5.22) SourceSerif4-Regular 3.83 w 59.31 35 glyph(s) "It has a magnitude and a direction."
+                            box (5.75, 0.00) 289.54 × 7.75 main.fol:14:5 baselines 5.22..5.22
+                              text (-5.75, 5.22) SourceSerif4-Regular 3.83 w 2.06 2 glyph(s) "•\u{a0}"
+                              text (0.00, 5.22) SourceSerif4-Regular 3.83 w 59.31 35 glyph(s) "It has a magnitude and a direction."
                           box (5.75, 8.51) 295.29 × 6.50 main.fol:15:3 baselines 5.22..5.22
-                            box (0.00, 0.00) 295.29 × 6.50 main.fol:15:5 baselines 5.22..5.22
-                              text (0.00, 5.22) SourceSerif4-Regular 3.83 w 2.06 2 glyph(s) "•\u{a0}"
-                              text (2.06, 5.22) SourceSerif4-Regular 3.83 w 54.14 33 glyph(s) "Its unit is the metre per second."
+                            box (5.75, 0.00) 289.54 × 6.50 main.fol:15:5 baselines 5.22..5.22
+                              text (-5.75, 5.22) SourceSerif4-Regular 3.83 w 2.06 2 glyph(s) "•\u{a0}"
+                              text (0.00, 5.22) SourceSerif4-Regular 3.83 w 54.14 33 glyph(s) "Its unit is the metre per second."
                 shape (0.00, 163.54) M(0.00, 0.00) L(100.35, 0.00) stroke #000000ff 0.17 Butt Miter
               shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
 page 2 419.53 × 595.28, 1 line(s)

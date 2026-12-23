@@ -2,9 +2,11 @@
 //! a slide on another page, but a PowerPoint slide is one, on which a
 //! picture taller than the room below its text would cover the text and run
 //! past the slide's foot. Such a slide is set as one page here, its pictures
-//! as much smaller as makes it fit.
+//! as much smaller as makes it fit, or where that would leave too little of
+//! them, its pictures and its text (#1797).
 
 use super::*;
+use folio_core::text::CollectedParagraph;
 
 /// The boxes of a build, the extents of its text and the lines of blocks.
 type Set<'a> = (&'a mut Boxes, &'a mut Extents);
@@ -18,13 +20,40 @@ type Steps<'a> = (
 /// too little, and the slide stays as it is.
 const LEAST_SHARE: f64 = 0.3;
 
+/// The pictures made smaller, with their slides and the share of their size
+/// they keep, and what the text of the other slides set as one page takes, by
+/// slide.
+#[derive(Default)]
+pub(super) struct Smaller {
+    pub(super) pictures: Vec<(Location, usize, f64)>,
+    pub(super) text: HashMap<usize, LaidFor>,
+}
+
+/// What the page a tall slide is set as is laid out for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum LaidFor {
+    /// Its text shrunk so.
+    Shrunk(Shrink),
+    /// The slides it is split into, each with the pictures in its text.
+    Parts,
+}
+
+/// What share of its height text shrunk in PowerPoint keeps.
+pub(super) fn height_share(shrunk: Shrink) -> f64 {
+    let lines = 1.0 - f64::from(shrunk.line_reduction) / 100_000.0;
+    f64::from(shrunk.font_scale) / 100_000.0 * lines
+}
+
 /// The space kept where a page of the slide ended, 12pt in EMU.
 const JOIN: i64 = 152_400;
 
 /// Sets the slides that overflow their page, and have pictures, on one page
 /// each, a smaller picture keeping its alignment: `before` gives the share of
-/// the width it loses that is before it, and `above` how far below a block's
-/// top its first line starts in PowerPoint, at the top of a page or not. Gives the pictures it made smaller, with their slides.
+/// the width it loses that is before it, `in_lines` those of images in lines
+/// ([`in_lines`]), and `above` how far below a block's top its first line
+/// starts in PowerPoint, at the top of a page or not. Where the pictures alone would be too small, and `slide-overflow` lets the text
+/// shrink, both are made smaller by one ratio; where it may not shrink that
+/// far, the slide is split, and only a picture taller than a slide is.
 pub(super) fn fit_pictures(
     drafts: &[Draft],
     scale: (f64, f64),
@@ -34,16 +63,37 @@ pub(super) fn fit_pictures(
         &HashSet<Location>,
         &HashMap<Location, [Option<Location>; 2]>,
     ),
-    (before, above): (impl Fn(Location) -> f64, impl Fn(Location, bool) -> i64),
-) -> Vec<(Location, usize)> {
-    let mut out = Vec::new();
+    (before, in_lines, above): (
+        impl Fn(Location) -> f64,
+        impl Fn(&Extents) -> HashMap<Location, f64>,
+        impl Fn(Location, bool) -> i64,
+    ),
+) -> Smaller {
+    let mut out = Smaller::default();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
         // Text on the lines of which shapes stand is where its lines are, and
         // text in a box where the box is; a picture's own box goes with it.
         let plain = |d: &Draft| {
+            // Ruled lines alone move with their block, whole on its page and
+            // with no picture among them.
+            let moves = |f: &Free, extents: &Extents| {
+                let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
+                let [(page, own)] = boxes(&f.location) else {
+                    return boxes(&f.location).is_empty();
+                };
+                let others = d.free.iter().filter(|o| !o.under_text());
+                !others
+                    .flat_map(|o| boxes(&o.location))
+                    .any(|(on, o)| on == page && o.y < own.y + own.height && own.y < o.y + o.height)
+            };
+            let moves = |f: &Free| {
+                moves(f, extents)
+                    && (step_extents.get(&(d.group, d.step))).is_none_or(|step| moves(f, step))
+            };
             let holds_text = |f: &Free| {
                 let own = |o: &Free| o.location == f.location && !o.under_text();
-                match f.kind {
+                match &f.kind {
+                    FreeKind::Backdrop(b) if b.only_lines() && moves(f) => false,
                     FreeKind::Backdrop(_) => !d.free.iter().any(own),
                     _ => f.under_text() || in_text.contains(&f.location),
                 }
@@ -92,6 +142,7 @@ pub(super) fn fit_pictures(
         let of = Of {
             all: &all,
             before: &before,
+            in_lines: &in_lines,
             above: &above,
             opened,
             texts: &texts,
@@ -118,17 +169,47 @@ pub(super) fn fit_pictures(
         // A step without pictures is as it is.
         let share = every().filter_map(|f| f.share).reduce(f64::min);
         let overflows = every().any(|f| f.overflows);
-        let Some(share) = share.filter(|share| overflows && *share >= LEAST_SHARE) else {
+        let Some(share) = share.filter(|_| overflows) else {
             continue;
         };
-        fold.share = Some(share);
+        let (share, text) = match share >= LEAST_SHARE {
+            true => (share, None),
+            false => {
+                // Only where nothing but pictures stands in the text.
+                let mut free = steps.iter().flat_map(|d| &d.free);
+                let ratio = every().map(|f| f.ratio).fold(1.0, f64::min);
+                if !free.all(|f| pictures.contains(&f.location)) {
+                    continue;
+                }
+                let alone = every().map(|f| f.alone).fold(1.0, f64::min);
+                let shrunk = first.fitting.shrinks_to(ratio);
+                match (shrunk, first.fitting.overflow) {
+                    (Some(shrunk), _) if ratio >= LEAST_SHARE => {
+                        (ratio, Some(LaidFor::Shrunk(shrunk)))
+                    }
+                    (_, Overflow::Auto | Overflow::Split)
+                        if alone >= LEAST_SHARE
+                            && steps.iter().all(|step| step.captions.is_empty()) =>
+                    {
+                        (alone, Some(LaidFor::Parts))
+                    }
+                    _ => continue,
+                }
+            }
+        };
+        out.text.extend(text.map(|text| (first.group, text)));
+        let text = match text {
+            Some(LaidFor::Shrunk(shrunk)) => height_share(shrunk),
+            _ => 1.0,
+        };
+        (fold.share, fold.text) = (Some(share), text);
         fold.apply(&of, boxes, extents, scale);
         for (step, own_fold) in steps.iter().zip(folds) {
             let at = own(step);
             if let (Some(mut fold), Some(extents), Some(boxes)) =
                 (own_fold, step_extents.get_mut(&at), step_boxes.get_mut(&at))
             {
-                fold.share = Some(share);
+                (fold.share, fold.text) = (Some(share), text);
                 fold.apply(&of, boxes, extents, scale);
             }
         }
@@ -139,7 +220,50 @@ pub(super) fn fit_pictures(
                 made.push(free.location);
             }
         }
-        out.extend(made.into_iter().map(|l| (l, first.group)));
+        out.pictures
+            .extend(made.into_iter().map(|l| (l, first.group, share)));
+    }
+    out
+}
+
+/// The share of the width each image loses that is before it, where it is made
+/// smaller: the images of a line keep the alignment of their paragraph
+/// together, `shift` of what the line loses being before it, so that they
+/// stand as far apart as their size makes them (#1842). For two images of a
+/// line it may be less than 0 or more than 1.
+pub(super) fn in_lines(
+    paragraphs: &[CollectedParagraph],
+    extents: &Extents,
+    shift: impl Fn(&ComputedStyle) -> f64,
+) -> HashMap<Location, f64> {
+    let mut out = HashMap::new();
+    for paragraph in paragraphs {
+        let images: Vec<(Location, usize, Frame)> = paragraph
+            .objects
+            .iter()
+            .filter(|object| object.image.is_some())
+            .filter_map(|object| {
+                let (page, frame) = extents.get(&object.location)?.first()?;
+                Some((object.location, *page, *frame))
+            })
+            .collect();
+        if images.is_empty() {
+            continue;
+        }
+        let shift = shift(&paragraph.style);
+        for (location, page, own) in &images {
+            // Those of its line are beside it for half the height of the
+            // lower one or more.
+            let beside = images.iter().filter(|(_, on, f)| {
+                let shared = (own.y + own.height).min(f.y + f.height) - own.y.max(f.y);
+                on == page && 2 * shared >= own.height.min(f.height)
+            });
+            let (left, right) = beside.fold((own.x, own.x + own.width), |(left, right), f| {
+                (left.min(f.2.x), right.max(f.2.x + f.2.width))
+            });
+            let kept = left as f64 + (right - left) as f64 * shift;
+            out.insert(*location, (kept - own.x as f64) / own.width.max(1) as f64);
+        }
     }
     out
 }
@@ -148,6 +272,7 @@ pub(super) fn fit_pictures(
 struct Of<'a> {
     all: &'a HashSet<Location>,
     before: &'a dyn Fn(Location) -> f64,
+    in_lines: &'a dyn Fn(&Extents) -> HashMap<Location, f64>,
     above: &'a dyn Fn(Location, bool) -> i64,
     /// The blocks whose text the picture that opens them stands above.
     opened: &'a HashMap<Location, [Option<Location>; 2]>,
@@ -174,6 +299,15 @@ struct Fold<'a> {
     /// What share of their size they keep: 1 on a slide that fits its page,
     /// 0 where no smaller picture would make it fit, `None` without any.
     share: Option<f64>,
+    /// What share of its height the rest keeps, and where down the one page
+    /// the first of either is.
+    text: f64,
+    origin: i64,
+    /// The one share of its size at which all of it would fit its page.
+    ratio: f64,
+    /// The share at which each block of its text fits a slide with the
+    /// pictures down to the next.
+    alone: f64,
     /// Whether the slide does not fit its page.
     overflows: bool,
 }
@@ -203,11 +337,12 @@ impl Of<'_> {
                     return false;
                 }
                 let own = boxes(text);
+                let whole = own.iter().all(|(on, _)| on == page);
                 own.iter().filter(|(on, _)| on == page).any(|(_, b)| {
                     let (a, b) = (b.y, b.y + b.height);
                     match extents.first_lines.get(text) {
                         // Its lines above or below what its box holds.
-                        Some(line) if a <= from && to <= b && own.len() == 1 => {
+                        Some(line) if a <= from && to <= b && whole => {
                             line.baseline < to && line.baseline + line.reach > from
                         }
                         _ => a + TEXT_SLACK < to && from < b - TEXT_SLACK,
@@ -244,10 +379,13 @@ impl<'a> Fold<'a> {
                 // Below half its leading, where PowerPoint's first line is,
                 // which layout leaves out at the top of a page but the first.
                 let opens = *page > 0 && ends.get(page).is_some_and(|(top, _)| f.y <= *top);
+                // A one-column set leaves it out too (D-1344-3).
+                let opens = opens || extents.unled.contains(l);
                 Some((*page, f.y, (of.above)(*l, opens)))
             })
             .min()
             .filter(|(page, ..)| Some(page) == ends.keys().next());
+        let opens = start.map(|(_, y, above)| y + above);
         let (start, above) = start.map_or((0, 0), |(_, y, above)| (y, above));
         // A point is left for what rounding adds. The text does without the
         // half leading too.
@@ -279,6 +417,31 @@ impl<'a> Fold<'a> {
             }
         }
         let height: i64 = merged.iter().map(|(from, to)| to - from).sum();
+        // All of it is from the first text or the first picture on.
+        let first = merged.first().map(|(from, _)| *from);
+        let origin = opens.into_iter().chain(first).min().unwrap_or(0);
+        let whole = room + (start + above - origin) as f64;
+        let ratio = whole / (reached - origin).max(1) as f64;
+        // Each block of the text with the pictures down to the next, and the
+        // first with those above it, which share its slide.
+        let mut tops: Vec<i64> = of
+            .texts
+            .iter()
+            .filter_map(|l| boxes(l).first().map(place))
+            .map(|(top, _)| top)
+            .chain([reached])
+            .collect();
+        tops.sort_unstable();
+        tops[0] = origin;
+        let mut alone = 1.0_f64;
+        for block in tops.windows(2) {
+            let within = |(from, to): &(i64, i64)| (to.min(&block[1]) - from.max(&block[0])).max(0);
+            let taken: i64 = merged.iter().map(within).sum();
+            if taken > 0 {
+                let text = block[1] - block[0] - taken;
+                alone = alone.min((room.min(whole) - text as f64) / taken as f64);
+            }
+        }
         let share = (height > 0).then(|| match overflows {
             false => 1.0,
             true => ((height - over) as f64 / height as f64).clamp(0.0, 1.0),
@@ -288,6 +451,10 @@ impl<'a> Fold<'a> {
             stretches: merged,
             pictures,
             share,
+            text: 1.0,
+            origin,
+            ratio: ratio.clamp(0.0, 1.0),
+            alone,
             overflows,
         }
     }
@@ -304,11 +471,15 @@ impl<'a> Fold<'a> {
             .iter()
             .map(|(from, to)| (y.min(*to) - from).max(0))
             .sum();
-        y - (taken as f64 * (1.0 - self.share())).round() as i64
+        let rest = (y - self.origin).max(0) - taken;
+        let less = taken as f64 * (1.0 - self.share()) + rest as f64 * (1.0 - self.text);
+        y - less.round() as i64
     }
 
     fn apply(&self, of: &Of<'_>, boxes: &mut Boxes, extents: &mut Extents, scale: (f64, f64)) {
         let one = self.pages.keys().next().copied().unwrap_or(0);
+        // As the images stand on these pages: a step may leave some out.
+        let in_lines = (of.in_lines)(extents);
         for location in of.all {
             let Some(own) = extents.boxes.get_mut(location) else {
                 continue;
@@ -318,7 +489,8 @@ impl<'a> Fold<'a> {
                 continue;
             };
             let smaller = self.pictures.contains(location);
-            let beside = (of.before)(*location);
+            let beside = in_lines.get(location).copied();
+            let beside = beside.unwrap_or_else(|| (of.before)(*location));
             // The box of a part of a broken block that holds its first line,
             // as a figure's caption does under all else the figure holds.
             let line = extents.first_lines.get(location).copied();

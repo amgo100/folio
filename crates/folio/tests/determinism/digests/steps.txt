@@ -1,2 +1,2 @@
-4c922fd28551c2e8ec497a88b24536f8ff8f2abd74658b9bf18d86c5cbf9bb27  steps-handout.pdf
-fadc62aaa7fb418254ae0f1b64ff0cccb64a5e0c44ddcd843762973c951f9f7c  steps-slides.pdf
+e17b65eede6b7bc66b27fe9b529e5a9b037a5656a8ed416deed8dd14317cb56c  steps-handout.pdf
+6ed9ad2b5a5f2bdcb85bd3f7fec6d34e5886993e156f6db84c77c7ecc8b376d1  steps-slides.pdf

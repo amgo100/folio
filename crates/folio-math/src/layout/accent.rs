@@ -16,7 +16,7 @@ use super::{ACCENT_SHORT_FALL, Ctx, Style, scripts};
 use crate::{Decoration, DecorationKind, Row};
 
 /// Whether a combining character is an accent set below its base.
-fn is_bottom(c: char) -> bool {
+pub(crate) fn is_bottom(c: char) -> bool {
     matches!(
         c,
         '\u{316}'..='\u{319}'

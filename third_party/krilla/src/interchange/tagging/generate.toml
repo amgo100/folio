@@ -235,8 +235,11 @@ optional = [
 # A foot- or endnote, potentially referred to from within the text.
 #
 # **Best practice**: It may have a label as a child.
+#
+# In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
 [Tag.Note]
 optional = [
+  "Struct::NoteType",
   "Layout::SpaceBefore",
   "Layout::SpaceAfter",
   "Layout::StartIndent",
@@ -365,6 +368,14 @@ optional = [
 [Tag.Strong]
 # Encloses content that is emphasized, most commonly *italic* text.
 [Tag.Em]
+# An element of MathML, such as `mfrac`, named without a prefix: an element of
+# the MathML namespace in PDF 2.0, and a `Span` in versions before it.
+#
+# **Best practice**: `math` should only appear within a Formula, and every
+# other element within a `math`.
+[Tag.MathML]
+required = ["Struct::MathElement"]
+optional = ["Struct::MathAttributes"]
 
 [Attr.Struct]
 # The tag id.
@@ -386,6 +397,14 @@ Title = { type = "String", accessor = "AsRef<str>" }
 
 # The heading level
 HeadingLevel = { name = "level", type = "NonZeroU16", accessor = "Copy" }
+
+# The type of a foot- or endnote. It is only written in PDF 2.0.
+NoteType = { type = "NoteType", accessor = "Copy" }
+
+# The name of a MathML element, such as `mfrac`.
+MathElement = { name = "element", type = "String", accessor = "AsRef<str>" }
+# The attributes of a MathML element, by name.
+MathAttributes = { name = "attributes", type = "Vec<(String, String)>", accessor = "AsRef<[(String, String)]>" }
 
 [Attr.List]
 # The list numbering.

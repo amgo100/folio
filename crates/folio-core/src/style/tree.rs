@@ -1905,7 +1905,7 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &chosen, &fields, style, cx));
+        let expansion = Arc::new(template::expand(self, &chosen, &fields, style, cx, false));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }
@@ -2021,7 +2021,7 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx));
+        let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx, true));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }
@@ -2736,7 +2736,7 @@ impl<'a> Walker<'a> {
     /// conditions say: `#in-variant` of this variant, `#except-variant` of
     /// another (SPEC §6.2).
     fn kept(&self, element: &Element) -> bool {
-        condition::shows(self.switches(), self.variant.as_ref(), element)
+        condition::shows(|| self.switches(), self.variant.as_ref(), element)
     }
 
     /// The value of each switch in the build's variant.

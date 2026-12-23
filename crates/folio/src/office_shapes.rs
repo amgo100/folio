@@ -14,9 +14,11 @@
 use folio_component::{
     Abs, Color, FragmentItem, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape,
 };
+use folio_core::layout::Grow;
 use folio_core::layout::resolved::{
     MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind, ResolvedLabel,
 };
+use folio_core::style::{ComputedStyle, Properties};
 use folio_draw::HeadKind;
 use folio_ooxml::content::EMU_PER_PT;
 use folio_ooxml::provenance::ProvenanceId;
@@ -26,6 +28,63 @@ use folio_ooxml::shapes::{
 };
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
+
+/// The room Word and PowerPoint need beside a line `text` wide, which they
+/// set a little wider than Folio does: a twentieth of it and two points.
+pub(crate) fn line_wants(text: Abs) -> Abs {
+    text * 0.05 + Abs::pt(2.0)
+}
+
+/// Whether the last of the `columns` of a grid, as wide as `inside`, is as
+/// wide as its content, so that its lines just fit.
+pub(crate) fn ends_fitted(
+    props: &Properties,
+    style: &ComputedStyle,
+    columns: usize,
+    inside: Abs,
+) -> bool {
+    style
+        .value(props, props.builtin("column-tracks"))
+        .and_then(|v| folio_core::layout::parse_tracks(v, Abs::pt(11.0), inside))
+        .and_then(|tracks| tracks.get(columns.checked_sub(1)?).copied())
+        .is_none_or(|track| track.max == Grow::Auto)
+}
+
+/// The character spacing, in points, that makes the one space of a
+/// horizontal space (`#h(18pt)`, SPEC §4.2) as wide as it is in text of
+/// `size` points (D-1345-4): its width less that of the space character
+/// `space` in its face. Negative for one narrower than a space, and `None`
+/// for other text.
+pub(crate) fn gap_spacing(
+    segment: &folio_core::text::SegmentStyle,
+    space: Option<char>,
+    size: f64,
+    faces: &folio_core::fonts::Fonts,
+) -> Option<f64> {
+    let gap = segment.gap?;
+    let font = segment
+        .face
+        .and_then(|face| faces.faces().get(face)?.font());
+    // A quarter of an em, as most faces have it, without a face to ask.
+    let advance = font
+        .and_then(|font| font.advance(space?).or_else(|| font.advance(' ')))
+        .unwrap_or(0.25);
+    Some(gap.to_pt() - advance * size)
+}
+
+/// Whether the part `range` of a paragraph's `text` is a horizontal space
+/// that ends a line its author ended, which drops it (SPEC §4.2) unless it
+/// is a no-break space.
+pub(crate) fn dropped_gap(
+    text: &str,
+    range: std::ops::Range<usize>,
+    segment: &folio_core::text::SegmentStyle,
+) -> bool {
+    segment.gap.is_some()
+        // Past others after it, which it drops too.
+        && text[range.end..].trim_start_matches(' ').starts_with('\u{2028}')
+        && text[range].chars().all(|c| c == ' ')
+}
 
 /// What the conversion asks of its caller.
 pub(crate) struct Names<'a> {
