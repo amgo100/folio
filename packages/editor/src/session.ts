@@ -12,11 +12,11 @@
 // does not, so that keystrokes are never dropped or reordered.
 
 import { decode, type DisplayList } from "@folio/viewer";
-import { type Area, type CaretBox, type CaretData, type CaretLine, CaretMap, type CaretSegment, type CaretStop } from "./caret.ts";
+import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, moveCaret } from "./caret.ts";
 import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, utf16At,
+  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, unmapOffset, utf16At,
 } from "./text.ts";
 
 /** A place in a source: a file's project path and a byte offset in its text. */
@@ -50,13 +50,15 @@ type Deleted = "none" | "deleted" | "refused";
 export const REFLOW_PAUSE = 300;
 
 /** What changed, for listeners. */
-export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition";
+export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition" | "carets";
 
 /**
  * A change of the session: its kind, and the editing event for `text`.
  * `idle` comes when the last call to the core waiting has finished, and
  * `composition` when the session ended a composition by itself, committing
  * its provisional text before another edit or a move of the caret.
+ * `carets` comes when `caretMap` took in more pages that a view shows
+ * (`showPages`): neither the pages nor the selection changed.
  */
 export interface Change { kind: ChangeKind; event?: EditEvent }
 
@@ -101,6 +103,16 @@ export class EditorSession {
   private map = CaretMap.empty();
   /** How many edits had been made when the pages shown were laid out (`edits` counted with those dropped). */
   private mapSeq = 0;
+  /** How many edits had been made when the core last laid the pages out: `mapSeq`, until the fast path sets a page. */
+  private layoutSeq = 0;
+  /** The pages a view shows, whose caret maps the session keeps. */
+  private inView: readonly number[] = [];
+  /** The pages whose neighbours' caret maps are on hand (`neighbours`). */
+  private readonly bounded = new Set<number>();
+  /** The pages in view whose caret maps the core did not give: not asked for again until the next layout. */
+  private readonly missed = new Set<number>();
+  /** Whether an edit put the caret at the end of what it changed, wherever that is. */
+  private jumped = false;
   private lists: DisplayList[] = [];
   /** Whether the text changed since the last layout. */
   private stale = true;
@@ -211,7 +223,12 @@ export class EditorSession {
   /** Runs `task` after every call before it; a failure goes to `onError`. */
   private run<T>(task: () => Promise<T>): Promise<T | undefined> {
     this.queued++;
-    const result = this.chain.then(task).catch((error) => {
+    const result = this.chain.then(async () => {
+      const answer = await task();
+      // The task is done whether the caret's page can be had or not.
+      await this.follow().catch((error) => this.report(error));
+      return answer;
+    }).catch((error) => {
       this.report(error);
       return undefined;
     }).finally(() => {
@@ -322,6 +339,7 @@ export class EditorSession {
       try {
         await this.relayout();
       } finally {
+        await this.fetch({ file: path });
         const first = this.map.stops.findIndex((s) => this.map.paths[s.file] === path);
         if (first >= 0) {
           this.focus = { path, offset: this.map.stops[first]!.offset };
@@ -342,30 +360,51 @@ export class EditorSession {
 
   /** Lays out the pages again and finds the caret's stop in them. */
   private async relayout(): Promise<void> {
-    let lists: DisplayList[];
+    let lists: DisplayList[] = [];
     let map: CaretMap;
     let token: number | undefined;
     // The layout is of the text as the edits made so far left it.
     const seq = this.edits.length + this.editsDropped;
     try {
-      const layout = await this.core.layout();
-      lists = [];
-      for (const bytes of layout.lists) {
-        const message = decode(bytes);
-        if (message.kind === "list") lists.push(message.list);
+      let carets: CaretData | null | undefined;
+      // Other sessions on the core may have laid out so often in between
+      // that it no longer has these pages: then once more.
+      for (let tries = 0; !carets && tries < 2; tries++) {
+        const layout = await this.core.layout({ byPage: this.core.carets !== undefined });
+        lists = [];
+        for (const bytes of layout.lists) {
+          const message = decode(bytes);
+          if (message.kind === "list") lists.push(message.list);
+        }
+        token = layout.token;
+        // Only what the view, the caret and the selection need of the
+        // pages' caret maps is asked for.
+        const range = this.range();
+        const count = lists.length;
+        carets = layout.caret ?? await this.core.carets?.({
+          pages: this.inView.filter((page) => page < count),
+          ...(this.focus ? { at: this.focus } : {}),
+          ...(range ? { range } : {}),
+        }, token);
       }
-      map = new CaretMap(layout.caret);
-      token = layout.token;
+      if (!carets) throw new Error("the core answered no caret map of its pages");
+      map = new CaretMap(carets);
     } catch (error) {
       // Not tried again by itself until the text changes: a core whose
       // pages cannot be had or read would be asked forever.
       this.failed = true;
+      // The last pages stay, and an undo may have moved the caret to one
+      // whose caret map is not on hand.
+      await this.reach().catch(() => undefined);
       throw error;
     }
     this.lists = lists;
     this.map = map;
     this.mapSeq = seq;
+    this.layoutSeq = seq;
     this.layoutToken = token;
+    this.bounded.clear();
+    this.missed.clear();
     this.quietUntil = 0;
     if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
     this.reflowTimer = null;
@@ -379,6 +418,115 @@ export class EditorSession {
     // While the text cannot be laid out, commands go on with the pages last
     // laid out, their offsets moved through the edits since (`current`).
     if (this.stale && !this.failed) await this.relayout();
+    await this.reach();
+  }
+
+  /**
+   * Takes the caret maps of the pages `request` asks for from the core,
+   * where the session has only some pages' and lacks these. The core
+   * answers for the last layout, so the offsets it answers are moved
+   * through the edits the map shown has besides. Where the core no longer
+   * has that layout, as other sessions on it laid out since, the pages are
+   * laid out again. Whether the core answered.
+   */
+  private async fetch(request: CaretRequest): Promise<boolean> {
+    const have = this.map.pages;
+    if (have === null || !this.core.carets || this.lists.length === 0) return true;
+    let fresh = await this.core.carets({ ...request, have: have.slice() }, this.layoutToken);
+    if (!fresh && !this.failed) {
+      await this.relayout();
+      fresh = await this.core.carets({ ...request, have: this.map.pages?.slice() ?? [] }, this.layoutToken);
+    }
+    if (!fresh) return false;
+    if (fresh.pages.length === 0) return true;
+    const moved = this.layoutSeq === this.mapSeq
+      ? fresh
+      : moveCaret(fresh, (path, at) => this.through(path, at, this.layoutSeq, this.mapSeq));
+    // The new pages' stops before the caret's number it anew.
+    const page = this.hint === null ? undefined : this.map.stops[this.hint]?.page;
+    if (page !== undefined) this.hint! += fresh.stops.filter((stop) => stop.page < page).length;
+    this.map = this.map.with(moved);
+    return true;
+  }
+
+  /** Has the nearest page with text on each side of `page` on hand, for a move or a deletion that leaves it. */
+  private async neighbours(page: number | undefined): Promise<void> {
+    if (page === undefined || this.map.pages === null || this.bounded.has(page)) return;
+    if (await this.fetch({ around: page })) this.bounded.add(page);
+  }
+
+  /**
+   * Takes the caret maps of the pages the caret and the selection are on.
+   */
+  private async reach(): Promise<void> {
+    if (!this.focus || this.map.pages === null) return;
+    const range = this.range();
+    if (this.stale) {
+      // The pages are of an older text: the selection's ends are found in
+      // it, and the pages between them.
+      const ends: number[] = [];
+      for (const { path, offset } of [this.focus, ...(range && this.anchor ? [this.anchor] : [])]) {
+        await this.fetch({ at: { path, offset: this.back(path, offset, this.layoutSeq) } });
+        // Its own stop may be the last before it, on the page before.
+        const near = this.map.near(path, this.back(path, offset, this.mapSeq));
+        if (near !== null) await this.neighbours(this.map.stops[near]!.page);
+        const stop = this.stopBefore(path, offset);
+        if (stop !== null) ends.push(this.map.stops[stop]!.page);
+      }
+      if (ends.length < 2) return;
+      const [low, high] = [Math.min(...ends), Math.max(...ends)];
+      const between = Array.from({ length: high - low + 1 }, (_, i) => low + i);
+      if (between.some((page) => !this.map.has(page))) await this.fetch({ pages: between });
+      return;
+    }
+    await this.fetch({ at: this.focus, ...(range ? { range } : {}) });
+  }
+
+  /**
+   * Tells the session which pages a view shows, by index, so that it has
+   * their caret maps for clicks and selections: for a core that answers
+   * for some pages at a time (`EditorCore.carets`).
+   */
+  showPages(pages: readonly number[]): Promise<void> {
+    this.inView = pages.slice();
+    const wanted = () => this.inView.filter((page) =>
+      page < this.lists.length && !this.map.has(page) && !this.missed.has(page));
+    if (wanted().length === 0) return Promise.resolve();
+    return this.run(async () => {
+      const asked = wanted();
+      if (asked.length === 0) return;
+      try {
+        await this.fetch({ pages: asked });
+      } finally {
+        for (const page of asked) if (!this.map.has(page)) this.missed.add(page);
+      }
+      if (asked.some((page) => this.map.has(page))) this.emit({ kind: "carets" });
+    }).then(() => undefined);
+  }
+
+  /**
+   * Resolves once `caretMap` holds every page that shows text between
+   * bytes `start` and `end` of `path`, all the pages of a long document
+   * being on hand only where they are needed.
+   */
+  showRange(path: string, start: number, end: number): Promise<void> {
+    return this.run(async () => {
+      await this.fresh();
+      await this.fetch({ range: { path, start, end } });
+    }).then(() => undefined);
+  }
+
+  /**
+   * After an edit that took the caret elsewhere (`jumped`), as undo does,
+   * takes the caret map of its page, which the pages laid out before may
+   * show it on until the next layout.
+   */
+  private async follow(): Promise<void> {
+    if (!this.jumped) return;
+    this.jumped = false;
+    if (this.map.pages === null) return;
+    await this.reach();
+    this.emit({ kind: "carets" });
   }
 
   /** The offset of stop `stop` of the pages shown, in the text as it stands. */
@@ -386,10 +534,18 @@ export class EditorSession {
     return this.through(map.path(stop), map.stops[stop]!.offset, seq);
   }
 
-  /** An offset in a file as of edit `seq`, through the edits since. */
-  private through(path: string | null | undefined, offset: number, seq: number): number {
-    for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped))) {
+  /** An offset in a file as of edit `seq`, through the edits since, or those before edit `to`. */
+  private through(path: string | null | undefined, offset: number, seq: number, to = Infinity): number {
+    for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped), Math.max(0, to - this.editsDropped))) {
       if (e.path === path) offset = mapOffset(offset, e.change);
+    }
+    return offset;
+  }
+
+  /** An offset in a file as it stands, back through the edits since edit `seq`. */
+  private back(path: string, offset: number, seq: number): number {
+    for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped)).reverse()) {
+      if (e.path === path) offset = unmapOffset(offset, e.change);
     }
     return offset;
   }
@@ -416,63 +572,15 @@ export class EditorSession {
    * the new text until the full layout.
    */
   private spliceCaret(index: number, data: CaretData): void {
-    const old = this.map;
     const seq = this.mapSeq;
-    const paths = old.paths.slice();
-    const fileOf = (path: string): number => {
-      let i = paths.indexOf(path);
-      if (i < 0) i = paths.push(path) - 1;
-      return i;
+    const page = {
+      ...data,
+      pages: [index],
+      lines: data.lines.map((l) => ({ ...l, page: index })),
+      stops: data.stops.map((s) => ({ ...s, page: index })),
+      cells: (data.cells ?? []).map((c) => ({ ...c, page: index })),
     };
-    // Lines, stops and segments are in page order: the page's own go where
-    // the old page's were.
-    const lines: CaretLine[] = [];
-    const oldLine = new Map<number, number>();
-    const newLine: number[] = [];
-    let placed = false;
-    const placeLines = () => {
-      if (placed) return;
-      placed = true;
-      for (const l of data.lines) newLine.push(lines.push({ ...l, page: index }) - 1);
-    };
-    old.lines.forEach((l, i) => {
-      if (l.page === index) return;
-      if (l.page > index) placeLines();
-      oldLine.set(i, lines.push(l) - 1);
-    });
-    placeLines();
-    const stops: CaretStop[] = [];
-    placed = false;
-    const placeStops = () => {
-      if (placed) return;
-      placed = true;
-      for (const s of data.stops) {
-        stops.push({ ...s, page: index, line: newLine[s.line]!, file: fileOf(data.paths[s.file]!) });
-      }
-    };
-    old.stops.forEach((s, i) => {
-      if (s.page === index) return;
-      if (s.page > index) placeStops();
-      stops.push({ ...s, line: oldLine.get(s.line)!, offset: this.current(old, seq, i) });
-    });
-    placeStops();
-    const segments: CaretSegment[] = [];
-    for (const g of old.segments) {
-      const line = oldLine.get(g.line);
-      if (line === undefined) continue;
-      const path = old.paths[g.file];
-      segments.push({ ...g, line, start: this.through(path, g.start, seq), end: this.through(path, g.end, seq) });
-    }
-    for (const g of data.segments) {
-      segments.push({ ...g, line: newLine[g.line]!, file: fileOf(data.paths[g.file]!) });
-    }
-    segments.sort((a, b) => a.line - b.line);
-    // The boxes of cells that hold text: the other pages' as they were,
-    // the page's own from the fast path.
-    const cells = old.cells
-      .filter((c) => c.page !== index)
-      .concat((data.cells ?? []).map((c) => ({ ...c, page: index })));
-    this.map = new CaretMap({ paths, lines, stops, segments, cells });
+    this.map = new CaretMap(moveCaret(this.map, (path, at) => this.through(path, at, seq))).with(page);
     this.mapSeq = this.edits.length + this.editsDropped;
     this.hint = null;
   }
@@ -537,7 +645,23 @@ export class EditorSession {
     if (!extend || !this.anchor) this.anchor = { ...this.focus };
     if (!keepGoal) this.goalX = null;
     this.typing = null;
+    if (extend) await this.reach();
     this.emit({ kind: "selection" });
+  }
+
+  /** The stop whose offset the edits since the pages shown moved to `offset` of `path`, or else the nearest before it. */
+  private stopBefore(path: string, offset: number): number | null {
+    let best: number | null = null;
+    let bestOffset = -1;
+    this.map.stops.forEach((st, i) => {
+      if (this.map.path(i) !== path) return;
+      const o = this.current(this.map, this.mapSeq, i);
+      if (o <= offset && o > bestOffset) {
+        best = i;
+        bestOffset = o;
+      }
+    });
+    return best;
   }
 
   /** The caret's stop in the pages shown. */
@@ -548,17 +672,7 @@ export class EditorSession {
       // The pages are of an older text (their layout failed since): the
       // stop whose offset the edits since moved to the caret's, or else
       // the nearest before it.
-      let best: number | null = null;
-      let bestOffset = -1;
-      this.map.stops.forEach((st, i) => {
-        if (this.map.path(i) !== focus.path) return;
-        const o = this.current(this.map, this.mapSeq, i);
-        if (o <= focus.offset && o > bestOffset) {
-          best = i;
-          bestOffset = o;
-        }
-      });
-      return best;
+      return this.stopBefore(focus.path, focus.offset);
     }
     const hint = this.hint === null ? undefined : this.map.stops[this.hint];
     if (hint && hint.offset === focus.offset && this.map.path(this.hint!) === focus.path) return this.hint;
@@ -570,9 +684,7 @@ export class EditorSession {
     return this.run(async () => {
       await this.endComposition();
       await this.fresh();
-      const map = this.map;
-      const here = this.stop();
-      if (here === null) return;
+      if (this.stop() === null) return;
       const range = this.range();
       // Left and right without extending collapse a selection to its side.
       if (!extend && range && (motion === "left" || motion === "right")) {
@@ -583,6 +695,11 @@ export class EditorSession {
         this.emit({ kind: "selection" });
         return;
       }
+      if (motion === "documentStart") await this.fetch({ first: true });
+      else if (motion === "documentEnd") await this.fetch({ last: true });
+      else await this.neighbours(this.map.stops[this.stop()!]?.page);
+      const map = this.map;
+      const here = this.stop()!;
       let to: number | null = null;
       switch (motion) {
         case "left": to = map.left(here); break;
@@ -608,10 +725,20 @@ export class EditorSession {
     // The point is on the pages shown now: it is hit there, and the stop's
     // offset moved through the edits made after, not hit on pages laid out
     // since, where the lines may have moved.
-    const map = this.map;
-    const since = this.mapSeq;
+    let map = this.map;
+    let since = this.mapSeq;
+    const token = this.layoutToken;
     return this.run(async () => {
       await this.endComposition();
+      // The same pages, of which more caret maps may have come since.
+      const same = () => since === this.mapSeq && token === this.layoutToken;
+      if (!map.has(page)) {
+        // Where the pages were laid out again before the click's turn, the
+        // point is hit on the page as it is now.
+        if (!this.map.has(page)) await this.fetch({ pages: [page] });
+        map = this.map;
+        since = this.mapSeq;
+      } else if (same()) map = this.map;
       const stop = map.hit(page, x, y);
       const path = stop === null ? null : map.path(stop);
       if (stop === null || path === null) return;
@@ -629,6 +756,7 @@ export class EditorSession {
         if (!extend || !this.anchor) this.anchor = { ...this.focus };
         this.goalX = null;
         this.typing = null;
+        await this.reach();
         this.emit({ kind: "selection" });
       }
     }).then(() => undefined);
@@ -643,6 +771,7 @@ export class EditorSession {
       this.focus = { path, offset: focus };
       this.goalX = null;
       this.typing = null;
+      await this.reach();
       this.emit({ kind: "selection" });
     }).then(() => undefined);
   }
@@ -784,6 +913,7 @@ export class EditorSession {
       await this.fresh();
       const path = this.focus?.path;
       if (!path) return;
+      await this.fetch({ range: { path, start: 0, end: 0xffff_ffff } });
       const map = this.map;
       let low = Infinity;
       let high = -Infinity;
@@ -821,7 +951,7 @@ export class EditorSession {
       text = applyReplacements(text, change);
       this.edits.push({ path, change });
       // Edits the pages shown already show are dropped, a batch at a time.
-      if (this.edits.length > 4096 && this.mapSeq - this.editsDropped >= 1024) {
+      if (this.edits.length > 4096 && this.layoutSeq - this.editsDropped >= 1024) {
         this.edits.splice(0, 1024);
         this.editsDropped += 1024;
       }
@@ -842,6 +972,7 @@ export class EditorSession {
       if (end !== null) {
         this.focus = { path, offset: end };
         this.anchor = { ...this.focus };
+        this.jumped = true;
       }
     }
     this.texts.set(path, text);
@@ -1209,6 +1340,8 @@ export class EditorSession {
       this.typing = null;
       if (await this.deleteSelection(this.nextGroup()) !== "none") return;
       await this.fresh();
+      const on = this.stop();
+      if (on !== null) await this.neighbours(this.map.stops[on]!.page);
       const map = this.map;
       const path = this.focus.path;
       const text = this.texts.get(path) ?? "";
