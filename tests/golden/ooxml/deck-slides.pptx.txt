@@ -2647,7 +2647,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
+                        <a:rPr b="0" lang="en-GB" sz="2000">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -2657,7 +2657,7 @@
                         </a:rPr>
                         <a:t>Quantity</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
+                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -2678,7 +2678,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
+                        <a:rPr b="0" lang="en-GB" sz="2000">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -2688,7 +2688,7 @@
                         </a:rPr>
                         <a:t>Symbol</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
+                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -2709,7 +2709,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
+                        <a:rPr b="0" lang="en-GB" sz="2000">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -2719,7 +2719,7 @@
                         </a:rPr>
                         <a:t>Unit</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
+                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -2762,7 +2762,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marR="70815"/>
                 </a:tc>
                 <a:tc>
                   <a:txBody>

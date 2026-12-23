@@ -428,6 +428,29 @@ fn an_overlaid_answer_stays_in_the_flow_and_an_empty_one_keeps_its_lines() {
 }
 
 #[test]
+fn the_lines_left_empty_above_a_list_start_where_the_others_do() {
+    // The gap is lines of the answer, not of the list below it (D-1924-1).
+    let world = world(
+        "figure.answer { display: overlay; rule-lines: 9; }\n\
+         list { padding: 60pt 0pt 0pt 30pt; }",
+        "Find it.\n\n#figure(class: \"answer\")[\n  It is this:\n\n  - One\n]\n",
+    );
+    let (document, _) = compile(&world);
+    let paragraphs = paragraphs(&document);
+    let lines = exact_empty(&paragraphs);
+    let item = (paragraphs.iter())
+        .position(|p| p.contains(">One<"))
+        .unwrap();
+    assert!(
+        !exact_empty(&paragraphs[..item]).is_empty() && lines.len() >= 3,
+        "{document}"
+    );
+    for line in lines {
+        assert!(!line.contains("w:left=\""), "{line}");
+    }
+}
+
+#[test]
 fn an_empty_overlaid_answer_breaks_as_its_space_does() {
     for display in ["space", "overlay"] {
         let world = world(

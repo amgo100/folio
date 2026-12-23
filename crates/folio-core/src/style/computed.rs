@@ -785,6 +785,12 @@ impl<'a> Styler<'a> {
         self.style(groups, style.root_size(), style.0.scope.clone())
     }
 
+    /// `style` with the property `id` at its initial value.
+    pub(super) fn reset(&mut self, style: &ComputedStyle, id: PropId) -> ComputedStyle {
+        let initial = self.initial.clone();
+        self.adopt(style, &initial, &[id])
+    }
+
     /// Makes the nodes computed next roots of `rem` lengths, whatever
     /// their parent, as a slide on another slide master than the deck's
     /// is (D-1635-1), or ends that.
