@@ -3761,7 +3761,7 @@
               <a:rPr lang="en-GB">
                 <a:noFill/>
               </a:rPr>
-              <a:t> Their displacements add.</a:t>
+              <a:t>Their displacements add.</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB">
               <a:noFill/>
@@ -3918,7 +3918,7 @@
             </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>Two waves meet in a medium.  Their displacements add.</a:t>
+              <a:t>Two waves meet in a medium. Their displacements add.</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -4083,7 +4083,7 @@
             </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>Two waves meet in a medium.  Their displacements add.</a:t>
+              <a:t>Two waves meet in a medium. Their displacements add.</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>

@@ -1,11 +1,11 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
-page 1 419.53 × 595.28, 16 line(s)
-  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 18.83..453.94
-    box (0.00, 0.00) 328.82 × 457.12 main.fol:1:2 baselines 18.83..453.94
+page 1 419.53 × 595.28, 15 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 18.83..434.74
+    box (0.00, 0.00) 328.82 × 437.92 main.fol:1:2 baselines 18.83..434.74
       box (0.00, 0.00) 328.82 × 27.01 main.fol:1:2 baselines 18.83..18.83 keep penalty 10000
         text (0.00, 18.83) SourceSerif4-Bold 15.20 w 151.19 20 glyph(s) "Period of a pendulum"
-      box (0.00, 42.97) 328.82 × 414.15 main.fol:15:1 baselines 16.87..410.96
+      box (0.00, 42.97) 328.82 × 394.95 main.fol:15:1 baselines 16.87..391.76
         box (0.00, 0.00) 328.82 × 24.41 main.fol:15:1 baselines 16.87..16.87 keep penalty 10000
           text (0.00, 16.87) SourceSerif4-Bold 13.30 w 233.63 36 glyph(s) "1\u{a0}Measuring the period of a pendulum"
         box (0.00, 31.06) 328.82 × 105.85 main.fol:17:2 baselines 23.18..89.33
@@ -29,15 +29,14 @@ page 1 419.53 × 595.28, 16 line(s)
               box (14.25, 0.00) 289.32 × 19.20 main.fol:21:5 baselines 12.93..12.93
                 text (-14.25, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
                 text (0.00, 12.93) SourceSerif4-Regular 9.50 w 50.19 11 glyph(s) "a stopwatch"
-        box (0.00, 141.66) 328.82 × 75.50 main.fol:24:1 baselines 12.93..69.54
+        box (0.00, 141.66) 328.82 × 56.30 main.fol:24:1 baselines 12.93..50.34
           text (0.00, 12.93) SourceSerif4-Regular 9.50 w 328.82 78 glyph(s) "Clamp the thread so that the bob hangs freely, and measure the length from the"
-          text (0.00, 32.13) SourceSerif4-Regular 9.50 w 129.73 31 glyph(s) "clamp to the centre of the bob."
-          text (129.73, 32.13) SourceSerif4-Regular 9.50 w 189.59 47 glyph(s) " Pull the bob aside by a few degrees and let it"
-          text (0.00, 51.33) SourceSerif4-Regular 9.50 w 12.70 3 glyph(s) "go."
-          box (0.00, 57.60) 328.82 × 17.90 main.fol:25:37 baselines 11.95..11.95
+          text (0.00, 32.13) SourceSerif4-Regular 9.50 w 127.90 31 glyph(s) "clamp to the centre of the bob."
+          text (127.90, 32.13) SourceSerif4-Regular 9.50 w 200.92 51 glyph(s) " Pull the bob aside by a few degrees and let it go."
+          box (0.00, 38.40) 328.82 × 17.90 main.fol:25:37 baselines 11.95..11.95
             shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 17.90) stroke #8090a8ff 1.50 Butt Miter main.fol:25:37
             text (9.50, 11.95) SourceSerif4-It 8.55 w 218.35 63 glyph(s) "The length of a pendulum ends at the centre of mass of its bob."
-        box (0.00, 221.90) 328.82 × 21.91 main.fol:29:2 baselines 13.18..13.18
+        box (0.00, 202.70) 328.82 × 21.91 main.fol:29:2 baselines 13.18..13.18
           shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 21.91) stroke #8090a8ff 1.50 Butt Miter main.fol:29:2
           text (9.50, 13.18) SourceSerif4-It 8.55 w 63.86 18 glyph(s) "For small swings, "
           box (73.36, 7.39) 17.66 × 5.79 main.fol:29:27
@@ -52,13 +51,13 @@ page 1 419.53 × 595.28, 16 line(s)
             text (18.77, 13.04) NewCMMath-Regular 5.99 w 3.00 1 glyph(s) "𝑔"
             shape (18.77, 7.79) M(0.00, 0.00) L(3.00, 0.00) L(3.00, 0.34) L(0.00, 0.34) Z fill #000000ff NonZero main.fol:29:42
           text (113.65, 13.18) SourceSerif4-It 8.55 w 2.56 1 glyph(s) "."
-        box (0.00, 248.56) 328.82 × 57.60 main.fol:31:1 baselines 12.93..51.33
+        box (0.00, 229.36) 328.82 × 57.60 main.fol:31:1 baselines 12.93..51.33
           text (0.00, 12.93) SourceSerif4-Regular 9.50 w 328.82 79 glyph(s) "Time twenty swings, and divide by twenty for the period. Repeat for five lengths"
           text (0.00, 32.13) SourceSerif4-Regular 9.50 w 130.17 31 glyph(s) "between 0.4 m and 1.4 m, as in "
           text (130.17, 32.13) SourceSerif4-Regular 9.50 w 34.20 8 glyph(s) "Figure\u{a0}1"
           text (164.37, 32.13) SourceSerif4-Regular 9.50 w 164.45 40 glyph(s) ", and record each length with its period"
           text (0.00, 51.33) SourceSerif4-Regular 9.50 w 41.50 11 glyph(s) "in a table."
-        box (0.00, 315.66) 328.82 × 98.49 main.fol:35:2 baselines 77.39..95.31
+        box (0.00, 296.46) 328.82 × 98.49 main.fol:35:2 baselines 77.39..95.31
           box (0.00, 0.00) 328.82 × 82.38 main.fol:36:4 baselines 77.39..77.39
             box (121.59, 3.09) 85.64 × 74.30 main.fol:36:4
               shape (0.00, 74.30) M(0.30, -74.00) L(85.34, -74.00) stroke #000000ff 0.60 Butt Miter main.fol:37:6

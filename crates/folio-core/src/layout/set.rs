@@ -80,10 +80,11 @@ pub(super) fn set_line(
     // The explicit hyphen a line repeats, which shows the hyphen that ends
     // the line before, and the one a break inserts, which shows no text.
     let start_hyphen = if line.repeated_hyphen {
-        text[..line.range.start]
+        let end = shaped.paragraph.before_anchors(line.range.start);
+        text[..end]
             .chars()
             .next_back()
-            .map(|c| (line.range.start - c.len_utf8()..line.range.start, c))
+            .map(|c| (end - c.len_utf8()..end, c))
     } else {
         None
     };
@@ -126,9 +127,11 @@ pub(super) fn set_line(
             // Objects without a size are as wide as nothing, and missing
             // text is drawn as nothing.
             if matches!(item.kind, ItemKind::Object) && !info.objects.is_empty() {
+                // An anchor that draws nothing has no tracking either.
                 let tracking = info
                     .segments
                     .get(item.segment)
+                    .filter(|_| !segments[item.segment].is_hidden())
                     .map_or(Abs::zero(), |paint| paint.tracking);
                 let mut at: Vec<usize> = text[range.clone()]
                     .char_indices()
@@ -475,6 +478,7 @@ fn line_glyphs(
             kind: segment.kind.clone(),
             lang: segment.lang.clone(),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let reshaped = folio_text::shape(&part);

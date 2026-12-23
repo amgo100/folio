@@ -938,8 +938,9 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
     let builtin =
         |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
     if element.kind == ElementKind::Note {
-        // Its anchor stands in the line.
-        out.anchor();
+        // Its anchor stands in the line, but what follows it reads as if it
+        // did not (SPEC §7.2, D-1833-1).
+        out.resolve(Some('\u{FFFC}'));
         return;
     }
     // Evaluation makes a display, and a block of code, a block.
