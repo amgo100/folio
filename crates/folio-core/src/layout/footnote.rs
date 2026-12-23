@@ -52,10 +52,10 @@ use super::page::{PageRequest, Run, State};
 
 /// The space between the body's content and the first note: the separator
 /// rule stands in it.
-pub(super) const SKIP: Abs = Abs::pt(9.0);
+pub const SKIP: Abs = Abs::pt(9.0);
 
 /// How far above the top of the first note the separator rule's middle is.
-const RULE_ABOVE: Abs = Abs::pt(3.0);
+pub const RULE_ABOVE: Abs = Abs::pt(3.0);
 
 /// How thick the separator rule is.
 const RULE: Abs = Abs::pt(0.5);
@@ -707,6 +707,11 @@ pub(super) fn is_separator(item: &FragmentItem, width: Abs) -> bool {
     *item == separator(Abs::zero(), width, false).1
 }
 
+/// How long the separator rule is above the notes of a body `width` wide.
+pub fn rule_length(width: Abs) -> Abs {
+    width / 3.0
+}
+
 /// The separator rule above the notes whose top is at `top`, for a body
 /// `width` wide: a third of it, from its start, which is its right edge
 /// when the notes' language runs right to left (`rtl`).
@@ -714,10 +719,10 @@ pub(super) fn separator(top: Abs, width: Abs, rtl: bool) -> (Point, FragmentItem
     let y = top + SKIP - RULE_ABOVE;
     let mut path = Path::new();
     path.move_to(Point::new(Abs::zero(), Abs::zero()));
-    path.line_to(Point::new(width / 3.0, Abs::zero()));
+    path.line_to(Point::new(rule_length(width), Abs::zero()));
     let stroke = Stroke::solid(Paint::Solid(Color::BLACK), RULE);
     let x = if rtl {
-        width - width / 3.0
+        width - rule_length(width)
     } else {
         Abs::zero()
     };
