@@ -58,7 +58,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
+use folio_component::{ElementKind, FragmentItem, Location, Name, SourceRef, Target};
 use folio_core::db::{Build, Db, Project};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
@@ -849,7 +849,7 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
     // The blocks the writer writes: of the document and of the notes it
     // writes, but not those whose space `hidden` or `space` keeps
     // without their content.
-    let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
+    let kept: HashSet<(Location, Option<&Name>)> = collected
         .spaces
         .iter()
         .map(|s| (s.location, s.part.as_ref()))
@@ -857,7 +857,7 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
     let mut written: HashSet<Location> = HashSet::new();
     fn walk<'a>(
         block: &'a folio_core::text::TextBlock,
-        kept: &HashSet<(Location, Option<&'a folio_component::Name>)>,
+        kept: &HashSet<(Location, Option<&'a Name>)>,
         out: &mut HashSet<Location>,
     ) {
         if kept.contains(&(block.location, block.part.as_ref())) {
@@ -1494,6 +1494,9 @@ struct Kept {
     /// Whether speaker notes are never shown, as in a handout, even where
     /// the selected tree keeps them (D-1014-4).
     no_speaker: bool,
+    /// The plain fields that an instance's template shows only in nodes the
+    /// variant hides (D-880-1).
+    withheld: HashMap<Location, EcoVec<Name>>,
 }
 
 impl Kept {
@@ -1535,6 +1538,13 @@ impl Hidden {
                 }),
             ..Kept::default()
         };
+        let withheld = folio_core::pipeline::select(db, build)
+            .as_ref()
+            .map(|selected| &selected.withheld[..])
+            .unwrap_or_default();
+        for of in withheld {
+            kept.withheld.insert(of.location, of.fields.clone());
+        }
         let mut text = String::new();
         keep(shown, &mut kept, &mut text);
         // What the builds of a deck's samples show is the variant's too
@@ -1580,6 +1590,15 @@ impl Hidden {
             if let Some(root) = selected_root(db, theirs) {
                 walk(root, &mut hidden);
             }
+        }
+        // The words and plain fields in the nodes of templates it hides.
+        for of in withheld {
+            let texts = of.text.iter().filter(|text| !text.trim().is_empty());
+            hidden.passages.extend(texts.map(|text| Passage {
+                at: of.span,
+                text: text.clone(),
+                marks: Vec::new(),
+            }));
         }
         // Moved, not copied: nothing reads the set once the trees are
         // walked.
@@ -1813,7 +1832,7 @@ impl Hidden {
             writing.text.push(' ');
         }
         writing.mark(within);
-        shown_fields(element, &mut writing.text);
+        shown_fields(element, &[], &mut writing.text);
         for content in contents(element) {
             self.all_content(content, within, kept, writing);
         }
@@ -1910,7 +1929,8 @@ fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
     if gap {
         text.push(' ');
     }
-    shown_fields(element, text);
+    let withheld = kept.withheld.get(&element.location);
+    shown_fields(element, withheld.map_or(&[][..], |names| &names[..]), text);
     for content in contents(element) {
         keep_content(content, kept, text);
     }
@@ -2027,11 +2047,12 @@ fn replaced_field_names(element: &Element) -> &'static [&'static str] {
 /// Writes the text of the fields an element shows other than as content:
 /// those of a built-in element ([`shown_field_names`]), a formula as its
 /// reading, and every string field of a component's element, which its
-/// template may show.
-fn shown_fields(element: &Element, text: &mut String) {
+/// template may show, but those in `withheld`.
+fn shown_fields(element: &Element, withheld: &[Name], text: &mut String) {
     if element.name.namespace.is_some() {
-        for (_, value) in element.fields.iter() {
-            if matches!(value, Value::Str(_)) {
+        for (key, value) in element.fields.iter() {
+            let hidden = withheld.iter().any(|name| name.as_str() == key.as_str());
+            if matches!(value, Value::Str(_)) && !hidden {
                 shown_field(Some(value), text);
             }
         }

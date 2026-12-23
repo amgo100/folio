@@ -347,16 +347,43 @@ impl Merger<'_> {
         {
             self.differ.push(first.span);
         }
-        // The fields of content, in the order the versions give them.
-        let mut keys: Vec<&EcoString> = Vec::new();
+        // The fields of content, in the order the versions give them: one
+        // that the versions before leave out, as a node of a template that
+        // hides it does (D-880-1), before those that follow it in the
+        // document.
+        let mut fields: Vec<(&EcoString, Option<Location>)> = Vec::new();
         for (element, _) in versions {
             for (key, value) in element.fields.iter() {
-                if matches!(value, Value::Content(_)) && !keys.contains(&key) {
-                    keys.push(key);
+                let Value::Content(content) = value else {
+                    continue;
+                };
+                let first = content.nodes().iter().find_map(|node| match node {
+                    Node::Element(element) => Some(element.location),
+                    _ => None,
+                });
+                if let Some((_, place)) = fields.iter_mut().find(|(k, _)| *k == key) {
+                    *place = place.or(first);
+                    continue;
                 }
+                let at = fields.iter().position(|&(_, other)| {
+                    first
+                        .zip(other)
+                        .is_some_and(|(first, other)| self.precedes(first, other))
+                });
+                fields.insert(at.unwrap_or(fields.len()), (key, first));
             }
         }
+        let keys: Vec<&EcoString> = fields.into_iter().map(|(key, _)| key).collect();
         let mut element = first.clone();
+        // In that order: each is replaced below where it stands.
+        for key in &keys {
+            element.fields.remove(key);
+        }
+        for &key in &keys {
+            let empty = || Value::Content(Content::new());
+            let value = first.field(key).cloned().unwrap_or_else(empty);
+            element.fields.insert(key.clone(), value);
+        }
         let mut body_nodes = Vec::new();
         let mut part_nodes = Vec::new();
         for key in keys {
