@@ -231,7 +231,7 @@ fn a_title_in_another_area_stays_the_title_placeholder() {
     let title = shape(&slide, "Title");
     assert!(title.contains("<p:ph type=\"title\"/>"), "{title}");
     assert!(
-        title.contains("<a:off x=\"3302000\" y=\"952500\"/>"),
+        title.contains("<a:off x=\"3210560\" y=\"906780\"/>"),
         "{title}"
     );
 }
@@ -339,7 +339,7 @@ fn an_area_the_template_lacks_is_a_text_box_the_report_lists() {
     let beside = shape(&made[0], "Beside");
     assert!(beside.contains("txBox=\"1\""), "{beside}");
     assert!(
-        beside.contains("<a:off x=\"3302000\" y=\"952500\"/>"),
+        beside.contains("<a:off x=\"3210560\" y=\"906780\"/>"),
         "{beside}"
     );
     assert_eq!(report(&world), [("project.aside".to_owned(), 1)]);
@@ -405,27 +405,31 @@ fn a_title_and_text_of_one_area_stand_as_layout_sets_them() {
     let (title, beside) = (shape(&slide, "Title"), shape(&slide, "Beside"));
     assert!(title.contains("anchor=\"t\""), "{title}");
     let [x, y, _, height] = frame(title);
-    assert_eq!(x, 260);
+    // Its area starts at 260pt, and PowerPoint's inset before it.
+    assert_eq!(x, 252);
     assert!((70..76).contains(&y) && height < 40, "{title}");
     assert!(frame(beside)[1] >= y + height - 8, "{beside}");
 }
 
 #[test]
 fn a_title_beside_the_body_keeps_its_frame() {
-    let styles = STYLES.replace(
-        "title: area(5%, 5%, 60%, 15%);\n  body: area(5%, 25%, 55%, 65%);",
-        "title: area(5%, 5%, 20%, 90%);\n  body: area(30%, 5%, 30%, 90%);",
-    );
-    let world = world(
-        &styles,
-        &format!("#slide[\n  = Title\n\n  {LINE}\n\n  Text\n]\n"),
-    );
-    let slides = slides(&world);
-    assert!(
-        shape(&slides[0], "Title").contains("<p:spPr/>"),
-        "{}",
-        slides[0]
-    );
+    // Also where their areas touch, whose boxes reach into each other.
+    for width in ["20%", "25%"] {
+        let styles = STYLES.replace(
+            "title: area(5%, 5%, 60%, 15%);\n  body: area(5%, 25%, 55%, 65%);",
+            &format!("title: area(5%, 5%, {width}, 90%);\n  body: area(30%, 5%, 30%, 90%);"),
+        );
+        let world = world(
+            &styles,
+            &format!("#slide[\n  = Title\n\n  {LINE}\n\n  Text\n]\n"),
+        );
+        let slides = slides(&world);
+        assert!(
+            shape(&slides[0], "Title").contains("<p:spPr/>"),
+            "{}",
+            slides[0]
+        );
+    }
 }
 
 #[test]
@@ -440,7 +444,7 @@ fn a_title_in_another_area_stays_there_on_split_slides() {
     let slides = slides(&world);
     assert!(slides.len() > 1);
     let places: Vec<_> = slides.iter().map(|s| frame(shape(s, "Title"))).collect();
-    assert_eq!(places[0], [260, 75, 120, 195]);
+    assert_eq!(places[0], [252, 71, 134, 202]);
     assert!(places.iter().all(|p| *p == places[0]), "{places:?}");
 }
 
