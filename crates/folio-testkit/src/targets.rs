@@ -9,8 +9,9 @@
 
 use std::any::Any;
 use std::path::Path;
+use std::sync::Arc;
 
-use folio::caret::CaretMap;
+use folio::caret::{CaretPages, CaretRequest};
 use folio::edit::Editor;
 use folio::float_drag::Frame;
 use folio::handles::Handles;
@@ -39,11 +40,12 @@ fn corpus_project(name: &str) -> Project {
 }
 
 /// Lays a PDF build out for an editor, doing what `folio-node`'s
-/// `Project.pages` does (`lay_out` in its `pages.rs`; SPEC §12.4), and
-/// returns what the core keeps while the pages are shown: the block
-/// handles, the overrides, the caret map and its JSON, every page's encoded
-/// display list, the span-map index and the pages. What it costs to hand
-/// these to JavaScript is not in it.
+/// `Project.pages` does (`lay_out` in its `pages.rs`; SPEC §12.4), makes
+/// the caret maps of two pages in view, in the middle of the document
+/// (`Pages.caretPages`), and returns what the core keeps while the pages
+/// are shown: the block handles, the overrides, the caret maps made and
+/// their JSON, every page's encoded display list, the span-map index and
+/// the pages. What it costs to hand these to JavaScript is not in it.
 ///
 /// # Panics
 ///
@@ -65,15 +67,20 @@ pub fn editor_pages(world: &World, variant: Option<&Name>) -> Box<dyn Any> {
     }
     let overrides = folio::overrides(world, [pdf_build(variant)]).expect("not cancelled");
     let fonts = folio::fonts(world).expect("not cancelled");
-    let caret_map = CaretMap::with_fonts(world, &fragments, &fonts);
-    let caret = caret_map.to_json();
     let lists: Vec<Vec<u8>> = fragments.iter().map(|f| encoded(f)).collect();
     let svg_fonts = folio::svg_fonts(world, target, variant).expect("not cancelled");
-    let index = span_map::Index::new(world, &fragments);
+    let index = Arc::new(span_map::Index::new(world, &fragments));
     let frames: Vec<Frame> = pages.pages.iter().map(|p| Frame::of(&p.master)).collect();
-    let kept: Vec<Fragment> = pages.pages.iter().map(|p| p.fragment.clone()).collect();
+    let kept: Arc<Vec<Fragment>> =
+        Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect());
+    let carets = CaretPages::new(Arc::clone(&kept), Arc::clone(&index), fonts);
+    let middle = fragments.len() / 2;
+    let caret = carets.answer(&CaretRequest {
+        pages: vec![middle, middle + 1],
+        ..CaretRequest::default()
+    });
     Box::new((
-        (handles, overrides, caret_map, caret),
+        (handles, overrides, carets, caret),
         (lists, svg_fonts, index, frames, kept),
     ))
 }
@@ -85,7 +92,7 @@ fn encoded(page: &Fragment) -> Vec<u8> {
 
 /// Lays a build out before an edit and runs every query [`editor_pages`]
 /// reads, so that the edit finds the project as it is when its pages are
-/// shown. The caret map, the handles and the index are not memoised, so
+/// shown. The caret maps, the handles and the index are not memoised, so
 /// making them here would change nothing.
 fn laid_out(world: &World, variant: Option<&Name>) {
     let pages = folio::pages(world, Target::Pdf, variant).expect("not cancelled");

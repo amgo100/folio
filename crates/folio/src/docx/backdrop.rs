@@ -202,10 +202,10 @@ pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
     if cx.flowing.contains_key(&block.location) {
         return Placement::None;
     }
-    // So is the frame of one that holds a display formula
+    // So is the frame of one that holds a display formula or ruled lines
     // ([`super::framing`]).
-    let rounded = block.part.is_none()
-        && (cx.behind.contains(&block.location) || cx.drawn.contains(&block.location));
+    let rounded = block.part.is_none() && cx.behind.contains(&block.location)
+        || super::framing::drawn(cx, block);
     if !rounded && (block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some())
     {
         return Placement::None;
@@ -380,7 +380,8 @@ pub(super) fn anchor(
         // A rounded block's corners are drawn behind its text with its
         // backdrop, or alone ([`super::rounded`]), and so is the frame of
         // one that holds a display formula ([`super::framing`]).
-        let rounded = cx.behind.contains(&block.location) || cx.drawn.contains(&block.location);
+        let drawn_frame = super::framing::drawn(cx, block);
+        let rounded = cx.behind.contains(&block.location) || drawn_frame;
         if block.backdrop.is_none() && !rounded {
             continue;
         }
@@ -535,6 +536,10 @@ pub(super) fn anchor(
                 _ => None,
             })
             .collect();
+        let ruled = match cx.lined.get(&block.location).filter(|_| drawn_frame) {
+            Some(lined) => ruled_slices(&boxed, laid, lined),
+            None => Vec::new(),
+        };
         let mut above = Abs::zero();
         let last = laid.len().saturating_sub(1);
         // Whether a slice of it is anchored, which the export report says
@@ -555,6 +560,8 @@ pub(super) fn anchor(
                 && laid.iter().filter(|(p, ..)| *p == page).count() == 1;
             let offset = above;
             above += size.height;
+            // The ruled lines of its own the slice holds.
+            let lines = ruled.get(k).cloned().unwrap_or(0..0);
             // The lines of the element's paragraphs the slice holds, those
             // of a table's cells in it aside, from which Word measures.
             let held: Vec<(usize, usize)> = match at_top {
@@ -570,6 +577,7 @@ pub(super) fn anchor(
                         })?;
                         Some((draft, l.line))
                     })
+                    .chain(lines.clone().map(|d| (d, 0)))
                     .collect(),
             };
             // The paragraph that starts nearest the slice's middle, which is
@@ -605,7 +613,7 @@ pub(super) fn anchor(
             let texts = match at_top {
                 true => !held.is_empty(),
                 false => (after + 1..range.end).any(|d| anchorable(drafts, d) && starts(&d)),
-            };
+            } || !lines.is_empty();
             // The rows of items that are formulas hold none at all.
             let row = |_: &[Draft]| {
                 (after + 1..range.end).find(|d| {
@@ -674,7 +682,8 @@ pub(super) fn anchor(
                                     .any(|l| l.paragraph == *p && l.line == 0)
                             })
                     })
-                    .or_else(|| formula(drafts)),
+                    .or_else(|| formula(drafts))
+                    .or_else(|| lines.clone().next()),
             };
             let Some(draft) = draft else {
                 // Nothing to draw behind.
@@ -704,6 +713,7 @@ pub(super) fn anchor(
             let below = match k {
                 _ if inside.is_some() || outside.is_some() => Abs::zero(),
                 0 => Abs::zero(),
+                _ if lines.contains(&draft) => line_top(&boxed, slice, &ruled, k),
                 _ => space(&drafts[draft])
                     .or_else(|| {
                         let p = cx.collected.paragraphs.get(*paragraphs.get(&draft)?)?;
@@ -1022,10 +1032,8 @@ pub(super) fn anchor(
                 cx.raised.push(Raised {
                     draft,
                     first: k == 0,
-                    drawn: cx.drawn.contains(&block.location),
-                    strut: k == 0
-                        && cx.drawn.contains(&block.location)
-                        && drafts[draft].items.is_empty(),
+                    drawn: drawn_frame,
+                    strut: k == 0 && drawn_frame && drafts[draft].items.is_empty(),
                     provenance: id,
                     frame: match k {
                         0 if !starts_framed(cx.props, block) => {
@@ -1093,6 +1101,70 @@ fn place(
     (horizontal, vertical)
 }
 
+/// Which of the drafts `lined`, the ruled lines of the block whose box is
+/// `boxed`, the last thing it holds, each of its slices `laid` holds: as many
+/// as layout draws in it, or, of blank lines, as it has room for.
+fn ruled_slices(
+    boxed: &folio_core::layout::BlockBox,
+    laid: &[(usize, Point, &Fragment)],
+    lined: &Range<usize>,
+) -> Vec<Range<usize>> {
+    let Some(rules) = &boxed.rules else {
+        return Vec::new();
+    };
+    let mut end = lined.end;
+    let mut out: Vec<Range<usize>> = (laid.iter().rev())
+        .enumerate()
+        .map(|(k, (_, _, slice))| {
+            let count = match rules.stroke {
+                Some(_) => folio_core::layout::ruled_lines(boxed, slice).len(),
+                // Only the last slice has the border and padding below.
+                None => {
+                    let foot = if k == 0 {
+                        boxed.inset().bottom
+                    } else {
+                        Abs::zero()
+                    };
+                    let room = (slice.size.height - foot).to_pt();
+                    (room / rules.spacing.to_pt().max(1.0) + 0.01).max(0.0) as usize
+                }
+            };
+            let start = end.saturating_sub(count).max(lined.start);
+            start..std::mem::replace(&mut end, start)
+        })
+        .collect();
+    out.reverse();
+    out
+}
+
+/// How far below the top of `slice`, the one at `k`, the first of the ruled
+/// lines it holds starts, of the block whose box is `boxed`, whose slices
+/// hold `ruled`.
+fn line_top(
+    boxed: &folio_core::layout::BlockBox,
+    slice: &Fragment,
+    ruled: &[Range<usize>],
+    k: usize,
+) -> Abs {
+    let Some(rules) = &boxed.rules else {
+        return Abs::zero();
+    };
+    let spacing = rules.spacing;
+    let foot = match rules.stroke {
+        Some(_) => (folio_core::layout::ruled_lines(boxed, slice).first()).map(|(at, ..)| at.y),
+        // Blank lines go on at the top, or end the slice below its text.
+        None if ruled[..k].iter().any(|r| !r.is_empty()) => None,
+        None => {
+            let below = match k + 1 == ruled.len() {
+                true => boxed.inset().bottom,
+                false => Abs::zero(),
+            };
+            Some(slice.size.height - below - spacing * (ruled[k].len() - 1) as f64)
+        }
+    };
+    foot.map_or(Abs::zero(), |foot| (foot - spacing).max(Abs::zero()))
+}
+
 /// Whether the first block in `block` has a frame, or starts with one that
 /// has: Word draws the innermost frame alone.
 fn starts_framed(props: &folio_core::style::Properties, block: &TextBlock) -> bool {
@@ -1121,7 +1193,7 @@ pub(super) struct Raised {
     /// The top of the element's own frame, where the slice starts with it.
     frame: Option<FrameSide>,
     /// Whether layout sets it at the top of its page, where Word leaves out
-    /// the space before it unless its page break is written.
+    /// the space before it unless a section starts there.
     page_top: bool,
 }
 
@@ -1166,15 +1238,18 @@ pub(super) fn settle(
         };
         // A section starts a page without a word of its paragraph's.
         let last = (0..raised.draft).rfind(|&d| block_of[d] < first);
-        let starts_page = grid.starts_section(last, raised.draft)
-            || in_word(paragraph, styles, template, |f| f.page_break_before) == Some(true);
+        let section = grid.starts_section(last, raised.draft);
+        let breaks = in_word(paragraph, styles, template, |f| f.page_break_before) == Some(true);
+        let starts_page = section || breaks;
         let after = match above.last() {
             Some(Block::Paragraph(above)) if !starts_page => {
                 in_word(above, styles, template, |f| f.space_after).unwrap_or(0)
             }
             _ => 0,
         };
-        let before = match raised.page_top && !starts_page {
+        // Nor has a paragraph that breaks the page itself any (measured,
+        // #1893).
+        let before = match breaks || raised.page_top && !section {
             true => 0,
             false => said.0.unwrap_or(0),
         };
