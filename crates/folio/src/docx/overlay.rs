@@ -121,8 +121,13 @@ impl<'a> Cx<'a> {
     }
 
     /// Opens `block`, where its content lies over ruled lines, for
-    /// [`Self::close_over`] to close. Returns whether it does.
-    pub(super) fn open_over(&mut self, block: &'a TextBlock) -> bool {
+    /// [`Self::close_over`] to close, its lines at `place`. Returns whether
+    /// it does.
+    pub(super) fn open_over(
+        &mut self,
+        block: &'a TextBlock,
+        place: super::numbering::Place,
+    ) -> bool {
         let boxed = super::body::block_box(self.props, block);
         let Some(rules) = boxed.rules.as_ref().filter(|_| boxed.overlay) else {
             return false;
@@ -138,7 +143,7 @@ impl<'a> Cx<'a> {
         let breakable = rules.breakable || self.space_breakable(block);
         self.over.push(Over {
             block,
-            place: self.place,
+            place,
             depth: self.enclosing.len(),
             bare: false,
             space,

@@ -815,29 +815,10 @@ fn a_part_s_text_and_answer_lines_start_past_its_number_s_column() {
 
 #[test]
 fn a_part_s_answer_box_and_table_start_under_its_text() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                    compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\
-                    [components]\nexam = {}\n";
-    let mut world = World::builder().build(manifest, None).unwrap();
-    world
-        .set_source(
-            "main.fol",
-            "#question[Stem.\n  #part[Part.\n    #grid[\n      | a | b |\n    ]\n    #answer[Hidden]\n  ]\n]\n",
-        )
-        .unwrap();
-    world
-        .set_source(
-            "main.fsty",
-            "answer { space-height: 60pt; border: 1pt solid #000000; }\n",
-        )
-        .unwrap();
-    let output = folio::compile(&world, Target::Docx, None).unwrap();
-    let mut zip = zip::ZipArchive::new(Cursor::new(output.output.unwrap().to_vec())).unwrap();
-    let mut document = String::new();
-    zip.by_name("word/document.xml")
-        .unwrap()
-        .read_to_string(&mut document)
-        .unwrap();
+    let (document, _) = one_part(
+        "answer { space-height: 60pt; border: 1pt solid #000000; }\n",
+        "Part.\n    #grid[\n      | a | b |\n    ]\n    #answer[Hidden]\n  ",
+    );
     assert!(
         document.contains("<w:tblInd w:w=\"510\" w:type=\"dxa\"/>"),
         "{document}"
@@ -852,4 +833,67 @@ fn a_part_s_answer_box_and_table_start_under_its_text() {
     let end = framed[0].split("w:right=\"").nth(1).unwrap();
     let end: i32 = end.split('"').next().unwrap().parse().unwrap();
     assert_eq!(indents(framed[0]).0, 510 + end, "{}", framed[0]);
+}
+
+/// The Word document and styles of a question with one part, `body`, on the
+/// sheet `styles`.
+fn one_part(styles: &str, body: &str) -> (String, String) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\
+                    [components]\nexam = {}\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    let source = format!("#question[Stem.\n\n  #part[{body}]\n]\n");
+    world.set_source("main.fol", &source).unwrap();
+    world.set_source("main.fsty", styles).unwrap();
+    let output = folio::compile(&world, Target::Docx, None).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(output.output.unwrap().to_vec())).unwrap();
+    let mut part = |name: &str| {
+        let mut text = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    (part("word/document.xml"), part("word/styles.xml"))
+}
+
+#[test]
+fn a_part_in_a_frame_of_its_own_has_one_number_s_column() {
+    // The frame's border and padding, then the number's column, counted
+    // once in the indent and not at all in the border's room (D-1924-1).
+    let (document, styles) = one_part(
+        "part { border: 1pt solid #000000; padding: 5pt; }\n",
+        "First.\n\n    Second.\n",
+    );
+    let framed: Vec<&str> = (paragraphs(&document).into_iter())
+        .filter(|p| text_of(p).contains("First.") || text_of(p).contains("Second."))
+        .collect();
+    assert_eq!(framed.len(), 2, "{document}");
+    for paragraph in framed {
+        assert_eq!(indents(paragraph), (120 + 510, 510), "{paragraph}");
+    }
+    let borders: Vec<&str> = (styles.split("<w:left w:val=\"single\"").skip(1))
+        .map(|b| b.split("/>").next().unwrap())
+        .collect();
+    assert!(!borders.is_empty(), "{styles}");
+    // The padding less the 1.5pt Word draws the border past the text (#1884).
+    for border in borders {
+        assert!(border.contains("w:space=\"3\""), "{border}");
+    }
+}
+
+#[test]
+fn lines_around_a_part_s_overlaid_text_start_together() {
+    let (document, _) = one_part(
+        "part { marker-position: inside; display: overlay; rule-lines: 9; }\n\
+         list { padding: 60pt 0pt 0pt 0pt; }\n",
+        "First.\n\n    - One\n",
+    );
+    let starts: Vec<i32> = (paragraphs(&document).into_iter())
+        .filter(|p| p.contains("w:lineRule=\"exact\"") && text_of(p).is_empty())
+        .map(|p| indents(p).0)
+        .collect();
+    assert!(starts.len() >= 3, "{document}");
+    assert!(starts.iter().all(|s| *s == starts[0]), "{starts:?}");
 }

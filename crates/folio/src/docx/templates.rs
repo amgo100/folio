@@ -458,7 +458,7 @@ fn frame_of(
         if !framed_as_block(cx, element) && !in_cell && !own_box {
             continue;
         }
-        let boxed = BlockBox::for_office(&block.style, props, block.span);
+        let boxed = super::body::frame_box(props, block);
         let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
             stroke.as_ref().map(|stroke| FrameSide {
                 border: super::body::stroke_border(stroke),

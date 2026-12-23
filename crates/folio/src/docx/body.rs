@@ -642,7 +642,7 @@ impl<'a> Cx<'a> {
             None => &block.children[..],
         };
         // Content over the ruled lines of its space ([`super::overlay`]).
-        let over = exported.is_none() && self.open_over(block);
+        let over = exported.is_none() && self.open_over(block, place);
         if over {
             self.answer(block);
         }
@@ -2930,7 +2930,7 @@ pub(super) fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
-    let boxed = block_box(props, block);
+    let boxed = frame_box(props, block);
     let fill = boxed.background.as_ref().map(|paint| {
         let folio_component::Paint::Solid(color) = paint;
         Rgb(color.r, color.g, color.b)
@@ -2987,6 +2987,20 @@ pub(super) fn block_box(
     block: &TextBlock,
 ) -> folio_core::layout::BlockBox {
     folio_core::layout::BlockBox::for_office(&block.style, props, block.span)
+}
+
+/// The box of `block` as the frame of its paragraphs: without the gutter its
+/// marker hangs in, which is their indent, so that a number in it starts at
+/// the padding (SPEC §4.5).
+pub(super) fn frame_box(
+    props: &folio_core::style::Properties,
+    block: &TextBlock,
+) -> folio_core::layout::BlockBox {
+    let mut boxed = block_box(props, block);
+    if let Some(gutter) = folio_core::layout::hanging(&block.style, props) {
+        boxed.padding.left -= gutter;
+    }
+    boxed
 }
 
 /// How tall each of the `lines` of a paragraph is that takes `height` with
