@@ -192,7 +192,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
                 Some(Value::Str(s)) if s.as_str() == "ignore"
             ),
             bind: element.field("bind").map(bind_sites).unwrap_or_default(),
-            accessible_name: accessible_name(element),
+            accessible_name: accessible_name(db, build, element),
         });
     });
     out
@@ -305,12 +305,16 @@ fn bind_sites(value: &Value) -> EcoVec<BindSite> {
 }
 
 /// The plain text of an element's `label` field, or its `name`.
-fn accessible_name(element: &Element) -> Option<EcoString> {
+fn accessible_name(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<EcoString> {
+    let read = |field: &str, content: &crate::eval::Content| {
+        let at = crate::style::TextPlace::new(element.location, field);
+        content.shown_text(crate::style::languages(db, build), &at)
+    };
     let text = |field: &str| match element.field(field)? {
-        Value::Content(content) => Some(content.plain_text()),
+        Value::Content(content) => Some(read(field, content)),
         Value::Str(s) => Some(s.clone()),
         // A package's dynamic element holds it in a part of its own.
-        Value::Array(_) => crate::eval::dynamic::moved(element, field).map(|c| c.plain_text()),
+        Value::Array(_) => crate::eval::dynamic::moved(element, field).map(|c| read(field, c)),
         _ => None,
     };
     text("label")
@@ -956,8 +960,8 @@ fn texts(
         node.and_then(|node| crate::variants::select::keyword_of(&node.style, props, property))
     };
     Some((
-        plain_pieces(&old, element, &words, &format, &keyword, db, project),
-        plain_pieces(&new, element, &words, &format, &keyword, db, project),
+        plain_pieces(&old, element, &words, &format, &keyword, db, build),
+        plain_pieces(&new, element, &words, &format, &keyword, db, build),
         crate::text::case_of(value("text-transform")),
         lang,
     ))

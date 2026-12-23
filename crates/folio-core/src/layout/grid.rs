@@ -200,6 +200,9 @@ pub struct GridLayout {
     pub location: Location,
     /// The grid's element.
     pub span: Span,
+    /// The width of the grid's content box, which its tracks were sized in
+    /// and may leave part of.
+    pub width: Abs,
     /// The width of each column.
     pub columns: EcoVec<Abs>,
     /// Where each column starts, from the left of the grid's content box.
@@ -487,6 +490,7 @@ impl Measurer<'_> {
         let mut layout = GridLayout {
             location: grid.location,
             span: grid.span,
+            width,
             columns: columns.into_iter().collect(),
             offsets,
             places: places.into_iter().collect(),

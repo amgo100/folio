@@ -375,6 +375,10 @@ pub struct BlockBox {
     pub keep_with_next: bool,
     /// Whether a page break inside it is avoided.
     pub keep_together: bool,
+    /// Whether it is to be seen on one spread (`keep-on-spread`, SPEC
+    /// §7.1): a page break inside it is avoided where a right-hand page of
+    /// a two-sided document ends.
+    pub keep_on_spread: bool,
     /// Whether it may be broken across pages at all: `false` avoids a
     /// break inside it more strongly than `keep-together`.
     pub breakable: bool,
@@ -815,6 +819,7 @@ impl BlockBox {
             radius: radii(value("border-radius")),
             keep_with_next: flag("keep-with-next"),
             keep_together: flag("keep-together"),
+            keep_on_spread: flag("keep-on-spread"),
             breakable: !matches!(value("breakable"), Some(Value::Bool(false))),
             break_before: match value("break-before") {
                 Some(Value::Keyword(k)) => match k.as_str() {
@@ -1472,6 +1477,7 @@ mod tests {
             background: None,
             keep_with_next: false,
             keep_together: false,
+            keep_on_spread: false,
             breakable: true,
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),

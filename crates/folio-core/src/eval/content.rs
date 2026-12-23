@@ -22,6 +22,7 @@ use super::value::{
     same_key_text, write_str_repr,
 };
 use crate::locate::Origin;
+use crate::style::{Languages, TextPlace};
 
 /// A sequence of content nodes.
 ///
@@ -269,31 +270,75 @@ impl Content {
     /// it: text and the bodies of elements, with spaces and breaks as one
     /// space.
     pub fn plain_text(&self) -> EcoString {
-        let mut out = EcoString::new();
-        self.write_plain(&mut out);
-        out
+        let mut out = Reading::default();
+        self.write_plain(None, &|_| false, &mut out);
+        out.finish()
     }
 
-    fn write_plain(&self, out: &mut EcoString) {
+    /// [`Content::plain_text`] as a reader sees it, with quotation marks in
+    /// the form of their language (SPEC §7.2, D-1858-1). The content is
+    /// `at`.
+    pub fn shown_text(&self, languages: &Languages, at: &TextPlace<'_>) -> EcoString {
+        self.shown_text_without(languages, at, &|_| false)
+    }
+
+    /// [`Content::shown_text`] without the elements that `skipped` holds
+    /// of.
+    pub(crate) fn shown_text_without(
+        &self,
+        languages: &Languages,
+        at: &TextPlace<'_>,
+        skipped: &dyn Fn(&Element) -> bool,
+    ) -> EcoString {
+        let mut out = Reading::default();
+        self.write_plain(Some((languages, at)), skipped, &mut out);
+        out.finish()
+    }
+
+    /// Writes the plain text, with quotation marks as markup writes them
+    /// where no languages are given.
+    fn write_plain(
+        &self,
+        languages: Option<(&Languages, &TextPlace<'_>)>,
+        skipped: &dyn Fn(&Element) -> bool,
+        out: &mut Reading,
+    ) {
         for node in read_nodes(&self.nodes) {
             match node {
-                Node::Text { text, .. } => out.push_str(text),
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
-                Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
+                Node::Text { text, .. } => out.push(text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
+                Node::Quote { double, .. } => match languages {
+                    Some((languages, at)) => out.quote(languages.quotes(at), *double),
+                    None => out.push(if *double { "\"" } else { "'" }),
+                },
+                Node::Element(element) if skipped(element) => out.anchor(),
                 Node::Element(element) => {
                     // A formula's `numbers` are numbers in its tree, which
                     // plain text leaves out (D-660-1).
                     let math =
                         element.name.namespace.is_none() && element.name.name.as_str() == "math";
+                    let line = out.enter(element);
+                    let mut first = true;
                     for (key, value) in element.fields.iter() {
                         if let Value::Content(body) = value
                             && !(math && key == "numbers")
                         {
-                            body.write_plain(out);
+                            // Another field's text starts anew.
+                            if !std::mem::take(&mut first) {
+                                out.end();
+                            }
+                            match languages {
+                                Some((languages, at)) => {
+                                    let within = at.inside(element.location, key);
+                                    body.write_plain(Some((languages, &within)), skipped, out);
+                                }
+                                None => body.write_plain(None, skipped, out),
+                            }
                         }
                     }
+                    out.leave(element, line);
                 }
-                Node::Slot(slot) => slot.body.write_plain(out),
+                Node::Slot(slot) => slot.body.write_plain(languages, skipped, out),
                 Node::Rule(_) => {}
             }
         }
@@ -302,7 +347,7 @@ impl Content {
     /// The text of the content as a reader takes it in, for the metadata of
     /// a document when the text stage has not set it (SPEC §11.1): as
     /// [`Content::plain_text`] gives it, but with quotation marks in the
-    /// language's form, an element that shows text Resolve gave it (a
+    /// form of their language, an element that shows text Resolve gave it (a
     /// reference, a citation, a total) as that text, a formula as its math
     /// tree's reading ([`folio_math::Formula::reading`]), an image as its
     /// `alt` text, a link as its body or else its address
@@ -312,21 +357,21 @@ impl Content {
     /// left out, and an inline element shows its body. It is what the text
     /// of a shown block reads as, so that one field reads the same whether
     /// it is shown or not, as far as content without its styles can: it
-    /// reads in one language and number format, and without what render
+    /// reads in one number format, and without what render
     /// templates add.
-    pub fn reading(&self, reader: &Reader<'_>) -> EcoString {
-        let mut out = Reading::new(reader.quotes);
-        self.write_reading(reader, &mut out);
+    pub fn reading(&self, reader: &Reader<'_>, at: &TextPlace<'_>) -> EcoString {
+        let mut out = Reading::default();
+        self.write_reading(reader, at, &mut out);
         out.finish()
     }
 
-    fn write_reading(&self, reader: &Reader<'_>, out: &mut Reading) {
+    fn write_reading(&self, reader: &Reader<'_>, at: &TextPlace<'_>, out: &mut Reading) {
         for node in read_nodes(&self.nodes) {
             match node {
                 Node::Text { text, .. } => out.push(text),
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
-                Node::Quote { double, .. } => out.quote(*double),
-                Node::Element(element) => element_reading(element, reader, out),
+                Node::Quote { double, .. } => out.quote((reader.quotes)(at), *double),
+                Node::Element(element) => element_reading(element, reader, at, out),
                 // The text stage sets no slot in a line.
                 Node::Slot(_) | Node::Rule(_) => {}
             }
@@ -849,8 +894,8 @@ pub(crate) fn is_script_number(element: &Element) -> bool {
 pub struct Reader<'a> {
     /// How numbers read: in formulas and those a script shows.
     pub number: folio_math::NumberFormat,
-    /// The language's quotation marks.
-    pub quotes: folio_text::Quotes,
+    /// The quotation marks of the text at a place.
+    pub quotes: &'a dyn Fn(&TextPlace<'_>) -> folio_text::Quotes,
     /// The text of an element that shows text of its own, such as a
     /// reference's, which Resolve gave it.
     pub shown: &'a dyn Fn(&Element) -> Option<EcoString>,
@@ -860,72 +905,60 @@ impl Debug for Reader<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("Reader")
             .field("number", &self.number)
-            .field("quotes", &self.quotes)
             .finish_non_exhaustive()
     }
 }
 
-/// The text a reading has written, with what the text stage would see at
-/// its end, so that a quotation mark opens or closes as it would there: a
-/// mark waits for the character after it, and a formula, an image and a
-/// note's anchor are each the object character.
+/// The text a reading has written, whose quotation marks open and close as
+/// the text stage would set them: a formula, an image and a note's anchor
+/// are each the object character there.
+#[derive(Default)]
 struct Reading {
     text: EcoString,
-    quotes: folio_text::Quotes,
-    /// The character the text stage would see last.
-    last: Option<char>,
-    /// A quotation mark not yet written: whether it is double, and the
-    /// character before it.
-    pending: Option<(bool, Option<char>)>,
+    marks: folio_text::QuoteReader,
 }
 
 impl Reading {
-    fn new(quotes: folio_text::Quotes) -> Self {
-        Self {
-            text: EcoString::new(),
-            quotes,
-            last: None,
-            pending: None,
-        }
-    }
-
-    /// Writes the pending mark, with `after` the character after it.
-    fn resolve(&mut self, after: Option<char>) {
-        if let Some((double, before)) = self.pending.take() {
-            let mark = self.quotes.mark(double, before, after);
-            self.text.push(mark);
-            self.last = Some(mark);
-        }
-    }
-
-    fn quote(&mut self, double: bool) {
-        self.resolve(None);
-        self.pending = Some((double, self.last));
+    fn quote(&mut self, quotes: folio_text::Quotes, double: bool) {
+        self.text.extend(self.marks.quote(quotes, double));
     }
 
     fn push(&mut self, text: &str) {
-        let Some(first) = text.chars().next() else {
-            return;
-        };
-        self.resolve(Some(first));
+        self.text.extend(self.marks.text(text));
         self.text.push_str(text);
-        self.last = text.chars().last();
     }
 
     /// Writes what an object reads as.
     fn object(&mut self, text: &str) {
-        self.anchor();
+        self.text.extend(self.marks.object());
         self.text.push_str(text);
     }
 
-    /// Notes an object character, which reads as nothing.
+    /// Notes a note's anchor, which reads as nothing.
     fn anchor(&mut self) {
-        self.resolve(Some('\u{FFFC}'));
-        self.last = Some('\u{FFFC}');
+        self.text.extend(self.marks.anchor());
+    }
+
+    /// Starts an element whose fields are read; gives the state of the line
+    /// around a note, for [`Reading::leave`].
+    fn enter(&mut self, element: &Element) -> Option<folio_text::QuoteReader> {
+        let (mark, line) = enter(&mut self.marks, element);
+        self.text.extend(mark);
+        line
+    }
+
+    /// Ends an element whose fields were read.
+    fn leave(&mut self, element: &Element, line: Option<folio_text::QuoteReader>) {
+        self.text.extend(leave(&mut self.marks, element, line));
+    }
+
+    /// Ends the text written so far; what follows starts another.
+    fn end(&mut self) {
+        self.text.extend(self.marks.end());
     }
 
     fn finish(mut self) -> EcoString {
-        self.resolve(None);
+        self.end();
         self.text
     }
 }
@@ -934,13 +967,13 @@ impl Reading {
 /// stage sets it in a line: an element that is not inline, such as a note,
 /// a float or a block, has no text there, and a display is a block of its
 /// own; an inline element shows its body.
-fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
+fn element_reading(element: &Element, reader: &Reader<'_>, at: &TextPlace<'_>, out: &mut Reading) {
     let builtin =
         |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
     if element.kind == ElementKind::Note {
         // Its anchor stands in the line, but what follows it reads as if it
         // did not (SPEC §7.2, D-1833-1).
-        out.resolve(Some('\u{FFFC}'));
+        out.anchor();
         return;
     }
     // Evaluation makes a display, and a block of code, a block.
@@ -969,7 +1002,7 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
         return;
     }
     if let Some(Value::Content(body)) = element.field("body") {
-        body.write_reading(reader, out);
+        body.write_reading(reader, &at.inside(element.location, "body"), out);
         return;
     }
     // An element that Select replaced by a placeholder shows its body, as
@@ -983,7 +1016,77 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
             Some(Value::Str(alt)) => out.object(alt),
             _ => out.object(""),
         }
+    } else if is_object(element) {
+        out.object("");
     }
+}
+
+/// Tells the reader of a text's quotation marks that an element starts whose
+/// fields of content are read next, each a text of its own where it is not a
+/// part of the line around it: a note, a block, or what an element shows in
+/// place of itself, as a reference's supplement. Gives the mark that waited,
+/// and the state of the line around a note, for [`leave`].
+pub fn enter(
+    marks: &mut folio_text::QuoteReader,
+    element: &Element,
+) -> (Option<char>, Option<folio_text::QuoteReader>) {
+    if crate::model::is_block(element.kind) {
+        (marks.end(), None)
+    } else if element.kind != ElementKind::Inline {
+        let (mark, line) = marks.aside();
+        (mark, Some(line))
+    } else if is_object(element) {
+        let mark = marks.object();
+        marks.end();
+        (mark, None)
+    } else {
+        (None, None)
+    }
+}
+
+/// Tells the reader that the element ends, with what [`enter`] gave; gives
+/// the mark that waited.
+pub fn leave(
+    marks: &mut folio_text::QuoteReader,
+    element: &Element,
+    line: Option<folio_text::QuoteReader>,
+) -> Option<char> {
+    if let Some(line) = line {
+        let mark = marks.end();
+        *marks = line;
+        mark
+    } else if crate::model::is_block(element.kind) {
+        marks.end()
+    } else if is_object(element) {
+        let mark = marks.end();
+        marks.object();
+        mark
+    } else {
+        None
+    }
+}
+
+/// Whether an element shows something in its line that is no text of its
+/// fields of content: a formula, an image, code, a reference, an address or
+/// what a component gives. A quotation mark after it closes (SPEC §7.2,
+/// D-1853-1), also where plain text leaves it out.
+pub(crate) fn is_object(element: &Element) -> bool {
+    if element.kind != ElementKind::Inline {
+        return false;
+    }
+    if element.name.namespace.is_none() {
+        match element.name.name.as_str() {
+            "math" => return true,
+            "image" | "icon" | "raw" | "ref" | "total" | "link" => {}
+            _ => return false,
+        }
+    }
+    // A reference's supplement is only a part of what it shows.
+    element.name.name.as_str() == "ref"
+        || !element
+            .fields
+            .iter()
+            .any(|(_, value)| matches!(value, Value::Content(body) if !body.is_empty()))
 }
 
 /// The address a built-in `link` element shows, which it does where it has
