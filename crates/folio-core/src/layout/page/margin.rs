@@ -443,6 +443,7 @@ pub(super) fn lay(
             _ => None,
         },
         places_notes: true,
+        in_container: false,
         outer_right: true,
         ends_spread: false,
         drops_start: false,

@@ -1,0 +1,15 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/regions.fsty"]
+
+# SPEC §7.4, §13.2: tables as wide as the region they are set in, a column
+# of a column set or a block that takes in the margin column (#1955, #851).
+
+[components]
+multicol = {}
+
+[variants.regions]
+targets = ["pdf"]
