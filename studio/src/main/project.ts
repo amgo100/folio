@@ -121,28 +121,39 @@ export class ProjectWatcher {
    */
   private readonly root: string;
   private readonly report: (files: { path: string; bytes: Uint8Array | null }[]) => void;
+  private readonly onError: (problem: string) => void;
 
   constructor(root: string, report: (files: { path: string; bytes: Uint8Array | null }[]) => void,
     onError: (problem: string) => void = () => {}) {
     this.root = root;
     this.report = report;
+    this.onError = onError;
     this.watcher = watch(root, { recursive: true }, (_event, name) => {
       if (!name) return;
       const path = projectPath(root, join(root, name.toString()));
       if (path === null || skipped(path)) return;
-      this.pending.add(path);
-      if (this.timer) clearTimeout(this.timer);
-      this.timer = setTimeout(() => {
-        this.timer = null;
-        this.flushing = this.flushing.then(() => this.flush()).catch((e: unknown) => {
-          onError(`A change in the project folder was not read: ${e instanceof Error ? e.message : String(e)}`);
-        });
-      }, SETTLE);
+      this.touch(path);
     });
     this.watcher.on("error", (e) => {
       this.close();
       onError(`The project folder is no longer watched: ${e.message}`);
     });
+  }
+
+  /**
+   * Reads a file again once the burst of changes it is part of settles.
+   * What a read under way has of it is older, and is not reported.
+   */
+  touch(path: string): void {
+    if (!this.watcher) return;
+    this.pending.add(path);
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.flushing = this.flushing.then(() => this.flush()).catch((e: unknown) => {
+        this.onError(`A change in the project folder was not read: ${e instanceof Error ? e.message : String(e)}`);
+      });
+    }, SETTLE);
   }
 
   close(): void {
@@ -183,7 +194,9 @@ export class ProjectWatcher {
       }
       if (!this.watcher) return;
     }
-    if (files.length > 0 && this.watcher) this.report(files);
+    // One that changed while these were read is read again by the next flush.
+    const latest = files.filter((f) => !this.pending.has(f.path));
+    if (latest.length > 0 && this.watcher) this.report(latest);
   }
 }
 

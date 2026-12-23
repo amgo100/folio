@@ -89,6 +89,9 @@ parent.on("message", ({ data, ports }) => {
     case "done":
       core.done(data.id, data.error);
       break;
+    case "wrote":
+      core.wrote(data.path, data.id);
+      break;
     case "template-files": {
       const { id } = data;
       try {

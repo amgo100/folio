@@ -1957,7 +1957,6 @@ impl<'a> Run<'a> {
             let laid = super::margin::lay(
                 note,
                 column + self.page.margin_gap + rules.bleed,
-                self.page.body,
                 self.page.caches,
                 self.page.note_grid,
             );

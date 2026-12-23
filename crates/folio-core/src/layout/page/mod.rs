@@ -3956,7 +3956,6 @@ fn build_pages(
                 &margin_queue,
                 &anchored,
                 column,
-                body,
                 caches,
                 page.note_grid,
                 last,

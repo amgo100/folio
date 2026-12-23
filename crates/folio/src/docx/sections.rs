@@ -110,6 +110,8 @@ pub(super) struct Tracker<'a> {
     sets: Vec<(Option<Columns>, Abs)>,
     /// Where the master, the columns or the start of a section change.
     changes: Vec<Change>,
+    /// The drafts after the column sets that are filled in order.
+    in_order: Vec<usize>,
     /// The blocks that may set running marks, with the draft of their
     /// first paragraph of text.
     marks: Vec<(&'a TextBlock, usize)>,
@@ -128,6 +130,7 @@ impl<'a> Tracker<'a> {
             bodies: Vec::new(),
             sets: Vec::new(),
             changes: Vec::new(),
+            in_order: Vec::new(),
             marks: Vec::new(),
             block_of: Vec::new(),
         }
@@ -659,6 +662,9 @@ pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered)
         && let Some((_, outer)) = cx.sections.sets.pop()
     {
         cx.width = outer;
+        if fills_in_order(cx.props, &block.style) {
+            cx.sections.in_order.push(to);
+        }
     }
     if entered.named {
         cx.sections.stack.pop();
@@ -756,6 +762,9 @@ struct Plan {
     master: Option<EcoString>,
     set: Option<Option<Columns>>,
     start: SectionStart,
+    /// Whether the columns of the section before it end where it starts,
+    /// and do not only go on from another page.
+    ends_set: bool,
 }
 
 /// Makes the sections from what the walk recorded, with their headers and
@@ -784,9 +793,11 @@ pub(super) fn make(
                 master: last.master.clone(),
                 set: Some(None),
                 start: SectionStart::Continuous,
+                ends_set: true,
             });
         }
     }
+    balance(cx, styled, &mut plans);
     // Each section but the first starts a page, which the baseline grid's
     // padding starts anew from, unless it only changes the columns.
     let starts = plans
@@ -864,6 +875,8 @@ pub(super) fn make(
             title_page,
             grid: master.grid.map(|g| twips(g.step).clamp(20, 31_680)),
             columns: plan.set.unwrap_or_else(|| page_columns(styled, name)),
+            balances: plan.start == SectionStart::Continuous
+                && ends_balanced(cx, styled, &plans, index),
             ..Section::default()
         };
         // The cached result of a page number: an odd page's for odd pages
@@ -919,7 +932,8 @@ pub(super) fn make(
     let blank = styled.master(Some("blank"), false, false);
     let multiple =
         matches!(value(&default.page, "page-count-multiple"), Some(Value::Int(n)) if n > 1);
-    let breaks = plans.iter().any(|p| p.start != SectionStart::NextPage);
+    let breaks =
+        (plans.iter()).any(|p| matches!(p.start, SectionStart::OddPage | SectionStart::EvenPage));
     if multiple {
         omit(cx, "page-count-multiple", "page");
     }
@@ -968,6 +982,44 @@ pub(super) fn make(
     }
 }
 
+/// Whether a set of columns that Word is to balance ends where the section
+/// at `at` starts. A set filled in order is not, but for its columns above
+/// a block that spans them (SPEC §13.2).
+fn ends_balanced(cx: &Cx<'_>, styled: &Styled, plans: &[Plan], at: usize) -> bool {
+    let Some(before) = at.checked_sub(1).map(|b| &plans[b]) else {
+        return false;
+    };
+    let next = &plans[at];
+    let page = &styled.master(before.master.as_deref(), false, false).page;
+    let (columns, ordered) = match before.set {
+        Some(set) => (set, cx.sections.in_order.contains(&next.from)),
+        None => (
+            columns_of(cx.props, page),
+            fills_in_order(cx.props, page) && next.master != before.master,
+        ),
+    };
+    next.ends_set && columns.is_some() && !ordered
+}
+
+/// Puts an empty continuous section of one column between a set of columns
+/// that ends and a section after it that starts a page, as Word balances
+/// columns only before a continuous section (SPEC §13.2, D-1956-1). A set
+/// filled in order needs none: so Word fills it before a new page.
+fn balance(cx: &Cx<'_>, styled: &Styled, plans: &mut Vec<Plan>) {
+    for at in (1..plans.len()).rev() {
+        if plans[at].start != SectionStart::Continuous && ends_balanced(cx, styled, plans, at) {
+            let empty = Plan {
+                from: plans[at].from,
+                master: plans[at - 1].master.clone(),
+                set: Some(None),
+                start: SectionStart::Continuous,
+                ends_set: true,
+            };
+            plans.insert(at, empty);
+        }
+    }
+}
+
 /// The sections of the drafts: one from the first draft, and another
 /// wherever the master or the columns change or a page is asked for.
 /// Consecutive blocks of one master and columns share a section. A
@@ -981,9 +1033,12 @@ fn plans(changes: &[Change]) -> Vec<Plan> {
             master: None,
             set: None,
             start: SectionStart::NextPage,
+            ends_set: false,
         },
         None,
     )];
+    // The draft where a set last ended.
+    let mut ended = None;
     for change in changes {
         let (last, asked) = plans.last_mut().expect("there is a first section");
         if last.from == change.from {
@@ -1000,12 +1055,23 @@ fn plans(changes: &[Change]) -> Vec<Plan> {
                     master: change.master.clone(),
                     set: change.set,
                     start: SectionStart::NextPage,
+                    ends_set: false,
                 },
                 change.start,
             ));
         }
-        // A section that only continues the one before it is not one.
         let n = plans.len();
+        if n > 1 {
+            let before = &plans[n - 2].0;
+            let ends = change.master != before.master || change.set != before.set;
+            let last = &mut plans[n - 1].0;
+            if ends {
+                ended = Some(last.from);
+            }
+            // Also where a set of the same columns started there since.
+            last.ends_set = ended == Some(last.from);
+        }
+        // A section that only continues the one before it is not one.
         if n > 1
             && plans[n - 1].1.is_none()
             && plans[n - 2].0.master == plans[n - 1].0.master

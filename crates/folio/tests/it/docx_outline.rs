@@ -240,3 +240,35 @@ fn the_outline_follows_a_word_template() {
         }
     }
 }
+
+/// The empty paragraph that balances a set of columns before another
+/// master's page is one the outline lists too, after a table as well.
+#[test]
+fn the_paragraph_after_a_set_of_columns_is_listed() {
+    for last in ["Two.", "#grid(column-tracks: 2)[\n| a | b |\n]"] {
+        let text = format!(
+            "#element notes() {{\n  kind: block\n  body: blocks\n}}\n\n\
+             #notes(class: \"two\")[\nOne.\n\n{last}\n]\n\n#notes(class: \"wide\")[Wide.]\n"
+        );
+        let mut world = World::new(
+            "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+             compiler = \"0.0.0\"\nstyles = [\"styles/main.fsty\"]\n\n\
+             [variants.notes]\ntargets = [\"docx\"]\n",
+        )
+        .unwrap();
+        let styles = "doc { font: \"Source Serif 4\"; }\n.two { columns: 2; }\n\
+                      .wide { break-before: page(wide); }\npage.wide { page-size: A5; }\n";
+        world.set_source("styles/main.fsty", styles).unwrap();
+        world.set_source("main.fol", &text).unwrap();
+        let notes = Name::new("notes").unwrap();
+        let outline = docx_outline(&world, Some(&notes), None)
+            .unwrap()
+            .expect("an outline");
+        let (document, _) = written(&world, &notes);
+        assert!(document.contains("w:line=\"20\""), "{document}");
+        let ids: Vec<&str> = (outline.paragraphs.iter())
+            .map(|p| p.style.as_str())
+            .collect();
+        assert_eq!(ids, written_styles(&document), "{last}");
+    }
+}
