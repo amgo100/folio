@@ -124,7 +124,7 @@ pub(crate) fn pieces(
                 pieces,
                 wraps: false,
                 align: shapes::TextAlign::Start,
-                baseline: 0,
+                baseline: label.baseline().map_or(0, emu),
                 line: 0,
                 // Folio's turns go the other way round.
                 turns: match label.turn {

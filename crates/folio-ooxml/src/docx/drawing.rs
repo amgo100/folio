@@ -107,10 +107,21 @@ pub struct InlineDrawing {
 }
 
 impl InlineDrawing {
-    /// The format of its run.
-    fn format(&self) -> super::RunFormat {
+    /// How much taller than Folio's Word has the drawing, in EMU, as its
+    /// labels need room past its edge (`shapes::word_reach`).
+    pub fn word_room(&self) -> i64 {
+        let [_, above, _, below] = shapes::word_reach(&self.drawing);
+        above + below
+    }
+
+    /// The format of its run, which stands `below` lower in its line, in
+    /// EMU: by what it reaches below its foot.
+    fn format(&self, below: i64) -> super::RunFormat {
+        // In half-points.
+        let lower = i32::try_from((below + 3175) / 6350).unwrap_or(0);
+        let position = self.position.unwrap_or(0) - lower;
         super::RunFormat {
-            position: self.position,
+            position: (self.position.is_some() || position != 0).then_some(position),
             ..super::RunFormat::default()
         }
     }
@@ -598,12 +609,15 @@ impl Parts<'_> {
             .add(self.pkg, &drawing.fallback.image)?
             .relate(self.pkg, self.part);
         let shapes = &drawing.drawing;
+        // Taller where Word needs room above or below; a line is as wide as
+        // the drawing.
+        let [_, top, _, bottom] = shapes::word_reach(shapes);
         let (cx, cy) = (
             shapes.width.max(0).to_string(),
-            shapes.height.max(0).to_string(),
+            (shapes.height.max(0) + top + bottom).to_string(),
         );
         w.start("w:r", &[]);
-        drawing.format().write(w, None);
+        drawing.format(bottom).write(w, None);
         w.start("mc:AlternateContent", &[]);
         w.start(
             "mc:Choice",
@@ -633,7 +647,12 @@ impl Parts<'_> {
             ],
         );
         w.empty("wp:cNvGraphicFramePr", &[]);
-        shapes::write_word_graphic(w, shapes, &mut WordHost { parts: self });
+        shapes::write_word_graphic(
+            w,
+            shapes,
+            [0, top, 0, bottom],
+            &mut WordHost { parts: self },
+        );
         w.end("wp:inline");
         w.end("w:drawing");
         w.end("mc:Choice");
@@ -719,11 +738,33 @@ pub(crate) fn write_anchored(
                 ),
             }
             w.start("w:drawing", &[]);
-            write_anchor(w, &frame, id, |w| {
+            // Where it is placed from a side, it reaches past its place as
+            // far as Word needs room.
+            let mut placed = anchored.frame();
+            let mut reach = shapes::word_reach(&drawing.drawing);
+            if let Position::Offset(_, at) = &mut placed.horizontal {
+                *at -= reach[0];
+                placed.width += reach[0] + reach[2];
+            } else {
+                (reach[0], reach[2]) = (0, 0);
+            }
+            if let Position::Offset(_, at) = &mut placed.vertical {
+                *at -= reach[1];
+                placed.height += reach[1] + reach[3];
+            } else {
+                (reach[1], reach[3]) = (0, 0);
+            }
+            // The text around it stays where it is.
+            let distance = &mut placed.distance;
+            distance.left = (distance.left - reach[0]).max(0);
+            distance.top = (distance.top - reach[1]).max(0);
+            distance.right = (distance.right - reach[2]).max(0);
+            distance.bottom = (distance.bottom - reach[3]).max(0);
+            write_anchor(w, &placed, id, |w| {
                 let mut host = WordHost { parts };
                 match alone {
                     true => shapes::write_word_shape(w, &drawing.drawing, &mut host),
-                    false => shapes::write_word_graphic(w, &drawing.drawing, &mut host),
+                    false => shapes::write_word_graphic(w, &drawing.drawing, reach, &mut host),
                 }
             });
             w.end("w:drawing");
@@ -818,7 +859,7 @@ fn write_boxed_paragraph(
             // Word nests no text box in another, and a drawing's labels
             // are text boxes: in a text box, a drawing is its picture.
             Inline::Drawing(drawing) => {
-                parts.inline_picture(w, &drawing.fallback, Some(&drawing.format()))?
+                parts.inline_picture(w, &drawing.fallback, Some(&drawing.format(0)))?
             }
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
@@ -875,7 +916,8 @@ impl shapes::Host for WordHost<'_, '_> {
         // Lines as tall as their text, which its box holds: at the
         // document's own line height, which may be taller, Word would not
         // show them.
-        let line = u32::try_from(label.line / 635).unwrap_or(0).max(20);
+        let line = if label.wraps { label.line / 635 } else { 0 };
+        let line = u32::try_from(line).unwrap_or(0).max(20);
         paragraph.format.line = Some(LineHeight::AtLeast(line));
         paragraph.format.align = match align {
             // Of a text on several lines, said: the document's own style may
@@ -884,20 +926,18 @@ impl shapes::Host for WordHost<'_, '_> {
             shapes::TextAlign::Center => Some(super::styles::Align::Center),
             shapes::TextAlign::End => Some(super::styles::Align::End),
         };
-        if align == shapes::TextAlign::Center && !label.wraps {
-            // Its line exactly as tall as puts its baseline where Folio
-            // has it, so that Word centres the text and not the document's
-            // taller line (twentieths of a point, 635 EMU each). A label
-            // that is not centred itself is a shape's own text.
-            let own = label.align != shapes::TextAlign::Center;
-            // One with a formula, taller than its text, keeps all of its
-            // box, as Word cuts what is taller than an exact line.
-            let line = match label.has_math() {
-                true => label.height,
-                false => label.word_line(own),
-            } / 635;
-            paragraph.format.line_exact = u32::try_from(line).ok().filter(|h| *h > 0);
-        }
+        // Its line exactly as tall as puts its baseline where Folio has it,
+        // so that neither the document's taller line nor a font Word sets
+        // lower moves it. A label that is not centred itself is a shape's
+        // own text, which Word centres in the shape.
+        let own = align == shapes::TextAlign::Center && label.align != align;
+        let line = match own {
+            true => label.word_line(),
+            false => label.word_room().map(|room| room.line),
+        };
+        paragraph.format.line_exact = line
+            .and_then(|line| u32::try_from(line).ok())
+            .filter(|line| *line > 0);
         // A label's paragraph holds runs and formulas only, which cannot
         // fail to write.
         let _ = write_boxed_paragraph(w, &paragraph, self.parts);

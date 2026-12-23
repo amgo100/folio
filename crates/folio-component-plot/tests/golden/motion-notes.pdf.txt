@@ -100,7 +100,7 @@ page 1 595.28 × 841.89, 4 line(s)
             text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "18"
           box (5.56, 17.93) 9.00 × 12.75 main.fol:5:2 baselines 10.14..10.14
             text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "20"
-          box (0.00, 0.00) 36.13 × 12.75 main.fol:5:2 baselines 10.14..6.88
+          box (0.00, 0.00) 36.13 × 12.75 main.fol:5:2 baselines 10.14..10.14
             box (0.00, 6.17) 4.46 × 4.08 main.fol:5:2
               text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
             text (4.46, 10.14) NewCM10-Regular 9.00 w 10.49 3 glyph(s) " / "
