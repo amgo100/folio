@@ -16,15 +16,15 @@ page 1 960.00 × 540.00, 7 line(s)
                 text (0.00, 24.50) SourceSerif4-Regular 18.00 w 399.60 50 glyph(s) "The current is the same everywhere in the circuit."
               box (9.00, 49.88) 500.40 × 76.36 main.fol:17:7 baselines 24.50..64.48
                 box (27.00, 0.00) 473.40 × 36.38 main.fol:17:7 baselines 24.50..24.50
-                  box (0.00, 0.00) 473.40 × 36.38 main.fol:17:9 baselines 24.50..24.50
-                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
-                    text (9.68, 24.50) SourceSerif4-Regular 18.00 w 171.47 22 glyph(s) "The cell provides the "
-                    text (181.15, 24.50) SourceSerif4-It 18.00 w 142.69 19 glyph(s) "potential difference"
-                    text (323.84, 24.50) SourceSerif4-Regular 18.00 w 5.40 1 glyph(s) "."
+                  box (27.00, 0.00) 446.40 × 36.38 main.fol:17:9 baselines 24.50..24.50
+                    text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 171.47 22 glyph(s) "The cell provides the "
+                    text (171.47, 24.50) SourceSerif4-It 18.00 w 142.69 19 glyph(s) "potential difference"
+                    text (314.15, 24.50) SourceSerif4-Regular 18.00 w 5.40 1 glyph(s) "."
                 box (27.00, 39.98) 473.40 × 36.38 main.fol:18:7 baselines 24.50..24.50
-                  box (0.00, 0.00) 473.40 × 36.38 main.fol:18:9 baselines 24.50..24.50
-                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
-                    text (9.68, 24.50) SourceSerif4-Regular 18.00 w 245.99 32 glyph(s) "The resistor limits the current."
+                  box (27.00, 0.00) 446.40 × 36.38 main.fol:18:9 baselines 24.50..24.50
+                    text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 245.99 32 glyph(s) "The resistor limits the current."
             box (518.40, 0.00) 345.60 × 171.72 main.fol:20:6 baselines 157.77..157.77
               box (9.00, 4.50) 327.60 × 162.72 main.fol:21:8 baselines 153.27..153.27
                 box (0.00, 5.85) 294.84 × 147.42 main.fol:21:8

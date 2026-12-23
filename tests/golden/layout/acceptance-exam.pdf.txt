@@ -18,28 +18,28 @@ page 1 595.28 × 841.89, 22 line(s)
         text (51.63, 11.96) STIXTwoText-Regular 11.00 w 269.70 58 glyph(s) " questions. The marks for each part are shown in brackets."
       box (0.00, 96.32) 481.89 × 79.38 main.fol:13:1 baselines 11.96..73.19
         box (16.50, 0.00) 465.39 × 18.15 main.fol:13:1 baselines 11.96..11.96
-          box (0.00, 0.00) 465.39 × 18.15 main.fol:13:3 baselines 11.96..11.96
-            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
-            text (7.61, 11.96) STIXTwoText-Regular 11.00 w 310.04 67 glyph(s) "Use black ink or ball-point pen. You may use a pencil for diagrams."
+          box (16.50, 0.00) 448.89 × 18.15 main.fol:13:3 baselines 11.96..11.96
+            text (-16.50, 11.96) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 310.04 67 glyph(s) "Use black ink or ball-point pen. You may use a pencil for diagrams."
         box (16.50, 20.35) 465.39 × 18.15 main.fol:14:1 baselines 11.96..11.96
-          box (0.00, 0.00) 465.39 × 18.15 main.fol:14:3 baselines 11.96..11.96
-            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
-            text (7.61, 11.96) STIXTwoText-Regular 11.00 w 345.83 73 glyph(s) "Show your working in every calculation, and give units with your answers."
+          box (16.50, 0.00) 448.89 × 18.15 main.fol:14:3 baselines 11.96..11.96
+            text (-16.50, 11.96) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 345.83 73 glyph(s) "Show your working in every calculation, and give units with your answers."
         box (16.50, 40.70) 465.39 × 18.33 main.fol:15:1 baselines 12.14..12.14
-          box (0.00, 0.00) 465.39 × 18.33 main.fol:15:3 baselines 12.14..12.14
-            text (0.00, 12.14) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
-            text (7.61, 12.14) STIXTwoText-Regular 11.00 w 161.77 36 glyph(s) "You may use a scientific calculator."
-            text (169.38, 9.44) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "1"
-            box (-16.50, 530.57) 481.89 × 10.66 main.fol:15:40 baselines 8.56..8.56
+          box (16.50, 0.00) 448.89 × 18.33 main.fol:15:3 baselines 12.14..12.14
+            text (-16.50, 12.14) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
+            text (0.00, 12.14) STIXTwoText-Regular 11.00 w 161.77 36 glyph(s) "You may use a scientific calculator."
+            text (161.77, 9.44) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "1"
+            box (-33.00, 530.57) 481.89 × 10.66 main.fol:15:40 baselines 8.56..8.56
               box (0.00, 0.00) 481.89 × 10.66 main.fol:15:49 baselines 8.56..8.56
                 text (0.00, 5.87) STIXTwoText-Regular 7.70 w 5.62 2 glyph(s) "1\u{a0}"
                 text (5.62, 8.56) STIXTwoText-Regular 8.80 w 223.88 61 glyph(s) "A calculator that can store text or formulae may not be used."
         box (16.50, 61.23) 465.39 × 18.15 main.fol:16:1 baselines 11.96..11.96
-          box (0.00, 0.00) 465.39 × 18.15 main.fol:16:3 baselines 11.96..11.96
-            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
-            text (7.61, 11.96) STIXTwoText-Regular 11.00 w 346.73 74 glyph(s) "Data and formulae that you may need are given at the end of the paper, on "
-            text (354.34, 11.96) STIXTwoText-Regular 11.00 w 29.70 6 glyph(s) "page\u{a0}7"
-            text (384.04, 11.96) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
+          box (16.50, 0.00) 448.89 × 18.15 main.fol:16:3 baselines 11.96..11.96
+            text (-16.50, 11.96) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 346.73 74 glyph(s) "Data and formulae that you may need are given at the end of the paper, on "
+            text (346.73, 11.96) STIXTwoText-Regular 11.00 w 29.70 6 glyph(s) "page\u{a0}7"
+            text (376.43, 11.96) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
       box (0.00, 192.20) 481.89 × 442.76 main.fol:18:2 baselines 11.96..440.14
         box (0.00, 0.00) 481.89 × 422.69 main.fol:18:2 baselines 11.96..422.69
           box (0.00, 0.00) 481.89 × 422.69 main.fol:18:2 baselines 11.96..422.69

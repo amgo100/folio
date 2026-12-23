@@ -1230,13 +1230,13 @@ page 5 419.53 × 595.28, 8 line(s)
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 46.87 10 glyph(s) "Metre rule"
           box (111.50, 20.21) 222.99 × 42.42 main.fol:88:3 baselines 13.61..35.82
             box (15.00, 0.00) 207.99 × 20.21 main.fol:88:3 baselines 13.61..13.61
-              box (0.00, 0.00) 207.99 × 20.21 main.fol:88:5 baselines 13.61..13.61
-                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
-                text (5.38, 13.61) SourceSerif4-Regular 10.00 w 154.74 35 glyph(s) "measuring the length of the string;"
+              box (15.00, 0.00) 192.99 × 20.21 main.fol:88:5 baselines 13.61..13.61
+                text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 154.74 35 glyph(s) "measuring the length of the string;"
             box (15.00, 22.21) 207.99 × 20.21 main.fol:89:3 baselines 13.61..13.61
-              box (0.00, 0.00) 207.99 × 20.21 main.fol:89:5 baselines 13.61..13.61
-                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
-                text (5.38, 13.61) SourceSerif4-Regular 10.00 w 171.15 39 glyph(s) "checking that the bob hangs vertically."
+              box (15.00, 0.00) 192.99 × 20.21 main.fol:89:5 baselines 13.61..13.61
+                text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 171.15 39 glyph(s) "checking that the bob hangs vertically."
           box (0.00, 62.63) 111.50 × 75.03 main.fol:91:4 baselines 15.61..15.61
             shape (0.00, 0.00) M(0.00, 74.83) L(111.50, 74.83) stroke #808080ff 0.40 Butt Miter main.fol:91:4
             box (4.00, 2.00) 103.50 × 20.21 main.fol:91:9 baselines 13.61..13.61

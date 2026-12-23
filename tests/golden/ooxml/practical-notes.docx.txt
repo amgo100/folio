@@ -87,9 +87,9 @@
                                 <w:numId w:val="2"/>
                               </w:numPr>
                               <w:tabs>
-                                <w:tab w:pos="257" w:val="left"/>
+                                <w:tab w:pos="256" w:val="left"/>
                               </w:tabs>
-                              <w:ind w:hanging="257" w:left="367"/>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a stand and clamp</w:t>
@@ -103,9 +103,9 @@
                                 <w:numId w:val="3"/>
                               </w:numPr>
                               <w:tabs>
-                                <w:tab w:pos="257" w:val="left"/>
+                                <w:tab w:pos="256" w:val="left"/>
                               </w:tabs>
-                              <w:ind w:hanging="257" w:left="367"/>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a bob on 1.5 m of thread</w:t>
@@ -119,9 +119,9 @@
                                 <w:numId w:val="4"/>
                               </w:numPr>
                               <w:tabs>
-                                <w:tab w:pos="257" w:val="left"/>
+                                <w:tab w:pos="256" w:val="left"/>
                               </w:tabs>
-                              <w:ind w:hanging="257" w:left="367"/>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a stopwatch</w:t>
@@ -519,9 +519,9 @@
                                 <w:numId w:val="5"/>
                               </w:numPr>
                               <w:tabs>
-                                <w:tab w:pos="257" w:val="left"/>
+                                <w:tab w:pos="256" w:val="left"/>
                               </w:tabs>
-                              <w:ind w:hanging="257" w:left="367"/>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">graph paper</w:t>
@@ -535,9 +535,9 @@
                                 <w:numId w:val="6"/>
                               </w:numPr>
                               <w:tabs>
-                                <w:tab w:pos="257" w:val="left"/>
+                                <w:tab w:pos="256" w:val="left"/>
                               </w:tabs>
-                              <w:ind w:hanging="257" w:left="367"/>
+                              <w:ind w:hanging="513" w:left="623"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">a sharp pencil and a ruler</w:t>
@@ -943,7 +943,6 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="&#9;•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
