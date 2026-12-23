@@ -71,6 +71,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="452"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="50"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="35"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -145,6 +151,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="456"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="50"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="34"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -391,6 +403,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="508"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="50"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="29"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">

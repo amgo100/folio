@@ -2913,7 +2913,7 @@ pub(super) fn enlarge(math: &folio_core::text::TextMath) -> Option<folio_ooxml::
 
 /// The quantity a formula is, when it is one quantity alone and nothing
 /// else (D-969-1).
-fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::MathCall> {
+pub(super) fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::MathCall> {
     formula.lone_text_call()
 }
 

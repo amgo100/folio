@@ -159,6 +159,82 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     assert_eq!(tables[4].matches("<w:tcMar>").count(), 2, "{}", tables[4]);
 }
 
+/// The left and right margins each cell of a table sets for itself, in
+/// twentieths of a point.
+fn cell_sides(table: &str) -> Vec<Option<(u32, u32)>> {
+    let side = |cell: &str, name: &str| {
+        let at = cell.find(&format!("<w:{name} w:w=\""))?;
+        let value = &cell[at + name.len() + 9..];
+        value[..value.find('"')?].parse::<u32>().ok()
+    };
+    let cells = table.split("<w:tc>").skip(1);
+    cells
+        .map(|cell| {
+            let margins = cell.split_once("<w:tcMar>")?.1.split_once("</w:tcMar>")?.0;
+            Some((side(margins, "left")?, side(margins, "right")?))
+        })
+        .collect()
+}
+
+#[test]
+fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
+    // Word's formula font is wider than Folio's (#1883). The columns stay
+    // where layout has them, and so does the text: only the margins on the
+    // sides it is not flush with give way.
+    let grid = |hint: &str, cell: &str| {
+        format!("#grid(column-tracks: (auto, auto, 1fr){hint})[\n| {cell} | m | x |\n]\n\n")
+    };
+    let world = world(
+        "grid.centred cell { align: center; }\n\
+         grid.end cell { align: end; }\n\
+         grid.tight cell { padding: 1pt; }\n",
+        &[
+            grid("", "$v$ ="),
+            grid(", class: \"centred\"", "$v$ ="),
+            grid(", class: \"end\"", "$v$ ="),
+            grid(", class: \"tight\"", "$v$ ="),
+            grid("", "speed"),
+            "#grid(column-tracks: (4cm, 1fr))[\n| $v$ = | x |\n]\n\n".into(),
+            "#grid(column-tracks: (auto, 1fr))[\n| $v = s \\/ t$ | x |\n| $v$ | x |\n]\n\n".into(),
+            "#grid(column-tracks: (auto, 1fr))[\n#cell[\n$v$ =\n\n$v$\n]\n#cell[x]\n]\n\n".into(),
+        ]
+        .concat(),
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let tables = tables(&document);
+    assert_eq!(tables.len(), 8);
+    // Half of 11pt at each side.
+    let full = 110;
+    let sides: Vec<_> = tables.iter().map(|t| cell_sides(t)).collect();
+    let (left, right) = sides[0][0].expect("the formula's cell gives way");
+    assert_eq!(left, full);
+    assert!((40..70).contains(&right), "{right}");
+    assert_eq!(sides[0][1..], [None, None]);
+    // Centred text from both sides alike, text at the end from the start.
+    let (left, right) = sides[1][0].unwrap();
+    assert!(left == right && (70..95).contains(&left), "{left} {right}");
+    let (left, right) = sides[2][0].unwrap();
+    assert!((40..70).contains(&left) && right == full, "{left} {right}");
+    // As far as the margin goes.
+    assert_eq!(sides[3][0], Some((20, 0)));
+    // Not text without a formula, nor a cell with room to spare.
+    assert_eq!(sides[4], [None, None, None]);
+    assert_eq!(sides[5], [None, None]);
+    // Of a column, the cell that is as wide as it.
+    // Word centres a formula alone in its cell, which gives on both sides.
+    let (left, right) = sides[6][0].unwrap();
+    assert!(left == right && left < full, "{left} {right}");
+    assert_eq!(sides[6][2], None);
+    // Beside text it goes with the text, which stays where it is.
+    let (left, right) = sides[7][0].unwrap();
+    assert!(left == full && (40..70).contains(&right), "{left} {right}");
+    // The columns are those of the same grid without a formula's allowance.
+    let widths = columns(tables[0]);
+    assert!(widths.iter().sum::<u32>().abs_diff(9071) <= 2, "{widths:?}");
+    assert_eq!(columns(tables[2]), widths);
+}
+
 #[test]
 fn a_table_in_a_list_or_a_column_fills_it_and_keeps_its_track() {
     let text = "One cell with more text than fits in the track it stands in, so it breaks.";

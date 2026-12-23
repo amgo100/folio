@@ -2745,6 +2745,12 @@
               <w:tc>
                 <w:tcPr>
                   <w:tcW w:type="dxa" w:w="641"/>
+                  <w:tcMar>
+                    <w:top w:type="dxa" w:w="40"/>
+                    <w:left w:type="dxa" w:w="80"/>
+                    <w:bottom w:type="dxa" w:w="40"/>
+                    <w:right w:type="dxa" w:w="68"/>
+                  </w:tcMar>
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
