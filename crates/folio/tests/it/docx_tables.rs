@@ -103,6 +103,84 @@ fn grids_are_tables_with_layouts_tracks_spans_and_header_rows() {
     assert!(cells.is_sorted(), "{document}");
 }
 
+/// The tables of a document.
+fn tables(document: &str) -> Vec<&str> {
+    let ends = document.split("</w:tbl>");
+    ends.filter_map(|t| t.split_once("<w:tbl>").map(|(_, t)| t))
+        .collect()
+}
+
+#[test]
+fn tracks_narrower_than_the_grid_keep_their_width() {
+    // The body is 160 mm wide, 9,071 twentieths of a point; the base
+    // stylesheet draws the grid's rules across it (#1867).
+    let grid = |hint: &str| {
+        format!(
+            "#grid({hint})[\n#cell[One cell with more text than fits in half of the body's \
+             width, so that it breaks where its track ends.]\n]\n"
+        )
+    };
+    let world = world(
+        "grid.boxed cell { border: 0.5pt solid; }\n\
+         grid.bare { border-top: none; border-bottom: none; }\n",
+        &format!(
+            "{}\n{}\n{}\n{}\n{}",
+            grid("column-tracks: (50%,)"),
+            grid("column-tracks: (1fr,)"),
+            grid("column-tracks: (50%,), class: \"boxed\""),
+            grid("column-tracks: (4cm,), class: \"bare\""),
+            "#grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n",
+        ),
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let tables = tables(&document);
+    assert_eq!(tables.len(), 5);
+    // The rules go on over the room beside the track, which is the cell's
+    // right margin, beside its padding of half of 11pt.
+    assert!(columns(tables[0])[0].abs_diff(9071) <= 1, "{}", tables[0]);
+    let margin = |by: u32| format!(r#"<w:right w:w="{by}" w:type="dxa"/>"#);
+    let room = tables[0].contains(&margin(4535 + 110)) || tables[0].contains(&margin(4536 + 110));
+    assert!(room, "{}", tables[0]);
+    // A fraction fills the grid.
+    assert_eq!(columns(tables[1]), [9071]);
+    assert!(!tables[1].contains("<w:tcMar>"), "{}", tables[1]);
+    // Borders of the cell's own, and no rules: the table ends at the track.
+    assert!(columns(tables[2])[0].abs_diff(4535) <= 1, "{}", tables[2]);
+    assert!(!tables[2].contains("<w:tcMar>"), "{}", tables[2]);
+    assert_eq!(columns(tables[3]), [2268]);
+    // Automatic tracks: the room is the last column's cells' alone.
+    assert!(columns(tables[4]).iter().sum::<u32>().abs_diff(9071) <= 2);
+    assert_eq!(tables[4].matches("<w:tcMar>").count(), 2, "{}", tables[4]);
+}
+
+#[test]
+fn a_grid_with_a_width_is_a_table_of_that_width() {
+    let world = world(
+        "grid { width: 50%; }\n\
+         grid.mid { align: center; }\n\
+         grid.end { align: end; }\n",
+        "#grid(column-tracks: 2)[\n| a | b |\n]\n\n\
+         #grid(column-tracks: (1fr, 1fr), class: \"mid\")[\n| a | b |\n]\n\n\
+         #grid(column-tracks: (1fr, 1fr), class: \"end\")[\n| a | b |\n]\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let tables = tables(&document);
+    for table in &tables {
+        assert!(columns(table).iter().sum::<u32>().abs_diff(4535) <= 2);
+    }
+    // Placed by its `align`, as layout places it.
+    assert!(!tables[0].contains("<w:tblInd"), "{}", tables[0]);
+    assert!(
+        tables[1].contains(r#"<w:tblInd w:w="2268""#),
+        "{}",
+        tables[1]
+    );
+    let end = |at| tables[2].contains(&format!(r#"<w:tblInd w:w="{at}""#));
+    assert!(end(4535) || end(4536), "{}", tables[2]);
+}
+
 #[test]
 fn breakable_rows_may_split() {
     let world = world(

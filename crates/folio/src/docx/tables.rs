@@ -32,7 +32,7 @@ use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
 use folio_ooxml::docx::{
-    Block, BuiltinStyle, Cell, CellAlign, Inline, ParagraphStyle, Row, RowMerge, Table,
+    Align, Block, BuiltinStyle, Cell, CellAlign, Inline, ParagraphStyle, Row, RowMerge, Table,
 };
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
@@ -373,14 +373,60 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         .chain(std::iter::repeat(Abs::pt(1.0)))
         .take(columns)
         .collect();
-    // Tracks narrower than the grid's box leave room at its end, inside
-    // its borders: the last column's in Word.
-    let inside = cx.width - grid_box.padding.left - grid_box.padding.right;
-    let room = inside - lengths.iter().fold(Abs::zero(), |a, b| a + *b);
-    if let Some(last) = lengths.last_mut()
-        && room > Abs::zero()
-    {
-        *last += room;
+    // Tracks narrower than the grid's box leave room at its end (#1867),
+    // which its own lines and background reach over.
+    let tracks = lengths.iter().fold(Abs::zero(), |a, b| a + *b);
+    let mut room = twips(layout.width - tracks);
+    let border = &grid_box.border;
+    let edges = [&border.left, &border.right].into_iter().flatten();
+    let around = edges.fold(
+        grid_box.padding.left + grid_box.padding.right,
+        |sum, stroke| sum + stroke.thickness,
+    );
+    // One that `width` sizes stands where its `align` places it; any other
+    // is as wide as its column in Word, its last column taking its borders'
+    // width.
+    let sized = !matches!(
+        value(props, &block.style, "width"),
+        None | Some(Value::Auto)
+    );
+    let mut beside = match sized {
+        true => (cx.width - layout.width - around).max(Abs::zero()),
+        false => Abs::zero(),
+    };
+    // A line that just fits in the last column takes from both what keeps
+    // it one line in Word.
+    let slack = line_slack(cx, &cells, columns, room + twips(beside));
+    if let Some(last) = lengths.last_mut() {
+        *last += super::styles::points(slack);
+    }
+    beside -= super::styles::points(slack.saturating_sub(room));
+    room = room.saturating_sub(slack);
+    let indent = match super::styles::paragraph_format(props, &block.style).align {
+        Some(Align::Center) => twips(beside / 2.0),
+        Some(Align::End) => twips(beside),
+        _ => 0,
+    };
+    let reaches = |look: &CellLook| {
+        look.top.is_some() || look.right.is_some() || look.bottom.is_some() || look.fill.is_some()
+    };
+    // The room is the right margin of the last column's cells, so that text
+    // breaks where the track ends and the grid's lines go on. Where nothing
+    // of the grid's own is drawn there, or lines or a fill of those cells
+    // would be drawn too far, the table ends with its tracks.
+    let over = reaches(&grid_look) || (header_rows > 0 && header_rule.is_some());
+    let padded = room > 0
+        && over
+        && !reaches(&common)
+        && !cells
+            .iter()
+            .any(|(_, place, look)| place.column + place.colspan >= columns && reaches(look));
+    if room == 0 || padded {
+        let inside = cx.width - beside - grid_box.padding.left - grid_box.padding.right;
+        let rest = inside - layout.width.max(tracks + super::styles::points(slack));
+        if let Some(last) = lengths.last_mut() {
+            *last += rest.max(Abs::zero());
+        }
     }
     let mut widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
     let breakable = matches!(
@@ -567,10 +613,13 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     if hangs {
         widen_for_hung(cx, &mut widths, &mut rows_out, look.margins);
     }
+    if padded {
+        widen_last(room, &mut widths, &mut rows_out, look.margins);
+    }
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
-        indent: 0,
+        indent,
         columns: widths,
         rows: rows_out,
         end: cx.drafts.len(),
@@ -590,15 +639,52 @@ fn widen_for_hung(cx: &Cx<'_>, widths: &mut [u32], rows: &mut [RowDraft], common
         .filter_map(|draft| draft.format.overhang)
         .max()
         .unwrap_or(0);
-    if over == 0 {
-        return;
+    if over > 0 {
+        widen_last(over, widths, rows, common);
     }
+}
+
+/// How much wider the last of a grid's `columns` has to be, up to `free`,
+/// for Word to keep the cells that end in it and hold one line of text on
+/// one line ([`line_room`]).
+fn line_slack(
+    cx: &Cx<'_>,
+    cells: &[(&TextFlow, Place, CellLook)],
+    columns: usize,
+    free: u32,
+) -> u32 {
+    if free == 0 {
+        return 0;
+    }
+    let last = || (cells.iter()).filter(|(_, place, _)| place.column + place.colspan >= columns);
+    let wanted = last()
+        .map(|(child, ..)| location_of(cx, child))
+        .collect::<std::collections::HashSet<_>>();
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
+        return 0;
+    };
+    let boxes = super::drawing::boxes(pages, &wanted);
+    let lacking = last().filter_map(|(child, _, look)| {
+        let laid = boxes.get(&location_of(cx, child))?;
+        let line = line_room(laid)?;
+        let spare = twips(laid.size.width - line.text);
+        let beside = spare.saturating_sub(look.margins.left + look.margins.right);
+        Some(line.wanted.saturating_sub(beside))
+    });
+    lacking.max().unwrap_or(0).min(free)
+}
+
+/// Makes the last column of a table wider by `by`, and its cells' right
+/// margins with it.
+fn widen_last(by: u32, widths: &mut [u32], rows: &mut [RowDraft], common: Margins) {
     if let Some(last) = widths.last_mut() {
-        *last += over;
+        *last += by;
     }
     for cell in rows.iter_mut().filter_map(|row| row.cells.last_mut()) {
-        cell.width += over;
-        cell.format.margins.get_or_insert(common).right += over;
+        cell.width += by;
+        cell.format.margins.get_or_insert(common).right += by;
     }
 }
 
@@ -729,6 +815,7 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
     GridLayout {
         location: block.location,
         span: block.span,
+        width: inside,
         columns: std::iter::repeat_n(each, columns).collect(),
         offsets: (0..columns).map(|i| each * i as f64).collect(),
         places: places.into_iter().collect(),
