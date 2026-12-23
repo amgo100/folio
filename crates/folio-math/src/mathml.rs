@@ -544,14 +544,11 @@ impl Writer<'_> {
         let pre_sub = part(&attach.pre_sub);
         let pre_sup = part(&attach.pre_sup);
         let primes = primes(attach);
-        let sup = match (primes, sup) {
+        let (base, sup) = match (primes, sup) {
             // The primes of a base with limits stand beside it.
-            (Some(primes), sup) if limits => {
-                let base = scripts(base, None, Some(primes), false);
-                return scripts(base, sub, sup, true);
-            }
-            (Some(primes), Some(sup)) => Some(Element::new("mrow", vec![primes, sup])),
-            (primes, sup) => primes.or(sup),
+            (Some(primes), sup) if limits => (scripts(base, None, Some(primes), false), sup),
+            (Some(primes), Some(sup)) => (base, Some(Element::new("mrow", vec![primes, sup]))),
+            (primes, sup) => (base, primes.or(sup)),
         };
         if pre_sub.is_none() && pre_sup.is_none() {
             return scripts(base, sub, sup, limits);
