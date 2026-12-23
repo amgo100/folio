@@ -107,14 +107,15 @@ test("files made and deleted outside Studio come into the list and leave it", { 
   await window.getByRole("tab", { name: "Files" }).click();
   const listed = (there) => window.waitForFunction((want) => want
     === [...document.querySelectorAll("#files .files-item")].some((i) => i.dataset.path === "outside.csv"), there);
-  await window.locator("#files [data-path='main.fol']").focus();
+  // Focused without a click or a key, which the list hears of.
+  await window.locator("#files [data-path='folio.toml']").focus();
   await writeFile(join(root, "outside.csv"), "a,b\n1,2\n");
   await listed(true);
   // No buffer holds the file, so nothing else tells the window it went.
   await rm(join(root, "outside.csv"));
   await listed(false);
   // The list was made again twice, and the focus is where it was.
-  assert.equal(await window.evaluate(() => document.activeElement?.dataset.path), "main.fol");
+  assert.equal(await window.evaluate(() => document.activeElement?.dataset.path), "folio.toml");
 });
 
 async function waitFor(test, ms = 10_000) {

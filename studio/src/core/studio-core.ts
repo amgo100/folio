@@ -484,14 +484,7 @@ export class StudioCore {
     if (changed.includes("folio.toml")) {
       this.record(0, { revision: this.revision, kind: "settings", path: "folio.toml", event: null });
     }
-    // Files came or went. The watcher may report a file it read just before
-    // it was deleted here, and that it is gone only after the window listed
-    // it again, so each change of the list is told (#1859).
-    const paths = this.store.paths().sort();
-    if (paths.length !== this.listed.length || paths.some((p, i) => p !== this.listed[i])) {
-      this.listed = paths;
-      this.record(0, { revision: this.revision, kind: "files", path: "", event: null });
-    }
+    this.list();
     // Open buffers that took the disk's text, kept theirs or closed: every
     // window hears of it.
     for (const buffer of answer?.buffers ?? []) {
@@ -501,6 +494,19 @@ export class StudioCore {
       // A buffer that took the disk's text, or closed, has nothing unsaved.
       if (buffer.change === "reloaded" || buffer.change === "removed") this.modified.delete(buffer.path);
     }
+  }
+
+  /**
+   * Tells every window when files came or went since they last heard. The
+   * watcher may report a file it read just before it was deleted here, and
+   * that it is gone only after a window listed it again, so each change of
+   * the list is told (#1859).
+   */
+  private list(): void {
+    const paths = this.store.paths().sort();
+    if (paths.length === this.listed.length && paths.every((p, i) => p === this.listed[i])) return;
+    this.listed = paths;
+    this.record(0, { revision: this.revision, kind: "files", path: "", event: null });
   }
 
   // ---- What a window calls, through `windowApi` ----
@@ -825,6 +831,8 @@ export class StudioCore {
     this.bump();
     // Every window hears that it was saved, the one that saved it too.
     this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
+    // A file deleted on disk under its unsaved edits is there again.
+    this.list();
     return state;
   }
 

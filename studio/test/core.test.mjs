@@ -164,7 +164,7 @@ class FakeEditor {
     for (const path of changed) {
       if (!FakeEditor.buffers.has(path)) continue;
       const b = store.read(path);
-      if (!b) {
+      if (!b && !this.state(path).modified) {
         FakeEditor.buffers.delete(path);
         buffers.push({ path, change: "removed", event: null });
       } else if (this.state(path).modified) {
@@ -988,6 +988,20 @@ test("windows hear of files that come and go, a deleted file the watcher read la
   // Other bytes in a file there already change no list.
   core.changed([{ path: "paper.fol", bytes: bytes("three\n") }]);
   assert.deepEqual(await look(), [false, false, false]);
+});
+
+test("a file deleted on disk under its unsaved edits is listed again once saved (#1859)", async () => {
+  const { core, a, b } = opened();
+  a.open("main.fol");
+  a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  const kinds = async (since) => (await b.changes(since, 1)).changes.map((c) => c.kind);
+  let since = core.info().revision;
+  core.changed([{ path: "main.fol", bytes: null }]);
+  assert.ok((await kinds(since)).includes("files"));
+  since = core.info().revision;
+  a.save("main.fol");
+  assert.deepEqual(await kinds(since), ["saved", "files"]);
+  assert.ok(core.filePaths().includes("main.fol"));
 });
 
 test("a new file goes into the project's folder of that name, whatever its case (#1568)", async () => {
