@@ -1,0 +1,12 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/widenotes.fsty"]
+
+# SPEC §11.2, #1946: margin notes in Word beside the lines of the page
+# master they are on, a portrait one and a landscape one with a wider body
+# and another margin column.
+[variants.notes]
+targets = ["pdf", "docx"]
