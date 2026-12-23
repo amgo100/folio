@@ -807,3 +807,383 @@ fn hung_marks_stand_in_words_margin() {
     assert_eq!(reported(Target::Docx), [(true, "paragraph".to_owned())]);
     assert_eq!(reported(Target::Pptx), [(false, "exam.part".to_owned())]);
 }
+
+#[test]
+fn a_mark_scheme_answer_that_ends_its_part_holds_no_space_at_its_foot() {
+    // #1891: on Folio's pages a part is set in a cell of its own, which
+    // drops the space below the last paragraph; in Word it is not, and
+    // every answer takes the one frame of the main style. The padding is
+    // 4.4pt, of which half the leading of a line is above the text.
+    let world = project("acceptance");
+    let built = build(&world, "markscheme");
+    let styles = built.part("word/styles.xml");
+    let answer = style_of(styles, "Answer");
+    let (_, bottom) = answer.split_once("<w:bottom ").unwrap();
+    assert!(bottom.contains("w:space=\"2\""), "{answer}");
+    for id in ["Answer2", "Answer3", "MarkerNote"] {
+        let style = style_of(styles, id);
+        assert!(!style.contains("<w:pBdr>"), "{style}");
+    }
+}
+
+#[test]
+fn a_mark_scheme_answer_that_ends_in_a_list_has_the_same_frame() {
+    // #1891: the list's space goes as a paragraph's does, so that
+    // restyling the main style's borders reaches every answer.
+    let mut world = project("acceptance");
+    let source = "#question[Stem.\n\n\
+                  #part(marks: 1)[One. #answer(lines: 2)[Plain.]]\n\n\
+                  #part(marks: 1)[Two. #answer(lines: 2)[Listed:\n\n- first\n- last]]\n\n\
+                  #part(marks: 1)[Three. #answer(lines: 2)[Text.\n\n#markscheme-note[Note.]]]\n]\n";
+    world.set_source("main.fol", source).unwrap();
+    let built = build(&world, "markscheme");
+    let styles = built.part("word/styles.xml");
+    let framed = styles.split("<w:style ").filter(|s| s.contains("<w:pBdr>"));
+    let framed: Vec<&str> = framed.collect();
+    assert_eq!(framed.len(), 1, "{framed:?}");
+    assert!(framed[0].contains("w:styleId=\"Answer\""), "{framed:?}");
+}
+
+#[test]
+fn a_question_s_total_ends_its_table_and_keeps_with_its_last_lines() {
+    // #1923: Word keeps no paragraph below a table with the end of a row
+    // that breaks, so the total is the last line of the question's cell and
+    // the paragraph before it keeps with it (D-1923-1).
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let document = built.document();
+        let all = paragraphs(document);
+        let mut totals = 0;
+        for (at, total) in all.iter().enumerate() {
+            if !text_of(total).starts_with("(Total for Question") {
+                continue;
+            }
+            totals += 1;
+            assert!(all[at - 1].contains("<w:keepNext/>"), "{}", all[at - 1]);
+            assert!(!total.contains("<w:keepNext/>"), "{total}");
+            // The space below it stands below the table: in the cell, Word
+            // would want room for it at the foot of a page.
+            assert!(total.contains("w:after=\"0\""), "{total}");
+            let end = document.find(total).unwrap() + total.len();
+            let rest = document[end..].trim_start_matches("</w:p>");
+            assert!(rest.starts_with("</w:tc></w:tr></w:tbl><w:p>"), "{variant}");
+            let below = all[at + 1];
+            assert_eq!(text_of(below), "");
+            // The last one's is part of the space above the heading after it.
+            let none = below.contains("w:before=\"0\"");
+            assert_eq!(none, totals == 7, "{below}");
+            assert!(!below.contains("<w:keepNext/>"), "{below}");
+        }
+        assert_eq!(totals, 7, "{variant}");
+    }
+}
+
+#[test]
+fn a_total_keeps_with_a_table_that_ends_its_question() {
+    // #1923: the last row of the table keeps with the total, whole.
+    let mut world = project("acceptance");
+    let source = "#question(marks: 2)[Stem.\n\n\
+                  #grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n]\n";
+    world.set_source("main.fol", source).unwrap();
+    let built = build(&world, "exam");
+    let all = paragraphs(built.document());
+    let at = |text: &str| all.iter().position(|p| text_of(p) == text).unwrap();
+    let kept = |text: &str| all[at(text)].contains("<w:keepNext/>");
+    assert!(kept("c") && kept("d"), "{all:?}");
+    assert!(!kept("a") && !kept("b"), "{all:?}");
+    let total = all[at("(Total for Question 1: 2 marks)")];
+    let document = built.document();
+    let end = document.find(total).unwrap() + total.len();
+    let rest = document[end..].trim_start_matches("</w:p>");
+    assert!(rest.starts_with("</w:tc></w:tr></w:tbl>"));
+}
+
+#[test]
+fn a_total_over_a_rule_of_its_own_stays_below_the_table() {
+    // #1923: a box with lines of its own is as wide as the page's text,
+    // which the question's cell is not.
+    let built = build(&project("classtest"), "test");
+    let document = built.document();
+    let total = document.find("(Total for Question 1 = 3 marks)").unwrap();
+    let before = &document[..total];
+    assert!(before.rfind("</w:tbl>") > before.rfind("<w:tbl>"));
+}
+
+#[test]
+fn nothing_below_a_question_s_table_fills_a_page_of_its_own() {
+    // #1923: where the document ends the page after a question, the space
+    // below its table would stand on an empty page when the table fills
+    // its own: the paragraph there takes none, and starts the next page.
+    let mut world = project("acceptance");
+    let source = "#question(marks: 1)[One.]\n\n#question(marks: 1)[Two.]\n\n\
+                  = After\n\n#question(marks: 1)[Three.]\n";
+    world.set_source("main.fol", source).unwrap();
+    let sheet = "question { break-before: page; } heading { break-before: page; }";
+    world.set_source("styles/paper.fsty", sheet).unwrap();
+    let built = build(&world, "exam");
+    let document = built.document();
+    let breaks = document.matches("<w:pageBreakBefore/>").count();
+    let mut below = Vec::new();
+    for part in document.split("</w:tbl>").skip(1) {
+        below.push(part.split("</w:p>").next().unwrap());
+    }
+    assert_eq!(below.len(), 3, "{document}");
+    for paragraph in &below {
+        assert!(paragraph.contains("w:before=\"0\""), "{paragraph}");
+        assert!(paragraph.contains("w:line=\"20\""), "{paragraph}");
+    }
+    assert!(below[0].contains("<w:pageBreakBefore/>"), "{}", below[0]);
+    assert!(below[1].contains("<w:pageBreakBefore/>"), "{}", below[1]);
+    assert!(below[2].contains("<w:pageBreakBefore w:val=\"0\"/>"));
+    // One for each new page: before Two, After and Three.
+    assert_eq!(breaks, 3, "{document}");
+    // The heading below the second table no longer breaks the page itself.
+    let all = paragraphs(document);
+    let heading = all.iter().find(|p| text_of(p) == "After").unwrap();
+    assert!(
+        heading.contains("<w:pageBreakBefore w:val=\"0\"/>"),
+        "{heading}"
+    );
+}
+
+/// The exam's document for a source and a stylesheet of its own.
+fn styled_exam(source: &str, sheet: &str) -> Built {
+    let mut world = project("acceptance");
+    world.set_source("main.fol", source).unwrap();
+    world.set_source("styles/paper.fsty", sheet).unwrap();
+    build(&world, "exam")
+}
+
+#[test]
+fn a_total_stays_below_a_grid_whose_last_column_is_not_the_text_s() {
+    // #1923: in a narrow last column, or a table that ends before the
+    // text does, the total would not stand at the right margin.
+    for grid in [
+        "grid(strong(counter()), slot(), strong(field(marks)), columns: 8mm 1fr 10mm)",
+        "grid(strong(counter()), slot(), columns: 8mm 60mm)",
+    ] {
+        let sheet = format!(
+            "render question {{ body: stack({grid}) box(\"Total \" field(total)) if field(total); }}"
+        );
+        let built = styled_exam("#question(marks: 2)[One.]\n", &sheet);
+        let document = built.document();
+        let table = document.find("</w:tbl>").unwrap();
+        assert!(document.find("Total ").unwrap() > table, "{document}");
+    }
+}
+
+#[test]
+fn a_total_stays_below_a_grid_that_ends_elsewhere_than_its_last_cell_s_text() {
+    // #1923: the total goes into the last cell only where it stands there
+    // as below the grid.
+    let total = |grid: &str, sheet: &str| {
+        let sheet = format!(
+            "render question {{ body: stack({grid}) box(\"Total \" field(total)) if field(total); }} {sheet}"
+        );
+        let built = styled_exam("#question(marks: 2)[One.]\n", &sheet);
+        let document = built.document().to_owned();
+        document.find("Total ").unwrap() < document.find("</w:tbl>").unwrap()
+    };
+    let grid = "grid(strong(counter()), slot(), columns: 8mm 1fr)";
+    let breaks = "question > stack > grid { row-breakable: true; }";
+    assert!(total(grid, breaks));
+    for sheet in [
+        // On the page's background, not on the cell's.
+        "question > stack > grid > cell { background: #ddeeff; }",
+        // At the text's end, not inside the cell's padding.
+        "question > stack > grid > cell { padding: 6pt; }",
+        // Below the row, not in the middle of it.
+        "question > stack > grid > cell { align-content: center; }",
+        // Layout's box of it stands at its place on the page.
+        "question > box { width: 60%; }",
+    ] {
+        assert!(!total(grid, &format!("{breaks} {sheet}")), "{sheet}");
+    }
+    // A first column longer than the last one.
+    let long = "word ".repeat(40);
+    let grid = format!("grid(box(\"{long}\"), slot(), columns: 30mm 1fr)");
+    assert!(!total(&grid, breaks));
+}
+
+#[test]
+fn the_space_below_a_total_in_a_table_s_cell_joins_the_next_one() {
+    // #1923: as in the body, the greater of the two.
+    let source = "#grid[#cell[#question(marks: 2)[One.]\n\nAfter.]]\n";
+    let built = styled_exam(
+        source,
+        "question { space-after: 30pt; } paragraph { space-before: 20pt; }",
+    );
+    let document = built.document();
+    let (_, below) = document.split_once("</w:tbl>").unwrap();
+    let below = below.split("</w:p>").next().unwrap();
+    assert!(below.contains("w:before=\"180\""), "{below}");
+}
+
+#[test]
+fn a_total_keeps_its_spacing_keep_and_place_in_the_table() {
+    // #1923: the space below the total and that above what follows are
+    // one, the greater of the two, as between two paragraphs.
+    let source = "#question(marks: 2)[One.]\n\nAfter.\n";
+    let below = |built: &Built| -> String {
+        let (_, below) = built.document().split_once("</w:tbl>").unwrap();
+        below.split("</w:p>").next().unwrap().to_owned()
+    };
+    let built = styled_exam(source, "paragraph { space-before: 20pt; }");
+    assert!(
+        below(&built).contains("w:before=\"0\""),
+        "{}",
+        below(&built)
+    );
+    let built = styled_exam(
+        source,
+        "question { space-after: 30pt; } paragraph { space-before: 0pt; }",
+    );
+    assert!(
+        below(&built).contains("w:before=\"580\""),
+        "{}",
+        below(&built)
+    );
+    // A question kept with what follows it.
+    let built = styled_exam(source, "question { keep-with-next: true; }");
+    assert!(below(&built).contains("<w:keepNext/>"), "{}", below(&built));
+    // The table stands inside the question's padding, and the total with it.
+    let built = styled_exam(source, "question { background: #ddeeff; padding: 10pt; }");
+    let all = paragraphs(built.document());
+    let total = all
+        .iter()
+        .find(|p| text_of(p).starts_with("(Total"))
+        .unwrap();
+    assert!(
+        total.contains("<w:ind w:left=\"0\" w:right=\"0\""),
+        "{total}"
+    );
+}
+
+/// The start indent and the hang of a paragraph, in twentieths of a point.
+fn indents(paragraph: &str) -> (i32, i32) {
+    let ind = paragraph.split("<w:ind ").nth(1).unwrap_or("");
+    let ind = ind.split("/>").next().unwrap_or("");
+    let read = |name: &str| {
+        let after = ind.split(&format!("w:{name}=\"")).nth(1);
+        after.map_or(0, |v| v.split('"').next().unwrap().parse().unwrap())
+    };
+    (read("left"), read("hanging"))
+}
+
+#[test]
+fn a_part_s_text_and_answer_lines_start_past_its_number_s_column() {
+    // 9mm, the number's column on the page (D-1924-1).
+    const COLUMN: i32 = 510;
+    let exam = build(&project("acceptance"), "exam");
+    let paragraphs = paragraphs(exam.document());
+    let at = |text: &str| {
+        (paragraphs.iter())
+            .position(|p| text_of(p).starts_with(text))
+            .unwrap_or_else(|| panic!("no paragraph {text:?}"))
+    };
+    for (text, level, lines) in [
+        ("Calculate her speed at the end", 1, 3),
+        ("The combined mass of the cyclist", 1, 0),
+        ("Explain why the law is written", 2, 2),
+        ("Calculate the resultant force on the cyclist", 2, 2),
+    ] {
+        let part = at(text);
+        assert_eq!(
+            indents(paragraphs[part]),
+            (level * COLUMN, COLUMN),
+            "{text}"
+        );
+        for line in &paragraphs[part + 1..][..lines] {
+            assert!(line.contains("<w:between "), "{line}");
+            // Word draws the rule 1.5pt past each end of the paragraph.
+            assert_eq!(indents(line), (level * COLUMN + 30, 0), "{line}");
+            assert!(line.contains("w:right=\"3"), "{line}");
+        }
+    }
+}
+
+#[test]
+fn a_part_s_answer_box_and_table_start_under_its_text() {
+    let (document, _) = one_part(
+        "answer { space-height: 60pt; border: 1pt solid #000000; }\n",
+        "Part.\n    #grid[\n      | a | b |\n    ]\n    #answer[Hidden]\n  ",
+    );
+    assert!(
+        document.contains("<w:tblInd w:w=\"510\" w:type=\"dxa\"/>"),
+        "{document}"
+    );
+    let framed: Vec<&str> = paragraphs(&document)
+        .into_iter()
+        .filter(|p| p.contains("<w:left w:val=\"single\""))
+        .collect();
+    assert_eq!(framed.len(), 1, "{document}");
+    // As far from the edge of the part's text as from the end of the line,
+    // which leaves room for the border in the question's cell (#1884).
+    let end = framed[0].split("w:right=\"").nth(1).unwrap();
+    let end: i32 = end.split('"').next().unwrap().parse().unwrap();
+    assert_eq!(indents(framed[0]).0, 510 + end, "{}", framed[0]);
+}
+
+/// The Word document and styles of a question with one part, `body`, on the
+/// sheet `styles`.
+fn one_part(styles: &str, body: &str) -> (String, String) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\
+                    [components]\nexam = {}\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    let source = format!("#question[Stem.\n\n  #part[{body}]\n]\n");
+    world.set_source("main.fol", &source).unwrap();
+    world.set_source("main.fsty", styles).unwrap();
+    let output = folio::compile(&world, Target::Docx, None).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(output.output.unwrap().to_vec())).unwrap();
+    let mut part = |name: &str| {
+        let mut text = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    (part("word/document.xml"), part("word/styles.xml"))
+}
+
+#[test]
+fn a_part_in_a_frame_of_its_own_has_one_number_s_column() {
+    // The frame's border and padding, then the number's column, counted
+    // once in the indent and not at all in the border's room (D-1924-1).
+    let (document, styles) = one_part(
+        "part { border: 1pt solid #000000; padding: 5pt; }\n",
+        "First.\n\n    Second.\n",
+    );
+    let framed: Vec<&str> = (paragraphs(&document).into_iter())
+        .filter(|p| text_of(p).contains("First.") || text_of(p).contains("Second."))
+        .collect();
+    assert_eq!(framed.len(), 2, "{document}");
+    for paragraph in framed {
+        assert_eq!(indents(paragraph), (120 + 510, 510), "{paragraph}");
+    }
+    let borders: Vec<&str> = (styles.split("<w:left w:val=\"single\"").skip(1))
+        .map(|b| b.split("/>").next().unwrap())
+        .collect();
+    assert!(!borders.is_empty(), "{styles}");
+    // The padding less the 1.5pt Word draws the border past the text (#1884).
+    for border in borders {
+        assert!(border.contains("w:space=\"3\""), "{border}");
+    }
+}
+
+#[test]
+fn lines_around_a_part_s_overlaid_text_start_together() {
+    let (document, _) = one_part(
+        "part { marker-position: inside; display: overlay; rule-lines: 9; }\n\
+         list { padding: 60pt 0pt 0pt 0pt; }\n",
+        "First.\n\n    - One\n",
+    );
+    let starts: Vec<i32> = (paragraphs(&document).into_iter())
+        .filter(|p| p.contains("w:lineRule=\"exact\"") && text_of(p).is_empty())
+        .map(|p| indents(p).0)
+        .collect();
+    assert!(starts.len() >= 3, "{document}");
+    assert!(starts.iter().all(|s| *s == starts[0]), "{starts:?}");
+}

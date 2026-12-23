@@ -18,7 +18,7 @@
 //! deck's footer (#1075), and the runs of a deck that a step restyles or
 //! emphasises (#1038), is set in the face its family has for its weight
 //! and style. A deck's text is also read from its finished slides, which
-//! hold quantities as text and set a table's header row in bold (#1897).
+//! hold quantities as text (#1897).
 //! Every subset has the digits, since PowerPoint computes the
 //! numbers of fields itself.
 //!

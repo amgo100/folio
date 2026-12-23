@@ -676,7 +676,9 @@ fn word_leaves_notes_and_keeps_lists_in_a_fitted_block() {
     )
     .unwrap();
     let notes = zip_part(&noted.output.expect("a DOCX file"), "word/footnotes.xml");
-    assert!(!notes.contains("<w:ind "), "{notes}");
+    // The line above the notes has an indent of its own (D-1925-1).
+    let note = &notes[notes.find("FootnoteText").expect("the note")..];
+    assert!(!note.contains("<w:ind "), "{note}");
     let listed = document(
         &format!("{style}card {{ align: end; }}\n"),
         "#card[\n  - Kinetic\n  - Potential\n]\n",

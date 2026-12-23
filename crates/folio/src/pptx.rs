@@ -1536,7 +1536,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     Some(Value::Length(l)) => *l,
                     _ => Abs::zero(),
                 };
-                let lines = &lines.paragraphs.get(*index)?.lines;
+                let laid = lines;
+                let lines = &laid.paragraphs.get(*index)?.lines;
                 let (size, leading) = (length("font-size"), length("leading"));
                 let paragraph = text.paragraphs.get(*index)?;
                 let input = folio_core::layout::input(paragraph, props, cx.render.fonts);
@@ -1564,6 +1565,19 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     .find(|t| t.size == size.to_pt());
                 let mut set = LineSet::of(lines, on, own, size, leading, scale)?;
                 set.stretches = stretches(&collected.paragraphs.get(*index)?.paragraph.text, lines);
+                // Of all its paragraphs, such as those around a list in it.
+                let own = block.children.iter().filter_map(|child| match child {
+                    TextFlow::Paragraph(index) => Some(*index),
+                    TextFlow::Block(_) => None,
+                });
+                set.whole = Whole::most(own.filter_map(|i| {
+                    Whole::of(
+                        collected.paragraphs.get(i)?,
+                        &text.paragraphs.get(i)?.shaped.breaks,
+                        &laid.paragraphs.get(i)?.lines,
+                        laid.slots.get(i)?.width,
+                    )
+                }));
                 // An image on its first line leaves the text, whose line is
                 // no taller for it, as it is for a formula.
                 let first = lines.first()?.range.clone();
@@ -2134,11 +2148,16 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             // The title clear of the highest body a step has, on every
             // step alike, so that the steps still look like one slide.
             // Not a title beside the body.
-            if across(title_frame, first_frame) {
+            if across(text_across(title_frame), text_across(first_frame)) {
                 highest = steps
                     .iter()
                     .filter(|(out, ..)| out.body.is_some())
-                    .map(|(out, ..)| out.body_frame.unwrap_or(first_frame).y)
+                    // In its placeholder, its text, as its box may reach into
+                    // the title's.
+                    .map(|(out, ..)| match out.body_frame {
+                        Some(own) => own.y,
+                        None => first_frame.y + INSET_Y,
+                    })
                     .min();
             }
         }
@@ -2153,7 +2172,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .iter()
             .flat_map(|(out, ..)| out.shapes.iter().chain(&out.behind))
             .map(native::frame_of)
-            .filter(|f| across(title_frame, *f) && f.y >= below)
+            .filter(|f| across(text_across(title_frame), *f) && f.y >= below)
             .map(|f| f.y);
         let highest = shapes.chain(highest).min();
         // As tall as layout sets it, where it takes several lines.
@@ -2166,9 +2185,11 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             }
         }
         // Text that layout moved down is fitted to the room it had above,
-        // and its frame ends where its placeholder does.
+        // and its frame ends where its placeholder does: a template's, whose
+        // text may reach its foot, the inset below it.
+        let past_foot = if on_template { INSET_Y } else { 0 };
         if placed_text {
-            let foot = first_frame.y + first_frame.height + INSET_Y;
+            let foot = first_frame.y + first_frame.height + past_foot;
             for (out, ..) in &mut steps {
                 if let Some(at) = &mut out.body_frame {
                     at.height = at.height.min(foot - at.y);
@@ -2208,7 +2229,10 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             let mut feet = Vec::with_capacity(lifts.len());
             for &(at, n, own_lift) in lifts {
                 let text = &mut steps[at].0.areas[n];
-                feet.push(text.frame.y + text.frame.height + INSET_Y);
+                // A template's own placeholder, or a box as large as the
+                // area and its insets.
+                let past = text.placeholder.as_ref().map_or(0, |_| past_foot);
+                feet.push(text.frame.y + text.frame.height + past);
                 if let Some(frame) = lowest(&own).and_then(|l| own_lift.frame(stepped, l)) {
                     text.frame = frame;
                     text.moved = true;
@@ -2220,7 +2244,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 &mut steps,
                 &step_parts,
                 &texts,
-                (fitting, lines(Some(*area))),
+                (fitting, lines(Some(*area)), own.contains(&Lift::There)),
                 span,
                 measured,
             );
@@ -2261,7 +2285,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .map(|(_, laid)| {
                 let down = |v: i64| (v as f64 * scale.1).round() as i64;
                 Frame {
-                    y: (down(laid.y) - INSET_Y).max(0),
+                    y: down(laid.y) - INSET_Y,
                     height: down(laid.height) + 2 * INSET_Y,
                     ..title_frame
                 }
@@ -2287,6 +2311,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             title: own_title,
             body: body_shared.then_some(frame),
             lines: lines(body_area),
+            there: lifts.contains(&Lift::There),
         };
         if placed_text || !placed_areas.is_empty() {
             fixed.extend(slides.slides.get(group));
@@ -3558,6 +3583,77 @@ struct LineSet {
     lowered: f64,
     /// The widths of its lines, from one forced break to the next.
     stretches: Vec<Vec<f64>>,
+    /// Its line that needs the most room to stay whole.
+    whole: Option<Whole>,
+}
+
+/// A line of text that must not break where PowerPoint sets it wider, and
+/// how wide the line may be in Folio's layout.
+#[derive(Debug, Clone, Copy)]
+struct Whole {
+    text: Abs,
+    /// The room it needs beside it in PowerPoint.
+    wants: Abs,
+    slot: Abs,
+}
+
+impl Whole {
+    /// The one of `lines` that lacks the most room.
+    fn most(lines: impl Iterator<Item = Self>) -> Option<Self> {
+        let lacks = |w: &Self| w.text + w.wants - w.slot;
+        lines.reduce(|a, b| if lacks(&b) > lacks(&a) { b } else { a })
+    }
+
+    /// The one of a paragraph's `lines` that needs the most room: of those
+    /// that no width breaks in layout, and of the single words that stand
+    /// alone on a line of text it wraps, whose other lines may break
+    /// elsewhere. None for a paragraph with a trailer, which stands at the
+    /// other side of its line.
+    fn of(
+        paragraph: &CollectedParagraph,
+        breaks: &[folio_text::Break],
+        lines: &[folio_core::layout::Line],
+        slot: Abs,
+    ) -> Option<Self> {
+        if paragraph.trailer.is_some() {
+            return None;
+        }
+        let text = &paragraph.paragraph.text;
+        let ends = |line: &folio_core::layout::Line| {
+            line.range.end == text.len()
+                || (text.get(..line.range.end)).is_some_and(|t| t.ends_with('\u{2028}'))
+        };
+        let mut starts = true;
+        let mut hyphen = false;
+        let mut whole: Option<Self> = None;
+        for line in lines {
+            let (alone, part) = (starts && ends(line), hyphen || line.hyphen);
+            (starts, hyphen) = (ends(line), line.hyphen);
+            let inside = |b: &folio_text::Break| {
+                b.kind != folio_text::BreakKind::Hyphenate
+                    && line.range.start < b.offset
+                    && b.offset < line.content_end
+            };
+            let word = !part && line.range.start < line.content_end && !breaks.iter().any(inside);
+            if !alone && !word {
+                continue;
+            }
+            let formula = (paragraph.objects.iter())
+                .any(|object| object.math.is_some() && line.range.contains(&object.at));
+            let wants = match formula {
+                true => crate::office_shapes::formula_wants(line.width),
+                false => crate::office_shapes::line_wants(line.width),
+            };
+            if whole.is_none_or(|w| line.width + wants > w.text + w.wants) {
+                whole = Some(Self {
+                    text: line.width,
+                    wants,
+                    slot,
+                });
+            }
+        }
+        whole
+    }
 }
 
 /// The widths of a paragraph's lines, in points, from one forced break to
@@ -3646,6 +3742,7 @@ impl LineSet {
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
             stretches: Vec::new(),
+            whole: None,
         })
     }
 
@@ -3784,6 +3881,12 @@ impl Measured<'_> {
         let first = self.extents.first_lines.get(&owner)?;
         let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
         Some((set.pitch(reach, set.count(first)), first, set))
+    }
+
+    /// The line of the blocks `owners` that lacks the most room to stay
+    /// whole in PowerPoint.
+    fn whole(&self, owners: &[Location]) -> Option<Whole> {
+        Whole::most(owners.iter().filter_map(|o| self.line_sets.get(o)?.whole))
     }
 
     /// The exact line spacing of a block's text on a slide, in hundredths
@@ -4195,9 +4298,11 @@ fn anchor(align: AlignContent) -> Option<folio_ooxml::deck::Anchor> {
 /// text ([`body_at_text`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Lift {
-    /// Nothing is placed beside the text, or the text starts where the
-    /// placeholder does: the body keeps its frame.
+    /// Nothing is placed beside the text: the body keeps its frame.
     Nothing,
+    /// The text starts where the placeholder does: the body keeps its
+    /// frame, whose first line is where layout sets it.
+    There,
     /// Where layout sets the text, in this frame.
     At(Frame),
     /// Pictures stand above the text, but leave the body too little room
@@ -4213,7 +4318,7 @@ impl Lift {
     fn frame(self, stepped: bool, lowest: Frame) -> Option<Frame> {
         match (stepped, self) {
             (true, Self::At(own)) => Some(own),
-            (true, Self::Nothing) => None,
+            (true, Self::Nothing | Self::There) => None,
             _ => Some(lowest),
         }
     }
@@ -4292,20 +4397,29 @@ impl Seat<'_> {
             self.least,
         );
         // Text in columns spans its column set, which PowerPoint divides.
-        let lift = match (lift, text.columns) {
-            (Lift::At(at), Some(columns)) if self.lined => {
+        let stands = match lift {
+            Lift::At(at) => Some(at),
+            Lift::There => Some(frame),
+            Lift::Nothing | Lift::Cramped => None,
+        };
+        let lift = match (stands, text.columns) {
+            (Some(at), Some(columns)) if self.lined => {
                 let (left, width) = measured
                     .column_set(owners, columns, scale)
                     .map_or((at.x, at.width), |(left, width)| {
-                        ((left - INSET_X).max(0), width + 2 * INSET_X)
+                        (left - INSET_X, width + 2 * INSET_X)
                     });
-                Lift::At(Frame {
+                let at = Frame {
                     x: left,
                     width,
                     ..at
-                })
+                };
+                match starts_alike(at, frame) {
+                    true => Lift::There,
+                    false => Lift::At(at),
+                }
             }
-            (lift, _) => lift,
+            _ => lift,
         };
         // Text alone in its area stands in its placeholder as PowerPoint's
         // own anchor sets it, and follows edits; text beside what layout
@@ -4440,8 +4554,9 @@ type Sides = Option<(i64, i64)>;
 /// never above the foot of the pictures, tables and drawings layout sets
 /// above all its text, beside the body (D-907-1, D-1432-1). Its frame runs
 /// from there to the placeholder's foot. `Nothing` where no such content
-/// is on the slide or the text starts where the placeholder does; `Cramped`
-/// where what stands above the text leaves the body too little room.
+/// is on the slide; `There` where the text starts where the placeholder
+/// does; `Cramped` where what stands above the text leaves the body too
+/// little room.
 /// `laid` are the slide's free items, placed where layout puts them.
 /// `sides` is there where shapes stand on the text's own lines, as inline
 /// boxes do (SPEC §7.2), or behind them, which the text must then start
@@ -4492,28 +4607,28 @@ fn body_at_text(
     let top = top + above;
     // The placeholder's text starts its inset below its top.
     let at = foot.map_or(y(top) - INSET_Y, |foot| foot.max(y(top) - INSET_Y));
-    let at = at.max(0);
     // Where shapes stand on the text's lines, across the page too, as wide
     // as layout sets the text, its inset either side.
     let (left, width) = match sides.flatten() {
         Some((l, r)) => {
             // Text in a box as wide as it may run on, to the frame's end.
             let r = r.min((frame.x + frame.width - INSET_X).max(l));
-            ((l - INSET_X).max(0), r - l + 2 * INSET_X)
+            (l - INSET_X, r - l + 2 * INSET_X)
         }
         None => (frame.x, frame.width),
     };
-    if (at - frame.y).abs() <= TEXT_SLACK && (left - frame.x).abs() <= TEXT_SLACK {
-        return Lift::Nothing;
-    }
     let end = frame.y + frame.height + moved;
-    match end - at > 2 * INSET_Y + least {
-        true => Lift::At(Frame {
-            x: left,
-            y: at,
-            width,
-            height: end - at,
-        }),
+    let stands = Frame {
+        x: left,
+        y: at,
+        width,
+        height: end - at,
+    };
+    if starts_alike(stands, frame) {
+        return Lift::There;
+    }
+    match stands.height > 2 * INSET_Y + least {
+        true => Lift::At(stands),
         false if foot.is_some_and(|foot| foot > frame.y) => Lift::Cramped,
         // Too little room below where layout sets the text, though nothing
         // above it pushes it there: the placeholder's frame.
@@ -4633,27 +4748,46 @@ fn hang_items(
     }
 }
 
+/// The stretch across the slide that the text of a text box takes: the
+/// boxes of areas side by side reach into each other, their text does not.
+fn text_across(frame: Frame) -> Frame {
+    Frame {
+        x: frame.x + INSET_X,
+        width: frame.width - 2 * INSET_X,
+        ..frame
+    }
+}
+
+/// Whether text starts at the same place in two frames and runs as wide.
+fn starts_alike(a: Frame, b: Frame) -> bool {
+    [(a.x, b.x), (a.y, b.y), (a.width, b.width)]
+        .iter()
+        .all(|(a, b)| (a - b).abs() <= TEXT_SLACK)
+}
+
 /// Whether two frames stand one above the other, not side by side.
 fn across(a: Frame, b: Frame) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width
 }
 
 /// The title's frame on a slide whose body ([`body_at_text`]), or a shape
-/// layout sets below the title, starts above the foot of its title
-/// placeholder: the placeholder's frame, ending where that starts, so that
-/// the title, centred in it, keeps clear of it as on the PDF slide, and
-/// starting higher where it would be thinner than a line or than `least`.
-/// `None` where the body starts below it or above
-/// its top.
+/// layout sets below the title, starts above the foot of the room of its
+/// title placeholder's text: the placeholder's frame, its text's room ending
+/// where that starts, so that the title, centred in it, keeps clear of it as
+/// on the PDF slide, and starting higher where it would be thinner than a
+/// line or than `least`. Only the inset below its text reaches further, as
+/// the boxes of areas one below the other reach into each other (#1903).
+/// `None` where the body starts below that room or above the frame's top.
 fn title_above(title: Frame, body_top: i64, least: i64) -> Option<Frame> {
     // Never thinner than a line of a large title with its insets: a frame
     // that would be starts higher, as far as the slide's top.
     const THINNEST: i64 = 2 * INSET_Y + 304_800;
-    (body_top > title.y && body_top < title.y + title.height).then(|| {
-        let y = title.y.min(body_top - least.max(THINNEST)).max(0);
+    let foot = body_top + INSET_Y;
+    (body_top > title.y && foot < title.y + title.height).then(|| {
+        let y = title.y.min(foot - least.max(THINNEST)).max(title.y.min(0));
         Frame {
             y,
-            height: body_top - y,
+            height: foot - y,
             ..title
         }
     })
@@ -4724,12 +4858,14 @@ fn measure_in(
 /// Fits the text of an area, `texts` by step and place among the step's
 /// areas, to its frame (SPEC §11.3): shrunk by one scale on every step, as
 /// a body is, but never split, as its slide's other areas would be too.
+/// `there` where the text starts where layout sets it though in the area's
+/// own frame.
 fn fit_area(
     db: &dyn Db,
     steps: &mut [(DeckSlide, Vec<Location>, Vec<Location>)],
     parts: &[Vec<Part>],
     texts: &[(usize, usize)],
-    (fitting, lines): (Fitting, bool),
+    (fitting, lines, there): (Fitting, bool, bool),
     span: Span,
     measured: Measured<'_>,
 ) {
@@ -4743,7 +4879,7 @@ fn fit_area(
             ..measured
         };
         let of = (&part.owners[..], &part.elsewhere[..]);
-        let (_, needed) = measure_in(text.frame, text.moved, of, measured);
+        let (_, needed) = measure_in(text.frame, text.moved || there, of, measured);
         // What its paragraphs keep between them for what layout sets there
         // does not shrink.
         let kept: i64 = text
@@ -4776,7 +4912,15 @@ fn fit_area(
             keep_room: false,
             ..measured
         };
-        return fit_area(db, steps, parts, texts, (fitting, lines), span, measured);
+        return fit_area(
+            db,
+            steps,
+            parts,
+            texts,
+            (fitting, lines, there),
+            span,
+            measured,
+        );
     }
     let name = texts
         .first()
@@ -4825,6 +4969,9 @@ struct Kept {
     /// Whether ruled lines stand where layout sets its text, which keeps
     /// its places as long as it fits the whole placeholder.
     lines: bool,
+    /// Whether its text starts where layout sets it though the body keeps
+    /// its placeholder's frame ([`Lift::There`]).
+    there: bool,
 }
 
 /// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
@@ -4867,7 +5014,7 @@ fn fit(
             if owners.len() != body.paragraphs.len() {
                 return None;
             }
-            let lifted = slide.body_frame.is_some();
+            let lifted = slide.body_frame.is_some() || kept_frames.there;
             let exact = exact_lines(body);
             let measured = Measured {
                 exact: &exact,
@@ -5609,18 +5756,18 @@ fn margin_frames(
             };
             let across = |v: Abs| (emu(v) as f64 * scale.0).round() as i64;
             let down = |v: Abs| (emu(v) as f64 * scale.1).round() as i64;
-            let x = (across(body.origin.x) - INSET_X).max(0);
+            let x = across(body.origin.x) - INSET_X;
             let right = across(body.origin.x + body.size.width) + INSET_X;
             let top = down(body.origin.y);
             let height = down(body.size.height);
             // A stretch of the page's body, in thousandths of it.
             let part = |from: i64, to: i64| {
-                let y = (top + height * from / 1000 - INSET_Y).max(0);
+                let y = top + height * from / 1000 - INSET_Y;
                 let foot = (top + height * to / 1000 + INSET_Y).min(end);
                 Frame {
                     x,
                     y,
-                    width: right.min(size.0) - x,
+                    width: right - x,
                     height: (foot - y).max(1),
                 }
             };
@@ -5660,9 +5807,22 @@ fn frame_of_area(area: &folio_core::pipeline::slides::Area, size: (i64, i64)) ->
     }
 }
 
-/// Where the area `name` of a layout is, if the layout has it.
+/// The text box whose text is on the edges of `area`: the area and
+/// PowerPoint's insets around it, past the slide's edge where the area is at
+/// it (D-1903-1).
+fn text_box(area: Frame) -> Frame {
+    Frame {
+        x: area.x - INSET_X,
+        y: area.y - INSET_Y,
+        width: area.width + 2 * INSET_X,
+        height: area.height + 2 * INSET_Y,
+    }
+}
+
+/// The text box of the area `name` of a layout, if the layout has it.
 fn area_frame(layout: &SlideLayout, name: &str, size: (i64, i64)) -> Option<Frame> {
-    layout.area(name).map(|area| frame_of_area(area, size))
+    let area = layout.area(name)?;
+    Some(text_box(frame_of_area(area, size)))
 }
 
 /// The placeholder each area of a slide's layout fills, and its frame (SPEC
@@ -5754,14 +5914,23 @@ fn layouts(sheet: &[SlideLayout], size: (i64, i64)) -> (Vec<Layout>, HashMap<Eco
         let placeholders = layout
             .areas
             .iter()
-            .map(|area| LayoutPlaceholder {
-                kind: match area.name.as_str() {
+            .map(|area| {
+                let kind = match area.name.as_str() {
                     "title" => PlaceholderKind::Title,
                     "body" => PlaceholderKind::Body,
                     "picture" => PlaceholderKind::Picture,
                     other => PlaceholderKind::Other(other.to_owned()),
-                },
-                frame: frame_of_area(area, size),
+                };
+                let frame = frame_of_area(area, size);
+                LayoutPlaceholder {
+                    // A picture fills its placeholder; text stands inside
+                    // PowerPoint's insets.
+                    frame: match kind {
+                        PlaceholderKind::Picture => frame,
+                        _ => text_box(frame),
+                    },
+                    kind,
+                }
             })
             .collect();
         let made = Layout {
@@ -9726,21 +9895,21 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                left: None,
                                 right: None,
                             });
                         }
                         table_rows.push((370_840, cells));
                     }
+                    let mut table = Table {
+                        columns: vec![0; columns],
+                        rows: table_rows,
+                        header: *header_rows > 0,
+                    };
+                    grid::own_weight(&mut table);
                     free.push(Free {
                         location: owner.location,
-                        kind: FreeKind::Table(
-                            Table {
-                                columns: vec![0; columns],
-                                rows: table_rows,
-                                header: *header_rows > 0,
-                            },
-                            grid::TableCells::default(),
-                        ),
+                        kind: FreeKind::Table(table, grid::TableCells::default()),
                     });
                     self.pending = pending;
                     self.owners = owners;
@@ -10892,6 +11061,7 @@ impl<'a> Cx<'a> {
                     colspan: place.colspan as u32,
                     rowspan: place.rowspan as u32,
                     top: None,
+                    left: None,
                     right: None,
                 });
             }
@@ -10903,13 +11073,18 @@ impl<'a> Cx<'a> {
                 folio_core::layout::BlockBox::for_office(&cell.style, self.props, cell.span);
             let ends = col + place.colspan >= columns;
             covered |= ends && grid::reaches(&boxed);
-            let sides = [&boxed.border.left, &boxed.border.right];
-            let borders = sides.into_iter().flatten().map(|s| s.thickness);
+            let border = |side: &Option<folio_component::Stroke>| {
+                side.as_ref().map_or(Abs::zero(), |s| s.thickness)
+            };
             placed.push(grid::TablePlace {
                 row,
                 col,
                 ends,
-                insets: borders.fold(boxed.padding.left + boxed.padding.right, |a, b| a + b),
+                insets: (
+                    boxed.padding.left + border(&boxed.border.left),
+                    boxed.padding.right + border(&boxed.border.right),
+                ),
+                whole: None,
                 at: cell.location,
                 owners: texts,
                 over,
@@ -10946,6 +11121,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                left: None,
                                 right: None,
                             })
                         })
@@ -10953,14 +11129,13 @@ impl<'a> Cx<'a> {
                 )
             })
             .collect();
-        (
-            Table {
-                columns: vec![0; columns],
-                rows,
-                header: header_rows > 0,
-            },
-            cells,
-        )
+        let mut table = Table {
+            columns: vec![0; columns],
+            rows,
+            header: header_rows > 0,
+        };
+        grid::own_weight(&mut table);
+        (table, cells)
     }
 }
 

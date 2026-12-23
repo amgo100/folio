@@ -94,8 +94,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="822960"/>
-            <a:ext cx="7315200" cy="822960"/>
+            <a:off x="640080" y="777240"/>
+            <a:ext cx="7498080" cy="914400"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -126,8 +126,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="1920240"/>
-            <a:ext cx="6827520" cy="3840480"/>
+            <a:off x="640080" y="1874520"/>
+            <a:ext cx="7010400" cy="3931920"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -560,8 +560,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="342900"/>
-            <a:ext cx="7315200" cy="411480"/>
+            <a:off x="640080" y="297180"/>
+            <a:ext cx="7498080" cy="502920"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -587,8 +587,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="822960"/>
-            <a:ext cx="7315200" cy="822960"/>
+            <a:off x="640080" y="777240"/>
+            <a:ext cx="7498080" cy="914400"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -614,8 +614,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="1920240"/>
-            <a:ext cx="6827520" cy="3840480"/>
+            <a:off x="640080" y="1874520"/>
+            <a:ext cx="7010400" cy="3931920"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -641,8 +641,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="8046720" y="1920240"/>
-            <a:ext cx="3413760" cy="3840480"/>
+            <a:off x="7955280" y="1874520"/>
+            <a:ext cx="3596640" cy="3931920"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -668,8 +668,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="8778240" y="342900"/>
-            <a:ext cx="2682240" cy="1303020"/>
+            <a:off x="8686800" y="297180"/>
+            <a:ext cx="2865120" cy="1394460"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -695,8 +695,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="6035040"/>
-            <a:ext cx="10728960" cy="548640"/>
+            <a:off x="640080" y="5989320"/>
+            <a:ext cx="10911840" cy="640080"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -751,8 +751,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="822960"/>
-            <a:ext cx="10728960" cy="822960"/>
+            <a:off x="640080" y="777240"/>
+            <a:ext cx="10911840" cy="914400"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -778,8 +778,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="1920240"/>
-            <a:ext cx="10728960" cy="4389120"/>
+            <a:off x="640080" y="1874520"/>
+            <a:ext cx="10911840" cy="4480560"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1129,7 +1129,7 @@
         <p:spPr/>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit fontScale="90000" lnSpcReduction="20000"/>
+            <a:normAutofit fontScale="95000"/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
@@ -1157,7 +1157,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8099280" y="1978820"/>
-            <a:ext cx="3308640" cy="3781900"/>
+            <a:ext cx="3308640" cy="3827620"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1967,7 +1967,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
+                        <a:rPr b="0" lang="en-GB" sz="2000">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -1977,7 +1977,7 @@
                         </a:rPr>
                         <a:t>Force</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
+                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -1998,7 +1998,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
+                        <a:rPr b="0" lang="en-GB" sz="2000">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -2008,7 +2008,7 @@
                         </a:rPr>
                         <a:t>Distance</a:t>
                       </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
+                      <a:endParaRPr b="0" lang="en-GB" sz="2000">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>

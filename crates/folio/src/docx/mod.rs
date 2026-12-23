@@ -251,6 +251,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         lined: Default::default(),
         shifted: Default::default(),
         apart: Vec::new(),
+        drawn_past: Vec::new(),
         displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
@@ -687,6 +688,10 @@ struct Cx<'a> {
     /// The drafts of the ruled lines that end a little earlier than those
     /// beside them ([`styles::SHIFT`]).
     apart: Vec<usize>,
+    /// The drafts of templates' rules and of ruled lines with nothing over
+    /// them, which stand in by what Word draws their rules past them
+    /// (D-1924-1).
+    drawn_past: Vec<usize>,
     /// Whether the last ruled line of each story so far ends that much
     /// earlier.
     shifted: HashMap<styles::Story, bool>,

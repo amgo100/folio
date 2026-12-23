@@ -452,6 +452,7 @@ export class StudioWindow {
       ask: (question, value) => this.askDialog.ask(question, value),
       confirm: (question) => this.askDialog.confirm(question),
       status: (text) => this.status(text),
+      statusLater: () => this.statusLater(),
       onError: (e) => this.status(e instanceof Error ? e.message : String(e)),
       moving: (path, on) => {
         if (on) this.moving.add(path);
@@ -1024,25 +1025,29 @@ export class StudioWindow {
   private async receive(change: BufferChange): Promise<void> {
     const session = this.session;
     if (!session) return;
+    let news: string | null = null;
     if (change.kind === "saved" && change.event) {
       this.saved.set(change.path, change.event.state.revision);
     } else if (change.event && (change.kind === "edit" || change.kind === "reload")) {
       await receive(session, change);
       if (change.kind === "reload") {
         this.saved.set(change.path, change.event.state.revision);
-        this.status(`${change.path} changed on disk and was reloaded.`);
+        news = `${change.path} changed on disk and was reloaded.`;
       }
     } else if (change.kind === "settings") {
       await this.settingsChanged();
     } else if (change.kind === "files") {
       this.refreshDataFiles();
     } else if (change.kind === "conflict") {
-      this.status(`${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`);
+      news = `${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`;
     } else if (change.kind === "removed") {
       // A file this window renamed or deleted is not news.
-      if (!this.moving.delete(change.path)) this.status(`${change.path} was removed from disk.`);
+      if (!this.moving.delete(change.path)) news = `${change.path} was removed from disk.`;
     }
+    // Said after the document's state, which takes the same place.
     this.showState();
+    if (news !== null) this.status(news);
+    if (change.kind === "conflict") this.conflict = change.path;
   }
 
   /**
@@ -1791,12 +1796,32 @@ export class StudioWindow {
     element("save-state").textContent = state;
     element("build-state").dataset.state = this.session === null ? "none" : this.session.laidOut ? "built" : "building";
     const pages = this.session?.view().lists.length ?? 0;
-    if (!this.session?.laidOut) return;
-    this.status(`${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`);
+    // A conflict stays in view until its edits are saved or undone, here or
+    // in another window.
+    if (this.conflict !== null && !modified.includes(this.conflict)) this.conflict = null;
+    if (!this.session?.laidOut || this.conflict !== null) return;
+    // The document's state, not a message: `statusLater` does not count it.
+    element("status").textContent = `${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`;
   }
 
+  /** Counts messages, each finished step's from when it finished. */
+  private messages = 0;
+
+  /** The file whose conflict with the disk the status bar shows, until another message. */
+  private conflict: string | null = null;
+
   status(text: string): void {
+    this.messages += 1;
+    this.conflict = null;
     element("status").textContent = text;
+  }
+
+  /** Says a finished step's status later, unless a newer message or finished step came since this call (#1930). */
+  private statusLater(): (text: string) => void {
+    const at = ++this.messages;
+    return (text) => {
+      if (this.messages === at) this.status(text);
+    };
   }
 
   /** What the window shows, for tests and the developer tools. */

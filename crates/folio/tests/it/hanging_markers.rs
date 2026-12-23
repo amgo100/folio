@@ -240,3 +240,42 @@ fn right_to_left_items_keep_their_markers_in_the_line_and_no_gutter() {
     assert!(text.paragraphs.iter().all(|p| p.hang.is_none()));
     assert_eq!(runs(&hung), runs(&inside));
 }
+
+#[test]
+fn an_element_with_a_template_has_no_gutter() {
+    // The template says where the number stands (D-1924-1).
+    let left = |template: &str| {
+        let w = world(
+            "#element task() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+             #task[Alpha]\n",
+            &format!(
+                "task {{ numbering: \"1\"; marker-position: hanging 20pt; }}\n\
+                 task > grid > cell {{ padding: 0pt; }}\n\
+                 render task {{ {template} }}\n"
+            ),
+        );
+        at(&runs(&w), "Alpha").0
+    };
+    assert!(close(
+        left("body: grid(counter(), slot(), columns: 30pt 1fr);"),
+        30.0
+    ));
+    // Nor one that shows no number, as no marker is set.
+    assert!(close(left("body: box(slot());"), 0.0));
+    // A backdrop alone leaves the content, and its gutter, as they are.
+    let backdrop = "backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%)));";
+    assert!(close(left(backdrop), 20.0));
+}
+
+#[test]
+fn a_placeholder_for_an_element_with_a_template_keeps_the_gutter() {
+    // No template shows it, and its marker is set beside the text (D-1924-1).
+    let w = world(
+        "#element task() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+         #task[Alpha]\n",
+        "task { numbering: \"1\"; marker-position: hanging 20pt;\n\
+               display: placeholder(\"Withheld\"); }\n\
+         render task { body: grid(counter(), slot(), columns: 30pt 1fr); }\n",
+    );
+    assert!(close(at(&runs(&w), "Withheld").0, 20.0));
+}
