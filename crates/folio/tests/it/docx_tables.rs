@@ -137,6 +137,56 @@ fn a_grid_has_the_columns_of_its_own_pages_body() {
     }
 }
 
+/// On a page in columns, a table is as wide as its column, a float set
+/// across them as the page's body, and after them as the body again
+/// (D-1943-1, #1943).
+#[test]
+fn a_grid_in_columns_is_as_wide_as_its_column() {
+    let grid = "#grid(column-tracks: (1fr, 1fr))[\n | Length | Period |\n]\n\n";
+    let mut world = world(
+        "page.landscape { page-size: A4 landscape; margin-inner: 25mm; margin-outer: 25mm;\n\
+         columns: 2; column-gap: 7mm; }\n\
+         section.wide { break-before: page(landscape); }\n\
+         section.set { columns: 2; column-gap: 10mm; }\n\
+         figure.across { float-area: page; placement: top; }\n",
+        &format!(
+            "{grid}#section(class: \"wide\")[\n{grid}\n]\n\n#section(class: \"set\")[\n{grid}\n\
+             #figure(class: \"across\")[\n{grid}\n]\n]\n\n{grid}"
+        ),
+    );
+    world
+        .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
+        .unwrap();
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found: Vec<u32> = (tables(&document).into_iter())
+        .map(|table| columns(table).iter().sum())
+        .collect();
+    // Of 160 mm, a column of (247 - 7) / 2 and of (160 - 10) / 2 mm.
+    let wanted = [9071_u32, 6803, 4252, 9071, 9071];
+    assert_eq!(found.len(), wanted.len(), "{found:?}");
+    for (width, wanted) in found.iter().zip(wanted) {
+        assert!(width.abs_diff(wanted) <= 4, "{found:?}");
+    }
+}
+
+/// A grid in another's cell starts no page there, whatever master it names:
+/// it stays as wide as its cell.
+#[test]
+fn a_grid_in_a_cell_keeps_to_the_page_around_it() {
+    let world = world(
+        "page.landscape { page-size: A4 landscape; margin-inner: 25mm; margin-outer: 25mm; }\n\
+         grid.wide { break-before: page(landscape); }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[Outer]\n\
+         #cell[#grid(class: \"wide\", column-tracks: (1fr, 1fr))[\n | Length | Period |\n]]\n]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let widths = columns(&document);
+    assert_eq!(widths.len(), 4, "{document}");
+    assert!(widths[2] + widths[3] <= widths[1], "{widths:?}");
+}
+
 /// The tables of a document.
 fn tables(document: &str) -> Vec<&str> {
     let ends = document.split("</w:tbl>");

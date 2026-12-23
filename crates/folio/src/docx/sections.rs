@@ -101,8 +101,8 @@ pub(super) struct Tracker<'a> {
     /// The blocks of the body whose page is the document's own master's,
     /// each with whether layout sets the columns there as one ([`begin`]).
     runs: HashMap<Location, bool>,
-    /// From the draft at each index on, the width of the body of the master
-    /// its blocks are on; the document's own before the first.
+    /// From the draft at each index on, the width layout sets its blocks in
+    /// ([`body_at`]); the document's own before the first.
     bodies: Vec<(usize, Abs)>,
     /// The column sets and spanning blocks being written, outermost
     /// first: each the columns of the blocks inside it (`None` for one
@@ -157,18 +157,24 @@ fn use_master(cx: &mut Cx<'_>) {
     cx.page = setup(&master, style, styled);
     let columns = own_columns(cx);
     cx.width = column_width(master.body.size.width, columns);
-    let from = cx.drafts.len();
-    cx.sections.bodies.push((from, master.body.size.width));
     super::grid::master(cx, master.grid.map(|g| g.step));
 }
 
-/// The width of the body of the master the draft at `index` is on.
+/// Notes that layout sets the blocks written from now on in lines of a body
+/// `width` wide ([`body_at`]).
+fn note_body(cx: &mut Cx<'_>, width: Abs) {
+    cx.sections.bodies.push((cx.drafts.len(), width));
+}
+
+/// The width that stands for the body's in the layout of the draft at
+/// `index` (D-1943-1): that of the body of the master it is on, or of a
+/// column where that page or a set around it has columns.
 pub(super) fn body_at(cx: &Cx<'_>, index: usize) -> Abs {
     let bodies = &cx.sections.bodies;
     let at = bodies.partition_point(|(from, _)| *from <= index);
     match at.checked_sub(1) {
         Some(at) => bodies[at].1,
-        None => own_body(cx.sections.styled),
+        None => body_width(cx.sections.styled),
     }
 }
 
@@ -413,6 +419,8 @@ pub(super) struct Entered {
     from: usize,
     /// Whether it opened a column set or a spanning block.
     set: bool,
+    /// The width layout sets the blocks after it in ([`body_at`]).
+    outer: Option<Abs>,
 }
 
 impl Entered {
@@ -429,6 +437,7 @@ impl Entered {
             named: false,
             from,
             set: false,
+            outer: None,
         }
     }
 }
@@ -448,9 +457,21 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
         cx.sections.one = vec![one];
         turned = true;
         use_master(cx);
+        note_body(cx, cx.width);
     }
+    let outer = body_at(cx, from);
+    let floats = |b: &TextBlock| super::drawing::float_kind(cx, b).is_some();
+    let floated = floats(block);
+    // Layout starts no page of another master for what is in a cell, a float
+    // or a note.
+    let paged = !cx.note_style
+        && cx.cell.1 == 0
+        && cx.render.floats.open == 0
+        && !floated
+        && !block.margin
+        && !cx.enclosing.iter().any(|b| b.margin || floats(b));
     match block.style.value(props, props.builtin("break-before")) {
-        Some(Value::Call(..)) => {
+        Some(Value::Call(..)) if paged => {
             if let Some(master) = self::named(props, block) {
                 // In the one column of another master's page, however deep.
                 let depth = cx.sections.stack.len();
@@ -477,6 +498,19 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
         _ => {}
     }
     let set = !cx.note_style && cx.cell.1 == 0 && enter_set(cx, block);
+    if set || named {
+        note_body(cx, cx.width);
+    } else if floated
+        && current_columns(cx).is_some()
+        && matches!(
+            block.style.value(props, props.builtin("float-area")),
+            Some(Value::Keyword(k)) if k.as_str() == "page"
+        )
+    {
+        // Such a float is as wide as the page's body, not as a column.
+        let across = across(cx);
+        note_body(cx, across);
+    }
     if named || turned || start.is_some() || set {
         let master = cx.sections.stack.last().cloned();
         let columns = set_now(cx);
@@ -487,7 +521,12 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
             set: columns,
         });
     }
-    Entered { named, from, set }
+    Entered {
+        named,
+        from,
+        set,
+        outer: Some(outer),
+    }
 }
 
 /// Notes the section a run-in element starts (`break-before: odd-page` or
@@ -550,22 +589,24 @@ fn enter_set(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     if spans && around.is_some() && !block.float {
         // Across the set: as wide as the set's own blocks are together.
         let outer = cx.width;
-        let across = match cx.sections.sets.last() {
-            Some((_, width)) => *width,
-            None => {
-                let styled = cx.sections.styled;
-                let name = cx.sections.stack.last().map(EcoString::as_str);
-                PageMaster::of(&styled.master(name, false, false).page, props)
-                    .body
-                    .size
-                    .width
-            }
-        };
+        let across = across(cx);
         cx.sections.sets.push((None, outer));
         cx.width = across;
         return true;
     }
     false
+}
+
+/// How wide the blocks of the column set or columned page the blocks
+/// written now are in are together.
+fn across(cx: &Cx<'_>) -> Abs {
+    if let Some((_, width)) = cx.sections.sets.last() {
+        return *width;
+    }
+    let styled = cx.sections.styled;
+    let name = cx.sections.stack.last().map(EcoString::as_str);
+    let page = &styled.master(name, false, false).page;
+    PageMaster::of(page, &styled.properties).body.size.width
 }
 
 /// Notes a block that ends: the master after it, and the drafts of a
@@ -591,6 +632,11 @@ pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered)
             start: None,
             set,
         });
+    }
+    if let Some(outer) = entered.outer
+        && body_at(cx, to) != outer
+    {
+        note_body(cx, outer);
     }
     if !cx.note_style && block.part.is_none() && sets_mark(cx, block) {
         // Its first paragraph of text, as the core takes a mark's text

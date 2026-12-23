@@ -1032,7 +1032,8 @@ fn formula_room(
 }
 
 /// The columns, cells' places, rows and header rows of a grid, as the
-/// last layout pass lays it out in the body of the master it is on; where layout has no grid, its places as
+/// last layout pass lays it out in the body of the master it is on; where
+/// layout has no grid, its places as
 /// layout counts them and columns of equal widths.
 fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
     let body = super::sections::body_at(cx, cx.drafts.len());
