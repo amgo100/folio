@@ -283,13 +283,15 @@ pub fn point_text(x: f64, y: f64) -> EcoString {
 }
 
 /// The own points a `#draw` call gives (SPEC §7.1), as [`own_points`] reads
-/// them: for each, whether it is written, and as a literal, which a drag
-/// may replace.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// them: for each, `None` where the call does not give it, so that a drag
+/// adds it, else whether it is a literal, which a drag replaces. One that a
+/// spread (`draw(..options)`) may give is no literal, nor is either of a
+/// drawing that no call of `draw` itself makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OwnPoints {
-    /// `center: (x, y)`: `None` where the call does not give it.
+    /// `center: (x, y)`.
     pub center: Option<bool>,
-    /// `baseline: y`: `None` where the call does not give it.
+    /// `baseline: y`.
     pub baseline: Option<bool>,
 }
 
@@ -298,13 +300,17 @@ pub struct OwnPoints {
 pub fn own_points(root: &SyntaxNode, text: &str, draw: Range<usize>) -> OwnPoints {
     let root = LinkedNode::new(root);
     let Some(call) = draw_call(&root, text, &(draw.start..draw.start)) else {
-        return OwnPoints::default();
+        return OwnPoints {
+            center: Some(false),
+            baseline: Some(false),
+        };
     };
-    let (_, named) = args(&call);
+    let (positional, named) = args(&call);
+    let spread = (positional.iter().any(|a| a.kind() == SyntaxKind::Spread)).then_some(false);
     let field = |name: &str| named.iter().find(|(n, _)| n == name).map(|(_, v)| v);
     OwnPoints {
-        center: field("center").map(|v| point(v).value.is_some()),
-        baseline: field("baseline").map(|v| number(v).is_some()),
+        center: field("center").map(|v| point(v).value.is_some()).or(spread),
+        baseline: field("baseline").map(|v| number(v).is_some()).or(spread),
     }
 }
 

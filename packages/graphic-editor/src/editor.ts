@@ -33,8 +33,8 @@ export type Drag =
   | { kind: "move"; part: number; from: [number, number]; moved: [number, number] }
   | { kind: "label"; part: number; from: PagePoint; to: PagePoint }
   | { kind: "create" }
-  /** The drawing's own centre or baseline; `at` null until one a tool places is written. */
-  | { kind: "own"; own: "center" | "baseline"; at: [number, number] | null };
+  /** The drawing's own centre or baseline, pressed at `from`; `at` null until one a tool places is written. */
+  | { kind: "own"; own: "center" | "baseline"; from: PagePoint; at: [number, number] | null };
 
 /** What the editor shows. */
 export interface GraphicEditorState {
@@ -164,7 +164,7 @@ export class GraphicEditor {
       if (this.#tool === "center" || this.#tool === "baseline") {
         const own = this.#tool;
         this.#tool = "select";
-        return this.#start(null, { kind: "own", own, at: null });
+        return this.#start(null, { kind: "own", own, from: point, at: null });
       }
       const at = snap(g, fromPage(g, point));
       if (this.#tool === "path" && this.#draft) {
@@ -179,6 +179,13 @@ export class GraphicEditor {
       this.#drag = { kind: "create" };
       this.#emit();
       return this.#drag;
+    }
+    // The marks that show go first: the selected part's points, then the
+    // drawing's own centre and baseline.
+    const chosen = this.#selected !== null ? g.parts[this.#selected] : undefined;
+    if (!chosen || pointAt(chosen, point, this.#radius) === null) {
+      const own = this.#ownAt(g, point);
+      if (own) return this.#start(null, { kind: "own", own, from: point, at: g[own]!.at });
     }
     const order = [...(this.#selected !== null ? [this.#selected] : []), ...g.parts.keys()];
     for (const index of order) {
@@ -198,15 +205,25 @@ export class GraphicEditor {
         return this.#start(labelled, { kind: "label", part: labelled, from: point, to: point });
       }
     }
-    // A part under the pointer goes before the drawing's own centre, which
-    // the tool `center` places anywhere.
     const hit = partAt(g, point, this.#tolerance);
-    const own = hit === null || g.center?.written ? ownAt(g, point, this.#radius) : null;
-    if (own && this.#selected === null) return this.#start(null, { kind: "own", own, at: snap(g, g[own]!.at) });
     this.select(hit);
     if (hit === null || !g.parts[hit]!.movable) return null;
     const from = snap(g, fromPage(g, point));
     return this.#start(hit, { kind: "move", part: hit, from, moved: [0, 0] });
+  }
+
+  /**
+   * The own point of the drawing a press takes. A centre its call does not
+   * give leaves the press to a part under it: the tool `center` places it
+   * anywhere.
+   */
+  #ownAt(g: Graphic, point: PagePoint): "center" | "baseline" | null {
+    const part = () => partAt(g, point, this.#tolerance) !== null
+      || g.parts.some((p) => pointAt(p, point, this.#radius) !== null || (p.labelBox !== null && holds(p.labelBox, point)));
+    const own = ownAt(g, point, this.#radius);
+    if (own !== "center" || g.center?.written || !part()) return own;
+    const { center: _, ...rest } = g;
+    return ownAt(rest, point, this.#radius);
   }
 
   #start(part: number | null, drag: Drag): Drag {
@@ -247,6 +264,11 @@ export class GraphicEditor {
       await this.#edit("Drag point", { op: "setPoint", point: target.range, x: at[0], y: at[1] });
       next = { ...drag, at };
     } else if (drag.kind === "own") {
+      // A press that hardly moves writes nothing, on the grid or off it.
+      // A baseline moves only up and down.
+      const across = drag.own === "center" ? point.x - drag.from.x : 0;
+      const still = Math.hypot(across, point.y - drag.from.y) < this.#tolerance;
+      if (still && drag.at === g[drag.own]?.at) return;
       const same = drag.own === "center" ? at[0] === drag.at?.[0] && at[1] === drag.at[1] : at[1] === drag.at?.[1];
       if (same) return;
       // Where the drawing is now, as for a new part.
@@ -292,14 +314,25 @@ export class GraphicEditor {
     // A primitive drawn is written once: the tool goes back to `select` at
     // once, so a second press before the core answers (a double click)
     // draws nothing more.
-    const adds = this.#drag?.kind === "create" && this.#draft !== null && this.#draft.kind !== "path";
+    const places = this.#drag?.kind === "own" && this.#drag.at === null;
+    const adds = places || (this.#drag?.kind === "create" && this.#draft !== null && this.#draft.kind !== "path");
     if (adds) {
       this.#tool = "select";
       this.#adding += 1;
     }
     return this.#run(async () => {
       // One a tool places stands where the button is released, moved or not.
-      if (this.#drag?.kind === "own" && this.#drag.at === null && point) await this.#move(point);
+      if (this.#drag?.kind === "own" && this.#drag.at === null && point) {
+        try {
+          await this.#move(point);
+        } catch (e) {
+          // Refused: the press ends all the same.
+          this.#drag = null;
+          this.#frozen = null;
+          this.#emit();
+          throw e;
+        }
+      }
       const drag = this.#drag;
       const g = this.#graphic;
       const frozen = this.#frozen ?? g;

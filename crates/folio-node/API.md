@@ -33,7 +33,7 @@ where it stands on the page (a baseline's at the left of the box), or the
 middle and the foot of its box, with `written` false. `Editor.graphicEdit`
 takes `{ op: "setCenter", draw, x, y }` and `{ op: "setBaseline", draw, y }`,
 which write `center: (x, y)` and `baseline: y` on the `#draw` call at `draw`;
-refused where `draggable` is false: one written as an expression, or a
+refused where `draggable` is false: one written as an expression or given by a spread, or a
 drawing in a function, loop or `#let`. Breaks nothing.
 
 ## 0.2.52

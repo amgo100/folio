@@ -403,7 +403,8 @@ fn a_drawings_own_centre_and_baseline_are_written_by_dragging() {
     let corner = g.to_page([3.0, 1.5]);
     assert!(drawn_points(&world).iter().any(|p| close(*p, corner)));
 
-    // One written as an expression, and one of a drawing a function makes.
+    // One written as an expression, one a spread gives, that of a drawing a
+    // function makes, and that of a call of another name.
     for (source, at) in [
         (
             "#let y = 1\n#draw(baseline: y, center: (0, y))[#arrow((0, 0), (1, 0))]\n",
@@ -412,6 +413,14 @@ fn a_drawings_own_centre_and_baseline_are_written_by_dragging() {
         (
             "#let f() = draw(baseline: 1)[#arrow((0, 0), (1, 0))]\n#f()\n",
             "draw(",
+        ),
+        (
+            "#let o = (baseline: 1)\n#draw(..o)[#arrow((0, 0), (1, 0))]\n",
+            "draw(",
+        ),
+        (
+            "#let fig = draw.with(baseline: 1)\n#fig[#arrow((0, 0), (1, 0))]\n",
+            "fig[",
         ),
     ] {
         world.set_source("main.fol", source).unwrap();

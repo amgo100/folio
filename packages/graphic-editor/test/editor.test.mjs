@@ -334,6 +334,35 @@ test("the own centre and baseline are dragged, or placed by their tools", async 
   assert.equal(editor.pointerDown(0, inBlock).own, "center");
   await editor.pointerUp(inBlock);
   assert.equal(core.calls.length, 0);
+  // With a part selected too, and over a part's own point, where the cross shows.
+  const tail = reaction.points[0].page;
+  ({ core, editor } = await make({ ...unset, center: own([1.5, 1.5], tail, { written: true }) }));
+  editor.select(0);
+  assert.equal(editor.pointerDown(0, tail).own, "center");
+  await editor.pointerUp();
+  editor.select(1);
+  assert.equal(editor.pointerDown(0, tail).kind, "point", "the selected part's point shows over it");
+  await editor.pointerUp();
+  // One off the grid goes to the grid value beside it.
+  const off = { x: frame.x, y: toPage(graphic, [0, 0.25]).y };
+  ({ core, editor } = await make({ ...unset, baseline: own([0, 0.25], off, { written: true }) }));
+  editor.pointerDown(0, { x: frame.x - 5, y: off.y });
+  await editor.pointerMove({ x: frame.x - 5, y: off.y + 1 });
+  assert.equal(core.calls.length, 0, "a press that hardly moves writes nothing");
+  await editor.pointerMove(toPage(graphic, [-0.2, 0.4]));
+  await editor.pointerUp();
+  assert.deepEqual(core.calls.map((c) => c.op.y), [0.4]);
+  // One placed and refused leaves nothing held, and a press before the
+  // core answers does nothing.
+  ({ core, editor } = await make(unset));
+  core.edit = async () => { throw new Error("refused"); };
+  editor.setTool("center");
+  editor.pointerDown(0, inBlock);
+  const placed = editor.pointerUp(inBlock);
+  assert.equal(editor.pointerDown(0, tail), null);
+  await assert.rejects(placed, /refused/);
+  assert.equal(editor.state.drag, null);
+  assert.equal(editor.state.adding, false);
   // One the source computes is neither dragged nor placed.
   ({ core, editor } = await make({ ...unset, center: own([1, 0.5], inBlock, { written: true, draggable: false }) }));
   assert.equal(editor.pointerDown(0, inBlock).kind, "move");
