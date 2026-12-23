@@ -9,7 +9,7 @@ use folio_ooxml::ZipOptions;
 use folio_ooxml::docx::drawing::{Anchored, Distance, Floated, Position, Relative, Wrap, WrapText};
 use folio_ooxml::docx::{
     BuiltinStyle, Docx, DocxTemplate, Footnote, Inline, NoteFormat, NoteMark, NoteNumbering,
-    Paragraph, Restart, Run, Section, read_dotx,
+    NoteSeparator, Paragraph, Restart, Run, Section, read_dotx,
 };
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
 use folio_ooxml::template::Limits;
@@ -209,4 +209,46 @@ fn footnotes_on_a_template_keep_their_styles() {
     );
     let footnotes = part(&parts, "word/footnotes.xml");
     assert!(footnotes.contains(r#"<w:pStyle w:val="FootnoteText"/>"#));
+}
+
+#[test]
+fn the_line_above_the_notes_says_where_it_stands() {
+    let separators = |docx: Docx| {
+        let written = docx.write(&ZipOptions::default()).unwrap();
+        let parts = parts(&written.bytes);
+        let footnotes = part(&parts, "word/footnotes.xml").to_owned();
+        let end = footnotes.find(r#"<w:footnote w:id="1">"#).unwrap();
+        footnotes[..end].to_owned()
+    };
+    // Whatever `Normal` is, and for the notes that go on from another page.
+    let plain = separators(document());
+    assert_eq!(
+        plain.matches(r#"<w:jc w:val="left"/>"#).count(),
+        2,
+        "{plain}"
+    );
+    let level = r#"<w:ind w:left="0" w:right="0" w:firstLine="0"/>"#;
+    assert_eq!(plain.matches(level).count(), 2, "{plain}");
+    let right = separators(Docx {
+        footnote_separator: NoteSeparator {
+            right: true,
+            inset: Some(3000),
+            height: 100,
+            continued: 80,
+            ..NoteSeparator::default()
+        },
+        ..document()
+    });
+    // Each as high as asked, both lines 6pt below the text, by lowering
+    // them by what their paragraphs lack.
+    for (before, lowered) in [(80, 8), (60, 10)] {
+        let spacing = format!(r#"<w:spacing w:before="{before}" w:after="0" w:line="20""#);
+        let position = format!(r#"<w:position w:val="-{lowered}"/>"#);
+        assert!(
+            right.contains(&spacing) && right.contains(&position),
+            "{right}"
+        );
+    }
+    let inset = r#"<w:ind w:left="3000" w:right="0" w:firstLine="0"/><w:jc w:val="right"/>"#;
+    assert_eq!(right.matches(inset).count(), 2, "{right}");
 }

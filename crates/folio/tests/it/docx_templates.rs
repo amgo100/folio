@@ -768,14 +768,22 @@ fn normal_is_not_framed_by_most_paragraphs() {
 }
 
 /// A template's rule is as wide as the text around it: in padding, beside a
-/// frame's side, and in padding inside that, which moves no side.
+/// frame's side, and in padding inside that, which moves no side. Outside a
+/// frame its paragraph stands in by the 1.5pt Word draws it past (D-1924-1), and
+/// a twentieth of a point, so that Word joins it to no ruled line beside it.
 #[test]
 fn a_rule_is_as_wide_as_the_text_around_it() {
-    for style in [
-        "note { padding-start: 40pt; padding-end: 30pt; }",
-        "note { border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt; }",
-        "note { border-left: 1pt solid #000000; padding: 0pt 0pt 0pt 9pt; }\n\
+    for (style, past) in [
+        ("note { padding-start: 40pt; padding-end: 30pt; }", 30),
+        (
+            "note { border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt; }",
+            0,
+        ),
+        (
+            "note { border-left: 1pt solid #000000; padding: 0pt 0pt 0pt 9pt; }\n\
          note > box { padding-start: 30pt; }",
+            0,
+        ),
     ] {
         let (document, styles, _) = compile(&world(
             &format!("{style}\nrender note {{ body: box(slot(a) rule(0.4pt) slot(b)); }}\n"),
@@ -787,7 +795,7 @@ fn a_rule_is_as_wide_as_the_text_around_it() {
             let (left, rest) = rest.split_once('"').unwrap();
             let right = rest.strip_prefix(" w:right=\"");
             let right = right.map_or("0", |rest| rest.split('"').next().unwrap());
-            (left.to_owned(), right.to_owned())
+            (left.parse::<i32>().unwrap(), right.parse::<i32>().unwrap())
         };
         let blocks = top_level(&document);
         let rule = (blocks.iter())
@@ -795,12 +803,42 @@ fn a_rule_is_as_wide_as_the_text_around_it() {
             .unwrap_or_else(|| panic!("no rule: {blocks:#?}"));
         let above = blocks.iter().find(|b| text(b) == "Above.").unwrap();
         let framed = style_of(&styles, paragraph_styles(above)[0]);
+        let (left, right) = indent(framed);
         assert_eq!(
             indent(rule),
-            indent(framed),
+            (left + past + i32::from(past > 0), right + past),
             "{style}: {rule}\n{above}\n{framed}"
         );
     }
+}
+
+/// A rule above an answer's lines is no line of theirs to Word, which draws
+/// paragraphs of the same borders and indents as one group; one in a fill is
+/// as wide as the fill.
+#[test]
+fn a_rule_stands_apart_from_answer_lines_and_fills_its_background() {
+    let indent = |style: &str| {
+        let (document, ..) = compile(&world(
+            &format!("{style}\nrender note {{ body: slot(a) rule() slot(b); }}\n"),
+            "#element note() { kind: block\n body: slots(a: blocks, b: blocks) }\n\n\
+             #note[#a[Above.] #b[#figure(class: \"lines\")[]]]\n",
+        ));
+        let blocks = top_level(&document);
+        let lines: Vec<String> = (blocks.iter())
+            .filter(|b| text(b).is_empty() && b.contains("<w:bottom "))
+            .map(|b| {
+                let ind = b.split_once("<w:ind ").map_or("", |(_, rest)| rest);
+                ind.split("/>").next().unwrap().to_owned()
+            })
+            .collect();
+        assert!(!lines.is_empty(), "{document}");
+        lines
+    };
+    let lines = indent("figure.lines { display: space; rule-lines: 2; }");
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert_ne!(lines[0], lines[1]);
+    let filled = indent("note { background: #eeeeee; }");
+    assert_eq!(filled, [""]);
 }
 
 /// A trailer hung in the padding of a block around its paragraph takes the

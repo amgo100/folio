@@ -95,6 +95,19 @@ fn shape<'a>(slide: &'a str, text: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no shape holds {text}: {slide}"))
 }
 
+/// The top and the height of the body `shape` of a slide, in points: its
+/// own, or where it has none its layout's, the declared area of [`STYLES`]
+/// (75pt down, 195pt tall) with PowerPoint's insets around it.
+fn stretch(shape: &str) -> [f64; 2] {
+    match shape.contains("<p:spPr/>") {
+        true => [71.4, 202.2],
+        false => {
+            let [_, top, _, height] = frame(shape);
+            [top, height]
+        }
+    }
+}
+
 /// The left, top, width and height of the first frame in `xml`, in points.
 fn frame(xml: &str) -> [f64; 4] {
     let xml = xml.split("<a:xfrm>").nth(1);
@@ -146,7 +159,11 @@ fn a_title_ends_above_the_content_below_it() {
         .next()
         .unwrap();
     let below = below.parse::<f64>().unwrap() / 12700.0;
-    assert!(top + height <= below + 0.01, "{top} + {height} > {below}");
+    // Its text's room, above PowerPoint's inset.
+    assert!(
+        top + height - 3.6 <= below + 0.01,
+        "{top} + {height} > {below}"
+    );
     assert!(height >= 16.0, "{height}");
 }
 
@@ -619,11 +636,17 @@ fn first_baseline(slide: &str, text: &str) -> f64 {
     let inset = shape.split("tIns=\"").nth(1).map_or(3.6, |inset| {
         inset.split('"').next().unwrap().parse::<f64>().unwrap() / 12700.0
     });
-    frame(shape)[1] + inset + DROP
+    stretch(shape)[0] + inset + DROP
 }
 
 fn close(a: f64, b: f64) {
     assert!((a - b).abs() < 0.3, "{a} is not {b}");
+}
+
+/// Within the 1pt that text may stand from where layout sets it and leave
+/// its placeholder where the slide's layout puts it.
+fn near(a: f64, b: f64) {
+    assert!((a - b).abs() < 1.0, "{a} is not {b}");
 }
 
 #[test]
@@ -648,10 +671,10 @@ fn text_around_a_formula_stands_on_layouts_baselines() {
         let world = world(&style, text);
         let slide = slides(&world).remove(0);
         let above = first_baseline(&slide, "Above");
-        close(above, baseline(&world, "Above"));
+        near(above, baseline(&world, "Above"));
         // One line of 13.2pt, then the room of the formula.
         let room = space_before(shape(&slide, "Below"), "Below").expect("the formula's room");
-        close(
+        near(
             above + 13.2 + f64::from(room) / 100.0,
             baseline(&world, "Below"),
         );
@@ -706,7 +729,7 @@ fn stands_around_a_formula(styles: &str, above: &str, word: &str, size: f64, rai
     let slide = slides(&world).remove(0);
     let share = size / 11.0;
     let top = first_baseline(&slide, word) - DROP;
-    close(top + raised + DROP * share, baseline(&world, word));
+    near(top + raised + DROP * share, baseline(&world, word));
 }
 
 #[test]
@@ -1072,7 +1095,7 @@ fn words_beside_a_figures_image_are_on_the_slide() {
     // of an exact spacing down its line.
     let spacing = line.split("<a:lnSpc><a:spcPts val=\"").nth(1).unwrap();
     let spacing = spacing.split('"').next().unwrap().parse::<f64>().unwrap() / 100.0;
-    let baseline = frame(body)[1] + 3.6 + 0.75 * spacing;
+    let baseline = stretch(body)[0] + 3.6 + 0.75 * spacing;
     let foot = picture[1] + picture[3];
     assert!((baseline - foot).abs() < 1.0, "{baseline} {picture:?}");
 }
@@ -1142,7 +1165,7 @@ fn words_between_a_figures_images_stand_between_them() {
         panic!("{pictures:?}");
     };
     let body = shape(&slide, "Between");
-    let top = frame(body)[1] + 3.6;
+    let top = stretch(body)[0] + 3.6;
     assert!(
         top > first[1] + first[3] - 1.0 && top + 11.0 < second[1],
         "{top} {pictures:?}"
@@ -1238,7 +1261,7 @@ fn words_in_a_cell_stand_beside_an_image_sized_by_its_line() {
         }
         let inset = body.split("tIns=\"").nth(1).unwrap();
         let inset: f64 = inset.split('"').next().unwrap().parse().unwrap();
-        let top = frame(body)[1] + inset / 12_700.0;
+        let top = stretch(body)[0] + inset / 12_700.0;
         let foot = picture[1] + picture[3];
         assert!(top >= foot - 0.1, "{top} above {foot}: {slide}");
     }
@@ -1276,7 +1299,7 @@ fn words_under_an_image_as_wide_as_its_line_stand_under_it() {
         let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
         let body = shape(&slide, "Under");
         assert!(!body.contains('\u{a0}'), "{body}");
-        let mut top = frame(body)[1] + 3.6;
+        let mut top = stretch(body)[0] + 3.6;
         if !above.is_empty() {
             top += 13.2 + f64::from(space_before(body, "Under").unwrap()) / 100.0;
         }
@@ -1318,7 +1341,11 @@ fn words_beside_an_image_sized_by_its_line_stand_beside_it() {
                 spc.split('"').next().unwrap().parse::<i32>().unwrap()
             };
             assert!((spacing(&slide) - spacing(&fixed)).abs() <= 2, "{line}");
-            assert_eq!(frame(body), frame(shape(&fixed, "Beside it")), "{width}");
+            assert_eq!(
+                stretch(body),
+                stretch(shape(&fixed, "Beside it")),
+                "{width}"
+            );
         }
     }
 }
@@ -1445,10 +1472,119 @@ fn a_paragraph_keeps_clear_of_a_narrow_box_above_it() {
         let body = shape(&slide, "Second");
         let space = f64::from(space_before(body, "Second").unwrap()) / 100.0;
         // Below its top inset, a line of 11pt and the space.
-        let top = frame(body)[1] + 3.6 + 13.2 + space;
+        let top = stretch(body)[0] + 3.6 + 13.2 + space;
         let foot = picture[1] + picture[3];
         assert!((foot..foot + 24.0).contains(&top), "{top} {picture:?}");
     }
+}
+
+/// The placeholders of a declared layout are its areas with PowerPoint's
+/// insets around them, so text starts where layout starts it and what it
+/// places does, also at the slide's edge; the picture's is its area
+/// (#1903, D-1903-1).
+#[test]
+fn text_starts_on_the_edges_of_a_declared_layouts_areas() {
+    let table = "#grid[\n#cell[One]\n#cell[Two]\n]";
+    for (left, width) in [(5.0, 40.0), (0.0, 45.0)] {
+        let styles = format!(
+            "slide-layout \"D\" {{ title: area({left}%, 5%, {width}%, 15%); \
+             body: area({left}%, 25%, {width}%, 65%); aside: area(50%, 25%, 45%, 35%); \
+             picture: area(50%, 60%, 45%, 30%); }}\n\
+             slide {{ slide-layout: \"D\"; }}\ncard {{ slide-area: aside; }}\n"
+        );
+        let text = format!("  = Title\n\n  First\n\n  {table}\n\n  Second\n\n  #card[Beside]\n");
+        let world = world(&styles, &text);
+        let slide = slides(&world).remove(0);
+        let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+        let layout = layouts.iter().find(|l| l.contains("name=\"D\"")).unwrap();
+        let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
+        let table = frame(&table.replace("p:xfrm", "a:xfrm"));
+        let (left, width) = (left * 4.0, width * 4.0);
+        assert!((table[0] - left).abs() < 0.1, "{table:?}");
+        let at = |xml: &str, [x, y, width, height]: [f64; 4]| {
+            let own = frame(xml);
+            let wanted = [x - 7.2, y - 3.6, width + 14.4, height + 7.2];
+            for (own, wanted) in own.iter().zip(wanted) {
+                assert!((own - wanted).abs() < 0.1, "{own} is not {wanted}: {xml}");
+            }
+        };
+        at(shape(layout, "type=\"title\""), [left, 15.0, width, 45.0]);
+        at(shape(layout, "idx=\"1\""), [left, 75.0, width, 195.0]);
+        at(shape(layout, "idx=\"10\""), [200.0, 75.0, 180.0, 105.0]);
+        let picture = frame(shape(layout, "type=\"pic\""));
+        assert_eq!(picture, [200.0, 180.0, 180.0, 90.0]);
+        // The title and the texts keep their layout's places across.
+        for text in ["Title", "Beside"] {
+            assert!(shape(&slide, text).contains("<p:spPr/>"), "{slide}");
+        }
+        let body = shape(&slide, "First");
+        if !body.contains("<p:spPr/>") {
+            let [x, _, across, _] = frame(body);
+            assert!((x + 7.2 - left).abs() < 0.1 && (across - 14.4 - width).abs() < 0.1);
+        }
+    }
+}
+
+/// Where the title's area touches the body's, the title keeps its
+/// placeholder though a step moves the body down, and one at the slide's
+/// top edge that must end higher keeps its top (#1903).
+#[test]
+fn a_title_keeps_its_place_above_a_touching_body() {
+    let title = |area: &str, body: &str, text: &str| {
+        let styles = format!(
+            "slide-layout \"D\" {{ title: {area}; body: {body}; }}\nslide {{ slide-layout: \"D\"; }}\n"
+        );
+        let text = format!("  = Title\n\n{text}");
+        let slides = slides(&world(&styles, &text));
+        let titles = slides.iter().map(|s| shape(s, "Title").to_owned());
+        titles.collect::<Vec<_>>()
+    };
+    let stepped = "  First\n\n  #draw(width: 60pt)[\n    #shape(rect((0, 0), (4, 1)))\n    \
+                   #only(\"2-\")[#shape(rect((1, 0), (2, 1)))]\n  ]\n\n  Below\n";
+    let own = title("area(5%, 5%, 90%, 20%)", "area(5%, 25%, 90%, 65%)", stepped);
+    assert!(own.iter().all(|t| t.contains("<p:spPr/>")), "{own:?}");
+    let own = title("area(0%, 0%, 100%, 40%)", "area(5%, 40%, 90%, 50%)", TABLE);
+    let [_, top, ..] = frame(&own[0]);
+    assert!((top + 3.6).abs() < 0.1, "{top}");
+}
+
+/// Text in columns narrower than its area keeps the width of its set where
+/// boxes stand on its lines, though it starts where the area does (#1903).
+#[test]
+fn columns_narrower_than_their_area_are_divided_as_layout_divides_them() {
+    let width = |end: &str| {
+        // Padded so that PowerPoint's first line, which has layout's
+        // spacing, starts at the top of the area.
+        let styles = format!(
+            "card.two {{ columns: 2; column-gap: 20pt; padding: 5.4pt {end} 0pt 0pt; }}\n\
+             card.box {{ background: #fff4d6; }}\n"
+        );
+        let text = "  = Title\n\n  #card(class: \"two\")[\n    #card(class: \"box\")[Alpha]\n\n    Another paragraph.\n\n    \
+                    A third one.\n\n    The last.\n  ]\n";
+        let mut world = World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+             lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+             [components]\nmulticol = {}\n\n[variants.a]\ntargets = [\"pptx\"]\n",
+        )
+        .unwrap();
+        world
+            .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
+            .unwrap();
+        world
+            .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
+            .unwrap();
+        let slide = slides(&world).remove(0);
+        let body = shape(&slide, "Alpha").to_owned();
+        assert!(body.contains("numCol=\"2\""), "{body}");
+        body
+    };
+    // As wide as its area, if shorter (D-1902-1).
+    let [x, _, across, _] = frame(&width("0pt"));
+    assert!((x - 12.8).abs() < 0.1, "{x}");
+    assert!((across - (360.0 + 14.4)).abs() < 0.1, "{across}");
+    let [x, _, across, _] = frame(&width("60pt"));
+    assert!((x - 12.8).abs() < 0.1, "{x}");
+    assert!((across - (300.0 + 14.4)).abs() < 1.1, "{across}");
 }
 
 /// In a deck that declares no layout, text starts and ends across the slide
@@ -1555,7 +1691,7 @@ fn a_caption_between_paragraphs_stands_under_its_picture() {
     let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
     let body = shape(&slide, "The box");
     let space = f64::from(space_before(body, "The box").unwrap()) / 100.0;
-    let top = frame(body)[1] + 3.6 + 13.2 + space;
+    let top = stretch(body)[0] + 3.6 + 13.2 + space;
     let foot = picture[1] + picture[3];
     assert!((foot..foot + 20.0).contains(&top), "{top} {picture:?}");
 }
@@ -1574,7 +1710,7 @@ fn a_tall_slides_text_shrinks_with_its_picture() {
     assert!((50_000.0..100_000.0).contains(&scale), "{scale}");
     let space = f64::from(space_before(body, "The box").unwrap()) / 100.0;
     assert!(space >= picture[3], "{space} {picture:?}");
-    let [_, top, _, height] = frame(body);
+    let [top, height] = stretch(body);
     assert!(picture[1] > top && picture[1] + picture[3] < top + height);
 }
 
@@ -1594,9 +1730,7 @@ fn a_split_slides_picture_is_with_its_caption() {
         let picture = frame(with[0].split("<p:pic>").nth(1).unwrap());
         assert!((picture[2] - 60.0).abs() < 0.1, "{picture:?}");
         let body = shape(with[0], "The box");
-        // Its own frame, or the layout's.
-        let own = body.contains("<a:xfrm>");
-        let mut top = 3.6 + if own { frame(body)[1] } else { 75.0 };
+        let mut top = 3.6 + stretch(body)[0];
         // The lines above it on its slide, with their spaces.
         let before = body.split("The box").next().unwrap();
         let lines = before.matches("Above ").count();
@@ -1664,7 +1798,7 @@ fn a_picture_above_all_the_text_of_a_split_slide_leaves_it_room() {
         .split("<p:sp>")
         .find(|s| s.contains("Line 0"))
         .unwrap();
-    let below = frame(body)[1] + 3.6;
+    let below = stretch(body)[0] + 3.6;
     assert!(top + height <= below + 1.0, "{top} + {height}, {below}");
     assert!(slides[1..].iter().all(|s| !s.contains("<p:pic>")));
 }

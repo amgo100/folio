@@ -466,3 +466,14 @@ fn a_frame_in_a_style_of_the_templates_stays_words() {
         assert_eq!(body.contains("method backdrop"), drawn, "{name}: {body}");
     }
 }
+
+#[test]
+fn the_line_above_footnotes_is_a_third_of_the_templates_text() {
+    let mut world = world(STYLES, Some(school()));
+    let text = "A period.#footnote[Galileo noticed it.]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world, "exam", Target::Docx);
+    let notes = part(&parts, "word/footnotes.xml");
+    // Letter paper with margins of 54pt: 504pt of text, less a third.
+    assert!(notes.contains(r#"w:right="6720""#), "{notes}");
+}

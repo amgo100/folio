@@ -60,15 +60,25 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 // In Word questions and parts are items of one multi-level list that
 // Word numbers (1, (a), (i)): a question's number stands beside its body
 // as its default template sets it, and a part is a numbered paragraph, its
-// text and answer space indented under its number, rather than the grid
-// of its template. The component maps them to Word itself (SPEC §13.1),
-// and names Word styles for teachers to restyle them by.
+// text and answer space indented past its number as far as the number's
+// column of its template is wide, rather than the grid of its template. The
+// component maps them to Word itself (SPEC §13.1), and names Word styles
+// for teachers to restyle them by.
 @target docx {
-  part { template: none; }
+  part { template: none; marker-position: hanging 9mm; }
   question { export-name: "Question"; }
   part { export-name: "Part"; }
   answer { export-name: "Answer"; }
   mark { export-name: "Mark Code"; }
+  // In Folio's pages an answer ends the cell its part is set in, which
+  // drops the space below its last block. Word has no cell there, so
+  // its box says so itself (#1891).
+  @variant markscheme {
+    part > answer:last > :last,
+    part > answer:last > list:last > list-item:last > paragraph:last,
+    part > answer:last > enum:last > enum-item:last > paragraph:last,
+    part > answer:last > markscheme-note:last > :last { space-after: 0pt; }
+  }
   // In the mark scheme the text of a part that has an answer keeps with
   // what follows it in the part, its framed answer, so that Word sets them on one page as
   // Folio's pages do (#1102), as the paper's keeps it with its answer

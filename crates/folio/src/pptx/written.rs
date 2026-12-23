@@ -2,8 +2,7 @@
 //! it in, for the faces embedded (SPEC §2.5, #1897). It is read from the
 //! finished slides, since they hold text the text stage sets otherwise or
 //! not at all: a quantity written as its text (D-969-1), the reading of a
-//! formula too large for Office Math, speaker notes, and a table's header
-//! row, which PowerPoint's table style makes bold.
+//! formula too large for Office Math, and speaker notes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -104,22 +103,10 @@ impl Written<'_> {
                 self.body(text, own);
             }
             Shape::Table { table, .. } => {
-                // PowerPoint's default table style sets the first row of a
-                // table with a header in bold.
-                let header = TextStyle {
-                    bold: Some(true),
-                    ..own.clone()
-                };
-                for (row, (_, cells)) in table.rows.iter().enumerate() {
-                    let base = if table.header && row == 0 {
-                        &header
-                    } else {
-                        own
-                    };
-                    for cell in cells {
-                        if let TableCell::Cell { body: text, .. } = cell {
-                            self.body(text, base);
-                        }
+                let cells = table.rows.iter().flat_map(|(_, cells)| cells);
+                for cell in cells {
+                    if let TableCell::Cell { body: text, .. } = cell {
+                        self.body(text, own);
                     }
                 }
             }
