@@ -20,6 +20,7 @@ export * from "./inspector.ts";
 export * from "./insert.ts";
 export * from "./models.ts";
 export * from "./press.ts";
+export * from "./typed.ts";
 export * from "./style.ts";
 export * from "./masters.ts";
 export * from "./step-edit.ts";
