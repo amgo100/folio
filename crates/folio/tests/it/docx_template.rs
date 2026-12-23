@@ -497,3 +497,14 @@ fn a_note_stands_alike_on_a_template_without_styles() {
     };
     assert_eq!(offset(STYLES), offset(""));
 }
+
+#[test]
+fn the_line_above_footnotes_is_a_third_of_the_templates_text() {
+    let mut world = world(STYLES, Some(school()));
+    let text = "A period.#footnote[Galileo noticed it.]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world, "exam", Target::Docx);
+    let notes = part(&parts, "word/footnotes.xml");
+    // Letter paper with margins of 54pt: 504pt of text, less a third.
+    assert!(notes.contains(r#"w:right="6720""#), "{notes}");
+}
