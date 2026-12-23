@@ -746,6 +746,12 @@ fn sides_diff(
     )
 }
 
+/// Character spacing of `points` as Word writes it, in twentieths of a
+/// point, within the 1,584pt it takes either way.
+pub(super) fn tracking(points: f64) -> i32 {
+    (points * 20.0).round().clamp(-31_680.0, 31_680.0) as i32
+}
+
 /// The text formatting a run in a paragraph style of formatting `para`
 /// and a character style of formatting `character` takes. Bold and
 /// italic in a character style toggle the paragraph style's (ECMA-376

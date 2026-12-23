@@ -266,7 +266,8 @@ impl Place {
     /// where it draws a frame or a fill (`drawn`), those of its box.
     pub(super) fn sides(&self, drawn: bool) -> (i32, i32) {
         let (start, end) = match self.frame.filter(|_| drawn) {
-            Some(frame) => (frame.outside, frame.right),
+            // A cell's own frame goes no farther out than its text.
+            Some(frame) => (frame.outside.max(Abs::zero()), frame.right.max(Abs::zero())),
             None => (self.outside, self.right),
         };
         (signed(start), signed(end))

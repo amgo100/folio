@@ -45,15 +45,10 @@ pub fn apply(matrix: &ConvolveMatrix, src: ImageRefMut) {
                         ty = bound(0, ty, height_max);
                     }
                     EdgeMode::Wrap => {
-                        while tx < 0 {
-                            tx += src.width as i32;
-                        }
-                        tx %= src.width as i32;
-
-                        while ty < 0 {
-                            ty += src.height as i32;
-                        }
-                        ty %= src.height as i32;
+                        // Folio: not a width at a time, which took long for
+                        // a kernel much wider than the image (#377).
+                        tx = tx.rem_euclid(src.width as i32);
+                        ty = ty.rem_euclid(src.height as i32);
                     }
                 }
 
