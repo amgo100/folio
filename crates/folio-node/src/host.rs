@@ -517,11 +517,11 @@ fn project_errors(errors: Vec<folio::ProjectError>) -> HostError {
     error(lines.join("\n"))
 }
 
-pub(crate) fn failed(failed: folio::Failed) -> HostError {
+pub(crate) fn failed(failed: Failed) -> HostError {
     match failed {
         // One error for a cancellation, whatever stage it stopped, so that
         // a host can tell it from a failure ([`crate::jobs::is_cancelled`]).
-        folio::Failed::Cancelled => cancelled(),
+        Failed::Cancelled => cancelled(),
         failed => error(failed.to_string()),
     }
 }
@@ -1199,7 +1199,7 @@ fn lay_out(
     presentation: &mut Presentation,
     world: &World,
     i: usize,
-) -> Result<Option<Arc<LiveSlide>>, folio::Failed> {
+) -> Result<Option<Arc<LiveSlide>>, Failed> {
     presentation.prepare_one(world, i)?;
     Ok(presentation.slide(i).cloned())
 }
