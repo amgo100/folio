@@ -3862,6 +3862,13 @@ fn build_pages(
         } else {
             end
         };
+        // The `wrap` floats beside its paragraphs whose `align-point` names
+        // a part they do not have (SPEC §7.7).
+        for item in &flow.items[state.item.min(flow.items.len())..end.min(flow.items.len())] {
+            for float in item.wraps.iter().map(|w| &w.float) {
+                margin_no_part.extend(float.no_part.clone().map(|part| (float.span, part)));
+            }
+        }
         if track {
             if placed.len() <= current {
                 placed.resize_with(current + 1, Default::default);

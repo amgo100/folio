@@ -276,6 +276,30 @@ fn a_part_named_on_a_picture_is_warned_of() {
     );
 }
 
+/// The `align-point` of a drawing with text wrapped around it is the
+/// float's, which says once that it has no such part.
+#[test]
+fn a_part_named_on_a_wrapped_drawing_is_warned_of_once() {
+    let world = world(
+        "draw { placement: wrap; width: 45pt; align-point: baseline(caption); }\n",
+        "#draw(alt: \"A box.\")[#shape(rect((0, 0), (3, 2)))]\n\nWords beside it.\n",
+    );
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    let found = (checked.diagnostics.iter())
+        .filter(|d| d.code.as_deref() == Some("align-point"))
+        .count();
+    assert_eq!(found, 1, "{:?}", checked.diagnostics);
+    // An image in a line does not leave it, and keeps its own point.
+    let top = |style: &str| {
+        let text = "Words #image(\"a.svg\", alt: \"A box.\") beside.\n";
+        picture(&pages(
+            &format!("image {{ align-point: top; {style} }}\n"),
+            text,
+        ))
+    };
+    assert_eq!(top("placement: wrap;"), top(""));
+}
+
 #[test]
 fn an_indent_does_not_move_a_picture_off_the_middle() {
     let left = |style: &str| {

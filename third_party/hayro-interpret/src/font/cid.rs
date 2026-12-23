@@ -509,6 +509,14 @@ impl CidToGIdMap {
     }
 }
 
+/// Charges for the entries a range of a width table makes, some `bytes`
+/// each with the room a growing map takes; `None` when they are more than
+/// reading the file may take (Folio).
+fn charge_range(arr: &Array<'_>, first: u32, last: u32, bytes: u64) -> Option<()> {
+    let entries = (u64::from(last) + 1).saturating_sub(u64::from(first));
+    arr.limits().charge(entries * bytes).then_some(())
+}
+
 fn read_widths(arr: &Array<'_>) -> Option<HashMap<u32, f32>> {
     let mut map = HashMap::new();
     let mut iter = arr.flex_iter();
@@ -520,6 +528,7 @@ fn read_widths(arr: &Array<'_>) -> Option<HashMap<u32, f32>> {
                 first = first.checked_add(1)?;
             }
         } else if let Some((first, second, width)) = iter.next::<(u32, u32, f32)>() {
+            charge_range(arr, first, second, 64)?;
             for i in first..=second {
                 map.insert(i, width);
             }
@@ -546,6 +555,7 @@ fn read_widths2(arr: &Array<'_>) -> Option<HashMap<u32, [f32; 3]>> {
                 first = first.checked_add(1)?;
             }
         } else if let Some((first, second, w, v1, v2)) = iter.next::<(u32, u32, f32, f32, f32)>() {
+            charge_range(arr, first, second, 128)?;
             for i in first..=second {
                 map.insert(i, [w, v1, v2]);
             }

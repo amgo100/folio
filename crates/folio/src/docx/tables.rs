@@ -532,7 +532,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                     for property in direct {
                         cx.report_direct(property, cell, DirectReason::NoStyleEquivalent, id);
                     }
+                    let outer = cx.grid_cell.replace(cell);
                     cx.block(cell);
+                    cx.grid_cell = outer;
                 }
                 TextFlow::Paragraph(p) => {
                     cx.text(*p);

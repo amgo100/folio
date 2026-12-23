@@ -118,6 +118,9 @@ pub struct Shading {
     pub clip_path: Option<BezPath>,
     /// The background color of the shading.
     pub background: Option<SmallVec<[f32; 4]>>,
+    /// The limits of the file it is from, which drawing it counts towards
+    /// (Folio).
+    pub(crate) limits: hayro_syntax::Limits,
 }
 
 impl Shading {
@@ -320,6 +323,7 @@ impl Shading {
             color_space,
             clip_path: bbox.map(|r| r.to_path(0.1)),
             background,
+            limits: dict.limits(),
         })
     }
 }

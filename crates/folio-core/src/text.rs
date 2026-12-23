@@ -3500,7 +3500,16 @@ impl Collector<'_> {
             _ => None,
         };
         let baseline = field(named("baseline"), eval::DRAWN_BASELINE).and_then(number);
+        // The `align-point` of a picture that is a margin note is the note's
+        // (SPEC §7.6), and that of a drawing with text wrapped around it the
+        // float's (§7.7): only an image can be in a line.
+        let image = !generated && element.field("path").is_some();
+        let own = match node.style.value(self.props, builtin_id!("placement")) {
+            Some(Value::Keyword(k)) => k.as_str() != "margin" && (image || k.as_str() != "wrap"),
+            _ => true,
+        };
         let asked = node.style.value(self.props, builtin_id!("align-point"));
+        let asked = asked.filter(|_| own);
         let align = match asked {
             Some(Value::Keyword(k)) => match k.as_str() {
                 "top" => PictureAlign::Top,
@@ -3528,16 +3537,6 @@ impl Collector<'_> {
                 PictureAlign::Baseline
             }
             _ => PictureAlign::Baseline,
-        };
-        // A picture that is a margin note is placed as one (SPEC §7.6).
-        let margin = matches!(
-            node.style.value(self.props, builtin_id!("placement")),
-            Some(Value::Keyword(k)) if k.as_str() == "margin"
-        );
-        let align = if margin {
-            PictureAlign::Baseline
-        } else {
-            align
         };
         if center.is_some() || baseline.is_some() || align != PictureAlign::Baseline {
             let points = PicturePoints {
