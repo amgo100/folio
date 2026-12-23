@@ -196,18 +196,6 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
-        <w:ind w:right="1"/>
-      </w:pPr>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal4"/>
-        <w:keepNext/>
-        <w:pBdr>
-          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
-        </w:pBdr>
-        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -277,6 +265,18 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+        <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -287,7 +287,6 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
-        <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -327,17 +326,6 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
-      </w:pPr>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal4"/>
-        <w:keepNext/>
-        <w:pBdr>
-          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
-        </w:pBdr>
-        <w:spacing w:line="444" w:lineRule="exact"/>
         <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
@@ -350,6 +338,18 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+        <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -360,7 +360,6 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
-        <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1382,6 +1381,7 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
+        <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1393,7 +1393,6 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
-        <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -1404,6 +1403,7 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="444" w:lineRule="exact"/>
+        <w:ind w:right="1"/>
       </w:pPr>
     </w:p>
     <w:sectPr>

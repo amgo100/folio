@@ -636,7 +636,7 @@ pub(super) fn anchor(
             let below = match k {
                 _ if inside.is_some() || outside.is_some() => Abs::zero(),
                 0 => Abs::zero(),
-                _ if lines.contains(&draft) => line_top(&boxed, slice),
+                _ if lines.contains(&draft) => line_top(&boxed, slice, &ruled, k),
                 _ => space(&drafts[draft])
                     .or_else(|| {
                         let p = cx.collected.paragraphs.get(*paragraphs.get(&draft)?)?;
@@ -1024,10 +1024,20 @@ fn ruled_slices(
     };
     let mut end = lined.end;
     let mut out: Vec<Range<usize>> = (laid.iter().rev())
-        .map(|(_, _, slice)| {
+        .enumerate()
+        .map(|(k, (_, _, slice))| {
             let count = match rules.stroke {
                 Some(_) => folio_core::layout::ruled_lines(boxed, slice).len(),
-                None => (slice.size.height.to_pt() / rules.spacing.to_pt().max(1.0)) as usize,
+                // Only the last slice has the border and padding below.
+                None => {
+                    let foot = if k == 0 {
+                        boxed.inset().bottom
+                    } else {
+                        Abs::zero()
+                    };
+                    let room = (slice.size.height - foot).to_pt();
+                    (room / rules.spacing.to_pt().max(1.0) + 0.01).max(0.0) as usize
+                }
             };
             let start = end.saturating_sub(count).max(lined.start);
             start..std::mem::replace(&mut end, start)
@@ -1037,13 +1047,31 @@ fn ruled_slices(
     out
 }
 
-/// How far below the top of `slice` the first ruled line it holds starts, of
-/// the block whose box is `boxed`.
-fn line_top(boxed: &folio_core::layout::BlockBox, slice: &Fragment) -> Abs {
-    let foot = folio_core::layout::ruled_lines(boxed, slice)
-        .first()
-        .map(|(at, ..)| at.y);
-    let spacing = boxed.rules.as_ref().map_or(Abs::zero(), |r| r.spacing);
+/// How far below the top of `slice`, the one at `k`, the first of the ruled
+/// lines it holds starts, of the block whose box is `boxed`, whose slices
+/// hold `ruled`.
+fn line_top(
+    boxed: &folio_core::layout::BlockBox,
+    slice: &Fragment,
+    ruled: &[Range<usize>],
+    k: usize,
+) -> Abs {
+    let Some(rules) = &boxed.rules else {
+        return Abs::zero();
+    };
+    let spacing = rules.spacing;
+    let foot = match rules.stroke {
+        Some(_) => (folio_core::layout::ruled_lines(boxed, slice).first()).map(|(at, ..)| at.y),
+        // Blank lines go on at the top, or end the slice below its text.
+        None if ruled[..k].iter().any(|r| !r.is_empty()) => None,
+        None => {
+            let below = match k + 1 == ruled.len() {
+                true => boxed.inset().bottom,
+                false => Abs::zero(),
+            };
+            Some(slice.size.height - below - spacing * (ruled[k].len() - 1) as f64)
+        }
+    };
     foot.map_or(Abs::zero(), |foot| (foot - spacing).max(Abs::zero()))
 }
 

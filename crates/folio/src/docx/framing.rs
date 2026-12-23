@@ -92,6 +92,7 @@ pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && !super::rounded::boxed_in(cx, block)
         && match rules {
             // Its lines are the last in it, and all where it holds nothing.
+            true if !super::templates::framed_as_block(cx, block) => false,
             true => match edge(cx, block, false) {
                 Some(TextFlow::Block(first)) => ends(cx, first, false),
                 _ => true,
@@ -262,9 +263,7 @@ fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
 /// where its paragraph holds nothing else, and drops the space before a
 /// paragraph at the top of a page.
 pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
-    // Its first ruled line holds them where nothing is above it.
-    let lines_alone = edge(cx, block, false).is_none() && !is_display(cx, block);
-    if lines_alone || !propped(cx, block) {
+    if lines_alone(cx, block) || !propped(cx, block) {
         return;
     }
     let height = twips(block_box(cx.props, block).inset().top);
@@ -284,6 +283,15 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
         },
         items: Vec::new(),
     });
+}
+
+/// Whether the ruled lines of `block` are all it shows in the flow, whose
+/// first then holds the border and padding above it.
+pub(super) fn lines_alone(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let kept = cx
+        .spaces
+        .contains_key(&(block.location, block.part.clone()));
+    kept || edge(cx, block, false).is_none() && !is_display(cx, block)
 }
 
 /// The sides of the frame of `block` that shapes draw, which hold what it

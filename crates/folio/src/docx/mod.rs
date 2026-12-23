@@ -246,6 +246,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .map(|s| s.name.to_lowercase())
             .collect(),
         lined: Default::default(),
+        shifted: Default::default(),
         set_in: Vec::new(),
         displays: Default::default(),
         raised: Default::default(),
@@ -674,6 +675,9 @@ struct Cx<'a> {
     /// shapes draw sets them in at the start and the end, every other one a
     /// little further ([`styles::SHIFT`]).
     set_in: Vec<(usize, (i32, i32))>,
+    /// Whether the last ruled line of each story so far ends that much
+    /// earlier.
+    shifted: HashMap<styles::Story, bool>,
     /// The drafts of the ruled lines of each block whose frame shapes draw,
     /// which has a slice's shapes anchored at them ([`backdrop`]).
     lined: HashMap<Location, std::ops::Range<usize>>,

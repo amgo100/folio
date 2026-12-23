@@ -772,8 +772,7 @@ impl<'a> Cx<'a> {
         let sides = around.borders.filter(|b| b.behind).map(|b| b.inset());
         // Where nothing is above them, the first is taller by the border and
         // padding above it.
-        let key = (block.location, block.part.clone());
-        let above = match self.drawn.get(&key) == Some(&self.drafts.len()) {
+        let above = match drawn && super::framing::lines_alone(self, block) {
             true => twips(block_box(self.props, block).inset().top),
             false => 0,
         };
@@ -790,6 +789,10 @@ impl<'a> Cx<'a> {
                 _ => line,
             };
             let flow = self.body_flow(frame.clone());
+            let story = flow.as_ref().map(styles::Flow::story).unwrap_or_default();
+            let shifted = self.shifted.entry(story).or_insert(true);
+            *shifted = !*shifted;
+            let shifted = *shifted;
             let style = self.styles.exact_paragraph(&self.defaults, flow);
             super::grid::note(
                 self,
@@ -806,7 +809,7 @@ impl<'a> Cx<'a> {
             // of them above the lower one, at the top of the next page or
             // below the space between two blocks (measured, #1893).
             let (start, end) = sides.unwrap_or_default();
-            let shift = i32::from(self.drafts.len() % 2 == 1) * styles::SHIFT;
+            let shift = i32::from(shifted) * styles::SHIFT;
             if start != 0 || end + shift != 0 {
                 self.set_in.push((self.drafts.len(), (start, end + shift)));
             }

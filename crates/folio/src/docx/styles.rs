@@ -904,8 +904,11 @@ pub(super) struct Flow {
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
-    story: (usize, Option<Location>),
+    story: Story,
 }
+
+/// A cell, and a float or note out of the flow, that paragraphs are in.
+pub(super) type Story = (usize, Option<Location>);
 
 /// The frame a paragraph is written in: of its innermost framed block, as
 /// Word paragraph borders and shading ([`super::templates::frame`]).
@@ -1153,6 +1156,11 @@ pub(super) fn flow(
 }
 
 impl Flow {
+    /// The story it is written in.
+    pub(super) fn story(&self) -> Story {
+        self.story
+    }
+
     /// The same with lines `extra` higher than Word's at single spacing, of
     /// `text` or of a formula or a picture alone.
     pub(super) fn with_lines(mut self, text: bool, extra: u32) -> Self {
@@ -1733,6 +1741,33 @@ fn beside_shapes(
         } else if let Some(before) = before.filter(|_| below > 0 && !used.table) {
             signatures[before].paragraph.space_after = Some(own.max(after));
         }
+    }
+    // Half the leading of its first line is above the text in the shapes, as
+    // Word sets none there, and comes off below its last line; where ruled
+    // lines end the block, below what they follow.
+    for (i, used) in paragraphs.iter().enumerate() {
+        let frame = (used.flow.as_ref()).and_then(|f| Some((f, f.frame.as_ref()?)));
+        let Some((flow, frame)) = frame.filter(|(_, f)| f.borders.behind && used.exact) else {
+            continue;
+        };
+        let Some(block) = flow.blocks.get(frame.block) else {
+            continue;
+        };
+        let (first, last) = ends[&block.key];
+        let written = |at: &usize| {
+            let used = &paragraphs[*at];
+            !used.exact && (used.flow.as_ref()).is_some_and(|f| f.story == flow.story)
+        };
+        if last != i {
+            continue;
+        }
+        let (Some(top), Some(above)) = ((first..i).find(written), (first..i).rfind(written)) else {
+            continue;
+        };
+        let extra = (paragraphs[top].flow.as_ref()).filter(|f| f.text && !paragraphs[top].table);
+        let half = extra.map_or(0, |f| f.extra / 2);
+        let after = &mut signatures[above].paragraph.space_after;
+        *after = after.map(|after| after.saturating_sub(half));
     }
     let below = rooms.iter().zip(&inner).map(|(a, b)| a.1 + b.1);
     for (signature, below) in signatures.iter_mut().zip(below) {

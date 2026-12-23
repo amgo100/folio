@@ -1094,6 +1094,15 @@ fn shapes_frame_ruled_lines() {
     assert_eq!(from_pages(&world), ["outer"]);
 }
 
+/// The space after the text above ruled lines in a frame, by `rules`, whose
+/// paragraph has 7pt after it.
+fn space_above_lines(rules: &str) -> i64 {
+    let rules = format!("{FILLED}{rules}paragraph {{ space-after: 7pt; }}\n");
+    let (document, sheet) = compile(&world(&rules, "#outer[One.]\n\nAfter.\n"));
+    let (one, style) = paragraph(&document, &sheet, "One.");
+    said(one, style, "after")
+}
+
 #[test]
 fn shapes_frame_ruled_lines_below_text() {
     let rules = "outer { rule-lines: 2; rule-spacing: 20pt; }\n";
@@ -1102,6 +1111,10 @@ fn shapes_frame_ruled_lines_below_text() {
     let (one, style) = paragraph(&document, &sheet, "One.");
     assert!(one.contains("outer backdrop"), "{one}");
     assert_eq!(said(one, style, "left"), 140);
+    // Half the leading of its line, 3pt, is above it instead: with the space
+    // of a paragraph, 7pt, so that the lines stand where layout has them.
+    let apart = space_above_lines(rules);
+    assert_eq!(apart, 140 - 65);
     let lines = ruled(&document);
     assert_eq!(lines.len(), 2, "{document}");
     for line in lines {
@@ -1120,7 +1133,93 @@ fn shapes_frame_the_ruled_lines_of_a_part() {
     let lines = ruled(&document);
     assert_eq!(lines.len(), 2, "{document}");
     assert!(lines[0].contains("wp:anchor"), "{document}");
+    // As tall as the part, not the element: two lines, the border and the
+    // padding.
+    assert_eq!(heights(&document), [(40 + 14) * 12_700], "{document}");
     assert_eq!(left_out(&world), Vec::<String>::new());
+}
+
+/// How tall the shapes in the document are, in EMU.
+fn heights(document: &str) -> Vec<i64> {
+    let native = document.split("<mc:Choice ").skip(1);
+    native.map(|c| attribute(c, "<wp:extent ", "cy")).collect()
+}
+
+/// An attribute of the first element that starts with `tag`.
+fn attribute(xml: &str, tag: &str, name: &str) -> i64 {
+    let rest = xml.split(tag).nth(1).unwrap();
+    let rest = rest.split(&format!("{name}=\"")).nth(1).unwrap();
+    rest[..rest.find('"').unwrap()].parse().unwrap()
+}
+
+#[test]
+fn two_ruled_parts_have_each_a_frame_over_the_page() {
+    let rules = "page { page-size: A5; }\n\
+                 render outer { body: box(\"Working\") box(\"Answer\"); }\n\
+                 outer box { border: 1pt solid #112233; padding: 6pt; space-after: 10pt; \
+                 display: space; rule-lines: 30; rule-spacing: 20pt; rule-breakable: true; }\n";
+    let world = world(rules, "#outer[One.]\n");
+    let (document, _) = compile(&world);
+    let lines = ruled(&document);
+    assert_eq!(lines.len(), 60, "{document}");
+    let on: Vec<usize> = (0..60)
+        .filter(|&i| lines[i].contains("wp:anchor"))
+        .collect();
+    assert!(on.contains(&0) && on.contains(&30), "{on:?}");
+    assert!(on.iter().filter(|&&i| i < 30).count() >= 2, "{on:?}");
+    assert!(on.iter().filter(|&&i| i > 30).count() >= 1, "{on:?}");
+    assert_eq!(left_out(&world), Vec::<String>::new());
+}
+
+#[test]
+fn ruled_lines_around_a_float_do_not_join() {
+    let rules = "inner, outer { display: space; rule-lines: 1; rule-spacing: 20pt; }\n\
+                 outer { placement: top; }\n";
+    let text = "One.\n\n#inner[A.]\n\n#outer[B.]\n\n#inner[C.]\n";
+    let (document, _) = compile(&world(rules, text));
+    // The float's own line stands in a text box of its own.
+    let own: Vec<&str> = (ruled(&document).into_iter())
+        .filter(|p| !p.contains("wps:txbx"))
+        .collect();
+    let ends: Vec<i64> = own.iter().map(|p| said(p, "", "right")).collect();
+    assert!(ends.contains(&0) && ends.contains(&1), "{ends:?}");
+}
+
+#[test]
+fn a_table_with_ruled_lines_below_it_keeps_its_own_frame() {
+    let rules = "render outer { header: \"Task\"; body: slot(); }\n\
+                 outer { rule-lines: 2; rule-spacing: 20pt; }\n";
+    let (document, _) = compile(&world(&format!("{FILLED}{rules}"), "#outer[One.]\n"));
+    assert!(!document.contains("outer backdrop"), "{document}");
+}
+
+#[test]
+fn a_float_beside_ruled_lines_takes_no_room_in_their_frame() {
+    let rules = format!(
+        "{FILLED}outer {{ rule-lines: 2; rule-spacing: 20pt; }}\ninner {{ placement: top; }}\n"
+    );
+    let (document, _) = compile(&world(&rules, "Before.\n\n#outer[#inner[Float.]]\n"));
+    let lines = ruled(&document);
+    assert_eq!(said(lines[0], "", "line"), 390 + 140, "{document}");
+}
+
+#[test]
+fn blank_lines_in_a_frame_break_with_it() {
+    let rules = format!(
+        "page {{ page-size: A5; }}\n{FILLED}{LINES}\
+         outer {{ rule-lines: 40; rule-breakable: true; rule-stroke: none; padding: 20pt; }}\n"
+    );
+    let ruled = rules.replace("rule-stroke: none;", "");
+    // Where the shapes hang does not depend on the rules.
+    let hung = |rules: &str| {
+        let (document, _) = compile(&world(rules, "Before.\n\n#outer[Yes.]\n\nAfter.\n"));
+        (document.split("</w:p>").enumerate())
+            .filter(|(_, p)| p.contains("outer backdrop"))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>()
+    };
+    assert!(hung(&rules).len() >= 2);
+    assert_eq!(hung(&rules), hung(&ruled));
 }
 
 #[test]
