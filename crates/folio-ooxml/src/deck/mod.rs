@@ -369,6 +369,16 @@ pub enum Anchor {
 }
 
 impl Anchor {
+    /// The value of an `anchor` attribute.
+    pub(crate) fn read(value: &str) -> Option<Self> {
+        Some(match value {
+            "t" => Anchor::Top,
+            "ctr" => Anchor::Middle,
+            "b" => Anchor::Bottom,
+            _ => return None,
+        })
+    }
+
     /// Its attribute on `a:bodyPr` and `a:tcPr`.
     fn attr(anchor: Option<Anchor>) -> Option<(&'static str, &'static str)> {
         Some(match anchor? {

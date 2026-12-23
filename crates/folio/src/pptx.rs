@@ -28,7 +28,7 @@
 //! PowerPoint's own bullets and numbers.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use ecow::{EcoString, eco_format};
@@ -1435,7 +1435,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let pass = build.pass_of(db, settled);
         let plain = folio_core::layout::pages(db, pass).as_ref();
         let steps = deck_slides.iter().filter(|m| changed.contains(&m.group));
-        let steps: std::collections::BTreeSet<u32> = steps.map(|m| m.step).collect();
+        let steps: BTreeSet<u32> = steps.map(|m| m.step).collect();
         for &step in steps.iter().filter(|&&step| step != 0) {
             folio_core::layout::check_fitted_step(db, pass, step);
         }
@@ -1877,6 +1877,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         });
     // Those too long for their places, already reported.
     let mut long_captions: HashSet<Location> = HashSet::new();
+    // Where a template's placeholders set their text.
+    let anchors = |slide: &DeckSlide, area: Option<usize>| {
+        let (_, read) = template.as_ref()?;
+        let idx = match area {
+            Some(n) => Some(slide.areas.get(n)?.placeholder.as_ref()?.idx),
+            None => None,
+        };
+        read.anchor(read.layouts.get(slide.layout)?, idx)
+    };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
@@ -2275,26 +2284,35 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // How tall the columns of the texts in columns are, whose boxes
         // follow them (D-1902-1).
         let mut heights = columns::Heights::new();
-        for (at, (out, owners, _)) in steps.iter_mut().enumerate() {
+        let mut tops: HashMap<Option<usize>, columns::Tops> = HashMap::new();
+        for (at, (out, owners, _)) in steps.iter().enumerate() {
             let step = numbers[at].0;
             let measured = Measured {
                 extents: step_inner.get(&(group, step)).unwrap_or(measured.extents),
                 ..measured
             };
-            let body = out
-                .body
-                .as_mut()
-                .map(|b| (None, b, &**owners, &*step_laid[at]));
-            let areas = out.areas.iter_mut().zip(&step_parts[at]);
-            let areas = areas
-                .map(|(text, part)| (Some(part.area), &mut text.body, &*part.owners, &*part.laid));
+            let body = out.body.as_ref();
+            let body = body.map(|b| (None, b, &**owners, &*step_laid[at]));
+            let areas = out.areas.iter().zip(&step_parts[at]);
+            let areas =
+                areas.map(|(text, part)| (Some(part.area), &text.body, &*part.owners, &*part.laid));
             for (area, text, owners, laid) in body.into_iter().chain(areas) {
-                if !text.grows {
-                    continue;
-                }
-                columns::space_tops(text, owners, measured);
-                if let Some(height) = columns::tallest(text, owners, laid, measured, scale) {
+                if text.grows {
+                    let height = columns::tallest(text, owners, laid, measured, scale);
                     heights.insert((step, area), height);
+                    tops.entry(area).or_default().add(text, owners, measured);
+                }
+            }
+        }
+        // Not in a box that stays tall, whose first column holds them all.
+        tops.retain(|area, _| heights.iter().all(|((_, of), h)| of != area || h.is_some()));
+        for ((out, owners, _), parts) in steps.iter_mut().zip(&step_parts) {
+            if let (Some(text), Some(tops)) = (&mut out.body, tops.get(&None)) {
+                tops.space(text, owners);
+            }
+            for (text, part) in out.areas.iter_mut().zip(parts) {
+                if let Some(tops) = tops.get(&Some(part.area)) {
+                    tops.space(&mut text.body, &part.owners);
                 }
             }
         }
@@ -2397,7 +2415,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // one height until the planner has said which share a slide.
         for (slide, areas) in fitted[start..].iter_mut().zip(&step_areas) {
             if !overflowed {
-                columns::grow_all(slide, first_frame, areas, &heights);
+                columns::grow_all(slide, first_frame, areas, &heights, &anchors);
             }
         }
         if overflowed {
@@ -2513,11 +2531,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 let Some(steps) = shown.get(&at).cloned().or(own) else {
                     continue;
                 };
-                // The areas of the step of its own that has the most.
+                // Its areas are those of all its steps, in order.
                 let areas = step_numbers.iter().zip(&step_areas);
                 let areas = areas.filter(|(step, _)| steps.contains(step));
-                let areas = areas.map(|(_, areas)| &**areas).max_by_key(|a| a.len());
-                columns::settle(slide, areas.unwrap_or_default(), &heights, steps);
+                let areas: BTreeSet<usize> = areas.flat_map(|(_, a)| a).copied().collect();
+                let areas: Vec<usize> = areas.into_iter().collect();
+                columns::settle(slide, &areas, &heights, steps, &anchors);
             }
         }
         let steps = source.map_or(1, Slide::last_step) as usize;

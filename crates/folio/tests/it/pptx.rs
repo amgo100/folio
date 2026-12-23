@@ -2058,12 +2058,20 @@ fn steps_on_slides_of_their_own_have_boxes_of_their_own() {
 
 #[test]
 fn text_beside_a_drawing_among_its_columns_keeps_its_tall_box() {
-    let body = "== Drawing\n\n#cols[\nOne\n\nTwo\n\n\
-                #draw(unit: 1cm, alt: \"An arrow.\")[#arrow((0, 0), (2, 1))]\n\n\
-                Three\n\nFour\n]\n";
-    let slides = slides_in_columns("", body);
+    let draw = "#draw(unit: 1cm, alt: \"An arrow.\")[#arrow((0, 0), (2, 1))]";
+    let body = format!("== Drawing\n\n#cols[\nOne\n\n{draw}\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n");
+    let slides = slides_in_columns("", &body);
     assert!(slides[0].contains("numCol=\"2\""), "{}", slides[0]);
     assert!(!slides[0].contains("spAutoFit"), "{}", slides[0]);
+
+    // On every step of a slide, one of which shows it.
+    let body = format!(
+        "== Drawing\n\n#cols[\nOne\n\n#only(\"2-\")[{draw}]\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n"
+    );
+    for slide in slides_in_columns("", &body) {
+        assert!(slide.contains("numCol=\"2\""), "{slide}");
+        assert!(!slide.contains("spAutoFit"), "{slide}");
+    }
 }
 
 #[test]
@@ -2087,16 +2095,77 @@ fn a_paragraph_that_starts_a_column_has_the_space_of_the_others() {
         "paragraph { space-before: 6pt; }",
         "== Four\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n",
     );
-    let above = |text: &str| {
-        let paragraph = slides[0].split("<a:p>").find(|p| p.contains(text));
-        paragraph
-            .expect("the paragraph")
-            .split("<a:r>")
-            .next()
-            .map(str::to_owned)
-    };
-    assert_eq!(above("<a:t>Three<"), above("<a:t>Four<"));
-    assert_eq!(above("<a:t>Two<"), above("<a:t>Three<"));
+    let above = |text: &str| properties_of(&slides[0], text);
+    assert_eq!(above("Three"), above("Four"));
+    assert_eq!(above("Two"), above("Three"));
+}
+
+/// What a slide writes before the text of the paragraph that holds `text`.
+fn properties_of(slide: &str, text: &str) -> String {
+    let mut paragraphs = slide.split("<a:p>");
+    let paragraph = paragraphs.find(|p| p.contains(&format!("<a:t>{text}<")));
+    let paragraph = paragraph.unwrap_or_else(|| panic!("{text}: {slide}"));
+    paragraph.split("<a:r>").next().unwrap_or("").to_owned()
+}
+
+#[test]
+fn a_paragraph_that_starts_a_column_on_one_step_has_its_space_on_all() {
+    // `Two` starts the second column on the first step only.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }\ngap { space-before: 20pt; }",
+        "#element gap() { kind: block }\n\n== Steps\n\n#cols[\nOne\n\n#gap[Two]\n\n\
+         #only(\"2-\")[Three\n\nFour\n\nFive]\n]\n",
+    );
+    assert_eq!(slides.len(), 1, "one slide with clicks");
+    assert!(slides[0].contains("<p:timing"), "{}", slides[0]);
+}
+
+#[test]
+fn room_kept_for_a_formula_is_not_the_space_of_a_column() {
+    // The space above `Two` holds the formula; `Four` starts a column.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }",
+        "== Formula\n\n#cols[\nOne\n\n$ x^2 $\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix\n\nSeven\n]\n",
+    );
+    let slide = &slides[0];
+    let two = properties_of(slide, "Two");
+    for text in ["Three", "Four", "Five", "Six", "Seven"] {
+        let properties = properties_of(slide, text);
+        assert!(
+            !properties.contains("spcBef") || properties != two,
+            "{text}: {properties}"
+        );
+    }
+}
+
+#[test]
+fn larger_words_make_a_box_in_columns_taller() {
+    let slides = slides_in_columns(
+        ".big { font-size: 30pt; }",
+        "== Large\n\n#cols[\nA #strong(class: \"big\")[large] word\n\nTwo\n]\n",
+    );
+    let (_, height, _) = column_box(&slides[0]).expect("a box of its own");
+    // One line of 36pt.
+    assert_eq!(height, box_of(1) + 12 * 12_700);
+}
+
+#[test]
+fn areas_shown_on_different_steps_have_their_own_heights() {
+    let slides = slides_in_columns(
+        "slide-layout \"Two\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 25%, 70%); \
+         left: area(32%, 22%, 30%, 70%); right: area(65%, 22%, 30%, 70%); }\n\
+         slide { slide-layout: \"Two\"; }\n\
+         .left { slide-area: left; }\n.right { slide-area: right; }",
+        "== Areas\n\nText.\n\n\
+         #only(\"1\")[#cols(class: \"left\")[\nOne\n\nTwo\n]]\n\n\
+         #only(\"2-\")[#cols(class: \"right\")[\nThree\n\nFour\n\nFive\n]]\n",
+    );
+    let heights: Vec<i64> = slides
+        .iter()
+        .flat_map(|slide| slide.split("<p:sp>"))
+        .filter_map(|shape| column_box(&format!("<p:sp>{shape}")).map(|b| b.1))
+        .collect();
+    assert_eq!(heights, [box_of(1), box_of(2)]);
 }
 
 /// How wide the text in columns of each slide is that has a place of its
