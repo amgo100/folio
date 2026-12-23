@@ -381,6 +381,92 @@ fn a_nested_items_paragraphs_line_up_in_a_box() {
     assert_eq!(margin("First"), margin("Second"));
 }
 
+/// #1896: a text that is only a list, with a shape on one of its lines,
+/// starts where the list does, not where its words do, so that its markers
+/// have their gutter and its items take the master's indents.
+#[test]
+fn a_list_alone_keeps_the_gutter_of_its_markers() {
+    let pill = "#element pill() {\n  kind: inline\n  body: inline\n}\n";
+    let styles = "pill { border: 1pt solid #1f5fa8; padding: 0pt 3pt; }\n";
+    let slide = |styles: &str, text: &str| {
+        let mut world = world(styles, "");
+        let text = format!("{pill}{ELEMENTS}#slide[\n== Title\n\n{text}\n]\n");
+        world.set_source("main.fol", &text).unwrap();
+        slides(&world).remove(0)
+    };
+    let properties = |slide: &str, text: &str| {
+        let paragraph = slide.split("<a:p>").find(|p| p.contains(text)).unwrap();
+        paragraph.split('>').next().unwrap().to_owned()
+    };
+    for mark in ["-", "+"] {
+        let list = format!("{mark} One #pill[boxed] item\n{mark} Two");
+        let alone = slide(styles, &list);
+        let after = slide(styles, &format!("Before\n\n{list}"));
+        for item in ["One", "Two"] {
+            // The master's own indents, as below a paragraph.
+            assert_eq!(properties(&alone, item), "<a:pPr", "{mark} {item}");
+            assert_eq!(properties(&after, item), "<a:pPr", "{mark} {item}");
+        }
+        let left = |slide: &str| frame(shape(slide, "Two"))[0];
+        assert_eq!(left(&alone), left(&after), "{mark}");
+    }
+    // A marker that is text hangs from the same place.
+    let letters = format!("{styles}enum {{ numbering: \"(a)\"; }}\n");
+    let list = "+ One #pill[boxed] item\n+ Two";
+    let alone = slide(&letters, list);
+    let after = slide(&letters, &format!("Before\n\n{list}"));
+    assert_eq!(properties(&alone, "Two"), properties(&after, "Two"));
+    assert_eq!(
+        frame(shape(&alone, "Two"))[0],
+        frame(shape(&after, "Two"))[0]
+    );
+    // An element whose own marker hangs, from the side of its box.
+    let own = "card { marker: \"A\"; marker-position: hanging 20pt; padding-start: 10pt; }\n";
+    let marked = slide(&format!("{styles}{own}"), "#card[One #pill[boxed] item]");
+    let plain = slide(styles, "One #pill[boxed] item");
+    let left = |slide: &str| frame(shape(slide, "One"))[0];
+    assert_eq!(left(&marked), left(&plain));
+}
+
+/// #1896: in columns, a list's gutters are in its column; a list that is
+/// the column set has its own padding outside its columns.
+#[test]
+fn a_list_alone_in_columns_keeps_the_gutter_of_its_markers() {
+    let pill = "#element pill() {\n  kind: inline\n  body: inline\n}\n";
+    let styles = "pill { border: 1pt solid #1f5fa8; padding: 0pt 3pt; }\n";
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n\n\
+                    [variants.a]\ntargets = [\"pptx\"]\n";
+    let slide = |columns: &str, text: &str| {
+        let mut world = world(&format!("{styles}{columns}"), "");
+        world.set_manifest(manifest).unwrap();
+        let text = format!("{pill}{ELEMENTS}#slide[\n{text}\n]\n");
+        world.set_source("main.fol", &text).unwrap();
+        let slide = slides(&world).remove(0);
+        assert!(slide.contains("numCol=\"2\""), "{slide}");
+        slide
+    };
+    let one = slide(
+        "card { columns: 2; column-gap: 20pt; }\n",
+        "#card[\n- One #pill[boxed] item\n]",
+    );
+    let paragraph = one.split("<a:p>").find(|p| p.contains("One")).unwrap();
+    assert!(paragraph.starts_with("<a:pPr>"), "{paragraph}");
+    // The body is 360pt wide, from 20pt; PowerPoint insets text 7.2pt.
+    let [left, _, width, _] = frame(shape(&one, "One"));
+    close(left, 20.0 - 7.2);
+    close(width, 360.0 + 14.4);
+    let nested = "- One #pill[boxed] item\n  - Two\n  - Three\n  - Four\n  - Five";
+    let set = slide(
+        "list { columns: 2; column-gap: 20pt; }\nlist list { columns: 1; }\n",
+        nested,
+    );
+    let [left, _, width, _] = frame(shape(&set, "One"));
+    // The list's own padding, 1.5em, is outside its columns.
+    close(left, 20.0 + 16.5 - 7.2);
+    close(width, 360.0 - 16.5 + 14.4);
+}
+
 #[test]
 fn a_split_slide_keeps_the_boxes_whose_text_stays() {
     let mut text = String::from("  = Title\n\n  #card[Inside]\n\n");

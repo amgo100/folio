@@ -266,6 +266,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         around: HashSet::new(),
         behind: 0,
         boxed_in: HashMap::new(),
+        list_insets: HashMap::new(),
         fitted: HashSet::new(),
         boxes_left_out: HashSet::new(),
         lines_left_out: HashSet::new(),
@@ -1800,6 +1801,16 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             }
         }
     }
+    // How far in from its list the text of each block with hanging markers
+    // stands: as its box does, and what `inner` leaves out of that.
+    let list_insets: HashMap<Location, i64> = cx
+        .list_insets
+        .iter()
+        .filter_map(|(owner, inset)| {
+            let left = |extents: &Extents| Some(extents.get(owner)?.first()?.1.x);
+            Some((*owner, inset + left(&inner)? - left(&extents)?))
+        })
+        .collect();
     let mut spaces: HashMap<Location, i64> = HashMap::new();
     let mut sides: HashMap<(usize, Option<usize>), (i64, i64)> = HashMap::new();
     for (at, [owners, elsewhere]) in &whole {
@@ -1818,7 +1829,12 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 true => size.0,
                 false => x(f.x + f.width),
             };
-            Some((x(f.x), right))
+            // A text that is only a list starts where the list does, so that
+            // its markers are inside the frame and its items as far in as
+            // the slide master's levels (#1896).
+            let list = list_insets.get(owner).zip(inner.get(owner)?.first());
+            let left = list.map_or(f.x, |(inset, (_, own))| f.x.min(own.x - inset));
+            Some((x(left), right))
         });
         if let Some(of) = across.reduce(|(a, b), (c, d)| (a.min(c), b.max(d))) {
             sides.insert(*at, of);
@@ -1844,6 +1860,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         spaces: (!on_template).then_some(&spaces),
         vacated: &vacated,
         boxed_in: &cx.boxed_in,
+        list_insets: &list_insets,
         fitted: &cx.fitted,
     };
     // The slides whose text PowerPoint's own anchor would not set where
@@ -3306,6 +3323,9 @@ struct Measured<'a> {
     /// which of them are as wide as their text.
     boxed_in: &'a HashMap<Location, Location>,
     fitted: &'a HashSet<Location>,
+    /// How far in from the start of its list, in its column, the text of
+    /// each block with hanging markers stands, in EMU.
+    list_insets: &'a HashMap<Location, i64>,
 }
 
 /// Where a block's text stands in its box ([`inner_extents`]).
@@ -3839,7 +3859,6 @@ impl Measured<'_> {
         let first = *boxes.iter().min_by_key(|(l, r)| (*l, -*r))?;
         let next = boxes.iter().filter(|(l, _)| *l >= first.1);
         let next = next.min_by_key(|(l, r)| (*l, -*r));
-        let widest = *boxes.iter().max_by_key(|(l, r)| (r - l, -*l))?;
         let (left, width) = match next {
             // Boxes alike in both columns, such as a list's items: they are
             // as far apart as the columns are, and end where those do.
@@ -3848,11 +3867,20 @@ impl Measured<'_> {
                 (first.1 - width, width)
             }
             // Else the widest is as wide as its column.
+            // An item's list is, its gutters with it (#1896).
             _ => {
+                let lists = owners.iter().filter_map(|o| {
+                    let (_, f) = self.extents.get(o)?.first()?;
+                    let inset = self.list_insets.get(o).copied().unwrap_or(0);
+                    Some((x(f.x - inset), x(f.x + f.width)))
+                });
+                let lists: Vec<(i64, i64)> = lists.collect();
+                let first = lists.iter().map(|(l, _)| *l).min()?;
+                let widest = *lists.iter().max_by_key(|(l, r)| (r - l, -*l))?;
                 let width = widest.1 - widest.0;
                 let step = (width + columns.space).max(1);
                 // To the nearest column, past any indent.
-                let at = (widest.0 - first.0 + step / 2) / step;
+                let at = (widest.0 - first + step / 2) / step;
                 (widest.0 - at * step, width)
             }
         };
@@ -6038,6 +6066,9 @@ struct Cx<'a> {
     behind: usize,
     /// The innermost of them around each block of a slide's text.
     boxed_in: HashMap<Location, Location>,
+    /// How far in from the start of the outermost list around it, in its
+    /// column, the box of each block with hanging markers starts, in EMU.
+    list_insets: HashMap<Location, i64>,
     /// Those whose box is as wide as their text.
     fitted: HashSet<Location>,
     /// The elements noted for the export report as having a box that is
@@ -8337,7 +8368,15 @@ impl<'a> Cx<'a> {
                     // The margin notes anchored in it, each a shape of its
                     // own.
                     self.margin_notes(paragraph, base, fonts, body, free);
-                    let hang = paragraph.hang.map(|h| h.gutter);
+                    let hang = paragraph.hang.map(|h| {
+                        let blocks = self.enclosing_blocks.iter().copied();
+                        let start = crate::docx::hanging_start(self.props, blocks);
+                        (emu(start.max(h.gutter)), emu(h.gutter))
+                    });
+                    if hang.is_some() {
+                        let inset = self.list_inset(block.location);
+                        self.list_insets.entry(block.location).or_insert(inset);
+                    }
                     // A marker that stays text hangs with the tab that
                     // takes its text to where the lines after it start,
                     // in place of the no-break space that ends it.
@@ -8376,13 +8415,7 @@ impl<'a> Cx<'a> {
                             // A hanging marker (SPEC §4.5): the text where
                             // Folio starts it in its list, the first line
                             // its gutter before.
-                            hang: hang.map(|gutter| {
-                                let start = crate::docx::hanging_start(
-                                    self.props,
-                                    self.enclosing_blocks.iter().copied(),
-                                );
-                                (emu(start.max(gutter)), emu(gutter))
-                            }),
+                            hang,
                         };
                         self.push(body, paragraph, block.location);
                     }
@@ -9811,6 +9844,25 @@ impl<'a> Cx<'a> {
         let own = grid::alignment(self.props, &self.enclosing_blocks.last()?.style);
         let document = || grid::alignment(self.props, &self.styled_root.style);
         own.filter(|_| !self.on_template || own != document())
+    }
+
+    /// How far in the box of the element at `location`, the innermost being
+    /// written, starts from the outermost list around it in its column, in
+    /// EMU: a list that is a column set has its own padding outside its
+    /// columns.
+    fn list_inset(&self, location: Location) -> i64 {
+        let blocks = &self.enclosing_blocks;
+        let set = |b: &&TextBlock| crate::docx::columns_of(self.props, &b.style).is_some();
+        let within = &blocks[blocks.iter().rposition(set).map_or(0, |at| at + 1)..];
+        let start = crate::docx::hanging_start(self.props, within.iter().copied());
+        // The element's own box holds its padding, and that of its
+        // template's parts, which share its location.
+        let own = within
+            .iter()
+            .filter(|b| b.location == location && b.run_in.is_none())
+            .map(|b| crate::docx::content_start(self.props, b))
+            .fold(Abs::zero(), |a, b| a + b);
+        emu((start - own).max(Abs::zero()))
     }
 
     /// The columns of a slide's body (SPEC §13.2): those of the column set
