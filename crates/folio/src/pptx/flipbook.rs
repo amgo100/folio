@@ -56,14 +56,14 @@ struct Framed<'a> {
 }
 
 impl<'a> Framed<'a> {
-    fn of(animations: &'a [Animation], lines: &'a folio_core::layout::Lines) -> Self {
+    fn of(db: &'a dyn Db, pass: Build<'a>, animations: &'a [Animation]) -> Self {
         let mut by_drawing = HashMap::new();
         for animation in animations {
             if animation.translates || !matches!(animation.start, Start::Step(_)) {
                 continue;
             }
             for &drawing in &animation.drawings {
-                let states = lines.maths.drawing_states(drawing);
+                let states = folio_core::layout::placed_states(db, pass, drawing);
                 if !states.is_empty() {
                     by_drawing.insert(drawing, (animation, states));
                 }
@@ -89,10 +89,9 @@ fn interval(animation: &Animation, frames: usize) -> u32 {
 }
 
 /// The layout pass the deck's drawings are resolved in.
-fn lines<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db folio_core::layout::Lines> {
+fn laid_pass<'db>(db: &'db dyn Db, build: Build<'db>) -> Build<'db> {
     let settled = folio_core::pipeline::settle(db, build).clone();
-    let pass = build.pass_of(db, settled);
-    folio_core::layout::lines(db, pass).as_ref()
+    build.pass_of(db, settled)
 }
 
 /// Before the steps are planned: each drawing written as shapes whose
@@ -114,10 +113,7 @@ pub(super) fn before_planning(
     if animations.is_empty() {
         return flipping;
     }
-    let Some(lines) = lines(db, build) else {
-        return flipping;
-    };
-    let framed = Framed::of(animations, lines);
+    let framed = Framed::of(db, laid_pass(db, build), animations);
     if framed.by_drawing.is_empty() {
         return flipping;
     }
@@ -183,10 +179,7 @@ pub(super) fn apply(
     if animations.is_empty() {
         return fitted;
     }
-    let Some(lines) = lines(db, build) else {
-        return fitted;
-    };
-    let framed = Framed::of(animations, lines);
+    let framed = Framed::of(db, laid_pass(db, build), animations);
     if framed.by_drawing.is_empty() {
         return fitted;
     }
@@ -239,10 +232,7 @@ pub(super) fn split(
     if build.sample(db).is_some() || animations.is_empty() {
         return HashSet::new();
     }
-    let Some(lines) = lines(db, build) else {
-        return HashSet::new();
-    };
-    let framed = Framed::of(animations, lines);
+    let framed = Framed::of(db, laid_pass(db, build), animations);
     let slides = fitted.iter().zip(steps).zip(counts(groups, fitted.len()));
     slides
         .enumerate()

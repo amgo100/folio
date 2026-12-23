@@ -638,10 +638,9 @@ fn relooked(
     if styled_groups.is_empty() {
         return Vec::new();
     }
-    let (Some(collected), Some(styled), Some(lines)) = (
+    let (Some(collected), Some(styled)) = (
         crate::text::collect_text(db, build).as_ref(),
         crate::pipeline::step_styled(db, build),
-        crate::layout::lines(db, build).as_ref(),
     ) else {
         return Vec::new();
     };
@@ -664,7 +663,7 @@ fn relooked(
             if looks.is_empty() || drawing.decorative || !drawing.states.is_empty() {
                 return None;
             }
-            let resolved = lines.maths.drawing(object.location)?;
+            let resolved = crate::layout::placed_drawing(db, build, object.location)?;
             let items = crate::layout::relook(drawing, resolved, &looks);
             Some((object.location, items))
         })
@@ -736,10 +735,7 @@ pub(super) fn drawn_for(
         .flat_map(|p| p.objects.iter())
         .find(|o| o.location == generated.location)
         .and_then(|o| o.drawing.as_deref())?;
-    let resolved = crate::layout::lines(db, build)
-        .as_ref()?
-        .maths
-        .drawing(generated.location)?;
+    let resolved = crate::layout::placed_drawing(db, build, generated.location)?;
     let mode = Some((build.variant(db).clone(), build.version(db).clone()));
     let body = match kept {
         true => {
