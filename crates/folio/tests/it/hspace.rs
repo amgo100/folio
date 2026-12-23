@@ -414,8 +414,9 @@ fn a_space_that_starts_a_line_stays_in_word_and_powerpoint() {
 
 #[test]
 fn a_space_that_starts_an_item_beside_shapes_is_not_in_its_indent() {
-    // A shape stands behind the pill, so Folio sets the items' indents.
-    let sheet = "pill { border: 1pt solid #000000; padding: 0pt 3pt; }";
+    // A shape stands behind the pill, so Folio sets the indents of items
+    // whose markers do not hang as the master's.
+    let sheet = "list-item { marker-position: inside; }\npill { border: 1pt solid #000000; padding: 0pt 3pt; }";
     let indent = |gap: &str| {
         let source = format!(
             "#element pill() {{\n  kind: inline\n  body: inline\n}}\n\n#slide[\n- {gap}Speed #pill[one]\n]"

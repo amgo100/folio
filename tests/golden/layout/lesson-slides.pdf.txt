@@ -33,21 +33,21 @@ page 3 960.00 × 540.00, 5 line(s)
               text (0.00, 30.00) SourceSans3-Bold 30.00 w 258.18 19 glyph(s) fill #1f5fa8ff "Learning objectives"
             box (0.00, 61.28) 864.00 × 167.18 main.fol:71:3 baselines 27.22..160.48
               box (30.00, 0.00) 834.00 × 40.42 main.fol:71:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:71:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 591.72 69 glyph(s) "Treat the horizontal and vertical motions of a projectile separately."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:71:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 591.72 69 glyph(s) "Treat the horizontal and vertical motions of a projectile separately."
               box (30.00, 44.42) 834.00 × 40.42 main.fol:72:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:72:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 409.48 46 glyph(s) "Resolve a launch velocity into its components."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:72:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 409.48 46 glyph(s) "Resolve a launch velocity into its components."
               box (30.00, 88.84) 834.00 × 40.42 main.fol:73:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:73:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 502.84 58 glyph(s) "Find the time of flight, the range and the greatest height."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:73:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 502.84 58 glyph(s) "Find the time of flight, the range and the greatest height."
               box (30.00, 133.26) 834.00 × 33.92 main.fol:74:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 33.92 main.fol:74:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 604.86 69 glyph(s) "Explain why a launch at 45° gives the greatest range on level ground."
+                box (30.00, 0.00) 804.00 × 33.92 main.fol:74:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 604.86 69 glyph(s) "Explain why a launch at 45° gives the greatest range on level ground."
 page 4 960.00 × 540.00, 5 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 30.00..227.76
     box (0.00, 0.00) 864.00 × 234.46 main.fol:1:2 baselines 30.00..227.76
@@ -63,24 +63,24 @@ page 4 960.00 × 540.00, 5 line(s)
               text (505.08, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
             box (0.00, 111.70) 864.00 × 122.76 main.fol:85:3 baselines 27.22..116.06
               box (30.00, 0.00) 834.00 × 40.42 main.fol:85:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:85:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 370.98 45 glyph(s) "Horizontally, no force acts: the velocity is "
-                  text (391.64, 27.22) SourceSerif4-It 20.00 w 70.72 8 glyph(s) "constant"
-                  text (462.36, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:85:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 370.98 45 glyph(s) "Horizontally, no force acts: the velocity is "
+                  text (370.98, 27.22) SourceSerif4-It 20.00 w 70.72 8 glyph(s) "constant"
+                  text (441.70, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
               box (30.00, 44.42) 834.00 × 40.42 main.fol:86:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:86:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 404.92 49 glyph(s) "Vertically, the weight acts: the acceleration is "
-                  box (425.58, 18.38) 10.04 × 12.94 main.fol:86:54
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:86:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 404.92 49 glyph(s) "Vertically, the weight acts: the acceleration is "
+                  box (404.92, 18.38) 10.04 × 12.94 main.fol:86:54
                     text (0.00, 8.84) NewCMMath-Regular 20.00 w 10.04 1 glyph(s) "𝑔"
-                  text (435.62, 27.22) SourceSerif4-Regular 20.00 w 118.70 12 glyph(s) ", downwards."
+                  text (414.96, 27.22) SourceSerif4-Regular 20.00 w 118.70 12 glyph(s) ", downwards."
               box (30.00, 88.84) 834.00 × 33.92 main.fol:87:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 33.92 main.fol:87:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "3.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 284.72 31 glyph(s) "The two motions share only the "
-                  text (305.38, 27.22) SourceSerif4-It 20.00 w 37.18 4 glyph(s) "time"
-                  text (342.56, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
+                box (30.00, 0.00) 804.00 × 33.92 main.fol:87:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "3.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 284.72 31 glyph(s) "The two motions share only the "
+                  text (284.72, 27.22) SourceSerif4-It 20.00 w 37.18 4 glyph(s) "time"
+                  text (321.90, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
 page 5 960.00 × 540.00, 4 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 30.00..269.01
     box (0.00, 0.00) 864.00 × 275.71 main.fol:1:2 baselines 30.00..269.01
@@ -392,17 +392,17 @@ page 10 960.00 × 540.00, 9 line(s)
               text (265.48, 27.22) SourceSerif4-Regular 20.00 w 274.98 33 glyph(s) " at 40° to the level ground. Find"
             box (0.00, 111.70) 864.00 × 129.26 main.fol:173:3 baselines 27.22..116.06
               box (30.00, 0.00) 834.00 × 40.42 main.fol:173:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:173:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 146.64 18 glyph(s) "its time of flight,"
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:173:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 146.64 18 glyph(s) "its time of flight,"
               box (30.00, 44.42) 834.00 × 40.42 main.fol:174:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:174:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 82.20 10 glyph(s) "its range,"
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:174:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 82.20 10 glyph(s) "its range,"
               box (30.00, 88.84) 834.00 × 40.42 main.fol:175:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:175:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "3.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 163.90 20 glyph(s) "its greatest height."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:175:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "3.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 163.90 20 glyph(s) "its greatest height."
             box (0.00, 250.96) 864.00 × 38.14 main.fol:179:4 baselines 26.18..26.18
               text (0.00, 26.18) SourceCodePro-Regular 20.00 w 60.00 5 glyph(s) "03:00"
             box (0.00, 309.10) 864.00 × 37.65 main.fol:181:4 baselines 23.94..23.94
@@ -861,17 +861,17 @@ page 15 960.00 × 540.00, 6 line(s)
               text (0.00, 27.22) SourceSerif4-Regular 20.00 w 348.56 44 glyph(s) "In air, a real ball loses energy as it flies."
             box (0.00, 111.70) 864.00 × 129.26 main.fol:264:3 baselines 27.22..116.06
               box (30.00, 0.00) 834.00 × 40.42 main.fol:264:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:264:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 697.22 78 glyph(s) "Its path is no longer symmetrical: it comes down more steeply than it went up."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:264:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 697.22 78 glyph(s) "Its path is no longer symmetrical: it comes down more steeply than it went up."
               box (30.00, 44.42) 834.00 × 40.42 main.fol:265:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:265:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 477.90 58 glyph(s) "Its range is shorter, and the best angle is less than 45°."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:265:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 477.90 58 glyph(s) "Its range is shorter, and the best angle is less than 45°."
               box (30.00, 88.84) 834.00 × 40.42 main.fol:266:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:266:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 530.86 60 glyph(s) "A spinning ball can also be lifted or pushed down by the air."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:266:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 530.86 60 glyph(s) "A spinning ball can also be lifted or pushed down by the air."
             box (0.00, 250.96) 864.00 × 33.92 main.fol:268:4 baselines 27.22..27.22
               text (0.00, 27.22) SourceSerif4-Regular 20.00 w 586.22 67 glyph(s) "We neglect air resistance in every question unless it is mentioned."
 page 16 960.00 × 540.00, 9 line(s)
@@ -884,31 +884,32 @@ page 16 960.00 × 540.00, 9 line(s)
               text (0.00, 30.00) SourceSans3-Bold 30.00 w 243.15 15 glyph(s) fill #1f5fa8ff "Common mistakes"
             box (0.00, 61.28) 864.00 × 328.86 main.fol:280:3 baselines 27.22..322.16
               box (30.00, 0.00) 834.00 × 80.84 main.fol:280:3 baselines 27.22..67.64
-                box (0.00, 0.00) 834.00 × 80.84 main.fol:280:5 baselines 27.22..67.64
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.58 2 glyph(s) "•\u{a0}"
-                  text (10.58, 27.22) SourceSerif4-Regular 20.00 w 210.67 23 glyph(s) "Using the launch speed "
-                  box (221.26, 18.38) 11.44 × 9.06 main.fol:280:28
+                box (30.00, 0.00) 804.00 × 80.84 main.fol:280:5 baselines 27.22..67.64
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 214.61 23 glyph(s) "Using the launch speed "
+                  box (214.61, 18.38) 11.44 × 9.06 main.fol:280:28
                     text (0.00, 8.84) NewCMMath-Regular 20.00 w 11.44 1 glyph(s) "𝑢"
-                  text (232.70, 27.22) SourceSerif4-Regular 20.00 w 463.99 53 glyph(s) " in the horizontal equation instead of its component "
-                  box (696.69, 13.12) 54.53 × 14.32 main.fol:280:84
+                  text (226.05, 27.22) SourceSerif4-Regular 20.00 w 472.85 53 glyph(s) " in the horizontal equation instead of its component "
+                  box (698.91, 13.12) 54.53 × 14.32 main.fol:280:84
                     text (0.00, 14.10) NewCMMath-Regular 20.00 w 11.44 1 glyph(s) "𝑢"
                     text (14.77, 14.10) NewCMMath-Regular 20.00 w 26.76 3 glyph(s) "cos"
                     text (44.87, 14.10) NewCMMath-Regular 20.00 w 9.66 1 glyph(s) "𝜃"
-                  text (751.21, 27.22) SourceSerif4-Regular 20.00 w 82.79 10 glyph(s) "; only the"
-                  text (0.00, 67.64) SourceSerif4-Regular 20.00 w 628.90 70 glyph(s) "horizontal component of the velocity stays the same through the flight."
+                  text (753.43, 27.22) SourceSerif4-Regular 20.00 w 50.57 6 glyph(s) "; only"
+                  text (0.00, 67.64) SourceSerif4-Regular 20.00 w 662.28 74 glyph(s) "the horizontal component of the velocity stays the same through the flight."
               box (30.00, 84.84) 834.00 × 80.84 main.fol:281:3 baselines 27.22..67.64
-                box (0.00, 0.00) 834.00 × 80.84 main.fol:281:5 baselines 27.22..67.64
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.35 2 glyph(s) "•\u{a0}"
-                  text (10.35, 27.22) SourceSerif4-Regular 20.00 w 313.35 37 glyph(s) "Writing the vertical acceleration as "
-                  box (323.69, 15.56) 25.60 × 15.76 main.fol:281:42
+                box (30.00, 0.00) 804.00 × 80.84 main.fol:281:5 baselines 27.22..67.64
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 315.55 37 glyph(s) "Writing the vertical acceleration as "
+                  box (315.55, 15.56) 25.60 × 15.76 main.fol:281:42
                     text (0.00, 11.66) NewCMMath-Regular 20.00 w 15.56 1 glyph(s) "+"
                     text (15.56, 11.66) NewCMMath-Regular 20.00 w 10.04 1 glyph(s) "𝑔"
-                  text (349.29, 27.22) SourceSerif4-Regular 20.00 w 484.71 57 glyph(s) " while the upward velocity is positive; choose a positive"
-                  text (0.00, 67.64) SourceSerif4-Regular 20.00 w 484.88 58 glyph(s) "direction first and keep to it for every vertical quantity."
+                  text (341.15, 27.22) SourceSerif4-Regular 20.00 w 456.61 53 glyph(s) " while the upward velocity is positive; choose a posi"
+                  text (797.76, 27.22) SourceSerif4-Regular 20.00 w 6.24 1 glyph(s) "-"
+                  text (0.00, 67.64) SourceSerif4-Regular 20.00 w 521.60 63 glyph(s) "tive direction first and keep to it for every vertical quantity."
               box (30.00, 169.68) 834.00 × 80.84 main.fol:282:3 baselines 27.22..67.64
-                box (0.00, 0.00) 834.00 × 80.84 main.fol:282:5 baselines 27.22..67.64
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 11.55 2 glyph(s) "•\u{a0}"
-                  text (11.55, 27.22) SourceSerif4-Regular 20.00 w 822.45 96 glyph(s) "Saying that the velocity at the top of the path is zero; only its vertical component is, and the"
+                box (30.00, 0.00) 804.00 × 80.84 main.fol:282:5 baselines 27.22..67.64
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 804.00 96 glyph(s) "Saying that the velocity at the top of the path is zero; only its vertical component is, and the"
                   text (0.00, 67.64) SourceSerif4-Regular 20.00 w 272.44 33 glyph(s) "ball still moves horizontally at "
                   box (272.44, 53.54) 54.53 × 14.32 main.fol:282:135
                     text (0.00, 14.10) NewCMMath-Regular 20.00 w 11.44 1 glyph(s) "𝑢"
@@ -916,9 +917,9 @@ page 16 960.00 × 540.00, 9 line(s)
                     text (44.87, 14.10) NewCMMath-Regular 20.00 w 9.66 1 glyph(s) "𝜃"
                   text (326.97, 67.64) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
               box (30.00, 254.52) 834.00 × 74.34 main.fol:283:3 baselines 27.22..67.64
-                box (0.00, 0.00) 834.00 × 74.34 main.fol:283:5 baselines 27.22..67.64
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 11.78 2 glyph(s) "•\u{a0}"
-                  text (11.78, 27.22) SourceSerif4-Regular 20.00 w 822.22 92 glyph(s) "Forgetting that the time of flight links the two motions; find it from the vertical motion and"
+                box (30.00, 0.00) 804.00 × 74.34 main.fol:283:5 baselines 27.22..67.64
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 804.00 92 glyph(s) "Forgetting that the time of flight links the two motions; find it from the vertical motion and"
                   text (0.00, 67.64) SourceSerif4-Regular 20.00 w 289.68 34 glyph(s) "then use it in the horizontal one."
 page 17 960.00 × 540.00, 6 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 20.72..230.82
@@ -928,21 +929,21 @@ page 17 960.00 × 540.00, 6 line(s)
           box (0.00, 0.00) 864.00 × 237.52 main.fol:278:3 baselines 20.72..230.82
             box (0.00, 0.00) 864.00 × 237.52 main.fol:280:3 baselines 20.72..230.82
               box (30.00, 0.00) 834.00 × 74.34 main.fol:284:3 baselines 20.72..61.14
-                box (0.00, 0.00) 834.00 × 74.34 main.fol:284:5 baselines 20.72..61.14
-                  text (0.00, 20.72) SourceSerif4-Regular 20.00 w 11.48 2 glyph(s) "•\u{a0}"
-                  text (11.48, 20.72) SourceSerif4-Regular 20.00 w 816.28 89 glyph(s) "Adding the horizontal and vertical displacements as if they were numbers; they are perpen"
-                  text (827.76, 20.72) SourceSerif4-Regular 20.00 w 6.24 1 glyph(s) "-"
+                box (30.00, 0.00) 804.00 × 74.34 main.fol:284:5 baselines 20.72..61.14
+                  text (-30.00, 20.72) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 20.72) SourceSerif4-Regular 20.00 w 797.76 89 glyph(s) "Adding the horizontal and vertical displacements as if they were numbers; they are perpen"
+                  text (797.76, 20.72) SourceSerif4-Regular 20.00 w 6.24 1 glyph(s) "-"
                   text (0.00, 61.14) SourceSerif4-Regular 20.00 w 656.60 73 glyph(s) "dicular, so the distance from the launch point needs Pythagoras’ theorem."
               box (30.00, 78.34) 834.00 × 80.84 main.fol:285:3 baselines 27.22..67.64
-                box (0.00, 0.00) 834.00 × 80.84 main.fol:285:5 baselines 27.22..67.64
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 11.69 2 glyph(s) "•\u{a0}"
-                  text (11.69, 27.22) SourceSerif4-Regular 20.00 w 822.31 90 glyph(s) "Rounding the time of flight too early, which makes the range several centimetres out by the"
+                box (30.00, 0.00) 804.00 × 80.84 main.fol:285:5 baselines 27.22..67.64
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 804.00 90 glyph(s) "Rounding the time of flight too early, which makes the range several centimetres out by the"
                   text (0.00, 67.64) SourceSerif4-Regular 20.00 w 753.66 87 glyph(s) "end of a long calculation; keep at least three significant figures until the final answer."
               box (30.00, 163.18) 834.00 × 74.34 main.fol:286:3 baselines 27.22..67.64
-                box (0.00, 0.00) 834.00 × 74.34 main.fol:286:5 baselines 27.22..67.64
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.87 2 glyph(s) "•\u{a0}"
-                  text (10.87, 27.22) SourceSerif4-Regular 20.00 w 823.13 94 glyph(s) "Taking the greatest height at half the range when the ball lands at a different height from the"
-                  text (0.00, 67.64) SourceSerif4-Regular 20.00 w 722.78 81 glyph(s) "one it was launched at, where the path is no longer symmetrical about its middle."
+                box (30.00, 0.00) 804.00 × 74.34 main.fol:286:5 baselines 27.22..67.64
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 804.00 90 glyph(s) "Taking the greatest height at half the range when the ball lands at a different height from"
+                  text (0.00, 67.64) SourceSerif4-Regular 20.00 w 756.16 85 glyph(s) "the one it was launched at, where the path is no longer symmetrical about its middle."
 page 18 960.00 × 540.00, 6 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 30.00..277.14
     box (0.00, 0.00) 864.00 × 282.60 main.fol:1:2 baselines 30.00..277.14
@@ -966,17 +967,17 @@ page 18 960.00 × 540.00, 6 line(s)
               text (592.39, 27.22) SourceSerif4-Regular 20.00 w 50.82 6 glyph(s) " high."
             box (0.00, 111.70) 864.00 × 129.26 main.fol:294:3 baselines 27.22..116.06
               box (30.00, 0.00) 834.00 × 40.42 main.fol:294:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:294:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 342.78 39 glyph(s) "How long does it take to reach the sea?"
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:294:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 342.78 39 glyph(s) "How long does it take to reach the sea?"
               box (30.00, 44.42) 834.00 × 40.42 main.fol:295:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:295:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 404.62 47 glyph(s) "How far from the foot of the cliff does it land?"
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:295:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 404.62 47 glyph(s) "How far from the foot of the cliff does it land?"
               box (30.00, 88.84) 834.00 × 40.42 main.fol:296:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:296:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "3.\u{a0}"
-                  text (20.66, 27.22) SourceSerif4-Regular 20.00 w 312.94 36 glyph(s) "At what speed does it hit the water?"
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:296:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "3.\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 312.94 36 glyph(s) "At what speed does it hit the water?"
             box (0.00, 250.96) 864.00 × 31.64 main.fol:298:4 baselines 26.18..26.18
               text (0.00, 26.18) SourceCodePro-Regular 20.00 w 60.00 5 glyph(s) "05:00"
 page 19 960.00 × 540.00, 4 line(s)
@@ -1052,24 +1053,24 @@ page 20 960.00 × 540.00, 6 line(s)
               text (0.00, 30.00) SourceSans3-Bold 30.00 w 128.73 7 glyph(s) fill #1f5fa8ff "Summary"
             box (0.00, 61.28) 864.00 × 173.68 main.fol:318:3 baselines 27.22..160.48
               box (30.00, 0.00) 834.00 × 40.42 main.fol:318:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:318:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 438.74 52 glyph(s) "The horizontal velocity of a projectile is constant."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:318:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 438.74 52 glyph(s) "The horizontal velocity of a projectile is constant."
               box (30.00, 44.42) 834.00 × 40.42 main.fol:319:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:319:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 232.62 29 glyph(s) "Its vertical acceleration is "
-                  box (243.38, 18.38) 10.04 × 12.94 main.fol:319:34
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:319:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 232.62 29 glyph(s) "Its vertical acceleration is "
+                  box (232.62, 18.38) 10.04 × 12.94 main.fol:319:34
                     text (0.00, 8.84) NewCMMath-Regular 20.00 w 10.04 1 glyph(s) "𝑔"
-                  text (253.42, 27.22) SourceSerif4-Regular 20.00 w 118.70 12 glyph(s) ", downwards."
+                  text (242.66, 27.22) SourceSerif4-Regular 20.00 w 118.70 12 glyph(s) ", downwards."
               box (30.00, 88.84) 834.00 × 40.42 main.fol:320:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:320:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 355.82 40 glyph(s) "The time of flight links the two motions."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:320:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 355.82 40 glyph(s) "The time of flight links the two motions."
               box (30.00, 133.26) 834.00 × 40.42 main.fol:321:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:321:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 389.76 46 glyph(s) "On level ground, the range is greatest at 45°."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:321:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 389.76 46 glyph(s) "On level ground, the range is greatest at 45°."
             box (0.00, 244.96) 864.00 × 31.64 main.fol:325:4 baselines 26.18..26.18
               text (0.00, 26.18) SourceCodePro-Regular 20.00 w 60.00 5 glyph(s) "01:00"
 page 21 960.00 × 540.00, 6 line(s)

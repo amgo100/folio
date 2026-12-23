@@ -24,25 +24,25 @@ page 1 419.53 × 595.28, 18 line(s)
             text (0.00, 16.01) SourceSans3-Bold 12.60 w 57.17 10 glyph(s) "The stores"
           box (0.00, 28.78) 356.53 × 122.90 main.fol:18:1 baselines 14.29..115.97
             box (15.75, 0.00) 340.78 × 21.22 main.fol:18:1 baselines 14.29..14.29
-              box (0.00, 0.00) 340.78 × 21.22 main.fol:18:3 baselines 14.29..14.29
-                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
-                text (5.65, 14.29) SourceSerif4-Regular 10.50 w 276.62 61 glyph(s) "Kinetic: anything that moves has energy in its kinetic store."
+              box (15.75, 0.00) 325.03 × 21.22 main.fol:18:3 baselines 14.29..14.29
+                text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
+                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 276.62 61 glyph(s) "Kinetic: anything that moves has energy in its kinetic store."
             box (15.75, 25.42) 340.78 × 21.22 main.fol:19:1 baselines 14.29..14.29
-              box (0.00, 0.00) 340.78 × 21.22 main.fol:19:3 baselines 14.29..14.29
-                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
-                text (5.65, 14.29) SourceSerif4-Regular 10.50 w 270.51 58 glyph(s) "Gravitational potential: anything raised above the ground."
+              box (15.75, 0.00) 325.03 × 21.22 main.fol:19:3 baselines 14.29..14.29
+                text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
+                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 270.51 58 glyph(s) "Gravitational potential: anything raised above the ground."
             box (15.75, 50.84) 340.78 × 21.22 main.fol:20:1 baselines 14.29..14.29
-              box (0.00, 0.00) 340.78 × 21.22 main.fol:20:3 baselines 14.29..14.29
-                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
-                text (5.65, 14.29) SourceSerif4-Regular 10.50 w 230.65 50 glyph(s) "Elastic potential: anything stretched or squashed."
+              box (15.75, 0.00) 325.03 × 21.22 main.fol:20:3 baselines 14.29..14.29
+                text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
+                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 230.65 50 glyph(s) "Elastic potential: anything stretched or squashed."
             box (15.75, 76.26) 340.78 × 21.22 main.fol:21:1 baselines 14.29..14.29
-              box (0.00, 0.00) 340.78 × 21.22 main.fol:21:3 baselines 14.29..14.29
-                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
-                text (5.65, 14.29) SourceSerif4-Regular 10.50 w 232.54 47 glyph(s) "Thermal: anything warmer than its surroundings."
+              box (15.75, 0.00) 325.03 × 21.22 main.fol:21:3 baselines 14.29..14.29
+                text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
+                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 232.54 47 glyph(s) "Thermal: anything warmer than its surroundings."
             box (15.75, 101.68) 340.78 × 21.22 main.fol:22:1 baselines 14.29..14.29
-              box (0.00, 0.00) 340.78 × 21.22 main.fol:22:3 baselines 14.29..14.29
-                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
-                text (5.65, 14.29) SourceSerif4-Regular 10.50 w 165.67 36 glyph(s) "Chemical: fuels, food and batteries."
+              box (15.75, 0.00) 325.03 × 21.22 main.fol:22:3 baselines 14.29..14.29
+                text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
+                text (0.00, 14.29) SourceSerif4-Regular 10.50 w 165.67 36 glyph(s) "Chemical: fuels, food and batteries."
         box (0.00, 339.13) 356.53 × 122.79 main.fol:24:1 baselines 16.01..119.80
           box (0.00, 0.00) 356.53 × 23.53 main.fol:24:1 baselines 16.01..16.01 keep penalty 10000
             text (0.00, 16.01) SourceSans3-Bold 12.60 w 54.21 9 glyph(s) "Efficiency"
