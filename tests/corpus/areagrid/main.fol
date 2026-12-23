@@ -44,6 +44,8 @@
     - Displacement
   ]
 
+  #figure[A force of 5 N to the left][A quantity with a direction.]
+
   #aside[
     #styled(class: "pair")[
       newton

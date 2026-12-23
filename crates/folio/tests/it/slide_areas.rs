@@ -540,6 +540,47 @@ fn columns_in_an_area_stand_on_the_masters_grid() {
     assert_eq!(steps(grid), steps(""));
 }
 
+/// Footnotes in a set in an area stand below its lines, not as far down as
+/// the grid could have moved those: in a set filled in order, in a block
+/// across the columns, and in a balanced set.
+#[test]
+fn notes_of_columns_in_an_area_stand_below_their_lines() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[components]\nmulticol = {}\n";
+    let sets = [
+        ("auto", "One.#footnote[Noted.]\n\nTwo.\n\nThree.\n\nFour."),
+        (
+            "balance",
+            "One.#footnote[Noted.]\n\nTwo.\n\nThree.\n\nFour.",
+        ),
+        (
+            "balance",
+            "One.\n\nTwo.\n\n#note(class: \"wide\")[Across.#footnote[Noted.]]\n\nThree.\n\nFour.",
+        ),
+    ];
+    for (fill, set) in sets {
+        let gap = |grid: &str| {
+            let style = DECK.replace(
+                "slide-size: 400pt 300pt;",
+                &format!("slide-size: 400pt 300pt; {grid}"),
+            ) + &format!(
+                ".cols {{ columns: 2; column-fill: {fill}; }}\n.wide {{ column-span: all; }}\n"
+            );
+            let text = format!(
+                "#slide[\n= Title\n\n#styled(class: \"cols\")[\n{set}\n]\n\nAfter.\n\n\
+                 #note(class: \"timer\")[Minutes]\n]\n"
+            );
+            let mut world = world(&style, &text);
+            world.set_manifest(manifest).unwrap();
+            let pages = pages(&world);
+            at(&pages, 0, "After").1 - at(&pages, 0, "One").1
+        };
+        let (with, without) = (gap("baseline-grid: 16pt;"), gap(""));
+        // Six lines at most, each moved less than a step.
+        assert!(with < without + 60.0, "{fill}: {with}, {without} without");
+    }
+}
+
 /// An edit that moves a set in its area, or the grid, sets it on the grid
 /// again.
 #[test]

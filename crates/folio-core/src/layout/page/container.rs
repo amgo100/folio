@@ -282,8 +282,8 @@ pub(in crate::layout) fn lay_alone(
         (None, Some(grid)) => grid.step * (2 * line_count(&leaf.flow) + 1) as f64,
         (None, None) => Abs::zero(),
     };
-    let room = leaf.height + spread + Abs::pt(1.0);
-    let lay = |room| {
+    let mut room = leaf.height + spread + Abs::pt(1.0);
+    let lay = |room: Abs| {
         lay_container(
             leaf,
             caches,
@@ -304,6 +304,18 @@ pub(in crate::layout) fn lay_alone(
     // The child flow's height leaves out the notes set at a region's foot:
     // where they find no room beside its content, it takes theirs too.
     let mut laid = lay(room);
+    // Notes and floats at a region's foot stand as far down as there is room
+    // for lines that the grid may move: then as tall as its content is on
+    // the grid as one column.
+    let at_foot = |laid: &Laid| laid.fragment.size.height >= room - Abs::pt(1.0);
+    let ample = match grid.filter(|_| leaf.over.is_none()) {
+        Some(_) if laid.as_ref().is_none_or(at_foot) => {
+            let column = lay_whole(leaf, caches, width, true, top, grid);
+            room = column.fragment.size.height + Abs::pt(1.0);
+            std::mem::replace(&mut laid, lay(room))
+        }
+        _ => None,
+    };
     if laid.as_ref().is_none_or(|laid| laid.notes_left) {
         let notes = notes_height(&leaf.flow);
         if notes > Abs::zero() {
@@ -311,9 +323,10 @@ pub(in crate::layout) fn lay_alone(
         }
     }
     let laid = laid
+        .or(ample)
         // Its room is the height of the whole child flow.
         .map(|laid| Laid { read: None, ..laid })
-        .unwrap_or_else(|| lay_whole(leaf, caches, width, top, grid));
+        .unwrap_or_else(|| lay_whole(leaf, caches, width, false, top, grid));
     whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
 }
 
@@ -370,20 +383,34 @@ pub(super) fn whole(mut laid: Laid, over: Option<SetOver>) -> Laid {
 /// The whole of `leaf` as one column `width` wide, without its container:
 /// how a container is set inside a table cell or a note, whose flows are
 /// read whole, when the container does not fit it in one region as tall
-/// as its content set as one column.
+/// as its content set as one column. Its notes stand at its foot, or are
+/// left to the page with `page_notes`.
 fn lay_whole(
     leaf: &ContainerLeaf,
     caches: Caches<'_>,
     width: Abs,
+    page_notes: bool,
     top: bool,
     grid: Option<BaselineGrid>,
 ) -> Laid {
+    // Its notes stand at the foot of a region as tall as its content and
+    // them.
+    let notes = match page_notes {
+        true => Abs::zero(),
+        false => notes_height(&leaf.flow),
+    };
+    let height = if notes > Abs::zero() {
+        let content = lay_whole(leaf, caches, width, true, top, grid);
+        content.fragment.size.height + notes + Abs::pt(1.0)
+    } else {
+        Abs::inf()
+    };
     let cx = Cx {
         leaf,
         caches,
         containers: caches.containers,
         reports: EcoVec::new(),
-        in_regions: true,
+        in_regions: !page_notes,
         top,
         limits: Limits::DEFAULT,
         columns: false,
@@ -394,7 +421,7 @@ fn lay_whole(
         read: ContainerRead::NONE,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
-    let size = Size::new(width, Abs::inf());
+    let size = Size::new(width, height);
     let mut laid = fallback(cx, &flow, None, size);
     laid.resume = None;
     laid.read = None;
