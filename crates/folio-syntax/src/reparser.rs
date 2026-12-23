@@ -270,6 +270,10 @@ fn moves_indentation(
 /// Whether the text of `node`, which starts at `offset`, holds a newline in
 /// `range`. Visits only the nodes that overlap the range.
 fn has_newline(node: &SyntaxNode, offset: usize, range: &Range<usize>) -> bool {
+    // As where text is typed: nothing is replaced.
+    if range.is_empty() {
+        return false;
+    }
     if !node.is_inner() {
         let text = node.leaf_text();
         let from = range.start.saturating_sub(offset).min(text.len());

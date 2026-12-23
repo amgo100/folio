@@ -362,3 +362,97 @@ fn a_hanging_marker_in_a_cell_is_indented_once() {
     );
     assert!(slide.contains("lIns=\"127000\""), "{slide}");
 }
+
+/// The tables of a slide.
+fn tables(slide: &str) -> Vec<&str> {
+    let frames = slide.split("</p:graphicFrame>");
+    frames
+        .filter_map(|t| t.split_once("<p:graphicFrame>").map(|(_, t)| t))
+        .collect()
+}
+
+/// The numbers of an attribute wherever `before` stands before it.
+fn numbers(text: &str, before: &str) -> Vec<i64> {
+    let after = text.split(before).skip(1);
+    after
+        .map(|t| t[..t.find('"').unwrap()].parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn tracks_narrower_than_the_grid_keep_their_width() {
+    // The body area is 90% of a slide 13⅓in wide, and the base stylesheet
+    // draws the grid's rules across it (#1869). A cell's padding is half of
+    // its 20pt text's size.
+    let full = 12_192_000 * 9 / 10;
+    let pad = 127_000;
+    let near = |a: i64, b: i64| (a - b).abs() <= 1_300;
+    let table = |styles: &str, grid: &str| -> (Vec<i64>, i64, Vec<i64>) {
+        let styles = format!("cell {{ background: none; }}\n{styles}");
+        let (slides, messages, _) = build(&world(&styles, grid));
+        assert!(messages.is_empty(), "{messages:?}");
+        let tables = tables(&slides[0]);
+        assert_eq!(tables.len(), 1, "{}", slides[0]);
+        let columns = numbers(tables[0], r#"<a:gridCol w=""#);
+        let frame = numbers(tables[0], r#"<a:ext cx=""#)[0];
+        assert!(near(columns.iter().sum(), frame), "{columns:?} {frame}");
+        (columns, frame, numbers(tables[0], r#"marR=""#))
+    };
+    let one = |track: &str| format!("#grid(column-tracks: ({track},))[\n#cell[Some words]\n]");
+
+    // The rules go on over the room, which is the cell's right margin: its
+    // text is as wide as in layout, from PowerPoint's own left margin.
+    let (columns, _, margins) = table("", &one("50%"));
+    assert!(near(columns[0], full), "{columns:?}");
+    let text = full / 2 - 2 * pad;
+    assert!(near(margins[0], full - 91_440 - text), "{margins:?}");
+
+    // A fraction fills the grid, as before.
+    let (columns, _, margins) = table("", &one("1fr"));
+    assert!(near(columns[0], full), "{columns:?}");
+    assert!(margins.is_empty(), "{margins:?}");
+
+    // Borders of the cell's own, or no rules: the table ends at the track.
+    for styles in [
+        "cell { border: 0.5pt solid; }\n",
+        "grid { border-top: none; border-bottom: none; }\n",
+    ] {
+        let (columns, _, margins) = table(styles, &one("50%"));
+        assert!(near(columns[0], full / 2), "{styles}: {columns:?}");
+        assert!(margins.is_empty(), "{margins:?}");
+    }
+
+    // Two tracks and a cell over both: the room is beside the last alone.
+    let spans = "#grid(column-tracks: (4cm, 4cm))[\n| a | b |\n#cell(colspan: 2)[Both]\n]";
+    let (columns, _, margins) = table("", spans);
+    assert!(near(columns[0], 1_440_000), "{columns:?}");
+    assert!(near(columns[1], full - 1_440_000), "{columns:?}");
+    assert_eq!(margins.len(), 2);
+    let room = full - 2 * 1_440_000 + 2 * pad - 91_440;
+    assert!(margins.iter().all(|m| near(*m, room)), "{margins:?}");
+
+    // An automatic track breaks no line, so its text needs no margin, but
+    // where it does not start at the left.
+    let auto = "#grid(column-tracks: (auto, auto))[\n| a | Some words |\n]";
+    let (columns, _, margins) = table("", auto);
+    assert!(near(columns.iter().sum(), full), "{columns:?}");
+    assert!(margins.is_empty(), "{margins:?}");
+    let (columns, _, margins) = table("cell { align: end; }\n", auto);
+    let (tight, ..) = table("grid { border-top: none; border-bottom: none; }\n", auto);
+    // The room for its line in a table that ends with it is the same.
+    let text = columns[1] - margins[0] - 91_440;
+    assert!(near(tight[1] - text, 2 * pad), "{tight:?} {text}");
+}
+
+#[test]
+fn a_grid_as_shapes_keeps_its_boxes() {
+    let grid = "#grid(column-tracks: (50%,))[\n#cell[Some words]\n]";
+    let (slides, _, _) = build(&world("grid { pptx-grid: shapes; }\n", grid));
+    assert!(tables(&slides[0]).is_empty());
+    let widths = numbers(&slides[0], r#"<a:ext cx=""#);
+    let half = 12_192_000 * 9 / 20;
+    assert!(
+        widths.iter().any(|w| (w - half).abs() < 1_300),
+        "{widths:?}"
+    );
+}

@@ -160,7 +160,7 @@ impl<'a> Cx<'a> {
             b.location != table.location
                 && (matches!(b.table, Some(TableRole::Grid { .. }))
                     && super::body::block_box(self.props, b).grid_snap != GridSnap::Rows
-                    || super::sections::columns_of(self.props, &b.style).is_some())
+                    || super::sections::opens(self, b).is_some())
         };
         if self.enclosing.iter().skip(over.depth).any(apart) {
             return None;

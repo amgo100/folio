@@ -375,6 +375,10 @@ pub struct BlockBox {
     pub keep_with_next: bool,
     /// Whether a page break inside it is avoided.
     pub keep_together: bool,
+    /// Whether it is to be seen on one spread (`keep-on-spread`, SPEC
+    /// §7.1): a page break inside it is avoided where a right-hand page of
+    /// a two-sided document ends.
+    pub keep_on_spread: bool,
     /// Whether it may be broken across pages at all: `false` avoids a
     /// break inside it more strongly than `keep-together`.
     pub breakable: bool,
@@ -708,6 +712,22 @@ impl BlockBox {
         }
     }
 
+    /// Whether the box is seen where it holds nothing: by a background, a
+    /// border, a `min-height` or ruled lines. The leading above its first
+    /// line then stands inside it, also at the top of a container.
+    pub fn shows(&self) -> bool {
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &self.border;
+        self.background.is_some()
+            || [top, right, bottom, left].iter().any(|s| s.is_some())
+            || self.min_height > Abs::zero()
+            || self.rules.is_some()
+    }
+
     /// The box of a block of a style as the Office writers read it, wherever
     /// it stands and however wide it is: a border that draws no line
     /// (`border-color: none`) is none, its room padding.
@@ -815,6 +835,7 @@ impl BlockBox {
             radius: radii(value("border-radius")),
             keep_with_next: flag("keep-with-next"),
             keep_together: flag("keep-together"),
+            keep_on_spread: flag("keep-on-spread"),
             breakable: !matches!(value("breakable"), Some(Value::Bool(false))),
             break_before: match value("break-before") {
                 Some(Value::Keyword(k)) => match k.as_str() {
@@ -993,6 +1014,40 @@ impl BlockBox {
             fit: Some(fit),
             ..Self::of(style, props, span, x, width)
         })
+    }
+
+    /// Whether its `width` is a part of the width around it.
+    pub(super) fn takes_part(&self) -> bool {
+        matches!(&self.fit, Some(fit) if matches!(fit.asked, FitWidth::Part(_)))
+    }
+
+    /// It asking for the width it has, not for the part it is of the width
+    /// around it.
+    pub(super) fn held(&self) -> Arc<Self> {
+        Arc::new(Self {
+            fit: self.fit.map(|fit| Fit {
+                asked: FitWidth::Length(self.width),
+                ..fit
+            }),
+            ..self.clone()
+        })
+    }
+
+    /// How much wider than its content the content would be of it and the
+    /// blocks around it as wide as their content (`fit-content`), were they
+    /// to fill the width there is; `around` is the same of what is around
+    /// it.
+    pub(super) fn beyond(&self, around: Abs) -> Abs {
+        // One in the body's box is as wide whatever is around it.
+        let around = if self.in_body { Abs::zero() } else { around };
+        match &self.fit {
+            None => around,
+            Some(fit) => match fit.asked {
+                FitWidth::Content(_) => around + (fit.available - self.width),
+                FitWidth::Length(_) => Abs::zero(),
+                FitWidth::Part(bits) => around * f64::from_bits(bits),
+            },
+        }
     }
 
     /// It on a page where its parent's content starts `dx` further right
@@ -1438,6 +1493,7 @@ mod tests {
             background: None,
             keep_with_next: false,
             keep_together: false,
+            keep_on_spread: false,
             breakable: true,
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),

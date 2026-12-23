@@ -725,7 +725,9 @@ pub trait LayoutCx {
     /// [`LayoutCx::flow_stretched`]: nothing is laid out here, and a way may
     /// turn out to change nothing, as a space at a region's top does. A
     /// column set makes columns that end a line apart level so (SPEC §13.2,
-    /// D-1344-2). The default finds none. Added under interface version 1.
+    /// D-1344-2). None are found where the layout only measures for Word or
+    /// PowerPoint, which balance columns themselves. The default finds none.
+    /// Added under interface version 1.
     fn stretches(
         &mut self,
         flow: &ChildFlow,
@@ -788,9 +790,8 @@ pub trait LayoutCx {
     /// Whether the container is to set the flow in regions of the width
     /// [`LayoutContainer::flow_width`] gave, and its lines as they come:
     /// where the core has counted lines at that width, for text over
-    /// answer lines (SPEC §6.3), and where the layout only measures for
-    /// Word or PowerPoint, which set the container as its declaration maps
-    /// it. The default is `false`. Added under interface version 1.
+    /// answer lines (SPEC §6.3). The default is `false`. Added under
+    /// interface version 1.
     fn keeps_width(&self) -> bool {
         false
     }

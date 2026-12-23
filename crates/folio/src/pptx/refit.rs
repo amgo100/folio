@@ -24,9 +24,7 @@ pub(super) fn redraw(
     }
     let settled = folio_core::pipeline::settle(db, build).clone();
     let pass = build.pass_of(db, settled);
-    let Some(lines) = folio_core::layout::lines(db, pass).as_ref() else {
-        return;
-    };
+    let drawing_at = |location| folio_core::layout::placed_drawing(db, pass, location);
     let moving: HashSet<Location> = folio_core::motion::animations(db, build)
         .iter()
         .flat_map(|animation| animation.tracks.iter().map(|track| track.drawing))
@@ -50,7 +48,7 @@ pub(super) fn redraw(
         let mut drawings: Vec<Location> = Vec::new();
         for (_, fragment) in &shown {
             walk(fragment, &mut |l| {
-                if !drawings.contains(&l) && lines.maths.drawing(l).is_some() {
+                if !drawings.contains(&l) && drawing_at(l).is_some() {
                     drawings.push(l);
                 }
             });
@@ -74,9 +72,7 @@ pub(super) fn redraw(
             let (Some(made), Some(fit)) = (&made, fit) else {
                 let span = match &made {
                     Some(made) => made[0].span,
-                    None => lines
-                        .maths
-                        .drawing(drawing)
+                    None => drawing_at(drawing)
                         .and_then(|d| d.items.first())
                         .map_or(Span::detached(), |item| item.provenance.span),
                 };

@@ -5,8 +5,8 @@ This directory holds what Folio takes from other projects.
 - `typst/`: the licence and notice of Typst, from which `folio-syntax` and
   `folio-math` derive (see `NOTICE` at the repository root).
 - `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `krilla/`, `krilla-svg/`, `kurbo/`,
-  `moxcms/`, `resvg/`, `salsa/`, `simplecss/`, `svgtypes/`, `tiny-skia/`,
-  `tiny-skia-path/`, `ttf-parser/`, `usvg/`: patched copies of crates.io
+  `moxcms/`, `resvg/`, `roxmltree/`, `salsa/`, `simplecss/`, `svgtypes/`,
+  `tiny-skia/`, `tiny-skia-path/`, `ttf-parser/`, `usvg/`: patched copies of crates.io
   releases, which the workspace uses in place of the releases through
   `[patch.crates-io]` in the root `Cargo.toml` (and in `fuzz/Cargo.toml`
   and `crates/folio-wasm/Cargo.toml`).
@@ -30,6 +30,12 @@ cancelled upstream.
 its limits alone (#1846, SPEC §14.3): it read a style sheet in time that
 grew with the square of its length, copied the declarations of a rule for
 each of its selectors, and matched a selector of many siblings on the stack.
+
+`roxmltree`, which parses the XML of SVG drawings, is patched for its limits
+alone too (#1851, SPEC §14.3): it compared each attribute of an element with
+all the others, searched the namespaces and entities one by one, and put no
+limit on the text that references to entities give, so that a file of 160 KB
+asked for 64 GB. The copy counts that work (`MAX_WORK`).
 
 The crates below are patched for platform-independent output.
 
@@ -181,6 +187,7 @@ changes, and every changed file carries a comment that starts with
 | kurbo | 0.13.1 | Apache-2.0 OR MIT | `patches/kurbo.patch` |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | `patches/moxcms.patch` |
 | resvg | 0.47.0 | Apache-2.0 OR MIT | `patches/resvg.patch` |
+| roxmltree | 0.21.3 | MIT OR Apache-2.0 | `patches/roxmltree.patch` |
 | svgtypes | 0.16.2 | Apache-2.0 OR MIT | `patches/svgtypes.patch` |
 | tiny-skia | 0.12.0 | BSD-3-Clause | `patches/tiny-skia.patch` |
 | tiny-skia-path | 0.12.0 | BSD-3-Clause | `patches/tiny-skia-path.patch` |

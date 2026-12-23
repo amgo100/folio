@@ -36,6 +36,7 @@ krilla-svg = { path = "../../third_party/krilla-svg" }
 kurbo = { path = "../../third_party/kurbo" }
 moxcms = { path = "../../third_party/moxcms" }
 resvg = { path = "../../third_party/resvg" }
+roxmltree = { path = "../../third_party/roxmltree" }
 simplecss = { path = "../../third_party/simplecss" }
 svgtypes = { path = "../../third_party/svgtypes" }
 tiny-skia = { path = "../../third_party/tiny-skia" }

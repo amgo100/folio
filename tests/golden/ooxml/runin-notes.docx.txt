@@ -62,7 +62,7 @@
         <w:t xml:space="preserve">1. </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Newton's laws</w:t>
+        <w:t xml:space="preserve">Newton’s laws</w:t>
       </w:r>
       <w:r>
         <w:tab/>

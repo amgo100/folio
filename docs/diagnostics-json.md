@@ -122,6 +122,7 @@ Most diagnostics have no code yet. These have one:
 | `orphan` | warning | A page break leaves fewer lines of a paragraph at the foot of a page than `orphans` asks for. At the paragraph. |
 | `broken-keep-with-next` | warning | A page break separates a block from the next despite `keep-with-next`. At the block. |
 | `broken-keep-together` | warning | A page break falls inside a block despite `keep-together`. At the block. |
+| `crosses-spread` | warning | In a two-sided document, a block with `keep-on-spread` is on pages that do not face each other (SPEC §7.1). The message names its first and last page. At the block. |
 | `broken-unbreakable` | warning | A page break falls inside a block despite `breakable: false`. At the block. |
 | `page-overflow` | warning | Something is taller than the space a page has for it. At what does not fit. |
 | `align-point` | warning | A margin note or `wrap` float whose `align-point: baseline(<part>)` names a part it does not have in a block of its own; it stands by its own first baseline. At the note or float. Also a picture in a line with such a value: a picture has no parts, so its own baseline is used. At the picture. |

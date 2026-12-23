@@ -28,6 +28,7 @@ use folio_syntax::Span;
 
 use crate::diag::Diagnostic;
 use crate::eval::{Element, NODE, Node, Value};
+use crate::style::TextPlace;
 
 /// What a query element resolved to.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -243,6 +244,8 @@ pub(super) struct TitleReader<'a> {
     /// How the numbers of formulas read: the list's language's decimal
     /// marker.
     pub number: NumberFormat,
+    /// The quotation marks of the text at a place (D-1858-1).
+    pub quotes: &'a dyn Fn(&TextPlace<'_>) -> folio_text::Quotes,
 }
 
 /// A title, and the images it leaves out because they have no `alt`
@@ -292,11 +295,13 @@ pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
         _ => None,
     };
     if let Some(content) = caption {
-        return read(content.nodes(), reader);
+        let at = TextPlace::new(element.location, "caption");
+        return read(content.nodes(), &at, reader);
     }
     let Some(Value::Content(body)) = element.field(BODY) else {
         return Title::empty();
     };
+    let at = TextPlace::new(element.location, BODY);
     let nodes = body.nodes();
     let splits = |node: &Node| match node {
         Node::Parbreak(_) => true,
@@ -304,7 +309,7 @@ pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
         _ => false,
     };
     if !nodes.iter().any(splits) {
-        return read(nodes, reader);
+        return read(nodes, &at, reader);
     }
     // The body's paragraphs of inline content and its blocks, in order:
     // the first that shows something is the title.
@@ -328,7 +333,7 @@ pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
     // they show nothing because of it.
     let mut no_alt = Vec::new();
     for segment in segments {
-        let title = read(segment, reader);
+        let title = read(segment, &at, reader);
         no_alt.extend(title.no_alt);
         if !title.pieces.is_empty() {
             return Title {
@@ -357,10 +362,24 @@ fn is_block(element: &Element) -> bool {
 struct Pieces {
     pieces: Vec<TitlePiece>,
     no_alt: Vec<Span>,
+    marks: folio_text::QuoteReader,
 }
 
 impl Pieces {
     fn text(&mut self, text: &str) {
+        let mark = self.marks.text(text);
+        self.mark(mark);
+        self.push(text);
+    }
+
+    /// Writes a quotation mark that waited for what follows it.
+    fn mark(&mut self, mark: Option<char>) {
+        if let Some(mark) = mark {
+            self.push(mark.encode_utf8(&mut [0; 4]));
+        }
+    }
+
+    fn push(&mut self, text: &str) {
         if let Some(TitlePiece::Text(last)) = self.pieces.last_mut() {
             last.push_str(text);
         } else if !text.is_empty() {
@@ -368,21 +387,28 @@ impl Pieces {
         }
     }
 
-    fn write(&mut self, nodes: &[Node], reader: &TitleReader<'_>) {
+    fn write(&mut self, nodes: &[Node], at: &TextPlace<'_>, reader: &TitleReader<'_>) {
         for node in crate::eval::read_nodes(nodes) {
             match node {
                 Node::Text { text, .. } => self.text(text),
                 Node::Space(_) | Node::Parbreak(_) | Node::Linebreak(_) => self.text(" "),
-                Node::Quote { double, .. } => self.text(if *double { "\"" } else { "'" }),
-                Node::Element(child) => self.element(child, reader),
-                Node::Slot(slot) => self.write(slot.body.nodes(), reader),
+                Node::Quote { double, .. } => {
+                    let mark = self.marks.quote((reader.quotes)(at), *double);
+                    self.mark(mark);
+                }
+                Node::Element(child) => self.element(child, at, reader),
+                Node::Slot(slot) => self.write(slot.body.nodes(), at, reader),
                 Node::Rule(_) => {}
             }
         }
     }
 
-    fn element(&mut self, child: &Element, reader: &TitleReader<'_>) {
+    fn element(&mut self, child: &Element, at: &TextPlace<'_>, reader: &TitleReader<'_>) {
         if matches!(child.kind, ElementKind::Note | ElementKind::Float) {
+            if child.kind == ElementKind::Note {
+                let mark = self.marks.anchor();
+                self.mark(mark);
+            }
             return;
         }
         if let Some(text) = (reader.shown)(child) {
@@ -407,6 +433,8 @@ impl Pieces {
             // An empty formula shows nothing.
             let reading = collapse(&formula.reading(&reader.number));
             if !reading.is_empty() {
+                let mark = self.marks.object();
+                self.mark(mark);
                 self.pieces.push(TitlePiece::Formula {
                     math: child.clone(),
                     reading,
@@ -423,16 +451,27 @@ impl Pieces {
             // A link without text shows its address (SPEC §11.1).
             self.text(address);
         } else if (builtin(child, "image") || builtin(child, "icon")) && !has_content {
+            let mark = self.marks.object();
+            self.mark(mark);
             match child.field("alt") {
-                Some(Value::Str(alt)) if !alt.trim().is_empty() => self.text(alt),
+                Some(Value::Str(alt)) if !alt.trim().is_empty() => self.push(alt),
                 _ => self.no_alt.push(child.span),
             }
         } else {
             // As `Content::plain_text` writes it: the text of every field
-            // of content.
-            for (_, value) in child.fields.iter() {
+            // of content, each a text of its own.
+            if crate::eval::is_object(child) {
+                let mark = self.marks.object();
+                self.mark(mark);
+            }
+            let mut first = true;
+            for (name, value) in child.fields.iter() {
                 if let Value::Content(inner) = value {
-                    self.write(inner.nodes(), reader);
+                    if !std::mem::take(&mut first) {
+                        let mark = self.marks.end();
+                        self.mark(mark);
+                    }
+                    self.write(inner.nodes(), &at.inside(child.location, name), reader);
                 }
             }
         }
@@ -445,15 +484,21 @@ impl Pieces {
 /// The text of a title that nodes show ([`read`]), with its formulas as
 /// their readings: a reference's supplement (#495). Also gives the images
 /// without `alt` text that it shows nothing for.
-pub(super) fn plain_title(nodes: &[Node], reader: &TitleReader<'_>) -> (EcoString, Vec<Span>) {
-    let title = read(nodes, reader);
+pub(super) fn plain_title(
+    nodes: &[Node],
+    at: &TextPlace<'_>,
+    reader: &TitleReader<'_>,
+) -> (EcoString, Vec<Span>) {
+    let title = read(nodes, at, reader);
     (pieces_text(&title.pieces), title.no_alt)
 }
 
 /// The title that nodes show, with its white space collapsed and trimmed.
-pub(super) fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
+pub(super) fn read(nodes: &[Node], at: &TextPlace<'_>, reader: &TitleReader<'_>) -> Title {
     let mut pieces = Pieces::default();
-    pieces.write(nodes, reader);
+    pieces.write(nodes, at, reader);
+    let mark = pieces.marks.end();
+    pieces.mark(mark);
     let mut out = pieces.pieces;
     for piece in &mut out {
         if let TitlePiece::Text(text) = piece {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ecow::EcoVec;
 use folio_component::{
-    Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
+    Abs, Fragment, FragmentItem, Location, ObjectBox, Path, PathItem, Point, Shape, Size, Stroke,
 };
 
 use super::super::flow::{Item, KEEP, Leaf, Level, Note, Part, Walk};
@@ -161,6 +161,50 @@ fn rule(block: &BlockBox, stroke: &Stroke, width: Abs) -> FragmentItem {
     path.move_to(Point::zero());
     path.line_to(Point::new(width, Abs::zero()));
     FragmentItem::shape(Shape::stroked(path, stroke.clone()), source_ref(block.span))
+}
+
+/// The ruled lines of `block` (`rule-lines`, SPEC §6.3) that `fragment`, a
+/// fragment of the block, draws itself: the left end of each at the foot of
+/// its rule, from the fragment's top-left corner, how long it is and its
+/// stroke, which tells the lines of an element from those of a part that
+/// shares its place in the source. A writer that draws them as shapes of its
+/// own reads them here (§11.3).
+pub fn ruled_lines<'f>(block: &BlockBox, fragment: &'f Fragment) -> Vec<(Point, Abs, &'f Stroke)> {
+    if block.rules.as_ref().is_none_or(|r| r.stroke.is_none()) {
+        return Vec::new();
+    }
+    let source = source_ref(block.span);
+    let inset = block.inset();
+    let near = |a: Abs, b: Abs| (a - b).to_pt().abs() < 0.01;
+    let length = (fragment.size.width - inset.left - inset.right).max(Abs::pt(1.0));
+    fragment
+        .items
+        .iter()
+        .filter_map(|(at, item)| {
+            // As [`rule`] makes them, where a border starts within its path.
+            let FragmentItem::Shape {
+                shape, source: of, ..
+            } = item
+            else {
+                return None;
+            };
+            let (stroke, None) = (shape.stroke.as_ref()?, &shape.fill) else {
+                return None;
+            };
+            let [PathItem::MoveTo(from), PathItem::LineTo(to)] = &shape.path.0[..] else {
+                return None;
+            };
+            let rule = *of == source
+                && *from == Point::zero()
+                && to.y == Abs::zero()
+                && near(to.x, length)
+                && near(at.x, inset.left);
+            rule.then(|| {
+                let foot = Point::new(at.x, at.y + stroke.thickness / 2.0);
+                (foot, to.x, stroke)
+            })
+        })
+        .collect()
 }
 
 impl Assembler {

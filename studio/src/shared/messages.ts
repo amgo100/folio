@@ -132,12 +132,17 @@ export interface EditEvent {
  * What happened to a buffer that a window did not do itself: another
  * window's edit, a reload of a file changed on disk, a conflict (the file
  * changed on disk under unsaved edits, which the buffer keeps), a file
- * removed from disk under its buffer, or a save (any window's).
+ * removed from disk under its buffer, or a save (any window's). Besides
+ * buffers, a change of the manifest or of which files the project has.
  */
 export interface BufferChange {
   revision: number;
-  /** `settings`: `folio.toml` changed (#160), so builds may have come or gone. */
-  kind: "edit" | "reload" | "conflict" | "removed" | "saved" | "settings";
+  /**
+   * `settings`: `folio.toml` changed (#160), so builds may have come or
+   * gone. `files`: files came or went (#1859), open in a buffer or not; its
+   * path is empty, and the window that did it hears of it too.
+   */
+  kind: "edit" | "reload" | "conflict" | "removed" | "saved" | "settings" | "files";
   path: string;
   event: EditEvent | null;
 }
