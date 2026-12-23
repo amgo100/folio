@@ -605,6 +605,42 @@ fn a_box_in_a_line_keeps_its_alignment_point() {
     assert!(position("image { align-point: center; }"));
 }
 
+/// PowerPoint's tables hold no box: that of a missing image in a figure's
+/// cell stands over its cell, as a picture there does.
+#[test]
+fn a_box_in_a_figures_table_stands_over_its_cell() {
+    let main = "#slide[\n  == Table\n  #figure[\n  #grid[\n  #cell[One]\n  #cell[#image(\"a.png\", \
+                alt: \"one to come\", width: 60pt)]\n  ]\n  ][The table]\n]\n";
+    let world = world(
+        main,
+        "figure { slide-role: picture; } grid { pptx-grid: table; }",
+    );
+    let xml = part(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    assert!(xml.contains("<a:tbl>"), "{xml}");
+    assert_eq!(xml.matches(r#"name="missing image""#).count(), 1, "{xml}");
+    assert_eq!(xml.matches("one to come</a:t>").count(), 1, "{xml}");
+}
+
+/// On a baseline grid in Word, the line of the box is whole grid lines, as
+/// that of a picture is.
+#[test]
+fn a_box_keeps_the_baseline_grid() {
+    let xml = part(
+        &world(
+            &format!("{BALL}\n\nText.\n"),
+            "page { baseline-grid: 14pt; }",
+        ),
+        Target::Docx,
+        DOCUMENT,
+    );
+    let before = xml.split("missing image").next().unwrap();
+    let paragraph = &before[before.rfind("<w:pPr>").expect("the paragraph")..];
+    let line = paragraph.split("w:line=\"").nth(1).expect("its line");
+    let line: u32 = line.split('"').next().unwrap().parse().unwrap();
+    assert!(paragraph.contains("w:lineRule=\"exact\""), "{paragraph}");
+    assert_eq!(line % 280, 0, "{paragraph}");
+}
+
 /// An answer that a paper only measures is not in its file, nor is the text
 /// of a missing image in it.
 #[test]

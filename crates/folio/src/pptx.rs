@@ -964,6 +964,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         let held = pictures.iter().map(|(l, _)| *l);
                         vacated.extend(held.filter(|l| cx.roomless.contains(l)));
                     }
+                    // The boxes of missing images in cells stand over the
+                    // table too, as it holds none.
+                    if mixed {
+                        for object in cx.missing_in(block, &in_cells) {
+                            let location = object.location;
+                            cx.over.insert(location);
+                            if matches!(cx.shown(location), Shown::Visible(_))
+                                && let Some(missing) = cx.missing(object, &fonts)
+                            {
+                                cx.drawn.insert(location);
+                                let around = [None, Some(block.location)];
+                                cx.opened.entry(location).or_insert(around);
+                                free.push(Free {
+                                    location,
+                                    kind: FreeKind::Native(Box::new(missing)),
+                                });
+                            }
+                        }
+                    }
                     for (location, picture) in pictures {
                         // A picture a step does not show is left off its slide.
                         let shown = matches!(cx.shown(location), Shown::Visible(_));
@@ -9032,6 +9051,27 @@ impl<'a> Cx<'a> {
                 TextFlow::Block(child) => self.keep_shared_rooms(child),
             }
         }
+    }
+
+    /// The missing images of a block among those at `at`.
+    fn missing_in(
+        &self,
+        block: &TextBlock,
+        at: &HashSet<Location>,
+    ) -> Vec<&'a folio_core::text::TextObject> {
+        let mut out = Vec::new();
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(index) => {
+                    let objects = self.collected.paragraphs[*index].objects.iter();
+                    out.extend(
+                        objects.filter(|o| o.placeholder.is_some() && at.contains(&o.location)),
+                    );
+                }
+                TextFlow::Block(child) => out.extend(self.missing_in(child, at)),
+            }
+        }
+        out
     }
 
     /// The images of a block that stand in a grid's cell, in it or around it
