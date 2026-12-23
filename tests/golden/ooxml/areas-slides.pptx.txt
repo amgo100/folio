@@ -1233,8 +1233,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="640080" y="1907341"/>
-            <a:ext cx="7010400" cy="3899099"/>
+            <a:off x="640080" y="1752702"/>
+            <a:ext cx="7010400" cy="4053738"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1276,8 +1276,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="640080" y="320155"/>
-            <a:ext cx="7498080" cy="479945"/>
+            <a:off x="640080" y="174783"/>
+            <a:ext cx="7498080" cy="625317"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1470,8 +1470,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="640080" y="1907341"/>
-            <a:ext cx="7010400" cy="3899099"/>
+            <a:off x="640080" y="1752702"/>
+            <a:ext cx="7010400" cy="4053738"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -2420,8 +2420,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="640080" y="1607367"/>
-            <a:ext cx="10911840" cy="4747713"/>
+            <a:off x="640080" y="1452728"/>
+            <a:ext cx="10911840" cy="4902352"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -2579,8 +2579,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="640080" y="1907341"/>
-            <a:ext cx="5303520" cy="4447739"/>
+            <a:off x="640080" y="1752702"/>
+            <a:ext cx="5303520" cy="4602378"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
