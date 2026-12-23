@@ -222,6 +222,42 @@ fn content_at_the_limit_goes_through_every_stage() {
     );
 }
 
+/// LaTeX math nested as deeply as it may be is read, set and written, and
+/// one level more is an error (#166). Its reader recurses on its own.
+#[test]
+fn latex_math_at_the_limit_goes_through_every_stage() {
+    let limit = usize::try_from(MAX_NESTING).unwrap();
+    for (open, close) in [
+        ("\\frac{", "}{x}"),
+        ("\\sqrt{", "}"),
+        ("\\sqrt[", "]{x}"),
+        ("\\left(", "\\right)"),
+        ("x^{", "}"),
+        ("\\substack{", "}"),
+        ("\\begin{matrix}", "\\end{matrix}"),
+        ("\\begin{cases}", "\\end{cases}"),
+    ] {
+        let source =
+            |depth: usize| format!("$:tex {}x{}$\n", open.repeat(depth), close.repeat(depth));
+        // The equation that holds the formula and its line are levels too.
+        let deepest = source(limit - 2);
+        let (errors, text) = compile(&deepest);
+        assert!(errors.is_empty(), "{open}: {errors:?}");
+        assert!(text.is_some(), "{open}");
+        on_small_stack(move || {
+            let mut world = World::new(MANIFEST).unwrap();
+            world.set_source("main.fol", &deepest).unwrap();
+            world.set_source("main.fsty", STYLE).unwrap();
+            let compiled = folio::compile(&world, Target::Docx, None).unwrap();
+            assert!(compiled.output.is_some());
+        });
+        assert_eq!(
+            self::errors(&source(limit + 1)),
+            [format!("math is nested more than {MAX_NESTING} deep")]
+        );
+    }
+}
+
 #[test]
 fn arrays_at_the_limit_are_hashed_compared_and_dropped() {
     // The deepest array allowed is a key of a memoised call, the result of

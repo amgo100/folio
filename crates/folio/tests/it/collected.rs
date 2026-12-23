@@ -1095,7 +1095,7 @@ fn a_body_from_a_script_is_checked() {
     let found = diagnostics(&world, Target::Pdf, "teacher");
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].1.contains("hold more than 100000 elements"),
+        found[0].1.contains("collections hold more than 16 MiB"),
         "{found:?}"
     );
 }

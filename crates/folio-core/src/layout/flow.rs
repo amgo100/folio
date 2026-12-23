@@ -35,10 +35,11 @@
 //! builder takes the cheapest break and reports the constraints it had to
 //! relax (SPEC §7.2).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -67,7 +68,7 @@ use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
 use super::page::{Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
-    SegmentMetrics,
+    SegmentMetrics, text_heights,
 };
 use super::set::set_line;
 use super::{FaceMetrics, Room, input_with, paragraph_style};
@@ -443,6 +444,32 @@ pub(super) struct ParagraphInfo {
     pub run_ins: EcoVec<TextRunIn>,
 }
 
+impl ParagraphInfo {
+    /// Whether it holds a picture or drawing in `range` of its text.
+    fn has_picture(&self, range: &Range<usize>) -> bool {
+        self.picture_height(range).is_some()
+    }
+
+    /// How far the tallest picture or drawing in `range` rises above the
+    /// baseline, where there is one.
+    fn picture_height(&self, range: &Range<usize>) -> Option<Abs> {
+        (self.objects.iter())
+            .filter(|o| o.is_picture() && range.contains(&o.at))
+            .map(|o| o.metrics.unwrap_or_default().ascent)
+            .reduce(Abs::max)
+    }
+
+    /// Whether it holds a formula, or anything else but pictures and spaces
+    /// that is not text, in `range`.
+    fn has_formula(&self, range: &Range<usize>) -> bool {
+        self.objects.iter().any(|o| {
+            !o.is_picture()
+                && range.contains(&o.at)
+                && o.metrics.is_some_and(|m| m.ascent > Abs::zero())
+        })
+    }
+}
+
 /// `layout` on the lines of the space it lies over, where it lies over any.
 fn on_grid(grid: Option<&OnGrid>, layout: Arc<ParagraphLayout>) -> Arc<ParagraphLayout> {
     match grid {
@@ -482,6 +509,134 @@ pub(super) struct Note {
     /// For a sidenote, what places it in the margin column (SPEC §7.6);
     /// `None` for a footnote.
     pub margin: Option<MarginRules>,
+    /// The part its `align-point: baseline(..)` names, where it has none
+    /// of that name.
+    pub no_part: Option<Name>,
+}
+
+/// A part sought in the flow of an element: the element's instance, the
+/// part's name, and the leaves found.
+type SoughtPart = (Location, Name, Rc<Cell<Option<(usize, usize)>>>);
+
+/// The point of an element that is level with a point of what it stands
+/// beside (`align-point`, SPEC §7.1, D-965-2).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) enum AlignPoint {
+    /// The first baseline, or, between two blocks, the top where either
+    /// side is not text ([`Beside::level`]). A margin figure that starts
+    /// with a picture has [`Top`](Self::Top) instead (D-965-1).
+    Auto,
+    /// The top edge.
+    Top,
+    /// The middle.
+    Center,
+    /// The bottom edge.
+    Bottom,
+    /// The first baseline.
+    Baseline,
+    /// The first baseline of a part, whose leaves are these of the
+    /// element's flow.
+    Part(usize, usize),
+}
+
+/// The heights of a line, or of another leaf, that the points of an element
+/// beside it are level with (SPEC §7.1), from the top of the body.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Level {
+    /// The top of the line's capitals.
+    pub top: Abs,
+    /// Half the height of an "x" above the baseline.
+    pub middle: Abs,
+    /// The baseline.
+    pub baseline: Abs,
+    /// Whether it has a line of text; else a note whose `align-point` is
+    /// `auto` stands by its top.
+    pub text: bool,
+}
+
+impl Level {
+    /// A line known by its baseline alone.
+    pub(super) fn flat(y: Abs) -> Self {
+        Self {
+            top: y,
+            middle: y,
+            baseline: y,
+            text: true,
+        }
+    }
+
+    /// Line `line` of `info`, whose top is at `y`: the paragraph as it is
+    /// placed, whose pictures may have another size than in the flow.
+    pub(super) fn line(info: &ParagraphInfo, line: usize, y: Abs) -> Self {
+        let line = &info.layout.lines[line];
+        let baseline = y + line.ascent;
+        let range = line.range.start..line.content_end;
+        let paragraph = &info.shaped.paragraph;
+        let segments = &paragraph.segments;
+        let heights =
+            |raised: bool| text_heights(&paragraph.text, segments, &info.metrics, &range, raised);
+        let level = heights(false);
+        // A picture's line, whatever raised marks stand by it: its baseline
+        // is the picture's foot, and its top that of the tallest picture,
+        // which spaces beside it may rise above.
+        if level.is_none()
+            && !info.has_formula(&range)
+            && let Some(height) = info.picture_height(&range)
+        {
+            return Self::boxed(baseline - height, height, None);
+        }
+        // A line that is a formula alone, or empty, has the heights of the
+        // text it stands in.
+        let (cap_height, x_height) = level.or_else(|| heights(true)).unwrap_or_else(|| {
+            let i = segments.partition_point(|s| s.range.end <= range.start);
+            let m = info.metrics.get(i).or(info.metrics.last());
+            m.map_or((Abs::zero(), Abs::zero()), |m| (m.cap_height, m.x_height))
+        });
+        Self {
+            top: baseline - cap_height,
+            middle: baseline - x_height / 2.0,
+            baseline,
+            text: true,
+        }
+    }
+
+    /// A leaf that is not a line of text, `height` tall from `y`: its first
+    /// baseline is `first` below its top, or else its foot.
+    pub(super) fn boxed(y: Abs, height: Abs, first: Option<Abs>) -> Self {
+        Self {
+            top: y,
+            middle: y + height / 2.0,
+            baseline: y + first.unwrap_or(height),
+            text: first.is_some(),
+        }
+    }
+
+    /// Where it counts as standing: its baseline, or its top where it has
+    /// no line of text.
+    pub(super) fn place(self) -> Abs {
+        if self.text { self.baseline } else { self.top }
+    }
+
+    /// The same heights `y` lower.
+    pub(super) fn lowered(self, y: Abs) -> Self {
+        Self {
+            top: y + self.top,
+            middle: y + self.middle,
+            baseline: y + self.baseline,
+            text: self.text,
+        }
+    }
+
+    /// The height that `point` is level with.
+    pub(super) fn at(self, point: AlignPoint) -> Abs {
+        match point {
+            AlignPoint::Top => self.top,
+            AlignPoint::Center => self.middle,
+            AlignPoint::Auto | AlignPoint::Bottom | AlignPoint::Baseline | AlignPoint::Part(..) => {
+                self.baseline
+            }
+        }
+    }
 }
 
 /// What places a margin note in the margin column (SPEC §7.6): how far
@@ -490,10 +645,8 @@ pub(super) struct Note {
 /// error (D-81-1).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) struct MarginRules {
-    /// Whether its top is level with the top of what it stands beside,
-    /// rather than its first baseline with the baseline there
-    /// ([`Beside`]).
-    pub by_top: bool,
+    /// The point of it that is level with what it stands beside.
+    pub point: AlignPoint,
     pub max_raise: Abs,
     pub min_width: Abs,
     /// Whether it is a margin figure, which is an error where it is
@@ -660,6 +813,11 @@ pub(super) struct InlineObject {
 }
 
 impl InlineObject {
+    /// Whether it is a picture or drawing.
+    fn is_picture(&self) -> bool {
+        self.image.is_some() || self.drawing
+    }
+
     /// The object in lines `line` wide, in a paragraph whose first line is
     /// indented by `indent`: an image is sized again, as its size can
     /// depend on theirs, and any other object is as it was.
@@ -1464,24 +1622,35 @@ pub(super) struct Beside {
 
 impl Beside {
     /// Sets how it stands level with the leaf beside it, whose line there
-    /// is of text alone where `plain`: by their baselines where both start
-    /// with text, else by their tops, as a picture's baseline is its foot.
+    /// is of text alone where `plain`, unless its `align-point` says: by
+    /// their baselines where both start with text, else by their tops, as a
+    /// picture's baseline is its foot.
     fn level(&mut self, plain: bool) {
-        let text = self
-            .note
-            .flow
-            .items
-            .first()
-            .is_some_and(|item| plain_line(&item.leaf, false));
-        if (plain && text) || self.note.margin.is_none_or(|m| m.by_top) {
+        let auto = |m: MarginRules| m.point == AlignPoint::Auto;
+        if (plain && starts_with_text(&self.note.flow)) || !self.note.margin.is_some_and(auto) {
             return;
         }
         let mut note = (*self.note).clone();
         if let Some(rules) = &mut note.margin {
-            rules.by_top = true;
+            rules.point = AlignPoint::Top;
         }
         self.note = Arc::new(note);
     }
+}
+
+/// Whether `flow` starts with text: a paragraph with no picture or drawing
+/// before its first words. A picture after them does not count, as which
+/// line it is on depends on the width a note is set at.
+fn starts_with_text(flow: &Flow) -> bool {
+    flow.items.first().is_some_and(|item| match &item.leaf {
+        Leaf::Paragraph(info) => {
+            let text = info.shaped.text();
+            let words = text.len() - text.trim_start().len();
+            let first = info.objects.iter().find(|o| o.at >= words);
+            !first.is_some_and(|o| o.at == words && o.is_picture())
+        }
+        _ => false,
+    })
 }
 
 /// Whether the first line of `leaf`, or its last where `last`, is a line
@@ -1492,12 +1661,7 @@ fn plain_line(leaf: &Leaf, last: bool) -> bool {
     };
     let lines = &info.layout.lines;
     let line = if last { lines.last() } else { lines.first() };
-    line.is_some_and(|line| {
-        !info
-            .objects
-            .iter()
-            .any(|o| (o.image.is_some() || o.drawing) && line.range.contains(&o.at))
-    })
+    line.is_some_and(|line| !info.has_picture(&line.range))
 }
 
 impl Flow {
@@ -1607,6 +1771,7 @@ impl Flow {
             spanning: None,
             frame: None,
             areas: None,
+            part: None,
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -2997,6 +3162,10 @@ struct Builder<'a> {
     /// The areas of the slide the flow is in, whose blocks leave it for
     /// theirs ([`TextBlock::areas`], SPEC §11.3, D-1640-1).
     areas: Option<Arc<SlideAreas>>,
+    /// The part of a margin note that its `align-point: baseline(..)`
+    /// names, with the note's element instance, and where to put the leaves
+    /// it holds once they are made.
+    part: Option<SoughtPart>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -3620,9 +3789,41 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: None,
+            part: None,
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
+        // The part whose first baseline `align-point: baseline(..)` takes.
+        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
+        let part = match asked {
+            Some(Value::Call(_, args)) if block.margin => match args.as_slice() {
+                [Value::Keyword(part)] => Some(part.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let found = Rc::new(Cell::new(None));
+        builder.part = part
+            .clone()
+            .map(|name| (block.location, name, found.clone()));
         let mut flow = builder.flow(block);
+        // A declared note is set as a sidenote is (#1334).
+        let figure = block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
+        let point = match (asked, found.get()) {
+            (_, Some((from, to))) => AlignPoint::Part(from, to),
+            (Some(Value::Keyword(k)), _) => match k.as_str() {
+                "top" => AlignPoint::Top,
+                "center" => AlignPoint::Center,
+                "bottom" => AlignPoint::Bottom,
+                _ => AlignPoint::Baseline,
+            },
+            (Some(Value::Call(..)), _) => AlignPoint::Baseline,
+            // A margin figure that starts with a picture stands level by its
+            // top, not by the picture's foot (D-965-1).
+            _ if figure && !starts_with_text(&flow) => AlignPoint::Top,
+            _ => AlignPoint::Auto,
+        };
+        let no_part = part.filter(|_| found.get().is_none());
         flow.origins.clear();
         // The mark stands where the note's first paragraph does.
         let first = flow.items.iter().find_map(|item| match &item.leaf {
@@ -3633,11 +3834,8 @@ impl Builder<'_> {
             (Some(mark), Some(slot)) if mark.slot != slot => Some(self.reslot(&mark, slot)),
             (mark, _) => mark,
         };
-        // A declared note is set as a sidenote is (#1334).
-        let figure = block.element.namespace.is_none()
-            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
         let margin = block.margin.then(|| MarginRules {
-            by_top: false,
+            point,
             figure,
             // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
             max_raise: match block
@@ -3669,6 +3867,7 @@ impl Builder<'_> {
             mark,
             blank: false,
             margin,
+            no_part,
         })
     }
     /// `block`, whose box is `boxed`, as a float that leaves the flow
@@ -3795,6 +3994,7 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: None,
+            part: None,
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -4040,10 +4240,19 @@ impl Builder<'_> {
                 TextFlow::Block(b) => {
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
+                    let start = self.items.len();
                     if memoises {
                         self.segment(b, child);
                     } else {
                         self.block(b, child);
+                    }
+                    if let Some((of, name, found)) = &self.part
+                        && b.part.as_ref() == Some(name)
+                        && b.location == *of
+                        && found.get().is_none()
+                        && self.items.len() > start
+                    {
+                        found.set(Some((start, self.items.len())));
                     }
                     // The header its template made, which carries its span.
                     if b.span == block.span
@@ -4581,6 +4790,7 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: None,
+            part: None,
         }
     }
 
@@ -4856,6 +5066,7 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: self.areas.clone(),
+            part: None,
         };
         // Inside the columns of an outer set, the region is as much
         // narrower as they are. A set that `extend` widens on a page is
@@ -5391,6 +5602,7 @@ impl Builder<'_> {
             // Its place across the page changes no height.
             frame: self.frame().map(|(_, width)| (Abs::zero(), width)),
             areas: self.areas.clone(),
+            part: None,
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         builder.unextended |= root.overlay;
