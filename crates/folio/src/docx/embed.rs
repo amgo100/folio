@@ -1,7 +1,11 @@
 //! The fonts a DOCX or PPTX build uses, with the faces it embeds (SPEC
 //! §2.5, D-113-1): the families its runs name and, where the manifest's
-//! `[output] embed-fonts` is on, a subset of each face of those families
-//! that the text stage set text in, made by `folio_fonts::office_face`.
+//! `[output] embed-fonts` is on, each face of those families that the text
+//! stage set text in, made by `folio_fonts::office_face`: whole in DOCX,
+//! and in PPTX as a subset of the characters the deck uses. Word keeps the
+//! first embedded face of a name it meets for every file opened after it,
+//! until it quits, so a second file would lack the letters a first one's
+//! subset leaves out (D-1885-1); PowerPoint keeps each deck's own.
 //!
 //! A family is the first of the `font` chain of the text, as the writers
 //! name it in runs and the theme. A face set by fallback from a later
@@ -14,7 +18,8 @@
 //! deck's footer (#1075), and the runs of a deck that a step restyles or
 //! emphasises (#1038), is set in the face its family has for its weight
 //! and style. A deck's text is also read from its finished slides, which
-//! hold quantities as text and set a table's header row in bold (#1897). Every subset has the digits, since Office computes the
+//! hold quantities as text and set a table's header row in bold (#1897).
+//! Every subset has the digits, since PowerPoint computes the
 //! numbers of fields itself.
 //!
 //! Only text the file holds counts (#1034): not the content that a space
@@ -223,7 +228,7 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
     for extra in extra {
         gathered.extra(extra);
     }
-    gathered.finish(db, build)
+    gathered.finish(db, build, Embed::Whole)
 }
 
 /// The families of a PowerPoint deck's text, as [`office_fonts`] gives
@@ -273,7 +278,16 @@ pub(crate) fn deck_fonts<'e>(
     for extra in written {
         gathered.written(extra);
     }
-    gathered.finish(db, build)
+    gathered.finish(db, build, Embed::Subset)
+}
+
+/// How much of a face a file embeds.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Embed {
+    /// All of it (D-1885-1).
+    Whole,
+    /// The characters gathered, where its licence allows subsetting.
+    Subset,
 }
 
 /// Which paragraphs of a build's text [`Gathered::build`] reads, of
@@ -351,8 +365,6 @@ impl<'a> Gathered<'a> {
         };
         let props = &*styled.properties;
         let measured = Measured::of(text);
-        // PowerPoint hyphenates nothing.
-        let hyphens = matches!(scope, Scope::All);
         let within = match scope {
             Scope::All => None,
             Scope::Document => {
@@ -373,12 +385,12 @@ impl<'a> Gathered<'a> {
         for (_, paragraph) in written {
             // An edit stops the walk between paragraphs (SPEC §2.3).
             db.unwind_if_revision_cancelled();
-            self.paragraph(props, paragraph, hyphens);
+            self.paragraph(props, paragraph);
             self.formulas(props, paragraph, &text.maths);
         }
     }
 
-    fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph, hyphens: bool) {
+    fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph) {
         let string = paragraph.paragraph.text.as_str();
         for (segment, info) in paragraph.paragraph.segments.iter().zip(&paragraph.segments) {
             if !matches!(segment.kind, SegmentKind::Text { .. }) {
@@ -420,12 +432,6 @@ impl<'a> Gathered<'a> {
                     segment.lang.as_ref(),
                     |c, _| chars.push(c),
                 );
-            }
-            // A word broken at a line's end has a hyphen, written by Folio
-            // over ruled lines or set by Word.
-            let breaks = chars.contains(&'\u{ad}') || super::styles::hyphenates(props, &info.style);
-            if hyphens && breaks {
-                chars.push('-');
             }
             match family.faces.iter_mut().find(|(f, ..)| *f == face) {
                 Some((_, set, _)) => set.extend(chars),
@@ -548,14 +554,14 @@ impl<'a> Gathered<'a> {
     }
 
     /// The families, with their faces embedded where the manifest asks.
-    fn finish(self, db: &dyn Db, build: Build<'_>) -> Vec<OfficeFont> {
+    fn finish(self, db: &dyn Db, build: Build<'_>, how: Embed) -> Vec<OfficeFont> {
         let embed = build.project(db).manifest(db).output.embed_fonts.v;
         let fonts = self.fonts;
         self.families
             .into_iter()
             .map(|family| {
                 let (faces, incomplete) = if embed {
-                    embedded(db, fonts, &family)
+                    embedded(db, fonts, &family, how)
                 } else {
                     (Vec::new(), false)
                 };
@@ -596,13 +602,14 @@ fn embedded(
     db: &dyn Db,
     fonts: &folio_core::fonts::Fonts,
     family: &Family,
+    how: Embed,
 ) -> (Vec<EmbeddedFace>, bool) {
     let mut out = Vec::new();
     let mut incomplete = false;
     for style in OfficeStyle::ALL {
         let mut chosen: Option<(u16, usize, Span)> = None;
-        // The digits, which Word and PowerPoint compute for page and slide
-        // numbers, references and sequence fields after Folio has.
+        // The digits, which PowerPoint computes for slide numbers after
+        // Folio has.
         let mut chars: BTreeSet<char> = ('0'..='9').collect();
         for (face, set, span) in &family.faces {
             let Some(font) = fonts.faces()[*face].font() else {
@@ -627,7 +634,8 @@ fn embedded(
         };
         let chars: Vec<char> = chars.into_iter().collect();
         let postscript = &font.info().postscript_name;
-        let made = office_face(&font, &chars, &family.name, style);
+        let chars = (how == Embed::Subset).then_some(chars.as_slice());
+        let made = office_face(&font, chars, &family.name, style);
         incomplete |= made.is_err();
         match made {
             Ok(made) => out.push(EmbeddedFace {
