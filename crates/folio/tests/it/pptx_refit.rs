@@ -216,9 +216,9 @@ fn a_drawing_with_a_wide_label_is_as_large_as_fits() {
                 #label((10, 10))[A label with many words in it]\n  ]\n\n  Below\n";
     let (pictures, warnings) = compiled(&world("label { label-side: right; }\n", text));
     assert!(warnings.is_empty(), "{warnings:?}");
-    // Its geometry and its label, about 101pt, fill the picture's 141pt.
+    // Its geometry and its label, about 101pt, fill the picture's 155pt.
     let width = first_width(&pictures[0]);
-    assert!((36.0..40.0).contains(&width), "{width}");
+    assert!((50.0..54.0).contains(&width), "{width}");
 }
 
 #[test]

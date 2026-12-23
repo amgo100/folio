@@ -46,7 +46,7 @@ pub use body::{Block, Inline, Paragraph, Run};
 pub use comments::{Comment, CommentRun};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
 pub use fields::{Field, Mark};
-pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, Restart};
+pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, NoteSeparator, Restart};
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
 };
@@ -131,6 +131,8 @@ pub struct Docx {
     /// How Word numbers its footnotes, for the whole document; each
     /// section says it again ([`Section::footnotes`]).
     pub footnote_numbering: NoteNumbering,
+    /// The line above the footnotes of a page.
+    pub footnote_separator: NoteSeparator,
     /// Its comments, which marks in the body place by id (SPEC §12.5),
     /// replies after the comments they reply to.
     pub comments: Vec<Comment>,
@@ -185,6 +187,7 @@ impl Default for Docx {
             fonts: Vec::new(),
             footnotes: Vec::new(),
             footnote_numbering: NoteNumbering::default(),
+            footnote_separator: NoteSeparator::default(),
             comments: Vec::new(),
         }
     }
@@ -438,6 +441,7 @@ impl Docx {
             pkg,
             document,
             &self.footnotes,
+            &self.footnote_separator,
             &mut media,
             &mut drawing_id,
             log,
