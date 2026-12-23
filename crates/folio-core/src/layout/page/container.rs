@@ -318,12 +318,31 @@ pub(in crate::layout) fn lay_alone(
     // The grid may move each line, and each part of the container, by a step
     // more than in one column. Only as much as it needs: notes stand at the
     // region's foot, and a set filled in order fills its first column first.
-    if let Some(grid) = on_grid {
+    let whole_in = |laid: &Option<Laid>| laid.as_ref().is_some_and(|laid| !laid.notes_left);
+    if let Some(grid) = on_grid
+        && !whole_in(&laid)
+    {
         let most = 2 * line_count(&leaf.flow) + 1;
-        let mut steps = 1;
-        while steps <= most && laid.as_ref().is_none_or(|laid| laid.notes_left) {
-            laid = lay(room + grid.step * steps as f64).or(laid);
-            steps *= 2;
+        let (mut short, mut steps) = (0, 1);
+        loop {
+            let more = lay(room + grid.step * steps as f64);
+            let fits = whole_in(&more);
+            laid = more.or(laid);
+            if fits || steps == most {
+                break;
+            }
+            short = steps;
+            steps = (steps * 2).min(most);
+        }
+        // The least of the steps between that holds it.
+        while whole_in(&laid) && steps - short > 1 {
+            let middle = short + (steps - short) / 2;
+            let less = lay(room + grid.step * middle as f64);
+            if whole_in(&less) {
+                (laid, steps) = (less, middle);
+            } else {
+                short = middle;
+            }
         }
     }
     let laid = laid

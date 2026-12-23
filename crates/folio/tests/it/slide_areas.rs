@@ -584,9 +584,9 @@ fn notes_of_columns_in_an_area_stand_below_their_lines() {
             }
             at(&pages, 0, "After").1 - at(&pages, 0, "One").1
         };
-        let (with, without) = (gap("baseline-grid: 16pt;"), gap(""));
-        // Six lines at most, each moved less than a step.
-        assert!(with < without + 60.0, "{fill}: {with}, {without} without");
+        let (with, without) = (gap("baseline-grid: 21pt;"), gap(""));
+        // The grid is hardly wider than the lines' own spacing of 20.2pt.
+        assert!(with < without + 34.0, "{fill}: {with}, {without} without");
     }
 }
 
