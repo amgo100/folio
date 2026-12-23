@@ -402,19 +402,29 @@ fn a_picture_centred_in_a_narrow_block_stays_within_it() {
     close(left[0] / 20.0, 10.0, 0.2);
 }
 
-/// One on a master with a wider body has that body's room.
+/// One on a master with a wider body has that body's room, or its block's.
 #[test]
 fn a_picture_centred_on_a_wider_page_has_its_room() {
-    let xml = document(&world(
-        "page { page-size: A5; margin-outer: 10mm; margin-inner: 10mm; margin-column: none; }\n\
-         page.wide { page-size: A4; }\n.turned { break-before: page(wide); }\n\
-         paragraph { align: center; }\n",
-        "Words.\n\n#section(class: \"turned\")[#image(\"a.svg\", width: 350pt, \
-         center: (40%, 50%), alt: \"a\")]\n",
-    ));
-    let left = values(&xml, "<w:ind w:left=\"");
-    assert_eq!(left.len(), 1, "{left:?}");
+    let left = |block: &str, image: &str| {
+        let xml = document(&world(
+            &format!(
+                "page {{ page-size: A5; margin-outer: 10mm; margin-inner: 10mm; \
+                 margin-column: none; }}\n\
+                 page.wide {{ page-size: A4; }}\n.turned {{ break-before: page(wide); {block} }}\n\
+                 paragraph {{ align: center; }}\n"
+            ),
+            &format!(
+                "Words.\n\n#section(class: \"turned\")[#image(\"a.svg\", {image}, alt: \"a\")]\n"
+            ),
+        ));
+        let left = values(&xml, "<w:ind w:left=\"");
+        assert_eq!(left.len(), 1, "{left:?}");
+        left[0] / 20.0
+    };
     // Twice the tenth of its width that its centre is from its middle: the
     // A5 body has room for 13pt.
-    close(left[0] / 20.0, 70.0, 0.2);
+    close(left("", "width: 350pt, center: (40%, 50%)"), 70.0, 0.2);
+    // A block half as wide as the A4 body, 538.6pt, has room for 69.3pt.
+    let half = left("width: 50%;", "width: 200pt, center: (20%, 50%)");
+    assert!((60.0..=69.4).contains(&half), "{half}");
 }

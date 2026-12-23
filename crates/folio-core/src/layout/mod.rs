@@ -780,8 +780,7 @@ pub struct PlacedPicture {
     /// centre there, and what stands beside it at either side: an indent
     /// and the edges of inline boxes.
     beside: Option<(Abs, Abs)>,
-    /// How wide its line's slot is, and how much narrower that is than the
-    /// body [`lines()`] sets it in.
+    /// How wide its line's slot is, and the body [`lines()`] sets it in.
     slot: (Abs, Abs),
 }
 
@@ -800,10 +799,14 @@ impl PlacedPicture {
     /// master. `body` is the width of what holds its blocks there.
     pub fn resize(&mut self, size: folio_component::Size, line: Abs, body: Abs) {
         self.raise = self.raise_at(size.height);
-        // A wider line is that of a wider body, or its block is narrower
-        // than the body, as much as layout's is.
-        let (slot, narrower) = self.slot;
-        let line = line.min((body - narrower).max(slot));
+        // Its block may be narrower than the body, by a length or a share,
+        // of which the narrower keeps it inside. In a cell, `body` is the
+        // cell's, which is as wide as layout's or grew as the image did.
+        let (slot, page) = self.slot;
+        let ratio = |of: Abs, to: Abs| of.to_pt() / to.to_pt().max(f64::MIN_POSITIVE);
+        let block = (body - (page - slot)).min(slot * ratio(body, page));
+        let grown = slot * ratio(size.width, self.metrics.width).max(1.0);
+        let line = line.min(block.max(grown));
         // `metrics` stay layout's, for one Word is given more than once.
         let metrics = ObjectMetrics {
             width: size.width,
@@ -891,7 +894,7 @@ pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, Place
                     alone: alone && laid.lines.len() == 1,
                     metrics: *metrics,
                     heights: line.heights,
-                    slot: (slot.width, lines.width - slot.width),
+                    slot: (slot.width, lines.width),
                     beside: metrics
                         .center()
                         .filter(|_| alone_shown && centred)
