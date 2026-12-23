@@ -1666,9 +1666,18 @@ fn below_struts(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
         };
         let before = ended.insert(flow.story, i);
         let strut = before.and_then(|at| Some((at, paragraphs[at].flow.as_ref()?.starts_frame?)));
-        let Some((strut, flat)) = strut.filter(|_| !used.table) else {
+        let Some((strut, flat)) = strut else {
             continue;
         };
+        // A table's space above is on the strut already.
+        if used.table {
+            let strut = &mut signatures[strut].paragraph;
+            if let Some(space) = strut.space_after.filter(|_| flat) {
+                strut.space_before = Some(strut.space_before.unwrap_or(0).max(space));
+                strut.space_after = Some(0);
+            }
+            continue;
+        }
         let mut space = signatures[i].paragraph.space_before.unwrap_or(0);
         if flat {
             let above = &mut signatures[strut].paragraph.space_before;

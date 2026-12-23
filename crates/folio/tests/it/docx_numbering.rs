@@ -624,6 +624,100 @@ fn formula_items_in_a_frame_of_shapes_are_rows_in_it() {
     assert!(!rows[0].contains("<w:pStyle"), "{}", rows[0]);
 }
 
+/// What stands above and below the row of an item in a frame that shapes
+/// draw: an empty paragraph as tall as the border and padding there, those
+/// of the blocks inside too, or none where there is neither at the foot.
+#[test]
+fn a_frame_of_shapes_has_its_padding_around_a_formula_item() {
+    let sides = |styles: &str, text: &str| {
+        let parts = compile(&world(&format!("{HUNG}{styles}"), text), "markscheme");
+        let document = parts.document;
+        assert_eq!(rows(&document).len(), 1, "{document}");
+        let (above, _) = document.split_once("<w:tbl>").unwrap();
+        let (_, below) = document.split_once("</w:tbl>").unwrap();
+        let above = above.rsplit("<w:p>").next().unwrap().to_owned();
+        (above, below.split("</w:p>").next().unwrap().to_owned())
+    };
+    let boxed = "Before.\n\n#section(class: \"box\")[\n+ $ s = u t $\n]\n\nAfter.\n";
+
+    // The padding of the list inside the frame.
+    let padded = ".box { border: 1pt solid; padding: 6pt; }\n\
+                  enum { padding: 4pt 0pt 12pt; }\n";
+    let (above, below) = sides(padded, boxed);
+    assert_eq!(value(&above, "w:line"), 220, "{above}");
+    assert_eq!(value(&below, "w:line"), 380, "{below}");
+
+    // No border or padding above and below: the spaces are one.
+    let flat = ".box { border-left: 2pt solid; padding: 0pt 0pt 0pt 8pt; }\n\
+                enum { space-before: 10pt; space-after: 10pt; }\n";
+    let (above, below) = sides(flat, boxed);
+    assert!(above.contains("<wp:anchor"), "{above}");
+    assert!(!above.contains(r#"w:after="200""#), "{above}");
+    assert!(below.contains(">After.<"), "{below}");
+
+    // The foot is kept with what follows its frame.
+    let kept = ".box { border: 1pt solid; padding: 6pt; keep-with-next: true; }\n";
+    let (_, below) = sides(kept, boxed);
+    assert_eq!(value(&below, "w:line"), 140, "{below}");
+    assert!(below.contains("<w:keepNext/>"), "{below}");
+
+    // A float written after the row leaves the flow.
+    let floated = "#section(class: \"box\")[\n+ $ s = u t $\n\n#figure(placement: \"top\")[Aside.]\n]\n\nAfter.\n";
+    let (_, below) = sides(".box { border: 1pt solid; padding: 6pt; }\n", floated);
+    assert!(below.contains(r#"w:line="140""#), "{below}");
+}
+
+/// A frame of the formula's own is anchored above its row, by its padding.
+#[test]
+fn a_formula_item_with_its_own_frame_stands_in_it() {
+    let styles = format!("{HUNG}math {{ border: 1pt solid; padding: 6pt; }}\n");
+    let parts = compile(
+        &world(&styles, "Before.\n\n+ $ s = u t $\n\nAfter.\n"),
+        "markscheme",
+    );
+    assert_eq!(rows(&parts.document).len(), 1, "{}", parts.document);
+    let (above, below) = parts.document.split_once("<w:tbl>").unwrap();
+    let strut = above.rsplit("<w:p>").next().unwrap();
+    assert_eq!(value(strut, "w:line"), 140, "{strut}");
+    assert!(strut.contains("<wp:anchor"), "{strut}");
+    assert!(!below.contains("<wp:anchor"), "{below}");
+}
+
+/// The empty paragraphs above and below the row are whole grid lines, as the
+/// row is, so that what follows stands on the grid.
+#[test]
+fn a_formula_item_in_a_frame_of_shapes_keeps_the_grid() {
+    let styles = format!(
+        "{HUNG}page {{ baseline-grid: 14pt; }}\n\
+         enum, enum-item, math {{ space-before: 0pt; space-after: 0pt; }}\n\
+         .box {{ border: 1pt solid; padding: 6pt; }}\n"
+    );
+    let text = "#section(class: \"box\")[\n+ $ s = u t $\n]\n\nAfter.\n";
+    let parts = compile(&world(&styles, text), "markscheme");
+    let (above, below) = parts.document.split_once("<w:tbl>").unwrap();
+    let (_, below) = below.split_once("</w:tbl>").unwrap();
+    for edge in [above.rsplit("<w:p>").next(), below.split("</w:p>").next()] {
+        let edge = edge.unwrap();
+        let tall = value(edge, "w:line") + value(edge, "w:after");
+        assert_eq!(tall % 280, 0, "{edge}");
+    }
+}
+
+/// A page that holds only such rows of a frame has its part of the shapes,
+/// anchored at the text after the frame or, without any, at its foot.
+#[test]
+fn a_frame_of_formula_items_goes_on_to_the_next_page() {
+    let styles = format!("{HUNG}.box {{ border: 1pt solid; padding: 6pt; }}\n");
+    for after in ["", "\nAfter.\n"] {
+        let items = "+ $ s = u t $\n".repeat(45);
+        let text = format!("#section(class: \"box\")[\n{items}]\n{after}");
+        let world = world(&styles, &text);
+        let parts = compile(&world, "markscheme");
+        assert_eq!(rows(&parts.document).len(), 45);
+        assert_eq!(parts.document.matches("<wp:anchor").count(), 2, "{after}");
+    }
+}
+
 /// A block's `width` holds for the row of an item in it, as for the
 /// paragraphs beside it.
 #[test]

@@ -196,6 +196,9 @@ const LEADING: u32 = 6;
 fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
     let boxed = block_box(cx.props, block);
     let (mut inner, mut space) = (Abs::zero(), 0);
+    if is_item(cx, block) {
+        return true;
+    }
     let mut first = edge(cx, block, false);
     while let Some(TextFlow::Block(child)) = first {
         if is_display(cx, child) {
@@ -218,6 +221,29 @@ fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
         || top > 0 && top + space > (super::templates::MOST_SPACE - LEADING) * 20
 }
 
+/// Whether `block` is a display formula that is a list's item, which Word
+/// shows in a row of a table ([`super::tables::formula_item`]).
+fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let item = |m: &folio_core::text::TextMath| {
+        m.display && m.lead.is_some() && m.location == block.location
+    };
+    block.part.is_none() && cx.collected.maths.iter().any(item)
+}
+
+/// The border and padding at the top of `block`, or at its `last` at the
+/// foot, and of what starts or ends it there, where that is such an item.
+fn row_at(cx: &Cx<'_>, block: &TextBlock, last: bool) -> Option<Abs> {
+    let inset = block_box(cx.props, block).inset();
+    let own = if last { inset.bottom } else { inset.top };
+    if is_item(cx, block) {
+        return Some(own);
+    }
+    match edge(cx, block, last) {
+        Some(TextFlow::Block(child)) => Some(own + row_at(cx, child, last)?),
+        _ => None,
+    }
+}
+
 /// Writes the border and padding at the top of `block`, whose frame shapes
 /// draw, as an empty paragraph as tall, or as low as Word sets one where
 /// there is none, which the shapes are anchored at, where no line can hold
@@ -228,7 +254,11 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
     if !propped(cx, block) {
         return;
     }
-    let height = twips(block_box(cx.props, block).inset().top);
+    // The padding inside it too above a row, which has none of its own.
+    let height = twips(match row_at(cx, block, false) {
+        Some(inset) => inset,
+        None => block_box(cx.props, block).inset().top,
+    });
     let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(height == 0));
     let height = height.clamp(20, super::body::MAX_LINE);
     let sides = cx.place.sides(false);
@@ -251,12 +281,17 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
 /// Writes the border and padding at the foot of `block`, whose frame shapes
 /// draw, as an empty paragraph as tall where it ends with the row of an item
 /// that is a formula ([`super::tables::formula_item`]): a row has no space
-/// after it that the shapes would reach down over.
+/// after it that the shapes would reach down over. Where there is neither,
+/// nothing is written, so that the spaces inside and below it are one.
 pub(super) fn foot(cx: &mut Cx<'_>, block: &TextBlock) {
+    let Some(inset) = row_at(cx, block, true).filter(|inset| *inset > Abs::zero()) else {
+        return;
+    };
     if !super::tables::ends_with_item(cx) {
         return;
     }
-    let height = twips(block_box(cx.props, block).inset().bottom);
+    let keep_next = cx.kept_with_next().then_some(true);
+    let height = twips(inset);
     let height = height.clamp(20, super::body::MAX_LINE);
     let flow = cx.body_flow(None);
     let sides = cx.place.sides(false);
@@ -272,6 +307,7 @@ pub(super) fn foot(cx: &mut Cx<'_>, block: &TextBlock) {
         style,
         format: ParagraphFormat {
             line_exact: Some(height),
+            keep_next,
             ..ParagraphFormat::default()
         },
         items: Vec::new(),

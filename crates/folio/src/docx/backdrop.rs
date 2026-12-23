@@ -553,11 +553,30 @@ pub(super) fn anchor(
                 true => !held.is_empty(),
                 false => (after + 1..range.end).any(|d| anchorable(drafts, d) && starts(&d)),
             };
+            // The rows of items that are formulas hold none at all.
+            let row = |_: &[Draft]| {
+                (after + 1..range.end).find(|d| {
+                    let at = cx.displays.get(d).and_then(|l| top_of(slice, *l));
+                    at.is_some() && super::tables::in_item(cx, *d)
+                })
+            };
             let alone = (k > 0 && !rooms && !texts)
-                .then(|| formula(drafts))
+                .then(|| formula(drafts).or_else(|| row(drafts)))
                 .flatten();
             let outside = alone.and_then(|_| beside(drafts));
-            let held = match alone.filter(|_| at_top && outside.is_none()) {
+            // The empty paragraph below the last row holds the last slice
+            // where nothing beside it does ([`super::framing::foot`]).
+            let foot = || {
+                (after + 1..range.end)
+                    .rev()
+                    .find(|&d| anchorable(drafts, d))
+                    .filter(|&d| k == last && drafts[d].items.is_empty())
+            };
+            let own = alone.filter(|_| at_top && outside.is_none());
+            let held = match own.and_then(|d| match away.contains(&d) {
+                true => foot(),
+                false => Some(d),
+            }) {
                 Some(d) => vec![(d, 0)],
                 None => held,
             };

@@ -92,11 +92,15 @@ pub(super) fn in_item(cx: &Cx<'_>, index: usize) -> bool {
     (cx.tables.items.values()).any(|row| (row.cells.0..row.cells.1).contains(&index))
 }
 
-/// Whether what was written last is such a row, which is then kept with
-/// what is written next.
+/// Whether what was written last, what has left the flow aside, is such a
+/// row, which is then kept with what is written next.
 pub(super) fn ends_with_item(cx: &mut Cx<'_>) -> bool {
-    let end = cx.drafts.len();
-    let last = (cx.tables.items.iter()).find(|(_, row)| row.cells.1 == end);
+    let floats = &cx.render.floats.list;
+    let left = |d: &usize| cx.notes.holds(*d) || floats.iter().any(|f| f.drafts.contains(d));
+    let Some(end) = (0..cx.drafts.len()).rev().find(|d| !left(d)) else {
+        return false;
+    };
+    let last = (cx.tables.items.iter()).find(|(_, row)| row.cells.1 == end + 1);
     let Some((&table, _)) = last else {
         return false;
     };
@@ -1000,6 +1004,10 @@ pub(super) fn formula_item<'a>(
     };
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
+    // What it follows is padded to the grid by itself, as the row is.
+    if let Some(before) = cx.drafts.len().checked_sub(1) {
+        super::grid::end_parts(cx, before);
+    }
     if cx.kept_with_more() {
         let draft = cx.drafts.len();
         cx.render.floats.kept.insert(draft, block.location);
