@@ -58,9 +58,9 @@ pub(super) struct Tables {
     /// The margins above and beside the text of each cell with content, a
     /// table's before those of the tables in it ([`share_leading`]).
     insets: Vec<Inset>,
-    /// The grids as the last layout pass lays them out, by instance,
-    /// read when the first grid is met.
-    grids: Option<HashMap<Location, GridLayout>>,
+    /// The grids as the last layout pass lays them out in bodies of each
+    /// width, by instance, read when the first grid there is met.
+    grids: Vec<(Abs, HashMap<Location, GridLayout>)>,
 }
 
 /// Where Word sets the text of a cell from the cell's edges, in twentieths
@@ -563,7 +563,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let id = cx.id(block.span, block.location);
         cx.report_direct("keep-with-next", block, DirectReason::NoStyleEquivalent, id);
     }
-    let laid = laid_lines(cx);
+    let laid = super::grid::lines(cx);
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
     let (width, lists) = (cx.width, cx.place);
@@ -950,15 +950,6 @@ fn location_of(cx: &Cx<'_>, child: &TextFlow) -> Location {
     }
 }
 
-/// The lines of the build's paragraphs in the last layout pass of the
-/// page-number fixpoint, which lays the build out for measurement and
-/// reports nothing (SPEC §2.3).
-fn laid_lines<'a>(cx: &Cx<'a>) -> Option<&'a Lines> {
-    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
-    let pass = cx.build.pass_of(cx.db, settled);
-    folio_core::layout::lines(cx.db, pass).as_ref()
-}
-
 /// The sum of lengths.
 fn total(lengths: &[Abs]) -> Abs {
     lengths.iter().fold(Abs::zero(), |sum, l| sum + *l)
@@ -1087,11 +1078,13 @@ fn cell_room(
 }
 
 /// The columns, cells' places, rows and header rows of a grid, as the
-/// last layout pass lays it out; where layout has no grid, its places as
+/// last layout pass lays it out in the body of the master it is on; where
+/// layout has no grid, its places as
 /// layout counts them and columns of equal widths.
 fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
-    if cx.tables.grids.is_none() {
-        let grids = laid_lines(cx)
+    let body = super::sections::body_at(cx, cx.drafts.len());
+    if !cx.tables.grids.iter().any(|(width, _)| *width == body) {
+        let grids = super::grid::lines(cx)
             .map(|lines| {
                 lines
                     .grids
@@ -1100,13 +1093,14 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
                     .collect()
             })
             .unwrap_or_default();
-        cx.tables.grids = Some(grids);
+        cx.tables.grids.push((body, grids));
     }
     if let Some(layout) = cx
         .tables
         .grids
-        .as_ref()
-        .and_then(|g| g.get(&block.location))
+        .iter()
+        .find(|(width, _)| *width == body)
+        .and_then(|(_, grids)| grids.get(&block.location))
         .filter(|l| l.places.len() == block.children.len())
     {
         return layout.clone();

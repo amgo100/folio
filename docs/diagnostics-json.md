@@ -120,7 +120,7 @@ Most diagnostics have no code yet. These have one:
 | `underfull-line` | warning | A justified line's spaces stretch further than its badness allows (TeX's limit), or it has no spaces to stretch. At the text the line ends with. |
 | `widow` | warning | A page break leaves fewer lines of a paragraph at the top of a page than `widows` asks for. At the paragraph. |
 | `orphan` | warning | A page break leaves fewer lines of a paragraph at the foot of a page than `orphans` asks for. At the paragraph. |
-| `broken-keep-with-next` | warning | A page break separates a block from the next despite `keep-with-next`. At the block. |
+| `broken-keep-with-next` | warning | A page break separates a block from the next despite `keep-with-next`, or the line that closes a template from the grid above it (SPEC §5.3). At the block, or the template's element. |
 | `broken-keep-together` | warning | A page break falls inside a block despite `keep-together`. At the block. |
 | `crosses-spread` | warning | In a two-sided document, a block with `keep-on-spread` is on pages that do not face each other (SPEC §7.1). The message names its first and last page. At the block. |
 | `broken-unbreakable` | warning | A page break falls inside a block despite `breakable: false`. At the block. |

@@ -1195,6 +1195,7 @@ mod tests {
                     clears: false,
                     blank: None,
                     over: None,
+                    closed: false,
                 })
                 .collect(),
             end: Default::default(),
