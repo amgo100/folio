@@ -736,7 +736,7 @@ fn stands(
         })
     }
     // The paragraph of the text stage each block is of, with the ascent and
-    // descent of its lines.
+    // descent of its first line and the height of its tallest.
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
     let lines = folio_core::layout::lines(cx.db, pass).as_ref()?;
@@ -744,17 +744,18 @@ fn stands(
     for draft in float.drafts.clone() {
         let at = cx.sections.block_of.get(draft)?.checked_sub(start)?;
         let index = floats.inside.get(&draft)?;
-        // A caption breaks elsewhere in its float: the lines without what
-        // is taller than its text.
         let lines = &lines.paragraphs.get(*index)?.lines;
-        let ascent = lines.iter().map(|l| l.ascent).reduce(Abs::min)?;
-        let descent = lines.iter().map(|l| l.descent).reduce(Abs::min)?;
+        let first = lines.first()?;
+        let tallest = lines
+            .iter()
+            .map(|l| l.ascent + l.descent)
+            .reduce(Abs::max)?;
         let location = cx.collected.paragraphs.get(*index)?.location;
         let slot = paragraphs.get_mut(at)?;
         if slot.is_some() {
             return None;
         }
-        *slot = Some((location, ascent, descent));
+        *slot = Some((location, first.ascent, first.descent, tallest));
     }
     let picture = |block: &Block| {
         let Block::Paragraph(paragraph) = block else {
@@ -788,7 +789,8 @@ fn stands(
     let laid = places(pages, &pictures);
     let mut found = Vec::new();
     for (block, paragraph) in blocks.iter().zip(&paragraphs) {
-        let (Block::Paragraph(written), Some((location, ascent, descent))) = (block, *paragraph)
+        let (Block::Paragraph(written), Some((location, ascent, descent, tallest))) =
+            (block, *paragraph)
         else {
             return None;
         };
@@ -804,6 +806,13 @@ fn stands(
             false => {
                 let first = text.iter().map(|(y, _)| *y).reduce(Abs::min)?;
                 let last = text.iter().map(|(y, _)| *y).reduce(Abs::max)?;
+                // A paragraph of several lines breaks elsewhere in its float
+                // than those lines do: which of them holds what is taller
+                // than its text, such as a fraction, is not known.
+                let size = text.iter().map(|(_, size)| *size).reduce(Abs::max)?;
+                if last > first && tallest > size * 1.5 {
+                    return None;
+                }
                 (first - baseline, last - baseline + height)
             }
         });

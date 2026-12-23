@@ -616,6 +616,26 @@ fn a_wrap_float_is_spaced_in_its_box_as_layout_spaces_it() {
     assert_eq!(twips(caption, "w:after=\""), 60, "{caption}");
 }
 
+/// Where a caption of several lines holds something taller than its text,
+/// its spaces are left to Word but for those at the ends of the box.
+#[test]
+fn a_wrap_float_with_a_tall_line_in_a_long_caption_keeps_its_spaces() {
+    let inside = |formula: &str| {
+        let text = format!(
+            "Its own text. Here#figure[#image(\"box-60.svg\", alt: \"A box\", width: 30mm)]\
+             [A caption with {formula} of several lines beside the text] and on. {FILLER}\n"
+        );
+        let style = "figure { placement: wrap; width: 32mm; }\ncaption { space-before: 5pt; }\n";
+        let (xml, _) = compile(&world(style, &text));
+        let from = xml.find("<w:txbxContent>").expect(&xml);
+        let boxed = &xml[from..xml.find("</w:txbxContent>").unwrap()];
+        paragraphs(boxed)[1].to_owned()
+    };
+    // Spaced as layout spaces it, against left as its style has it.
+    assert!(inside("$x$").contains("w:before=\"0\""));
+    assert!(!inside("$mat(1; 2; 3; 4)$").contains("w:before="));
+}
+
 /// A label on a figure without a caption is a bookmark around its picture,
 /// which is spaced as one without a label is; a figure with a frame
 /// loses only the space around it.
