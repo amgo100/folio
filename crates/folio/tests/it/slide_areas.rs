@@ -223,6 +223,20 @@ fn every_step_of_an_area_stands_where_the_last_does() {
 }
 
 #[test]
+fn a_step_control_whose_content_is_in_another_area_takes_no_room() {
+    let style = format!("{DECK}slide {{ align-content: center; }}\n");
+    let text = |more: &str| format!("#slide[\n  = Title\n\n  First\n\n  Second\n{more}]\n");
+    let alone = pages(&world(&style, &text("")));
+    let control = "\n  #only(\"1-\")[#note(class: \"kicker\")[Unit]]\n";
+    let with = pages(&world(&style, &text(control)));
+    assert_eq!(with.pages.len(), 1);
+    assert!(found(&with, 0, "Unit").is_some());
+    for word in ["Title", "First", "Second"] {
+        assert_eq!(at(&with, 0, word), at(&alone, 0, word), "{word}");
+    }
+}
+
+#[test]
 fn an_edit_in_one_area_keeps_the_others() {
     let mut world = world(DECK, SLIDE);
     let before = pages(&world);
