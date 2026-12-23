@@ -3086,6 +3086,22 @@ fn hand_floats<'a>(
     })
 }
 
+/// Gives `out` the tables that start in `leaves` whose columns are wider
+/// than they are: those in layout containers, and where `all` the others.
+fn overfull_leaves(leaves: &[Placed], all: bool, out: &mut EcoVec<(Span, Abs)>) {
+    for leaf in leaves {
+        if let Some(laid) = &leaf.container {
+            out.extend(laid.overfull.iter().copied());
+        }
+        if let Some(piece) = &leaf.piece {
+            out.extend(piece.overfull.iter().copied());
+            if all && piece.fresh && piece.from == Abs::zero() && !piece.repeat {
+                super::overfull_grids(&piece.band, out);
+            }
+        }
+    }
+}
+
 /// Gives `out` the tables of `float` whose columns are wider than they are
 /// where it is placed in a region `width` wide.
 fn float_grids(float: &Float, width: Abs, out: &mut EcoVec<(Span, Abs)>) {
@@ -3093,11 +3109,16 @@ fn float_grids(float: &Float, width: Abs, out: &mut EcoVec<(Span, Abs)>) {
         let Leaf::Band(band) = &item.leaf else {
             continue;
         };
-        let stack = item.stack.iter().map(|(b, _)| b);
-        let (block, _) = Placing::of(stack, width - float.body, Reach::default(), |_| false);
-        let width = block.map_or(band.width, |block| block.content().1);
-        super::overfull_grids(band.at_width(width), out);
+        super::overfull_grids(placed_band(item, band, width - float.body), out);
     }
+}
+
+/// The band that leaf `item` of a flow is, as a region `widen` wider than
+/// the flow's body sets it.
+pub(super) fn placed_band<'a>(item: &Item, band: &'a Arc<Band>, widen: Abs) -> &'a Arc<Band> {
+    let stack = item.stack.iter().map(|(b, _)| b);
+    let (block, _) = Placing::of(stack, widen, Reach::default(), |_| false);
+    block.map_or(band, |block| band.at_width(block.content().1))
 }
 
 /// The floats `list` of layout container leaf `k`, whose top stands `top`
@@ -3754,26 +3775,20 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         })
         .collect();
     // Their columns that need more than that width, and those of all tables
-    // in the region of a layout container.
+    // in the region of a layout container and in notes.
     let mut overfull = EcoVec::new();
-    for leaf in placed {
-        if let Some(laid) = &leaf.container {
-            overfull.extend(laid.overfull.iter().copied());
-        }
-        if let Some(piece) = &leaf.piece {
-            overfull.extend(piece.overfull.iter().copied());
+    overfull_leaves(placed, page.in_container || page.note, &mut overfull);
+    for (run, &count) in notes.runs.iter().zip(&found.notes.leaves) {
+        // The note of hidden content is not shown.
+        if !run.note.blank {
+            overfull_leaves(&run.run.leaves[..count], true, &mut overfull);
         }
     }
     if page.in_container {
-        for piece in placed.iter().filter_map(|leaf| leaf.piece.as_ref()) {
-            if piece.fresh && piece.from == Abs::zero() && !piece.repeat {
-                super::overfull_grids(&piece.band, &mut overfull);
-            }
-        }
         for e in floats.entries.iter().filter(|e| e.area.is_some()) {
             float_grids(e.float, page.width, &mut overfull);
         }
-    } else {
+    } else if !page.note {
         for (_, band) in &extended {
             super::overfull_grids(band, &mut overfull);
         }

@@ -53,10 +53,10 @@ page 2 595.28 × 419.53, 6 line(s)
 page 3 419.53 × 595.28, 9 line(s)
   box (42.52, 42.52) 249.45 × 510.24 main.fol:1:2 baselines 13.47..181.15
     box (0.00, 0.00) 249.45 × 184.50 main.fol:1:2 baselines 13.47..181.15
-      box (0.00, 0.00) 249.45 × 184.50 main.fol:8:2 baselines 13.47..181.15
-        box (0.00, 0.00) 249.45 × 21.07 main.fol:8:27 baselines 13.47..13.47 keep penalty 10000
+      box (0.00, 0.00) 249.45 × 184.50 main.fol:14:2 baselines 13.47..181.15
+        box (0.00, 0.00) 249.45 × 21.07 main.fol:14:27 baselines 13.47..13.47 keep penalty 10000
           text (0.00, 13.47) SourceSerif4-Bold 13.00 w 108.22 18 glyph(s) "On a portrait page"
-        box (0.00, 26.07) 249.45 × 158.43 main.fol:10:1 baselines 13.61..155.08
+        box (0.00, 26.07) 249.45 × 158.43 main.fol:16:1 baselines 13.61..155.08
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 249.45 55 glyph(s) "In a transverse wave the oscillations are perpendicular"
           text (0.00, 33.82) SourceSerif4-Regular 10.00 w 249.45 59 glyph(s) "to the direction of travel. In a longitudinal wave they are"
           text (0.00, 54.03) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "parallel to it. The wavelength is the distance between two"
@@ -68,8 +68,8 @@ page 3 419.53 × 595.28, 9 line(s)
           text (0.00, 134.87) SourceSerif4-Regular 10.00 w 249.45 56 glyph(s) "wave the oscillations are perpendicular to the direction"
           text (0.00, 155.08) SourceSerif4-Regular 10.00 w 237.69 58 glyph(s) "of travel. In a longitudinal wave they are parallel to it."
   box (306.14, 42.52) 96.38 × 510.24
-    box (0.00, 3.20) 96.38 × 175.25 main.fol:5:1050 baselines 10.89..172.57
-      box (0.00, 0.00) 96.38 × 175.25 main.fol:5:1059 baselines 10.89..172.57
+    box (0.00, 3.20) 96.38 × 227.78 main.fol:5:1050 baselines 10.89..219.70
+      box (0.00, 0.00) 96.38 × 177.85 main.fol:5:1059 baselines 10.89..172.57
         text (0.00, 10.89) SourceSerif4-Regular 8.00 w 89.86 23 glyph(s) "This note moved on from"
         text (0.00, 27.06) SourceSerif4-Regular 8.00 w 85.29 23 glyph(s) "the landscape page, and"
         text (0.00, 43.22) SourceSerif4-Regular 8.00 w 84.78 24 glyph(s) "is as wide as the margin"
@@ -81,16 +81,31 @@ page 3 419.53 × 595.28, 9 line(s)
         text (0.00, 140.23) SourceSerif4-Regular 8.00 w 93.67 26 glyph(s) "the number of oscillations"
         text (0.00, 156.40) SourceSerif4-Regular 8.00 w 91.95 25 glyph(s) "each second. The speed is"
         text (0.00, 172.57) SourceSerif4-Regular 8.00 w 80.82 23 glyph(s) "the product of the two."
-    box (0.00, 184.85) 96.38 × 109.14 main.fol:5:1344 baselines 50.79..106.46
-      box (0.00, 0.00) 96.38 × 54.99 main.fol:5:1358 baselines 50.79..50.79
-        box (0.00, 2.60) 96.38 × 48.19 main.fol:5:1358
-          image (0.00, 0.00) 96.38 × 48.19 SVG c1bee49a6ff0cfe2 main.fol:5:1358
-      box (0.00, 59.99) 96.38 × 49.15 main.fol:5:1344 baselines 11.54..46.47
+      box (0.00, 185.85) 96.38 × 41.94 main.fol:7:2 baselines 13.69..33.86
+        shape (0.00, 0.00) M(0.00, 0.40) L(96.38, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:7:2
+        shape (0.00, 0.00) M(0.00, 41.54) L(96.38, 41.54) stroke #000000ff 0.80 Butt Miter main.fol:7:2
+        box (0.00, 0.80) 48.19 × 20.17 main.fol:8:3 baselines 12.89..12.89
+          box (4.00, 2.00) 40.19 × 16.17 main.fol:8:3 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 22.46 5 glyph(s) "Sound"
+        box (48.19, 0.80) 48.19 × 20.17 main.fol:8:11 baselines 12.89..12.89
+          box (4.00, 2.00) 40.19 × 16.17 main.fol:8:11 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 27.02 7 glyph(s) "340 m/s"
+        box (0.00, 20.97) 48.19 × 20.17 main.fol:9:3 baselines 12.89..12.89
+          box (4.00, 2.00) 40.19 × 16.17 main.fol:9:3 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 18.58 5 glyph(s) "Light"
+        box (48.19, 20.97) 48.19 × 20.17 main.fol:9:11 baselines 12.89..12.89
+          box (4.00, 2.00) 40.19 × 16.17 main.fol:9:11 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 34.23 8 glyph(s) "300 Mm/s"
+    box (0.00, 237.38) 96.38 × 109.14 main.fol:11:26 baselines 50.79..106.46
+      box (0.00, 0.00) 96.38 × 54.99 main.fol:11:40 baselines 50.79..50.79
+        box (0.00, 2.60) 96.38 × 48.19 main.fol:11:40
+          image (0.00, 0.00) 96.38 × 48.19 SVG c1bee49a6ff0cfe2 main.fol:11:40
+      box (0.00, 59.99) 96.38 × 49.15 main.fol:11:26 baselines 11.54..46.47
         text (0.00, 11.54) SourceSerif4-Regular 8.00 w 96.38 25 glyph(s) "A wave that moved on too,"
         text (0.00, 29.01) SourceSerif4-Regular 8.00 w 96.38 26 glyph(s) "as wide as the column with"
         text (0.00, 46.47) SourceSerif4-Regular 8.00 w 39.34 12 glyph(s) "its caption."
-    box (0.00, 300.39) 96.38 × 29.74 main.fol:10:333 baselines 10.89..27.06
-      box (0.00, 0.00) 96.38 × 29.74 main.fol:10:342 baselines 10.89..27.06
+    box (0.00, 352.93) 96.38 × 29.74 main.fol:16:333 baselines 10.89..27.06
+      box (0.00, 0.00) 96.38 × 29.74 main.fol:16:342 baselines 10.89..27.06
         text (0.00, 10.89) SourceSerif4-Regular 8.00 w 91.50 26 glyph(s) "A note of this page, below"
         text (0.00, 27.06) SourceSerif4-Regular 8.00 w 63.66 17 glyph(s) "those that moved."
   box (0.00, 0.00) 419.53 × 595.28 artifact

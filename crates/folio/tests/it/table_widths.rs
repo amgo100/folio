@@ -488,3 +488,182 @@ fn a_header_set_again_in_the_next_column_is_as_wide_as_it() {
     let track = found[0] - LEFT - COLUMN / 2.0;
     assert!((0.0..5.0).contains(&track), "{found:?}");
 }
+
+/// The masters of the notes below: beside the default one, a wider page
+/// with a wider margin column and a narrower one with a narrower column.
+const MASTERS: &str = "page.broad { page-size: 220mm 160mm; margin-outer: 60mm; \
+                       margin-column: outer, width 45mm, gap 5mm; }\n\
+                       page.slim { page-size: 124mm 160mm; margin-outer: 34mm; \
+                       margin-column: outer, width 22mm, gap 5mm; }\n\
+                       section.broad { break-before: page(broad); }\n\
+                       section.slim { break-before: page(slim); }\n\
+                       section.plain { break-before: page(default); }\n";
+
+/// The width of the body and of the margin column of each master's pages.
+const SIZES: [(&str, f64, f64); 3] = [
+    ("broad", 140.0, 45.0),
+    ("plain", BODY, 25.0),
+    ("slim", 70.0, 22.0),
+];
+
+fn on(class: &str, body: &str) -> String {
+    format!("#section(class: \"{class}\")[\n{body}\n]\n\n")
+}
+
+/// The rows of a table from `from` to `to`, whose cells are `a1x`, `b1x` …
+fn rows(from: usize, to: usize) -> String {
+    let row = |i| format!("| a{i}x | b{i}x |\n");
+    format!(
+        "\n\n#grid(column-tracks: (1fr, 1fr))[\n{}]\n\n",
+        (from..to).map(row).collect::<String>()
+    )
+}
+
+/// #1988: a table in a footnote that goes on to a page of another master is
+/// as wide as the body of each page.
+#[test]
+fn a_table_in_a_continued_footnote_is_as_wide_as_each_page() {
+    for (from, width, _) in SIZES {
+        for (to, next, _) in SIZES.into_iter().filter(|(to, ..)| *to != from) {
+            let note = format!("Text#footnote[Note.{}] here.", rows(0, 60));
+            let world = world(MASTERS, &(on(from, &note) + &on(to, "Landing.")));
+            let pages = pages(&world);
+            check(&pages, ("a0x", "b0x"), LEFT, width);
+            check(&pages, ("a59x", "b59x"), LEFT, next);
+            assert_eq!(find(&pages, "a0x").0, 0);
+            let on_next = (0..60).filter(|i| find(&pages, &format!("a{i}x")).0 == 1);
+            assert!(on_next.count() > 5, "{from} to {to}");
+        }
+    }
+}
+
+/// A table in a margin note is as wide as the column, also in a note that
+/// moves on to a page of another master, and beside a `bleed`.
+#[test]
+fn a_table_in_a_margin_note_is_as_wide_as_its_column() {
+    let small = "#grid(column-tracks: (1fr, 1fr))[\n| ax | bx |\n]";
+    let page = |width: f64| LEFT + width + 5.0;
+    for (from, width, column) in SIZES {
+        let text = on(from, &format!("Text#sidenote[Note.\n\n{small}\n] here."));
+        let set = pages(&world(MASTERS, &text));
+        check(&set, ("ax", "bx"), page(width), column);
+        let long = format!("Text#sidenote[{}]", "Filling. ".repeat(110));
+        for (to, next, column) in SIZES.into_iter().filter(|(to, ..)| *to != from) {
+            let text = on(from, &format!("{long}#sidenote[Moved.\n\n{small}\n] here."));
+            let moved = pages(&world(MASTERS, &(text + &on(to, "Landing."))));
+            assert_eq!(find(&moved, "ax").0, 1, "{from} to {to}");
+            check(&moved, ("ax", "bx"), page(next), column);
+        }
+    }
+    let figure = format!("#marginfigure[{small}][Caption.]Text here.\n");
+    let bleeding = pages(&world("marginfigure { bleed: body 10mm; }\n", &figure));
+    check(&bleeding, ("ax", "bx"), LEFT + BODY - 10.0, 40.0);
+}
+
+/// A row that a page breaks goes on at its width, and the rows after it
+/// take the next page's.
+#[test]
+fn a_row_of_a_footnote_that_goes_on_keeps_its_width() {
+    let note = format!(
+        "Text#footnote[Note.\n\n#grid(column-tracks: (1fr, 1fr))[\n#cell[ax {} zx]\n#cell[bx]\n\
+         | cx | dx |\n]] here.",
+        "words of a long cell ".repeat(90)
+    );
+    let text = on("broad", &note) + &on("slim", "Landing.");
+    let pages = pages(&world(
+        &format!("{MASTERS}grid {{ row-breakable: true; }}\n"),
+        &text,
+    ));
+    check(&pages, ("ax", "bx"), LEFT, 140.0);
+    assert_eq!(find(&pages, "ax").0, 0);
+    assert_eq!(find(&pages, "zx").0, 1);
+    check(&pages, ("cx", "dx"), LEFT, 70.0);
+}
+
+/// A table in a note is reported overfull where the page or the margin
+/// column that sets it is too narrow for it, and only there.
+#[test]
+fn a_table_in_a_note_is_reported_overfull_at_the_width_it_is_set_at() {
+    let table = |width: u32| {
+        format!(
+            "\n\n#grid(column-tracks: ({width}mm,))[\n| {} |\n]\n\n",
+            "x"
+        )
+    };
+    let foot = |width: u32| format!("Text#footnote[Note.{}] here.", table(width));
+    let side = |width: u32| format!("Text#sidenote[Note.{}] here.", table(width));
+    let count = |text: &str| overfull(&world(MASTERS, text));
+    for (class, body, column) in SIZES {
+        let (body, column) = (body as u32, column as u32);
+        assert_eq!(count(&on(class, &foot(body - 1))), 0, "{class}");
+        assert_eq!(count(&on(class, &foot(body + 1))), 1, "{class}");
+        assert_eq!(count(&on(class, &side(column - 1))), 0, "{class}");
+        assert_eq!(count(&on(class, &side(column + 1))), 1, "{class}");
+    }
+    // Without other masters, once too.
+    assert_eq!(overfull(&world("", &foot(101))), 1);
+    assert_eq!(overfull(&world("", &side(26))), 1);
+}
+
+/// The lines of the cells are reported at the width of the margin column.
+#[test]
+fn lines_of_a_table_in_a_margin_note_are_reported_in_its_column() {
+    let word = "Pneumonoultramicroscopicsilicovolcanoconiosis";
+    let text = format!(
+        "Text#sidenote[Note.\n\n#grid(column-tracks: (100%,))[\n| {word} |\n]\n\n] here.\n"
+    );
+    let style = "sidenote cell { hyphenate: false; }\ncell { hyphenate: false; }\n";
+    assert_eq!(overfull(&world(style, &text)), 1);
+}
+
+/// A table in a footnote that a column set keeps in its columns is as wide
+/// as the column.
+#[test]
+fn a_table_in_a_footnote_of_a_column_is_as_wide_as_the_column() {
+    let text = format!(
+        "#section(class: \"two\")[\nText#footnote[Note.\n\n{}\n] here.\n]\n",
+        table("t", "Alpha", "Beta")
+    );
+    let set = pages(&world(
+        "section.two { footnote-columns: per-column; }\n",
+        &text,
+    ));
+    check(&set, ("Alpha", "Beta"), LEFT, COLUMN);
+    // At the page's foot, as wide as the body.
+    check(&pages(&world("", &text)), ("Alpha", "Beta"), LEFT, BODY);
+}
+
+/// Edits of a note with a table that move where it goes on give the pages a
+/// fresh world does.
+#[test]
+fn edits_lay_tables_in_notes_out_as_a_fresh_world_does() {
+    let text = |words: usize, first: &str| {
+        let words = "words ".repeat(words);
+        on(
+            "broad",
+            &format!(
+                "{first}#footnote[Note {words}.{}]#sidenote[Side {words}]\
+                 #sidenote[Moved.\n\n#grid(column-tracks: (1fr, 1fr))[\n| ax | bx |\n]\n] here.",
+                rows(0, 50)
+            ),
+        ) + &on("slim", "Landing.")
+            + &on("plain", "End.")
+    };
+    let mut edited = world(MASTERS, &text(10, "Text"));
+    pages(&edited);
+    let slimmer = MASTERS.replace("124mm", "114mm");
+    for (style, words, first) in [
+        (MASTERS, 200, "Text"),
+        (MASTERS, 200, "More text"),
+        (&*slimmer, 200, "More text"),
+        (MASTERS, 10, "Text"),
+    ] {
+        let text = text(words, first);
+        let sheet = format!("{PAGE}{style}");
+        edited.set_source("main.fsty", &sheet).unwrap();
+        edited.set_source("main.fol", &text).unwrap();
+        let fresh = world(style, &text);
+        assert_eq!(pages(&edited).hashes, pages(&fresh).hashes);
+        assert_eq!(diagnostics(&edited).len(), diagnostics(&fresh).len());
+    }
+}

@@ -33,17 +33,19 @@ use std::sync::Arc;
 use ecow::EcoVec;
 use folio_component::{Abs, Fragment, FragmentItem, Name, Point, Rect, Size};
 use folio_syntax::Span;
+use folio_text::Shaped;
 
-use super::super::flow::{AlignPoint, Caches, Leaf, Level, Note, Part};
+use super::super::flow::{AlignPoint, Caches, Flow, Leaf, Level, Note, Part};
 use super::super::furniture::Furnisher;
 use super::super::paragraph::ParagraphLayout;
 use super::State;
 use super::assemble::Keepout;
 use super::floats::Limits;
-use super::run::{PageRequest, layout_page};
+use super::run::{PageRequest, layout_page, placed_band};
 use crate::locate::Location;
 
 use crate::style::ComputedStyle;
+use crate::text::TextParagraph;
 
 /// The space between a moved note's marker and a note above it.
 const MARKER_GAP: Abs = Abs::pt(2.0);
@@ -67,9 +69,12 @@ pub(super) struct Laid {
     gap: Abs,
     /// How far it reaches into the body, for a margin figure with `bleed`.
     bleed: Abs,
-    /// Its paragraphs broken at the column's width, each with its shaped
-    /// text and its element, which name it in the build's text.
-    lines: Vec<Arc<ParagraphLayout>>,
+    /// Its paragraphs broken at the column's width, those of its tables
+    /// among them.
+    lines: Vec<NoteLines>,
+    /// Its tables whose columns are wider than they are there, and by how
+    /// much.
+    overfull: EcoVec<(Span, Abs)>,
     /// The margin notes anchored inside it, which no margin column sets.
     nested: Vec<Span>,
 }
@@ -98,6 +103,43 @@ impl Laid {
     }
 }
 
+/// A paragraph of a margin note as its column breaks it, with what names
+/// it in the build's text: its element's source and its own text.
+#[derive(Clone)]
+pub(super) struct NoteLines {
+    span: Span,
+    shaped: Arc<Shaped>,
+    pub layout: Arc<ParagraphLayout>,
+}
+
+impl NoteLines {
+    /// Whether they are the lines of `paragraph`.
+    pub(super) fn is(&self, paragraph: &TextParagraph) -> bool {
+        self.span == paragraph.span && self.shaped.text() == paragraph.shaped.text()
+    }
+}
+
+/// Adds the paragraphs of `flow`, built for a body `body` wide and set in a
+/// region `width` wide, to `out`, but for those in layout containers.
+fn note_lines(flow: &Flow, body: Abs, width: Abs, caches: Caches<'_>, out: &mut Vec<NoteLines>) {
+    for item in &flow.items {
+        match &item.leaf {
+            Leaf::Paragraph(info) => out.push(NoteLines {
+                span: info.span,
+                shaped: info.shaped.clone(),
+                layout: info.at_width(body, width, caches).0.layout.clone(),
+            }),
+            Leaf::Band(band) => {
+                // Its cells are as wide as they are set.
+                for cell in &placed_band(item, band, width - body).cells {
+                    note_lines(&cell.flow, body, body, caches, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// A page's margin notes, placed.
 pub(super) struct MarginPage {
     /// The notes, as a group in the page's coordinates, if it sets any.
@@ -114,7 +156,10 @@ pub(super) struct MarginPage {
     pub too_tall: Vec<(Location, Span)>,
     /// The paragraphs of the notes it sets, broken at the column's width,
     /// for their line reports (SPEC §7.9).
-    pub lines: Vec<(Location, Vec<Arc<ParagraphLayout>>)>,
+    pub lines: Vec<(Location, Vec<NoteLines>)>,
+    /// The tables in those notes whose columns are wider than they are, and
+    /// by how much.
+    pub overfull: Vec<(Span, Abs)>,
     /// The margin notes anchored inside the notes it sets, which no margin
     /// column sets (SPEC §7.6, D-81-1).
     pub nested: Vec<Span>,
@@ -185,6 +230,7 @@ pub(super) fn place(
         overflow: Vec::new(),
         too_tall: Vec::new(),
         lines: Vec::new(),
+        overfull: Vec::new(),
         nested: Vec::new(),
         occupied: Vec::new(),
         displaced: Vec::new(),
@@ -328,6 +374,7 @@ pub(super) fn place(
             // on the right starts that far before the column.
             let shift = if right { -laid.bleed } else { Abs::zero() };
             out.lines.push((laid.note.location, laid.lines.clone()));
+            out.overfull.extend(laid.overfull.iter().copied());
             out.nested.extend(laid.nested.iter().copied());
             if let Some(part) = &laid.note.no_part {
                 out.no_part.push((laid.note.span, part.clone()));
@@ -470,15 +517,8 @@ pub(super) fn lay(
     });
     // Each of its paragraphs broken at the column's width, in order, for
     // its line reports.
-    let lines = note
-        .flow
-        .items
-        .iter()
-        .filter_map(|item| match &item.leaf {
-            Leaf::Paragraph(info) => Some(info.at_width(note.body, width, caches).0.layout.clone()),
-            _ => None,
-        })
-        .collect();
+    let mut lines = Vec::new();
+    note_lines(&note.flow, note.body, width, caches, &mut lines);
     let nested = out
         .margin
         .iter()
@@ -493,6 +533,7 @@ pub(super) fn lay(
         edges: boxed.unwrap_or((Abs::zero(), out.used)),
         bleed: Abs::zero(),
         lines,
+        overfull: out.overfull.clone(),
         nested,
         note: note.clone(),
         first: out.fragment.first_baseline,

@@ -39,18 +39,18 @@ page 2 419.53 × 297.64, 2 line(s)
 page 3 297.64 × 419.53, 2 line(s)
   box (39.69, 34.02) 218.27 × 345.83 main.fol:1:2 baselines 16.91..16.91
     box (0.00, 0.00) 218.27 × 26.81 main.fol:1:2 baselines 16.91..16.91
-      box (0.00, 0.00) 218.27 × 26.81 main.fol:16:2 baselines 16.91..16.91
-        box (0.00, 0.00) 218.27 × 26.81 main.fol:17:2 baselines 16.91..16.91
-          shape (0.00, 0.00) M(0.00, 0.40) L(218.27, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:17:2
-          shape (0.00, 0.00) M(0.00, 26.41) L(218.27, 26.41) stroke #000000ff 0.80 Butt Miter main.fol:17:2
-          box (0.00, 0.80) 34.29 × 25.21 main.fol:18:3 baselines 16.11..16.11
-            box (5.00, 2.50) 24.29 × 20.21 main.fol:18:3 baselines 13.61..13.61
+      box (0.00, 0.00) 218.27 × 26.81 main.fol:22:2 baselines 16.91..16.91
+        box (0.00, 0.00) 218.27 × 26.81 main.fol:23:2 baselines 16.91..16.91
+          shape (0.00, 0.00) M(0.00, 0.40) L(218.27, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:23:2
+          shape (0.00, 0.00) M(0.00, 26.41) L(218.27, 26.41) stroke #000000ff 0.80 Butt Miter main.fol:23:2
+          box (0.00, 0.80) 34.29 × 25.21 main.fol:24:3 baselines 16.11..16.11
+            box (5.00, 2.50) 24.29 × 20.21 main.fol:24:3 baselines 13.61..13.61
               text (0.00, 13.61) SourceSerif4-Bold 10.00 w 24.29 4 glyph(s) "Wave"
-          box (34.29, 0.80) 48.14 × 25.21 main.fol:18:12 baselines 16.11..16.11
-            box (5.00, 2.50) 38.14 × 20.21 main.fol:18:12 baselines 13.61..13.61
+          box (34.29, 0.80) 48.14 × 25.21 main.fol:24:12 baselines 16.11..16.11
+            box (5.00, 2.50) 38.14 × 20.21 main.fol:24:12 baselines 13.61..13.61
               text (0.00, 13.61) SourceSerif4-Bold 10.00 w 38.14 6 glyph(s) "Medium"
-    shape (0.00, 46.77) M(0.00, 0.00) L(72.76, 0.00) stroke #000000ff 0.50 Butt Miter
-    box (0.00, 49.77) 218.27 × 296.06 main.fol:5:31 baselines 8.29..293.38
+    shape (0.00, 46.99) M(0.00, 0.00) L(72.76, 0.00) stroke #000000ff 0.50 Butt Miter
+    box (0.00, 49.99) 218.27 × 295.84 main.fol:5:31 baselines 8.29..291.01
       box (0.00, 0.00) 218.27 × 29.74 main.fol:5:40 baselines 8.29..24.46
         text (0.00, 8.29) SourceSerif4-Regular 8.00 w 22.90 7 glyph(s) "(cont.)"
         text (0.00, 24.46) SourceSerif4-Regular 8.00 w 213.78 61 glyph(s) "is greatest where the gap is about as wide as the wavelength."
@@ -78,53 +78,70 @@ page 3 297.64 × 419.53, 2 line(s)
         text (104.08, 4.94) NewCMMath-Regular 7.00 w 5.45 1 glyph(s) "="
         text (111.47, 4.94) NewCMMath-Regular 7.00 w 4.06 1 glyph(s) "𝑓"
         text (115.53, 4.94) NewCMMath-Regular 7.00 w 4.08 1 glyph(s) "𝜆"
-      box (0.00, 233.98) 218.27 × 62.08 main.fol:13:1 baselines 10.89..59.40
-        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 218.27 62 glyph(s) "In a transverse wave the oscillations are perpendicular to the"
-        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 218.27 64 glyph(s) "direction of travel. In a longitudinal wave they are parallel to"
-        text (0.00, 43.23) SourceSerif4-Regular 8.00 w 218.27 59 glyph(s) "it. The wavelength is the distance between two neighbouring"
-        text (0.00, 59.40) SourceSerif4-Regular 8.00 w 218.27 60 glyph(s) "points in phase. The frequency is the number of oscillations"
+      box (0.00, 240.98) 218.27 × 54.86 main.fol:13:2 baselines 14.53..50.03
+        shape (0.00, 0.00) M(0.00, 0.40) L(218.27, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:13:2
+        shape (0.00, 0.00) M(0.00, 54.46) L(218.27, 54.46) stroke #000000ff 0.80 Butt Miter main.fol:13:2
+        box (0.00, 0.80) 72.76 × 17.75 main.fol:14:3 baselines 13.73..13.73
+          box (3.50, 1.75) 65.76 × 14.25 main.fol:14:3 baselines 11.98..11.98
+            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 18.02 5 glyph(s) "Radio"
+        box (72.76, 0.80) 145.51 × 17.75 main.fol:14:11 baselines 13.73..13.73
+          box (3.50, 1.75) 138.51 × 14.25 main.fol:14:11 baselines 11.98..11.98
+            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 65.83 20 glyph(s) "Broadcasts and radar"
+        box (0.00, 18.55) 72.76 × 17.75 main.fol:15:3 baselines 13.73..13.73
+          box (3.50, 1.75) 65.76 × 14.25 main.fol:15:3 baselines 11.98..11.98
+            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 37.21 10 glyph(s) "Microwaves"
+        box (72.76, 18.55) 145.51 × 17.75 main.fol:15:16 baselines 13.73..13.73
+          box (3.50, 1.75) 138.51 × 14.25 main.fol:15:16 baselines 11.98..11.98
+            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 80.60 23 glyph(s) "Ovens and mobile phones"
+        box (0.00, 36.30) 72.76 × 17.75 main.fol:16:3 baselines 13.73..13.73
+          box (3.50, 1.75) 65.76 × 14.25 main.fol:16:3 baselines 11.98..11.98
+            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 26.16 8 glyph(s) "Infrared"
+        box (72.76, 36.30) 145.51 × 17.75 main.fol:16:14 baselines 13.73..13.73
+          box (3.50, 1.75) 138.51 × 14.25 main.fol:16:14 baselines 11.98..11.98
+            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 89.19 27 glyph(s) "Remote controls and heaters"
   box (0.00, 0.00) 297.64 × 419.53 artifact
     box (39.69, 394.20) 218.27 × 10.97
       text (107.13, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "3"
-page 4 419.53 × 297.64, 5 line(s)
-  box (39.69, 34.02) 340.16 × 223.94 main.fol:1:2 baselines 13.47..100.31
-    box (0.00, 0.00) 340.16 × 103.66 main.fol:1:2 baselines 13.47..100.31
-      box (0.00, 0.00) 340.16 × 103.66 main.fol:22:2 baselines 13.47..100.31
-        box (0.00, 0.00) 340.16 × 21.07 main.fol:22:25 baselines 13.47..13.47 keep penalty 10000
+page 4 419.53 × 297.64, 3 line(s)
+  box (39.69, 34.02) 340.16 × 223.94 main.fol:1:2 baselines 13.47..59.89
+    box (0.00, 0.00) 340.16 × 63.24 main.fol:1:2 baselines 13.47..59.89
+      box (0.00, 0.00) 340.16 × 63.24 main.fol:28:2 baselines 13.47..59.89
+        box (0.00, 0.00) 340.16 × 21.07 main.fol:28:25 baselines 13.47..13.47 keep penalty 10000
           text (0.00, 13.47) SourceSerif4-Bold 13.00 w 156.79 25 glyph(s) "On a landscape page again"
-        box (0.00, 26.07) 340.16 × 77.59 main.fol:24:1 baselines 13.61..74.24
+        box (0.00, 26.07) 340.16 × 37.17 main.fol:30:1 baselines 13.61..33.82
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 340.16 75 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of"
           text (0.00, 33.82) SourceSerif4-Regular 10.00 w 337.04 81 glyph(s) "travel. In a longitudinal wave they are parallel to it. The wavelength is the dis"
           text (337.04, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 337.04 72 glyph(s) "tance between two neighbouring points in phase. The frequency is the num"
-          text (337.04, 54.03) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 337.04 80 glyph(s) "ber of oscillations each second. The speed is the product of the two. In a trans"
-          text (337.04, 74.24) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-    shape (0.00, 112.95) M(0.00, 0.00) L(113.39, 0.00) stroke #000000ff 0.50 Butt Miter
-    box (0.00, 115.95) 340.16 × 107.99 main.fol:5:31 baselines 8.29..105.31
-      box (0.00, 0.00) 340.16 × 107.99 main.fol:13:1 baselines 8.29..105.31
+    shape (0.00, 80.61) M(0.00, 0.00) L(113.39, 0.00) stroke #000000ff 0.50 Butt Miter
+    box (0.00, 83.61) 340.16 × 140.33 main.fol:5:31 baselines 8.29..137.65
+      box (0.00, 0.00) 340.16 × 140.33 main.fol:19:1 baselines 8.29..137.65
         text (0.00, 8.29) SourceSerif4-Regular 8.00 w 22.90 7 glyph(s) "(cont.)"
-        text (0.00, 24.46) SourceSerif4-Regular 8.00 w 340.16 95 glyph(s) "each second. The speed is the product of the two. Electromagnetic waves are transverse and need"
-        text (0.00, 40.63) SourceSerif4-Regular 8.00 w 340.16 100 glyph(s) "no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest"
-        text (0.00, 56.80) SourceSerif4-Regular 8.00 w 337.66 94 glyph(s) "where the gap is about as wide as the wavelength. The speed is the product of the two. Electro"
-        text (337.66, 56.80) SourceSerif4-Regular 8.00 w 2.50 1 glyph(s) "-"
-        text (0.00, 72.97) SourceSerif4-Regular 8.00 w 340.16 94 glyph(s) "magnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in"
-        text (0.00, 89.14) SourceSerif4-Regular 8.00 w 340.16 98 glyph(s) "solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength. The"
-        text (0.00, 105.31) SourceSerif4-Regular 8.00 w 55.02 15 glyph(s) "note ends here."
+        text (0.00, 24.46) SourceSerif4-Regular 8.00 w 340.16 101 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal"
+        text (0.00, 40.63) SourceSerif4-Regular 8.00 w 340.16 92 glyph(s) "wave they are parallel to it. The wavelength is the distance between two neighbouring points"
+        text (0.00, 56.80) SourceSerif4-Regular 8.00 w 340.16 94 glyph(s) "in phase. The frequency is the number of oscillations each second. The speed is the product of"
+        text (0.00, 72.97) SourceSerif4-Regular 8.00 w 340.16 92 glyph(s) "the two. Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and"
+        text (0.00, 89.14) SourceSerif4-Regular 8.00 w 340.16 100 glyph(s) "travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the"
+        text (0.00, 105.31) SourceSerif4-Regular 8.00 w 340.16 94 glyph(s) "wavelength. The speed is the product of the two. Electromagnetic waves are transverse and need"
+        text (0.00, 121.48) SourceSerif4-Regular 8.00 w 340.16 100 glyph(s) "no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest"
+        text (0.00, 137.65) SourceSerif4-Regular 8.00 w 248.23 69 glyph(s) "where the gap is about as wide as the wavelength. The note ends here."
   box (0.00, 0.00) 419.53 × 297.64 artifact
     box (39.69, 272.31) 340.16 × 10.97
       text (168.08, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "4"
-page 5 419.53 × 297.64, 4 line(s)
-  box (39.69, 34.02) 340.16 × 223.94 main.fol:1:2 baselines 10.36..70.99
-    box (0.00, 0.00) 340.16 × 74.34 main.fol:1:2 baselines 10.36..70.99
-      box (0.00, 0.00) 340.16 × 74.34 main.fol:22:2 baselines 10.36..70.99
-        box (0.00, 0.00) 340.16 × 74.34 main.fol:24:1 baselines 10.36..70.99
-          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 340.16 78 glyph(s) "verse wave the oscillations are perpendicular to the direction of travel. In a"
-          text (0.00, 30.57) SourceSerif4-Regular 10.00 w 337.04 76 glyph(s) "longitudinal wave they are parallel to it. The wavelength is the distance be"
+page 5 419.53 × 297.64, 6 line(s)
+  box (39.69, 34.02) 340.16 × 223.94 main.fol:1:2 baselines 10.36..111.41
+    box (0.00, 0.00) 340.16 × 114.76 main.fol:1:2 baselines 10.36..111.41
+      box (0.00, 0.00) 340.16 × 114.76 main.fol:28:2 baselines 10.36..111.41
+        box (0.00, 0.00) 340.16 × 114.76 main.fol:30:1 baselines 10.36..111.41
+          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 337.04 72 glyph(s) "tance between two neighbouring points in phase. The frequency is the num"
+          text (337.04, 10.36) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 30.57) SourceSerif4-Regular 10.00 w 337.04 80 glyph(s) "ber of oscillations each second. The speed is the product of the two. In a trans"
           text (337.04, 30.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 50.78) SourceSerif4-Regular 10.00 w 337.04 73 glyph(s) "tween two neighbouring points in phase. The frequency is the number of os"
-          text (337.04, 50.78) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 70.99) SourceSerif4-Regular 10.00 w 261.56 60 glyph(s) "cillations each second. The speed is the product of the two."
+          text (0.00, 50.78) SourceSerif4-Regular 10.00 w 340.16 78 glyph(s) "verse wave the oscillations are perpendicular to the direction of travel. In a"
+          text (0.00, 70.99) SourceSerif4-Regular 10.00 w 337.04 76 glyph(s) "longitudinal wave they are parallel to it. The wavelength is the distance be"
+          text (337.04, 70.99) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 91.20) SourceSerif4-Regular 10.00 w 337.04 73 glyph(s) "tween two neighbouring points in phase. The frequency is the number of os"
+          text (337.04, 91.20) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 111.41) SourceSerif4-Regular 10.00 w 261.56 60 glyph(s) "cillations each second. The speed is the product of the two."
   box (0.00, 0.00) 419.53 × 297.64 artifact
     box (39.69, 272.31) 340.16 × 10.97
       text (168.08, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "5"

@@ -70,7 +70,9 @@ use self::floats::{Limits, Waiting};
 use super::cache::Cache;
 use super::codes;
 use super::container::Containers;
-use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Setting, Sizes, Walk};
+use super::flow::{
+    Caches, CellOrigins, Constraint, Flow, NoteWidths, Origin, Setting, Sizes, Walk,
+};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
@@ -687,7 +689,7 @@ struct PageOut {
     extended: EcoVec<(usize, Arc<super::flow::Band>)>,
     /// The tables that start on it whose columns are wider than they are at
     /// the width it sets them at, by how much: in blocks that ask for an
-    /// extent and in the regions of layout containers.
+    /// extent, in the regions of layout containers and in notes.
     overfull: EcoVec<(Span, Abs)>,
     /// As [`Page::beside`], the paragraphs leaves counted from the page's
     /// first.
@@ -1152,6 +1154,11 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                     && !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l))
             },
         );
+    }
+    if !quiet {
+        for &(span, by) in &placements.margin_overfull {
+            diag::report(db, super::overfull_grid(span, by));
+        }
     }
     // The lines of margin notes, at the width of the margin column they are
     // set in, or of the body where a note is a footnote (SPEC §7.6, §7.9).
@@ -3495,21 +3502,25 @@ fn build_pages(
             page_styles.push((m.name.clone(), page));
         }
     }
+    // Each master as it is on every page it may style.
+    let mut masters: Vec<PageMaster> = Vec::new();
+    for (name, _) in &page_styles {
+        for (first, left) in [(true, false), (false, false), (true, true), (false, true)] {
+            let style = styled.master(name.as_deref(), first, left);
+            let of = PageMaster::of(&style.page, props);
+            masters.push(match spread::in_spreads(&styled.page, props) && left {
+                true => of.mirrored(),
+                false => of,
+            });
+        }
+    }
     // The margin columns of the pages whose body is as wide as a flow's,
     // which blocks with `extend` take in (SPEC §7.1, D-851-1).
     let settings = |width: Abs| -> EcoVec<Setting> {
         let mut out: EcoVec<Setting> = EcoVec::new();
-        for (name, _) in &page_styles {
-            for (first, left) in [(true, false), (false, false), (true, true), (false, true)] {
-                let style = styled.master(name.as_deref(), first, left);
-                let of = PageMaster::of(&style.page, props);
-                let of = match spread::in_spreads(&styled.page, props) && left {
-                    true => of.mirrored(),
-                    false => of,
-                };
-                let setting = Setting::of(&of).filter(|_| of.body.size.width == width);
-                out.extend(setting.filter(|s| !out.contains(s)));
-            }
+        for of in &masters {
+            let setting = Setting::of(of).filter(|_| of.body.size.width == width);
+            out.extend(setting.filter(|s| !out.contains(s)));
         }
         out
     };
@@ -3532,6 +3543,7 @@ fn build_pages(
             &lines.grids,
             &page_styles,
             settings(master.body.size.width),
+            NoteWidths::of(&masters, master.body.size.width),
             &mut *check,
         ),
     )];
@@ -3577,6 +3589,7 @@ fn build_pages(
             &at_width.grids,
             &page_styles,
             settings(size.width),
+            NoteWidths::of(&masters, size.width),
             &mut *check,
         );
         flows.push((size, flow));
@@ -3696,6 +3709,7 @@ fn build_pages(
     let mut margin_displaced: Vec<Span> = Vec::new();
     let mut margin_no_part: Vec<(Span, Name)> = Vec::new();
     let mut unextended: Vec<Span> = Vec::new();
+    let mut margin_overfull: Vec<(Span, Abs)> = Vec::new();
     let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
     // The paragraphs of each note, by index into the build's text, in the
     // order of its flow; made when a margin note is first set.
@@ -4065,6 +4079,7 @@ fn build_pages(
                 });
             }
             margin_queue = placed.queue;
+            margin_overfull.extend(placed.overfull);
             margin_overflow.extend(placed.overflow);
             margin_errors.extend(placed.nested.iter().map(|&span| (span, Unplaced::Nested)));
             margin_errors.extend(
@@ -4075,10 +4090,12 @@ fn build_pages(
             );
             if !placed.lines.is_empty() {
                 let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
-                for (note, layouts) in placed.lines {
-                    if let Some(paragraphs) = index.get(&note) {
-                        for (&i, layout) in paragraphs.iter().zip(layouts) {
-                            margin_lines.insert(i, layout);
+                for (note, lines) in placed.lines {
+                    let mut left = index.get(&note).cloned().unwrap_or_default();
+                    for line in lines {
+                        let at = left.iter().position(|&i| line.is(&text.paragraphs[i]));
+                        if let Some(at) = at {
+                            margin_lines.insert(left.remove(at), line.layout);
                         }
                     }
                 }
@@ -4368,6 +4385,7 @@ fn build_pages(
         margin_lost,
         stuck,
         margin_lines,
+        margin_overfull,
         margin_errors,
         margin_displaced,
         margin_no_part,
@@ -4566,6 +4584,9 @@ pub(super) struct Placements {
     /// The paragraphs of the margin notes set in a margin column, by index
     /// into the build's text, broken at the column's width (SPEC §7.6).
     pub margin_lines: HashMap<usize, Arc<ParagraphLayout>>,
+    /// The tables in those notes whose columns are wider than the column
+    /// gives them room for, and by how much.
+    pub margin_overfull: Vec<(Span, Abs)>,
     /// The margin notes that no margin column sets, and why: errors (SPEC
     /// §7.6, D-81-1).
     pub margin_errors: Vec<(Span, Unplaced)>,

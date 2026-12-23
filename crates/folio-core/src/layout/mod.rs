@@ -280,8 +280,7 @@ fn broken_at(
 }
 
 /// The paragraphs of each note of `text`, by the note's location, by index
-/// into the text, in the order of the note's flow, but for those of its
-/// tables, whose cells are lines of bands (SPEC §7.4).
+/// into the text, those of its tables among them.
 pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
     let mut notes: Vec<&TextBlock> = text.notes.iter().collect();
     margin_blocks(&text.root, &mut notes);
@@ -307,13 +306,12 @@ fn margin_blocks<'a>(block: &'a TextBlock, out: &mut Vec<&'a TextBlock>) {
     }
 }
 
-/// The paragraphs of `block` in the order of its flow, but for those of
-/// its tables.
+/// The paragraphs of `block`, but for those of margin notes in it.
 fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
     for child in &block.children {
         match child {
             TextFlow::Paragraph(i) => out.push(*i),
-            TextFlow::Block(b) if b.table.is_none() && !b.margin => flow_paragraphs(b, out),
+            TextFlow::Block(b) if !b.margin => flow_paragraphs(b, out),
             TextFlow::Block(_) => {}
         }
     }
@@ -324,8 +322,6 @@ fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
 /// the width of the margin column they are set in. A margin note no
 /// column sets is an error, and its lines are not reported (D-81-1).
 pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
-    // Those of its tables are reported at the body's width, as the page
-    // builder breaks their cells.
     fn walk(block: &TextBlock, out: &mut HashSet<usize>) {
         let mut paragraphs = Vec::new();
         flow_paragraphs(block, &mut paragraphs);
@@ -354,9 +350,10 @@ pub(super) struct Extended {
     /// The paragraphs, by index, those of tables among them but in the flow
     /// of a layout container.
     pub paragraphs: HashSet<usize>,
-    /// The grids of those tables, and those in the flow of any layout
-    /// container the body holds: only the page knows how wide its regions
-    /// are, as a column set may be one column (`column-min-lines`).
+    /// The grids of those tables, those of notes, and those in the flow of
+    /// any layout container the body holds: only the page knows how wide
+    /// its regions are, as a column set may be one column
+    /// (`column-min-lines`).
     pub grids: HashSet<Location>,
 }
 
@@ -399,7 +396,23 @@ impl Extended {
             around: Around::Body { columns },
         };
         out.add(&text.root, props, containers, body);
+        for note in &text.notes {
+            out.note(note);
+        }
         out
+    }
+
+    /// The grids of `note`, which the page that sets it may give another
+    /// width (D-1988-1).
+    fn note(&mut self, note: &TextBlock) {
+        if let Some(TableRole::Grid { .. }) = note.table {
+            self.grids.insert(note.location);
+        }
+        for child in &note.children {
+            if let TextFlow::Block(block) = child {
+                self.note(block);
+            }
+        }
     }
 
     fn add(
@@ -410,6 +423,7 @@ impl Extended {
         mut at: Stand,
     ) {
         if block.margin {
+            self.note(block);
             return;
         }
         let value = |name| block.style.value(props, builtin(props, name));
