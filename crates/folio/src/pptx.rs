@@ -10201,27 +10201,31 @@ struct FirstLine {
     marker: Option<(i64, i64)>,
 }
 
-/// How far above their line's baseline the feet of the pictures with points
-/// of their own are (SPEC §7.1), by their elements' locations.
-type Raised = HashMap<Location, Abs>;
+/// Where layout sets the pictures with points
+/// of their own in their lines (SPEC §7.1), by their elements' locations.
+type Raised = HashMap<Location, folio_core::layout::PlacedPicture>;
 
 /// Those of a build.
 fn raised(db: &dyn Db, build: Build<'_>) -> Raised {
     folio_core::layout::placed_pictures(db, build)
-        .into_iter()
-        .map(|(location, placed)| (location, placed.raise))
-        .collect()
 }
 
 /// The baseline of the line that `item`, whose top is at `top`, is on,
 /// where it is a picture in `raised`.
 fn own_line(item: &FragmentItem, top: Abs, raised: &Raised) -> Option<Abs> {
-    let (location, height) = match item {
-        FragmentItem::Image(image) => (image.location, image.size.height),
-        FragmentItem::Group(group) => (group.location(), group.size.height),
-        _ => return None,
-    };
-    raised.get(&location).map(|raise| top + height + *raise)
+    match item {
+        FragmentItem::Image(image) => {
+            let mut placed = raised.get(&image.location)?.clone();
+            // A share of the width of its slide's area.
+            placed.resize(image.size);
+            Some(top + image.size.height + placed.raise)
+        }
+        FragmentItem::Group(group) => {
+            let placed = raised.get(&group.location())?;
+            Some(top + group.size.height + placed.raise)
+        }
+        _ => None,
+    }
 }
 
 /// How many lines a fragment's own text has: a run is on the line of

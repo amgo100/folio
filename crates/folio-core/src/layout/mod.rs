@@ -772,6 +772,27 @@ pub struct PlacedPicture {
     pub aside: Abs,
     /// Whether it is all its paragraph holds.
     pub alone: bool,
+    /// Its size and points, and the heights of its line's text, which
+    /// `raise` comes from.
+    metrics: ObjectMetrics,
+    heights: Option<(Abs, Abs)>,
+}
+
+impl PlacedPicture {
+    /// Sets it as an image `size` large, where its line is not as wide as
+    /// [`lines()`] sets it: in a column, or on another page master or slide
+    /// layout.
+    pub fn resize(&mut self, size: folio_component::Size) {
+        let from = self.metrics.width;
+        if from > Abs::zero() {
+            self.aside = self.aside * (size.width.to_pt() / from.to_pt());
+        }
+        self.metrics.width = size.width;
+        self.metrics.ascent = size.height;
+        self.raise = (self.metrics.placed(self.metrics.place))
+            .beside(self.heights)
+            .shift;
+    }
 }
 
 /// The `metrics` of an object, those of an image as it is sized in lines
@@ -844,6 +865,8 @@ pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, Place
                         false => Abs::zero(),
                     },
                     alone: alone && laid.lines.len() == 1,
+                    metrics: *metrics,
+                    heights: line.heights,
                 },
             );
         }

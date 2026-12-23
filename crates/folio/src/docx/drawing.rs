@@ -675,6 +675,16 @@ fn placed(cx: &mut super::Cx<'_>, location: Location) -> Option<folio_core::layo
     placed.get(&location).cloned()
 }
 
+/// Has the image at `location` stand by its points as large as Word sets
+/// it, `size`: a share of its column's or its section's width.
+pub(super) fn resize(cx: &mut super::Cx<'_>, location: Location, size: folio_component::Size) {
+    if placed(cx, location).is_some()
+        && let Some(placed) = cx.placed.as_mut().and_then(|p| p.get_mut(&location))
+    {
+        placed.resize(size);
+    }
+}
+
 /// How far the run of the picture at `location`, `height` EMU tall and
 /// `above` the foot of the box layout sets it in, is raised in its line, in
 /// half-points, or lowered where negative: `None` on the line, as Word sets

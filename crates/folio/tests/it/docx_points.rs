@@ -211,13 +211,13 @@ fn a_picture_in_a_cell_is_lowered_by_its_height_there() {
             "image { width: 20%; }\n",
             &format!(
                 "#grid(column-tracks: {tracks})[#cell[Words #image(\"a.svg\", alt: \"A box.\", \
-                 baseline: 50%) beside]]\n"
+                 baseline: 50%) beside] #cell[b]]\n"
             ),
         )));
         assert_eq!(found.len(), 1, "{found:?}");
         found[0]
     };
-    let (whole, half) = (grid("(1fr,)"), grid("(50%,)"));
+    let (whole, half) = (grid("(80%, 1fr)"), grid("(40%, 1fr)"));
     close(half, whole / 2.0, 0.6);
 }
 
@@ -318,4 +318,43 @@ fn a_lowered_picture_over_ruled_lines_is_not_cut_off() {
     };
     assert_eq!(line(", baseline: 80%"), line(""));
     assert!(!line(", baseline: 80%"));
+}
+
+/// An image as wide as a share of its line stands by its points as large as
+/// Word sets it, in a column or on a master with a wider body too.
+#[test]
+fn a_picture_sized_by_its_line_is_lowered_by_its_own_size() {
+    let styles = "page { page-size: A5; }\n\
+                  page.wide { page-size: A4; }\n\
+                  .turned { break-before: page(wide); }";
+    let line = "Words #image(\"a.svg\", width: 50%, baseline: 50%, alt: \"a\") beside.";
+    let text = format!(
+        "{line}\n\n#section(class: \"set\")[{line}]\n\n#section(class: \"turned\")[{line}]\n"
+    );
+    let mut world = world(
+        &format!("{styles}\n.set {{ columns: 2; column-gap: 20pt; }}"),
+        &text,
+    );
+    let manifest = world.manifest_text().to_owned() + "\n[components]\nmulticol = {}\n";
+    world.set_manifest(&manifest).unwrap();
+    let xml = document(&world);
+    let heights: Vec<f64> = (xml.split("<wp:extent ").skip(1))
+        .map(|at| values(at, "cy=\"")[0] / 12_700.0)
+        .collect();
+    let lowered = positions(&xml);
+    assert_eq!(
+        (heights.len(), lowered.len()),
+        (3, 3),
+        "{heights:?} {lowered:?}"
+    );
+    assert!(
+        heights[1] < 0.6 * heights[0] && heights[2] > 1.2 * heights[0],
+        "{heights:?}"
+    );
+    for (height, lowered) in heights.iter().zip(&lowered) {
+        assert!(
+            (lowered + height / 2.0).abs() <= 0.5,
+            "{heights:?} {lowered:?}"
+        );
+    }
 }
