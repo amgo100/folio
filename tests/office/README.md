@@ -318,6 +318,14 @@ The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (wh
 - **A drawing anchored in the middle of a paragraph** is drawn on the page of the text it is anchored in. An offset of 0 from the margin is the top of the page's body; in a table's cell, the top of the cell's text on that page. Word repeats a cell's top and bottom margins on every page the cell goes on to.
 - **Limits.** Word sets a line a few points lower than Folio and may fit a line or two fewer on a page, so the last slice of a long block can end above its last lines, and an edit that moves lines to another page leaves the slices as they were (§16.2). LibreOffice draws no shape anchored in the part of a paragraph that goes on to a new page.
 
+### Least heights of table rows (§11.2, #1806): confirmed
+
+Folio's own output, in Word 16.0 build 20625, 23 December 2026, exported to PDF: boxes of a header and a body with a `min-height`, and grids with `row-tracks` of 40pt, 50pt and 60pt.
+
+- **Word adds to `w:trHeight` with `atLeast`** the largest top margin of the row's cells, the largest bottom one, also where the cells' differ, and the whole line below the row (0.5pt and 3pt). The table's own lines above its first row and below its last lie outside the rows.
+- **With those taken off**, boxes and rows are within 0.2pt of Folio's.
+- **Known limit**: of a 3pt rule below the first row that the table style gives (`firstRow`, from `header-rule`), Word adds only 1.1pt and draws the rest over the next row, so a first row whose least height decides comes out 1.9pt short. A thinner rule leaves less.
+
 ### Rounded blocks Word breaks across pages (§7.2, #1755): confirmed
 
 Folio's own output, in Word 16.0 build 20527, 22 December 2026, exported to PDF. The first version, a one-cell table of a low row, the text's row and a low row, each low row anchoring its rounded end:
