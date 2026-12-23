@@ -240,6 +240,51 @@ test("the panels draw their models, make their edits, and the source pane edits 
     s = await settled();
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
 
+    // The panel drawn again while a number is typed: half of it is not
+    // written, and the whole is once the field is left.
+    await marks.focus();
+    await marks.fill("1");
+    await tab.evaluate(() => document.getElementById("inspector").draw());
+    s = await settled();
+    assert.equal(await marks.inputValue(), "1");
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+    await marks.fill("12");
+    await tab.evaluate(() => document.getElementById("inspector").draw());
+    // The window left, which fires the field's blur alone, leaves the field as it is.
+    await marks.evaluate((field) => field.dispatchEvent(new FocusEvent("blur")));
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+    await marks.blur();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 12)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+
+    // Typed right after a step, before it is read back: what is typed stays.
+    await marks.press("ArrowUp");
+    await marks.fill("25");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 8)["), s.core);
+    assert.equal(await marks.inputValue(), "25");
+    // Written, then stepped before it is read back.
+    await marks.press("Enter");
+    await marks.press("ArrowUp");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 26)["), s.core);
+
+    // A number typed, then stepped by a key: stepped from what was typed, once.
+    await marks.fill("9");
+    await marks.press("ArrowUp");
+    await settled();
+    await marks.blur();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 10)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
+
     // Typing in the source pane reaches the session and the core.
     await tab.locator("#source .cm-content").click();
     await tab.keyboard.press("Control+End");
