@@ -380,12 +380,15 @@ pub(super) fn framed(
         return None;
     }
     let block = *cx.enclosing.get(at)?;
-    let inset = super::body::block_box(cx.props, block).inset();
+    let boxed = super::body::block_box(cx.props, block);
+    let inset = boxed.inset();
+    let edged = block.part.is_none() && super::backdrop::edges(cx, block).is_some();
     Some(Framed {
         block: at,
         borders,
         fill,
         holds: (inset.top > Abs::zero(), inset.bottom > Abs::zero()),
+        bordered: boxed.border != Default::default() || edged,
         span: block.span,
         location: block.location,
         element: block.element.to_string(),

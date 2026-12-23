@@ -119,8 +119,10 @@ pub(super) struct Draft {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Holds {
     Text,
-    /// A display formula, as Office Math.
-    Formula,
+    /// A display formula, as Office Math, with how far it reaches above its
+    /// first baseline and below its last in Folio's layout, where that is
+    /// known.
+    Formula(Option<(Abs, Abs)>),
     /// Another thing alone, such as a picture.
     Other,
 }
@@ -1288,7 +1290,7 @@ impl<'a> Cx<'a> {
         let line = Some(height.at_least());
         let first_line = match holds {
             Holds::Text => styles::first_line(props, style),
-            Holds::Formula | Holds::Other => None,
+            Holds::Formula(_) | Holds::Other => None,
         };
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
@@ -1342,11 +1344,11 @@ impl<'a> Cx<'a> {
         let free = self.over.is_empty() && !super::grid::gridded(self);
         let (lines, extra) = match holds {
             Holds::Text if free => (styles::Lines::Text(height.multiple()), height.extra()),
-            Holds::Formula if free => {
+            Holds::Formula(reach) if free => {
                 // At least as high as Folio's text, Word would leave what
                 // the line has beyond a low formula above it (D-1780-1).
                 format.line = Some(folio_ooxml::docx::LineHeight::Multiple(240));
-                let formula = styles::FormulaLine::new(props, style, height);
+                let formula = styles::FormulaLine::new(props, style, height, reach);
                 (styles::Lines::Formula(formula), 0)
             }
             _ => (styles::Lines::Other, 0),
@@ -2491,6 +2493,20 @@ impl<'a> Cx<'a> {
         self.styled_run(items, reading, &run, location, context, provenance);
     }
 
+    /// How far a display formula in a table's cell reaches above the baseline
+    /// of its first line and below that of its last in Folio's layout.
+    fn reach(&mut self, math: &folio_core::text::TextMath) -> Option<(Abs, Abs)> {
+        if self.cell.1 == 0 {
+            return None;
+        }
+        let at = (self.collected.maths.iter()).position(|m| std::ptr::eq(m, math))?;
+        let laid = &super::grid::lines(self)?.maths.display(at)?.math;
+        Some((
+            *laid.baselines.first()?,
+            laid.height - *laid.baselines.last()?,
+        ))
+    }
+
     /// A display formula, in the style of its block (SPEC §8.3, §11.2): a
     /// paragraph of Office Math; a numbered one centred by a tab with its
     /// number flush right after another, a line numbered on its own in a
@@ -2508,7 +2524,7 @@ impl<'a> Cx<'a> {
         let provenance = self.id(math.span, math.location);
         let fits = folio_ooxml::omml::fits(&math.formula);
         let holds = match fits && !row {
-            true => Holds::Formula,
+            true => Holds::Formula(self.reach(math)),
             false => Holds::Other,
         };
         let (noted, mask) = self.style_for(&block.style, holds);

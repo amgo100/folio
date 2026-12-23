@@ -504,3 +504,114 @@ fn a_run_in_below_a_formula_has_folios_space() {
     );
     near(twips(&document, &styles, "Lead", "before"), 140 - HALF);
 }
+
+/// The side `side` of the frame of the paragraph that holds `text`: its
+/// distance from the text, or `None` where it has none.
+fn side(document: &str, styles: &str, text: &str, side: &str) -> Option<u32> {
+    let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
+    let start = document[..at].rfind("<w:p>").unwrap();
+    let mut id = value(&document[start..at], "pStyle", "val").unwrap_or("Normal");
+    loop {
+        let at = (styles.find(&format!("w:styleId=\"{id}\""))).unwrap_or_else(|| panic!("{id}"));
+        let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+        if let Some(said) = value(style, side, "val") {
+            return (said != "nil").then(|| value(style, side, "space").unwrap().parse().unwrap());
+        }
+        id = value(style, "basedOn", "val")?;
+    }
+}
+
+const FORMULA: &str = "<m:t xml:space=\"preserve\">v</m:t>";
+
+/// Word shades a display formula past the text beside it by its frame's
+/// sides, and leaves more room around it than Folio (#1941).
+#[test]
+fn a_fill_in_a_cell_is_as_wide_and_as_high_with_a_formula() {
+    let compile = |text: &str| {
+        compile(
+            "frame { background: #dde8f5; padding: 9pt; }\n",
+            &format!("#grid(column-tracks: (1fr,))[\n#cell[#frame[{text}]]\n]\n"),
+        )
+    };
+    let (document, styles) = compile("Plain.");
+    let sides = |document: &str, styles: &str, text: &str| {
+        ["top", "left", "bottom", "right"].map(|s| side(document, styles, text, s))
+    };
+    let [top, left, bottom, right] = sides(&document, &styles, "Plain.");
+    assert!(left.is_some() && left == right);
+
+    // The formula's piece has no sides, and meets the text's.
+    let (document, styles) = compile("First.\n\n$ v = u + a t $");
+    let first = sides(&document, &styles, "First.");
+    assert_eq!(first, [top, left, None, right]);
+    let [above, start, foot, end] = sides(&document, &styles, FORMULA);
+    assert_eq!((above, start, end), (None, None, None));
+    // Its foot lies nearer than the padding by what Word leaves below it.
+    assert!(foot.unwrap() < 9, "{foot:?}");
+    assert_eq!(twips(&document, &styles, "First.", "after"), 0);
+
+    // In the middle, the space around it is in its own piece.
+    let (document, styles) = compile("First.\n\n$ v = u + a t $\n\nLast.");
+    assert_eq!(
+        sides(&document, &styles, "First."),
+        [top, left, None, right]
+    );
+    let [_, start, _, end] = sides(&document, &styles, FORMULA);
+    assert_eq!((start, end), (None, None));
+    let last = sides(&document, &styles, "Last.");
+    assert_eq!((last[0], last[1], last[3]), (None, left, right));
+    assert!(last[2] <= bottom, "{last:?}");
+    for text in ["First.", FORMULA, "Last."] {
+        assert_eq!(twips(&document, &styles, text, "before"), 0, "{text}");
+        assert_eq!(twips(&document, &styles, text, "after"), 0, "{text}");
+    }
+
+    // Word leaves its room above one that starts the box too.
+    let (document, styles) = compile("$ v = u + a t $");
+    let [above, start, foot, end] = sides(&document, &styles, FORMULA);
+    assert!(
+        above.unwrap() < 9 && foot.unwrap() < 9,
+        "{above:?} {foot:?}"
+    );
+    assert_eq!((start, end), (None, None));
+}
+
+/// A border of the element's own stays one frame, which restyling its style
+/// reaches whole (D-1740-1).
+#[test]
+fn a_border_in_a_cell_stays_one_frame_around_a_formula() {
+    let (document, styles) = compile(
+        "frame { background: #dde8f5; border: 1pt solid #112233; padding: 9pt; }\n",
+        "#grid(column-tracks: (1fr,))[\n#cell[#frame[First.\n\n$ v = u + a t $]]\n]\n",
+    );
+    for name in ["top", "left", "bottom", "right"] {
+        let of = |text| side(&document, &styles, text, name);
+        assert!(of("First.").is_some(), "{name}");
+        assert_eq!(of("First."), of(FORMULA), "{name}");
+    }
+}
+
+/// Layout drops the spaces at the top and foot of a grid's cell inside a
+/// card too, whose header and body are cells of Word's alone (#1941).
+#[test]
+fn a_card_at_a_cells_edge_holds_no_space_there() {
+    let (document, styles) = compile(
+        "paragraph { space-before: 6pt; space-after: 5pt; }\n\
+         render card { header: field(title); body: slot(); }\ncard { padding: 8pt; }\n",
+        "#grid(column-tracks: (1fr,))[\n\
+         #cell[#card(title: \"A\")[Alone.]]\n\
+         #cell[Above.\n\n#card(title: \"B\")[At the foot.]]\n\
+         #cell[#card(title: \"C\")[At the top.]\n\nBelow.]\n\
+         #cell[Over.\n\n#card(title: \"D\")[Between.]\n\nUnder.]\n\
+         #cell[#card(title: \"E\")[Outer.\n\n#card(title: \"F\")[Inner.]]]\n]\n\n\
+         #card(title: \"G\")[Outside.]\n",
+    );
+    let after = |text| twips(&document, &styles, text, "after");
+    let kept = after("Outside.");
+    assert!(kept >= 100, "{kept}");
+    assert_eq!(after("At the top."), kept);
+    assert_eq!(after("Between."), kept);
+    for text in ["Alone.", "At the foot.", "Inner."] {
+        assert_eq!(after(text), 0, "{text}");
+    }
+}

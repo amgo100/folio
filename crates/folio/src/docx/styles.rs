@@ -1001,19 +1001,42 @@ pub(super) struct FormulaLine {
     leading: u32,
     /// The lines of the text around it.
     text: LineHeight,
+    /// How much more room Word leaves above its first line, past `above`,
+    /// and below its last, in twentieths of a point.
+    more: (u32, u32),
 }
 
+/// How far Word's line of a display formula reaches above and below its
+/// baseline at least, as shares of its font size: as the text of its math
+/// font does (measured, #1941).
+const FORMULA_REACH: (f64, f64) = (0.95, 0.222);
+
 impl FormulaLine {
-    /// One in a computed style, whose text has lines of `height`.
-    pub(super) fn new(props: &Properties, style: &ComputedStyle, height: TextLine) -> Self {
+    /// One in a computed style, whose text has lines of `height`; its first
+    /// line reaches as far above its baseline, and its last below, in
+    /// Folio's layout as `reach` says, where that is known.
+    pub(super) fn new(
+        props: &Properties,
+        style: &ComputedStyle,
+        height: TextLine,
+        reach: Option<(Abs, Abs)>,
+    ) -> Self {
+        let size = font_size(props, style);
+        let above = above_formula(props, style);
+        let past = |least: f64, reach: Abs| twips((size * least - reach).max(Abs::zero()));
+        let more = reach.map_or((0, 0), |(ascent, descent)| {
+            let first = past(FORMULA_REACH.0, ascent);
+            (first.saturating_sub(above), past(FORMULA_REACH.1, descent))
+        });
         let leading = match style.value(props, props.builtin("leading")) {
             Some(Value::Length(leading)) => twips((*leading).max(Abs::zero())),
             _ => 0,
         };
         Self {
-            above: above_formula(props, style),
+            above,
             leading,
             text: height.at_least(),
+            more,
         }
     }
 }
@@ -1052,6 +1075,9 @@ pub(super) struct Framed {
     /// Whether the block's padding or border keeps the spaces of what it
     /// holds inside it, at its top and at its foot (SPEC §7.1).
     pub(super) holds: (bool, bool),
+    /// Whether it has a border of its own, not only hairlines that carry
+    /// its fill over its padding.
+    pub(super) bordered: bool,
     pub(super) span: Span,
     pub(super) location: Location,
     pub(super) element: String,
@@ -1077,6 +1103,49 @@ pub(super) struct FrameEdges {
     /// Whether it is in a table's cell or a text box, past whose edge Word
     /// draws nothing ([`ParagraphBorders::in_cell`]).
     in_cell: bool,
+    /// The piece of the frame this paragraph has, where a fill is drawn in
+    /// pieces around display formulas ([`part_formulas`]).
+    piece: Option<Piece>,
+}
+
+/// A piece of a fill in a cell, of its text or of its formulas that follow
+/// each other: Word draws a frame of its own around each, and those meet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Piece {
+    /// Whether it is of formulas, which has no sides: Word draws those of a
+    /// formula past the text's, and shades one without as far as the cell's
+    /// text goes, which is where the fill ends.
+    formula: bool,
+    top: Edge,
+    bottom: Edge,
+}
+
+/// An edge of a [`Piece`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    /// The frame's, this many points closer to what it holds.
+    Outer(u32),
+    /// Against the next piece, with this many twentieths of a point of the
+    /// fill between.
+    Inner(u32),
+}
+
+impl Edge {
+    /// The side of the piece there, `outer` that of the frame.
+    fn side(self, outer: Option<FrameSide>, fill: Option<Rgb>, most: u32) -> Option<FrameSide> {
+        match self {
+            Self::Outer(closer) => outer.map(|side| FrameSide {
+                space: side.space.saturating_sub(closer),
+                ..side
+            }),
+            Self::Inner(space) => super::templates::padding_side(fill, points(space), most),
+        }
+    }
+}
+
+/// How much room a side takes, in twentieths of a point.
+fn room(side: Option<FrameSide>) -> u32 {
+    side.map_or(0, |side| side.space * 20 + side.border.width * 5 / 2)
 }
 
 /// How much further in from the end a frame stands that follows one with
@@ -1126,13 +1195,23 @@ impl FrameEdges {
             true => borders.in_cell(),
             false => borders,
         };
-        ParagraphBorders {
+        let whole = ParagraphBorders {
             top: widened(borders.top, fill, self.above + self.raised, most).0,
             bottom: bottom.map(|side| FrameSide {
                 space: side.space.saturating_add_signed(-self.lowered / 20),
                 ..side
             }),
             ..borders
+        };
+        let Some(piece) = self.piece else {
+            return whole;
+        };
+        ParagraphBorders {
+            top: piece.top.side(whole.top, fill, most),
+            bottom: piece.bottom.side(whole.bottom, fill, most),
+            left: whole.left.filter(|_| !piece.formula),
+            right: whole.right.filter(|_| !piece.formula),
+            ..whole
         }
     }
 
@@ -1236,6 +1315,9 @@ pub(super) struct Held {
 struct Whole {
     frame: Framed,
     paragraphs: Vec<usize>,
+    /// Whether it is a fill drawn in pieces that meet and are as wide as
+    /// each other ([`part_formulas`]).
+    pieced: bool,
 }
 
 /// The blocks around a paragraph of the body, `enclosing` outermost
@@ -1396,6 +1478,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         }
     }
     let cells = cell_ends(paragraphs);
+    let dropped = Dropped::of(paragraphs, &ends, &cells);
     let mut master: Option<&Option<EcoString>> = None;
     // Each table's spaces before and after, by its mark.
     let mut tables: Vec<(usize, u32, u32)> = Vec::new();
@@ -1470,7 +1553,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         );
         // At a frame's edge, the spaces inside it are the frame's.
         if let Some(frame) = &flow.frame {
-            let (above, below) = inside_frame(flow, frame, i, &ends, &cells);
+            let (above, below) = inside_frame(flow, frame, i, &ends, &dropped);
             let most = frame.borders.most_space();
             held[i].top = frame.holds.0 && flow.blocks.get(frame.block).is_some_and(first);
             // The blocks from the innermost cell's first to the framed one.
@@ -1553,7 +1636,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
             *space = Some(space.unwrap_or(0).max(after));
         }
     }
-    cell_edges(paragraphs, signatures, &cells);
+    cell_edges(paragraphs, signatures, &cells, &dropped);
     for (used, signature) in paragraphs.iter().zip(signatures.iter_mut()) {
         if used.lowered > 0 {
             let space = &mut signature.paragraph.space_before;
@@ -1566,9 +1649,19 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     beside_frames(paragraphs, signatures, &neighbours);
     beside_others(paragraphs, signatures, &neighbours);
     let moved = beside_high(paragraphs, signatures, &neighbours, &leading);
-    let cut = beside_formulas(paragraphs, signatures, &neighbours, &leading);
-    let (edges, runs) = frame_edges(paragraphs, &ends, &cells, &leading);
-    for Whole { frame, paragraphs } in &runs {
+    let (cut, short) = beside_formulas(paragraphs, signatures, &neighbours, &leading);
+    let (mut edges, mut runs) = frame_edges(paragraphs, &ends, &dropped, &leading);
+    part_formulas(
+        paragraphs,
+        signatures,
+        &mut runs,
+        &mut edges,
+        (&leading, &short),
+    );
+    for Whole {
+        frame, paragraphs, ..
+    } in &runs
+    {
         // The spaces of its paragraphs hold what one that shapes draw does.
         if frame.borders.behind {
             continue;
@@ -1623,6 +1716,48 @@ fn cell_ends(paragraphs: &[ParagraphUse]) -> CellEnds {
     ends
 }
 
+/// The paragraphs, or tables, above whose first line and below whose last
+/// layout drops the spaces, as it does at the top and foot of a grid's cell
+/// ([`CellEdges::Dropped`]): also inside a template of a header and a body
+/// that stands there, whose own cells are Word's alone (#1941).
+#[derive(Debug, Default)]
+struct Dropped {
+    above: HashSet<usize>,
+    below: HashSet<usize>,
+}
+
+impl Dropped {
+    fn of(paragraphs: &[ParagraphUse], ends: &Ends<'_>, cells: &CellEnds) -> Self {
+        let mut out = Self::default();
+        for &(first, last) in cells.values() {
+            let edges = paragraphs[first].flow.as_ref().map(|f| f.edges);
+            if edges != Some(CellEdges::Dropped) {
+                continue;
+            }
+            out.above.insert(first);
+            out.below.insert(last);
+            // A table's first paragraph follows its mark, where it may
+            // start with another.
+            let mut at = first;
+            while paragraphs[at].table
+                && let Some(next) = paragraphs.get(at + 1).and_then(|used| used.flow.as_ref())
+                && next.story.0 != paragraphs[at].flow.as_ref().map_or(0, |f| f.story.0)
+            {
+                at += 1;
+                out.above.insert(at);
+            }
+            // Its last paragraph is the last of its own block, in however
+            // many tables.
+            if paragraphs[last].table
+                && let Some(block) = paragraphs[last].flow.as_ref().and_then(|f| f.blocks.last())
+            {
+                out.below.insert(ends[&block.key].1);
+            }
+        }
+        out
+    }
+}
+
 /// The spaces inside `frame` above and below the paragraph `i` in it: where
 /// it is the framed block's first or last, the greatest of those of the
 /// blocks inside it that it starts or ends, unless they collapse through
@@ -1633,16 +1768,13 @@ fn inside_frame(
     frame: &Framed,
     i: usize,
     ends: &Ends<'_>,
-    cells: &CellEnds,
+    dropped: &Dropped,
 ) -> (u32, u32) {
     let Some(block) = flow.blocks.get(frame.block) else {
         return (0, 0);
     };
     let (first, last) = ends[&block.key];
-    let (starts_cell, ends_cell) = cells
-        .get(&flow.cell)
-        .filter(|_| flow.edges == CellEdges::Dropped)
-        .map_or((false, false), |&(first, last)| (first == i, last == i));
+    let (starts_cell, ends_cell) = (dropped.above.contains(&i), dropped.below.contains(&i));
     let inside = || flow.blocks.iter().skip(frame.block + 1);
     let above = inside()
         .filter(|b| ends[&b.key].0 == i)
@@ -1670,7 +1802,7 @@ fn inside_frame(
 fn frame_edges(
     paragraphs: &[ParagraphUse],
     ends: &Ends<'_>,
-    cells: &CellEnds,
+    dropped: &Dropped,
     leading: &[Leading],
 ) -> (Vec<FrameEdges>, Vec<Whole>) {
     /// Consecutive paragraphs in the frame of one block.
@@ -1713,7 +1845,7 @@ fn frame_edges(
             }
         };
         *last = Some(at);
-        let (above, below) = inside_frame(flow, frame, i, ends, cells);
+        let (above, below) = inside_frame(flow, frame, i, ends, dropped);
         let run = &mut runs[at];
         run.paragraphs.push(i);
         run.edges.above = run.edges.above.max(above);
@@ -1781,6 +1913,7 @@ fn frame_edges(
         .map(|run| Whole {
             frame: run.frame.clone(),
             paragraphs: run.paragraphs,
+            pieced: false,
         })
         .collect();
     (out, runs)
@@ -1925,14 +2058,18 @@ fn beside_others(
 /// Sets the spaces around display formulas (D-1780-1): Word puts what the
 /// lines of the text beside one have beyond it on one side only, and leaves
 /// more room above a formula than Folio. Returns how much of the space
-/// before each paragraph goes where it follows a formula.
+/// before each paragraph goes where it follows a formula, and how much more
+/// each space between a text and a formula has than Folio's, by the paragraph
+/// below it, as it was too small to lose it all, or less, where text below a
+/// formula would stand lower than Folio's lines.
 fn beside_formulas(
     paragraphs: &[ParagraphUse],
     signatures: &mut [Signature],
     neighbours: &[(usize, usize)],
     leading: &[Leading],
-) -> Vec<u32> {
+) -> (Vec<u32>, Vec<i32>) {
     let mut cut = vec![0; paragraphs.len()];
+    let mut short = vec![0i32; paragraphs.len()];
     let lines = |at: usize| match (&paragraphs[at].flow, paragraphs[at].table) {
         (Some(flow), false) => flow.lines,
         _ => Lines::Other,
@@ -1958,15 +2095,21 @@ fn beside_formulas(
                 line.leading.saturating_sub(line.above)
             }
             (Lines::Text(_), Lines::Formula(line)) if within => {
-                let changed = (space.saturating_add_signed(leading[before].below.max(0)))
-                    .saturating_sub(line.above + leading[before].below.min(0).unsigned_abs());
+                let own = space.saturating_add_signed(leading[before].below.max(0));
+                let less = line.above + leading[before].below.min(0).unsigned_abs();
+                let changed = own.saturating_sub(less);
+                short[i] = less.saturating_sub(own) as i32;
                 taken.insert(i, space.saturating_sub(changed));
                 changed
             }
             (Lines::Formula(_), Lines::Text(_)) if within => {
                 let half = leading[i].above.unsigned_abs();
                 match leading[i].above >= 0 {
-                    true => space + half.min(taken.get(&before).copied().unwrap_or(0)),
+                    true => {
+                        let added = half.min(taken.get(&before).copied().unwrap_or(0));
+                        short[i] = -((half - added) as i32);
+                        space + added
+                    }
                     false => {
                         cut[i] = half;
                         space.saturating_sub(half)
@@ -1984,7 +2127,168 @@ fn beside_formulas(
             false => set_space(signatures, (before, i), changed),
         }
     }
-    cut
+    (cut, short)
+}
+
+/// Whether `frame`, that of paragraph `used`, is a fill without a border in
+/// a table's cell, whose display formulas Word shades wider than its text
+/// ([`part_formulas`]).
+fn pieces(used: &ParagraphUse, frame: &Framed) -> bool {
+    let flow = used.flow.as_ref();
+    !frame.bordered
+        && !frame.borders.behind
+        && frame.fill.is_some()
+        && flow.is_some_and(|f| f.cell != 0)
+}
+
+/// Draws the fills in table cells that hold display formulas in pieces that
+/// meet (D-1941-1). Word shades a formula on a line of its own past the text
+/// above and below it by its frame's sides, whatever its indents (#1767), so
+/// a formula's piece has none, and the spaces beside it, which Word leaves
+/// white between two frames, are its own top and foot, hairlines in the
+/// fill's colour as a fill's padding is. What Word leaves more above and
+/// below a formula than Folio comes off the space below it, and what that
+/// does not have off the next one's, at last off the fill's foot, so that it
+/// is as high as Folio's. A fill with a border of its own keeps one frame,
+/// which restyling its style reaches whole (D-1740-1).
+fn part_formulas(
+    paragraphs: &[ParagraphUse],
+    signatures: &mut [Signature],
+    runs: &mut [Whole],
+    edges: &mut [FrameEdges],
+    (leading, short): (&[Leading], &[i32]),
+) {
+    let formula = |i: usize| match paragraphs[i].flow.as_ref().map(|f| f.lines) {
+        Some(Lines::Formula(line)) => Some(line),
+        _ => None,
+    };
+    for run in runs {
+        let of = &run.paragraphs;
+        let (first, last) = (of[0], of[of.len() - 1]);
+        if !pieces(&paragraphs[first], &run.frame) || !of.iter().any(|&i| formula(i).is_some()) {
+            continue;
+        }
+        let (fill, most) = (run.frame.fill, run.frame.borders.most_space());
+        let flow = paragraphs[first].flow.as_ref();
+        let inset = flow
+            .and_then(|f| f.blocks.get(run.frame.block))
+            .map_or((0, 0), |b| b.inset);
+        let whole = edges[first].around(run.frame.borders, fill);
+        // How much higher Word's box is than Folio's down to here.
+        let raised = match formula(first) {
+            Some(_) => 0,
+            None => leading[first].above.max(0),
+        };
+        let lowered = match formula(last) {
+            Some(_) => 0,
+            None => (-leading[last].below).max(0),
+        };
+        let mut over = (room(whole.top) + room(whole.bottom)) as i32
+            - (inset.0 + inset.1 + edges[first].above + edges[last].below) as i32
+            - (raised - lowered);
+        // As many whole points off a side as it has.
+        let closer = |over: &mut i32, side: Option<FrameSide>| {
+            let points = ((*over).max(0).unsigned_abs() + 10) / 20;
+            let points = points.min(side.map_or(0, |side| side.space));
+            *over -= points as i32 * 20;
+            points
+        };
+        // Word's room above a formula that starts the box, off its top.
+        let mut top = Edge::Outer(0);
+        if let Some(line) = formula(first) {
+            let mut above = (line.above + line.more.0) as i32;
+            top = Edge::Outer(closer(&mut above, whole.top));
+            over += above;
+        }
+        let mut pieces: Vec<(Vec<usize>, Piece)> = Vec::new();
+        for &i in of {
+            let is = formula(i);
+            let Some((before, piece)) = pieces.last_mut() else {
+                let bottom = Edge::Outer(0);
+                let formula = is.is_some();
+                pieces.push((
+                    vec![i],
+                    Piece {
+                        formula,
+                        top,
+                        bottom,
+                    },
+                ));
+                continue;
+            };
+            let at = before[before.len() - 1];
+            let above = &signatures[at].paragraph;
+            let own = signatures[i].paragraph.space_before.unwrap_or(0);
+            let space = above.space_after.unwrap_or(0).max(own);
+            // The formula starts or goes on; one line of it follows another
+            // as it did.
+            let same = |i: usize| paragraphs[i].flow.as_ref().and_then(|f| f.blocks.last());
+            let goes_on = is.is_some()
+                && formula(at).is_some()
+                && same(at).map(|b| &b.key) == same(i).map(|b| &b.key);
+            if goes_on {
+                before.push(i);
+                continue;
+            }
+            // What Word has too much so far comes off the space beside a
+            // formula, as far as there is any.
+            let mut wanted = space as i32;
+            over += formula(at).map_or(0, |line| line.more.1 as i32);
+            over += is.map_or(0, |line| line.more.0 as i32);
+            over += match (is, formula(at)) {
+                (Some(line), Some(_)) => line.above as i32,
+                (None, None) => 0,
+                _ => short[i],
+            };
+            if is.is_some() || formula(at).is_some() {
+                let taken = over.min(wanted);
+                wanted -= taken;
+                over -= taken;
+            }
+            let wanted = wanted.max(0).unsigned_abs();
+            if is.is_some() == piece.formula {
+                if wanted != space {
+                    set_space(signatures, (at, i), wanted);
+                }
+                before.push(i);
+                continue;
+            }
+            // The formula's piece holds the space between the two.
+            signatures[at].paragraph.space_after = Some(0);
+            signatures[i].paragraph.space_before = Some(0);
+            let gap = Edge::Inner(wanted);
+            over += room(gap.side(None, fill, most)) as i32 - wanted as i32;
+            let formula = is.is_some();
+            let (above, top) = match formula {
+                true => (Edge::Inner(0), gap),
+                false => (gap, Edge::Inner(0)),
+            };
+            piece.bottom = above;
+            let bottom = Edge::Outer(0);
+            pieces.push((
+                vec![i],
+                Piece {
+                    formula,
+                    top,
+                    bottom,
+                },
+            ));
+        }
+        if let Some(line) = formula(last) {
+            over += line.more.1 as i32;
+        }
+        if let Some((_, piece)) = pieces.last_mut() {
+            piece.bottom = Edge::Outer(closer(&mut over, whole.bottom));
+        }
+        for (of, piece) in pieces {
+            for i in of {
+                edges[i].piece = Some(piece);
+            }
+        }
+        // A formula in padding inside the fill is shaded past it.
+        run.pieced =
+            (run.paragraphs.iter()).all(|&i| formula(i).is_none() || signatures[i].sides == (0, 0));
+    }
 }
 
 /// How much more of what its lines have beyond their text Folio sets above
@@ -2312,36 +2616,36 @@ fn beside_shapes(
 /// Folio's layout has them ([`CellEdges`]): none at the top and foot of a
 /// grid's cell, and the space between a template's header and its body
 /// the greater of the two that meet there, not their sum.
-fn cell_edges(paragraphs: &[ParagraphUse], signatures: &mut [Signature], ends: &CellEnds) {
+fn cell_edges(
+    paragraphs: &[ParagraphUse],
+    signatures: &mut [Signature],
+    ends: &CellEnds,
+    dropped: &Dropped,
+) {
+    // A table's spaces go on the paragraphs beside it in the cell, so one at
+    // an edge has none to drop.
+    for &at in dropped.above.iter().filter(|&&at| !paragraphs[at].table) {
+        signatures[at].paragraph.space_before = Some(0);
+    }
+    for &at in dropped.below.iter().filter(|&&at| !paragraphs[at].table) {
+        signatures[at].paragraph.space_after = Some(0);
+    }
     let mut cells: Vec<(usize, usize)> = ends.values().copied().collect();
     cells.sort_unstable();
-    for (first, last) in cells {
-        let edges = paragraphs[first].flow.as_ref().map(|f| f.edges);
-        match edges {
-            Some(CellEdges::Dropped) => {
-                // A table's spaces go on the paragraphs beside it in the
-                // cell, so one at an edge has none to drop.
-                if !paragraphs[first].table {
-                    signatures[first].paragraph.space_before = Some(0);
-                }
-                if !paragraphs[last].table {
-                    signatures[last].paragraph.space_after = Some(0);
-                }
-            }
-            Some(CellEdges::Body(header)) => {
-                let Some(&(_, end)) = ends.get(&header) else {
-                    continue;
-                };
-                if paragraphs[first].table || paragraphs[end].table {
-                    continue;
-                }
-                let after = signatures[end].paragraph.space_after.unwrap_or(0);
-                let space = &mut signatures[first].paragraph.space_before;
-                let before = space.unwrap_or(0);
-                *space = Some(before.max(after) - after);
-            }
-            Some(CellEdges::Kept) | None => {}
+    for (first, _) in cells {
+        let Some(CellEdges::Body(header)) = paragraphs[first].flow.as_ref().map(|f| f.edges) else {
+            continue;
+        };
+        let Some(&(_, end)) = ends.get(&header) else {
+            continue;
+        };
+        if paragraphs[first].table || paragraphs[end].table {
+            continue;
         }
+        let after = signatures[end].paragraph.space_after.unwrap_or(0);
+        let space = &mut signatures[first].paragraph.space_before;
+        let before = space.unwrap_or(0);
+        *space = Some(before.max(after) - after);
     }
 }
 
@@ -3440,13 +3744,14 @@ impl Made {
     /// start and the end at which the paragraph of each provisional id's
     /// frame would stand, or `None` for a display formula, whose frame stands
     /// out of the others' (#1767): it joins paragraphs only where theirs
-    /// agree. One that shapes draw is whole.
+    /// agree. One that shapes draw is whole, as is a fill whose pieces meet.
     pub(super) fn in_pieces(&self, sides: &HashMap<&str, Option<(i32, i32)>>) -> Vec<&Framed> {
         (self.frames.whole.iter())
             .filter(|whole| !whole.frame.borders.behind)
             .filter(|whole| {
                 let mut at = (whole.paragraphs.iter())
-                    .filter_map(|i| sides.get(format!("{PROVISIONAL}{i}").as_str()));
+                    .filter_map(|i| sides.get(format!("{PROVISIONAL}{i}").as_str()))
+                    .filter(|sides| sides.is_some() || !whole.pieced);
                 let first = at.next();
                 first == Some(&None) || at.any(|sides| Some(sides) != first)
             })
