@@ -643,11 +643,7 @@ pub fn graphic_versioned(
             variant.cloned(),
             version.cloned(),
         );
-        let resolved = folio_core::layout::lines(db, build)
-            .as_ref()?
-            .maths
-            .drawing(location)
-            .cloned()?;
+        let resolved = folio_core::layout::placed_drawing(db, build, location).cloned()?;
         let pages = folio_core::layout::pages(db, build).clone()?;
         Some((resolved, pages))
     })?

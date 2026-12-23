@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Grow, Place, Sides};
+use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
@@ -41,6 +41,7 @@ use folio_ooxml::theme::Rgb;
 use super::Cx;
 use super::body::{Draft, Hang, Item};
 use super::styles::{CellEdges, twips};
+use crate::office_shapes::{ends_fitted, line_wants};
 
 /// What the tables of a document keep track of while it is written.
 #[derive(Default)]
@@ -401,12 +402,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let mut room = twips(layout.width.min(inside) - tracks);
     // The lines of a track as wide as its content just fit, where Word,
     // which sets text a little wider, would break them ([`line_room`]).
-    let content = (value(props, &block.style, "column-tracks"))
-        .and_then(|v| folio_core::layout::parse_tracks(v, Abs::pt(11.0), inside))
-        .and_then(|tracks| tracks.get(columns - 1).copied())
-        .is_none_or(|track| track.max == Grow::Auto);
+    let content = ends_fitted(props, &block.style, columns, inside);
     let slack = match (content, lengths.last()) {
-        (true, Some(last)) => line_wants(*last).min(room),
+        (true, Some(last)) => twips(line_wants(*last)).min(room),
         _ => 0,
     };
     let taken = super::styles::points(slack);
@@ -1296,12 +1294,6 @@ pub(super) struct LineRoom {
     pub(super) wanted: u32,
 }
 
-/// The room Word needs beside a line `text` wide: a twentieth of it and two
-/// points.
-fn line_wants(text: Abs) -> u32 {
-    twips(text * 0.05) + 40
-}
-
 /// The room Word needs beside the text of `boxed`, where it is one line, as
 /// in a box as wide as its content (#1727): Word sets text without Folio's
 /// kerning and at its own font's widths, so a line that just fits in Folio
@@ -1348,7 +1340,7 @@ pub(super) fn line_room(boxed: &folio_component::Fragment) -> Option<LineRoom> {
         return None;
     }
     let text = end - start;
-    let wanted = line_wants(text);
+    let wanted = twips(line_wants(text));
     Some(LineRoom { text, wanted })
 }
 

@@ -79,16 +79,13 @@ pub(super) fn apply(
     }
     let settled = folio_core::pipeline::settle(db, build).clone();
     let pass = build.pass_of(db, settled);
-    let Some(lines) = folio_core::layout::lines(db, pass).as_ref() else {
-        return;
-    };
     for (_, range, count) in groups {
         let count = u32::try_from(*count).unwrap_or(u32::MAX).max(1);
         for at in range.clone() {
             let (Some(slide), Some(shown)) = (fitted.get_mut(at), steps.get(at)) else {
                 continue;
             };
-            place(slide, shown, count, &moving, (lines, boxes), size, cx);
+            place(slide, shown, count, &moving, ((db, pass), boxes), size, cx);
         }
     }
 }
@@ -100,13 +97,22 @@ fn place(
     shown: &RangeInclusive<u32>,
     count: u32,
     moving: &HashMap<Location, (&Animation, Vec<&Track>)>,
-    (lines, boxes): (&folio_core::layout::Lines, &Boxes),
+    ((db, pass), boxes): ((&dyn Db, Build<'_>), &Boxes),
     size: (i64, i64),
     cx: &mut Cx<'_, '_>,
 ) {
     let mut index = 0;
     while index < slide.shapes.len() {
-        let added = moved(slide, index, shown, count, moving, (lines, boxes), size, cx);
+        let added = moved(
+            slide,
+            index,
+            shown,
+            count,
+            moving,
+            ((db, pass), boxes),
+            size,
+            cx,
+        );
         index += 1 + added;
     }
 }
@@ -121,7 +127,7 @@ fn moved(
     shown: &RangeInclusive<u32>,
     count: u32,
     moving: &HashMap<Location, (&Animation, Vec<&Track>)>,
-    (lines, boxes): (&folio_core::layout::Lines, &Boxes),
+    ((db, pass), boxes): ((&dyn Db, Build<'_>), &Boxes),
     size: (i64, i64),
     cx: &mut Cx<'_, '_>,
 ) -> usize {
@@ -143,14 +149,15 @@ fn moved(
     if start < *shown.start() || start > count {
         return 0;
     }
-    let (Some(resolved), Some((_, _, boxed))) =
-        (lines.maths.drawing(location), boxes.get(&location))
-    else {
+    let (Some(resolved), Some((_, _, boxed))) = (
+        folio_core::layout::placed_drawing(db, pass, location),
+        boxes.get(&location),
+    ) else {
         return 0;
     };
     // An animation that changes otherwise, with sampled frames, plays them
     // as a flipbook instead (SPEC §10.3, `super::flipbook`).
-    if !animation.translates && !lines.maths.drawing_states(location).is_empty() {
+    if !animation.translates && !folio_core::layout::placed_states(db, pass, location).is_empty() {
         return 0;
     }
     let (frame, alt, image) = (*frame, picture.alt.clone(), picture.image.clone());

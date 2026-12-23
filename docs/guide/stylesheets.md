@@ -232,6 +232,7 @@ page {
 - `counter-reset: footnote;` in `page` numbers footnotes from 1 on every page. Without it they are numbered through the document.
 - `margin-column: outer, width 32mm, gap 5mm;` sets a column for margin notes (`#sidenote[...]`) in the outer margin, 5mm from the text; make `margin-outer` wide enough to hold it. Each note stands level with the line it is anchored on, below the note before it. A note that would pass the foot of the column moves to the top of the next page's column, with a marker such as *→ p. 4* beside its anchor line, unless the notes above it can move up far enough: as far as the column's top, or `note-max-raise` above their anchors where a rule sets it. A margin note needs a margin column: on a page without one, or with one narrower than `note-min-width`, it is an error.
 - To start an element on a new page, give it `break-before: page` (or `odd-page`, `even-page`) in a rule.
+- In a document with `sides: two;`, `keep-on-spread: true;` keeps an element on two facing pages, such as a question and the graph it reads: rather than start part-way down a right-hand page and run overleaf, it starts the next left-hand page. It never adds a blank page, so one that starts at the top of a right-hand page may still cross. One that crosses is a warning (`crosses-spread`) with its page numbers; `break-before: even-page` starts it at the top of a spread.
 
 Some pages can be set up apart from the rest:
 

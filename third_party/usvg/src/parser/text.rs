@@ -364,6 +364,10 @@ fn collect_text_chunks_impl(
 
 fn resolve_text_flow(node: SvgNode, state: &converter::State) -> Option<TextFlow> {
     let linked_node = node.attribute::<SvgNode>(AId::Href)?;
+    // Folio: each text along the path reads it again (#1865).
+    if !folio_work::element(&linked_node) {
+        return None;
+    }
     let path = super::shapes::convert(linked_node, state)?;
 
     // The reference path's transform needs to be applied

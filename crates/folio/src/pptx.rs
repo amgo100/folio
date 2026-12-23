@@ -192,6 +192,7 @@ fn emu(abs: Abs) -> i64 {
 /// Makes the deck of a build of the PPTX target, or `None` when the
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
+    folio_core::layout::check_fitted(db, build);
     let sequenced = sequence(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
     let collected = collect_text(db, build).as_ref()?;
@@ -260,6 +261,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         lines_left_out: HashSet::new(),
         grouped: None,
         in_text: HashSet::new(),
+        widths: HashMap::new(),
         drawn: HashSet::new(),
         over: HashSet::new(),
         roomless: HashSet::new(),
@@ -568,6 +570,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let mut changed: HashSet<usize> = HashSet::new();
     if (slides.slides.iter()).any(|s| s.steps > 1 || !s.pictures.is_empty()) {
         cx.parents = folio_core::mapping::parents_of(root);
+    }
+    cx.widths = widths_beside_words(db, build, collected, &slides, &cx.parents, |at| {
+        let marker = resolution.marker(at)?;
+        marker.part.is_none().then(|| marker.text.clone())
+    });
+    for width in cx.widths.values_mut() {
+        *width = *width * scale.0;
     }
     // The last slide that held nothing but notes, for a slide of their own
     // where no slide takes them.
@@ -1339,15 +1348,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         false => {
             let settled = folio_core::pipeline::settle(db, build).clone();
             let pass = build.pass_of(db, settled);
-            folio_core::layout::lines(db, pass)
-                .as_ref()
-                .map(|lines| {
-                    natives
-                        .iter()
-                        .filter_map(|l| Some(((*l, 0), lines.maths.drawing(*l)?.clone())))
-                        .collect()
+            natives
+                .iter()
+                .filter_map(|l| {
+                    let drawing = folio_core::layout::placed_drawing(db, pass, *l)?;
+                    Some(((*l, 0), drawing.clone()))
                 })
-                .unwrap_or_default()
+                .collect()
         }
     };
     // The slides a step of which changes a drawing on them place their
@@ -1368,6 +1375,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let settled = folio_core::pipeline::settle(db, build).clone();
         let pass = build.pass_of(db, settled);
         let plain = folio_core::layout::pages(db, pass).as_ref();
+        let steps = deck_slides.iter().filter(|m| changed.contains(&m.group));
+        let steps: std::collections::BTreeSet<u32> = steps.map(|m| m.step).collect();
+        for &step in steps.iter().filter(|&&step| step != 0) {
+            folio_core::layout::check_fitted_step(db, pass, step);
+        }
         for made in deck_slides
             .iter()
             .filter(|made| made.step != 0 && changed.contains(&made.group))
@@ -1410,19 +1422,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 );
             }
             let stepped = build.base(db).with_step(db, made.step);
-            if let (Some(lines), Some(step_text)) = (
-                folio_core::layout::lines(db, stepped).as_ref(),
-                collect_text(db, stepped).as_ref(),
-            ) {
+            if let Some(step_text) = collect_text(db, stepped).as_ref() {
                 let natives = made.free.iter().flat_map(|f| match &f.kind {
                     FreeKind::Native(_) => vec![f.location],
                     FreeKind::Dynamic(dynamic) => dynamic.drawings.iter().copied().collect(),
                     _ => Vec::new(),
                 });
                 for location in natives {
-                    if let (Some(drawing), Some(plain)) =
-                        (lines.maths.drawing(location), drawings.get(&(location, 0)))
-                    {
+                    if let (Some(drawing), Some(plain)) = (
+                        folio_core::layout::placed_drawing(db, stepped, location),
+                        drawings.get(&(location, 0)),
+                    ) {
                         let drawing = with_paragraphs_of(drawing, step_text, plain, collected);
                         drawings.insert((location, made.step), std::sync::Arc::new(drawing));
                     }
@@ -5774,6 +5784,10 @@ struct Cx<'a> {
     /// layout sets them (D-1642-3): a slide with one sets its text where
     /// layout does, as a slide with inline boxes' shapes does.
     in_text: HashSet<Location>,
+    /// The widths on the slide of the images sized by their lines, or by
+    /// their natural width, that stand beside words
+    /// ([`widths_beside_words`]).
+    widths: HashMap<Location, Abs>,
     /// The images of figures with words beside them that are on the step's
     /// slide before its text is written: in picture placeholders, or over
     /// tables (#1772).
@@ -6100,7 +6114,7 @@ struct Free {
 enum FreeKind {
     /// A table, with the instance of each cell that starts at a row and
     /// column, to size its tracks as layout does.
-    Table(Table, Vec<grid::TablePlace>),
+    Table(Table, grid::TableCells),
     /// A picture of an image, with the image where its box crops or
     /// rounds it, which is fitted again to the box layout gives it (#1633).
     Picture(DeckPicture, Option<Box<folio_core::text::TextImage>>),
@@ -6146,7 +6160,7 @@ impl Free {
     fn placed_at(&self) -> Vec<Location> {
         let mut out = vec![self.location];
         match &self.kind {
-            FreeKind::Table(_, cells) => out.extend(cells.iter().map(|c| c.at)),
+            FreeKind::Table(_, cells) => out.extend(cells.places.iter().map(|c| c.at)),
             FreeKind::Cells(cells) => out.extend(cells.boxes()),
             _ => {}
         }
@@ -6157,7 +6171,7 @@ impl Free {
     fn measured(&self) -> Vec<Location> {
         match &self.kind {
             FreeKind::Cells(cells) => cells.measured().collect(),
-            FreeKind::Table(_, cells) => cells.iter().flat_map(|c| c.measured()).collect(),
+            FreeKind::Table(_, cells) => cells.places.iter().flat_map(|c| c.measured()).collect(),
             FreeKind::Group(grouped) => {
                 let head = grouped.header.as_ref().and_then(|header| header.owner);
                 grouped.owners.iter().copied().chain(head).collect()
@@ -9240,6 +9254,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                right: None,
                             });
                         }
                         table_rows.push((370_840, cells));
@@ -9252,7 +9267,7 @@ impl<'a> Cx<'a> {
                                 rows: table_rows,
                                 header: *header_rows > 0,
                             },
-                            Vec::new(),
+                            grid::TableCells::default(),
                         ),
                     });
                     self.pending = pending;
@@ -9508,18 +9523,20 @@ impl<'a> Cx<'a> {
     /// The width a picture keeps in its line's text on a slide, as Folio's
     /// layout sizes it, where it stands among words (an icon, D-1642-3):
     /// `None` for a picture alone in its paragraph, such as a figure's, and
-    /// for one sized by a share of the line or by its natural width, which
-    /// layout narrows to the line, as only layout knows.
-    fn in_text_width(text: &str, image: &folio_core::text::TextImage) -> Option<Abs> {
-        let words = text
-            .chars()
-            .any(|c| c != folio_text::OBJECT && !c.is_whitespace());
-        if !words {
+    /// for one sized by a share of the line or by its natural width that
+    /// layout sets beside no words ([`widths_beside_words`]).
+    fn in_text_width(
+        &self,
+        text: &str,
+        at: Location,
+        image: &folio_core::text::TextImage,
+    ) -> Option<Abs> {
+        if !has_words(text) {
             return None;
         }
         match &image.width {
             Value::Length(width) => Some(*width),
-            _ => None,
+            _ => self.widths.get(&at).copied(),
         }
     }
 
@@ -9599,7 +9616,7 @@ impl<'a> Cx<'a> {
                             .as_ref()
                             .filter(|_| object.spacer.is_none())
                             .filter(|_| !self.roomless.contains(&object.location))
-                            .and_then(|image| Self::in_text_width(text, image));
+                            .and_then(|image| self.in_text_width(text, object.location, image));
                         if shown == Shown::Absent
                             || (object.math.is_none()
                                 && in_text.is_none()
@@ -10310,10 +10327,12 @@ impl<'a> Cx<'a> {
         block: &'a TextBlock,
         header_rows: usize,
         fonts: &ThemeFonts,
-    ) -> (Table, Vec<grid::TablePlace>) {
+    ) -> (Table, grid::TableCells) {
         let (cells, places, columns, row_count) = self.grid_cells(block);
         let mut grid: Vec<Vec<Option<TableCell>>> = vec![vec![None; columns]; row_count];
         let mut placed = Vec::with_capacity(cells.len());
+        // Whether a cell of the last column draws lines or a fill there.
+        let mut covered = false;
         let base = TextStyle::default();
         // A list item's marker waits for a paragraph, not a cell.
         let pending = self.pending.take();
@@ -10376,21 +10395,47 @@ impl<'a> Cx<'a> {
                     colspan: place.colspan as u32,
                     rowspan: place.rowspan as u32,
                     top: None,
+                    right: None,
                 });
             }
             // The slide's pictures that stand over it (#1797).
             let mut images = HashSet::new();
             self.cell_images(cell, true, &mut images);
             let over = images.intersection(&self.over).copied().collect();
+            let boxed =
+                folio_core::layout::BlockBox::for_office(&cell.style, self.props, cell.span);
+            let ends = col + place.colspan >= columns;
+            covered |= ends && grid::reaches(&boxed);
+            let sides = [&boxed.border.left, &boxed.border.right];
+            let borders = sides.into_iter().flatten().map(|s| s.thickness);
             placed.push(grid::TablePlace {
                 row,
                 col,
+                ends,
+                insets: borders.fold(boxed.padding.left + boxed.padding.right, |a, b| a + b),
                 at: cell.location,
                 owners: texts,
                 over,
             });
         }
         self.pending = pending;
+        let boxed = folio_core::layout::BlockBox::for_office(&block.style, self.props, block.span);
+        let rule = block
+            .style
+            .value(self.props, self.props.builtin("header-rule"))
+            .and_then(folio_core::layout::stroke);
+        let cells = grid::TableCells {
+            places: placed,
+            inset: boxed.padding.right
+                + (boxed.border.right.as_ref()).map_or(Abs::zero(), |s| s.thickness),
+            goes_on: !covered && (grid::reaches(&boxed) || (header_rows > 0 && rule.is_some())),
+            fitted: crate::office_shapes::ends_fitted(
+                self.props,
+                &block.style,
+                columns,
+                Abs::pt(1000.0),
+            ),
+        };
         let rows = grid
             .into_iter()
             .map(|cells| {
@@ -10404,6 +10449,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                right: None,
                             })
                         })
                         .collect(),
@@ -10416,7 +10462,7 @@ impl<'a> Cx<'a> {
                 rows,
                 header: header_rows > 0,
             },
-            placed,
+            cells,
         )
     }
 }
@@ -10566,20 +10612,36 @@ struct FirstLine {
     marker: Option<(i64, i64)>,
 }
 
-/// How many lines a fragment's own text has: a run is on the line of
-/// another within half the size of the larger, as a raised or lowered one
-/// is, and an image or a formula is on the line whose baseline its box
+/// The baselines of the lines of a fragment's own text, with the size of
+/// the largest text on each, in points: a run is on the line of another
+/// within half the size of the larger, as a raised or lowered one is.
+fn text_lines(fragment: &Fragment) -> Vec<(f64, f64)> {
+    let mut runs: Vec<(f64, f64)> = fragment
+        .items
+        .iter()
+        .filter_map(|(at, item)| match item {
+            FragmentItem::Text(run) => Some((at.y.to_pt(), run.size.to_pt())),
+            _ => None,
+        })
+        .collect();
+    // The largest first, whose baselines are their lines'.
+    runs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    let mut lines: Vec<(f64, f64)> = Vec::new();
+    for (y, size) in runs {
+        if !lines.iter().any(|(line, s)| (line - y).abs() < 0.5 * s) {
+            lines.push((y, size));
+        }
+    }
+    lines
+}
+
+/// How many lines a fragment's own text has ([`text_lines`]): an image or a formula is on the line whose baseline its box
 /// holds. A line may hold only images and formulas. A note, which layout
 /// sets past the block's foot, is on none.
 fn line_count(fragment: &Fragment) -> usize {
-    let mut runs: Vec<(f64, f64)> = Vec::new();
     let mut objects: Vec<(f64, f64)> = Vec::new();
     for (at, item) in &fragment.items {
         let height = match item {
-            FragmentItem::Text(run) => {
-                runs.push((at.y.to_pt(), run.size.to_pt()));
-                continue;
-            }
             FragmentItem::Image(image) => image.size.height,
             FragmentItem::Group(group) => group.size.height,
             _ => continue,
@@ -10589,14 +10651,7 @@ fn line_count(fragment: &Fragment) -> usize {
         }
         objects.push((at.y.to_pt(), (at.y + height).to_pt()));
     }
-    // The largest first, whose baselines are their lines'.
-    runs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
-    let mut lines: Vec<(f64, f64)> = Vec::new();
-    for (y, size) in runs {
-        if !lines.iter().any(|(line, s)| (line - y).abs() < 0.5 * s) {
-            lines.push((y, size));
-        }
-    }
+    let lines = text_lines(fragment);
     // An image stands on the baseline.
     let slack = 0.01;
     objects.retain(|(top, foot)| {
@@ -10615,6 +10670,149 @@ fn line_count(fragment: &Fragment) -> usize {
         reached = reached.max(foot);
     }
     lines.len() + alone
+}
+
+/// The widths of the images sized by their lines, or by their natural
+/// width, that layout sets beside words, by location: those words stand
+/// beside them on the slide too (#1797). One that has its line to itself is
+/// not among them, nor one on a slide that runs past its page, whose images
+/// are made smaller above its text, nor one a step shows without something
+/// else of its paragraph, which stands elsewhere there than where layout
+/// sets it with all of it.
+fn widths_beside_words(
+    db: &dyn Db,
+    build: Build<'_>,
+    collected: &Collected,
+    slides: &Slides,
+    parents: &HashMap<Location, Location>,
+    marker: impl Fn(Location) -> Option<EcoString>,
+) -> HashMap<Location, Abs> {
+    // What each step leaves out, with all it holds.
+    let absent: Vec<HashSet<Location>> = slides
+        .slides
+        .iter()
+        .flat_map(|slide| (1..=slide.last_step()).map(|step| slide.state(step).absent))
+        .filter(|absent| !absent.is_empty())
+        .map(|absent| absent.into_iter().collect())
+        .collect();
+    let left_out = |absent: &HashSet<Location>, at: Location| {
+        std::iter::successors(Some(at), |l| parents.get(l).copied())
+            .take(parents.len() + 1)
+            .any(|l| absent.contains(&l))
+    };
+    let whole = |paragraph: &CollectedParagraph, image: Location| {
+        absent.iter().all(|absent| {
+            let mut rest = (paragraph.sources.iter().map(|source| source.location))
+                .chain(paragraph.objects.iter().map(|object| object.location));
+            left_out(absent, image) || !rest.any(|at| left_out(absent, at))
+        })
+    };
+    let images: HashSet<Location> = collected
+        .paragraphs
+        .iter()
+        .filter(|paragraph| has_words(&paragraph.paragraph.text))
+        .flat_map(|paragraph| paragraph.objects.iter().map(move |o| (paragraph, o)))
+        .filter(|(paragraph, object)| {
+            let image = object.image.as_ref();
+            image.is_some_and(|image| !matches!(image.width, Value::Length(_)))
+                && whole(paragraph, object.location)
+        })
+        .map(|(_, object)| object.location)
+        .collect();
+    let mut out = HashMap::new();
+    if images.is_empty() {
+        return out;
+    }
+    let settled = folio_core::pipeline::settle(db, build).clone();
+    let Some(pages) = folio_core::layout::pages(db, build.pass_of(db, settled)).as_ref() else {
+        return out;
+    };
+    let starts = folio_core::layout::slide_starts(pages, slides);
+    for (i, page) in pages.pages.iter().enumerate() {
+        // The pages a slide has to itself.
+        let starts_here = starts.contains(&Some(i));
+        let ends_here = i + 1 == pages.pages.len() || starts.contains(&Some(i + 1));
+        if starts_here && ends_here {
+            beside_words(&page.fragment, &images, &marker, &mut Vec::new(), &mut out);
+        }
+    }
+    out
+}
+
+/// Whether a text holds words, and not only images and spaces.
+fn has_words(text: &str) -> bool {
+    text.chars()
+        .any(|c| c != folio_text::OBJECT && !c.is_whitespace())
+}
+
+/// Those of `images` in a fragment that stand beside words
+/// ([`widths_beside_words`]), with their widths.
+fn beside_words(
+    fragment: &Fragment,
+    images: &HashSet<Location>,
+    marker: &impl Fn(Location) -> Option<EcoString>,
+    around: &mut Vec<EcoString>,
+    out: &mut HashMap<Location, Abs>,
+) {
+    // The markers its first line may take: its own and those of the items
+    // it opens.
+    let outer = around.len();
+    around.extend(marker(fragment.location()));
+    for (_, item) in &fragment.items {
+        if let FragmentItem::Group(group) = item {
+            beside_words(group, images, marker, around, out);
+        }
+    }
+    let own: Vec<_> = fragment
+        .items
+        .iter()
+        .filter_map(|(at, item)| {
+            // Layout sets an image in a box of its own.
+            let (location, size) = match item {
+                FragmentItem::Image(image) => (image.location, image.size),
+                FragmentItem::Group(group) => (group.location(), group.size),
+                _ => return None,
+            };
+            let top = at.y.to_pt();
+            let foot = top + size.height.to_pt();
+            (images.contains(&location)).then_some((location, size.width, top, foot))
+        })
+        .collect();
+    if own.is_empty() {
+        around.truncate(outer);
+        return;
+    }
+    // Not the markers of lists' items, which PowerPoint sets itself.
+    let marks = |text: &str| {
+        let mut rest = text;
+        while let Some(after) = around.iter().find_map(|m| {
+            let marker = Some(m.trim()).filter(|m| !m.is_empty())?;
+            rest.strip_prefix(marker)
+        }) {
+            rest = after.trim_start();
+        }
+        rest.is_empty()
+    };
+    let words: Vec<(f64, f64)> = fragment
+        .items
+        .iter()
+        .filter_map(|(at, item)| match item {
+            FragmentItem::Text(run) => {
+                let text = run.text.trim();
+                (!marks(text)).then_some((at.y.to_pt(), run.size.to_pt()))
+            }
+            _ => None,
+        })
+        .collect();
+    // An image stands on its line's baseline or, aligned to its text (SPEC
+    // §7.2), a little above or below it, but beside the text's capitals.
+    for (image, width, top, foot) in own {
+        let beside = |(y, size): &(f64, f64)| top < *y && foot > y - 0.7 * size;
+        if words.iter().any(beside) {
+            out.insert(image, width);
+        }
+    }
+    around.truncate(outer);
 }
 
 /// Where the first line of a fragment's own text starts, whose first
@@ -11167,8 +11365,8 @@ fn place(
             FreeKind::Table(mut table, cells) => {
                 let frame = match laid {
                     Some((frame, _, _)) => {
-                        size_tracks(&mut table, &cells, frame, boxes);
-                        frame
+                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale.0);
+                        Frame { width, ..frame }
                     }
                     None => {
                         let columns = table.columns.len().max(1) as i64;
@@ -11502,47 +11700,6 @@ fn inner_box(
         FragmentItem::Group(group) => inner_box(group, location, origin + *at),
         _ => None,
     })
-}
-
-/// Sizes a table's columns and rows as layout set its cells: each track
-/// from where the cells that start in it start, the last to the table's
-/// edge; equal shares where layout has no box for a cell.
-fn size_tracks(table: &mut Table, cells: &[grid::TablePlace], frame: Frame, boxes: &Boxes) {
-    let columns = table.columns.len();
-    let rows = table.rows.len();
-    let mut xs: Vec<Option<i64>> = vec![None; columns];
-    let mut ys: Vec<Option<i64>> = vec![None; rows];
-    for grid::TablePlace { row, col, at, .. } in cells {
-        if let Some((origin, _, _)) = boxes.get(at) {
-            let (x, y) = (emu(origin.x) - frame.x, emu(origin.y) - frame.y);
-            xs[*col] = Some(xs[*col].map_or(x, |old| old.min(x)));
-            ys[*row] = Some(ys[*row].map_or(y, |old| old.min(y)));
-        }
-    }
-    let tracks = |starts: &[Option<i64>], total: i64| -> Vec<i64> {
-        let n = starts.len().max(1) as i64;
-        // Every track needs a cell that starts in it, in order; otherwise
-        // the tracks take equal shares.
-        let known: Vec<i64> = starts.iter().map(|s| s.unwrap_or(-1)).collect();
-        let ordered =
-            known.first().is_some_and(|f| *f >= 0) && known.windows(2).all(|w| w[1] > w[0]);
-        if !ordered {
-            return vec![total / n; starts.len()];
-        }
-        let mut out = Vec::with_capacity(starts.len());
-        for (i, start) in known.iter().enumerate() {
-            // The first track from the frame's edge, so the tracks fill it.
-            let start = if i == 0 { &0 } else { start };
-            let end = known.get(i + 1).copied().unwrap_or(total);
-            out.push((end - start).max(0));
-        }
-        out
-    };
-    table.columns = tracks(&xs, frame.width);
-    let heights = tracks(&ys, frame.height);
-    for (row, height) in table.rows.iter_mut().zip(heights) {
-        row.0 = height;
-    }
 }
 
 /// Exports laid-out boxes and images as pictures (SPEC §9.4), in the
