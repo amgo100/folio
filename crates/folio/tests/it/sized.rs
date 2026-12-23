@@ -489,6 +489,15 @@ fn an_answer_stands_on_the_papers_ruled_lines() {
     }
 }
 
+/// A key's lines are scaled as its paper's are (D-1336-1).
+#[test]
+fn an_answer_stands_on_the_papers_scaled_lines() {
+    let text = "Question.\n\n#figure(class: \"answer\")[Text.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key("figure.answer { space-scale: 50%; }\n", text);
+    assert_same_rules(&paper, &key);
+    assert_eq!(page_shapes(&key.pages[0]).len(), 2);
+}
+
 #[test]
 fn inline_formulas_keep_an_answer_on_the_papers_ruled_lines() {
     let text = "#figure(class: \"answer\")[Then $v_1^2 = u^2 + 2 a s$ holds.\n\nSo $v = 3$.]\n";
@@ -1299,6 +1308,31 @@ fn a_column_set_in_an_answer_stands_on_its_lines() {
             rules.iter().any(|r| close(*r - *line, gap)),
             "{line:?} {rules:?} {lines:?}"
         );
+    }
+}
+
+#[test]
+fn a_short_column_set_keeps_its_columns_with_an_answer() {
+    // The lines of an answer over a space are counted in the set's columns,
+    // so `column-min-lines` leaves the set in them, in an answer or around
+    // one (SPEC §13.2, D-1344-1).
+    let inside = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let around = format!(
+        "#section(class: \"two\")[Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.]\n",
+        prose(18)
+    );
+    let style = |rules: &str| {
+        format!(
+            ".two {{ columns: 2; column-gap: 6mm; {rules} }}\n\
+             figure.answer {{ rule-lines: 10; rule-spacing: 8mm; }}\n"
+        )
+    };
+    for text in [inside, around] {
+        let of = |rules: &str| pages(&world(&format!("{ANSWER}{}{KEY}", style(rules)), &text));
+        assert_eq!(of("").hashes, of("column-min-lines: 40;").hashes);
     }
 }
 

@@ -67,8 +67,9 @@ when the folder holds a `folio.toml` or a file the template writes) and
 opens it.
 
 *Project Settings…* (File menu, palette) shows `folio.toml` as a form: the
-language, stylesheets, variants with their targets, numbering groups and
-output (folio-node's `Project.settings()` and `editSettings`, through
+language, stylesheets, switches with their values, variants with their
+targets and a value for each switch, numbering groups and output
+(folio-node's `Project.settings()` and `editSettings`, through
 `folio::manifest_edit`, which keeps the file's comments and layout). Each
 change is written to the folder at once, not as an undo step, and every
 window reads its builds again; a change the manifest's rules refuse is
@@ -121,8 +122,8 @@ Three processes:
   rules, declarations, an element's formatting, promote and masters), saves, and a call that waits for the
   changes a window did not make itself: another window's edits, buffers
   reloaded from disk, unsaved buffers whose file changed on disk (kept, a
-  conflict) and files removed. Saves go to the main process, which writes
-  the file; when the watcher reports it back, the editor knows its own
+  conflict), files removed and that the list of files changed. Saves go to
+  the main process, which writes the file; when the watcher reports it back, the editor knows its own
   write (SPEC §12.4's saving rules). Each window has `folio-node`'s
   `Typing` for the build it lays out (PDF or live, no version), settled
   after each of its layouts: a keystroke it reads answers the page the

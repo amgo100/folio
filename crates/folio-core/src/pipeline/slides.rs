@@ -363,8 +363,9 @@ pub struct Slide {
     /// [`Self::moments`].
     pub steps: u32,
     /// The moments after its last step at which the dynamic elements that
-    /// PowerPoint plays by time restyle others (SPEC §10.5, D-1712-2), each
-    /// a step after it. Empty in every other build.
+    /// PowerPoint plays restyle others (SPEC §10.5, D-1712-2), each a step
+    /// after it: those of a clock in the order of their times, then those of
+    /// each element that clicks change, one element after another. Empty in every other build.
     pub moments: EcoVec<Moment>,
     /// What the dynamic elements of a slide with [`Self::moments`] hide
     /// before the first of them, its space kept.
@@ -398,14 +399,23 @@ pub struct Slide {
     pub areas: Option<Arc<SlideAreas>>,
 }
 
-/// A moment of a slide's dynamic elements that PowerPoint plays by time
+/// A moment of a slide's dynamic elements that PowerPoint plays
 /// ([`Slide::moments`]).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Moment {
-    /// How long after the elements start.
-    pub at: std::time::Duration,
+    /// What brings it.
+    pub cause: Cause,
     /// What their states hide at it, its space kept.
     pub hidden: EcoVec<Location>,
+}
+
+/// What brings a [`Moment`].
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum Cause {
+    /// The clock, this long after the elements start.
+    Time(std::time::Duration),
+    /// A click on the dynamic element at a location, by its number from 1.
+    Click(Location, u32),
 }
 
 impl Slide {
@@ -718,7 +728,11 @@ pub(crate) fn split(
         holds_headers: HashSet::new(),
         asks: Vec::new(),
         nested: Vec::new(),
-        containers: Containers::new(component_host(db, build.project(db)).as_ref(), styled),
+        containers: Containers::new(
+            component_host(db, build.project(db)).as_ref(),
+            styled,
+            build.target(db),
+        ),
     };
     plan.visit(&styled.root);
     // A handout is a document build (D-1014-6): its slides are blocks of
@@ -848,7 +862,10 @@ pub(crate) fn split(
             .map(|&i| {
                 let heading = elements.get(&plan.sections[i].heading);
                 let text = match heading.and_then(|h| h.field("body")) {
-                    Some(crate::eval::Value::Content(body)) => body.plain_text(),
+                    Some(crate::eval::Value::Content(body)) => {
+                        let at = crate::style::TextPlace::new(plan.sections[i].heading, "body");
+                        body.shown_text(crate::style::languages(db, build), &at)
+                    }
                     _ => EcoString::new(),
                 };
                 let words: Vec<&str> = text.split_whitespace().collect();

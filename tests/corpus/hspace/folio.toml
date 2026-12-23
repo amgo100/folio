@@ -1,0 +1,17 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/hspace.fsty"]
+
+# Horizontal space in content (SPEC §4.2, #1345): gaps between the
+# quantities of a "Given" line, in points and in ems; one that a line
+# breaks at and drops, one that keeps its words together, one that starts
+# a line, gaps in justified text, in a filled box and in a heading that
+# the contents list.
+[variants.notes]
+targets = ["pdf", "docx"]
+
+[components]
+units = {}

@@ -76,6 +76,38 @@ pub struct Selected {
     /// The elements whose content a placeholder replaced
     /// ([`Selection::replaced`](crate::variants::select::Selection::replaced)).
     pub replaced: EcoVec<folio_component::Location>,
+    /// The text that nodes of render templates withhold
+    /// ([`Selection::withheld`](crate::variants::select::Selection::withheld)).
+    pub withheld: EcoVec<crate::variants::select::WithheldText>,
+    /// The tree that is counted, where content is collected
+    /// ([`Selection::counted`](crate::variants::select::Selection::counted)).
+    counted: Option<Box<(Element, crate::style::StyledNode)>>,
+    /// The numbered element of each entry of a collection
+    /// ([`Selection::numbered`](crate::variants::select::Selection::numbered)).
+    pub(crate) numbered: EcoVec<crate::variants::collect::Numbered>,
+    /// The elements written in the body of a `#collected`, each with its
+    /// copy in an entry that is printed
+    /// ([`Selection::copies`](crate::variants::select::Selection::copies)).
+    pub copies: EcoVec<(folio_component::Location, folio_component::Location)>,
+    /// What the entries of the document's lists with a body and of the
+    /// collections printed hold together, which Resolve counts on from.
+    pub(crate) entries: crate::model::listed::EntrySize,
+}
+
+impl Selected {
+    /// Whether something is printed elsewhere than where it is counted.
+    pub(crate) fn collects(&self) -> bool {
+        self.counted.is_some()
+    }
+
+    /// The `doc` element's node of the styled tree that counters, totals
+    /// and lints read: the tree shown, with collected content where it is
+    /// written (SPEC §6.2, D-1335-1).
+    pub(crate) fn counted_node(&self) -> &crate::style::StyledNode {
+        self.counted
+            .as_ref()
+            .map_or(&self.styled.root, |counted| &counted.1)
+    }
 }
 
 /// The selected tree after Sequence (SPEC §2.1, §10.1, §11.3): split into
@@ -139,26 +171,39 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         Some(_) => Unseen::Some(&crate::runtime::moments(db, build).kept),
         None => Unseen::None,
     };
-    let select = |root: &Element, node: &crate::style::StyledNode, entries: Option<&Element>| {
-        let selection = crate::variants::select::select_ghosts(
-            db,
-            project.manifest(db),
-            variant.as_ref(),
-            &styled.properties,
-            root,
-            node,
-            build.sample(db).unwrap_or(0),
-            handout,
-            unseen,
-            elsewhere.as_ref(),
-            entries,
-        );
-        for warning in &selection.spaceless {
-            diag::report_shown(db, build, warning.clone());
-        }
-        selection
+    let select =
+        |root: &Element, node: &crate::style::StyledNode, entries: Option<&Element>, collect| {
+            let selection = crate::variants::select::select_ghosts(
+                db,
+                project.manifest(db),
+                variant.as_ref(),
+                &styled.properties,
+                root,
+                node,
+                build.sample(db).unwrap_or(0),
+                handout,
+                unseen,
+                elsewhere.as_ref(),
+                entries,
+                collect,
+            );
+            for warning in &selection.spaceless {
+                diag::report_shown(db, build, warning.clone());
+            }
+            selection
+        };
+    let point = crate::variants::collect::Point {
+        db,
+        build,
+        printed: doc.uses.collected,
+        entries: doc.entries,
     };
-    let selection = select(root, &styled.root, doc.uses.entries.then_some(&doc.root));
+    let selection = select(
+        root,
+        &styled.root,
+        doc.uses.entries.then_some(&doc.root),
+        Some(point),
+    );
     // The sampled states of animations (SPEC §10.3), each selected as the
     // final state is, so that a frame shows what the variant shows.
     let frames = styled
@@ -169,7 +214,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
                 .states
                 .iter()
                 .map(|(state, node)| {
-                    let selected = select(state, node, None);
+                    let selected = select(state, node, None, None);
                     (
                         selected.root.unwrap_or_else(|| state.clone()),
                         selected.styled,
@@ -191,6 +236,11 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         spaces: selection.spaces,
         ghosts: selection.ghosts,
         replaced: selection.replaced,
+        withheld: selection.withheld,
+        counted: selection.counted,
+        numbered: selection.numbered,
+        copies: selection.copies,
+        entries: selection.entries.unwrap_or(doc.entries),
     })
 }
 
@@ -225,6 +275,8 @@ fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Lo
         };
         let mut theirs = HashSet::new();
         walk(&selected.styled.root, &mut theirs);
+        // An entry's elements are looked for where its body writes them.
+        theirs.extend(selected.copies.iter().map(|&(written, _)| written));
         for space in &selected.spaces {
             if space.part.is_none() {
                 theirs.remove(&space.location);
@@ -274,6 +326,18 @@ pub fn selected_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Ele
         )
         .as_ref()
         .map(|doc| &doc.root),
+    }
+}
+
+/// The `doc` element of the document tree that a build counts: the tree it
+/// shows ([`selected_root`]), with collected content where it is written
+/// (SPEC §6.2, D-1335-1), which counters, totals, aggregates and lints
+/// read; or `None` when the document could not be styled.
+pub fn counted_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
+    let build = build.base(db);
+    match &select(db, build).as_ref()?.counted {
+        Some(counted) => Some(&counted.0),
+        None => selected_root(db, build),
     }
 }
 
@@ -415,10 +479,16 @@ pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
         // Its page references show slides (D-1447-1).
         let selected = select(db, build).as_ref()?;
         let full = Styled {
-            root: selected.styled.root.clone(),
+            root: selected.counted_node().clone(),
             ..sequenced.styled.clone()
         };
         crate::resolve::resolve_deck(db, build, &full, &sequenced.styled.root, slides)
+    } else if let Some(selected) = select(db, build).as_ref().filter(|s| s.counted.is_some()) {
+        let counted = Styled {
+            root: selected.counted_node().clone(),
+            ..sequenced.styled.clone()
+        };
+        resolve_tree(db, build, &counted)
     } else {
         resolve_tree(db, build, &sequenced.styled)
     };

@@ -382,3 +382,137 @@ fn a_value_no_paragraph_has_starts_a_list_of_its_own() {
     assert!(level(definition, 1).contains(r#"<w:start w:val="2"/>"#));
     assert!(!level(definition, 2).contains("w:pStyle"));
 }
+
+/// The paragraph that shows `text`, from its properties on.
+fn paragraph<'a>(document: &'a str, text: &str) -> &'a str {
+    document
+        .split("<w:p>")
+        .find(|p| p.contains(text))
+        .unwrap_or_else(|| panic!("no {text} in {document}"))
+}
+
+/// Markers in the line, not hanging as the base stylesheet sets them.
+const INSIDE: &str = "list-item, enum-item { marker-position: inside; }\n";
+
+#[test]
+fn list_items_stand_where_layout_sets_them() {
+    let text = "Before.\n\n- One\n  - Deeper\n\n  More of one.\n\n+ First\n";
+    let parts = compile(
+        &world(
+            &format!("{INSIDE}list, enum {{ padding-start: 20pt; }}"),
+            text,
+        ),
+        "markscheme",
+    );
+    let left = |text: &str, twips: u32| {
+        let p = paragraph(&parts.document, text);
+        assert!(p.contains(&format!("<w:ind w:left=\"{twips}\"/>")), "{p}");
+    };
+    left(">One<", 400);
+    left(">Deeper<", 800);
+    left(">More of one.<", 400);
+    left(">First<", 400);
+    // A space after the marker, as in Folio's lines.
+    assert!(!parts.document.contains("w:hanging"), "{}", parts.document);
+    assert!(
+        parts
+            .numbering
+            .contains("<w:suff w:val=\"space\"/><w:lvlText w:val=\"•\"/>"),
+        "{}",
+        parts.numbering
+    );
+}
+
+#[test]
+fn a_list_without_padding_is_not_indented() {
+    let parts = compile(
+        &world(
+            &format!("{INSIDE}list {{ padding-start: 0pt; }}"),
+            "- One\n",
+        ),
+        "markscheme",
+    );
+    let p = paragraph(&parts.document, ">One<");
+    assert!(!p.contains("<w:ind "), "{p}");
+}
+
+/// Word draws one frame around paragraphs only where their first lines
+/// start together (#1741).
+#[test]
+fn items_in_a_frame_hang_from_its_edge() {
+    let text = "#element card() { kind: block }\n\n\
+                #card[Need:\n\n- One\n  - Deeper\n\n+ First\n]\n";
+    let styles = "list, enum { padding-start: 20pt; }\n\
+                  card { padding: 5pt; border: 0.5pt solid; }\n";
+    let parts = compile(&world(&format!("{INSIDE}{styles}"), text), "markscheme");
+    let mut edges = Vec::new();
+    for (text, stop) in [(">One<", 400), (">Deeper<", 800), (">First<", 400)] {
+        let p = paragraph(&parts.document, text);
+        let value = |name: &str| -> i32 {
+            let (_, rest) = p
+                .split_once(name)
+                .unwrap_or_else(|| panic!("{name} in {p}"));
+            rest.split('"').next().unwrap().parse().unwrap()
+        };
+        assert_eq!(value("w:hanging=\""), stop, "{p}");
+        assert_eq!(value("<w:tab w:val=\"left\" w:pos=\""), stop, "{p}");
+        edges.push(value("w:left=\"") - stop);
+    }
+    assert!(edges.iter().all(|e| *e == edges[0]), "{edges:?}");
+    for label in ["&#9;•", "&#9;–", "&#9;%1."] {
+        assert!(
+            parts
+                .numbering
+                .contains(&format!("<w:lvlText w:val=\"{label}\"/>")),
+            "{label} in {}",
+            parts.numbering
+        );
+    }
+}
+
+/// A marker that hangs by a gutter in a frame keeps both its places: a tab
+/// to the marker's, and one after it to the text's.
+#[test]
+fn a_hanging_item_in_a_frame_keeps_its_gutter() {
+    let text = "#element card() { kind: block }\n\n#card[Need:\n\n- One\n]\n";
+    let styles = "list { padding-start: 20pt; }\n\
+                  list-item { marker-position: hanging 10pt; }\n\
+                  card { padding: 5pt; border: 0.5pt solid; }\n";
+    let parts = compile(&world(&format!("{INSIDE}{styles}"), text), "markscheme");
+    let p = paragraph(&parts.document, ">One<");
+    assert!(p.contains("w:hanging=\"600\""), "{p}");
+    assert!(p.contains("<w:tab w:val=\"left\" w:pos=\"400\"/>"), "{p}");
+    assert!(!parts.numbering.contains("w:suff"), "{}", parts.numbering);
+}
+
+/// A framed block in an exam's part starts at the part's indent, and so do
+/// the items in it.
+#[test]
+fn items_in_a_frame_in_a_part_hang_from_its_edge() {
+    let text = "#element card() { kind: block }\n\n\
+                #question[Q.\n\n#part[P.\n\n#card[Need:\n\n- One\n]]]\n";
+    let styles = "list { padding-start: 20pt; }\n\
+                  card { padding: 5pt; border: 0.5pt solid; }\n";
+    let parts = compile(&world(&format!("{INSIDE}{styles}"), text), "markscheme");
+    let left = |p: &str| -> i32 {
+        let (_, rest) = p.split_once("w:left=\"").unwrap_or_else(|| panic!("{p}"));
+        rest.split('"').next().unwrap().parse().unwrap()
+    };
+    let item = paragraph(&parts.document, ">One<");
+    assert!(item.contains("w:hanging=\"400\""), "{item}");
+    let need = paragraph(&parts.document, ">Need:<");
+    assert_eq!(left(item) - 400, left(need), "{item}\n{need}");
+}
+
+/// Markers hang by default (D-1741-2): the later lines of an item start
+/// under its text, a gutter of 1.5em after its marker.
+#[test]
+fn markers_hang_by_default() {
+    let text = "- One\n  - Deeper\n\n+ First\n";
+    let parts = compile(&world("doc { font-size: 10pt; }", text), "markscheme");
+    for (text, left) in [(">One<", 600), (">Deeper<", 1200), (">First<", 600)] {
+        let p = paragraph(&parts.document, text);
+        let indent = format!("<w:ind w:left=\"{left}\" w:hanging=\"300\"/>");
+        assert!(p.contains(&indent), "{p}");
+    }
+}

@@ -15,7 +15,10 @@ use folio_draw::{
     Vec2,
 };
 
+mod refit;
 pub mod resolved;
+
+pub use self::refit::{Refit, refitted};
 
 use self::resolved::{
     MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
@@ -25,7 +28,8 @@ use self::resolved::{
 
 use std::sync::Arc;
 
-use super::{Images, LaidImage, LaidMath, Maths};
+use super::super::Cache;
+use super::{Images, LaidImage, LaidMath, Maths, Places};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::fonts;
@@ -34,7 +38,7 @@ use crate::layout::flow::{Alone, set_alone};
 use crate::layout::paragraph::ObjectMetrics;
 use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
-use crate::style::{BoxGeometry, BoxLen, BoxPoint};
+use crate::style::{BoxGeometry, BoxLen, BoxPoint, Properties};
 use crate::text::{
     BackdropItem, Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt,
     LegendCorner, Look, Text, TextBackdrop, TextDrawing, TextParagraph,
@@ -87,7 +91,7 @@ pub(super) fn drawings(
             collected.paragraphs.len(),
             &collected.maths,
             &collected.pictures,
-            &super::super::Containers::new(host.as_ref(), styled),
+            &super::super::Containers::new(host.as_ref(), styled, build.target(db)),
         )
         .0
     });
@@ -126,6 +130,7 @@ pub(super) fn drawings(
     };
     let fonts = fonts(db, build.project(db));
     let mut metrics = FaceMetrics::new(fonts);
+    let places = Places::new(collected);
     let maths = Maths {
         formulas: formulas.clone(),
         images: images.clone(),
@@ -135,34 +140,10 @@ pub(super) fn drawings(
     for (location, drawing, target) in &wanted {
         let (location, drawing) = (*location, *drawing);
         db.unwind_if_revision_cancelled();
-        // Its labels set, whose lines come from the line-break cache; the
-        // drawing is laid out again only where they or it changed (SPEC
-        // §9.4).
-        // An animation's state sets the labels of its other states too,
-        // which its box holds (SPEC §10.3).
-        let labels: Vec<(usize, Option<Alone>)> = drawing_labels(drawing)
-            .chain(
-                drawing
-                    .states
-                    .iter()
-                    .flat_map(|state| drawing_labels(state)),
-            )
-            .map(|index| {
-                let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
-                let alone = paragraph.and_then(|p| {
-                    let alone = set_alone(p, props, &mut metrics, &maths, cache)?;
-                    Some(boxed(alone, p.location))
-                });
-                (index, alone)
-            })
-            .collect();
-        let lay = |drawing: &TextDrawing| {
-            cache.drawing(drawing, labels.clone(), || {
-                let set: HashMap<usize, Option<Alone>> = labels.iter().cloned().collect();
-                let mut label = |index: usize| set.get(&index).cloned().flatten();
-                lay_out(drawing, &mut label)
-            })
-        };
+        // The drawing is laid out again only where its labels or it changed
+        // (SPEC §9.4).
+        let labels = set_labels(drawing, text, props, &mut metrics, &maths, cache);
+        let lay = |drawing: &TextDrawing| lay_cached(drawing, &labels, cache);
         let (laid, problems) = match target {
             None => lay(drawing),
             Some(Fit::Default) => lay(&sized(drawing, Abs::cm(crate::text::GENERATED_WIDTH_CM))),
@@ -208,9 +189,56 @@ pub(super) fn drawings(
         for problem in problems {
             diag::report(db, problem);
         }
-        out.insert(location, laid);
+        let place =
+            (laid.drawing.as_deref()).and_then(|resolved| places.drawing(location, resolved));
+        out.insert(
+            location,
+            LaidImage {
+                metrics: laid.metrics.placed(place),
+                ..laid
+            },
+        );
     }
     Images(out)
+}
+
+/// The labels of a drawing by their paragraphs, set, whose lines come from
+/// the line-break cache. An animation's state sets the labels of its other
+/// states too, which its box holds (SPEC §10.3).
+fn set_labels(
+    drawing: &TextDrawing,
+    text: &Text,
+    props: &Properties,
+    metrics: &mut FaceMetrics<'_>,
+    maths: &Maths,
+    cache: &Cache,
+) -> Vec<(usize, Option<Alone>)> {
+    let states = drawing.states.iter();
+    drawing_labels(drawing)
+        .chain(states.flat_map(|state| drawing_labels(state)))
+        .map(|index| {
+            let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
+            let alone = paragraph.and_then(|p| {
+                let alone = set_alone(p, props, metrics, maths, cache)?;
+                Some(boxed(alone, p.location))
+            });
+            (index, alone)
+        })
+        .collect()
+}
+
+/// A drawing laid out with its labels set, from the world's cache where it
+/// was before.
+fn lay_cached(
+    drawing: &TextDrawing,
+    labels: &[(usize, Option<Alone>)],
+    cache: &Cache,
+) -> (LaidImage, Vec<Diagnostic>) {
+    cache.drawing(drawing, labels.to_vec(), || {
+        let set: HashMap<usize, Option<Alone>> = labels.iter().cloned().collect();
+        let mut label = |index: usize| set.get(&index).cloned().flatten();
+        lay_out(drawing, &mut label)
+    })
 }
 
 /// A label set on its own lines in one box of its paragraph's instance,
@@ -808,15 +836,17 @@ pub(in crate::layout) fn from_bez(path: &BezPath) -> Path {
     out
 }
 
-/// The paragraphs of the labels of a build's drawings, by index: they are
-/// set on lines of their own, so the lines the `lines` query breaks them
-/// into at the body's width are not reported.
+/// The paragraphs of the labels of a build's drawings, by index, and of the
+/// boxes that stand for missing images: they are set on lines of their own,
+/// so the lines the `lines` query breaks them into at the body's width are
+/// not reported.
 pub(in crate::layout) fn label_paragraphs(text: &Text) -> HashSet<usize> {
-    text.paragraphs
-        .iter()
-        .flat_map(|p| p.objects.iter().filter_map(|o| o.drawing.as_deref()))
+    let objects = || text.paragraphs.iter().flat_map(|p| &p.objects);
+    objects()
+        .filter_map(|o| o.drawing.as_deref())
         .flat_map(|d| std::iter::once(d).chain(d.states.iter().map(|s| &**s)))
         .flat_map(drawing_labels)
+        .chain(objects().filter_map(|o| Some(o.placeholder.as_ref()?.paragraph)))
         .collect()
 }
 
@@ -1186,10 +1216,12 @@ pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     LaidImage {
         metrics,
         items,
+        placeholder: None,
         drawing: Some(Arc::new(resolved)),
         states: EcoVec::new(),
     }
@@ -1317,9 +1349,28 @@ fn resolve_in(
         marks: marks_area,
     };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
+    // What the shown legends stand over: lines, filled symbols, such as a
+    // series' points, and other legends. Text may stand on other fills.
+    let mut coverable = obstacles.clone();
+    for (mark, avoid, role) in marks_of(&worked, false) {
+        let filled = avoid && role == MarkRole::Symbol && mark.obstacles().is_empty();
+        if filled && let Some(b) = mark.bounds() {
+            let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)]
+                .map(|(x, y)| folio_draw::Point::new(x, y));
+            for k in 0..4 {
+                coverable.push((corners[k], corners[(k + 1) % 4], 0.0));
+            }
+        }
+    }
+    let mut under_legends: f64 = 0.0;
     let mut around_legends: Vec<(folio_draw::Point, folio_draw::Point, f64)> = Vec::new();
     for legend in &legends {
         let r = legend.rect;
+        let shown = !legend.legend.hidden;
+        if shown {
+            under_legends += folio_draw::crossings(r, &coverable);
+        }
+        let first = around_legends.len();
         let corners = [
             folio_draw::Point::new(r.x0, r.y0),
             folio_draw::Point::new(r.x1, r.y0),
@@ -1331,7 +1382,11 @@ fn resolve_in(
         }
         around_legends.push((corners[0], corners[2], 0.0));
         around_legends.push((corners[1], corners[3], 0.0));
+        if shown {
+            coverable.extend_from_slice(&around_legends[first..]);
+        }
     }
+    let under_legends = folio_component::Scalar::new(under_legends);
     obstacles.extend_from_slice(&around_legends);
     let worked: Vec<Worked> = worked
         .into_iter()
@@ -1477,6 +1532,7 @@ fn resolve_in(
             ),
         ));
         let empty = ResolvedDrawing {
+            under_legends: folio_component::Scalar::new(0.0),
             size: folio_component::Size::zero(),
             offset: Point::zero(),
             unit: [
@@ -1643,6 +1699,7 @@ fn resolve_in(
         });
     }
     let resolved = ResolvedDrawing {
+        under_legends,
         size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
         offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
         unit: [
@@ -1824,10 +1881,8 @@ fn legends(
         // Inside the axes where it fits there, else in a corner of the
         // marks' area, as a legend larger than the axes' box would stand
         // over an axis.
-        let area = areas
-            .axes
-            .filter(|a| w <= a.width() && h <= a.height())
-            .unwrap_or(areas.marks);
+        let axes = areas.axes.filter(|a| w <= a.width() && h <= a.height());
+        let area = axes.unwrap_or(areas.marks);
         let corner = |c: LegendCorner| {
             let (x, y) = match c {
                 LegendCorner::TopLeft => (area.x0, area.y0),

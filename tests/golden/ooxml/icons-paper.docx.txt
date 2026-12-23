@@ -242,7 +242,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:drawing>
@@ -298,7 +298,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:drawing>

@@ -243,35 +243,35 @@ page 3 419.53 × 595.28, 24 line(s)
           text (0.00, 27.82) SourceSerif4-Regular 10.00 w 142.74 31 glyph(s) "umn set ended with its element."
         box (0.00, 186.34) 255.12 × 104.01 main.fol:55:1 baselines 11.61..100.66
           box (15.00, 0.00) 240.12 × 32.42 main.fol:55:1 baselines 11.61..27.82
-            box (0.00, 0.00) 240.12 × 32.42 main.fol:55:3 baselines 11.61..27.82
-              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 10.70 3 glyph(s) "1.\u{a0}"
-              text (10.70, 11.61) SourceSerif4-Regular 10.00 w 164.94 39 glyph(s) "A ball rolls off a table 0.80 m high at "
-              box (175.64, 3.32) 37.97 × 8.51 main.fol:55:44
+            box (15.00, 0.00) 225.12 × 32.42 main.fol:55:3 baselines 11.61..27.82
+              text (-15.00, 11.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
+              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 161.03 39 glyph(s) "A ball rolls off a table 0.80 m high at "
+              box (161.03, 3.32) 37.97 × 8.51 main.fol:55:44
                 text (0.00, 8.29) NewCMMath-Regular 10.00 w 12.78 3 glyph(s) "2.0"
                 text (14.45, 8.29) NewCMMath-Regular 10.00 w 8.41 1 glyph(s) "m"
                 text (24.52, 8.29) NewCMMath-Regular 10.00 w 3.94 1 glyph(s) "s"
                 text (28.46, 4.66) NewCMMath-Regular 7.00 w 5.45 1 glyph(s) "−"
                 text (33.91, 4.66) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "1"
-              text (213.61, 11.61) SourceSerif4-Regular 10.00 w 26.51 5 glyph(s) ". How"
+              text (199.00, 11.61) SourceSerif4-Regular 10.00 w 26.12 5 glyph(s) ". How"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 136.05 32 glyph(s) "far from the table does it land?"
           box (15.00, 36.42) 240.12 × 32.42 main.fol:56:1 baselines 11.61..27.82
-            box (0.00, 0.00) 240.12 × 32.42 main.fol:56:3 baselines 11.61..27.82
-              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 10.19 3 glyph(s) "2.\u{a0}"
-              text (10.19, 11.61) SourceSerif4-Regular 10.00 w 229.93 52 glyph(s) "A stone is thrown horizontally from a cliff and lands"
+            box (15.00, 0.00) 225.12 × 32.42 main.fol:56:3 baselines 11.61..27.82
+              text (-15.00, 11.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
+              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 225.12 52 glyph(s) "A stone is thrown horizontally from a cliff and lands"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 140.74 34 glyph(s) "3.0 s later. How high is the cliff?"
           box (15.00, 72.84) 240.12 × 31.17 main.fol:57:1 baselines 11.61..27.82
-            box (0.00, 0.00) 240.12 × 31.17 main.fol:57:3 baselines 11.61..27.82
-              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 11.27 3 glyph(s) "3.\u{a0}"
-              text (11.27, 11.61) SourceSerif4-Regular 10.00 w 228.85 48 glyph(s) "Explain why the time of flight does not depend on"
+            box (15.00, 0.00) 225.12 × 31.17 main.fol:57:3 baselines 11.61..27.82
+              text (-15.00, 11.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "3.\u{a0}"
+              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 225.12 48 glyph(s) "Explain why the time of flight does not depend on"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 94.05 21 glyph(s) "the horizontal speed."
 page 4 419.53 × 595.28, 66 line(s)
-  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 13.05..344.14
-    box (0.00, 0.00) 328.82 × 387.39 main.fol:1:2 baselines 13.05..344.14
-      box (0.00, 0.00) 328.82 × 387.39 main.fol:13:1 baselines 13.05..344.14
-        box (0.00, 0.00) 328.82 × 387.39 main.fol:59:2 baselines 13.05..344.14
-          box (0.00, 0.00) 328.82 × 387.39 main.fol:59:2 baselines 13.05..344.14
-            box (0.00, 0.00) 102.05 × 387.39 baselines 13.05..361.18
-              box (0.00, 0.00) 102.05 × 387.39 baselines 13.05..361.18
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 13.05..358.98
+    box (0.00, 0.00) 328.82 × 385.87 main.fol:1:2 baselines 13.05..358.98
+      box (0.00, 0.00) 328.82 × 385.87 main.fol:13:1 baselines 13.05..358.98
+        box (0.00, 0.00) 328.82 × 385.87 main.fol:59:2 baselines 13.05..358.98
+          box (0.00, 0.00) 328.82 × 385.87 main.fol:59:2 baselines 13.05..358.98
+            box (0.00, 0.00) 102.05 × 385.87 baselines 13.05..361.18
+              box (0.00, 0.00) 102.05 × 385.87 baselines 13.05..361.18
                 box (0.00, 0.00) 102.05 × 364.19 baselines 13.05..361.18
                   box (0.00, 0.00) 102.05 × 364.19 main.fol:60:1 baselines 13.05..361.18
                     box (0.00, 0.00) 102.05 × 18.52 main.fol:60:1 baselines 13.05..13.05 keep penalty 10000
@@ -306,7 +306,7 @@ page 4 419.53 × 595.28, 66 line(s)
                           text (0.00, 10.57) SourceSerif4-Regular 9.00 w 88.55 20 glyph(s) "the time from launch"
                           text (0.00, 25.41) SourceSerif4-Regular 9.00 w 43.15 11 glyph(s) "to landing."
                           text (43.15, 23.21) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "2"
-                          box (-13.50, 154.72) 102.05 × 12.38 main.fol:68:52 baselines 9.70..9.70
+                          box (-13.50, 153.20) 102.05 × 12.38 main.fol:68:52 baselines 9.70..9.70
                             box (0.00, 0.00) 102.05 × 12.38 main.fol:68:61 baselines 9.70..9.70
                               text (0.00, 7.25) SourceSerif4-Regular 7.00 w 5.13 2 glyph(s) "2\u{a0}"
                               text (5.13, 9.70) SourceSerif4-Regular 8.00 w 59.10 16 glyph(s) "On level ground."
@@ -323,12 +323,12 @@ page 4 419.53 × 595.28, 66 line(s)
                           text (0.00, 10.57) SourceSerif4-Regular 9.00 w 88.55 20 glyph(s) "motion under gravity"
                           text (0.00, 25.41) SourceSerif4-Regular 9.00 w 88.55 20 glyph(s) "alone, with no other"
                           text (0.00, 40.25) SourceSerif4-Regular 9.00 w 23.21 6 glyph(s) "force."
-                shape (0.00, 372.01) M(0.00, 0.00) L(34.02, 0.00) stroke #000000ff 0.50 Butt Miter
-            box (113.39, 0.00) 102.05 × 387.39 baselines 9.32..345.94
-              box (0.00, 0.00) 102.05 × 387.39 baselines 9.32..345.94
-                box (0.00, 0.00) 102.05 × 348.96 baselines 9.32..345.94
-                  box (0.00, 0.00) 102.05 × 348.96 main.fol:60:1 baselines 9.32..345.94
-                    box (0.00, 0.00) 102.05 × 348.96 main.fol:62:1 baselines 9.32..345.94
+                shape (0.00, 370.49) M(0.00, 0.00) L(34.02, 0.00) stroke #000000ff 0.50 Butt Miter
+            box (113.39, 0.00) 102.05 × 385.87 baselines 9.32..331.10
+              box (0.00, 0.00) 102.05 × 385.87 baselines 9.32..331.10
+                box (0.00, 0.00) 102.05 × 334.12 baselines 9.32..331.10
+                  box (0.00, 0.00) 102.05 × 334.12 main.fol:60:1 baselines 9.32..331.10
+                    box (0.00, 0.00) 102.05 × 334.12 main.fol:62:1 baselines 9.32..331.10
                       box (13.50, 0.00) 88.55 × 59.91 main.fol:74:1 baselines 9.32..55.64
                         box (0.00, 0.00) 88.55 × 13.59 main.fol:74:1 baselines 9.32..9.32
                           text (0.00, 9.32) SourceSerif4-Bold 9.00 w 57.47 14 glyph(s) "Air resistance"
@@ -344,7 +344,7 @@ page 4 419.53 × 595.28, 66 line(s)
                           text (0.00, 25.41) SourceSerif4-Regular 9.00 w 88.55 23 glyph(s) "follows when the air is"
                           text (0.00, 40.25) SourceSerif4-Regular 9.00 w 33.85 8 glyph(s) "ignored."
                           text (33.85, 38.05) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "3"
-                          box (-13.50, 278.29) 102.05 × 28.55 main.fol:76:69 baselines 9.70..25.87
+                          box (-13.50, 276.77) 102.05 × 28.55 main.fol:76:69 baselines 9.70..25.87
                             box (0.00, 0.00) 102.05 × 28.55 main.fol:76:78 baselines 9.70..25.87
                               text (0.00, 7.25) SourceSerif4-Regular 7.00 w 7.11 2 glyph(s) "3\u{a0}"
                               text (7.11, 9.70) SourceSerif4-Regular 8.00 w 82.35 20 glyph(s) "A curve of the form "
@@ -380,31 +380,31 @@ page 4 419.53 × 595.28, 66 line(s)
                           text (0.00, 55.09) SourceSerif4-Regular 9.00 w 85.74 18 glyph(s) "when the air is ig"
                           text (85.74, 55.09) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
                           text (0.00, 69.93) SourceSerif4-Regular 9.00 w 26.50 6 glyph(s) "nored."
-                      box (13.50, 289.05) 88.55 × 59.91 main.fol:82:1 baselines 10.57..56.89
+                      box (13.50, 289.05) 88.55 × 45.07 main.fol:82:1 baselines 10.57..42.05
                         box (0.00, 0.00) 88.55 × 14.84 main.fol:82:1 baselines 10.57..10.57
                           text (0.00, 10.57) SourceSerif4-Bold 9.00 w 66.97 17 glyph(s) "Vertical velocity"
-                        box (0.00, 16.64) 88.55 × 43.27 main.fol:82:22 baselines 10.57..40.25
+                        box (0.00, 16.64) 88.55 × 28.43 main.fol:82:22 baselines 10.57..25.41
                           text (0.00, 10.57) SourceSerif4-Regular 9.00 w 88.55 16 glyph(s) "the component of"
                           text (0.00, 25.41) SourceSerif4-Regular 9.00 w 88.55 21 glyph(s) "the velocity upwards,"
-                          text (0.00, 40.25) SourceSerif4-Regular 9.00 w 88.55 20 glyph(s) "which changes by the"
-                shape (0.00, 355.84) M(0.00, 0.00) L(34.02, 0.00) stroke #000000ff 0.50 Butt Miter
-            box (226.77, 0.00) 102.05 × 347.16 baselines 9.32..344.14
-              box (0.00, 0.00) 102.05 × 347.16 baselines 9.32..344.14
-                box (0.00, 0.00) 102.05 × 347.16 baselines 9.32..344.14
-                  box (0.00, 0.00) 102.05 × 347.16 main.fol:60:1 baselines 9.32..344.14
-                    box (0.00, 0.00) 102.05 × 347.16 main.fol:62:1 baselines 9.32..344.14
-                      box (13.50, 0.00) 88.55 × 28.43 main.fol:82:1 baselines 9.32..24.16
-                        box (0.00, 0.00) 88.55 × 28.43 main.fol:82:22 baselines 9.32..24.16
-                          text (0.00, 9.32) SourceSerif4-Regular 9.00 w 88.55 20 glyph(s) "acceleration of free"
-                          text (0.00, 24.16) SourceSerif4-Regular 9.00 w 70.37 18 glyph(s) "fall every second."
-                      box (13.50, 32.43) 88.55 × 61.16 main.fol:84:1 baselines 10.57..56.89
+                shape (0.00, 354.32) M(0.00, 0.00) L(34.02, 0.00) stroke #000000ff 0.50 Butt Miter
+            box (226.77, 0.00) 102.05 × 362.00 baselines 9.32..358.98
+              box (0.00, 0.00) 102.05 × 362.00 baselines 9.32..358.98
+                box (0.00, 0.00) 102.05 × 362.00 baselines 9.32..358.98
+                  box (0.00, 0.00) 102.05 × 362.00 main.fol:60:1 baselines 9.32..358.98
+                    box (0.00, 0.00) 102.05 × 362.00 main.fol:62:1 baselines 9.32..358.98
+                      box (13.50, 0.00) 88.55 × 43.27 main.fol:82:1 baselines 9.32..39.00
+                        box (0.00, 0.00) 88.55 × 43.27 main.fol:82:22 baselines 9.32..39.00
+                          text (0.00, 9.32) SourceSerif4-Regular 9.00 w 88.55 20 glyph(s) "which changes by the"
+                          text (0.00, 24.16) SourceSerif4-Regular 9.00 w 88.55 20 glyph(s) "acceleration of free"
+                          text (0.00, 39.00) SourceSerif4-Regular 9.00 w 70.37 18 glyph(s) "fall every second."
+                      box (13.50, 47.27) 88.55 × 61.16 main.fol:84:1 baselines 10.57..56.89
                         box (0.00, 0.00) 88.55 × 14.84 main.fol:84:1 baselines 10.57..10.57
                           text (0.00, 10.57) SourceSerif4-Bold 9.00 w 55.57 12 glyph(s) "Launch angle"
                         box (0.00, 16.64) 88.55 × 44.52 main.fol:84:17 baselines 10.57..40.25
                           text (0.00, 10.57) SourceSerif4-Regular 9.00 w 88.55 19 glyph(s) "the angle above the"
                           text (0.00, 25.41) SourceSerif4-Regular 9.00 w 88.55 21 glyph(s) "horizontal at which a"
                           text (0.00, 40.25) SourceSerif4-Regular 9.00 w 71.07 19 glyph(s) "projectile sets off."
-                      box (13.50, 97.58) 88.55 × 61.16 main.fol:86:1 baselines 10.57..56.89
+                      box (13.50, 112.42) 88.55 × 61.16 main.fol:86:1 baselines 10.57..56.89
                         box (0.00, 0.00) 88.55 × 14.84 main.fol:86:1 baselines 10.57..10.57
                           text (0.00, 10.57) SourceSerif4-Bold 9.00 w 57.08 12 glyph(s) "Displacement"
                         box (0.00, 16.64) 88.55 × 44.52 main.fol:86:17 baselines 10.57..40.25
@@ -412,7 +412,7 @@ page 4 419.53 × 595.28, 66 line(s)
                           text (0.00, 25.41) SourceSerif4-Regular 9.00 w 85.74 22 glyph(s) "start in a given direc"
                           text (85.74, 25.41) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
                           text (0.00, 40.25) SourceSerif4-Regular 9.00 w 18.70 5 glyph(s) "tion."
-                      box (13.50, 162.74) 88.55 × 120.51 main.fol:88:1 baselines 10.57..116.25
+                      box (13.50, 177.58) 88.55 × 120.51 main.fol:88:1 baselines 10.57..116.25
                         box (0.00, 0.00) 88.55 × 29.68 main.fol:88:1 baselines 10.57..25.41
                           text (0.00, 10.57) SourceSerif4-Bold 9.00 w 88.55 20 glyph(s) "Acceleration of free"
                           text (0.00, 25.41) SourceSerif4-Bold 9.00 w 13.85 4 glyph(s) "fall"
@@ -424,7 +424,7 @@ page 4 419.53 × 595.28, 66 line(s)
                           text (85.74, 55.09) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
                           text (0.00, 69.93) SourceSerif4-Regular 9.00 w 88.55 19 glyph(s) "ond per second near"
                           text (0.00, 84.77) SourceSerif4-Regular 9.00 w 40.00 10 glyph(s) "the Earth."
-                      box (13.50, 287.25) 88.55 × 59.91 main.fol:90:1 baselines 10.57..56.89
+                      box (13.50, 302.09) 88.55 × 59.91 main.fol:90:1 baselines 10.57..56.89
                         box (0.00, 0.00) 88.55 × 14.84 main.fol:90:1 baselines 10.57..10.57
                           text (0.00, 10.57) SourceSerif4-Bold 9.00 w 40.67 9 glyph(s) "Resolving"
                         box (0.00, 16.64) 88.55 × 43.27 main.fol:90:14 baselines 10.57..40.25

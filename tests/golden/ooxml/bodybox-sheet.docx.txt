@@ -234,7 +234,7 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="300" w:left="600"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">An item</w:t>
@@ -279,7 +279,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">An item in a column, whose figure stands in the middle of the column.</w:t>
@@ -300,7 +300,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Another item, long enough to take the text into the next column and to show the item’s indent beside the figure.</w:t>

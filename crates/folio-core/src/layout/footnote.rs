@@ -114,7 +114,8 @@ pub(super) struct NoteRun<'a> {
     /// band's leaf in the flow, the cells and leaves that lead to the line,
     /// the line, and the anchor's place in it. The notes of a band are in
     /// this order, which is the order of their numbers, whichever part of
-    /// the band reads them (SPEC §7.4).
+    /// the band reads them (SPEC §7.4). Those of a paragraph with floats
+    /// beside it, and of those floats, are in the order of its text.
     key: Option<BandKey>,
     /// Whether it is anchored in a float placed on the page (D-80-4): it is
     /// drawn in the body, and where it cannot start it waits for the next
@@ -283,8 +284,32 @@ impl<'a> NoteSet<'a> {
                 && (at < range.end || at == range.start)
                 && !(body.is_main() && anchor.note.margin.is_some())
             {
-                self.push(&anchor.note, State::START, Some(k));
+                // Among the notes of the floats beside it, in the order of
+                // the text (D-1778-1).
+                if body.flow.items[leaf.item].wraps.is_empty() {
+                    self.push(&anchor.note, State::START, Some(k));
+                } else {
+                    self.insert(&anchor.note, k, (leaf.item, Vec::new(), 0, at));
+                }
             }
+        }
+    }
+
+    /// Adds the notes of a `wrap` float placed beside the paragraph that is
+    /// leaf `item` of the flow and starts at leaf `k` of the body's run,
+    /// whose anchor is at `at` in its text: before the notes of the lines
+    /// after the anchor, which are read later (D-1778-1).
+    pub(super) fn beside(
+        &mut self,
+        notes: &'a EcoVec<Arc<Note>>,
+        k: usize,
+        item: usize,
+        at: usize,
+    ) {
+        let from = self.runs.len();
+        self.float(notes, k);
+        for run in &mut self.runs[from..] {
+            run.key = Some((item, Vec::new(), 0, at));
         }
     }
 

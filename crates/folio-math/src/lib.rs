@@ -32,7 +32,8 @@
 //! | lines with alignment points | `m:eqArr` with `&` in its runs |
 //!
 //! A PDF `Formula` is described by [`Formula::reading`], a linear reading
-//! of the tree in the style of native math (see [`reading`]).
+//! of the tree in the style of native math (see [`reading`]), and holds,
+//! under PDF/UA-2, the tree as presentation MathML (see [`mathml`]).
 //!
 //! Every node keeps the span of the source it came from, so errors,
 //! span maps and the editor can point at it. Rows cache their hash and
@@ -42,6 +43,7 @@
 #![forbid(unsafe_code)]
 
 pub mod layout;
+pub mod mathml;
 pub mod number;
 pub mod reading;
 pub mod speech;
@@ -71,6 +73,9 @@ pub use unicode_math_class::MathClass;
 pub struct Formula {
     lines: EcoVec<Line>,
     depth: u32,
+    size: u64,
+    text_len: u64,
+    display_style: bool,
 }
 
 impl Formula {
@@ -78,7 +83,64 @@ impl Formula {
     pub fn new(lines: impl IntoIterator<Item = Line>) -> Self {
         let lines: EcoVec<Line> = lines.into_iter().collect();
         let depth = lines.iter().map(|line| line.row.depth()).max().unwrap_or(0);
-        Self { lines, depth }
+        let (size, text_len) = lines.iter().fold((0u64, 0u64), |(size, text_len), line| {
+            (
+                size.saturating_add(line.row.size()),
+                text_len.saturating_add(line.row.text_len()),
+            )
+        });
+        Self {
+            lines,
+            depth,
+            size,
+            text_len,
+            display_style: false,
+        }
+    }
+
+    /// The number of nodes in its lines ([`Row::size`]), in constant time.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// The bytes of text in its lines ([`Row::text_len`]), in constant time.
+    pub fn text_len(&self) -> u64 {
+        self.text_len
+    }
+
+    /// The formula, asking for display style where it is inline, or not.
+    pub fn with_display_style(mut self, display_style: bool) -> Self {
+        self.display_style = display_style;
+        self
+    }
+
+    /// Whether the formula asks to be set in display style where it is
+    /// inline, as LaTeX's `\displaystyle` does (D-1333-2). A display is
+    /// set in it anyway.
+    pub fn display_style(&self) -> bool {
+        self.display_style
+    }
+
+    /// Whether display style sets the formula visibly larger than text
+    /// style: it has a fraction, a binomial, a large operator, limits, a
+    /// matrix or cases outside its scripts.
+    pub fn differs_in_display_style(&self) -> bool {
+        fn row(row: &Row) -> bool {
+            row.nodes().iter().any(node)
+        }
+        fn node(node: &Node) -> bool {
+            match node {
+                Node::Frac(frac) if !frac.linear => true,
+                Node::Binom(_) | Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) => true,
+                Node::Symbol(atom) => atom.class == MathClass::Large,
+                Node::Attach(attach) => match attach.base.single() {
+                    Some(Node::Operator(op)) => op.limits,
+                    _ => row(&attach.base),
+                },
+                node => node.rows().into_iter().any(row),
+            }
+        }
+        self.lines.iter().any(|line| row(&line.row))
     }
 
     /// The numbers scripts placed in the formula ([`Node::Script`]), in
@@ -106,6 +168,7 @@ impl Formula {
             row: line.row.with_forms(&mut choose),
             ..line.clone()
         }))
+        .with_display_style(self.display_style)
     }
 
     /// The formula with the numbers scripts placed in it replaced: `f` is
@@ -120,6 +183,7 @@ impl Formula {
             row: line.row.replace_scripts(&mut index, &mut f),
             ..line.clone()
         }))
+        .with_display_style(self.display_style)
     }
 
     /// A formula of one line, without a label.
@@ -212,8 +276,8 @@ pub struct Label {
 /// A sequence of nodes, set one after another: the body of a formula, a
 /// fraction's numerator, an attachment, an argument.
 ///
-/// A row caches its hash, its depth and the number of nodes it holds,
-/// counting those of the rows inside, so that hashing a row takes time in
+/// A row caches its hash, its depth, and the number of nodes and the length
+/// of the text it holds, counting those of the rows inside, so that hashing a row takes time in
 /// its own length only. It shares its nodes, and nodes share their parts,
 /// so cloning is cheap.
 #[derive(Clone)]
@@ -221,6 +285,7 @@ pub struct Row {
     nodes: EcoVec<Node>,
     depth: u32,
     size: u64,
+    text_len: u64,
     hash: u64,
     has_vector: bool,
     has_script: bool,
@@ -244,15 +309,15 @@ impl Row {
         let size = nodes.iter().fold(nodes.len() as u64, |size, node| {
             size.saturating_add(node.size())
         });
+        let mut text_len = 0u64;
         let (mut has_vector, mut has_script, mut has_forms) = (false, false, false);
         for node in nodes.iter() {
+            text_len = text_len.saturating_add(node.own_text().len() as u64);
             has_vector |= matches!(node, Node::Vector(_));
             has_script |= matches!(node, Node::Script(_));
             has_forms |= matches!(node, Node::Call(call) if !call.forms.is_empty());
-            if has_vector && has_script && has_forms {
-                break;
-            }
             for row in node.rows() {
+                text_len = text_len.saturating_add(row.text_len);
                 has_vector |= row.has_vector;
                 has_script |= row.has_script;
                 has_forms |= row.has_forms;
@@ -264,6 +329,7 @@ impl Row {
             nodes,
             depth,
             size,
+            text_len,
             hash: hasher.finish(),
             has_vector,
             has_script,
@@ -292,6 +358,15 @@ impl Row {
     /// walking the whole tree costs.
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    /// The bytes of text in the row's nodes ([`Node::own_text`]) and in the
+    /// rows inside it, counting shared rows as often as they occur
+    /// (saturating). Nodes share their text, so a row can hold far more than
+    /// the memory it takes; this measures what setting it costs. Cached, so
+    /// this takes constant time.
+    pub fn text_len(&self) -> u64 {
+        self.text_len
     }
 
     /// Whether the row or a row inside it holds a [`Node::Vector`]. Cached,
@@ -657,6 +732,20 @@ impl Node {
             Self::Script(script) => script.span,
             Self::Call(call) => call.span,
             Self::CallArg(arg) => arg.span,
+        }
+    }
+
+    /// The text the node itself holds, without that of its rows: an atom's
+    /// text or a named operator's name, and nothing for any other node.
+    pub fn own_text(&self) -> &str {
+        match self {
+            Self::Ident(atom)
+            | Self::Number(atom)
+            | Self::Symbol(atom)
+            | Self::Text(atom)
+            | Self::Middle(atom) => &atom.text,
+            Self::Operator(op) => &op.name,
+            _ => "",
         }
     }
 
@@ -1878,6 +1967,27 @@ mod tests {
             state.finish()
         };
         assert_eq!(hash(&a), hash(&b));
+    }
+
+    #[test]
+    fn rows_count_shared_text_as_often_as_it_occurs() {
+        let operator = Node::Operator(Operator {
+            name: "lim".into(),
+            limits: true,
+            span: Span::detached(),
+        });
+        let text = Node::text("ab".repeat(50).into(), Span::detached());
+        let row = Row::new([ident("α"), operator, text]);
+        assert_eq!(row.text_len(), 2 + 3 + 100);
+        // Side by side, and in the rows of a node.
+        let flat = Row::new(row.nodes().iter().chain(row.nodes()).cloned());
+        assert_eq!(flat.text_len(), 210);
+        let mut nested = Row::new([ident("x"), frac(row.clone(), flat)]);
+        assert_eq!(nested.text_len(), 1 + 105 + 210);
+        for _ in 0..64 {
+            nested = Row::new([frac(nested.clone(), nested)]);
+        }
+        assert_eq!(nested.text_len(), u64::MAX);
     }
 
     #[test]

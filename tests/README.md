@@ -68,7 +68,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 | On a branch that changes what a frame of the live target evaluates (`#animate` frames, live regions' update path); in the passes of the live epics | `scripts/bench.sh --live` | The same for the group `live`: one frame of the acceptance lesson's animation and of its live region at a new value (#1307). |
 | On a schedule (nightly or weekly) | `scripts/fuzz.sh [seconds]` | The fuzz smoke job: each target for 60 s by default. Needs nightly Rust and `cargo-fuzz`. |
 | Nightly, on the reference machine; on a branch that is performance work; and on main at the end of each epic | `scripts/bench.sh --wall` | Wall-clock times of the M0 exit check (gated: 200 ms), the M1 exit check through `folio watch` (gated: 80 ms) and of the reference document against the targets of SPEC §14.1 (reported). |
-| After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
+| After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's profile of the PDF/UA part each PDF claims and text extraction; with `--ua2` every project as PDF/UA-2 (`tests/pdf/README.md`). |
 | After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
 | When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
 | At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the recorded digests on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
@@ -82,7 +82,7 @@ failure is reproduced locally by the command in the table:
 
 | Job | Command | Steps |
 | --- | --- | --- |
-| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces |
+| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces, RustSec advisories against the crates of `third_party/` |
 | clippy and rustdoc | `scripts/check.sh --only lint` | clippy, rustdoc |
 | build and test | `scripts/check.sh --only test` | the TypeScript packages and Folio Studio, the build of every target, every test in its per-PR form, Studio in Electron and the browser tests in Chromium among them |
 | WebAssembly | `scripts/check.sh --only wasm` | the wasm32 builds, the module in Chromium against the native digests |
@@ -94,13 +94,33 @@ the Rust version `RUST_TOOLCHAIN` names in the workflow; raise it there,
 with the lints a newer clippy brings fixed in the same pull request. Tests
 that are skipped where a tool is missing must run there, so the jobs fail
 when Playwright, its Chromium, Electron, `xvfb-run`, LibreOffice or
-Poppler is missing.
+Poppler is missing. Ubuntu's packages are installed by
+`.github/scripts/apt-install.sh`, which gives up on a slow mirror and
+tries the next.
 
 Before a push, run `cargo fmt --all --check`, clippy on the crates you
-changed and the tests your change affects. CI has no Windows, macOS or
-aarch64 job and does not run the other rows of the table above: the full
-tests, the benchmarks, fuzzing, `tests/pdf/corpus.py` and
-`tests/office/check.py`. Run those locally when the table says so.
+changed and the tests your change affects. On Windows and macOS, CI runs
+only Folio Studio's tests (below), it has no aarch64 Linux job, and it does
+not run the other rows of the table above: the full tests, the benchmarks,
+fuzzing, `tests/pdf/corpus.py` and `tests/office/check.py`. Run those
+locally when the table says so.
+
+Two more workflows run Folio Studio on Windows and macOS. On Windows they
+run on every push to `main` that concerns them and on the pull requests
+that change what they check, so that other pull requests do not wait for
+them:
+
+| Workflow | On pull requests that change | What it does |
+| --- | --- | --- |
+| `studio.yml` | `studio/`, `packages/` | the TypeScript packages' checks, then `cargo test -p folio-node --all-features --test it studio`: Studio's smoke test and its end-to-end tests (`studio/e2e`) in Electron |
+| `studio-installers.yml` | Studio's packaging, `scripts/addon/` | the unsigned installer built, installed on the runner and opened on the acceptance exam (`studio/scripts/check-package.mjs`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
+
+A pull request on which they run merges when they passed too.
+
+On macOS both run once a day on `main`, and by hand (*Run workflow* on the
+Actions page). GitHub has few macOS runners and cancels a job that finds
+none in a quarter of an hour, so a macOS run never holds back a merge: one
+that was cancelled says nothing, and one that failed is filed as a bug.
 
 ### Per-PR and full tests
 
@@ -250,8 +270,8 @@ since an edit inside an instance's markup gives it a new location; a
 
 ## Office checks
 
-Hosted CI runs only the normal test suite and has no Windows runner (SPEC
-§14.2, decision D-88-1), so the Office checks run in three places:
+Hosted CI runs only the normal test suite and has no Windows runner with
+Office (SPEC §14.2, decision D-88-1), so the Office checks run in three places:
 
 - **Golden files**, in the normal test suite: `cargo test -p folio-testkit
   --test it golden::ooxml` normalises every DOCX and PPTX output of every
@@ -464,6 +484,13 @@ with `cargo fuzz`, and runs each in turn. The targets' bodies are in
 | `lockfile` | Reading a `folio.lock` beside a fixed manifest finishes without a panic, and a valid one compiles. |
 | `wire` | Decoding a display list message of `folio-render`'s wire format finishes without a panic, and what decodes encodes to a message that decodes to the same. |
 | `tex` | Reading the body of a LaTeX equation (`$:tex …$`) into the math tree finishes without a panic, within the nesting limit, and every error of the build points into the file. |
+| `omml` | A LaTeX formula, in the line and as a display, is written to Word and PowerPoint as Office Math whose every part is well-formed XML. |
+| `image` | An image file of any bytes is read, written to PDF (embedded, or converted under PDF/UA) and rendered without a panic. |
+| `template` | A Word or PowerPoint template of any bytes is read, and a document written on a Word one, without a panic. |
+| `data` | A script reads a data file as text, JSON, TOML, CSV, YAML, BibTeX or CSL-JSON (the first byte chooses), and a bibliography is listed, without a panic. |
+| `font` | A document set in a project font of any bytes goes to PDF, to Word with its fonts embedded and to page images without a panic. |
+| `package` | A package's `folio-package.toml`, entry file and the document that uses it (separated by NUL bytes) check without a panic. |
+| `portable` | The zip of a portable project is read without a panic; what reads packs to the same files again and is imported, with every build and the leak check. |
 
 An input of `differential` is a project (by index, or `@name\0`) and up
 to six edits of five bytes, `[file, lo, hi, len, snippet]`

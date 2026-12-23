@@ -251,8 +251,8 @@ impl Hash for Pages {
     }
 }
 
-/// The most `space-scale` multiplies an answer's height by: more is
-/// taken as this, and the space fits the body anyway.
+/// The most `space-scale` and `space-allowance` multiply a space by, each:
+/// more is taken as this, and the space fits the body anyway.
 pub const MAX_ANSWER_SCALE: f64 = 100.0;
 
 /// The height layout gave a block whose content `hidden` or `space`
@@ -651,6 +651,10 @@ struct PageOut {
     queue: EcoVec<Carried>,
     /// The source of a footnote that overflows the page, and by how much.
     note_overflow: Option<(Span, Abs)>,
+    /// How tall the notes at its foot are with the separator.
+    notes_height: Abs,
+    /// Whether a layout container on it left out notes of its regions.
+    notes_left: bool,
     /// What else the page reports as `page-overflow` warnings: problems of
     /// the layout containers on it (SPEC §3.3) and page breaks it could not
     /// make, each with its source.
@@ -676,9 +680,14 @@ struct PageOut {
     cost: u64,
     /// The height of the page's last line of text, zero where it has none.
     last_line: Abs,
+    /// The leading of that line's paragraph.
+    last_leading: Option<Abs>,
     /// The sidenotes anchored on the page, set in its margin column, each
-    /// with its anchor line's baseline from the top of the body (SPEC §7.6).
-    margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
+    /// with the heights of its anchor line from the top of the body (SPEC §7.6).
+    margin: EcoVec<(Arc<super::flow::Note>, super::flow::Level)>,
+    /// The first baseline of the leaves its request seeks
+    /// ([`PageRequest::sought`](run::PageRequest::sought)).
+    point: Option<Abs>,
     /// The margin figures anchored on the page that reach into the body
     /// (`bleed`, SPEC §7.6): the margin column sets them where their
     /// anchors put them, as the text beside them wraps around them.
@@ -857,7 +866,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
-    let containers = Containers::new(host.as_ref(), styled);
+    let containers = Containers::new(host.as_ref(), styled, build.target(db));
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
@@ -1002,6 +1011,26 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_code(codes::NOTE_DISPLACED)
                 .with_hint("anchor the note outside the wide block, or before it"),
             );
+        }
+        // Each note once, however often its element is made.
+        let mut seen = HashSet::new();
+        for (span, part) in &placements.margin_no_part {
+            if seen.insert((*span, part)) {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        *span,
+                        eco_format!(
+                            "this element has no part `{part}` in a block of its own, which its \
+                             `align-point` names, so it stands by its first baseline"
+                        ),
+                    )
+                    .with_code(codes::ALIGN_POINT)
+                    .with_hint(eco_format!(
+                        "give it a `{part}`, or set another `align-point` for it"
+                    )),
+                );
+            }
         }
         for span in &placements.margin_lost {
             diag::report(
@@ -1272,6 +1301,7 @@ pub fn slide_step_pages(
 
 /// What a step of a slide leaves out of the slide's pages (SPEC §10.1): what
 /// it hides, and the text after the pauses it has not reached.
+#[derive(Debug)]
 pub(crate) struct StepHides {
     hidden: HashSet<Location>,
     after_pause: AfterPause,
@@ -1357,7 +1387,7 @@ pub fn page_backdrop_pieces(
             cache: db.layout_cache(),
             shared: &cache.shared,
             now: cache.now(),
-            containers: &Containers::new(host.as_ref(), styled),
+            containers: &Containers::new(host.as_ref(), styled, build.target(db)),
         },
         host: host.as_ref(),
         call: None,
@@ -2775,7 +2805,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         styled,
         furnish: Some(&furnish),
         backdrop: Some(&backdrop),
-        containers: &Containers::new(host.as_ref(), styled),
+        containers: &Containers::new(host.as_ref(), styled, build.target(db)),
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
@@ -2926,7 +2956,10 @@ fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
         .iter()
         .filter_map(|(name, value)| {
             let text = match value {
-                crate::eval::Value::Content(content) => crate::model::reading(db, build, content),
+                crate::eval::Value::Content(content) => {
+                    let at = crate::style::TextPlace::new(root.location, name);
+                    crate::model::reading(db, build, &at, content)
+                }
                 crate::eval::Value::Str(text) => text.clone(),
                 _ => return None,
             };
@@ -2998,7 +3031,10 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
         .iter()
         .map(|section| {
             let text = match headings.get(&section.heading).and_then(|h| h.field("body")) {
-                Some(crate::eval::Value::Content(body)) => crate::model::reading(db, build, body),
+                Some(crate::eval::Value::Content(body)) => {
+                    let at = crate::style::TextPlace::new(section.heading, "body");
+                    crate::model::reading(db, build, &at, body)
+                }
                 _ => EcoString::new(),
             };
             let words: Vec<&str> = text
@@ -3024,7 +3060,10 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
             .fields
             .iter()
             .filter(|(name, _)| crate::pipeline::slides::is_own_field(schema, name))
-            .filter_map(|(name, value)| Some((name.clone(), slide_value(db, build, value)?)))
+            .filter_map(|(name, value)| {
+                let at = crate::style::TextPlace::new(start, name);
+                Some((name.clone(), slide_value(db, build, &at, value)?))
+            })
             .collect()
     };
     Some(super::furniture::DeckSections::new(
@@ -3034,11 +3073,16 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
 
 /// A slide's field as furniture and packages read it (D-1638-1): content
 /// as its text on one line.
-fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Option<Value> {
+fn slide_value(
+    db: &dyn Db,
+    build: Build<'_>,
+    at: &crate::style::TextPlace<'_>,
+    value: &crate::eval::Value,
+) -> Option<Value> {
     use crate::eval::Value as V;
     Some(match value {
         V::Content(content) => {
-            let text = crate::model::reading(db, build, content);
+            let text = crate::model::reading(db, build, at, content);
             let words: Vec<&str> = text
                 .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
                 .filter(|w| !w.is_empty())
@@ -3052,7 +3096,7 @@ fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Opt
         V::Array(items) => Value::Array(
             items
                 .iter()
-                .filter_map(|item| slide_value(db, build, item))
+                .filter_map(|item| slide_value(db, build, at, item))
                 .collect(),
         ),
         _ => return None,
@@ -3289,7 +3333,7 @@ fn build_pages(
     // Pages count from 1, so the first is a right-hand page.
     let page_value = |name: &str| styled.page.value(props, super::builtin(props, name));
     let two_sided = spread::in_spreads(&styled.page, props);
-    let keeps_spreads = two_sided && spread::any_kept(&text.root, props);
+    let keeps_spreads = two_sided && spread::any_kept(text, props);
     let multiple = match page_value("page-count-multiple") {
         Some(Value::Int(n @ (2 | 4))) => *n as usize,
         _ => 1,
@@ -3395,6 +3439,7 @@ fn build_pages(
     // The margin notes set past a keepout (SPEC §7.6), and the blocks
     // that ask for a margin column their page does not have (§7.1).
     let mut margin_displaced: Vec<Span> = Vec::new();
+    let mut margin_no_part: Vec<(Span, Name)> = Vec::new();
     let mut unextended: Vec<Span> = Vec::new();
     let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
     // The paragraphs of each note, by index into the build's text, in the
@@ -3556,6 +3601,7 @@ fn build_pages(
             grid: page_master.grid,
             note_grid: page_master.note_grid,
             note: false,
+            sought: None,
             places_notes: true,
             outer_right: !page_master.inner_right,
             ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
@@ -3563,6 +3609,7 @@ fn build_pages(
             container_floats: None,
             column_breaks: false,
             until: None,
+            taller: None,
             align: input.slides.and_then(|slides| {
                 run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
             }),
@@ -3701,6 +3748,7 @@ fn build_pages(
                 &out.keepouts,
             );
             margin_displaced.extend(placed.displaced.iter().copied());
+            margin_no_part.extend(placed.no_part);
             let mut mixed = Fx::default();
             mixed.write_u64(body_hash);
             if let Some(group) = placed.group {
@@ -3726,11 +3774,12 @@ fn build_pages(
                 }
             }
             margin_markers = waiting;
-            for (note, baseline) in placed.moved {
+            for (note, line) in placed.moved {
                 margin_markers.push(margin::Pending {
                     note: note.location,
                     page: pages.len(),
-                    at: Point::new(column.origin.x, page_master.body.origin.y + baseline),
+                    at: Point::new(column.origin.x, page_master.body.origin.y + line.place()),
+                    text: line.text,
                     width: column.size.width,
                     style: &style.page,
                     // The marker stands clear of the notes the page sets
@@ -3833,6 +3882,13 @@ fn build_pages(
         } else {
             end
         };
+        // The `wrap` floats beside its paragraphs whose `align-point` names
+        // a part they do not have (SPEC §7.7).
+        for item in &flow.items[state.item.min(flow.items.len())..end.min(flow.items.len())] {
+            for float in item.wraps.iter().map(|w| &w.float) {
+                margin_no_part.extend(float.no_part.clone().map(|part| (float.span, part)));
+            }
+        }
         if track {
             if placed.len() <= current {
                 placed.resize_with(current + 1, Default::default);
@@ -4038,6 +4094,7 @@ fn build_pages(
         margin_lines,
         margin_errors,
         margin_displaced,
+        margin_no_part,
         unextended,
     };
     (pages, complete, placements)
@@ -4239,6 +4296,9 @@ pub(super) struct Placements {
     /// The margin notes set past a keepout, or below the block that
     /// reaches into the column beside their anchors (SPEC §7.6).
     pub margin_displaced: Vec<Span>,
+    /// The margin notes without the part that their `align-point` names,
+    /// each with its source and the part (SPEC §7.1).
+    pub margin_no_part: Vec<(Span, Name)>,
     /// The blocks that ask for a margin column a page they are on does
     /// not have on their side (SPEC §7.1).
     pub unextended: Vec<Span>,

@@ -328,6 +328,12 @@ pub(super) fn shift(slide: &mut DeckSlide, from: usize, by: usize) {
             shift(&mut timed.target);
         }
     }
+    for interactive in &mut slide.interactive {
+        shift(&mut interactive.trigger);
+        for animated in interactive.clicks.iter_mut().flatten() {
+            shift(&mut animated.target);
+        }
+    }
 }
 
 /// The primitives of a drawing that move, by their index in it: each

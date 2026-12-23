@@ -361,7 +361,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A ball rolls off a table 0.80 m high at </w:t>
@@ -386,7 +386,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A stone is thrown horizontally from a cliff and lands 3.0 s later. How high is the cliff?</w:t>
@@ -399,7 +399,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="300" w:left="600"/>
         <w:sectPr>
           <w:type w:val="continuous"/>
           <w:pgSz w:h="11906" w:w="8391"/>
@@ -421,7 +421,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal8"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Projectile</w:t>
@@ -429,7 +429,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">an object moving under gravity alone once it has been launched.</w:t>
@@ -438,7 +438,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Trajectory</w:t>
@@ -446,7 +446,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the path a projectile follows.</w:t>
@@ -455,7 +455,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Range</w:t>
@@ -463,7 +463,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the horizontal distance from launch to landing.</w:t>
@@ -472,7 +472,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Time of flight</w:t>
@@ -480,7 +480,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the time from launch to landing.</w:t>
@@ -495,7 +495,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Component</w:t>
@@ -503,7 +503,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the part of a vector along one direction.</w:t>
@@ -512,7 +512,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Free fall</w:t>
@@ -520,7 +520,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">motion under gravity alone, with no other force.</w:t>
@@ -529,7 +529,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Air resistance</w:t>
@@ -537,7 +537,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the force of the air on a moving object, against its motion.</w:t>
@@ -546,7 +546,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Parabola</w:t>
@@ -554,7 +554,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the curve a projectile follows when the air is ignored.</w:t>
@@ -569,7 +569,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Greatest height</w:t>
@@ -577,7 +577,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the height at which the vertical velocity is zero.</w:t>
@@ -586,7 +586,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Horizontal velocity</w:t>
@@ -594,7 +594,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the component of the velocity along the ground, constant when the air is ignored.</w:t>
@@ -603,7 +603,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Vertical velocity</w:t>
@@ -611,7 +611,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the component of the velocity upwards, which changes by the acceleration of free fall every second.</w:t>
@@ -620,7 +620,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Launch angle</w:t>
@@ -628,7 +628,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the angle above the horizontal at which a projectile sets off.</w:t>
@@ -637,7 +637,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Displacement</w:t>
@@ -645,7 +645,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the distance from the start in a given direction.</w:t>
@@ -654,7 +654,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Acceleration of free fall</w:t>
@@ -662,7 +662,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">the acceleration of an object falling under gravity alone, about 9.81 metres per second per second near the Earth.</w:t>
@@ -671,7 +671,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal9"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Resolving</w:t>
@@ -680,7 +680,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal10"/>
-        <w:ind w:left="360"/>
+        <w:ind w:left="270"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="11906" w:w="8391"/>

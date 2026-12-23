@@ -4,7 +4,7 @@
 use std::str::FromStr;
 use std::sync::Arc;
 
-use super::converter;
+use super::{converter, folio_work};
 use super::svgtree::{AId, EId, SvgNode};
 use crate::{ClipPath, Group, NonEmptyString, NonZeroRect, Transform, Units};
 
@@ -36,6 +36,12 @@ pub(crate) fn convert(
         if let Some(clip) = cache.clip_paths.get(node.element_id()) {
             return Some(clip.clone());
         }
+    }
+
+    // Folio: within limits (#1814).
+    let _inside = folio_work::inside(folio_work::LINK)?;
+    if !folio_work::element(&node) {
+        return None;
     }
 
     if units == Units::ObjectBoundingBox {

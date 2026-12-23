@@ -75,6 +75,10 @@ fn built(built: host::Built) -> JsValue {
     set(&object, "hasErrors", built.has_errors);
     set(&object, "diagnostics", built.diagnostics);
     set(&object, "report", optional_string(built.report));
+    // Paths and names, which always serialise.
+    if let Ok(files) = json(&built.files) {
+        set(&object, "files", files);
+    }
     object.into()
 }
 

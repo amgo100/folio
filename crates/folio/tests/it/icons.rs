@@ -380,7 +380,7 @@ fn item_with_icon(sheet: &str) -> (i64, i64, i64) {
 fn a_list_item_on_a_slide_has_its_bullet_then_its_icon_then_its_words() {
     // The bullet in the line, where the lines after the first start: the
     // text of the first line starts where the icon stands (#1728).
-    let (margin, indent, icon) = item_with_icon("");
+    let (margin, indent, icon) = item_with_icon("list-item { marker-position: inside; }\n");
     assert!(margin >= 0 && indent > 0, "{margin} {indent}");
     assert!(
         (margin + indent - icon).abs() <= 2,
@@ -401,7 +401,7 @@ fn list_items_in_columns_on_a_slide_are_indented_in_their_column() {
              #slide[\n#notes(class: \"two\")[\n{}]\n]\n",
             item.repeat(4)
         ),
-        ".two { columns: 2; column-gap: 24pt; }\n",
+        "list-item { marker-position: inside; }\n.two { columns: 2; column-gap: 24pt; }\n",
         "deck",
         Target::Pptx,
     );

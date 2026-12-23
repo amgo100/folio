@@ -364,12 +364,12 @@ fn element_text(
     let texts: Vec<String> = element
         .fields
         .iter()
-        .filter_map(|(_, value)| match value {
-            Value::Content(content) => Some(
-                folio_core::model::reading(db, build, content)
-                    .replace("\u{FFFC}", "")
-                    .to_string(),
-            ),
+        .filter_map(|(name, value)| match value {
+            Value::Content(content) => {
+                let at = folio_core::style::TextPlace::new(element.location, name);
+                let text = folio_core::model::reading(db, build, &at, content);
+                Some(text.replace("\u{FFFC}", "").to_string())
+            }
             _ => None,
         })
         .collect();

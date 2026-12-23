@@ -184,8 +184,9 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeObject", element, page, width); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
   marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
+  marginNotes() { return this.call<string[]>("marginNotes"); }
   noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
-  addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
+  addNote(page: number, x: number, y: number, kind: string) { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
   moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
   tableColumns(page: number, x: number, y: number) { return this.call<TableColumns | null>("tableColumns", page, x, y); }
   resizeColumn(grid: InstanceRef, page: number, edge: number, x: number) { return this.call<FloatChange>("resizeColumn", grid, page, edge, x); }
@@ -1027,6 +1028,8 @@ export class StudioWindow {
       }
     } else if (change.kind === "settings") {
       await this.settingsChanged();
+    } else if (change.kind === "files") {
+      this.refreshDataFiles();
     } else if (change.kind === "conflict") {
       this.status(`${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`);
     } else if (change.kind === "removed") {
@@ -1474,7 +1477,10 @@ export class StudioWindow {
   /** Whether the inspector's data files are being asked for, and whether to ask again then. */
   private dataFiles: "idle" | "asking" | "again" = "idle";
 
-  /** Gives the inspector the project's data files to pick from, once for edits that come together. */
+  /**
+   * Gives the inspector the project's data files to pick from and the Files
+   * tab its files, once for changes that come together.
+   */
   private refreshDataFiles(): void {
     if (this.dataFiles !== "idle") {
       this.dataFiles = "again";

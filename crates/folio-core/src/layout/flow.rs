@@ -36,17 +36,18 @@
 //! builder takes the cheapest break and reports the constraints it had to
 //! relax (SPEC §7.2).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, Em, FragmentItem, Location, Mark, Name, Paint, Point, Ratio, Size, SourceRef,
-    Stroke, Value,
+    Abs, Color, Em, Fragment, FragmentItem, Location, Mark, Name, Paint, Point, Ratio, Size,
+    SourceRef, Stroke, Value,
 };
 
 // `pub(super)` while `layout::math` still names the hasher through this module.
@@ -61,14 +62,14 @@ use super::grid::{GridLayout, MeasureCx, Measurer, Place, bands, total};
 use super::inline::InlineBox;
 use super::master::{
     AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
-    Rules, Sides, length, stroke,
+    Rules, Sides, length, space_allowance, space_scale, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
-use super::page::{MAX_ANSWER_SCALE, Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
+use super::page::{Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
-    SegmentMetrics,
+    PicturePlace, SegmentMetrics, text_heights,
 };
 use super::set::set_line;
 use super::{FaceMetrics, Room, input_with, paragraph_style};
@@ -445,6 +446,32 @@ pub(super) struct ParagraphInfo {
     pub run_ins: EcoVec<TextRunIn>,
 }
 
+impl ParagraphInfo {
+    /// Whether it holds a picture or drawing in `range` of its text.
+    fn has_picture(&self, range: &Range<usize>) -> bool {
+        self.picture(range).is_some()
+    }
+
+    /// The size of the tallest picture or drawing in `range`, where there
+    /// is one.
+    fn picture(&self, range: &Range<usize>) -> Option<ObjectMetrics> {
+        (self.objects.iter())
+            .filter(|o| o.is_picture() && range.contains(&o.at))
+            .map(|o| o.metrics.unwrap_or_default())
+            .max_by_key(|m| m.ascent)
+    }
+
+    /// Whether it holds a formula, or anything else but pictures and spaces
+    /// that is not text, in `range`.
+    fn has_formula(&self, range: &Range<usize>) -> bool {
+        self.objects.iter().any(|o| {
+            !o.is_picture()
+                && range.contains(&o.at)
+                && o.metrics.is_some_and(|m| m.ascent > Abs::zero())
+        })
+    }
+}
+
 /// `layout` on the lines of the space it lies over, where it lies over any.
 fn on_grid(grid: Option<&OnGrid>, layout: Arc<ParagraphLayout>) -> Arc<ParagraphLayout> {
     match grid {
@@ -484,6 +511,141 @@ pub(super) struct Note {
     /// For a sidenote, what places it in the margin column (SPEC §7.6);
     /// `None` for a footnote.
     pub margin: Option<MarginRules>,
+    /// The part its `align-point: baseline(..)` names, where it has none
+    /// of that name.
+    pub no_part: Option<Name>,
+}
+
+/// A part sought in the flow of an element: the element's instance, the
+/// part's name, and the leaves found.
+type SoughtPart = (Location, Name, Rc<Cell<Option<(usize, usize)>>>);
+
+/// The point of an element that is level with a point of what it stands
+/// beside (`align-point`, SPEC §7.1, D-965-2).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) enum AlignPoint {
+    /// The first baseline, or, between two blocks, the top where either
+    /// side is not text ([`Beside::level`]). A margin figure that starts
+    /// with a picture has [`Top`](Self::Top) instead (D-965-1).
+    Auto,
+    /// The top edge.
+    Top,
+    /// The middle.
+    Center,
+    /// The bottom edge.
+    Bottom,
+    /// The first baseline.
+    Baseline,
+    /// The first baseline of a part, whose leaves are these of the
+    /// element's flow.
+    Part(usize, usize),
+}
+
+/// The heights of a line, or of another leaf, that the points of an element
+/// beside it are level with (SPEC §7.1), from the top of the body.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Level {
+    /// The top of the line's capitals.
+    pub top: Abs,
+    /// Half the height of an "x" above the baseline.
+    pub middle: Abs,
+    /// The baseline.
+    pub baseline: Abs,
+    /// Whether it has a line of text; else a note whose `align-point` is
+    /// `auto` stands by its top.
+    pub text: bool,
+}
+
+impl Level {
+    /// A line known by its baseline alone.
+    pub(super) fn flat(y: Abs) -> Self {
+        Self {
+            top: y,
+            middle: y,
+            baseline: y,
+            text: true,
+        }
+    }
+
+    /// Line `line` of `info`, whose top is at `y`: the paragraph as it is
+    /// placed, whose pictures may have another size than in the flow.
+    pub(super) fn line(info: &ParagraphInfo, line: usize, y: Abs) -> Self {
+        let line = &info.layout.lines[line];
+        let baseline = y + line.ascent;
+        let range = line.range.start..line.content_end;
+        let paragraph = &info.shaped.paragraph;
+        let segments = &paragraph.segments;
+        let heights =
+            |raised: bool| text_heights(&paragraph.text, segments, &info.metrics, &range, raised);
+        let level = heights(false);
+        // A picture's line, whatever raised marks stand by it, has the edges
+        // of the tallest picture, which spaces beside it may rise above.
+        if level.is_none()
+            && !info.has_formula(&range)
+            && let Some(picture) = info.picture(&range)
+        {
+            // Raised text is what the picture's own `align-point` goes by.
+            let picture = picture.beside(line.heights);
+            let top = baseline - picture.ascent - picture.shift;
+            return Self {
+                top,
+                middle: top + picture.ascent / 2.0,
+                baseline,
+                text: false,
+            };
+        }
+        // A line that is a formula alone, or empty, has the heights of the
+        // text it stands in.
+        let (cap_height, x_height) = level.or_else(|| heights(true)).unwrap_or_else(|| {
+            let i = segments.partition_point(|s| s.range.end <= range.start);
+            let m = info.metrics.get(i).or(info.metrics.last());
+            m.map_or((Abs::zero(), Abs::zero()), |m| (m.cap_height, m.x_height))
+        });
+        Self {
+            top: baseline - cap_height,
+            middle: baseline - x_height / 2.0,
+            baseline,
+            text: true,
+        }
+    }
+
+    /// A leaf that is not a line of text, `height` tall from `y`: its first
+    /// baseline is `first` below its top, or else its foot.
+    pub(super) fn boxed(y: Abs, height: Abs, first: Option<Abs>) -> Self {
+        Self {
+            top: y,
+            middle: y + height / 2.0,
+            baseline: y + first.unwrap_or(height),
+            text: first.is_some(),
+        }
+    }
+
+    /// Where it counts as standing: its baseline, or its top where it has
+    /// no line of text.
+    pub(super) fn place(self) -> Abs {
+        if self.text { self.baseline } else { self.top }
+    }
+
+    /// The same heights `y` lower.
+    pub(super) fn lowered(self, y: Abs) -> Self {
+        Self {
+            top: y + self.top,
+            middle: y + self.middle,
+            baseline: y + self.baseline,
+            text: self.text,
+        }
+    }
+
+    /// The height that `point` is level with.
+    pub(super) fn at(self, point: AlignPoint) -> Abs {
+        match point {
+            AlignPoint::Top => self.top,
+            AlignPoint::Center => self.middle,
+            AlignPoint::Auto | AlignPoint::Bottom | AlignPoint::Baseline | AlignPoint::Part(..) => {
+                self.baseline
+            }
+        }
+    }
 }
 
 /// What places a margin note in the margin column (SPEC §7.6): how far
@@ -492,10 +654,8 @@ pub(super) struct Note {
 /// error (D-81-1).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) struct MarginRules {
-    /// Whether its top is level with the top of what it stands beside,
-    /// rather than its first baseline with the baseline there
-    /// ([`Beside`]).
-    pub by_top: bool,
+    /// The point of it that is level with what it stands beside.
+    pub point: AlignPoint,
     pub max_raise: Abs,
     pub min_width: Abs,
     /// Whether it is a margin figure, which is an error where it is
@@ -581,9 +741,12 @@ pub(super) struct WrapRules {
     /// Whether text takes both sides of it (`wrap-sides: both`), not only
     /// the wider.
     pub both: bool,
-    /// Whether it stands level with its anchor's line rather than the top
-    /// of its anchor's paragraph (`wrap-align: anchor-line`).
+    /// Whether it stands level with its anchor's line rather than the
+    /// first of its paragraph (`wrap-align: anchor-line`).
     pub anchor_line: bool,
+    /// The point of it that is level with that line (`align-point`, SPEC
+    /// §7.1, D-1778-1): `auto` is its top.
+    pub point: AlignPoint,
 }
 
 /// The side a `wrap` float stands against (`side`).
@@ -593,6 +756,17 @@ pub(super) enum WrapSide {
     Right,
     Inner,
     Outer,
+}
+
+/// A `wrap` float that stands beside a paragraph (SPEC §7.7, D-1778-1):
+/// one written in it, or before it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Wrapped {
+    /// The float.
+    pub float: Arc<Float>,
+    /// Where its anchor is in the paragraph's text: at its start for a
+    /// float written before it.
+    pub at: usize,
 }
 
 /// A float that left the flow at its anchor (SPEC §7.5): the flow of its
@@ -632,6 +806,9 @@ pub(super) struct Float {
     /// anchors, which go to the foot of the page it is placed on (D-80-4).
     /// Its flow's paragraphs anchor none.
     pub notes: EcoVec<Arc<Note>>,
+    /// The part its `align-point: baseline(..)` names, where it has none
+    /// of that name.
+    pub no_part: Option<Name>,
 }
 
 /// An object of a paragraph: where it is, the element instance it stands
@@ -650,12 +827,45 @@ pub(super) struct InlineObject {
     /// For an image, the image, which is sized again in lines of another
     /// width, as its size can depend on theirs.
     pub image: Option<TextImage>,
+    /// For an image whose file does not exist, what draws the box in its
+    /// place (SPEC §7.2, #1341).
+    pub placeholder: Option<Arc<Placeholder>>,
     /// Whether it is a drawing (SPEC §9), whose size is its own.
     pub drawing: bool,
     /// Whether it is a render template's drawing, which decorates its
     /// element: drawn as an artifact, its tick numbers included (SPEC
     /// §5.3).
     pub decorative: bool,
+}
+
+impl InlineObject {
+    /// Whether it is a picture or drawing.
+    fn is_picture(&self) -> bool {
+        self.image.is_some() || self.drawing
+    }
+
+    /// The object in lines `line` wide, in a paragraph whose first line is
+    /// indented by `indent`: an image is sized again, as its size can
+    /// depend on theirs, and any other object is as it was.
+    fn resized(&self, line: Abs, indent: Abs, cache: &Cache) -> Self {
+        let Some(image) = &self.image else {
+            return self.clone();
+        };
+        let laid = laid_image(image, self.location, line, indent, place_of(self));
+        Self {
+            metrics: Some(laid.metrics),
+            content: Some(match &self.placeholder {
+                Some(placeholder) => placeholder.items(laid.metrics, cache),
+                None => laid.items,
+            }),
+            ..self.clone()
+        }
+    }
+}
+
+/// Where the own points of the picture `object` is are, whatever its size.
+fn place_of(object: &InlineObject) -> Option<PicturePlace> {
+    object.metrics?.place
 }
 
 /// The sizes of a paragraph's objects as the paragraph builder reads them:
@@ -746,6 +956,8 @@ pub(super) struct SegmentPaint {
     pub fill: Paint,
     /// How far its glyphs are raised above the baseline.
     pub shift: Abs,
+    /// How wide it is set where it is a horizontal space (SPEC §4.2).
+    pub gap: Option<Abs>,
     /// The hyphens its lines need, inserted ones (`-`) and the explicit
     /// ones Polish repeats: each with its glyphs in the segment's font, in
     /// font units of the units per em they come with.
@@ -776,6 +988,34 @@ impl ParagraphInfo {
         if width == body {
             return (self.clone(), false);
         }
+        (self.broken_at(body, width, self.style, caches), true)
+    }
+
+    /// The paragraph as [`Self::at_width`] gives it, set a line longer
+    /// where its spaces stretch far enough for that
+    /// ([`ParagraphStyle::looser`]).
+    pub(super) fn looser_at(
+        self: &Arc<Self>,
+        body: Abs,
+        width: Abs,
+        caches: Caches<'_>,
+    ) -> Arc<Self> {
+        let style = ParagraphStyle {
+            looser: true,
+            ..self.style
+        };
+        self.broken_at(body, width, style, caches)
+    }
+
+    /// The paragraph broken again in a region `width` wide, as `style`
+    /// asks.
+    fn broken_at(
+        self: &Arc<Self>,
+        body: Abs,
+        width: Abs,
+        style: ParagraphStyle,
+        caches: Caches<'_>,
+    ) -> Arc<Self> {
         let slot = LineSlot {
             offset: self.slot.offset,
             width: (self.slot.width + (width - body)).max(Abs::zero()),
@@ -784,24 +1024,14 @@ impl ParagraphInfo {
         let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
             self.objects
                 .iter()
-                .map(|o| match &o.image {
-                    Some(image) => {
-                        let laid = laid_image(image, o.location, slot.width, self.indent);
-                        InlineObject {
-                            metrics: Some(laid.metrics),
-                            content: Some(laid.items),
-                            ..o.clone()
-                        }
-                    }
-                    None => o.clone(),
-                })
+                .map(|o| o.resized(slot.width, self.indent, caches.cache))
                 .collect()
         } else {
             self.objects.clone()
         };
         let input = ParagraphInput {
             shaped: &self.shaped,
-            style: self.style,
+            style,
             segments: self.metrics.clone(),
             objects: object_metrics(&objects),
             boxes: self.box_metrics(),
@@ -823,7 +1053,7 @@ impl ParagraphInfo {
             objects,
             ..(**self).clone()
         };
-        (caches.shared.paragraph(info, caches.now), true)
+        caches.shared.paragraph(info, caches.now)
     }
 
     /// What the paragraph builder reads of its boxes.
@@ -856,17 +1086,7 @@ impl ParagraphInfo {
         let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
             self.objects
                 .iter()
-                .map(|o| match &o.image {
-                    Some(image) => {
-                        let laid = laid_image(image, o.location, narrowest, self.indent);
-                        InlineObject {
-                            metrics: Some(laid.metrics),
-                            content: Some(laid.items),
-                            ..o.clone()
-                        }
-                    }
-                    None => o.clone(),
-                })
+                .map(|o| o.resized(narrowest, self.indent, caches.cache))
                 .collect()
         } else {
             self.objects.clone()
@@ -1239,6 +1459,32 @@ impl Boundary {
         KEEP * f64::from(self.spreads)
     }
 
+    /// The widest of the spaces before and after blocks here, zero where
+    /// there is none.
+    pub(super) fn space(&self) -> Abs {
+        self.parts
+            .iter()
+            .fold(Abs::zero(), |space, part| match part {
+                Part::Space(s) => space.max(*s),
+                _ => space,
+            })
+    }
+
+    /// The boundary with the widest of its spaces `by` wider, and so its
+    /// whole gap.
+    pub(super) fn spaced(&self, by: Abs) -> Self {
+        let mut out = self.clone();
+        let widest = self.space();
+        let space = out.parts.make_mut().iter_mut().find_map(|part| match part {
+            Part::Space(s) if *s == widest => Some(s),
+            _ => None,
+        });
+        if let Some(space) = space {
+            *space += by;
+        }
+        out
+    }
+
     /// How many blocks start here.
     pub(super) fn opens(&self) -> usize {
         self.parts
@@ -1265,6 +1511,10 @@ pub(super) struct Item {
     /// The floats anchored before it, which left the flow there (SPEC
     /// §7.5), in order.
     pub floats: EcoVec<Arc<Float>>,
+    /// For a paragraph, the `wrap` floats that stand beside it, written in
+    /// it or before it (SPEC §7.7), in order: they are on the page it
+    /// starts on.
+    pub wraps: EcoVec<Wrapped>,
     /// The blocks written before it that stand in the margin (SPEC §7.6),
     /// in order, each with the line it is level with.
     pub beside: EcoVec<Beside>,
@@ -1282,6 +1532,37 @@ pub(super) struct Item {
 }
 
 impl Item {
+    /// Has the `wrap` floats anchored before it stand beside it (SPEC
+    /// §7.7): they are its own, not of the boundary before it.
+    fn take_wraps(&mut self) {
+        let wraps = |f: &Arc<Float>| matches!(f.place, FloatPlace::Wrap(_));
+        if !self.floats.iter().any(wraps) {
+            return;
+        }
+        // The marks of the floats left name them by their new places.
+        let mut places = Vec::new();
+        let mut left = EcoVec::new();
+        for float in std::mem::take(&mut self.floats) {
+            if wraps(&float) {
+                places.push(None);
+                self.wraps.push(Wrapped { float, at: 0 });
+            } else {
+                places.push(Some(left.len()));
+                left.push(float);
+            }
+        }
+        self.floats = left;
+        self.before.parts = (self.before.parts.iter())
+            .filter_map(|part| match part {
+                Part::Float(i, height) => {
+                    let place = places.get(*i).copied().flatten()?;
+                    Some(Part::Float(place, *height))
+                }
+                part => Some(part.clone()),
+            })
+            .collect();
+    }
+
     /// Where it starts below the first place a line may be of the space it
     /// lies over (`display: overlay`, SPEC §6.3), the top of that space's
     /// content but for graph paper with padding, and how far apart the
@@ -1420,24 +1701,36 @@ pub(super) struct Beside {
 
 impl Beside {
     /// Sets how it stands level with the leaf beside it, whose line there
-    /// is of text alone where `plain`: by their baselines where both start
-    /// with text, else by their tops, as a picture's baseline is its foot.
+    /// is of text alone where `plain`, unless its `align-point` says: by
+    /// their baselines where both start with text, else by their tops, as a
+    /// picture's baseline is its foot.
     fn level(&mut self, plain: bool) {
-        let text = self
-            .note
-            .flow
-            .items
-            .first()
-            .is_some_and(|item| plain_line(&item.leaf, false));
-        if (plain && text) || self.note.margin.is_none_or(|m| m.by_top) {
+        let auto = |m: MarginRules| m.point == AlignPoint::Auto;
+        if (plain && starts_with_text(&self.note.flow)) || !self.note.margin.is_some_and(auto) {
             return;
         }
         let mut note = (*self.note).clone();
         if let Some(rules) = &mut note.margin {
-            rules.by_top = true;
+            rules.point = AlignPoint::Top;
         }
         self.note = Arc::new(note);
     }
+}
+
+/// Whether `flow` starts with text: a paragraph with no picture or drawing
+/// before its first words. A picture after them does not count, as which
+/// line it is on depends on the width a note is set at.
+fn starts_with_text(flow: &Flow) -> bool {
+    flow.items.first().is_some_and(|item| match &item.leaf {
+        Leaf::Paragraph(info) => {
+            let text = info.shaped.text();
+            // Anchors before them draw nothing.
+            let words = (info.shaped.paragraph).after_anchors(text.len() - text.trim_start().len());
+            let first = info.objects.iter().find(|o| o.at >= words);
+            !first.is_some_and(|o| o.at == words && o.is_picture())
+        }
+        _ => false,
+    })
 }
 
 /// Whether the first line of `leaf`, or its last where `last`, is a line
@@ -1448,12 +1741,7 @@ fn plain_line(leaf: &Leaf, last: bool) -> bool {
     };
     let lines = &info.layout.lines;
     let line = if last { lines.last() } else { lines.first() };
-    line.is_some_and(|line| {
-        !info
-            .objects
-            .iter()
-            .any(|o| (o.image.is_some() || o.drawing) && line.range.contains(&o.at))
-    })
+    line.is_some_and(|line| !info.has_picture(&line.range))
 }
 
 impl Flow {
@@ -1554,6 +1842,7 @@ impl Flow {
             masters: &masters,
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -1563,6 +1852,7 @@ impl Flow {
             spanning: None,
             frame: None,
             areas: None,
+            part: None,
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -1749,7 +2039,10 @@ impl Flow {
     /// `out`.
     pub(super) fn all_rooms(&self, out: &mut EcoVec<Room>) {
         out.extend(self.rooms.iter().cloned());
-        let floats = self.items.iter().flat_map(|item| &item.floats);
+        let floats = self.items.iter().flat_map(|item| {
+            let wraps = item.wraps.iter().map(|w| &w.float);
+            item.floats.iter().chain(wraps)
+        });
         for float in floats.chain(&self.floats) {
             float.flow.all_rooms(out);
         }
@@ -2698,6 +2991,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 stack: EcoVec::new(),
                 inside: Boundary::default(),
                 floats: EcoVec::new(),
+                wraps: EcoVec::new(),
                 beside: EcoVec::new(),
                 clears: false,
                 blank: None,
@@ -2933,6 +3227,10 @@ struct Builder<'a> {
     /// maths or a layout container with `wrap-clear: block`, `Some(false)`
     /// for one with `wrap-clear: none`, `None` for other blocks.
     clears: Vec<Option<bool>>,
+    /// For the block built next, where its anchor is, when it is written in
+    /// the text of a paragraph that `wrap` floats may stand beside: the
+    /// paragraph's leaf, and the place in its text.
+    holder: Option<(usize, usize)>,
     /// The innermost block open whose content lies over the lines of its
     /// space (`display: overlay`, SPEC §6.3).
     over: Option<Overlay>,
@@ -2967,6 +3265,10 @@ struct Builder<'a> {
     /// The areas of the slide the flow is in, whose blocks leave it for
     /// theirs ([`TextBlock::areas`], SPEC §11.3, D-1640-1).
     areas: Option<Arc<SlideAreas>>,
+    /// The part of a margin note that its `align-point: baseline(..)`
+    /// names, with the note's element instance, and where to put the leaves
+    /// it holds once they are made.
+    part: Option<SoughtPart>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -3026,6 +3328,8 @@ impl Eq for Segment {}
 /// with its index.
 #[derive(Clone, Eq, PartialEq)]
 struct SegmentKey {
+    /// Whether the build's layout only measures, which its containers read.
+    measures_only: bool,
     width: Abs,
     body: Abs,
     height: Abs,
@@ -3327,6 +3631,7 @@ impl Builder<'_> {
         self.reads(block, &mut reads);
         let text = self.text;
         SegmentKey {
+            measures_only: self.containers.measures_only(),
             width: self.width,
             body: self.body,
             height: self.height,
@@ -3578,6 +3883,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -3587,9 +3893,25 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: None,
+            part: None,
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
+        let part = self.asked_part(block).filter(|_| block.margin);
+        let found = Rc::new(Cell::new(None));
+        builder.part = part
+            .clone()
+            .map(|name| (block.location, name, found.clone()));
         let mut flow = builder.flow(block);
+        // A declared note is set as a sidenote is (#1334).
+        let figure = block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
+        let point = match self.align_point(block, found.get()) {
+            // A margin figure that starts with a picture stands level by its
+            // top, not by the picture's foot (D-965-1).
+            AlignPoint::Auto if figure && !starts_with_text(&flow) => AlignPoint::Top,
+            point => point,
+        };
+        let no_part = part.filter(|_| found.get().is_none());
         flow.origins.clear();
         // The mark stands where the note's first paragraph does.
         let first = flow.items.iter().find_map(|item| match &item.leaf {
@@ -3600,11 +3922,8 @@ impl Builder<'_> {
             (Some(mark), Some(slot)) if mark.slot != slot => Some(self.reslot(&mark, slot)),
             (mark, _) => mark,
         };
-        // A declared note is set as a sidenote is (#1334).
-        let figure = block.element.namespace.is_none()
-            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
         let margin = block.margin.then(|| MarginRules {
-            by_top: false,
+            point,
             figure,
             // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
             max_raise: match block
@@ -3636,8 +3955,40 @@ impl Builder<'_> {
             mark,
             blank: false,
             margin,
+            no_part,
         })
     }
+
+    /// The part of `block` whose first baseline its `align-point:
+    /// baseline(..)` takes (SPEC §7.1).
+    fn asked_part(&self, block: &TextBlock) -> Option<Name> {
+        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
+        match asked {
+            Some(Value::Call(_, args)) => match args.as_slice() {
+                [Value::Keyword(part)] => Some(part.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The point of `block` that its `align-point` names, where the leaves
+    /// `found` are those of the part it asks for.
+    fn align_point(&self, block: &TextBlock, found: Option<(usize, usize)>) -> AlignPoint {
+        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
+        match (asked, found) {
+            (_, Some((from, to))) => AlignPoint::Part(from, to),
+            (Some(Value::Keyword(k)), _) => match k.as_str() {
+                "top" => AlignPoint::Top,
+                "center" => AlignPoint::Center,
+                "bottom" => AlignPoint::Bottom,
+                _ => AlignPoint::Baseline,
+            },
+            (Some(Value::Call(..)), _) => AlignPoint::Baseline,
+            _ => AlignPoint::Auto,
+        }
+    }
+
     /// `block`, whose box is `boxed`, as a float that leaves the flow
     /// (SPEC §7.5): a block of kind `float` in the build's own flow whose
     /// `placement` the page builder makes other than `here`. A float that
@@ -3686,6 +4037,8 @@ impl Builder<'_> {
                         value("wrap-align"),
                         Some(Value::Keyword(k)) if k.as_str() == "anchor-line"
                     ),
+                    // Known once its flow is built, as its width is.
+                    point: AlignPoint::Top,
                 }),
                 _ => return None,
             },
@@ -3716,6 +4069,10 @@ impl Builder<'_> {
         };
         let page_area =
             matches!(value("float-area"), Some(Value::Keyword(k)) if k.as_str() == "page");
+        let part = self
+            .asked_part(block)
+            .filter(|_| matches!(place, FloatPlace::Wrap(_)));
+        let found = Rc::new(Cell::new(None));
         let builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -3753,6 +4110,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -3762,6 +4120,9 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: None,
+            part: part
+                .clone()
+                .map(|name| (block.location, name, found.clone())),
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -3774,6 +4135,10 @@ impl Builder<'_> {
             let most = (self.width - rules.gap - rules.min_line).max(Abs::zero());
             let content = content_width(&flow, self.width).unwrap_or(self.width * 0.5);
             rules.width = content.min(most);
+            rules.point = match self.align_point(block, found.get()) {
+                AlignPoint::Auto => AlignPoint::Top,
+                point => point,
+            };
         }
         let mut notes = EcoVec::new();
         take_notes(&mut flow, &mut notes);
@@ -3824,6 +4189,7 @@ impl Builder<'_> {
             head,
             body: self.width,
             notes,
+            no_part: part.filter(|_| found.get().is_none()),
         }))
     }
 
@@ -3861,6 +4227,7 @@ impl Builder<'_> {
             }
             _ => boxed,
         };
+        let holder = self.holder.take();
         // A block in the margin leaves the flow where it is written. The
         // blocks of a note are the note's own.
         if block.margin && !self.in_note {
@@ -3870,6 +4237,12 @@ impl Builder<'_> {
         }
         let boxed = self.unspaced(boxed);
         if let Some(float) = self.float(block, &boxed) {
+            // A `wrap` float written in a paragraph stands beside it (SPEC
+            // §7.7, D-1778-1).
+            if let (FloatPlace::Wrap(_), Some((item, at))) = (float.place, holder) {
+                self.items[item].wraps.push(Wrapped { float, at });
+                return;
+            }
             self.pending.push(Event::Float(self.anchored.len()));
             self.anchored.push(float);
             return;
@@ -3996,21 +4369,47 @@ impl Builder<'_> {
         // flow of no memoised block.
         let memoises = self.areas.is_none() && self.memoises();
         let mut header = 0;
+        // The last paragraph of the block's own text, in which the blocks
+        // after it may be anchored: its leaf, and which it is.
+        let mut own: Option<(usize, usize)> = None;
         for child in block
             .children
             .iter()
             .filter(|_| grid.is_none() && !opens && !ran)
         {
             match child {
-                TextFlow::Paragraph(i) => self.paragraph(*i),
+                TextFlow::Paragraph(i) => {
+                    let start = self.items.len();
+                    self.paragraph(*i);
+                    own = (self.items.len() > start).then_some((start, *i));
+                }
                 TextFlow::Block(b) if self.leaves_flow(b) => {}
                 TextFlow::Block(b) => {
+                    if b.float
+                        && let Some((item, paragraph)) = own
+                        && self.wrappable(item)
+                    {
+                        let objects = &self.text.paragraphs[paragraph].objects;
+                        let anchor = objects.iter().find(|o| o.location == b.location);
+                        self.holder = anchor.map(|o| (item, o.at));
+                    }
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
-                    if memoises {
+                    let start = self.items.len();
+                    // One that joins a paragraph built before it is not a
+                    // block of its own.
+                    if memoises && self.holder.is_none() {
                         self.segment(b, child);
                     } else {
                         self.block(b, child);
+                    }
+                    if let Some((of, name, found)) = &self.part
+                        && b.part.as_ref() == Some(name)
+                        && b.location == *of
+                        && found.get().is_none()
+                        && self.items.len() > start
+                    {
+                        found.set(Some((start, self.items.len())));
                     }
                     // The header its template made, which carries its span.
                     if b.span == block.span
@@ -4539,6 +4938,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -4548,6 +4948,7 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: None,
+            part: None,
         }
     }
 
@@ -4806,6 +5207,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             // One that keeps its own spacing, or snaps as a block, has no
@@ -4823,6 +5225,7 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: self.areas.clone(),
+            part: None,
         };
         // Inside the columns of an outer set, the region is as much
         // narrower as they are. A set that `extend` widens on a page is
@@ -4926,6 +5329,13 @@ impl Builder<'_> {
             (x, width, self.width),
             height,
         );
+        // Text over a space is broken, and its lines counted, at the width
+        // `flow_width` gave (#1679).
+        let counted = leaf.flow.items.iter().any(|item| {
+            let nested = matches!(&item.leaf, Leaf::Container(inner) if inner.keeps_width);
+            nested || item.stack.iter().any(|(b, _)| b.overlay)
+        });
+        leaf.keeps_width = self.containers.measures_only() || self.over_space() || counted;
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where
         // they collapse with the spaces there as they would without the
@@ -5038,8 +5448,8 @@ impl Builder<'_> {
     /// hidden cell, which its band sets whole, is a box as tall as the
     /// content. Answer space keeps its box and its ruled lines; without
     /// them, its content box is `space-height` tall, or, for `auto`, as
-    /// tall as the content's times `space-scale`, and at least its
-    /// `min-height`.
+    /// tall as the content's times `space-allowance`, both times
+    /// `space-scale`, and at least its `min-height`.
     fn space(
         &mut self,
         block: &TextBlock,
@@ -5341,6 +5751,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -5351,6 +5762,7 @@ impl Builder<'_> {
             // Its place across the page changes no height.
             frame: self.frame().map(|(_, width)| (Abs::zero(), width)),
             areas: self.areas.clone(),
+            part: None,
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         builder.unextended |= root.overlay;
@@ -5607,7 +6019,8 @@ impl Builder<'_> {
 
     /// How tall the content box of `block`'s space without ruled lines is
     /// (SPEC §6.3): its `space-height`, or, for `auto`, as tall as
-    /// `content`, the block as it would be shown, times `space-scale`.
+    /// `content`, the block as it would be shown, times `space-allowance`;
+    /// both times `space-scale`.
     fn space_height(
         &self,
         block: &TextBlock,
@@ -5619,13 +6032,14 @@ impl Builder<'_> {
                 .style
                 .value(self.props, super::builtin(self.props, name))
         };
-        if let Some(Value::Length(height)) = value("space-height") {
-            return *height;
-        }
-        let scale = value("space-scale")
-            .and_then(crate::style::number)
-            .map_or(1.0, |n| n.clamp(0.0, MAX_ANSWER_SCALE));
-        content.map_or(Abs::zero(), |m| self.content_height(m, boxed)) * scale
+        let height = match value("space-height") {
+            Some(Value::Length(height)) => *height,
+            _ => {
+                content.map_or(Abs::zero(), |m| self.content_height(m, boxed))
+                    * space_allowance(&block.style, self.props)
+            }
+        };
+        height * space_scale(&block.style, self.props)
     }
 
     /// How far below the top of the content of the open block over lines
@@ -5982,6 +6396,7 @@ impl Builder<'_> {
                         } else {
                             o.image.clone()
                         },
+                        placeholder: maths.placeholder(o),
                         drawing: hook.is_none() && o.drawing.is_some(),
                         decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
                     }
@@ -6001,17 +6416,7 @@ impl Builder<'_> {
             let width = slot.width;
             objects = objects
                 .iter()
-                .map(|o| match &o.image {
-                    Some(image) => {
-                        let laid = laid_image(image, o.location, width, style.indent);
-                        InlineObject {
-                            metrics: Some(laid.metrics),
-                            content: Some(laid.items),
-                            ..o.clone()
-                        }
-                    }
-                    None => o.clone(),
-                })
+                .map(|o| o.resized(width, style.indent, self.cache))
                 .collect();
         }
         let layout = if !hooked && !resized && !reslotted {
@@ -6045,6 +6450,7 @@ impl Builder<'_> {
                 tracking: metrics.tracking,
                 fill: fill(&seg.style, self.props),
                 shift: metrics.shift,
+                gap: metrics.gap,
                 hyphens: EcoVec::new(),
             })
             .collect();
@@ -6152,6 +6558,7 @@ impl Builder<'_> {
             stack: self.stack.clone(),
             inside,
             floats: std::mem::take(&mut self.anchored),
+            wraps: EcoVec::new(),
             beside,
             clears,
             blank: None,
@@ -6159,6 +6566,21 @@ impl Builder<'_> {
         });
         self.origins.push(origin);
         self.prev = Some(leaf);
+        let item = self.items.len() - 1;
+        if self.wrappable(item) {
+            self.items[item].take_wraps();
+        }
+    }
+
+    /// Whether `wrap` floats written in or before leaf `item` stand beside
+    /// it (SPEC §7.7, D-1778-1): a paragraph that wraps around the floats
+    /// it meets, not one that clears them, as in a heading or in a block
+    /// that reaches into the margin column.
+    fn wrappable(&self, item: usize) -> bool {
+        let item = &self.items[item];
+        matches!(&item.leaf, Leaf::Paragraph(p) if !p.layout.lines.is_empty())
+            && !item.clears
+            && item.stack.iter().all(|(b, _)| b.extend == Extend::None)
     }
 
     /// The boundary between the last leaf and `next`: what closed and
@@ -6468,6 +6890,7 @@ pub(super) fn set_alone(
                     metrics: math.as_ref().map(|(m, _)| *m),
                     content: math.map(|(_, items)| items.clone()),
                     image: o.image.clone(),
+                    placeholder: maths.placeholder(o),
                     drawing: o.drawing.is_some(),
                     decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
                 }
@@ -6494,6 +6917,7 @@ pub(super) fn set_alone(
             tracking: m.tracking,
             fill: fill(&seg.style, props),
             shift: m.shift,
+            gap: m.gap,
             hyphens: EcoVec::new(),
         })
         .collect();
@@ -6544,6 +6968,166 @@ pub(super) fn set_alone(
     })
 }
 
+/// What draws the box that stands for an image whose file does not exist
+/// (SPEC §7.2, #1341), at whatever size the image's is: its background and
+/// borders, and its text on lines as wide as its content.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Placeholder {
+    /// Its box, but for its width, which is the image's.
+    block: BlockBox,
+    /// Its text, before it is broken into lines.
+    text: Label,
+}
+
+/// The text of a [`Placeholder`], as the paragraph builder and
+/// [`set_line`] read it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Label {
+    shaped: Arc<Shaped>,
+    style: ParagraphStyle,
+    metrics: EcoVec<SegmentMetrics>,
+    paints: EcoVec<SegmentPaint>,
+    sources: EcoVec<TextSource>,
+    span: Span,
+}
+
+impl Placeholder {
+    /// The placeholder of `image` whose text is `paragraph`, with the box
+    /// `style` gives it. Where that rounds no corner, its corners are the
+    /// image's.
+    pub(super) fn new(
+        paragraph: &TextParagraph,
+        style: &ComputedStyle,
+        image: &TextImage,
+        props: &Properties,
+        metrics: &mut FaceMetrics<'_>,
+    ) -> Self {
+        let mut block = BlockBox::of(style, props, paragraph.span, Abs::zero(), Abs::zero());
+        if block.radius.iter().all(|r| r.is_zero()) {
+            block.radius = super::math::image_radii(image);
+        }
+        let input = input_with(paragraph, props, metrics);
+        let paints = paragraph
+            .segments
+            .iter()
+            .zip(&input.segments)
+            .map(|(seg, m)| SegmentPaint {
+                face: seg.face.and_then(|f| u32::try_from(f).ok()),
+                size: m.size,
+                tracking: m.tracking,
+                fill: fill(&seg.style, props),
+                shift: m.shift,
+                gap: m.gap,
+                hyphens: EcoVec::new(),
+            })
+            .collect();
+        Self {
+            block,
+            text: Label {
+                shaped: paragraph.shaped.clone(),
+                style: input.style,
+                metrics: input.segments,
+                paints,
+                sources: paragraph.sources.clone(),
+                span: paragraph.span,
+            },
+        }
+    }
+
+    /// What it draws in the box of an image of the size `image`, from the
+    /// start of the image's baseline. Its text stands in the middle of the
+    /// box, and the lines that do not fit in it are left out, so that the
+    /// box keeps the image's size.
+    pub(super) fn items(
+        &self,
+        image: ObjectMetrics,
+        cache: &Cache,
+    ) -> EcoVec<(Point, FragmentItem)> {
+        let size = Size::new(image.width, image.ascent);
+        let mut own = Fragment::new(size);
+        super::page::decorate(&mut own, &self.block);
+        let mut items: Vec<(Point, FragmentItem)> = own.items.into_iter().collect();
+        self.set_text(size, cache, &mut items);
+        items
+            .into_iter()
+            .map(|(at, item)| (Point::new(at.x, at.y - size.height), item))
+            .collect()
+    }
+
+    fn set_text(&self, size: Size, cache: &Cache, out: &mut Vec<(Point, FragmentItem)>) {
+        let (padding, border) = (&self.block.padding, &self.block.border);
+        let thick = |s: &Option<Stroke>| s.as_ref().map_or(Abs::zero(), |s| s.thickness);
+        let left = padding.left + thick(&border.left);
+        let top = padding.top + thick(&border.top);
+        let width = size.width - left - padding.right - thick(&border.right);
+        let height = size.height - top - padding.bottom - thick(&border.bottom);
+        if width <= Abs::zero() || height <= Abs::zero() {
+            return;
+        }
+        let text = &self.text;
+        let input = ParagraphInput {
+            shaped: &text.shaped,
+            style: text.style,
+            segments: text.metrics.clone(),
+            objects: EcoVec::new(),
+            boxes: EcoVec::new(),
+        };
+        let slot = LineSlot {
+            offset: left,
+            width,
+        };
+        let layout = cache.layout(
+            &input,
+            &[LineSlot {
+                offset: Abs::zero(),
+                width,
+            }],
+            None,
+        );
+        let Some(first) = layout.lines.first() else {
+            return;
+        };
+        let from = first.baseline - first.ascent;
+        let slack = Abs::pt(0.01);
+        let fitting = layout
+            .lines
+            .iter()
+            .take_while(|l| {
+                l.baseline + l.descent - from <= height + slack && l.width <= width + slack
+            })
+            .count();
+        let Some(last) = fitting.checked_sub(1).map(|i| &layout.lines[i]) else {
+            return;
+        };
+        let above = top + (height - (last.baseline + last.descent - from)) / 2.0 - from;
+        let info = ParagraphInfo {
+            line_slots: EcoVec::new(),
+            shaped: text.shaped.clone(),
+            layout: layout.clone(),
+            slot,
+            style: text.style,
+            metrics: text.metrics.clone(),
+            leading: text.style.leading,
+            indent: text.style.indent,
+            widows: 1,
+            orphans: 1,
+            segments: paints(cache, &text.shaped, &layout, &text.paints),
+            sources: text.sources.clone(),
+            span: text.span,
+            objects: EcoVec::new(),
+            hooked: false,
+            notes: EcoVec::new(),
+            trailer: None,
+            boxes: EcoVec::new(),
+            on_grid: None,
+            run_ins: EcoVec::new(),
+        };
+        for (index, line) in layout.lines.iter().take(fitting).enumerate() {
+            set_line(&info, index, line.baseline + above, out);
+        }
+    }
+}
+
 /// The paints of a paragraph's segments, `base`, with the hyphens that its
 /// lines in `layout` need: an inserted one at a line's end, and the
 /// explicit one a line repeats at its start, each in its segment's font.
@@ -6571,10 +7155,11 @@ pub(super) fn paints(
         if line.hyphen {
             need(line.content_end, '-');
         }
-        if line.repeated_hyphen
-            && let Some(c) = text[..line.range.start].chars().next_back()
-        {
-            need(line.range.start, c);
+        if line.repeated_hyphen {
+            let end = shaped.paragraph.before_anchors(line.range.start);
+            if let Some(c) = text[..end].chars().next_back() {
+                need(end, c);
+            }
         }
     }
     base.iter()

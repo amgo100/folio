@@ -1215,6 +1215,24 @@ fn a_package_s_piece_of_several_classes_takes_their_rules() {
     assert!(both > one, "{both} {one}");
     // A rule of no class styles it too, where none names its classes.
     assert_eq!(fills("page footer piece { background: #eeeeee; }\n"), 1);
+    // A class that only a `:not(..)` names leaves the piece out (#1342).
+    assert_eq!(
+        fills("page footer piece:not(.num) { background: #eeeeee; }\n"),
+        0
+    );
+    assert_eq!(
+        fills("page footer piece:not(.stamp) { background: #eeeeee; }\n"),
+        1
+    );
+    // Beside more classes than have each combination of them styled.
+    let many: String = ["a", "b", "c", "d", "e", "f"]
+        .map(|c| format!("page footer piece.{c} {{ color: #333333; }}\n"))
+        .concat();
+    let rule = "page footer piece.num:not(.big) { background: #eeeeee; }\n";
+    assert_eq!(fills(&format!("{many}{rule}")), 0);
+    let rules = "page footer piece:not(.big) { background: #eeeeee; }\n\
+                 page footer piece.num { color: #333333; }\n";
+    assert_eq!(fills(&format!("{many}{rules}")), 0);
 }
 
 #[test]
@@ -1433,6 +1451,52 @@ fn a_package_maps_its_elements_to_powerpoint() {
         text.contains("On a slide: info") && text.contains("Force is measured in newtons."),
         "{text}"
     );
+}
+
+/// A package's table in a header that shows a box is no text of the
+/// header, whose own text stays whole (#1839).
+#[test]
+fn a_package_maps_to_a_table_in_a_header_with_a_box() {
+    let package = format!(
+        "{PACKAGE}\n[mappings.callout]\ntargets = [\"docx\", \"pptx\"]\n\
+         function = \"callout-office\"\n"
+    );
+    let lib = format!(
+        "{LIB}\n#let callout-office(it, target) = \
+         ((table: ((\"Tone\", (part: \"body\")),)),)\n"
+    );
+    let sheet = format!(
+        "{STYLE}\n.boxed {{ background: #ffcccc; padding: 2mm; }}\n\
+         render card {{ header: slot(head); body: slot(stem); }}\n"
+    );
+    let main = "#element card() {\n  kind: block\n  body: slots(head: blocks, stem: blocks)\n}\n\n\
+                #slide[\n#card[\n  #head[\n    First\n\n    Second\n\n    \
+                #section(class: \"boxed\")[In a box.]\n\n    \
+                #callout[#section(class: \"boxed\")[In the table.]]\n\n    Last\n  ]\n  #stem[Stem.]\n]\n]\n";
+    let world = world_with(
+        "[variants.deck]\ntargets = [\"pptx\"]\n",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("styles/main.fsty", &sheet),
+            ("main.fol", main),
+        ],
+    );
+    let deck = folio::Name::new("deck").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&deck)).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let text = compiled
+        .output
+        .as_ref()
+        .and_then(|bytes| folio_ooxml::extract::extract_text(bytes))
+        .map(|e| e.pages.join("\n"))
+        .unwrap_or_default();
+    let places = ["First", "Second", "In a box.", "Last"].map(|what| {
+        text.find(what)
+            .unwrap_or_else(|| panic!("no {what}: {text}"))
+    });
+    assert!(places.is_sorted(), "{text}");
+    assert!(text.contains("In the table."), "{text}");
 }
 
 /// A lint over several elements, with a hint and related places (#1588,

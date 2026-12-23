@@ -88,7 +88,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Use black ink or ball-point pen. You may use a pencil for diagrams.</w:t>
@@ -101,7 +101,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Show your working in every calculation, and give units with your answers.</w:t>
@@ -114,7 +114,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">You may use a scientific calculator.</w:t>
@@ -133,7 +133,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Data and formulae that you may need are given at the end of the paper, on </w:t>
@@ -3659,6 +3659,12 @@
               <w:tc>
                 <w:tcPr>
                   <w:tcW w:type="dxa" w:w="5385"/>
+                  <w:tcMar>
+                    <w:top w:type="dxa" w:w="55"/>
+                    <w:left w:type="dxa" w:w="110"/>
+                    <w:bottom w:type="dxa" w:w="55"/>
+                    <w:right w:type="dxa" w:w="3559"/>
+                  </w:tcMar>
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
@@ -3700,6 +3706,12 @@
               <w:tc>
                 <w:tcPr>
                   <w:tcW w:type="dxa" w:w="5385"/>
+                  <w:tcMar>
+                    <w:top w:type="dxa" w:w="55"/>
+                    <w:left w:type="dxa" w:w="110"/>
+                    <w:bottom w:type="dxa" w:w="55"/>
+                    <w:right w:type="dxa" w:w="3559"/>
+                  </w:tcMar>
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
@@ -3741,6 +3753,12 @@
               <w:tc>
                 <w:tcPr>
                   <w:tcW w:type="dxa" w:w="5385"/>
+                  <w:tcMar>
+                    <w:top w:type="dxa" w:w="55"/>
+                    <w:left w:type="dxa" w:w="110"/>
+                    <w:bottom w:type="dxa" w:w="55"/>
+                    <w:right w:type="dxa" w:w="3559"/>
+                  </w:tcMar>
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
@@ -3782,6 +3800,12 @@
               <w:tc>
                 <w:tcPr>
                   <w:tcW w:type="dxa" w:w="5385"/>
+                  <w:tcMar>
+                    <w:top w:type="dxa" w:w="55"/>
+                    <w:left w:type="dxa" w:w="110"/>
+                    <w:bottom w:type="dxa" w:w="55"/>
+                    <w:right w:type="dxa" w:w="3559"/>
+                  </w:tcMar>
                 </w:tcPr>
                 <w:p>
                   <w:pPr>

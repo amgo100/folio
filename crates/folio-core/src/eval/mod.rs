@@ -113,9 +113,9 @@ mod error;
 mod generate;
 pub use self::generate::is_core_field;
 pub(crate) use self::generate::{
-    DRAWN_FILL, DRAWN_FROM, DRAWN_UNIT, DrawInputs, DrawKey, Drawn, HELD_BACK, SHOWN_IN, Shown,
-    drawing, drawing_at_once, drawn_from, instance_children, is_wrapper, plain, state_drawing,
-    state_names,
+    DRAWN_BASELINE, DRAWN_CENTER, DRAWN_FILL, DRAWN_FROM, DRAWN_UNIT, DrawInputs, DrawKey, Drawn,
+    HELD_BACK, SHOWN_IN, Shown, drawing, drawing_at_once, drawn_from, instance_children,
+    is_wrapper, plain, state_drawing, state_names,
 };
 mod graphic;
 mod grid;
@@ -158,9 +158,10 @@ use ecow::EcoVec;
 use folio_component::Name;
 use folio_syntax::ast;
 
-pub use self::content::{Content, Element, Node, Reader, Slot};
+pub(crate) use self::content::is_object;
+pub use self::content::{Content, Element, Node, Reader, Slot, enter, leave, read_nodes};
 pub(crate) use self::content::{
-    SCRIPT_DATE, SCRIPT_NUMBER, is_script_value, link_address, script_date, script_number,
+    HSPACE, SCRIPT_DATE, SCRIPT_NUMBER, is_script_value, link_address, script_date, script_number,
 };
 pub use self::decl::{
     Declared, PROJECT, ProjectElements, Schema, file_elements, is_project, project_component,
@@ -170,6 +171,7 @@ pub(crate) use self::decl::{
     call_package_function, call_package_function_with, check_declared, declared_from,
 };
 pub(crate) use self::element::canonical_fields;
+pub use self::element::{MISSING, MISSING_IMAGE};
 pub use self::error::{EvalError, Tracepoint};
 pub(crate) use self::graphic::{
     geometry_value, is_primitive as is_graphic_primitive, number as graphic_number, template_fields,
@@ -179,6 +181,7 @@ pub use self::value::{
     Angle, Applied, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, Length, Module,
     NativeFunc, Scope, Value,
 };
+pub(crate) use self::value::{LONG, NODE, kept_hash, long_hash};
 pub(crate) use self::vm::float_spelling;
 
 use self::error::Stop;

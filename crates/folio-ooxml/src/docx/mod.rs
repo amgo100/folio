@@ -53,7 +53,7 @@ pub use numbering::{
 pub use sections::{Columns, HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
-    ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
+    ParagraphFormat, ParagraphStyle, Rule, RunFormat, VertAlign,
 };
 pub use tables::{Cell, CellAlign, Row, RowMerge, Table, TableStyle};
 
@@ -294,29 +294,33 @@ impl Docx {
             ),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
-        let theme_xml = match template {
-            Some((template, _)) => dotx::theme_xml(template, &self.theme),
-            None => self.theme.to_xml(),
-        };
-        let theme = pkg.add_part("/word/theme/theme1.xml", content_type::THEME, theme_xml)?;
-        pkg.relate(document, rel_type::THEME, theme);
+        let mut copied = dotx::Copied::default();
         match template {
             Some((template, _)) => {
-                dotx::add_numbering(&mut pkg, document, template, &self.numbering)?;
+                dotx::add_theme(&mut pkg, document, template, &self.theme, &mut copied)?;
+                dotx::add_numbering(&mut pkg, document, template, &self.numbering, &mut copied)?;
             }
-            None if !self.numbering.is_empty() => {
-                let id = pkg.add_part(
-                    "/word/numbering.xml",
-                    dotx::NUMBERING,
-                    self.numbering.to_xml(),
+            None => {
+                let theme = pkg.add_part(
+                    "/word/theme/theme1.xml",
+                    content_type::THEME,
+                    self.theme.to_xml(),
                 )?;
-                pkg.relate(document, dotx::NUMBERING_REL, id);
+                pkg.relate(document, rel_type::THEME, theme);
+                if !self.numbering.is_empty() {
+                    let id = pkg.add_part(
+                        "/word/numbering.xml",
+                        dotx::NUMBERING,
+                        self.numbering.to_xml(),
+                    )?;
+                    pkg.relate(document, dotx::NUMBERING_REL, id);
+                }
             }
-            None => {}
         }
 
         let mut log = ProvenanceLog::new();
-        let body = self.document(&mut pkg, document, &mut log, template.map(|(t, _)| t))?;
+        let template = template.map(|(t, _)| t);
+        let body = self.document(&mut pkg, document, &mut log, template, &mut copied)?;
         pkg.set_data(document, body);
 
         for direct in &self.direct {
@@ -360,6 +364,7 @@ impl Docx {
         document: PartId,
         log: &mut ProvenanceLog,
         template: Option<&DocxTemplate>,
+        copied: &mut dotx::Copied,
     ) -> Result<Vec<u8>, Error> {
         let sections = &self.kept_sections()[..];
         let mut media = Media::new("/word/media");
@@ -376,7 +381,8 @@ impl Docx {
         // The template's headers and footers, where the sections have none.
         let furniture = match template {
             Some(template) => {
-                dotx::add_furniture(pkg, document, template, sections, self.even_and_odd)?
+                let even_and_odd = self.even_and_odd;
+                dotx::add_furniture(pkg, document, template, sections, even_and_odd, copied)?
             }
             None => Vec::new(),
         };

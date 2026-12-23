@@ -312,6 +312,36 @@ pub fn splice(
         segments,
     };
 
+    // A space beside a horizontal space is part of it, and the full
+    // compile drops it (SPEC §4.2, D-1345-2).
+    let beside_gap = edited
+        .segments
+        .iter()
+        .zip(&paragraph.segments)
+        .filter(|(_, style)| style.gap.is_some())
+        .any(|(s, _)| {
+            edited.text[..s.range.start].ends_with(' ')
+                || edited.text[s.range.end..].starts_with(' ')
+        });
+    if beside_gap {
+        return None;
+    }
+
+    // Spaces on both sides of an anchor that draws nothing, or of a
+    // `#pause`, are one, as the full compile makes them (SPEC §7.2,
+    // D-1833-1): typing or deleting one beside it is not for the fast path.
+    let removed = &text[range.clone()];
+    let starts = removed.starts_with(' ') != inserted.starts_with(' ');
+    let ends = removed.ends_with(' ') != inserted.ends_with(' ');
+    let anchors = old.segments.iter().filter(|s| s.is_hidden());
+    if anchors
+        .map(|s| s.range.clone())
+        .chain(paragraph.pauses.iter().map(|&at| at..at))
+        .any(|s| starts && s.end == range.start || ends && s.start == range.end)
+    {
+        return None;
+    }
+
     // The sources: those before the range, the pieces, those after it.
     // The range is the text of whole sources, which run on without a gap.
     let first = paragraph
@@ -416,6 +446,11 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
+        pauses: paragraph
+            .pauses
+            .iter()
+            .map(|&at| if at >= range.end { moved(at) } else { at })
+            .collect(),
         hung_from,
         boxes,
         run_ins: EcoVec::new(),
@@ -540,6 +575,7 @@ fn inline_objects(paragraph: &TextParagraph, maths: &Maths) -> EcoVec<InlineObje
                 metrics: math.as_ref().map(|(m, _)| *m),
                 content: math.map(|(_, items)| items.clone()),
                 image: o.image.clone(),
+                placeholder: maths.placeholder(o),
                 drawing: o.drawing.is_some(),
                 decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
             }
@@ -589,6 +625,7 @@ fn info(
             tracking: m.tracking,
             fill: fill(&seg.style, props),
             shift: m.shift,
+            gap: m.gap,
             hyphens: EcoVec::new(),
         })
         .collect();

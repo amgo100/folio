@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Place, Sides};
+use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Grow, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
@@ -188,12 +188,18 @@ fn paint(paint: &Paint) -> Rgb {
 /// A border as Word draws it: its width in eighths of a point.
 fn line(stroke: &Stroke) -> Line {
     let width = (stroke.thickness.to_pt() * 8.0).round().clamp(0.0, 96.0) as u32;
-    let style = match &stroke.dash {
+    Line::new(width, paint(&stroke.paint), line_style(stroke))
+}
+
+/// A stroke's dashes or dots as Word's own (D-1761-1): its dashes are three
+/// widths long and one apart, where Folio's are two apart, and its dots
+/// square, one every two widths.
+pub(super) fn line_style(stroke: &Stroke) -> LineStyle {
+    match &stroke.dash {
         None => LineStyle::Single,
         Some(_) if stroke.cap == folio_component::LineCap::Round => LineStyle::Dotted,
         Some(_) => LineStyle::Dashed,
-    };
-    Line::new(width, paint(&stroke.paint), style)
+    }
 }
 
 /// A rule from its value, as layout reads a border: a thickness, a style
@@ -367,14 +373,49 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         .chain(std::iter::repeat(Abs::pt(1.0)))
         .take(columns)
         .collect();
-    // Tracks narrower than the grid's box leave room at its end, inside
-    // its borders: the last column's in Word.
+    // Tracks narrower than the grid's box leave room at its end (#1867),
+    // which its own lines and background reach over. Layout measures the
+    // tracks of a grid in a column set in the body's width.
     let inside = cx.width - grid_box.padding.left - grid_box.padding.right;
-    let room = inside - lengths.iter().fold(Abs::zero(), |a, b| a + *b);
-    if let Some(last) = lengths.last_mut()
-        && room > Abs::zero()
-    {
-        *last += room;
+    let tracks = lengths.iter().fold(Abs::zero(), |a, b| a + *b);
+    let mut room = twips(layout.width.min(inside) - tracks);
+    // The lines of a track as wide as its content just fit, where Word,
+    // which sets text a little wider, would break them ([`line_room`]).
+    let content = (value(props, &block.style, "column-tracks"))
+        .and_then(|v| folio_core::layout::parse_tracks(v, Abs::pt(11.0), inside))
+        .and_then(|tracks| tracks.get(columns - 1).copied())
+        .is_none_or(|track| track.max == Grow::Auto);
+    let slack = match (content, lengths.last()) {
+        (true, Some(last)) => line_wants(*last).min(room),
+        _ => 0,
+    };
+    let taken = super::styles::points(slack);
+    room -= slack;
+    let reaches = |look: &CellLook| {
+        look.top.is_some() || look.right.is_some() || look.bottom.is_some() || look.fill.is_some()
+    };
+    // The room is the right margin of the last column's cells, so that text
+    // breaks where the track ends and the grid's lines go on. Where nothing
+    // of the grid's own is drawn there, or lines or a fill of those cells
+    // would be drawn too far, the table ends with its tracks.
+    let over = reaches(&grid_look) || (header_rows > 0 && header_rule.is_some());
+    let padded = room > 0
+        && over
+        && !owner.iter().any(|row| match row[columns - 1] {
+            Some(k) => reaches(&cells[k].2),
+            None => reaches(&common),
+        });
+    // What the table's column in Word has beyond the grid's box, such as its
+    // borders' width, too: the table is as wide as that column.
+    let rest = (inside - tracks - taken).max(Abs::zero());
+    if padded {
+        room = twips(rest);
+    }
+    if let Some(last) = lengths.last_mut() {
+        *last += taken;
+        if room == 0 {
+            *last += rest;
+        }
     }
     let mut widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
     let breakable = matches!(
@@ -394,7 +435,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     }
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
-    let (width, depth) = (cx.width, cx.depth);
+    let (width, lists) = (cx.width, cx.place);
     // Trailers may hang past the last column of a table that fills its
     // place and draws nothing at its end, which would move with it: the
     // column grows by as much as they reach (D-1343-1).
@@ -513,7 +554,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             let margins = cell_look.margins;
             cx.width = (cell_length - super::styles::points(margins.left + margins.right))
                 .max(Abs::pt(1.0));
-            cx.depth = 0;
+            cx.place = Default::default();
             // The blocks outside a cell give its paragraphs no spaces or
             // keeps.
             let around = cx.enter_cell(CellEdges::Dropped);
@@ -526,14 +567,16 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                     for property in direct {
                         cx.report_direct(property, cell, DirectReason::NoStyleEquivalent, id);
                     }
+                    let outer = cx.grid_cell.replace(cell);
                     cx.block(cell);
+                    cx.grid_cell = outer;
                 }
                 TextFlow::Paragraph(p) => {
                     cx.text(*p);
                 }
             }
             cx.leave_cell(around);
-            (cx.width, cx.depth) = (width, depth);
+            (cx.width, cx.place) = (width, lists);
             row.cells.push(CellDraft {
                 low: false,
                 cap: None,
@@ -559,6 +602,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     if hangs {
         widen_for_hung(cx, &mut widths, &mut rows_out, look.margins);
     }
+    if padded {
+        widen_last(room, &mut widths, &mut rows_out, look.margins);
+    }
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
@@ -582,15 +628,20 @@ fn widen_for_hung(cx: &Cx<'_>, widths: &mut [u32], rows: &mut [RowDraft], common
         .filter_map(|draft| draft.format.overhang)
         .max()
         .unwrap_or(0);
-    if over == 0 {
-        return;
+    if over > 0 {
+        widen_last(over, widths, rows, common);
     }
+}
+
+/// Makes the last column of a table wider by `by`, and its cells' right
+/// margins with it.
+fn widen_last(by: u32, widths: &mut [u32], rows: &mut [RowDraft], common: Margins) {
     if let Some(last) = widths.last_mut() {
-        *last += over;
+        *last += by;
     }
     for cell in rows.iter_mut().filter_map(|row| row.cells.last_mut()) {
-        cell.width += over;
-        cell.format.margins.get_or_insert(common).right += over;
+        cell.width += by;
+        cell.format.margins.get_or_insert(common).right += by;
     }
 }
 
@@ -721,6 +772,7 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
     GridLayout {
         location: block.location,
         span: block.span,
+        width: inside,
         columns: std::iter::repeat_n(each, columns).collect(),
         offsets: (0..columns).map(|i| each * i as f64).collect(),
         places: places.into_iter().collect(),
@@ -1076,6 +1128,12 @@ pub(super) struct LineRoom {
     pub(super) wanted: u32,
 }
 
+/// The room Word needs beside a line `text` wide: a twentieth of it and two
+/// points.
+fn line_wants(text: Abs) -> u32 {
+    twips(text * 0.05) + 40
+}
+
 /// The room Word needs beside the text of `boxed`, where it is one line, as
 /// in a box as wide as its content (#1727): Word sets text without Folio's
 /// kerning and at its own font's widths, so a line that just fits in Folio
@@ -1122,8 +1180,7 @@ pub(super) fn line_room(boxed: &folio_component::Fragment) -> Option<LineRoom> {
         return None;
     }
     let text = end - start;
-    // A twentieth of the line and two points.
-    let wanted = twips(text * 0.05) + 40;
+    let wanted = line_wants(text);
     Some(LineRoom { text, wanted })
 }
 
@@ -1586,7 +1643,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         cx.tabs
             .push((block.location, header.location, index, align));
     }
-    let (outer, depth) = (cx.width, cx.depth);
+    let (outer, place) = (cx.width, cx.place);
     let mut rows = Vec::with_capacity(2);
     let mut header_cell = 0;
     // Without a header, its one row is the body, with every margin.
@@ -1611,7 +1668,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
-        cx.depth = 0;
+        cx.place = Default::default();
         // Nor do the element's and those around it its cells'.
         // A header's own padding or border below it parts what is inside
         // it from the body.
@@ -1642,7 +1699,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             cx.drop_edges(start, true, first);
         }
         cx.leave_cell(around);
-        (cx.width, cx.depth) = (outer, depth);
+        (cx.width, cx.place) = (outer, place);
         // A body that hiding left empty is no row: the padding below it is
         // the header's.
         // Without a header, an empty body is an empty paragraph: a table

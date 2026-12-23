@@ -3,7 +3,8 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter, Write};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -23,7 +24,7 @@ const REPR_CHECK_BYTES: usize = 64 * 1024;
 /// Equality and hashing are structural, so values can be keys of memoised
 /// calls and results can be compared for early cutoff (SPEC §2.3). The `==`
 /// operator of the language is looser: it compares `1` and `1.0` as equal.
-#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Default)]
 pub enum Value {
     /// `none`: no value.
     #[default]
@@ -289,6 +290,27 @@ impl Value {
         }
     }
 
+    /// What the content and the text the value holds cost where it is
+    /// placed, in the bytes counted against the memory limit (D-1782-1): a
+    /// string's length, content's [`Content::placed_size`], a formula's
+    /// nodes and their text, and for an array or a dictionary that of its
+    /// values, each as often as it occurs. Cached, so this takes constant
+    /// time, and at most [`MAX_PLACED`].
+    pub(crate) fn placed_size(&self) -> u64 {
+        let size = match self {
+            Self::Str(s) => s.len() as u64,
+            Self::Content(c) => c.placed_size(),
+            Self::Array(a) | Self::Call(_, a) => a.nesting.placed,
+            Self::Dict(d) => d.placed_size(),
+            Self::Math(formula) => formula
+                .size()
+                .saturating_mul(NODE)
+                .saturating_add(formula.text_len()),
+            _ => 0,
+        };
+        size.min(MAX_PLACED)
+    }
+
     /// Where the value's storage is, for a string, array, content or
     /// dictionary: its address and length, which tell whether two values
     /// share it without holding either ([`Value::same_storage`]).
@@ -359,7 +381,8 @@ impl Value {
     /// (SPEC §4.4): the length of a string, and a fixed size per item of an
     /// array ([`ITEM`]) or of a dictionary, content sequence or arguments
     /// ([`NODE`]). Items are not counted recursively, because they are
-    /// shared rather than copied.
+    /// shared rather than copied; what they hold counts where markup places
+    /// them ([`Value::placed_size`]).
     pub(crate) fn shallow_size(&self) -> u64 {
         let (len, size) = match self {
             Self::Str(s) => return s.len() as u64,
@@ -384,6 +407,296 @@ pub(crate) const ITEM: u64 = 64;
 /// counts against the memory limit ([`Value::shallow_size`]): at least what
 /// each takes.
 pub(crate) const NODE: u64 = 144;
+
+/// The most [`Value::placed_size`] tells: far more than any memory limit,
+/// and little enough that a sum of as many as an array can hold is exact, so
+/// that taking a value out leaves what the others count.
+pub(crate) const MAX_PLACED: u64 = 1 << 36;
+
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Str(a), Self::Str(b))
+            | (Self::Label(a), Self::Label(b))
+            | (Self::Token(a), Self::Token(b)) => same_key_text(a, b),
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Int(a), Self::Int(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a == b,
+            (Self::Length(a), Self::Length(b)) => a == b,
+            (Self::Angle(a), Self::Angle(b)) => a == b,
+            (Self::Ratio(a), Self::Ratio(b)) => a == b,
+            (Self::Fraction(a), Self::Fraction(b)) => a == b,
+            (Self::Duration(a), Self::Duration(b)) => a == b,
+            (Self::Color(a), Self::Color(b)) => a == b,
+            (Self::Date(a), Self::Date(b)) => a == b,
+            (Self::Content(a), Self::Content(b)) => a == b,
+            (Self::Math(a), Self::Math(b)) => a == b,
+            (Self::Array(a), Self::Array(b)) => a == b,
+            (Self::Dict(a), Self::Dict(b)) => a == b,
+            (Self::Func(a), Self::Func(b)) => a == b,
+            (Self::Args(a), Self::Args(b)) => a == b,
+            (Self::Module(a), Self::Module(b)) => a == b,
+            (Self::Call(a, x), Self::Call(b, y)) => a == b && x == y,
+            (Self::None, Self::None) | (Self::Auto, Self::Auto) => true,
+            // Every variant is listed, so that a new one is not forgotten
+            // above.
+            (
+                Self::None
+                | Self::Auto
+                | Self::Bool(_)
+                | Self::Int(_)
+                | Self::Float(_)
+                | Self::Length(_)
+                | Self::Angle(_)
+                | Self::Ratio(_)
+                | Self::Fraction(_)
+                | Self::Duration(_)
+                | Self::Color(_)
+                | Self::Str(_)
+                | Self::Label(_)
+                | Self::Date(_)
+                | Self::Content(_)
+                | Self::Math(_)
+                | Self::Array(_)
+                | Self::Dict(_)
+                | Self::Func(_)
+                | Self::Args(_)
+                | Self::Module(_)
+                | Self::Token(_)
+                | Self::Call(..),
+                _,
+            ) => false,
+        }
+    }
+}
+
+impl Eq for Value {}
+
+impl Hash for Value {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::None | Self::Auto => {}
+            Self::Bool(v) => v.hash(state),
+            Self::Int(v) => v.hash(state),
+            Self::Float(v) => v.hash(state),
+            Self::Length(v) => v.hash(state),
+            Self::Angle(v) => v.hash(state),
+            Self::Ratio(v) => v.hash(state),
+            Self::Fraction(v) => v.hash(state),
+            Self::Duration(v) => v.hash(state),
+            Self::Color(v) => v.hash(state),
+            Self::Str(v) | Self::Label(v) | Self::Token(v) => hash_text(v, state),
+            Self::Date(v) => v.hash(state),
+            Self::Content(v) => v.hash(state),
+            Self::Math(v) => v.hash(state),
+            Self::Array(v) => v.hash(state),
+            Self::Dict(v) => v.hash(state),
+            Self::Func(v) => v.hash(state),
+            Self::Args(v) => v.hash(state),
+            Self::Module(v) => v.hash(state),
+            Self::Call(name, args) => {
+                name.hash(state);
+                args.hash(state);
+            }
+        }
+    }
+}
+
+/// From how many bytes a value is long, as the memory limit counts it
+/// (D-1802-1): an array, a dictionary or content that costs this much to
+/// hold and to place caches its hash, and a string of this many bytes is
+/// hashed and compared once however often a value holds it.
+pub(crate) const LONG: u64 = 1024;
+
+/// Whether a container caches its hash: one that holds containers, whose
+/// parts can be shared, or that is long, which is `size` bytes with what
+/// it holds. Values that are equal agree on both.
+pub(crate) fn caches_hash(depth: u32, size: u64) -> bool {
+    depth >= 2 || size >= LONG
+}
+
+/// The long strings read in full on a thread, by the address of their
+/// storage, while evaluations and hashes run on it ([`KeepTexts`]).
+///
+/// Each is held here, so that its storage is neither freed nor changed in
+/// place, and what was read of it stays true.
+#[derive(Default)]
+struct Texts {
+    /// How many evaluations and hashes run.
+    running: u32,
+    kept: HashMap<usize, KeptText>,
+    /// The bytes of the strings kept because they were read, without those
+    /// kept because they equal one.
+    bytes: u64,
+    /// The most bytes kept, after which it starts anew: the memory limit of
+    /// the evaluations running. What an evaluation counts stops it before
+    /// it reaches them, but a sum such as `d.x += y` does not count the
+    /// string it may copy. Outside an evaluation nothing limits them, since
+    /// the value being hashed holds them anyway.
+    limit: Option<u64>,
+}
+
+struct KeptText {
+    text: EcoString,
+    hash: u64,
+    /// The address of a kept string this one is known to be equal to, or its
+    /// own: the lowest, so that joining strings one by one settles.
+    same: usize,
+}
+
+thread_local! {
+    static TEXTS: RefCell<Texts> = RefCell::default();
+}
+
+impl Texts {
+    /// Keeps a string that was read in full, if anything runs.
+    fn keep(&mut self, text: &EcoString, hash: u64) {
+        if self.running == 0 {
+            return;
+        }
+        let len = text.len() as u64;
+        if self
+            .limit
+            .is_some_and(|limit| self.bytes.saturating_add(len) > limit)
+        {
+            self.kept.clear();
+            self.bytes = 0;
+        }
+        self.bytes += len;
+        let same = text.as_ptr() as usize;
+        self.insert(text, hash, same);
+    }
+
+    /// Records that two strings are equal, if one is kept, and keeps the
+    /// other with it. It takes nothing from the limit: it is a copy that
+    /// the memo tables hold, and a string that fits must not be pushed out
+    /// by its copies.
+    fn join(&mut self, a: &EcoString, b: &EcoString) {
+        let (x, y) = (self.get(a), self.get(b));
+        let Some(hash) = x.or(y).map(|kept| kept.hash) else {
+            return;
+        };
+        // One of the two is kept, so `same` names a string that is.
+        let same = [x, y].into_iter().flatten().map(|kept| kept.same).min();
+        let Some(same) = same else { return };
+        if x.zip(y).is_none_or(|(x, y)| x.same != y.same) {
+            self.insert(a, hash, same);
+            self.insert(b, hash, same);
+        }
+    }
+
+    fn insert(&mut self, text: &EcoString, hash: u64, same: usize) {
+        let kept = KeptText {
+            text: text.clone(),
+            hash,
+            same,
+        };
+        self.kept.insert(text.as_ptr() as usize, kept);
+    }
+
+    fn get(&self, text: &EcoString) -> Option<&KeptText> {
+        let kept = self.kept.get(&(text.as_ptr() as usize))?;
+        debug_assert_eq!(kept.text.len(), text.len());
+        Some(kept)
+    }
+}
+
+/// Hashes a string. A long one writes a hash of its own, which is computed
+/// once per storage while an evaluation runs, or outside one while the hash
+/// of a value that holds it does: `(s,) * 60000` holds one string that
+/// often, and a loop can pass one to as many calls (D-1838-1).
+pub(crate) fn hash_text<H: Hasher>(text: &EcoString, state: &mut H) {
+    if (text.len() as u64) < LONG {
+        text.hash(state);
+        return;
+    }
+    state.write_u64(kept_hash(text).unwrap_or_else(|| {
+        let hash = long_hash(text);
+        TEXTS.with_borrow_mut(|texts| texts.keep(text, hash));
+        hash
+    }));
+}
+
+/// The hash of a long string, read in full.
+pub(crate) fn long_hash(text: &str) -> u64 {
+    let mut hasher = crate::hash::keyed();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The hash of a long string ([`long_hash`]) that was read before.
+pub(crate) fn kept_hash(text: &EcoString) -> Option<u64> {
+    TEXTS.with_borrow(|texts| texts.get(text).map(|kept| kept.hash))
+}
+
+/// Remembers the long strings that are hashed ([`hash_text`]) until the
+/// outermost of the evaluations and hashes running on the thread ends.
+pub(crate) struct KeepTexts(
+    /// It counts on the thread it was made on.
+    PhantomData<*const ()>,
+);
+
+impl KeepTexts {
+    fn enter() -> Self {
+        TEXTS.with_borrow_mut(|texts| texts.running += 1);
+        Self(PhantomData)
+    }
+
+    /// For an evaluation of this memory limit.
+    pub(crate) fn evaluation(memory: u64) -> Self {
+        TEXTS.with_borrow_mut(|texts| texts.limit = texts.limit.max(Some(memory)));
+        Self::enter()
+    }
+}
+
+impl Drop for KeepTexts {
+    fn drop(&mut self) {
+        TEXTS.with_borrow_mut(|texts| {
+            texts.running -= 1;
+            if texts.running == 0 {
+                texts.limit = None;
+                if !texts.kept.is_empty() {
+                    *texts = Texts::default();
+                }
+            }
+        });
+    }
+}
+
+/// Whether two strings are equal. Two long ones are not compared where they
+/// share their storage or are kept and known to be equal or not, and once
+/// while a comparison of values that hold them runs ([`compare_once`]).
+///
+/// It keeps neither, as the operators of the language need: extending a
+/// variable in place after comparing it copies nothing (D-677-1).
+pub(crate) fn same_text(a: &EcoString, b: &EcoString) -> bool {
+    if a.len() != b.len() || (a.len() as u64) < LONG {
+        return a == b;
+    }
+    let (at, other) = (a.as_ptr() as usize, b.as_ptr() as usize);
+    if at == other {
+        return true;
+    }
+    let known = TEXTS.with_borrow(|texts| match (texts.get(a), texts.get(b)) {
+        (Some(a), Some(b)) if a.same == b.same => Some(true),
+        (Some(a), Some(b)) if a.hash != b.hash => Some(false),
+        _ => None,
+    });
+    known.unwrap_or_else(|| compare_once(at, other, Equality::Strict, || a == b))
+}
+
+/// Whether two strings in the keys of memos are equal, as [`same_text`]
+/// answers. Where one was hashed ([`hash_text`]) they are compared once
+/// while an evaluation runs, since the memos an earlier evaluation left
+/// hold strings of other storage, which each call compares with its own.
+pub(crate) fn same_key_text(a: &EcoString, b: &EcoString) -> bool {
+    let equal = same_text(a, b);
+    if equal && a.len() as u64 >= LONG && a.as_ptr() != b.as_ptr() {
+        TEXTS.with_borrow_mut(|texts| texts.join(a, b));
+    }
+    equal
+}
 
 /// Writes a string as code writes it, or fails without writing it when it
 /// would make `out` longer than `limit` bytes: escaping can make a string
@@ -474,8 +787,8 @@ impl Debug for Depth {
 /// where its clones share it, hashing such a value hashes each part once.
 /// A value whose hash is cached writes that hash where it would write its
 /// parts, so values that are equal must agree on whether they cache: the
-/// containers decide by their exact depth, and arguments and functions with
-/// arguments applied always cache.
+/// containers decide by their exact depth and size ([`caches_hash`]), and
+/// arguments and functions with arguments applied always cache.
 #[derive(Clone, Default)]
 pub(crate) struct LazyHash(Option<Arc<OnceLock<u64>>>);
 
@@ -485,18 +798,13 @@ impl LazyHash {
         Self(cached.then(Arc::default))
     }
 
-    /// Whether containers of depth `depth` cache their hash: those that hold
-    /// containers, whose parts can be shared.
-    pub(crate) fn for_depth(depth: u32) -> Self {
-        Self::new(depth >= 2)
-    }
-
     /// Writes the hash of a value whose parts `parts` writes: the cached
     /// hash, computed first if needed, or else the parts.
     pub(crate) fn write<H: Hasher>(&self, state: &mut H, parts: impl FnOnce(&mut dyn Hasher)) {
         match &self.0 {
             Some(cell) => state.write_u64(*cell.get_or_init(|| {
-                let mut hasher = DefaultHasher::new();
+                let _texts = KeepTexts::enter();
+                let mut hasher = crate::hash::keyed();
                 parts(&mut hasher);
                 hasher.finish()
             })),
@@ -665,14 +973,14 @@ impl Array {
 
     /// Appends an item.
     pub fn push(&mut self, value: Value) {
-        self.nesting.added(value.depth());
+        self.nesting.added(&value);
         self.items.push(value);
         self.changed();
     }
 
     /// Inserts an item at an index, shifting the ones after it.
     pub fn insert(&mut self, index: usize, value: Value) {
-        self.nesting.added(value.depth());
+        self.nesting.added(&value);
         self.items.insert(index, value);
         self.changed();
     }
@@ -680,7 +988,7 @@ impl Array {
     /// Removes and returns the last item.
     pub fn pop(&mut self) -> Option<Value> {
         let value = self.items.pop()?;
-        self.removed(value.depth());
+        self.removed(Counted::of(&value));
         self.changed();
         Some(value)
     }
@@ -688,7 +996,7 @@ impl Array {
     /// Removes and returns the item at an index.
     pub fn remove(&mut self, index: usize) -> Value {
         let value = self.items.remove(index);
-        self.removed(value.depth());
+        self.removed(Counted::of(&value));
         self.changed();
         value
     }
@@ -697,26 +1005,31 @@ impl Array {
     /// returns.
     pub(crate) fn update<R>(&mut self, index: usize, f: impl FnOnce(&mut Value) -> R) -> R {
         let item = &mut self.items.make_mut()[index];
-        let before = item.depth();
+        let before = Counted::of(item);
         let result = f(item);
-        let after = item.depth();
         // The changed item counts as removed and added again.
-        self.nesting.added(after);
+        self.nesting.added(item);
         self.removed(before);
         self.changed();
         result
     }
 
-    /// Forgets the hash after a change.
-    fn changed(&mut self) {
-        self.hash.reset(self.nesting.depth >= 2);
+    /// Whether the array caches its hash, and is compared once with
+    /// another ([`compare_once`]).
+    pub(crate) fn caches_hash(&self) -> bool {
+        self.nesting.caches_hash(self.items.len(), ITEM)
     }
 
-    /// Uncounts an item of depth `depth` that was removed or replaced.
-    fn removed(&mut self, depth: u32) {
+    /// Forgets the hash after a change.
+    fn changed(&mut self) {
+        self.hash.reset(self.caches_hash());
+    }
+
+    /// Uncounts an item that was removed or replaced.
+    fn removed(&mut self, item: Counted) {
         let items = &self.items;
         self.nesting
-            .removed(depth, || Nesting::measure(items.iter()));
+            .removed(item, || Nesting::measure(items.iter()));
     }
 }
 
@@ -725,7 +1038,26 @@ pub(crate) fn depth_of<'a>(values: impl IntoIterator<Item = &'a Value>) -> u32 {
     Nesting::measure(values).depth
 }
 
-/// The depth of an array or a dictionary, kept exact as values come and go:
+/// What a value counts in the array or dictionary that holds it.
+#[derive(Copy, Clone)]
+struct Counted {
+    /// [`Value::depth`].
+    depth: u32,
+    /// [`Value::placed_size`].
+    placed: u64,
+}
+
+impl Counted {
+    fn of(value: &Value) -> Self {
+        Self {
+            depth: value.depth(),
+            placed: value.placed_size(),
+        }
+    }
+}
+
+/// The depth of an array or a dictionary, and what placing its values costs
+/// ([`Value::placed_size`]), kept exact as values come and go. The depth is
 /// one more than its deepest value, and how many values are that deep. Only
 /// removing the last of those lowers the depth, so only that rescans the
 /// values, and taking items one by one from an array whose items are all
@@ -733,7 +1065,9 @@ pub(crate) fn depth_of<'a>(values: impl IntoIterator<Item = &'a Value>) -> u32 {
 #[derive(Copy, Clone)]
 struct Nesting {
     depth: u32,
-    deepest: usize,
+    /// As many as an array can hold in 256 GB.
+    deepest: u32,
+    placed: u64,
 }
 
 impl Nesting {
@@ -741,31 +1075,41 @@ impl Nesting {
     const EMPTY: Self = Self {
         depth: 1,
         deepest: 0,
+        placed: 0,
     };
 
     /// The nesting of some values.
     fn measure<'a>(values: impl IntoIterator<Item = &'a Value>) -> Self {
         let mut nesting = Self::EMPTY;
         for value in values {
-            nesting.added(value.depth());
+            nesting.added(value);
         }
         nesting
     }
 
-    /// Counts a value of depth `depth` that was added.
-    fn added(&mut self, depth: u32) {
-        let depth = depth.saturating_add(1);
+    /// Counts a value that was added.
+    fn added(&mut self, value: &Value) {
+        self.placed = self.placed.saturating_add(value.placed_size());
+        let depth = value.depth().saturating_add(1);
         if depth > self.depth {
-            *self = Self { depth, deepest: 1 };
+            self.depth = depth;
+            self.deepest = 1;
         } else if depth == self.depth {
             self.deepest += 1;
         }
     }
 
-    /// Uncounts a value of depth `depth` that was removed, rescanning the
-    /// values that are left when it was the last of the deepest.
-    fn removed(&mut self, depth: u32, values: impl FnOnce() -> Self) {
-        if depth.saturating_add(1) == self.depth {
+    /// Whether the array or dictionary of this nesting, of `len` values
+    /// that count `size` bytes each, caches its hash.
+    fn caches_hash(&self, len: usize, size: u64) -> bool {
+        caches_hash(self.depth, self.placed.saturating_add(len as u64 * size))
+    }
+
+    /// Uncounts a value that was removed, rescanning the values that are
+    /// left when it was the last of the deepest.
+    fn removed(&mut self, value: Counted, values: impl FnOnce() -> Self) {
+        self.placed = self.placed.saturating_sub(value.placed);
+        if value.depth.saturating_add(1) == self.depth {
             self.deepest -= 1;
             if self.deepest == 0 && self.depth > 1 {
                 *self = values();
@@ -794,7 +1138,7 @@ impl PartialEq for Array {
         if same || self.len() != other.len() || self.hash.differ(&other.hash) {
             return same;
         }
-        if self.nesting.depth < 2 {
+        if !self.caches_hash() {
             return self.items == other.items;
         }
         compare_once(
@@ -825,9 +1169,9 @@ impl From<EcoVec<Value>> for Array {
     fn from(items: EcoVec<Value>) -> Self {
         let nesting = Nesting::measure(items.iter());
         Self {
+            hash: LazyHash::new(nesting.caches_hash(items.len(), ITEM)),
             items,
             nesting,
-            hash: LazyHash::for_depth(nesting.depth),
         }
     }
 }
@@ -894,6 +1238,13 @@ impl From<Abs> for Length {
 }
 
 impl Length {
+    /// Whether it is less than nothing at any font size: a part of it is
+    /// negative and none is positive.
+    pub fn is_negative(&self) -> bool {
+        let parts = [self.abs.to_pt(), self.em.get(), self.rem.get()];
+        parts.iter().any(|p| *p < 0.0) && parts.iter().all(|p| *p <= 0.0)
+    }
+
     /// An absolute length.
     pub fn abs(abs: Abs) -> Self {
         Self {
@@ -999,6 +1350,11 @@ impl Dict {
         self.nesting.depth
     }
 
+    /// What placing its values costs ([`Value::placed_size`]).
+    pub(crate) fn placed_size(&self) -> u64 {
+        self.nesting.placed
+    }
+
     /// The number of pairs.
     pub fn len(&self) -> usize {
         self.map.len()
@@ -1031,9 +1387,9 @@ impl Dict {
 
     /// Inserts a pair, replacing the value of an existing key in place.
     pub fn insert(&mut self, key: EcoString, value: Value) {
-        self.nesting.added(value.depth());
+        self.nesting.added(&value);
         if let Some(old) = Arc::make_mut(&mut self.map).insert(key, value) {
-            self.removed(old.depth());
+            self.removed(Counted::of(&old));
         }
         self.changed();
     }
@@ -1041,7 +1397,7 @@ impl Dict {
     /// Removes a key, keeping the order of the others.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let value = Arc::make_mut(&mut self.map).remove(key)?;
-        self.removed(value.depth());
+        self.removed(Counted::of(&value));
         self.changed();
         Some(value)
     }
@@ -1064,12 +1420,11 @@ impl Dict {
             None => return None,
         };
         let value = map.value_at(slot);
-        let before = value.depth();
+        let before = Counted::of(value);
         let result = f(value);
-        let after = value.depth();
         // The changed value counts as removed and added again. A key that
         // was inserted held `none`, which counts as added.
-        self.nesting.added(after);
+        self.nesting.added(value);
         if existed {
             self.removed(before);
         }
@@ -1077,16 +1432,22 @@ impl Dict {
         Some(result)
     }
 
-    /// Forgets the hash after a change.
-    fn changed(&mut self) {
-        self.hash.reset(self.nesting.depth >= 2);
+    /// Whether the dictionary caches its hash, and is compared once with
+    /// another ([`compare_once`]).
+    pub(crate) fn caches_hash(&self) -> bool {
+        self.nesting.caches_hash(self.len(), NODE)
     }
 
-    /// Uncounts a value of depth `depth` that was removed or replaced.
-    fn removed(&mut self, depth: u32) {
+    /// Forgets the hash after a change.
+    fn changed(&mut self) {
+        self.hash.reset(self.caches_hash());
+    }
+
+    /// Uncounts a value that was removed or replaced.
+    fn removed(&mut self, value: Counted) {
         let map = &self.map;
         self.nesting
-            .removed(depth, || Nesting::measure(map.values()));
+            .removed(value, || Nesting::measure(map.values()));
     }
 }
 
@@ -1108,8 +1469,13 @@ impl PartialEq for Dict {
         if self.len() != other.len() || self.hash.differ(&other.hash) {
             return false;
         }
-        let compare = || self.map.iter().eq(other.map.iter());
-        if self.nesting.depth < 2 {
+        let compare = || {
+            self.map
+                .iter()
+                .zip(other.map.iter())
+                .all(|((a, x), (b, y))| same_key_text(a, b) && x == y)
+        };
+        if !self.caches_hash() {
             return compare();
         }
         compare_once(
@@ -1134,8 +1500,9 @@ impl Hash for Dict {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.hash.write(state, |mut state| {
             state.write_usize(self.map.len());
-            for pair in self.map.iter() {
-                pair.hash(&mut state);
+            for (key, value) in self.map.iter() {
+                hash_text(key, &mut state);
+                value.hash(&mut state);
             }
         });
     }
@@ -1149,15 +1516,17 @@ impl Debug for Dict {
 
 impl FromIterator<(EcoString, Value)> for Dict {
     fn from_iter<T: IntoIterator<Item = (EcoString, Value)>>(iter: T) -> Self {
+        let iter = iter.into_iter();
         let mut map = Pairs::default();
+        map.slots.reserve_exact(iter.size_hint().0);
         for (key, value) in iter {
             map.insert(key, value);
         }
         let nesting = Nesting::measure(map.values());
         Self {
+            hash: LazyHash::new(nesting.caches_hash(map.len(), NODE)),
             map: Arc::new(map),
             nesting,
-            hash: LazyHash::for_depth(nesting.depth),
         }
     }
 }
@@ -1593,7 +1962,7 @@ impl Hash for NativeFunc {
 #[derive(Clone)]
 pub struct Closure(Arc<(u64, ClosureRepr)>);
 
-#[derive(Hash, Eq, PartialEq)]
+#[derive(Eq, PartialEq)]
 struct ClosureRepr {
     /// The `Closure` syntax node: parameters and body.
     node: SyntaxNode,
@@ -1607,6 +1976,46 @@ struct ClosureRepr {
     defaults: EcoVec<Value>,
     /// One more than the deepest value it captured or holds as a default.
     depth: Depth,
+}
+
+impl Hash for ClosureRepr {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            node,
+            file,
+            name,
+            captured,
+            defaults,
+            depth,
+        } = self;
+        hash_syntax(node, state);
+        file.hash(state);
+        name.hash(state);
+        captured.hash(state);
+        defaults.hash(state);
+        depth.hash(state);
+    }
+}
+
+/// Hashes the syntax under `node` without recursion: a chain of a math
+/// operator such as `1/1/…/x` nests the syntax up to 2,048 levels deep
+/// (#380), and the frames of a hasher that is not optimised would fill a
+/// thread's stack on the way down.
+///
+/// A node counts by its span, kind, number of children and own text. The
+/// messages of errors and warnings are left out, which equality compares.
+fn hash_syntax(node: &SyntaxNode, state: &mut impl Hasher) {
+    let mut left = vec![node];
+    while let Some(node) = left.pop() {
+        let children = node.children();
+        node.span().hash(state);
+        node.kind().hash(state);
+        children.len().hash(state);
+        if children.len() == 0 {
+            node.leaf_text().hash(state);
+        }
+        left.extend(children);
+    }
 }
 
 impl Closure {
@@ -1626,7 +2035,7 @@ impl Closure {
             defaults,
             depth: Depth(depth),
         };
-        let mut state = DefaultHasher::new();
+        let mut state = crate::hash::keyed();
         repr.hash(&mut state);
         Self(Arc::new((state.finish(), repr)))
     }
@@ -1880,7 +2289,47 @@ pub struct Arg {
 
 #[cfg(test)]
 mod tests {
+    use std::hash::DefaultHasher;
+
     use super::*;
+
+    /// Two strings found equal are known to be while both are kept, and what
+    /// is known of them never names a string that is not kept, whose
+    /// address another can take (#1838).
+    #[test]
+    fn long_strings_are_kept_within_the_limit() {
+        let text = |c: &str| EcoString::from(c.repeat(2000));
+        let hash = |text: &EcoString| hash_text(text, &mut DefaultHasher::new());
+        let dangling = || {
+            TEXTS.with_borrow(|texts| {
+                let mut kept = texts.kept.values();
+                kept.any(|kept| !texts.kept.contains_key(&kept.same))
+            })
+        };
+        let running = KeepTexts::evaluation(3000);
+        let (a, b, c) = (text("a"), text("a"), text("c"));
+        hash(&a);
+        assert!(same_text(&a, &b));
+        assert_eq!(kept_hash(&b), None, "a comparison keeps nothing");
+        // An equal string is kept too, and pushes nothing out.
+        assert!(same_key_text(&a, &b));
+        assert_eq!(kept_hash(&a), Some(long_hash(&a)));
+        assert_eq!(kept_hash(&b), kept_hash(&a));
+        assert!(same_key_text(&b, &a) && !same_key_text(&a, &c) && !dangling());
+        // One more does not fit: the table starts anew.
+        hash(&c);
+        assert_eq!((kept_hash(&a), kept_hash(&b)), (None, None));
+        assert!(kept_hash(&c).is_some());
+        // Neither is kept, so neither becomes so.
+        assert!(same_key_text(&a, &b));
+        assert_eq!(kept_hash(&a), None);
+        hash(&b);
+        assert!(same_key_text(&a, &b) && !dangling());
+        assert_eq!(kept_hash(&c), None);
+        assert_eq!(kept_hash(&b), kept_hash(&a));
+        drop(running);
+        assert_eq!((kept_hash(&a), kept_hash(&b)), (None, None));
+    }
 
     /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and
     /// by an index beyond, and keep insertion order either way, across
@@ -2150,6 +2599,43 @@ mod tests {
     }
 
     #[test]
+    fn long_values_hash_alike_however_they_were_made() {
+        // Whether a value caches its hash follows from what it holds, in
+        // whatever order it came, and is forgotten as it changes.
+        let long = || Value::Str("x".repeat(2000).into());
+        let at_once = Array::from([Value::Int(1), long()]);
+        assert!(at_once.caches_hash());
+        let mut array = Array::from([long(), Value::Int(2)]);
+        let _ = hash_of(&array);
+        array.remove(1);
+        array.insert(0, Value::Int(1));
+        assert_eq!(hash_of(&array), hash_of(&at_once));
+        assert_eq!(array, at_once);
+        array.pop();
+        assert!(!array.caches_hash());
+        assert_eq!(hash_of(&array), hash_of(&Array::from([Value::Int(1)])));
+        let mut dict: Dict = [("a".into(), long())].into_iter().collect();
+        let _ = hash_of(&dict);
+        dict.insert("a".into(), Value::Int(1));
+        let fresh: Dict = [("a".into(), Value::Int(1))].into_iter().collect();
+        assert_eq!(hash_of(&dict), hash_of(&fresh));
+        // Many short items are long together.
+        let many: Array = (0..100).map(Value::Int).collect();
+        let mut pushed = Array::new();
+        (0..100).for_each(|i| pushed.push(Value::Int(i)));
+        assert!(many.caches_hash());
+        assert_eq!(hash_of(&many), hash_of(&pushed));
+        // A long string has the same hash inside a value being hashed and
+        // on its own.
+        TEXTS.with_borrow(|texts| assert!(texts.running == 0 && texts.kept.is_empty()));
+        assert_eq!(hash_of(&long()), hash_of(&long()));
+        assert_ne!(
+            hash_of(&long()),
+            hash_of(&Value::Str("x".repeat(2001).into()))
+        );
+    }
+
+    #[test]
     fn values_that_differ_by_a_shared_part_are_unequal() {
         let mut a = Array::from([nested(2)]);
         let mut b = Array::from([nested(2)]);
@@ -2216,6 +2702,33 @@ mod tests {
         };
         assert_eq!(hash(&a), hash(&b));
         assert_eq!(a.depth(), b.depth());
+    }
+
+    #[test]
+    fn what_values_place_is_kept_exact_as_they_change() {
+        let string = |len: usize| Value::Str("x".repeat(len).into());
+        // Forty doublings hold more than is ever counted.
+        let mut huge = string(1);
+        for _ in 0..40 {
+            huge = Value::Array([huge.clone(), huge].into());
+        }
+        assert_eq!(huge.placed_size(), MAX_PLACED);
+        let mut array = Array::from([string(5), huge.clone(), string(7)]);
+        array.push(string(1));
+        array.insert(0, huge.clone());
+        assert_eq!(array.remove(0), huge);
+        assert_eq!(array.remove(1), huge);
+        array.update(0, |item| *item = string(20));
+        assert_eq!(Value::Array(array.clone()).placed_size(), 28);
+        array.pop();
+        assert_eq!(Value::Array(array).placed_size(), 27);
+        let mut dict = Dict::new();
+        dict.insert("a".into(), string(5));
+        dict.insert("a".into(), string(6));
+        dict.insert("b".into(), huge);
+        dict.update("c", true, |value| *value = string(3));
+        dict.remove("b");
+        assert_eq!(dict.placed_size(), 9);
     }
 
     #[test]

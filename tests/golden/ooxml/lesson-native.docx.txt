@@ -90,7 +90,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Treat the horizontal and vertical motions of a projectile separately.</w:t>
@@ -103,7 +103,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Resolve a launch velocity into its components.</w:t>
@@ -116,7 +116,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Find the time of flight, the range and the greatest height.</w:t>
@@ -129,7 +129,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -171,7 +171,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Horizontally, no force acts: the velocity is </w:t>
@@ -194,7 +194,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Vertically, the weight acts: the acceleration is </w:t>
@@ -218,7 +218,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -2400,7 +2400,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="3"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">its time of flight,</w:t>
@@ -2413,7 +2413,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="3"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">its range,</w:t>
@@ -2426,7 +2426,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="3"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">its greatest height.</w:t>
@@ -12491,7 +12491,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its path is no longer symmetrical: it comes down more steeply than it went up.</w:t>
@@ -12504,7 +12504,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its range is shorter, and the best angle is less than 45°.</w:t>
@@ -12517,7 +12517,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A spinning ball can also be lifted or pushed down by the air.</w:t>
@@ -12550,7 +12550,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Using the launch speed </w:t>
@@ -12606,7 +12606,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Writing the vertical acceleration as </w:t>
@@ -12636,7 +12636,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Saying that the velocity at the top of the path is zero; only its vertical component is, and the ball still moves horizontally at </w:t>
@@ -12681,7 +12681,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Forgetting that the time of flight links the two motions; find it from the vertical motion and then use it in the horizontal one.</w:t>
@@ -12694,7 +12694,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Adding the horizontal and vertical displacements as if they were numbers; they are perpendicular, so the distance from the launch point needs Pythagoras’ theorem.</w:t>
@@ -12707,7 +12707,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Rounding the time of flight too early, which makes the range several centimetres out by the end of a long calculation; keep at least three significant figures until the final answer.</w:t>
@@ -12720,7 +12720,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -12769,7 +12769,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="4"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">How long does it take to reach the sea?</w:t>
@@ -12782,7 +12782,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="4"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">How far from the foot of the cliff does it land?</w:t>
@@ -12795,7 +12795,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="4"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">At what speed does it hit the water?</w:t>
@@ -13047,7 +13047,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The horizontal velocity of a projectile is constant.</w:t>
@@ -13060,7 +13060,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its vertical acceleration is </w:t>
@@ -13084,7 +13084,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The time of flight links the two motions.</w:t>
@@ -13097,7 +13097,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="600" w:left="1200"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">On level ground, the range is greatest at 45°.</w:t>

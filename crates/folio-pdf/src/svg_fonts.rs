@@ -19,7 +19,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use folio_fonts::Font;
 use usvg::fontdb;
 
@@ -132,6 +132,19 @@ impl SvgFonts {
                 family,
             }
         })
+    }
+
+    /// Why an SVG drawing with its text in these fonts is not drawn: its
+    /// filters, those on its text among them, take more work than Folio
+    /// does, or its text, copied by its patterns, makes it larger than Folio
+    /// reads (SPEC §14.3). `None` for a drawing that is, or is no SVG.
+    pub fn refuses(&self, svg: &[u8]) -> Option<EcoString> {
+        let tree = match usvg::Tree::from_data(svg, &self.options()) {
+            Ok(tree) => tree,
+            Err(e @ usvg::Error::TooMuchWork) => return Some(eco_format!("{e}")),
+            Err(_) => return None,
+        };
+        (!resvg::TreeFilterWork::fits(&tree)).then(|| resvg::TOO_MUCH_WORK.into())
     }
 
     /// The characters of an SVG drawing's text that are not drawn, in the

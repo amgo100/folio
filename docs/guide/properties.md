@@ -99,7 +99,8 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |
 | `rule-breakable` | `true`, `false`: a page break may fall between ruled lines | `false` | no | yes |
 | `space-height` | `auto` (the height of the content it replaces), or a length | `auto` | no | yes |
-| `space-scale` | A number above 0 and at most 100 that multiplies the height of `display: space` and `overlay` | `1` | no | yes |
+| `space-allowance` | A ratio or a number above 0 and at most 100 (`1.5`, `150%`): the room for handwriting, which multiplies the height of `display: space` and `overlay` where the content sets it, not `rule-lines` or a set `space-height` | `1` | no | yes |
+| `space-scale` | A ratio or a number above 0 and at most 100 (`50%`, `0.5`) that multiplies the whole room for writing, whatever sets it: `rule-lines`, to whole lines and at least one, and the height of `display: space` and `overlay` | `1` | no | yes |
 | `space-breakable` | `true`, `false`: a page break may divide the space of `display: space` and `overlay` | `false` | no | yes |
 | `box-decoration-break` | `slice`, `clone`: where a line breaks inside an inline element's box, whether each part is left open at the break or closed with the box's padding and borders | `slice` | no | in PDF and `folio present`; in Word an inline box is run shading and a run border without padding; in PowerPoint a box with a border is a shape where the slide's layout sets each part, and one without is a highlight |
 | `grid-snap` | `auto`, `none`, `lines`, `block`, `rows` or a fraction: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block. `rows` on a table makes each row whole grid lines tall, or, in an answer laid over ruled lines (`display: overlay`), whole ruled lines with the text of its cells on them. A fraction above 0 and at most 1 (`1/2`, `0.5` or `50%`) puts every baseline on a finer grid of that fraction of the step, as a large heading of several lines may want; the line after it is on the page's grid again. Not inherited, so the paragraphs of a block that snaps as a whole snap their own lines | `auto` | no | yes |
@@ -129,6 +130,7 @@ Applies to any element.
 | `display` | `auto`, `none`, `block`, `inline`, `run-in`, `hidden`, `space`, `overlay`, or `placeholder("…")`. `run-in` sets a heading, or another block of one paragraph's text, at the start of the paragraph after it | `auto` | no | yes |
 | `run-in-separator` | A string: what stands between a `display: run-in` element and the paragraph it starts, in the element's own look: `". "` | an em space | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
+| `collect` | `none`, or a string: the name of the collection that a shown block moves to, which `#collected("name")` prints | `none` | no | yes |
 | `visibility` | `visible`, `hidden`: hides the element and all it holds, and keeps its space. A rule on a component's state may set it; PDF, Word and PowerPoint leave out what stays hidden | `visible` | no | yes |
 
 `display` is how variants hide content: see the [variants guide](variants.md).
@@ -161,6 +163,7 @@ Applies to blocks, floats and margin notes; `column-tracks`, `row-tracks`, `row-
 | `float-order` | `auto`, or a string: the float's class, whose floats keep their source order; `auto` is the element's name, so figures keep theirs | `auto` | no | yes |
 | `note-max-raise` | `auto` (as far as the top of the margin column), or a length: how far above its anchor line a margin note may move to make room for the notes after it | `auto` | no | yes |
 | `note-min-width` | A length: the narrowest margin column a margin note is set in; in a narrower one, or on a page without one, the note is an error | `20mm` | no | yes |
+| `align-point` | `auto`, `top`, `center`, `bottom`, `baseline`, or `baseline(<part>)` such as `baseline(caption)`: the point of a margin note, a margin figure or a `wrap` float that is level with the line it stands beside, or of a picture that is level with the line it stands in. `top` is level with the top of the line's capital letters, `center` with the middle of its small letters, and the others with its baseline. `auto` is the top for a margin figure that starts with a picture, and the first baseline for any other note; a note written between paragraphs that starts with a picture takes the top too, and so does every `wrap` float. A picture in a line takes its own `baseline` by default, its bottom edge where it names none | `auto` | no | Margin notes, margin figures, `wrap` floats, and images, icons and drawings; pictures not in Word |
 | `bleed` | `none`, or `body` and a length: how far a margin figure anchored at the start of a paragraph reaches into the body, standing level with the paragraph's top; the text beside it wraps around it, `wrap-gap` from it | `none` | no | yes |
 | `float-area` | `container` or `page`: where a float inside a layout container, such as a column set, goes: the top or foot of its own column, at the column's width, or the top or foot of the page's body, at its width; a container without float areas of its own uses the page's. An element set `here`, as figures are unless a stylesheet says otherwise, does not float | `container` | no | yes |
 | `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
@@ -168,7 +171,7 @@ Applies to blocks, floats and margin notes; `column-tracks`, `row-tracks`, `row-
 | `wrap-gap` | A length: the distance between a `wrap` float and the text beside it | `6pt` | no | yes |
 | `wrap-min-line` | A percentage of the body: the narrowest line set beside a `wrap` float; the float is no wider than leaves its lines that much | `25%` | no | yes |
 | `wrap-clear` | `block` or `none`: whether a heading, code, a table, display maths or a layout container that meets a `wrap` float is set below it, or beside it | `block` | no | yes |
-| `wrap-align` | `auto` (a `wrap` float stands level with the top of its anchor's paragraph) or `anchor-line` | `auto` | no | `anchor-line` warns |
+| `wrap-align` | `auto` (a `wrap` float stands level with the first line of the paragraph it is written in, or of the paragraph after it) or `anchor-line` (level with the line it is written in); `align-point` chooses the point of the float | `auto` | no | yes |
 | `wrap-shape` | `auto`: text wraps around a float's box | `auto` | no | other values warn |
 | `column-tracks` | A table's column widths: a number of equal columns, or a list of `auto`, lengths and `fr` shares such as `(auto, 1fr, 2fr)` | `auto` | no | yes |
 | `row-tracks` | A table's row heights, written as `column-tracks` | `auto` | no | yes |
@@ -287,6 +290,7 @@ Applies to formulas and the elements around them, by inheritance.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `math-font` | A family with an OpenType MATH table, or a list of them | `"New Computer Modern Math"` | yes | yes |
+| `math-display` | How inline formulas are set: `inline`, with small fractions and operators that keep the line low, or `display`, as large as in a display formula, in a line as tall as they need. In Word and PowerPoint they stay `inline`, with a warning | `inline` | yes | yes |
 | `math-style` | How vectors are set (`math.vector { .. }`): `auto` (bold upright), `bold-upright`, `bold-italic`, `arrow` | `auto` | yes | yes |
 | `decimal-marker` | `auto` (from the language), `point`, `comma` | `auto` | yes | yes |
 
@@ -297,6 +301,8 @@ A component can add a group of its own, named after its namespace, which a proje
 ## Multicol
 
 The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns follow the direction of the set's language, the first on the left in English and on the right in Arabic or Hebrew. They are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
+
+On a page with a baseline grid, balanced columns that would end one line apart are made level where possible: a line of space is added between two blocks that have a space between them, or one paragraph is set a line longer.
 
 ```
 section.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
@@ -309,6 +315,7 @@ With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `multicol.columns` | `auto` (no columns) or the number of columns, from 1 to 32 | `auto` | no | yes |
+| `multicol.column-min-lines` | The fewest lines columns may have: a set whose balanced columns would all be shorter is set as one column across its width, as in `.callout { columns: 2; column-min-lines: 6; }`. A set with a `break-before: column`, or with an answer over ruled lines (`display: overlay`), keeps its columns | `1` | no | in PDF, live and preview; Word and PowerPoint keep the columns |
 | `multicol.column-gap` | The space between two columns: `normal` (1em) or a length | `normal` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |

@@ -27,9 +27,16 @@ pub(super) fn ends_spread(page: usize) -> bool {
     spread(page) != spread(page + 1)
 }
 
-/// Whether `block` or a block inside it asks to be seen on one spread.
-pub(super) fn any_kept(block: &TextBlock, props: &Properties) -> bool {
-    kept(block, props) || blocks(block).any(|b| any_kept(b, props))
+/// Whether a block of `text` asks to be seen on one spread, one in content
+/// that is hidden included, whose space breaks as the content would.
+pub(super) fn any_kept(text: &Text, props: &Properties) -> bool {
+    fn within(block: &TextBlock, props: &Properties) -> bool {
+        kept(block, props) || blocks(block).any(|b| within(b, props))
+    }
+    let measured = text.spaces.iter().filter_map(|s| s.measure.as_ref());
+    std::iter::once(&text.root)
+        .chain(measured)
+        .any(|block| within(block, props))
 }
 
 fn kept(block: &TextBlock, props: &Properties) -> bool {

@@ -19,23 +19,23 @@ page 2 960.00 × 540.00, 3 line(s)
             text (0.00, 33.15) SourceSerif4-Bold 32.00 w 251.07 17 glyph(s) "Centripetal force"
           box (0.00, 66.37) 864.00 × 78.69 main.fol:20:3 baselines 27.22..71.64
             box (30.00, 0.00) 834.00 × 40.42 main.fol:20:3 baselines 27.22..27.22
-              box (0.00, 0.00) 834.00 × 40.42 main.fol:20:5 baselines 27.22..27.22
-                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                text (10.76, 27.22) SourceSerif4-Regular 20.00 w 516.40 60 glyph(s) "The resultant force points towards the centre of the circle."
+              box (30.00, 0.00) 804.00 × 40.42 main.fol:20:5 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 516.40 60 glyph(s) "The resultant force points towards the centre of the circle."
             box (30.00, 44.42) 834.00 × 34.27 main.fol:21:3 baselines 27.22..27.22
-              box (0.00, 0.00) 834.00 × 34.27 main.fol:21:5 baselines 27.22..27.22
-                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                text (10.76, 27.22) SourceSerif4-Regular 20.00 w 84.98 12 glyph(s) "Its size is "
-                box (95.74, 13.62) 42.21 × 13.60 main.fol:21:17
+              box (30.00, 0.00) 804.00 × 34.27 main.fol:21:5 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 84.98 12 glyph(s) "Its size is "
+                box (84.98, 13.62) 42.21 × 13.60 main.fol:21:17
                   text (0.00, 13.60) NewCMMath-Regular 20.00 w 15.54 1 glyph(s) "𝐹"
                   text (21.10, 13.60) NewCMMath-Regular 20.00 w 15.56 1 glyph(s) "="
-                box (137.95, 7.60) 34.29 × 26.68 main.fol:21:17
+                box (127.19, 7.60) 34.29 × 26.68 main.fol:21:17
                   text (0.00, 19.62) NewCMMath-Regular 20.00 w 17.56 1 glyph(s) "𝑚"
                   text (19.56, 11.74) NewCMMath-Regular 14.00 w 6.94 1 glyph(s) "𝑣"
                   text (26.50, 6.66) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) "2"
                   text (22.68, 26.52) NewCMMath-Regular 14.00 w 6.50 1 glyph(s) "𝑟"
                   shape (19.56, 14.22) M(0.00, 0.00) L(12.73, 0.00) L(12.73, 0.80) L(0.00, 0.80) Z fill #000000ff NonZero main.fol:21:24
-                text (172.24, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
+                text (161.48, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
 page 3 960.00 × 540.00, 3 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.15..138.01
     box (0.00, 0.00) 864.00 × 144.71 main.fol:1:2 baselines 33.15..138.01
@@ -45,10 +45,10 @@ page 3 960.00 × 540.00, 3 line(s)
             text (0.00, 33.15) SourceSerif4-Bold 32.00 w 146.94 9 glyph(s) "Questions"
           box (0.00, 66.37) 864.00 × 78.34 main.fol:29:3 baselines 27.22..71.64
             box (30.00, 0.00) 834.00 × 40.42 main.fol:29:3 baselines 27.22..27.22
-              box (0.00, 0.00) 834.00 × 40.42 main.fol:29:5 baselines 27.22..27.22
-                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
-                text (20.66, 27.22) SourceSerif4-Regular 20.00 w 590.10 68 glyph(s) "A car rounds a bend of radius 50 m at 15 m/s. Find its acceleration."
+              box (30.00, 0.00) 804.00 × 40.42 main.fol:29:5 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 590.10 68 glyph(s) "A car rounds a bend of radius 50 m at 15 m/s. Find its acceleration."
             box (30.00, 44.42) 834.00 × 33.92 main.fol:30:3 baselines 27.22..27.22
-              box (0.00, 0.00) 834.00 × 33.92 main.fol:30:5 baselines 27.22..27.22
-                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
-                text (20.66, 27.22) SourceSerif4-Regular 20.00 w 441.18 51 glyph(s) "What provides the centripetal force on a satellite?"
+              box (30.00, 0.00) 804.00 × 33.92 main.fol:30:5 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 441.18 51 glyph(s) "What provides the centripetal force on a satellite?"

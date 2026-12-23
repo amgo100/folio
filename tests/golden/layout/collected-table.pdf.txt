@@ -1,0 +1,143 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 595.28 × 841.89, 1 page(s)
+page 1 595.28 × 841.89, 29 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:11:2 baselines 23.52..551.89
+    box (0.00, 0.00) 481.89 × 562.21 main.fol:11:2 baselines 23.52..551.89
+      box (0.00, 0.00) 481.89 × 32.28 main.fol:11:2 baselines 23.52..23.52 keep penalty 10000
+        text (0.00, 23.52) NewCM10-Bold 17.60 w 229.19 23 glyph(s) "Moments and equilibrium"
+      box (0.00, 50.76) 481.89 × 511.44 main.fol:13:1 baselines 21.02..501.13
+        box (0.00, 0.00) 481.89 × 29.14 main.fol:13:1 baselines 21.02..21.02 keep penalty 10000
+          text (0.00, 21.02) NewCM10-Bold 15.40 w 75.60 9 glyph(s) "Section A"
+        box (0.00, 45.64) 481.89 × 130.31 main.fol:15:2 baselines 16.04..123.49
+          box (0.00, 0.00) 481.89 × 101.95 main.fol:15:2 baselines 16.04..95.18
+            box (0.00, 0.00) 481.89 × 101.95 main.fol:15:2 baselines 16.04..95.18
+              box (0.00, 0.00) 481.89 × 101.95 main.fol:15:2 baselines 16.04..95.18
+                box (0.00, 0.00) 22.68 × 101.95 main.fol:15:2 baselines 16.04..16.04
+                  text (0.00, 16.04) NewCM10-Bold 11.00 w 6.32 1 glyph(s) "1"
+                box (22.68, 0.00) 459.21 × 101.95 main.fol:15:2 baselines 15.97..95.18
+                  box (0.00, 0.00) 459.21 × 22.74 main.fol:16:3 baselines 15.97..15.97
+                    text (0.00, 15.97) NewCM10-Regular 11.00 w 125.96 25 glyph(s) "A uniform door of weight "
+                    box (125.96, 8.46) 26.58 × 7.76 main.fol:16:28
+                      text (0.00, 7.51) NewCMMath-Regular 11.00 w 16.50 3 glyph(s) "120"
+                      text (18.33, 7.51) NewCMMath-Regular 11.00 w 8.25 1 glyph(s) "N"
+                    text (152.54, 15.97) NewCM10-Regular 11.00 w 104.01 21 glyph(s) " hangs on two hinges."
+                  box (0.00, 28.24) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
+                    box (0.00, 0.00) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
+                      box (0.00, 0.00) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
+                        box (0.00, 0.00) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
+                          box (0.00, 0.00) 25.51 × 22.74 main.fol:17:4 baselines 15.97..15.97
+                            text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 3 glyph(s) "(a)"
+                          box (25.51, 0.00) 433.70 × 22.74 main.fol:17:4 baselines 15.97..15.97
+                            box (0.00, 0.00) 433.70 × 22.74 main.fol:18:5 baselines 15.97..15.97
+                              text (0.00, 15.97) NewCM10-Regular 11.00 w 174.93 37 glyph(s) "State the conditions for equilibrium."
+                              text (174.93, 15.97) NewCM10-Regular 11.00 w 11.00 1 glyph(s) "\u{2003}"
+                              text (422.08, 15.97) NewCM10-Regular 11.00 w 11.62 3 glyph(s) "[2]"
+                  box (0.00, 56.47) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
+                    box (0.00, 0.00) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
+                      box (0.00, 0.00) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
+                        box (0.00, 0.00) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
+                          box (0.00, 0.00) 25.51 × 45.47 main.fol:25:4 baselines 15.97..15.97
+                            text (0.00, 15.97) NewCM10-Regular 11.00 w 14.67 3 glyph(s) "(b)"
+                          box (25.51, 0.00) 433.70 × 45.47 main.fol:25:4 baselines 15.97..38.71
+                            box (0.00, 0.00) 433.70 × 45.47 main.fol:26:5 baselines 15.97..38.71
+                              text (0.00, 15.97) NewCM10-Regular 11.00 w 60.40 12 glyph(s) "The door is "
+                              box (60.40, 8.65) 30.64 × 7.57 main.fol:26:17
+                                text (0.00, 7.33) NewCMMath-Regular 11.00 w 19.56 4 glyph(s) "0.80"
+                                text (21.39, 7.33) NewCMMath-Regular 11.00 w 9.25 1 glyph(s) "m"
+                              text (91.04, 15.97) NewCM10-Regular 11.00 w 124.37 25 glyph(s) " wide and the hinges are "
+                              box (215.42, 8.65) 25.14 × 7.57 main.fol:26:60
+                                text (0.00, 7.33) NewCMMath-Regular 11.00 w 14.06 3 glyph(s) "1.5"
+                                text (15.89, 7.33) NewCMMath-Regular 11.00 w 9.25 1 glyph(s) "m"
+                              text (240.56, 15.97) NewCM10-Regular 11.00 w 193.14 40 glyph(s) " apart. Find the horizontal force on the"
+                              text (0.00, 38.71) NewCM10-Regular 11.00 w 48.29 10 glyph(s) "top hinge."
+                              text (48.29, 38.71) NewCM10-Regular 11.00 w 11.00 1 glyph(s) "\u{2003}"
+                              text (422.08, 38.71) NewCM10-Regular 11.00 w 11.62 3 glyph(s) "[3]"
+          box (0.00, 107.45) 481.89 × 22.86 main.fol:15:2 baselines 16.04..16.04
+            text (308.11, 16.04) NewCM10-Bold 11.00 w 173.78 31 glyph(s) "(Total for Question 1: 5 marks)"
+        box (0.00, 192.45) 481.89 × 51.22 main.fol:36:2 baselines 16.04..44.40
+          box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..15.97
+            box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..15.97
+              box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..15.97
+                box (0.00, 0.00) 22.68 × 22.86 main.fol:36:2 baselines 16.04..16.04
+                  text (0.00, 16.04) NewCM10-Bold 11.00 w 6.32 1 glyph(s) "2"
+                box (22.68, 0.00) 459.21 × 22.86 main.fol:36:2 baselines 15.97..15.97
+                  box (0.00, 0.00) 459.21 × 22.74 main.fol:37:3 baselines 15.97..15.97
+                    text (0.00, 15.97) NewCM10-Regular 11.00 w 231.18 45 glyph(s) "Which way does the lower hinge push the door?"
+          box (0.00, 28.36) 481.89 × 22.86 main.fol:36:2 baselines 16.04..16.04
+            text (313.11, 16.04) NewCM10-Bold 11.00 w 168.78 30 glyph(s) "(Total for Question 2: 1 mark)"
+        box (0.00, 262.14) 481.89 × 249.30 main.fol:47:2 baselines 21.02..238.99
+          box (0.00, 0.00) 481.89 × 249.30 main.fol:48:3 baselines 21.02..238.99
+            box (0.00, 0.00) 481.89 × 29.14 main.fol:48:3 baselines 21.02..21.02 keep penalty 10000
+              text (0.00, 21.02) NewCM10-Bold 15.40 w 110.16 12 glyph(s) "Mark schemes"
+            box (0.00, 40.14) 481.89 × 209.16 main.fol:50:4 baselines 19.52..198.84
+              shape (0.00, 0.00) M(0.00, 0.40) L(481.89, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:50:4
+              shape (0.00, 0.00) M(0.00, 208.76) L(481.89, 208.76) stroke #000000ff 0.80 Butt Miter main.fol:50:4
+              box (0.00, 0.80) 51.02 × 28.24 main.fol:51:7 baselines 18.72..18.72
+                box (5.50, 2.75) 40.02 × 22.74 main.fol:51:7 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 21.27 4 glyph(s) "Part"
+              box (51.02, 0.80) 385.51 × 28.24 main.fol:51:14 baselines 18.72..18.72
+                box (5.50, 2.75) 374.51 × 22.74 main.fol:51:14 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 35.74 6 glyph(s) "Scheme"
+              box (436.54, 0.80) 45.35 × 28.24 main.fol:51:23 baselines 18.72..18.72
+                box (5.50, 2.75) 34.35 × 22.74 main.fol:51:23 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 30.04 5 glyph(s) "Marks"
+              shape (0.00, 28.84) M(0.00, 0.00) L(481.89, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:50:4
+              box (0.00, 29.04) 51.02 × 81.39 main.fol:54:9 baselines 18.72..18.72
+                box (5.50, 2.75) 40.02 × 22.74 main.fol:54:10 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 19.56 4 glyph(s) "1(a)"
+              box (51.02, 29.04) 385.51 × 81.39 main.fol:54:26 baselines 18.72..71.87
+                box (5.50, 2.75) 374.51 × 47.67 main.fol:19:6 baselines 15.97..40.91
+                  box (0.00, 0.00) 374.51 × 47.67 main.fol:20:7 baselines 15.97..40.91
+                    box (16.50, 0.00) 358.01 × 22.74 main.fol:20:7 baselines 15.97..15.97
+                      box (16.50, 0.00) 341.51 × 22.74 main.fol:20:9 baselines 15.97..15.97
+                        text (-16.50, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) "•\u{a0}"
+                        text (0.00, 15.97) NewCM10-Regular 11.00 w 89.65 19 glyph(s) "No resultant force."
+                    box (16.50, 24.94) 358.01 × 22.74 main.fol:21:7 baselines 15.97..15.97
+                      box (16.50, 0.00) 341.51 × 22.74 main.fol:21:9 baselines 15.97..15.97
+                        text (-16.50, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) "•\u{a0}"
+                        text (0.00, 15.97) NewCM10-Regular 11.00 w 186.49 36 glyph(s) "No resultant moment about any point."
+                box (5.50, 55.92) 374.51 × 22.71 main.fol:23:6 baselines 15.95..15.95
+                  box (0.00, 0.00) 374.51 × 22.71 main.fol:23:18 baselines 15.95..15.95
+                    text (0.00, 15.95) NewCM10-Italic 11.00 w 121.90 23 glyph(s) "Many forget the moment."
+              box (436.54, 29.04) 45.35 × 81.39 main.fol:54:36 baselines 18.72..18.72
+                box (5.50, 2.75) 34.35 × 22.74 main.fol:54:37 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 5.50 1 glyph(s) "2"
+              box (0.00, 110.43) 51.02 × 69.70 main.fol:54:9 baselines 18.72..18.72
+                box (5.50, 2.75) 40.02 × 22.74 main.fol:54:10 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 20.17 4 glyph(s) "1(b)"
+              box (51.02, 110.43) 385.51 × 69.70 main.fol:54:26 baselines 18.72..60.18
+                box (5.50, 2.75) 374.51 × 64.20 main.fol:28:6 baselines 15.97..57.43
+                  box (0.00, 0.00) 374.51 × 22.74 main.fol:29:7 baselines 15.97..15.97
+                    text (0.00, 15.97) NewCM10-Regular 11.00 w 165.68 31 glyph(s) "Moments about the bottom hinge:"
+                  box (0.00, 28.24) 374.51 × 7.72 main.fol:30:7 baselines 7.48..7.48
+                    text (137.14, 7.48) NewCMMath-Regular 11.00 w 8.55 1 glyph(s) "𝐹"
+                    text (148.13, 7.48) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "×"
+                    text (159.14, 7.48) NewCMMath-Regular 11.00 w 14.06 3 glyph(s) "1.5"
+                    text (176.25, 7.48) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+                    text (187.86, 7.48) NewCMMath-Regular 11.00 w 16.50 3 glyph(s) "120"
+                    text (206.81, 7.48) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "×"
+                    text (217.81, 7.48) NewCMMath-Regular 11.00 w 19.56 4 glyph(s) "0.40"
+                  box (0.00, 41.46) 374.51 × 22.74 main.fol:31:7 baselines 15.97..15.97
+                    text (0.00, 15.97) NewCM10-Regular 11.00 w 13.50 3 glyph(s) "so "
+                    box (13.50, 8.49) 23.22 × 7.48 main.fol:31:10
+                      text (0.00, 7.48) NewCMMath-Regular 11.00 w 8.55 1 glyph(s) "𝐹"
+                      text (11.60, 7.48) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+                    box (36.71, 8.46) 21.08 × 7.76 main.fol:31:10
+                      text (0.00, 7.51) NewCMMath-Regular 11.00 w 11.00 2 glyph(s) "32"
+                      text (12.83, 7.51) NewCMMath-Regular 11.00 w 8.25 1 glyph(s) "N"
+                    text (57.80, 15.97) NewCM10-Regular 11.00 w 3.06 1 glyph(s) "."
+              box (436.54, 110.43) 45.35 × 69.70 main.fol:54:36 baselines 18.72..18.72
+                box (5.50, 2.75) 34.35 × 22.74 main.fol:54:37 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 5.50 1 glyph(s) "3"
+              box (0.00, 180.12) 51.02 × 28.24 main.fol:54:9 baselines 18.72..18.72
+                box (5.50, 2.75) 40.02 × 22.74 main.fol:54:10 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 5.50 1 glyph(s) "2"
+              box (51.02, 180.12) 385.51 × 28.24 main.fol:54:26 baselines 18.72..18.72
+                box (5.50, 2.75) 374.51 × 22.74 main.fol:38:4 baselines 15.97..15.97
+                  box (0.00, 0.00) 374.51 × 22.74 main.fol:38:11 baselines 15.97..15.97
+                    text (0.00, 15.97) NewCM10-Regular 11.00 w 114.05 23 glyph(s) "Away from the wall, as "
+                    text (114.05, 15.97) NewCM10-Regular 11.00 w 54.87 10 glyph(s) "Equation\u{a0}1"
+                    text (168.92, 15.97) NewCM10-Regular 11.00 w 144.99 31 glyph(s) " has no other horizontal force."
+              box (436.54, 180.12) 45.35 × 28.24 main.fol:54:36 baselines 18.72..18.72
+                box (5.50, 2.75) 34.35 × 22.74 main.fol:54:37 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 5.50 1 glyph(s) "1"

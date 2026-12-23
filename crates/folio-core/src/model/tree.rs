@@ -11,6 +11,7 @@ use folio_syntax::Span;
 
 use std::sync::Arc;
 
+use super::listed::EntrySize;
 use super::usage::Uses;
 use super::{is_block, schema};
 use crate::db::{Db, Project, source_file};
@@ -37,9 +38,20 @@ pub struct Document {
     pub root: Element,
     /// What the tree uses ([`super::uses`]), found as it was located.
     pub uses: Arc<Uses>,
+    /// What the entries of its lists with a body hold.
+    pub(crate) entries: EntrySize,
 }
 
 impl Document {
+    /// A tree on its own, such as the one a build selects.
+    pub fn new(root: Element, uses: Arc<Uses>) -> Self {
+        Self {
+            root,
+            uses,
+            entries: EntrySize::default(),
+        }
+    }
+
     /// The tree as indented text, one block per line, for snapshot tests
     /// and debugging. Inline content is written as
     /// [`Content::repr`] writes it; content of blocks is written below its
@@ -83,8 +95,9 @@ pub fn document(
         lists: 0,
     };
     let mut root = model.root(content, span);
+    let mut entries = EntrySize::default();
     if model.lists > 0 {
-        super::listed::expand(db, &mut root);
+        entries = super::listed::expand(db, &mut root);
     }
     let mut uses = Uses::default();
     locate(
@@ -99,6 +112,7 @@ pub fn document(
     Some(Document {
         root,
         uses: Arc::new(uses),
+        entries,
     })
 }
 
@@ -172,10 +186,7 @@ fn scoped_document(
     if !has_location(&root, scope.span, scope.slide) {
         return without_slides(db, project, variant, version);
     }
-    Some(Document {
-        root,
-        uses: Arc::new(uses),
-    })
+    Some(Document::new(root, Arc::new(uses)))
 }
 
 /// What the document of the live runtime's world scoped to a slide is made
@@ -378,10 +389,7 @@ fn without_slides(
         lists: 0,
     };
     let root = model.root(&doc, span);
-    Some(Document {
-        root,
-        uses: Arc::new(Uses::default()),
-    })
+    Some(Document::new(root, Arc::new(Uses::default())))
 }
 
 /// Whether `element` or an element inside it has span `span` and location
@@ -720,6 +728,11 @@ impl Model<'_> {
             if starts_with_heading(&element).is_none() {
                 self.unplaced += 1;
             }
+        }
+        if super::collected::is_collected(&element) {
+            // A slide alone does not hold what it prints ([`scoped_document`]).
+            self.lists += 1;
+            super::collected::prepare(self.db, &mut element);
         }
         self.fields(element)
     }
@@ -1610,6 +1623,6 @@ fn is_blocks(content: &Content) -> bool {
 }
 
 /// Whether an element is the built-in one of a name.
-pub(super) fn is_builtin_named(element: &Element, name: &str) -> bool {
+pub(crate) fn is_builtin_named(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
 }

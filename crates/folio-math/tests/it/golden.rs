@@ -15,8 +15,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ecow::EcoVec;
-use folio_component::{Abs, Color, FontId, Fragment, FragmentItem, Paint, Point, Size, SourceRef};
+use folio_component::{
+    Abs, Color, Em, FontId, Fragment, FragmentItem, Paint, Point, Size, SourceRef,
+};
 use folio_math::layout::{MathFont, MathOptions, layout_display, layout_inline};
+use folio_math::mathml::plain;
 use folio_math::tex;
 use folio_render::{DisplayList, FontBytes, Options, Outlines};
 use folio_syntax::Span;
@@ -106,6 +109,7 @@ fn every_font_sets_the_corpus() {
             leading: Abs::pt(6.0),
             vector: folio_math::layout::VectorStyle::default(),
             number: folio_math::NumberFormat::POINT,
+            display_style: false,
         };
         let (dump, page) = lay_out(&options);
         let dir = manifest().join("tests/golden");
@@ -118,6 +122,94 @@ fn every_font_sets_the_corpus() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Stands for a line in the lists of what is drawn.
+const LINE: &str = "line";
+
+/// Formulas whose tokens math layout draws in another order than MathML
+/// lists them, or draws alike: the same symbol in several places.
+const ORDERED: &[&str] = &[
+    r"x_i^j + \int_a^b + \sum_{k=1}^{n} k + \sqrt[3]{y} + f'^2_q",
+    r"\begin{pmatrix} 7 & 8 \\ 8 & 7 \\ 9 \end{pmatrix} + \begin{cases} a & b \\ c & d \end{cases}",
+    r"{}^{14}_{\ 6}\mathrm{C} + {}^a_b X^c_d + \bar{\bar{x}} + \hat{\hat{y}} + \overline{\overline{z}}",
+    r"\underbrace{\overbrace{a + b}^{c}}_{d} + \overset{e}{\underset{f}{g}} + \xrightarrow[p]{q}",
+    r"\left| \begin{matrix} 1 \\ 2 \\ 3 \\ 4 \\ 5 \\ 6 \end{matrix} \right| + \lim'_{u \to v}",
+    r"\frac{\overline{a}}{b} + \overline{x} + \sqrt{\underline{c}} + \sqrt[\overline{n}]{\overline{d}}",
+    r"\boxed{\overline{q}} + \underline{w} + \cancel{x} + \xcancel{y} + \cancel{} + \binom{n}{k} + \overline{z}",
+    r"\sqrt{x} + √ + \sqrt{\frac{\frac{a}{b}}{\frac{c}{d}}} + √",
+];
+
+/// `Element::drawing_order` lists the tokens of a formula's MathML as math
+/// layout draws them, so the PDF writer puts the glyphs of each in it: the
+/// text of each glyph run or a line, but for the later parts of a tall delimiter, is that of the next piece.
+#[test]
+fn mathml_tokens_are_in_drawing_order() {
+    for &(file, name) in FONTS {
+        let data = std::fs::read(manifest().join(file)).expect("a font file");
+        let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
+        let text = folio_text::TextFont::new(bytes.clone(), 0).expect("a font");
+        let options = MathOptions {
+            font: MathFont::new(bytes, 0, text, FontId(0)).expect("a font"),
+            size: Abs::pt(12.0),
+            fill: Paint::Solid(Color::BLACK),
+            leading: Abs::pt(6.0),
+            vector: folio_math::layout::VectorStyle::default(),
+            number: folio_math::NumberFormat::POINT,
+            display_style: false,
+        };
+        for src in DISPLAYS.iter().chain([&ALIGNED]).chain(ORDERED) {
+            let formula = formula(src);
+            let laid = layout_display(&formula, &options, &|_| SourceRef::DETACHED);
+            // Fira Math draws not every alphabet.
+            if !laid.missing.is_empty() {
+                continue;
+            }
+            let mut drawn = Vec::new();
+            runs(&laid.items, Point::zero(), &mut drawn);
+            // The later parts of a tall delimiter: straight above the last,
+            // without an advance, and no accent.
+            let accent = |text: &str| text.chars().all(|c| ('\u{300}'..='\u{36F}').contains(&c));
+            let mut last: Option<(String, Abs)> = None;
+            drawn.retain(|(text, x, part)| {
+                let same = *part
+                    && !accent(text)
+                    && last.as_ref().is_some_and(|(t, at)| t == text && at == x);
+                last = part.then(|| (text.clone(), *x));
+                !same
+            });
+            let drawn: Vec<String> = drawn.into_iter().map(|(text, ..)| text).collect();
+            let math = formula
+                .mathml(&options.number, options.vector, true)
+                .expect("it has MathML");
+            let mut listed = Vec::new();
+            for piece in math.drawing_order() {
+                let text = piece.drawn.text.as_deref();
+                listed.push(text.map_or(LINE.to_string(), |t| plain(t).to_string()));
+            }
+            assert_eq!(listed, drawn, "{name}: {src}");
+        }
+    }
+}
+
+/// The glyph runs of a formula in the order they are drawn: the text of
+/// each, or [`LINE`] for a line, its place across, and whether it has no
+/// advance.
+fn runs(items: &[(Point, FragmentItem)], at: Point, out: &mut Vec<(String, Abs, bool)>) {
+    for (pos, item) in items {
+        let at = at + *pos;
+        match item {
+            FragmentItem::Text(run) => {
+                let part = run.glyphs.iter().all(|g| g.x_advance == Em::zero());
+                out.push((plain(&run.text).to_string(), at.x, part));
+            }
+            FragmentItem::Group(group) => {
+                runs(&group.items, at, out);
+            }
+            FragmentItem::Shape { .. } => out.push((LINE.to_string(), at.x, false)),
+            _ => {}
+        }
+    }
 }
 
 /// Lays out the corpus: its dump, and a page with every formula on it.

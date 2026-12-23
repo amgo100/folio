@@ -8,7 +8,7 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
-use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
+use super::super::flow::{Item, KEEP, Leaf, Level, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
 use super::super::master::{BlockBox, MAX_RULE_LINES, PageMaster, Radius, unseen};
 use super::super::math::from_bez;
@@ -28,8 +28,8 @@ pub(in crate::layout) struct Keepout {
     pub(in crate::layout) from: Abs,
     /// The foot of its margin box.
     pub(in crate::layout) to: Abs,
-    /// The baseline of the body's first line below it on the page, if any.
-    pub(in crate::layout) next: Option<Abs>,
+    /// The heights of the body's first line below it on the page, if any.
+    pub(in crate::layout) next: Option<Level>,
 }
 
 /// A slice of a block broken across pages whose backdrop is cut at its
@@ -67,10 +67,11 @@ pub(in crate::layout) struct Slice {
 pub(super) type Assembled = (
     Fragment,
     Abs,
-    Vec<(Arc<Note>, Abs)>,
+    Vec<(Arc<Note>, Level)>,
     Vec<Keepout>,
     Vec<Abs>,
     Vec<Slice>,
+    Option<Abs>,
 );
 
 /// Items positioned from the top-left of the body.
@@ -119,7 +120,7 @@ pub(super) struct Assembler {
     floor: Abs,
     /// The sidenotes anchored in the lines laid, each with its anchor
     /// line's baseline from the top of the body (SPEC §7.6).
-    pub(super) margin: Vec<(Arc<Note>, Abs)>,
+    pub(super) margin: Vec<(Arc<Note>, Level)>,
     /// How far the blocks that take in the page's margin column reach
     /// into it, and whether the column is in the outer margin (SPEC §7.1);
     /// `None` where blocks keep their widths: in notes and cells, and on a
@@ -129,10 +130,10 @@ pub(super) struct Assembler {
     /// cover, from their margin boxes' tops to their feet, from the top of
     /// the body: the column's keepouts (SPEC §7.6).
     pub(super) keepouts: Vec<(Abs, Abs)>,
-    /// The baselines of the body's lines, from the top of the body, where
+    /// The heights of the body's lines, from the top of the body, where
     /// blocks reach into a margin column: a note moved past a keepout is
     /// level with the first line after it.
-    lines: Vec<Abs>,
+    lines: Vec<Level>,
     /// The baselines of the lines of text it sets itself, from the top of
     /// the body, in order (`Page::baselines`), and those of the layout
     /// containers it places: not those of a grid's cells, a display, an
@@ -148,6 +149,10 @@ pub(super) struct Assembler {
     /// ([`super::super::flow::BandCell::outer`]), for the outermost block
     /// opened: the cell's own.
     outer: Option<[Radius; 4]>,
+    /// Whether the leaf being laid is one its request seeks the baseline of
+    /// ([`super::run::PageRequest::sought`]), and the first found.
+    sought: bool,
+    point: Option<Abs>,
 }
 
 /// A ruled line of `block`, `width` wide.
@@ -439,8 +444,9 @@ impl Assembler {
     /// Records the baseline of a line of text, as [`Self::baseline`] does,
     /// and among the lines a preview checks against the grid
     /// (`Page::baselines`).
-    fn line(&mut self, y: Abs) {
-        self.baseline(y);
+    fn line(&mut self, line: Level) {
+        self.level(line);
+        let y = line.baseline;
         if self.all.last() != Some(&y) {
             self.all.push(y);
         }
@@ -448,6 +454,16 @@ impl Assembler {
 
     /// Records a baseline in every open block and the body.
     fn baseline(&mut self, y: Abs) {
+        self.level(Level::flat(y));
+    }
+
+    /// Records the baseline of a line, or of a leaf that stands as one, in
+    /// every open block and the body.
+    fn level(&mut self, line: Level) {
+        let y = line.baseline;
+        if self.sought && self.point.is_none() {
+            self.point = Some(y);
+        }
         let mark = |b: &mut Option<(Abs, Abs)>| {
             *b = Some(b.map_or((y, y), |(first, _)| (first, y)));
         };
@@ -456,7 +472,7 @@ impl Assembler {
         }
         mark(&mut self.baselines);
         if self.extent.is_some() {
-            self.lines.push(y);
+            self.lines.push(line);
         }
     }
 }
@@ -489,6 +505,8 @@ pub(super) fn assemble(
         all: Vec::new(),
         slices: None,
         outer: None,
+        sought: false,
+        point: None,
     };
 
     // The notes, set from the top of their area at the foot of the body:
@@ -641,12 +659,14 @@ pub(super) fn assemble(
                 .lines
                 .iter()
                 .copied()
-                .filter(|&b| b >= to)
-                .min_by(|a, b| a.to_pt().total_cmp(&b.to_pt())),
+                .filter(|l| l.place().to_pt() >= to.to_pt() - 1e-6)
+                .min_by(|a, b| a.place().to_pt().total_cmp(&b.place().to_pt())),
         })
         .collect();
     let slices = asm.slices.unwrap_or_default();
-    (content, used, asm.margin, keepouts, asm.all, slices)
+    (
+        content, used, asm.margin, keepouts, asm.all, slices, asm.point,
+    )
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of
@@ -696,7 +716,7 @@ pub(super) fn lay_with(
                     asm.add(Point::new(pos.x + x, pos.y + top), item.clone());
                 }
                 if let Some((first, last)) = entry.laid.baselines {
-                    asm.baseline(top + first);
+                    asm.level(float_level(top, entry.laid.height, first));
                     asm.baseline(top + last);
                 }
             }
@@ -715,7 +735,7 @@ pub(super) fn lay_with(
                     asm.add(Point::new(pos.x, base + at + pos.y), item.clone());
                 }
                 if let Some((first, last)) = laid.baselines {
-                    asm.baseline(base + at + first);
+                    asm.level(float_level(base + at, laid.height, first));
                     asm.baseline(base + at + last);
                 }
             }
@@ -748,7 +768,9 @@ pub(super) fn lay_with(
         y += leaf.shift;
         asm.rules(&run.flow.items[leaf.item], leaf, y, run.lead);
         if run.is_main() {
-            beside(run, k, y, false, asm);
+            let sought = run.page.sought;
+            asm.sought = sought.is_some_and(|(from, to)| (from..to).contains(&leaf.item));
+            beside(run, k, end, y, false, asm);
         }
         if let Some(piece) = &leaf.piece {
             // A read of a band is drawn once its last part on the page is
@@ -775,7 +797,7 @@ pub(super) fn lay_with(
                 // A note moved past a keepout may stand level with a
                 // table's top, as with a line (SPEC §7.6).
                 if asm.extent.is_some() {
-                    asm.lines.push(top);
+                    asm.lines.push(level_of(run, k, end, top));
                 }
                 draw_rule(piece, top, asm);
                 asm.shift_since(mark, shift);
@@ -801,15 +823,15 @@ pub(super) fn lay_with(
                 .map_or(Abs::zero(), |block| block.content().0);
             let fragment = &laid.fragment;
             if fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero() {
-                asm.baseline(y + fragment.first_baseline);
+                asm.level(level_of(run, k, end, y));
                 asm.baseline(y + fragment.last_baseline);
             }
             // The sidenotes anchored in its child flow, set in the margin
             // column beside their lines as the body's are (SPEC §3.3,
             // §7.6).
             if run.is_main() {
-                for (note, baseline) in &laid.margin {
-                    asm.margin.push((note.clone(), y + *baseline));
+                for (note, line) in &laid.margin {
+                    asm.margin.push((note.clone(), line.lowered(y)));
                 }
             }
             // The lines of its child flow, among those a preview checks
@@ -827,7 +849,8 @@ pub(super) fn lay_with(
             for (pos, run) in runs {
                 asm.add(pos, run);
             }
-            asm.line(baseline);
+            let level = level_of(run, k, end, y);
+            asm.line(level);
             // The sidenotes anchored in the line, set in the margin column
             // beside it (SPEC §7.6).
             if run.is_main()
@@ -841,7 +864,7 @@ pub(super) fn lay_with(
                         && run.is_main()
                         && anchor.note.margin.is_some()
                     {
-                        asm.margin.push((anchor.note.clone(), baseline));
+                        asm.margin.push((anchor.note.clone(), level));
                     }
                 }
             }
@@ -887,17 +910,19 @@ pub(super) fn lay_with(
             }
             match object.baselines {
                 Some((first, last)) => {
-                    asm.baseline(y + first);
-                    asm.baseline(y + last);
+                    asm.level(level_of(run, k, end, y));
+                    if last != first {
+                        asm.baseline(y + last);
+                    }
                 }
                 // An empty box, or blank lines, set no baseline.
                 None if object.content.as_ref().is_some_and(|c| c.is_empty()) => {}
-                None => asm.baseline(y + object.size.height),
+                None => asm.level(level_of(run, k, end, y)),
             }
         }
         if run.is_main() {
             let y = if leaf.piece.is_some() { top_of_read } else { y };
-            beside(run, k, y, true, asm);
+            beside(run, k, end, y, true, asm);
         }
         after(k, asm);
         y += leaf.height();
@@ -916,7 +941,7 @@ pub(super) fn lay_with(
 /// written before its flow's leaf where it starts it, or, for those
 /// `after`, those that end their parent's content after it where it ends
 /// it.
-fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
+fn beside(run: &Run<'_>, k: usize, end: usize, y: Abs, after: bool, asm: &mut Assembler) {
     let leaf = &run.leaves[k];
     let items = &run.flow.items;
     let written = if after {
@@ -943,15 +968,44 @@ fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
         &items[leaf.item].beside
     };
     for b in written.iter().filter(|b| b.after == after) {
-        let line = leaf
-            .line
-            .as_ref()
-            .filter(|_| b.note.margin.is_some_and(|m| !m.by_top));
-        let at = match line {
-            Some((paragraph, line)) => y + paragraph.layout.lines[*line].ascent,
-            None => y,
-        };
-        asm.margin.push((b.note.clone(), at));
+        asm.margin.push((b.note.clone(), level_of(run, k, end, y)));
+    }
+}
+
+/// The heights of leaf `k` of the first `end` of `run`, whose top, or that
+/// of its read of a band, is at `y`, that a note beside it is level with
+/// (SPEC §7.1): those of its line of text, or, of another leaf, its top,
+/// its middle, and its first baseline or else its foot.
+fn level_of(run: &Run<'_>, k: usize, end: usize, y: Abs) -> Level {
+    let leaf = &run.leaves[k];
+    if let Some((paragraph, line)) = &leaf.line {
+        return Level::line(paragraph, *line, y);
+    }
+    // A read of a band may be several leaves, each a part of it.
+    if let Some(piece) = &leaf.piece {
+        let height = run.leaves[piece.read..end]
+            .iter()
+            .take_while(|l| l.piece.as_ref().is_some_and(|p| p.read == piece.read))
+            .fold(Abs::zero(), |sum, l| sum + l.height());
+        return Level::boxed(y, height, None);
+    }
+    let first = match (&leaf.container, &leaf.object) {
+        // Without a line of text, both its baselines are zero.
+        (Some(laid), _) => Some(laid.fragment.first_baseline)
+            .filter(|&first| first != Abs::zero() || laid.fragment.last_baseline != first),
+        (_, Some(object)) => object.baselines.map(|(first, _)| first),
+        _ => None,
+    };
+    Level::boxed(y, leaf.height(), first)
+}
+
+/// The heights of a float `height` tall whose top is at `y`, with its first
+/// baseline `first` below it, for a note moved past a keepout above it: it
+/// stands by its top, as a picture does.
+fn float_level(y: Abs, height: Abs, first: Abs) -> Level {
+    Level {
+        text: false,
+        ..Level::boxed(y, height, Some(first))
     }
 }
 
@@ -1022,6 +1076,8 @@ pub(super) fn draw_band(
                     all: Vec::new(),
                     slices: None,
                     outer: None,
+                    sought: false,
+                    point: None,
                 };
                 sub.close(top + height, !(finished && piece.ends));
                 for (pos, item) in sub.items {
@@ -1069,6 +1125,8 @@ pub(super) fn draw_band(
             all: Vec::new(),
             slices: None,
             outer: Some(outer(piece, cell, whole)),
+            sought: false,
+            point: None,
         };
         let begin = if start.state == State::START {
             Walk::Start

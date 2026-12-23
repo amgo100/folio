@@ -109,12 +109,50 @@ const SCRIPTS: &[&str] = &[
     // A formula whose nodes share one long text.
     "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
      #while i < 16 { f = $(#f) (#f)$; i += 1 }\n#repr(f).len()\n",
+    // The same formula placed flat, so that each row hashes the text of
+    // all its nodes, and never written: only setting it would take the
+    // text (#374).
+    "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
+     #while i < 16 { f = $#f #f$; i += 1 }\n$#f$\n",
+    "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
+     #while i < 15 { f = $sqrt(#f) / #f$; i += 1 }\n$#f$\n",
+    // Formulas that each place one long string.
+    "#let s = \"x\" * 1000000\n#let i = 0\n#while i < 100000 { let f = $#s$; i += 1 }\n",
+    "#let s = \"x\" * 1000000\n#let i = 0\n\
+     #while i < 100000 { let f = $op(#s)$; i += 1 }\n",
     // A formula whose quantities write long digits.
     "#let d = \"1\" * 1000\n#let f = $#num(d, pm: d)$\n#let i = 0\n\
      #while i < 16 { f = $(#f) (#f)$; i += 1 }\n#repr(f).len()\n",
     // Text runs that placing content in a formula copies.
     "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
      #while i < 12 { c = [#c #c]; i += 1 }\n$#c$\n",
+    // Content that shares one long text, which only setting it would take:
+    // placed flat, in elements, in a formula and in code (#1782).
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
+     #while i < 12 { c = [#c #c]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
+     #while i < 12 { c = [*#c* #emph[#c]]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = $#s$\n#let i = 0\n\
+     #while i < 12 { c = [#c #c]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = raw(s)\n#let i = 0\n\
+     #while i < 12 { c = [#c #c]; i += 1 }\n#c\n",
+    // The same text placed by loops, sums, joins, calls and data rows.
+    "#let s = \"x\" * 1000000\n#for i in range(4000) [#s]\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#for i in range(4000) { c }\n",
+    "#let s = \"x\" * 1000000\n#((s,) * 4000).join([ ])\n",
+    "#let s = \"x\" * 1000000\n#(([#s],) * 4000).sum()\n",
+    "#let s = \"x\" * 1000000\n#([#s] * 4000)\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let f(x) = [#x #x]\n#let i = 0\n\
+     #while i < 12 { c = f(c); i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
+     #while i < 12 { c = [#shuffle(seed: 1)[+ #c\n+ #c\n]]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n\
+     #grid(column-tracks: (auto, auto), rows: ((s, s),) * 2000)[]\n",
+    // Elements without text that hold one element many times, and a
+    // formula's nodes.
+    "#let c = [#[]]\n#let i = 0\n#while i < 40 { c = [*#c**#c*]; i += 1 }\n#c\n",
+    "#let f = $x y$\n#let i = 0\n#while i < 8 { f = $#f #f$; i += 1 }\n\
+     #let c = [#f]\n#(i = 0)\n#while i < 12 { c = [*#c* *#c*]; i += 1 }\n#c\n",
     // Copies made by `replace` and repetitions made by `product`.
     "#let s = \"a\" * 1000000\n#let b = ()\n#let i = 0\n\
      #while i < 3000 { b.push(s.replace(\"q\", \"\")); i += 1 }\n",
@@ -153,6 +191,13 @@ enum Ends {
 /// Every script the test measures, with what it must end with.
 fn checks() -> Vec<(&'static str, Ends)> {
     let mut out: Vec<_> = SCRIPTS.iter().map(|&s| (s, Ends::AtALimit)).collect();
+    // LaTeX formulas, which copy their text each time they are read (#374).
+    let text = "x".repeat(100_000);
+    let tex = format!(
+        "#let keep = ()\n#let i = 0\n\
+         #while i < 1000 {{ keep.push($:tex \\text{{{text}}}$); i += 1 }}\n"
+    );
+    out.push((tex.leak(), Ends::AtALimit));
     // A formula that doubles at each step ends with the formula's own
     // limit, long before its memory would matter.
     out.push((
@@ -165,6 +210,13 @@ fn checks() -> Vec<(&'static str, Ends)> {
         "#let a = ()\n#let b = ()\n#let i = 0\n\
          #while i < 60 { a = (a, a); b = (b, b); i += 1 }\n\
          #assert(not (a < b))\n#assert(calc.max(a, b) == a)\n#let s = (a, b).sorted()\n",
+        Ends::Fine,
+    ));
+    // A string that a closure captured and a field's sum then copies: the
+    // evaluation keeps the copies it read within the limit (#1838).
+    out.push((
+        "#let d = (x: \"x\" * 1000000)\n\
+         #for i in range(500) { let c() = d; d.x += \"y\" }\n",
         Ends::Fine,
     ));
     out

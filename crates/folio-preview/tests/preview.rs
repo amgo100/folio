@@ -1906,6 +1906,57 @@ fn the_first_version_is_previewed_with_every_versions_diagnostics() {
 }
 
 #[test]
+fn a_strict_project_previews_a_missing_image_and_writes_no_file() {
+    let dir = project("exam");
+    let main = dir.path().join("main.fol");
+    let mut text = std::fs::read_to_string(&main).unwrap();
+    text.push_str("\n#image(\"nowhere.png\", alt: \"A ball\")\n");
+    std::fs::write(&main, text).unwrap();
+    let manifest = dir.path().join("folio.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    assert!(!text.contains("[formatting]"));
+    text.push_str("\n[formatting]\nmode = \"strict\"\n");
+    std::fs::write(&manifest, text).unwrap();
+    // Whether each build handed over has errors, which leave it unwritten.
+    let handed: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let sink = handed.clone();
+    let (preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(Duration::from_millis(200))
+            .on_outputs(move |outputs: &Outputs| {
+                let mut sink = sink.lock().unwrap();
+                sink.extend(
+                    outputs
+                        .outputs
+                        .iter()
+                        .map(|(o, _)| o.result.as_ref().unwrap().has_errors()),
+                );
+            })
+    });
+    let nowhere = |update: &Update| -> Vec<folio::Severity> {
+        update
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("nowhere"))
+            .map(|d| d.severity)
+            .collect()
+    };
+    let first = updated(&events, |u| u.pages > 0);
+    assert_eq!(nowhere(&first), [folio::Severity::Warning], "{first:?}");
+    // The files are refused, and the preview says why.
+    let second = updated(&events, |u| u.revision == first.revision);
+    assert_eq!(
+        nowhere(&second),
+        [folio::Severity::Warning, folio::Severity::Error],
+        "{second:?}"
+    );
+    let handed = handed.lock().unwrap();
+    assert!(!handed.is_empty());
+    assert!(handed.iter().all(|errors| *errors), "{handed:?}");
+    preview.stop();
+}
+
+#[test]
 fn the_errors_of_builds_not_written_follow_the_preview_s() {
     // The exam is previewed; the mark scheme alone has an error, which the
     // check of the preview does not find.
@@ -3148,6 +3199,31 @@ fn a_presentation_acknowledges_each_window_s_messages() {
         (Some(true), Some(2))
     );
     presenter.stop();
+}
+
+#[test]
+fn a_strict_deck_with_a_missing_image_is_not_presented() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[variants.deck]\ntargets = [\"live\"]\n";
+    let deck = "#slide[\n= Balls\n\n#image(\"nowhere.png\", alt: \"A ball\")\n]\n";
+    std::fs::write(dir.path().join("main.fol"), deck).unwrap();
+    let start = |manifest: &str| {
+        std::fs::write(dir.path().join("folio.toml"), manifest).unwrap();
+        let options = folio_preview::present::PresentOptions::new(dir.path());
+        folio_preview::present::Presenter::start(options)
+    };
+    // A draft is presented with the box.
+    start(manifest).unwrap().stop();
+    let strict = format!("{manifest}\n[formatting]\nmode = \"strict\"\n");
+    let error = start(&strict).err().unwrap();
+    let missing: Vec<_> = error
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.contains("nowhere"))
+        .map(|d| d.severity)
+        .collect();
+    assert_eq!(missing, [folio::Severity::Error]);
 }
 
 #[test]

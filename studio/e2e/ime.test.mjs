@@ -70,6 +70,6 @@ test("Chinese by pinyin: the reading is replaced by the candidate chosen, and un
   const typed = start.replace(MARK, `你好${MARK}`);
   await until("the chosen candidate reaches the source", shows(typed));
   assert.ok(!(await state()).text.includes("ni'hao"), "the pinyin reading is not left behind");
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo takes the composition back", shows(start));
 });

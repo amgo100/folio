@@ -78,9 +78,11 @@ class FakeProject {
   pin() { return { pinned: "0.1.0", compiler: "0.0.0", matches: false }; }
   // Whether every build runs the leak check (API 0.2.41).
   checksLeaks() { return true; }
+  // What evaluating every build reads (API 0.2.52).
+  filesRead() { return [{ path: "main.fol", kind: "content" }, { path: "marks.csv", kind: "data" }]; }
   async compileAsync(target, variant) {
     const text = this.text("main.fol");
-    const bad = text.includes("fail");
+    const bad = text.includes("fail") || text.includes("long");
     const leak = text.includes("leak");
     const diagnostics = leak
       ? [{ severity: "error", code: "leak", message: "the answer reaches the paper",
@@ -88,12 +90,15 @@ class FakeProject {
         hints: ["allow it in [leaks]"] }]
       : text.includes("unread")
         ? [{ severity: "warning", code: "leak-unsearched", message: "its text was not read" }]
+      : text.includes("long")
+        ? [{ severity: "error", code: "leak-unsearched", message: "page 3 was not read" }]
         : [{ severity: bad ? "error" : "warning", code: null, message: bad ? "broken" : "careful" }];
     const report = target === "pptx" && !bad && !leak
       ? JSON.stringify({ variant, version: null, target, items: [{ kind: "font", family: "Inter", embedded: false }] })
       : null;
     return { target, variant, version: null, output: bad || leak ? null : bytes(`${target}:${text}`),
-      hasErrors: bad || leak, diagnostics: JSON.stringify(diagnostics), report };
+      hasErrors: bad || leak, diagnostics: JSON.stringify(diagnostics), report,
+      files: [{ path: "main.fol", kind: "content" }, { path: "school.potx", kind: "template" }] };
   }
   // The step editor (API 0.2.17).
   deckSteps(target, variant) { return target === "pptx" ? [{ index: 0, asked: [target, variant] }] : null; }
@@ -159,7 +164,7 @@ class FakeEditor {
     for (const path of changed) {
       if (!FakeEditor.buffers.has(path)) continue;
       const b = store.read(path);
-      if (!b) {
+      if (!b && !this.state(path).modified) {
         FakeEditor.buffers.delete(path);
         buffers.push({ path, change: "removed", event: null });
       } else if (this.state(path).modified) {
@@ -185,8 +190,8 @@ function answering(sent, refuse = new Set()) {
   let core = null;
   core = new StudioCore(addon, (m) => {
     sent.push(m);
-    if (m.type === "create" || m.type === "rename") {
-      const path = m.type === "create" ? m.path : m.to;
+    if (m.type === "create" || m.type === "rename" || m.type === "export") {
+      const path = m.type === "rename" ? m.to : m.path;
       queueMicrotask(() => core.done(m.id, refuse.has(path) ? `${path} is there already` : null));
     }
   });
@@ -334,7 +339,7 @@ test("a window reaches only its calls", () => {
     "dropBlock", "editSettings", "elementStyle", "exportBuilds", "exportPlan", "filePaths", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
-    "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
+    "layout", "liveSamples", "marginColumn", "marginNotes", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
     "newFile", "noteAnchor", "open", "outline", "outlineDrop", "pageMirror", "pageOf",
     "promote", "redo", "rename", "renameFile", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
     "setSteps", "settings", "sourceAreas", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",
@@ -693,15 +698,30 @@ test("a window exports the builds where the manifest puts them, and says which c
   assert.deepEqual(exported.files[0].diagnostics, [{ severity: "warning", code: null, message: "careful", at: null, hints: [] }]);
   assert.equal(exported.files[0].report, null);
   assert.deepEqual(exported.files[1].report, [{ kind: "font", family: "Inter", embedded: false }]);
-  const writes = sent.filter((m) => m.type === "write");
+  const writes = sent.filter((m) => m.type === "export");
   assert.deepEqual(writes.map((m) => m.path), ["out/main-exam.pdf", "out/main-slides.pptx"]);
   assert.equal(new TextDecoder().decode(writes[0].bytes), "pdf:one\ntwo\n");
+  // With what it must not replace: the files this build read, and those any
+  // other build reads (#1826).
+  assert.deepEqual([...new Set(writes[0].read.map((f) => f.path))], ["main.fol", "school.potx", "marks.csv"]);
   // An output is no source: the project's files do not keep it.
   assert.equal(core.panels.store.read("out/main-exam.pdf"), null);
   // One build; an undeclared one says why.
   const one = await a.exportBuilds([{ target: "docx", variant: "exam", version: null }]);
   assert.equal(one.files[0].path, null);
   assert.match(one.files[0].problem, /undeclared/);
+});
+
+test("an export the folder refuses says so, and is not listed as written", async () => {
+  const sent = [];
+  const core = answering(sent, new Set(["out/main-exam.pdf"]));
+  assert.equal(core.open("paper", [
+    { path: "folio.toml", bytes: bytes("[project]\nentry = \"main.fol\"\n") },
+    { path: "main.fol", bytes: bytes("one\n") },
+  ]), null);
+  const exported = await windowApi(core, 1).exportBuilds(null);
+  assert.deepEqual(exported.files.map((f) => f.path), [null, "out/main-slides.pptx"]);
+  assert.match(exported.files[0].problem, /is there already/);
 });
 
 test("the export dialog's plan lists every build but the live one with where it writes", () => {
@@ -732,13 +752,22 @@ test("a build that leaks is written nowhere and says what leaked", async () => {
   assert.equal(exported.files[0].path, null);
   assert.equal(exported.files[0].leaks, "leaked");
   assert.deepEqual(exported.files[0].leakMessages, ["the answer reaches the paper (main.fol, line 1)"]);
-  assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
+  assert.equal(sent.filter((m) => m.type === "export").length, 0);
   // A file whose text the check could not search is written, and not passed.
   a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 5 }, text: "unread " }], null);
   const unread = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
   assert.equal(unread.files[0].path, "out/main-exam.pdf");
   assert.equal(unread.files[0].leaks, "incomplete");
   assert.deepEqual(unread.files[0].leakMessages, ["its text was not read"]);
+  // One that could not be read back whole is an error: nothing is written,
+  // and the leak check is not passed (#1841).
+  const before = sent.filter((m) => m.type === "export").length;
+  a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 7 }, text: "long " }], null);
+  const long = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
+  assert.equal(long.files[0].path, null);
+  assert.equal(long.files[0].leaks, "incomplete");
+  assert.deepEqual(long.files[0].leakMessages, ["page 3 was not read"]);
+  assert.equal(sent.filter((m) => m.type === "export").length, before);
 });
 
 test("a build with errors exports nothing", async () => {
@@ -749,7 +778,7 @@ test("a build with errors exports nothing", async () => {
   assert.equal(exported.files[0].errors, 1);
   // Not checked for leaks: it failed before its file was written.
   assert.equal(exported.files[0].leaks, null);
-  assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
+  assert.equal(sent.filter((m) => m.type === "export").length, 0);
 });
 
 test("a window reaches the mirror of a page", () => {
@@ -779,7 +808,7 @@ test("a build an edit cancels is reported, and the others are still exported", a
     assert.equal(exported.files[0].path, null);
     assert.equal(exported.files[0].problem, "cancelled");
     assert.equal(exported.files[1].path, "out/main-slides.pptx");
-    assert.deepEqual(sent.filter((m) => m.type === "write").map((m) => m.path), ["out/main-slides.pptx"]);
+    assert.deepEqual(sent.filter((m) => m.type === "export").map((m) => m.path), ["out/main-slides.pptx"]);
   } finally {
     project.compileAsync = had;
   }
@@ -935,6 +964,44 @@ test("while a file is renamed, it is not saved and the watcher's word on it wait
   assert.match(during.save, /being renamed/);
   assert.match(during.remove, /being renamed/);
   assert.deepEqual(core.filePaths(), ["folio.toml", "moved.fol", "paper.fol"]);
+});
+
+test("windows hear of files that come and go, a deleted file the watcher read late among them (#1859)", async () => {
+  const { core, a, b } = opened();
+  let since = core.info().revision;
+  // Whether each window hears that the list changed since the last look, and the list.
+  const look = async () => {
+    const heard = [];
+    for (const w of [a, b]) heard.push((await w.changes(since, 1)).changes.some((c) => c.kind === "files"));
+    since = core.info().revision;
+    return [...heard, core.filePaths().includes("main.fol")];
+  };
+  a.deleteFile("main.fol");
+  assert.deepEqual(await look(), [true, true, false]);
+  // The watcher read the file before it went from the disk; a window that
+  // lists the files now has it again.
+  core.changed([{ path: "main.fol", bytes: bytes("one\ntwo\n") }]);
+  assert.deepEqual(await look(), [true, true, true]);
+  // Then it reports the removal, of a file no buffer holds.
+  core.changed([{ path: "main.fol", bytes: null }]);
+  assert.deepEqual(await look(), [true, true, false]);
+  // Other bytes in a file there already change no list.
+  core.changed([{ path: "paper.fol", bytes: bytes("three\n") }]);
+  assert.deepEqual(await look(), [false, false, false]);
+});
+
+test("a file deleted on disk under its unsaved edits is listed again once saved (#1859)", async () => {
+  const { core, a, b } = opened();
+  a.open("main.fol");
+  a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  const kinds = async (since) => (await b.changes(since, 1)).changes.map((c) => c.kind);
+  let since = core.info().revision;
+  core.changed([{ path: "main.fol", bytes: null }]);
+  assert.ok((await kinds(since)).includes("files"));
+  since = core.info().revision;
+  a.save("main.fol");
+  assert.deepEqual(await kinds(since), ["saved", "files"]);
+  assert.ok(core.filePaths().includes("main.fol"));
 });
 
 test("a new file goes into the project's folder of that name, whatever its case (#1568)", async () => {

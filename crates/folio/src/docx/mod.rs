@@ -59,6 +59,7 @@ mod dotx;
 mod drawing;
 pub(crate) mod embed;
 mod fields;
+mod framing;
 mod grid;
 mod math;
 mod notes;
@@ -218,8 +219,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         furniture_looks: Vec::new(),
         width: sections::body_width(styled),
         direct: Vec::new(),
-        depth: 0,
+        place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
+        grid_cell: None,
         cells: 0,
         hang: body::Hang::Page,
         note_style: false,
@@ -234,6 +236,14 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
         backgrounds: Default::default(),
+        drawn: Default::default(),
+        template_styles: (template.iter().filter_map(|t| t.dotx.styles.as_ref()))
+            .flat_map(|s| &s.styles)
+            .filter(|s| s.kind == folio_ooxml::docx::dotx::DotxStyleKind::Paragraph)
+            .map(|s| s.name.to_lowercase())
+            .collect(),
+        set_in: Vec::new(),
+        displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
         boxes: Default::default(),
@@ -367,7 +377,9 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
     use folio_core::eval::{Content, Node, Value as EvalValue};
     use folio_syntax::ast;
 
-    struct Walk {
+    struct Walk<'a> {
+        db: &'a dyn Db,
+        build: Build<'a>,
         variant: Option<String>,
         target: String,
         /// The scoped rules that apply where the walk is: each subject's
@@ -376,7 +388,7 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
         out: HashMap<Location, Mask>,
     }
 
-    impl Walk {
+    impl Walk<'_> {
         fn applies(&self, scope: Option<&str>) -> bool {
             scope.is_none_or(|s| Some(s) == self.variant.as_deref() || s == self.target)
         }
@@ -452,13 +464,7 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
                         let Some(rule) = syntax.cast::<ast::ScopedRule<'_>>() else {
                             continue;
                         };
-                        let applies = rule.scopes().all(|scope| {
-                            scope.names().any(|n| {
-                                let n = n.get().as_str();
-                                Some(n) == self.variant.as_deref() || n == self.target
-                            })
-                        });
-                        if !applies {
+                        if !folio_core::variants::rule_applies(self.db, self.build, rule) {
                             continue;
                         }
                         let fields = rule
@@ -485,6 +491,8 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
     }
 
     let mut walk = Walk {
+        db,
+        build,
         variant: build.variant(db).as_ref().map(|v| v.to_string()),
         target: build.target(db).to_string(),
         rules: Vec::new(),
@@ -608,13 +616,15 @@ struct Cx<'a> {
     width: folio_component::Abs,
     /// What is formatted directly, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
-    /// How deep in lists the blocks being written are.
-    depth: u8,
+    /// Where the blocks being written stand in lists.
+    place: numbering::Place,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's
     /// number (both 0 outside tables), and how the spaces at its edges
     /// meet what is around them.
     cell: (usize, usize, styles::CellEdges),
+    /// The cell of a grid that is written, whose Word cell has its look.
+    grid_cell: Option<&'a TextBlock>,
     /// The Word table cells written so far.
     cells: usize,
     /// Where a trailer may hang past the end of what is written now.
@@ -646,6 +656,17 @@ struct Cx<'a> {
     /// The elements whose backdrop Word anchors, whose background is a
     /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
     backgrounds: HashSet<Location>,
+    /// The elements whose frames shapes behind their text draw, as they hold
+    /// a display formula ([`framing`]).
+    drawn: HashSet<Location>,
+    /// The names of the Word template's paragraph styles, in lower case,
+    /// which stand for Folio's of the same name.
+    template_styles: HashSet<String>,
+    /// The ruled lines inside a frame that shapes draw, by their drafts, with
+    /// how far it sets them in at the start and the end.
+    set_in: Vec<(usize, (i32, i32))>,
+    /// The display formulas, by the first draft each is written in.
+    displays: HashMap<usize, Location>,
     /// The paragraphs of the body that backdrops are anchored at, which
     /// [`backdrop::settle`] places them by.
     raised: Vec<backdrop::Raised>,

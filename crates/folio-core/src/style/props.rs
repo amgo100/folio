@@ -46,7 +46,7 @@ impl GroupId {
     pub const SLIDES: Self = Self(10);
     /// `export-name`, `export-as`, `docx-*`, `pptx-*`.
     pub const EXPORT: Self = Self(11);
-    /// `math-font`, `math-style`, `decimal-marker`.
+    /// `math-font`, `math-display`, `math-style`, `decimal-marker`.
     pub const MATH: Self = Self(12);
     /// `extend` (SPEC §7.1).
     pub const EXTENT: Self = Self(13);
@@ -348,10 +348,9 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     }
     Some(match property.name.name.as_str() {
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
-        // one side, beside the top of the anchor's paragraph.
+        // one side.
         "wrap-shape" => "text that wraps around a figure's outline",
         "wrap-sides" => "text on both sides of a figure",
-        "wrap-align" => "figures level with their anchor's line",
         _ => return by_group(property),
     })
 }
@@ -842,9 +841,18 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("rule-breakable", Bool, Value::Bool(false), Layout);
     // SPEC §6.3: the height of `display: space` without
     // `rule-lines`: a length, or `auto` for the answer's own height, as a
-    // discarded layout measures it, times `space-scale`.
+    // discarded layout measures it, times `space-allowance`, the room
+    // handwriting takes beyond print. `space-scale` scales the whole space,
+    // `rule-lines`, in whole lines, among it (D-1336-1).
     prop("space-height", any_of([Auto, Length]), Value::Auto, Layout);
-    prop("space-scale", Number, Value::Number(1.0.into()), Layout);
+    for name in ["space-allowance", "space-scale"] {
+        prop(
+            name,
+            any_of([Ratio, Number]),
+            Value::Number(1.0.into()),
+            Layout,
+        );
+    }
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
     // page; `space-breakable: true` lets a page break divide it.
     prop("space-breakable", Bool, Value::Bool(false), Layout);
@@ -932,6 +940,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("show-only", Any, Value::None, Layout);
+    // SPEC §6.2, D-1335-1: the collection a shown block moves to, which
+    // `#collected` of that name prints.
+    prop(
+        "collect",
+        any_of([PropertyType::None, Str]),
+        Value::None,
+        Layout,
+    );
     // SPEC §6.3, D-1712-1: whether an element, with all it holds, is seen.
     // Its space is the same either way, so a component's state may show or
     // hide it.
@@ -1014,6 +1030,21 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("note-min-width", Length, mm(20.0), Layout);
+    // SPEC §7.1: the point of a margin note or `wrap` float that is level
+    // with the line it stands beside: an edge, the middle, its first
+    // baseline or that of a part (`baseline(caption)`). `auto`: the first
+    // baseline, or the top of a margin figure that starts with a picture
+    // and of a `wrap` float (D-965-1, D-965-2, D-1778-1).
+    prop(
+        "align-point",
+        any_of([
+            Auto,
+            kw(&["top", "center", "bottom", "baseline"]),
+            PropertyType::Call(EcoVec::from([n("baseline")])),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // How far a margin figure anchored at the start of a paragraph reaches
     // into the body (`bleed: body 20mm`), the text beside it wrapping
     // around it (SPEC §7.6, D-82-4).
@@ -1022,9 +1053,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // gives (`auto`: the outer side) and text takes the free side beside
     // it, the wider unless `wrap-sides: both`, `wrap-gap` from it, where
     // that is at least `wrap-min-line` of the body. Blocks that meet it are
-    // set below it unless `wrap-clear: none`. It stands level with the top
-    // of its anchor's paragraph, or with `wrap-align: anchor-line` its
-    // anchor's line.
+    // set below it unless `wrap-clear: none`. It stands level with the
+    // first line of its paragraph, or with `wrap-align: anchor-line` its
+    // anchor's line, by the point `align-point` names (D-1778-1).
     prop(
         "wrap-sides",
         any_of([Auto, kw(&["both"])]),
@@ -1533,6 +1564,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Array(EcoVec::from([Value::Str(
             "New Computer Modern Math".into(),
         )])),
+        Layout,
+    );
+    // The style inline formulas are set in (SPEC §8.2, D-1333-1): `inline`
+    // is TeX's text style, `display` that of displays, whose fractions keep
+    // the size of the text.
+    prop(
+        "math-display",
+        kw(&["inline", "display"]),
+        Value::Keyword(n("inline")),
         Layout,
     );
     // How a vector is set: `math.vector { math-style: bold-upright; }`.

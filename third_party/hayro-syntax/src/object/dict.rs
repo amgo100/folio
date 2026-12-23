@@ -83,9 +83,7 @@ impl<'a> Dict<'a> {
 
     /// Get the object reference linked to a key.
     pub fn get_ref(&self, key: impl AsRef<[u8]>) -> Option<ObjRef> {
-        let offset = *self.offsets()?.get(key.as_ref())?;
-
-        Reader::new(&self.data()[offset..]).read_with_context::<ObjRef>(self.ctx())
+        self.read_value(key.as_ref())
     }
 
     /// Returns an iterator over all keys in the dictionary.
@@ -118,9 +116,35 @@ impl<'a> Dict<'a> {
     where
         T: Readable<'a>,
     {
-        let offset = *self.offsets()?.get(key.as_ref())?;
+        self.read_value(key.as_ref())
+    }
 
-        Reader::new(&self.data()[offset..]).read_with_context::<MaybeRef<T>>(self.ctx())
+    // Folio: what is read is charged for, as a value can be read any number
+    // of times. A content stream is read once each time it is decoded, which
+    // is charged for already.
+    fn read_value<T: Readable<'a>>(&self, key: &[u8]) -> Option<T> {
+        let offset = *self.offsets()?.get(key)?;
+        let mut r = Reader::new(&self.data()[offset..]);
+
+        if self.ctx().in_content_stream() {
+            return r.read_with_context::<T>(self.ctx());
+        }
+
+        self.limits()
+            .read(&mut r, |r| r.read_with_context::<T>(self.ctx()))
+    }
+
+    /// Counts `bytes` that a reader builds from this dictionary, or from the
+    /// stream that has it, towards what reading the file may take; `false`
+    /// when that is more than [`crate::MAX_READ_BYTES`] (Folio).
+    pub fn charge(&self, bytes: u64) -> bool {
+        self.ctx().xref().limits().charge(bytes)
+    }
+
+    /// The limits of the file the dictionary is from, for a reader that goes
+    /// on to do work for it (Folio).
+    pub fn limits(&self) -> crate::Limits {
+        self.ctx().xref().limits()
     }
 
     pub(crate) fn ctx(&self) -> &ReaderContext<'a> {

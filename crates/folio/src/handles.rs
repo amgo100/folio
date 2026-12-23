@@ -46,13 +46,14 @@
 //! assert_eq!(handles.name(parent), "exam.question");
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
 use folio_component::{Abs, ElementKind, Fragment, FragmentItem, Location, Point, Rect, Size};
 use folio_core::eval::{Element, Node, Value};
 use folio_core::model::Document;
 use folio_core::style::{Override, OverrideForm};
+use folio_core::text::{Text, TextBlock, TextFlow};
 use folio_render::{Handle, HandleKind, Mark};
 use folio_syntax::Span;
 
@@ -72,8 +73,23 @@ struct Item {
     depth: usize,
     /// Whether it is of kind `float` (SPEC §7.5).
     float: bool,
+    /// Whether it is of kind `note`: a footnote or a margin note.
+    note: bool,
+    /// Whether it is a margin note (SPEC §7.6): a sidenote, a margin
+    /// figure, or a note a component or the project declares (#1614).
+    margin_note: bool,
+    /// Whether it is a margin note the build sets in the text.
+    in_text: bool,
     /// The spans of the scoped rules written directly in its content.
     rules: Vec<Span>,
+}
+
+impl Item {
+    /// Whether a component or the project declares it, whose name has its
+    /// namespace.
+    fn is_declared(&self) -> bool {
+        self.name.contains('.')
+    }
 }
 
 /// A box a page draws for an element.
@@ -147,6 +163,9 @@ impl Handles {
             children: Vec::new(),
             depth,
             float: element.kind == ElementKind::Float,
+            note: element.kind == ElementKind::Note,
+            margin_note: folio_core::text::is_margin_note(element),
+            in_text: false,
             rules: Vec::new(),
         });
         if let Some(parent) = parent {
@@ -236,6 +255,64 @@ impl Handles {
     /// `placement` names (`folio::float_drag`).
     pub fn is_float(&self, element: usize) -> bool {
         self.items[element].float
+    }
+
+    /// Whether an element is a margin note (SPEC §7.6): a sidenote, a
+    /// margin figure, or an element of kind `note` a component or the
+    /// project declares, which a page view anchors again by its handle
+    /// (`folio::margin_note`, #1614).
+    pub fn is_margin_note(&self, element: usize) -> bool {
+        self.items[element].margin_note
+    }
+
+    /// The margin notes among the elements, in document order, without
+    /// those the build sets in the text ([`Self::set_in_text`]): the
+    /// elements whose handle drags them to another anchor (#1614).
+    pub fn margin_notes(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.items.len()).filter(|&i| self.items[i].margin_note && !self.items[i].in_text)
+    }
+
+    /// Reads from the build's text which of the notes a component or the
+    /// project declares its stylesheets set in the text rather than in the
+    /// margin (`placement: here`, SPEC §7.5): blocks there, as an editor
+    /// sees them. One placed as a float still hangs on its anchor, and a
+    /// sidenote or margin figure is written in a line wherever it is set. Without it every note counts as set in the margin.
+    pub fn set_in_text(&mut self, text: &Text) {
+        fn walk(block: &TextBlock, out: &mut HashSet<Location>) {
+            if block.note && !block.margin && !block.float && block.part.is_none() {
+                out.insert(block.location);
+            }
+            for child in &block.children {
+                if let TextFlow::Block(child) = child {
+                    walk(child, out);
+                }
+            }
+        }
+        let mut found = HashSet::new();
+        walk(&text.root, &mut found);
+        text.notes.iter().for_each(|note| walk(note, &mut found));
+        for item in &mut self.items {
+            item.in_text = item.margin_note && item.is_declared() && found.contains(&item.location);
+        }
+    }
+
+    /// Whether the document has notes a component or the project declares,
+    /// which [`Self::set_in_text`] tells apart.
+    pub fn has_declared_notes(&self) -> bool {
+        self.items
+            .iter()
+            .any(|item| item.margin_note && item.is_declared())
+    }
+
+    /// The spans of the elements of kind `note`, footnotes and margin
+    /// notes: the calls a note may not be anchored inside (#1614). Those
+    /// the build sets in the text are left out ([`Self::set_in_text`]).
+    pub fn note_spans(&self) -> HashSet<Span> {
+        self.items
+            .iter()
+            .filter(|item| item.note && !item.in_text)
+            .map(|item| item.span)
+            .collect()
     }
 
     /// The boxes of the elements of a name, `(page, rect)` in page order.

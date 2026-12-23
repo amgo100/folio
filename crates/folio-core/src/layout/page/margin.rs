@@ -3,12 +3,14 @@
 //!
 //! The page builder breaks a page without its margin notes, so a note never
 //! moves a body line: it records each sidenote anchored on the page with
-//! its anchor line's baseline, and the notes are placed after, page by page,
+//! the heights of its anchor line, and the notes are placed after, page by page,
 //! in a column as wide as the master's margin column and as tall as the
 //! body:
 //!
-//! - **Anchoring.** A note's first baseline is level with its anchor line's,
-//!   so its top stands that far above.
+//! - **Anchoring.** A note's alignment point (`align-point`, SPEC §7.1) is
+//!   level with its partner on the anchor line: by default its first
+//!   baseline with the line's, so its top stands that far above, or a
+//!   margin figure's top with the top of the line's capitals.
 //! - **Collisions.** The notes are set in order, the notes moved from the
 //!   page before at the column's top. A note that would overlap the one
 //!   before is pushed down, by the larger of their spaces between. One that
@@ -29,10 +31,10 @@
 use std::sync::Arc;
 
 use ecow::EcoVec;
-use folio_component::{Abs, Fragment, FragmentItem, Point, Rect, Size};
+use folio_component::{Abs, Fragment, FragmentItem, Name, Point, Rect, Size};
 use folio_syntax::Span;
 
-use super::super::flow::{Caches, Leaf, Note, Part};
+use super::super::flow::{AlignPoint, Caches, Leaf, Level, Note, Part};
 use super::super::furniture::Furnisher;
 use super::super::paragraph::ParagraphLayout;
 use super::State;
@@ -54,8 +56,13 @@ pub(super) struct Laid {
     note: Arc<Note>,
     items: EcoVec<(Point, FragmentItem)>,
     pub(super) height: Abs,
+    /// The top and foot of its box, below the space before it.
+    edges: (Abs, Abs),
     /// Its first baseline, from its top.
     pub(super) first: Abs,
+    /// The first baseline of the part its `align-point` names, from its
+    /// top.
+    part: Option<Abs>,
     /// The space it keeps from the note before it.
     gap: Abs,
     /// How far it reaches into the body, for a margin figure with `bleed`.
@@ -67,13 +74,37 @@ pub(super) struct Laid {
     nested: Vec<Span>,
 }
 
+impl Laid {
+    /// How far below its top its point `point` is (SPEC §7.1).
+    fn point(&self, point: AlignPoint) -> Abs {
+        match point {
+            AlignPoint::Top => self.edges.0,
+            AlignPoint::Center => (self.edges.0 + self.edges.1) / 2.0,
+            AlignPoint::Bottom => self.edges.1,
+            AlignPoint::Part(..) => self.part.unwrap_or(self.first),
+            AlignPoint::Auto | AlignPoint::Baseline => self.first,
+        }
+    }
+
+    /// Where its top stands for its alignment point to be level with
+    /// `line`.
+    fn beside(&self, line: Level) -> Abs {
+        let point = match self.note.margin.map(|m| m.point) {
+            Some(AlignPoint::Auto) | None if !line.text => AlignPoint::Top,
+            Some(point) => point,
+            None => AlignPoint::Auto,
+        };
+        line.at(point) - self.point(point)
+    }
+}
+
 /// A page's margin notes, placed.
 pub(super) struct MarginPage {
     /// The notes, as a group in the page's coordinates, if it sets any.
     pub group: Option<Fragment>,
-    /// The notes anchored on the page and moved on, each with its anchor
-    /// line's baseline from the top of the body, for its marker.
-    pub moved: Vec<(Arc<Note>, Abs)>,
+    /// The notes anchored on the page and moved on, each with the
+    /// heights of its anchor line, for its marker.
+    pub moved: Vec<(Arc<Note>, Level)>,
     /// The notes moved to the next page, in order.
     pub queue: Vec<Arc<Note>>,
     /// The notes that overflow the column, by their source.
@@ -93,12 +124,15 @@ pub(super) struct MarginPage {
     /// below the block that reaches into the column beside their anchors
     /// (SPEC §7.6), by their source.
     pub displaced: Vec<Span>,
+    /// The notes it sets that have no part of the name their `align-point`
+    /// gives, by their source, each with the name.
+    pub no_part: Vec<(Span, Name)>,
 }
 
 /// Places the margin notes of a page whose margin column is `column`, in
 /// the page's coordinates, with its top level with the body's: those moved
 /// from the page before (`carried`), then those anchored on the page, each
-/// with its anchor line's baseline from the body's top. The notes were
+/// with the heights of its anchor line from the body's top. The notes were
 /// built for a body `body` wide. On the last page (`last`) no note moves
 /// on. No note stands in the column's `keepouts`, the stretches that
 /// blocks reaching into the column cover, from the column's top: a note
@@ -106,7 +140,7 @@ pub(super) struct MarginPage {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place(
     carried: &[Arc<Note>],
-    anchored: &[(Arc<Note>, Abs)],
+    anchored: &[(Arc<Note>, Level)],
     column: Rect,
     body: Abs,
     caches: Caches<'_>,
@@ -121,12 +155,12 @@ pub(super) fn place(
     let free = free_intervals(height, keepouts);
     // Each note with where its top would stand by its anchor, and how far
     // above that it may move.
-    let mut wanted: Vec<(Laid, Abs, Abs, Option<Abs>)> = Vec::new();
+    let mut wanted: Vec<(Laid, Abs, Abs, Option<Level>)> = Vec::new();
     for note in carried {
         let laid = lay(note, column.size.width, body, caches, note_grid);
         wanted.push((laid, Abs::zero(), Abs::zero(), None));
     }
-    for (note, baseline) in anchored {
+    for (note, line) in anchored {
         // A margin figure that reaches into the body is as much wider, and
         // stands level with the top of the paragraph it starts, as the text
         // beside it wraps around it there (SPEC §7.6).
@@ -141,15 +175,9 @@ pub(super) fn place(
         };
         let mut laid = lay(note, column.size.width + bleed, body, caches, note_grid);
         laid.bleed = bleed;
-        let top = at.unwrap_or_else(|| {
-            if note.margin.is_some_and(|m| m.by_top) {
-                *baseline
-            } else {
-                (*baseline - laid.first).max(Abs::zero())
-            }
-        });
+        let top = at.unwrap_or_else(|| laid.beside(*line).max(Abs::zero()));
         let raise = note.margin.map_or(Abs::zero(), |m| m.max_raise);
-        wanted.push((laid, top, raise, Some(*baseline)));
+        wanted.push((laid, top, raise, Some(*line)));
     }
     let mut out = MarginPage {
         group: None,
@@ -161,6 +189,7 @@ pub(super) fn place(
         nested: Vec::new(),
         occupied: Vec::new(),
         displaced: Vec::new(),
+        no_part: Vec::new(),
     };
     // The notes set: each with its top, the top its anchor asks for and
     // how far above that it may move.
@@ -179,8 +208,8 @@ pub(super) fn place(
         }
         // Notes keep their order: after one moves on, the rest follow it.
         if !out.queue.is_empty() {
-            if let Some(baseline) = anchor {
-                out.moved.push((laid.note.clone(), baseline));
+            if let Some(line) = anchor {
+                out.moved.push((laid.note.clone(), line));
             }
             out.queue.push(laid.note);
             continue;
@@ -214,14 +243,21 @@ pub(super) fn place(
         // no place beside its anchor: it stands in the first free stretch
         // after the block, level with the first line there.
         let mut jump = false;
-        if let Some(cut) = anchor.and_then(|baseline| {
+        let stands = anchor.map(Level::place);
+        if let Some(cut) = stands.and_then(|place| {
             keepouts.iter().find(|k| {
-                k.from.to_pt() <= baseline.to_pt() + EPSILON
-                    && baseline.to_pt() <= k.to.to_pt() + EPSILON
+                k.from.to_pt() <= place.to_pt() + EPSILON && place.to_pt() <= k.to.to_pt() + EPSILON
             })
         }) {
             top = top.max(cut.to);
             jump = true;
+        }
+        // One whose anchor is below a keepout stays below it, however far
+        // above its line its point puts its top.
+        else if let Some((from, ..)) = stands.and_then(|place| {
+            (free.iter().rev()).find(|(from, ..)| from.to_pt() <= place.to_pt() + EPSILON)
+        }) {
+            top = top.max(*from);
         }
         // A note whose top would pass the foot of the last stretch tries
         // that stretch, moving the notes before it up.
@@ -278,8 +314,8 @@ pub(super) fn place(
             }
             placed.push((laid, top, want, raise));
         } else {
-            if let Some(baseline) = anchor {
-                out.moved.push((laid.note.clone(), baseline));
+            if let Some(line) = anchor {
+                out.moved.push((laid.note.clone(), line));
             }
             out.queue.push(laid.note);
         }
@@ -294,6 +330,9 @@ pub(super) fn place(
             let shift = if right { -laid.bleed } else { Abs::zero() };
             out.lines.push((laid.note.location, laid.lines.clone()));
             out.nested.extend(laid.nested.iter().copied());
+            if let Some(part) = &laid.note.no_part {
+                out.no_part.push((laid.note.span, part.clone()));
+            }
             for (pos, item) in laid.items.iter() {
                 group.push(Point::new(pos.x + shift, pos.y + top), item.clone());
             }
@@ -337,8 +376,8 @@ fn raise_before(
 
 /// The free stretches of a column `height` tall, from its top, between
 /// its `keepouts` (SPEC §7.6), in order: each with its top and foot, and
-/// the baseline of the body's first line in it below a keepout.
-fn free_intervals(height: Abs, keepouts: &[Keepout]) -> Vec<(Abs, Abs, Option<Abs>)> {
+/// the heights of the body's first line in it below a keepout.
+fn free_intervals(height: Abs, keepouts: &[Keepout]) -> Vec<(Abs, Abs, Option<Level>)> {
     let mut cuts: Vec<Keepout> = keepouts.to_vec();
     cuts.sort_by(|a, b| a.from.to_pt().total_cmp(&b.from.to_pt()));
     let mut out = Vec::new();
@@ -361,14 +400,12 @@ fn free_intervals(height: Abs, keepouts: &[Keepout]) -> Vec<(Abs, Abs, Option<Ab
 }
 
 /// Where the top of `laid` stands in a free stretch below a keepout: its
-/// first baseline level with the stretch's first line, where that leaves
+/// alignment point level with the stretch's first line, where that leaves
 /// it in the stretch, or else at the stretch's top.
-fn level(stretch: (Abs, Abs, Option<Abs>), laid: &Laid) -> Abs {
+fn level(stretch: (Abs, Abs, Option<Level>), laid: &Laid) -> Abs {
     let (from, _, line) = stretch;
     match line {
-        Some(baseline) if (baseline - laid.first).to_pt() + EPSILON >= from.to_pt() => {
-            baseline - laid.first
-        }
+        Some(line) if laid.beside(line).to_pt() + EPSILON >= from.to_pt() => laid.beside(line),
         _ => from,
     }
 }
@@ -402,6 +439,10 @@ pub(super) fn lay(
         grid: None,
         note_grid,
         note: true,
+        sought: match note.margin.map(|m| m.point) {
+            Some(AlignPoint::Part(from, to)) => Some((from, to)),
+            _ => None,
+        },
         places_notes: true,
         outer_right: true,
         ends_spread: false,
@@ -409,6 +450,7 @@ pub(super) fn lay(
         container_floats: None,
         column_breaks: false,
         until: None,
+        taller: None,
         align: None,
         area_tops: EcoVec::new(),
         area_grid: None,
@@ -443,12 +485,18 @@ pub(super) fn lay(
         .map(|(n, _)| n.span)
         .chain(out.margin_unplaced.iter().copied())
         .collect();
+    let boxed = out.fragment.items.iter().find_map(|(at, item)| match item {
+        FragmentItem::Group(group) => Some((at.y, at.y + group.size.height)),
+        _ => None,
+    });
     Laid {
+        edges: boxed.unwrap_or((Abs::zero(), out.used)),
         bleed: Abs::zero(),
         lines,
         nested,
         note: note.clone(),
         first: out.fragment.first_baseline,
+        part: out.point,
         items: out.fragment.items.clone(),
         height: out.used,
         gap,
@@ -463,8 +511,12 @@ pub(super) struct Pending<'s> {
     /// The index of the page of its anchor.
     pub page: usize,
     /// Where the marker's line starts on that page: the margin column's
-    /// left edge, and the anchor line's baseline.
+    /// left edge, and the anchor line's baseline, or the top of a leaf
+    /// without text.
     pub at: Point,
+    /// Whether that is a baseline, which the marker's own is level with;
+    /// else its top is.
+    pub text: bool,
     /// The margin column's width.
     pub width: Abs,
     /// The style of that page, which the marker is set in.
@@ -497,14 +549,20 @@ pub(super) fn marker(
         group.push(*pos, item.clone());
     }
     group.artifact = true;
-    // Its baseline level with the anchor line's.
+    // Its baseline level with the anchor line's, or its top with the top of
+    // a picture or a table row.
     let first = items
         .iter()
         .find_map(|(pos, item)| matches!(item, FragmentItem::Text(_)).then_some(pos.y))
         .unwrap_or(height);
     // Beside the anchor line, or else just below the notes that stand
     // there, or just above them where that passes the column's foot.
-    let beside = pending.at.y - first;
+    let (head, foot) = pending.column;
+    let beside = match pending.text {
+        true => pending.at.y - first,
+        // Inside the column, where the leaf is lower than the marker.
+        false => pending.at.y.min(foot - height).max(head),
+    };
     let mut boxes = pending.occupied.clone();
     boxes.sort_by(|a, b| a.0.to_pt().total_cmp(&b.0.to_pt()));
     let clear = |top: Abs| {
@@ -518,7 +576,6 @@ pub(super) fn marker(
             below = to + MARKER_GAP;
         }
     }
-    let (head, foot) = pending.column;
     let top = if below + height <= foot {
         below
     } else {

@@ -999,7 +999,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048582" w:name="part_band"/>
       <w:r>
@@ -1014,7 +1014,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Read its colour from the swatches:</w:t>
@@ -1027,7 +1027,7 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="720"/>
+        <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048583" w:name="part_match"/>
       <w:r>
@@ -1042,7 +1042,7 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="720"/>
+        <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048584" w:name="part_note"/>
       <w:r>
@@ -1057,7 +1057,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048585" w:name="part_record"/>
       <w:r>

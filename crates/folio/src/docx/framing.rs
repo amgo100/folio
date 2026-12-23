@@ -1,0 +1,265 @@
+//! Frames around display formulas in Word (SPEC §11.2, D-1767-1). Word
+//! draws the paragraph frame of a formula on its own line around the column
+//! it is centred in, past the frames of the text above and below it, and
+//! no alignment, indent or margin of the formula brings it in (measured,
+//! #1767). So an element with a border or a background that holds one has
+//! them drawn as shapes behind its text, as a backdrop is
+//! ([`super::backdrop`]), and its text stays paragraphs, without a frame,
+//! set in by its border and padding: at the sides by their indents, above
+//! and below by the spaces of the first and the last
+//! ([`super::styles`]). The shapes follow Folio's pages, which the export
+//! report says of each such element (`from-pages`, D-1241-1). Elements
+//! without a formula keep the frame Word draws.
+
+use folio_component::{Abs, Stroke};
+use folio_core::text::{TextBlock, TextFlow};
+use folio_ooxml::docx::{Border, FrameSide, ParagraphFormat};
+use folio_ooxml::theme::Rgb;
+
+use super::Cx;
+use super::body::{Draft, block_box, stroke_border};
+use super::styles::twips;
+
+/// The most space, in points, a side that shapes draw holds off, as no line
+/// of Word's is drawn there ([`ParagraphBorders::most_space`]).
+///
+/// [`ParagraphBorders::most_space`]: folio_ooxml::docx::ParagraphBorders::most_space
+const MOST_SPACE: u32 = 1584;
+
+/// Whether shapes behind its text draw the frame of `block`: it holds a
+/// display formula in the body's flow, starts and ends with text or a
+/// formula, which take its padding, and Word's frame would be its own
+/// alone. Where they do not, as in a cell, a float or a note, in which Word
+/// anchors no drawing, the frame stays Word's, broken at the formula, with
+/// an export-report entry.
+pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    if block.part.is_some()
+        || block.table.is_some()
+        || block.run_in.is_some()
+        || cx.shaped.contains(&block.location)
+        || cx.spaces.contains_key(&(block.location, None))
+        || cx.exports.is_some_and(|e| e.get(&block.location).is_some())
+        || !cx.over.is_empty()
+    {
+        return false;
+    }
+    let boxed = block_box(cx.props, block);
+    let framed = boxed.border != Default::default()
+        || boxed.background.is_some()
+        || super::backdrop::edges(cx, block).is_some();
+    framed
+        && !boxed.overlay
+        && boxed.rules.is_none()
+        && boxed.min_height <= Abs::zero()
+        && holds_display(cx, block)
+        && super::templates::bordered(cx, block)
+        && !holds_table(cx, block)
+        && !holds_backdrop(cx, block)
+        && !templated(cx, block)
+        && !super::sections::spans_columns(cx.props, &block.style)
+        && !holds_columns(cx, block)
+        && !super::rounded::boxed_in(cx, block)
+        && ends(cx, block, false)
+        && ends(cx, block, true)
+}
+
+/// Whether `block` is a display formula or holds one in the flow.
+fn holds_display(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    is_display(cx, block)
+        || (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => {
+                child.table.is_none() && !leaves(cx, child) && holds_display(cx, child)
+            }
+            TextFlow::Paragraph(_) => false,
+        })
+}
+
+/// Whether Word shows something `block` holds in the flow in a table, whose
+/// cells the shapes' indents do not reach.
+fn holds_table(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    block.table.is_some()
+        || (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => {
+                !leaves(cx, child)
+                    && (super::templates::in_table(cx, child) || holds_table(cx, child))
+            }
+            TextFlow::Paragraph(_) => false,
+        })
+}
+
+/// Whether `block`, or something it holds in the flow, sets its text in
+/// columns, whose paragraphs Word sets in from the columns' sides.
+fn holds_columns(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    super::sections::column_set(cx.props, &block.style).is_some()
+        || (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => !leaves(cx, child) && holds_columns(cx, child),
+            TextFlow::Paragraph(_) => false,
+        })
+}
+
+/// Whether something `block` holds in the flow has shapes of its own behind
+/// it, which would be placed from its paragraphs' spaces, not its own box.
+fn holds_backdrop(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    (block.children.iter()).any(|child| match child {
+        TextFlow::Block(child) => {
+            !leaves(cx, child)
+                && (super::backdrop::placement(cx, child) != super::backdrop::Placement::None
+                    || holds_backdrop(cx, child))
+        }
+        TextFlow::Paragraph(_) => false,
+    })
+}
+
+/// Whether the Word template has a style of the name of one `block`'s
+/// paragraphs take, which would stand for the one that sets them in: that of
+/// `block`, or of what it holds, or else of the nearest around it.
+fn templated(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let theirs = |block: &TextBlock| {
+        let source = super::styles::block_style(cx.props, block, &cx.headings)?;
+        Some(cx.template_styles.contains(&source.name().to_lowercase()))
+    };
+    fn inside(block: &TextBlock, theirs: &dyn Fn(&TextBlock) -> Option<bool>) -> bool {
+        (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => theirs(child) == Some(true) || inside(child, theirs),
+            TextFlow::Paragraph(_) => false,
+        })
+    }
+    !cx.template_styles.is_empty()
+        && (inside(block, &theirs)
+            || theirs(block)
+                .or_else(|| cx.enclosing.iter().rev().find_map(|b| theirs(b)))
+                .unwrap_or(false))
+}
+
+fn is_display(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let formula = |m: &folio_core::text::TextMath| m.display && m.location == block.location;
+    block.part.is_none() && cx.collected.maths.iter().any(formula)
+}
+
+/// Whether a block is no part of the text around it: a float, a footnote or
+/// a margin note.
+fn leaves(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    block.float
+        || super::notes::is_margin_note(block)
+        || block.element.namespace.is_none() && block.element.name.as_str() == "footnote"
+        || super::drawing::out_of_flow(cx, block).is_some()
+}
+
+/// The first, or the `last`, of what `block` holds in the flow.
+fn edge<'b>(cx: &Cx<'_>, block: &'b TextBlock, last: bool) -> Option<&'b TextFlow> {
+    let flows = |child: &&TextFlow| match child {
+        TextFlow::Block(child) => !leaves(cx, child),
+        TextFlow::Paragraph(_) => true,
+    };
+    match last {
+        true => block.children.iter().rfind(flows),
+        false => block.children.iter().find(flows),
+    }
+}
+
+/// Whether `block` starts, or at its `last` ends, with a paragraph of text
+/// or a display formula, not a table, a picture, a rule or a space.
+fn ends(cx: &Cx<'_>, block: &TextBlock, last: bool) -> bool {
+    if is_display(cx, block) {
+        return true;
+    }
+    let boxed = block_box(cx.props, block);
+    let ruled = boxed.rules.is_some() || boxed.min_height > Abs::zero() || boxed.overlay;
+    let kept = cx
+        .spaces
+        .contains_key(&(block.location, block.part.clone()));
+    let pictured = block.part.is_none()
+        && (cx.shaped.contains(&block.location)
+            || cx.exports.is_some_and(|e| e.get(&block.location).is_some())
+            || !super::templates::framed_as_block(cx, block));
+    if block.table.is_some() || ruled || kept || pictured {
+        return false;
+    }
+    match edge(cx, block, last) {
+        Some(TextFlow::Paragraph(_)) => true,
+        Some(TextFlow::Block(child)) => ends(cx, child, last),
+        None => false,
+    }
+}
+
+/// The room, in points, that the held line's distance from the text keeps for
+/// half the leading of its first line, which is added to it (D-1763-1).
+const LEADING: u32 = 6;
+
+/// Whether a line of Word's cannot hold the text of `block` off the top of
+/// the shapes ([`ParagraphBorders::hold_top`]): it starts with a formula,
+/// whose frame Word would draw out of them; that line would be farther off
+/// than Word sets one; the text stands in padding of its own, or what lies
+/// behind the line is no colour of the block's, which would show it.
+///
+/// [`ParagraphBorders::hold_top`]: folio_ooxml::docx::ParagraphBorders::hold_top
+fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let boxed = block_box(cx.props, block);
+    let (mut inner, mut space) = (Abs::zero(), 0);
+    let mut first = edge(cx, block, false);
+    while let Some(TextFlow::Block(child)) = first {
+        if is_display(cx, child) {
+            return true;
+        }
+        inner += block_box(cx.props, child).inset().top;
+        let format = super::styles::paragraph_format(cx.props, &child.style);
+        space = space.max(format.space_before.unwrap_or(0));
+        first = edge(cx, child, false);
+    }
+    let painted = |b: &TextBlock| {
+        block_box(cx.props, b).background.is_some()
+            || b.backdrop.as_ref().is_some_and(|b| !b.items.is_empty())
+    };
+    let behind =
+        boxed.background.is_none() && (painted(block) || cx.enclosing.iter().any(|b| painted(b)));
+    let top = twips(boxed.inset().top);
+    inner > Abs::zero()
+        || behind
+        || top > 0 && top + space > (super::templates::MOST_SPACE - LEADING) * 20
+}
+
+/// Writes the border and padding at the top of `block`, whose frame shapes
+/// draw, as an empty paragraph as tall, or as low as Word sets one where
+/// there is none, which the shapes are anchored at, where no line can hold
+/// them ([`propped`]): Word sets a formula on a line of its own only
+/// where its paragraph holds nothing else, and drops the space before a
+/// paragraph at the top of a page.
+pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
+    if !propped(cx, block) {
+        return;
+    }
+    let height = twips(block_box(cx.props, block).inset().top);
+    let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(height == 0));
+    let height = height.clamp(20, super::body::MAX_LINE);
+    let style = cx.styles.exact_paragraph(&cx.defaults, flow);
+    super::grid::note(
+        cx,
+        super::grid::Snap::new(super::grid::SnapKind::Part, height),
+    );
+    cx.drafts.push(Draft {
+        style,
+        format: ParagraphFormat {
+            line_exact: Some(height),
+            keep_next: Some(true),
+            ..ParagraphFormat::default()
+        },
+        items: Vec::new(),
+    });
+}
+
+/// How far a side that shapes draw holds the text off: its `padding` and
+/// its border, or a hairline of the padding's own; in the colour of the
+/// `fill` behind it, or white.
+pub(super) fn side(stroke: &Option<Stroke>, padding: Abs, fill: Option<Rgb>) -> Option<FrameSide> {
+    let color = fill.unwrap_or(Rgb(0xff, 0xff, 0xff));
+    match stroke {
+        Some(stroke) => Some(FrameSide {
+            border: Border {
+                color,
+                ..stroke_border(stroke)
+            },
+            space: padding.to_pt().round().max(0.0) as u32,
+        }),
+        None => super::templates::padding_side(Some(color), padding, MOST_SPACE),
+    }
+}

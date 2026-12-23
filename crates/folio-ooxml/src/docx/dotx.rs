@@ -6,8 +6,10 @@
 //! entries, what they unpack to and how far each is compressed, and how
 //! deeply its XML nests. Only the parts a template lends are read: its
 //! styles, theme and numbering, and the page setup, headers and footers of
-//! its last section, with the media those name. The template's own text is
-//! not read.
+//! its last section, with the pictures those name. The template's own text
+//! is not read. A part it lends that reaches outside the document, other than
+//! by a link to a web page or an email address, makes the template
+//! unusable (SPEC §14.3, D-1825-1).
 //!
 //! A document on a template ([`DocxTemplate`]) is written so:
 //!
@@ -19,11 +21,12 @@
 //!   template's style. The others are the document's, added after the
 //!   template's under ids and names the template does not use, and based
 //!   on the template's styles where they were based on a style it has.
-//! - **Theme**: the template's, with the colour slots and fonts the
-//!   document maps itself (`@export theme`) put in.
+//! - **Theme**: the template's, with its pictures, and with the colour
+//!   slots and fonts the document maps itself (`@export theme`) put in.
 //! - **Numbering**: the template's `numbering.xml`, which its styles and
-//!   headers may name, with the document's own lists after its lists and
-//!   instances under ids it does not use.
+//!   headers may name, with the pictures of its bullets, and with the
+//!   document's own lists after its lists and instances under ids it does
+//!   not use.
 //! - **Page setup**: the template's page size where the document's
 //!   stylesheets do not declare one, and its margins and header and footer
 //!   distances where they declare none.
@@ -43,12 +46,14 @@ use quick_xml::events::{BytesStart, Event};
 use super::numbering::Numbering;
 use super::sections::{PageSetup, Section};
 use super::styles::{
-    Align, BuiltinStyle, FontRef, LineHeight, ParagraphFormat, ParagraphStyle, RunFormat, StyleKind,
+    Align, BuiltinStyle, FontRef, LineHeight, ParagraphFormat, ParagraphStyle, RunFormat,
+    StyleKind, style_id,
 };
 use super::tables::TableStyle;
 use super::{Block, Docx, Inline, Paragraph};
 use crate::ns;
-use crate::opc::{Error, Package, PartId, RelId};
+use crate::opc::{Error, Package, PartId, RelId, content_type, rel_type};
+use crate::outside::Check;
 use crate::report::{ExportReport, ReportStyleKind, StyleOrigin};
 use crate::template::{
     Archive, Limits, TemplateError, TemplatePart, TemplateRel, attr, local, relationship_id, walk,
@@ -73,6 +78,15 @@ pub enum DotxError {
     /// Its styles part is not a `w:styles` element of WordprocessingML's
     /// transitional namespace, as Word writes it: its name.
     Styles(String),
+    /// A part that would be copied reaches outside the document, as a
+    /// linked picture or an `INCLUDETEXT` field does, other than by a link
+    /// to a web page or an email address (SPEC §14.3, D-1825-1).
+    Outside {
+        /// The part's name.
+        part: String,
+        /// What reaches outside it.
+        what: String,
+    },
 }
 
 impl fmt::Display for DotxError {
@@ -87,6 +101,10 @@ impl fmt::Display for DotxError {
                 f,
                 "the template's styles (`{name}`) are not written as Word writes them"
             ),
+            Self::Outside { part, what } => write!(
+                f,
+                "the template's part `{part}` reaches outside the document: {what}"
+            ),
         }
     }
 }
@@ -100,6 +118,7 @@ impl From<TemplateError> for DotxError {
             TemplateError::Limit(what) => Self::Limit(what),
             TemplateError::Missing(name) => Self::Missing(name),
             TemplateError::Malformed(name) => Self::Malformed(name),
+            TemplateError::Outside { part, what } => Self::Outside { part, what },
             _ => Self::NotDocument,
         }
     }
@@ -306,18 +325,19 @@ pub struct Dotx {
     pub headers: DotxFurniture,
     /// Its last section's footers.
     pub footers: DotxFurniture,
-    /// The header and footer parts, and the media they name, by name.
+    /// The header and footer parts, and the pictures that they, the theme
+    /// and the numbering name, by name.
     pub parts: BTreeMap<String, TemplatePart>,
     /// Whether the package holds macros (a `.dotm`), which are never
     /// copied.
     pub macros: bool,
-    /// The parts the headers and footers name that Folio does not copy,
-    /// such as embedded objects and charts: their names. A writer cannot
-    /// use a template with any.
+    /// The parts the headers, footers, theme and numbering name that Folio
+    /// does not copy, such as embedded objects and charts: their names. A
+    /// writer cannot use a template with any.
     pub unsupported: Vec<String>,
 }
 
-/// Whether a relationship of a header or footer names a part Folio copies:
+/// Whether a relationship of a part Folio copies names one it copies too:
 /// an image (hyperlinks point outside the package and are kept as they
 /// are).
 fn lent(rel: &TemplateRel) -> bool {
@@ -336,6 +356,7 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         .target
         .clone();
     let document = archive.part(&main)?;
+    let check = Check::new(limits);
     let mut dotx = Dotx {
         macros: archive.has_macros(),
         ..Dotx::default()
@@ -420,11 +441,12 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
     };
     if let Some(name) = related("styles") {
         let part = archive.part(&name)?;
-        dotx.styles = Some(read_styles(part, limits)?);
+        dotx.styles = Some(read_styles(part, limits, &check)?);
     }
     if let Some(name) = related("theme") {
         let part = archive.part(&name)?;
         dotx.theme_fonts = theme_fonts(&part, limits)?;
+        check.part(&part)?;
         dotx.theme = Some(part);
     }
     if let Some(name) = related("numbering") {
@@ -435,6 +457,7 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         if scan_numbering(&part.bytes).is_none() {
             return Err(TemplateError::Malformed(part.name.clone()).into());
         }
+        check.part(&part)?;
         dotx.numbering = Some(part);
     }
 
@@ -456,27 +479,33 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         *slot = Some(rel.target.clone());
         queue.push(rel.target.clone());
     }
+    let furniture_parts: BTreeSet<String> = queue.iter().cloned().collect();
+    // Queues the pictures a part names, and notes what is not copied.
+    let mut follow = |part: &TemplatePart, queue: &mut Vec<String>| {
+        for rel in part.rels.iter().filter(|rel| !rel.external) {
+            // A header is no picture too: it is read as markup alone.
+            if lent(rel) && !furniture_parts.contains(&rel.target) {
+                queue.push(rel.target.clone());
+            } else if !dotx.unsupported.contains(&rel.target) {
+                dotx.unsupported.push(rel.target.clone());
+            }
+        }
+    };
+    for part in dotx.theme.iter().chain(&dotx.numbering) {
+        follow(part, &mut queue);
+    }
     let mut seen = BTreeSet::new();
-    let mut furniture_parts = BTreeSet::new();
-    furniture_parts.extend(queue.iter().cloned());
     while let Some(name) = queue.pop() {
         if !seen.insert(name.clone()) {
             continue;
         }
         let part = archive.part(&name)?;
         if furniture_parts.contains(&name) {
-            walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
+            check.part(&part)?;
+        } else {
+            check.image(&part)?;
         }
-        for rel in &part.rels {
-            if rel.external {
-                continue;
-            }
-            if lent(rel) {
-                queue.push(rel.target.clone());
-            } else if !dotx.unsupported.contains(&rel.target) {
-                dotx.unsupported.push(rel.target.clone());
-            }
-        }
+        follow(&part, &mut queue);
         dotx.parts.insert(name, part);
     }
     dotx.unsupported.sort();
@@ -494,7 +523,7 @@ fn on(start: &BytesStart<'_>) -> bool {
 }
 
 /// Reads a styles part: checks its root and reads its styles.
-fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxError> {
+fn read_styles(part: TemplatePart, limits: Limits, check: &Check) -> Result<DotxStyles, DotxError> {
     let mut root_ok = false;
     let mut first = true;
     let mut styles: Vec<DotxStyle> = Vec::new();
@@ -571,6 +600,7 @@ fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxErr
     if !root_ok {
         return Err(DotxError::Styles(part.name));
     }
+    check.part(&part)?;
     // The ids a writer names, and a name for a style without one.
     styles.retain(|s| !s.id.is_empty());
     for style in &mut styles {
@@ -652,6 +682,11 @@ fn read_paragraph_property(paragraph: &mut ParagraphFormat, name: &str, start: &
             }
             if let Some(v) = twips_attr(start, "right").or_else(|| twips_attr(start, "end")) {
                 paragraph.indent_end = Some(v.clamp(-31_680, 31_680) as i32);
+            }
+            // The one that hangs wins (ECMA-376 §17.3.1.12).
+            let hanging = twips_attr(start, "hanging").map(|v| -v);
+            if let Some(v) = hanging.or_else(|| twips_attr(start, "firstLine")) {
+                paragraph.first_line = Some(v.clamp(-31_680, 31_680) as i32);
             }
         }
         "jc" => {
@@ -745,8 +780,8 @@ pub(crate) struct Placed {
     /// template's, by the id of that style, which is written with the link
     /// back.
     links: HashMap<String, String>,
-    /// The look of those styles, by their own ids: the whole look of the
-    /// template's style, as the template writes it.
+    /// The look of those styles, by their own ids: what the template's
+    /// style says of text itself, as the template writes it.
     looks: HashMap<String, Vec<RunProperty>>,
     /// The table styles it defines.
     table_styles: Vec<TableStyle>,
@@ -972,18 +1007,19 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
                 name,
                 ..style.clone()
             };
-            // The two of a linked pair have one look: the template's, whole,
-            // so that the document's own base adds nothing to it.
+            // The two of a linked pair have one look: the template's, so
+            // that the document's own base adds nothing to it.
+            // `follow_chains` bases it as the template's style is based.
             if style.kind == StyleKind::Character
-                && let Some((run, look)) = style
+                && let Some(linked) = style
                     .link
                     .as_ref()
                     .and_then(|link| placed.ids.get(link))
-                    .and_then(|id| own_look(sheet, id))
+                    .and_then(|id| sheet.by_id(id))
             {
-                style.run = run;
+                style.run = linked.run.clone();
                 style.based_on = None;
-                placed.looks.insert(style.id.clone(), look);
+                placed.looks.insert(style.id.clone(), own_look(linked));
             }
             defined.push(style);
         }
@@ -1048,6 +1084,12 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             }
         }
     }
+    follow_chains(sheet, &mut placed, &mut defined, |name| {
+        (
+            fresh(&mut ids, &style_id(name), ""),
+            fresh(&mut names, name, " "),
+        )
+    });
     placed.normal = normal.clone();
     placed.normal_default = sheet.default_of(DotxStyleKind::Paragraph).is_none()
         && defined.iter().any(|s| s.id == normal);
@@ -1234,6 +1276,7 @@ fn merge_paragraph(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphF
     }
     out.indent_start = out.indent_start.or(base.indent_start);
     out.indent_end = out.indent_end.or(base.indent_end);
+    out.first_line = out.first_line.or(base.first_line);
     out.align = out.align.or(base.align);
     out.outline_level = out.outline_level.or(base.outline_level);
     out.hyphenate = out.hyphenate.or(base.hyphenate);
@@ -1329,10 +1372,101 @@ fn resolve_template(sheet: &DotxStyles, id: &str) -> (RunFormat, ParagraphFormat
     )
 }
 
-/// What a paragraph style of the template's and those it is based on, up
-/// to the default one, say of text, as Folio models it and as the template
+/// The most character styles added for a chain of a template's styles,
+/// which is untrusted.
+const MAX_CHAIN: usize = 64;
+
+/// Bases each character style in `defined` that is linked to a paragraph
+/// style of the template's on the character style linked to the one that
+/// paragraph style is based on, below the default one: the template's own,
+/// else one of `defined`, else one added to it under the id and name that
+/// `take` makes of a name. Restyling any paragraph style of the chain in
+/// Word then restyles what follows it (D-1738-1).
+///
+/// What the template's own character style lacks of its paragraph style's
+/// look, as in a file Word did not write, the one based on it says itself,
+/// and so does the last of [`MAX_CHAIN`] styles of all those further up.
+fn follow_chains(
+    sheet: &DotxStyles,
+    placed: &mut Placed,
+    defined: &mut Vec<ParagraphStyle>,
+    mut take: impl FnMut(&str) -> (String, String),
+) {
+    let mut done: BTreeSet<&str> = BTreeSet::new();
+    for at in 0..defined.len() {
+        if defined[at].kind != StyleKind::Character {
+            continue;
+        }
+        let link = defined[at].link.as_deref();
+        let Some(mut paragraph) = link.and_then(|id| sheet.by_id(id)) else {
+            continue;
+        };
+        let mut at = at;
+        let mut seen = BTreeSet::from([paragraph.id.as_str()]);
+        while done.insert(&paragraph.id) {
+            let base = paragraph.based_on.as_deref().and_then(|b| sheet.by_id(b));
+            let Some(base) = base.filter(|b| !b.default && seen.insert(&b.id)) else {
+                break;
+            };
+            let own = base.link.as_deref().and_then(|id| sheet.by_id(id));
+            let own = own.filter(|s| s.kind == DotxStyleKind::Character);
+            if own.is_some() || seen.len() > MAX_CHAIN {
+                let style = &mut defined[at];
+                let (run, look) = whole_look(sheet, &base.id).unwrap_or_default();
+                let (has_run, has) = own
+                    .and_then(|own| whole_look(sheet, &own.id))
+                    .unwrap_or_default();
+                style.run = style.run.or(&run.beyond(&has_run));
+                let says = placed.looks.entry(style.id.clone()).or_default();
+                add_look(says, look.iter().filter(|p| !has.contains(p)));
+                if let Some(own) = own {
+                    style.based_on = Some(own.id.clone());
+                }
+                break;
+            }
+            let written = placed.links.get(&base.id);
+            let next = match written.and_then(|id| defined.iter().position(|s| s.id == *id)) {
+                Some(next) => next,
+                None => {
+                    let (id, name) = take(&format!("{} Char", shown_name(&base.name)));
+                    let mut style = ParagraphStyle::character(&id, &name);
+                    style.link = Some(base.id.clone());
+                    style.run = base.run.clone();
+                    // As the one it follows, until its own base is found.
+                    style.based_on.clone_from(&defined[at].based_on);
+                    placed.looks.insert(id.clone(), own_look(base));
+                    placed.links.insert(base.id.clone(), id);
+                    defined.push(style);
+                    defined.len() - 1
+                }
+            };
+            defined[at].based_on = Some(defined[next].id.clone());
+            at = next;
+            paragraph = base;
+        }
+    }
+}
+
+/// A style's name as Word shows it: `Heading 1` for `heading 1`.
+fn shown_name(name: &str) -> String {
+    (1..=9)
+        .map(BuiltinStyle::Heading)
+        .find(|s| s.name().eq_ignore_ascii_case(name))
+        .map_or_else(|| name.to_owned(), BuiltinStyle::display_name)
+}
+
+/// What a style of the template's says of text itself, in the order the
+/// schema wants.
+fn own_look(style: &DotxStyle) -> Vec<RunProperty> {
+    let mut look = style.look.clone();
+    look.sort_by_key(|p| RUN_PROPERTIES.iter().position(|n| *n == p.name));
+    look
+}
+
+/// What a style of the template's and those it is based on, up to
+/// the default one, say of text, as Folio models it and as the template
 /// writes it; `None` where the template has no such style.
-fn own_look(sheet: &DotxStyles, id: &str) -> Option<(RunFormat, Vec<RunProperty>)> {
+fn whole_look(sheet: &DotxStyles, id: &str) -> Option<(RunFormat, Vec<RunProperty>)> {
     let mut style = sheet.by_id(id)?;
     let mut run = style.run.clone();
     let mut look = style.look.clone();
@@ -1342,16 +1476,22 @@ fn own_look(sheet: &DotxStyles, id: &str) -> Option<(RunFormat, Vec<RunProperty>
         && seen.insert(&base.id)
     {
         run = run.or(&base.run);
-        for property in &base.look {
-            match look.iter_mut().find(|p| p.name == property.name) {
-                Some(own) => own.merge(property),
-                None => look.push(property.clone()),
-            }
-        }
+        add_look(&mut look, &base.look);
         style = base;
     }
-    look.sort_by_key(|p| RUN_PROPERTIES.iter().position(|n| *n == p.name));
     Some((run, look))
+}
+
+/// Adds to `look` what a base style says beside it, in the order the
+/// schema wants.
+fn add_look<'a>(look: &mut Vec<RunProperty>, base: impl IntoIterator<Item = &'a RunProperty>) {
+    for property in base {
+        match look.iter_mut().find(|p| p.name == property.name) {
+            Some(own) => own.merge(property),
+            None => look.push(property.clone()),
+        }
+    }
+    look.sort_by_key(|p| RUN_PROPERTIES.iter().position(|n| *n == p.name));
 }
 
 /// The theme fonts the document's styles and the template's are set in.
@@ -1466,6 +1606,10 @@ fn differences(
     check(
         paragraph.indent_start.unwrap_or(0) != t_paragraph.indent_start.unwrap_or(0),
         "padding-start",
+    );
+    check(
+        paragraph.first_line.unwrap_or(0) != t_paragraph.first_line.unwrap_or(0),
+        "indent",
     );
     check(
         paragraph.align.unwrap_or(Align::Start) != t_paragraph.align.unwrap_or(Align::Start),
@@ -1724,7 +1868,7 @@ fn rewrite(
 
 /// The template's theme, with the slots and fonts the document maps put
 /// in; Folio's own theme where the template has none.
-pub(crate) fn theme_xml(template: &DocxTemplate, own: &Theme) -> Vec<u8> {
+fn theme_xml(template: &DocxTemplate, own: &Theme) -> Vec<u8> {
     let Some(part) = &template.dotx.theme else {
         return own.to_xml();
     };
@@ -1823,20 +1967,56 @@ const FOOTER: &str = "application/vnd.openxmlformats-officedocument.wordprocessi
 pub(crate) const NUMBERING: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 
+/// The template's parts in a package: each is added once, under a name of
+/// the package's own in a fixed order.
+#[derive(Debug, Default)]
+pub(crate) struct Copied {
+    /// The parts added, by how they are used and their names in the
+    /// template.
+    added: BTreeMap<String, PartId>,
+    /// How many headers, footers and pictures were added.
+    counts: [u32; 3],
+}
+
+/// Adds the theme that [`theme_xml`] gives, with the pictures the
+/// template's names.
+pub(crate) fn add_theme(
+    pkg: &mut Package,
+    document: PartId,
+    template: &DocxTemplate,
+    own: &Theme,
+    copied: &mut Copied,
+) -> Result<(), Error> {
+    let xml = theme_xml(template, own);
+    let id = pkg.add_part("/word/theme/theme1.xml", content_type::THEME, xml)?;
+    pkg.relate(document, rel_type::THEME, id);
+    match &template.dotx.theme {
+        Some(part) => relate_copied(pkg, &template.dotx, id, part, copied),
+        None => Ok(()),
+    }
+}
+
 /// Adds the numbering part: the template's `numbering.xml`, which its
-/// styles and headers may name, with the document's own lists after its
-/// lists and instances, under the ids [`shift_numbering`] gave them. A
-/// template whose numbering cannot be read lends none.
+/// styles and headers may name, with the pictures of its bullets, and with
+/// the document's own lists after its lists and instances, under the ids
+/// [`shift_numbering`] gave them. A template whose numbering cannot be read
+/// lends none.
 pub(crate) fn add_numbering(
     pkg: &mut Package,
     document: PartId,
     template: &DocxTemplate,
     own: &Numbering,
+    copied: &mut Copied,
 ) -> Result<(), Error> {
     let part = template.dotx.numbering.as_ref();
     let bytes = match part {
         Some(part) => match scan_numbering(&part.bytes) {
-            Some(scan) => splice_numbering(&part.bytes, &scan, own),
+            Some(scan) => {
+                let bytes = splice_numbering(&part.bytes, &scan, own);
+                // A bullet may be a drawing, which gets an id below those
+                // of the headers' drawings, past those of the body's.
+                renumber_drawings(&bytes, FIRST_DRAWING - 1_000)
+            }
             // Read as a template is ([`read_dotx`]), a part always scans;
             // one that does not is the template's as it is.
             None => part.bytes.clone(),
@@ -1846,7 +2026,10 @@ pub(crate) fn add_numbering(
     };
     let id = pkg.add_part("/word/numbering.xml", NUMBERING, bytes)?;
     pkg.relate(document, NUMBERING_REL, id);
-    Ok(())
+    match part {
+        Some(part) => relate_copied(pkg, &template.dotx, id, part, copied),
+        None => Ok(()),
+    }
 }
 
 /// Where a template's lists and instances end, and the greatest ids they
@@ -2036,6 +2219,7 @@ pub(crate) fn add_furniture(
     template: &DocxTemplate,
     sections: &[Section],
     even_and_odd: bool,
+    copied: &mut Copied,
 ) -> Result<Vec<SectionFurniture>, Error> {
     let dotx = &template.dotx;
     if let Some(name) = dotx.unsupported.first() {
@@ -2045,17 +2229,13 @@ pub(crate) fn add_furniture(
     if dotx.headers.is_empty() && dotx.footers.is_empty() {
         return Ok(out);
     }
-    // The template's parts, each added once, under names of the package's
-    // own in a fixed order.
-    let mut added: BTreeMap<String, PartId> = BTreeMap::new();
     let mut related: BTreeMap<String, RelId> = BTreeMap::new();
-    let mut counts = [0u32; 3];
     let mut add = |pkg: &mut Package, name: &str, header: bool| -> Result<String, Error> {
         let key = format!("{header}:{name}");
         if let Some(id) = related.get(&key) {
             return Ok(id.as_str().to_owned());
         }
-        let id = add_part(pkg, dotx, name, Some(header), &mut added, &mut counts)?;
+        let id = add_part(pkg, dotx, name, Some(header), copied)?;
         let rel = pkg.relate(document, if header { HEADER_REL } else { FOOTER_REL }, id);
         related.insert(key, rel.clone());
         Ok(rel.as_str().to_owned())
@@ -2103,13 +2283,12 @@ fn add_part(
     dotx: &Dotx,
     name: &str,
     furniture: Option<bool>,
-    added: &mut BTreeMap<String, PartId>,
-    counts: &mut [u32; 3],
+    copied: &mut Copied,
 ) -> Result<PartId, Error> {
     // A part is added once for each way it is used: as a header, a footer
     // or media, each of its own content type.
     let key = format!("{furniture:?}:{name}");
-    if let Some(id) = added.get(&key) {
+    if let Some(id) = copied.added.get(&key) {
         return Ok(*id);
     }
     let part = dotx
@@ -2118,44 +2297,71 @@ fn add_part(
         .ok_or_else(|| Error::Template(name.to_owned()))?;
     let (named, kind) = match furniture {
         Some(true) => {
-            counts[0] += 1;
-            (format!("/word/templateHeader{}.xml", counts[0]), HEADER)
+            copied.counts[0] += 1;
+            (
+                format!("/word/templateHeader{}.xml", copied.counts[0]),
+                HEADER,
+            )
         }
         Some(false) => {
-            counts[1] += 1;
-            (format!("/word/templateFooter{}.xml", counts[1]), FOOTER)
+            copied.counts[1] += 1;
+            (
+                format!("/word/templateFooter{}.xml", copied.counts[1]),
+                FOOTER,
+            )
         }
         None => {
-            counts[2] += 1;
+            copied.counts[2] += 1;
             let ext = media_ext(name, &part.bytes);
             let kind = media_type(&ext);
-            (format!("/word/media/template{}.{ext}", counts[2]), kind)
+            (
+                format!("/word/media/template{}.{ext}", copied.counts[2]),
+                kind,
+            )
         }
     };
     let bytes = match furniture {
         // The drawings of a header or footer get ids of their own, past
         // those the document's body numbers from 1, which Word wants
         // unique in the document.
-        Some(_) => renumber_drawings(&part.bytes, added.len()),
+        Some(_) => renumber_drawings(
+            &part.bytes,
+            FIRST_DRAWING + 1_000 * copied.added.len() as u64,
+        ),
         None => part.bytes.clone(),
     };
     let id = pkg.add_part(&named, kind, bytes)?;
-    added.insert(key, id);
+    copied.added.insert(key, id);
+    relate_copied(pkg, dotx, id, part, copied)?;
+    Ok(id)
+}
+
+/// Gives a copy of a template's part the relationships the part has, under
+/// their ids, which its markup names, and adds the pictures they name.
+fn relate_copied(
+    pkg: &mut Package,
+    dotx: &Dotx,
+    id: PartId,
+    part: &TemplatePart,
+    copied: &mut Copied,
+) -> Result<(), Error> {
     for rel in &part.rels {
         if rel.external {
             pkg.relate_external_with_id(id, &rel.kind, &rel.target, &rel.id);
         } else {
-            let target = add_part(pkg, dotx, &rel.target, None, added, counts)?;
+            let target = add_part(pkg, dotx, &rel.target, None, copied)?;
             pkg.relate_with_id(id, &rel.kind, target, &rel.id);
         }
     }
-    Ok(id)
+    Ok(())
 }
 
-/// A header or footer part with the ids of its drawings (`wp:docPr`)
-/// renumbered from a million and a thousand for each part before it.
-fn renumber_drawings(bytes: &[u8], part: usize) -> Vec<u8> {
-    let mut next = 1_000_000 + 1_000 * part as u64;
+/// The first id of a drawing in the template's headers and footers, each
+/// of which has a thousand for its own.
+const FIRST_DRAWING: u64 = 1_000_000;
+
+/// A part with the ids of its drawings (`wp:docPr`) renumbered from `next`.
+fn renumber_drawings(bytes: &[u8], mut next: u64) -> Vec<u8> {
     rewrite(bytes, |w, event, _| {
         let (Event::Start(start) | Event::Empty(start)) = event else {
             return false;

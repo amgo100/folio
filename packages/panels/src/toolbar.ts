@@ -565,10 +565,16 @@ export function classesOf(rule: Pick<SheetRule, "kind" | "selector">, name: stri
   if (rule.kind !== "style") return [];
   const plain = name.split(".").pop() ?? name;
   const out: string[] = [];
-  for (const selector of rule.selector.split(",")) {
-    // The subject, without pseudo-classes, attribute tests and an id.
-    const subject = (selector.trim().split(/[\s>+~]+/u).pop() ?? "")
-      .replace(/::?[\w-]+(\([^)]*\))?/gu, "").replace(/\[[^\]]*\]/gu, "");
+  // Attribute tests and what pseudo-classes take go first, from the inside
+  // out: `:not(:has(part, [marks > 2]))` holds spaces, `>` and brackets.
+  let bare = rule.selector.replace(/\[[^\]]*\]/gu, "");
+  for (let held = ""; held !== bare;) {
+    held = bare;
+    bare = bare.replace(/\([^()]*\)/gu, "");
+  }
+  for (const selector of bare.split(",")) {
+    // The subject, without pseudo-classes and an id.
+    const subject = (selector.trim().split(/[\s>+~]+/u).pop() ?? "").replace(/::?[\w-]+/gu, "");
     if (subject.includes("#")) continue;
     const parts = subject.split(".");
     let element = parts.shift() ?? "";

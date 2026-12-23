@@ -36,8 +36,9 @@ use folio_core::fonts::Fonts;
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
 use folio_fonts::{FontStyle, FontVariant};
+use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
-    Align, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
+    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
     ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
 };
 use folio_ooxml::report::DirectReason;
@@ -61,6 +62,16 @@ pub(super) enum StyleSource {
     Builtin(BuiltinStyle),
     /// An `export-name`.
     Named(String),
+}
+
+impl StyleSource {
+    /// The name Word knows its style by.
+    pub(super) fn name(&self) -> String {
+        match self {
+            Self::Builtin(style) => style.name(),
+            Self::Named(name) => name.clone(),
+        }
+    }
 }
 
 /// The theme's fonts and mapped colours, which formatting refers to.
@@ -179,7 +190,11 @@ pub(super) fn box_format(
     .flatten()
     .next()
     .map(|stroke| FrameSide {
-        border: super::body::stroke_border(stroke),
+        // A run's border stays solid (D-1631-2).
+        border: Border {
+            style: LineStyle::Single,
+            ..super::body::stroke_border(stroke)
+        },
         space: 0,
     });
     (shading, border)
@@ -217,6 +232,19 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
         align,
         hyphenate: Some(hyphenates(props, style)),
         ..ParagraphFormat::default()
+    }
+}
+
+/// How much further in than the others the first line of a paragraph in a
+/// computed style starts (`indent`), in twentieths of a point (D-1773-1).
+/// None where it starts with them.
+pub(super) fn first_line(props: &Properties, style: &ComputedStyle) -> Option<i32> {
+    match style.value(props, props.builtin("indent")) {
+        Some(Value::Length(indent)) => {
+            let twips = (indent.to_pt() * 20.0).round().clamp(-31_680.0, 31_680.0) as i32;
+            Some(twips).filter(|t| *t != 0)
+        }
+        _ => None,
     }
 }
 
@@ -419,6 +447,7 @@ const SHADING: Mask = 1 << 13;
 const HYPHENATE: Mask = 1 << 14;
 const LEADING: Mask = 1 << 15;
 const CAPS: Mask = 1 << 16;
+const FIRST_LINE: Mask = 1 << 17;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -433,6 +462,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "space-before" => SPACE_BEFORE,
         "space-after" => SPACE_AFTER,
         "align" => ALIGN,
+        "indent" => FIRST_LINE,
         "justify" => ALIGN | HYPHENATE,
         "hyphenate" => HYPHENATE,
         "keep-with-next" => KEEP_NEXT,
@@ -493,6 +523,9 @@ impl Signature {
         }
         if mask & ALIGN != 0 {
             p.align = f.align;
+        }
+        if mask & FIRST_LINE != 0 {
+            p.first_line = f.first_line;
         }
         if mask & KEEP_NEXT != 0 {
             p.keep_next = f.keep_next;
@@ -582,6 +615,7 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
                 .or(defaults.paragraph.align)
                 .unwrap_or(Align::Start),
         ),
+        first_line: Some(paragraph.first_line.unwrap_or(0)),
         outline_level: paragraph.outline_level,
         hyphenate: paragraph.hyphenate,
         line: paragraph.line.or(defaults.paragraph.line),
@@ -661,6 +695,7 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         space_before: differs(&mine.space_before, &base.space_before),
         space_after: differs(&mine.space_after, &base.space_after),
         align: differs(&mine.align, &base.align),
+        first_line: differs(&mine.first_line, &base.first_line),
         outline_level: (level(mine) != level(base)).then_some(level(mine)),
         hyphenate: differs(&mine.hyphenate, &base.hyphenate),
         line: differs(&mine.line, &base.line),
@@ -679,6 +714,12 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         shading: differs(&mine.shading, &base.shading),
         ..ParagraphFormat::default()
     }
+}
+
+/// Character spacing of `points` as Word writes it, in twentieths of a
+/// point, within the 1,584pt it takes either way.
+pub(super) fn tracking(points: f64) -> i32 {
+    (points * 20.0).round().clamp(-31_680.0, 31_680.0) as i32
 }
 
 /// The text formatting a run in a paragraph style of formatting `para`
@@ -740,6 +781,7 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         ),
         (paragraph.space_after.is_some(), "space-after", SPACE_AFTER),
         (paragraph.align.is_some(), "align", ALIGN),
+        (paragraph.first_line.is_some(), "indent", FIRST_LINE),
         (paragraph.keep_next.is_some(), "keep-with-next", KEEP_NEXT),
         (paragraph.keep_lines.is_some(), "keep-together", KEEP_LINES),
         (paragraph.page_break_before.is_some(), "break-before", BREAK),
@@ -790,6 +832,8 @@ struct Around {
     key: (Location, Option<Name>),
     space_before: u32,
     space_after: u32,
+    /// Its border and padding above and below.
+    inset: (u32, u32),
     keep_next: bool,
     keep_together: bool,
     starts: Starts,
@@ -846,11 +890,17 @@ pub(super) struct Flow {
     hyphenate: bool,
     /// The frame it is written in, if any.
     frame: Option<Framed>,
+    /// Whether it stands for the top of a frame that shapes draw, without
+    /// one of its own ([`super::framing::strut`]); and whether that has no
+    /// height, so that the space before what follows is above it.
+    starts_frame: Option<bool>,
     /// How much higher its lines are than Word's at the single spacing of
     /// their font, in twentieths of a point: Folio sets half of it above a
     /// line's text and half below, Word all of it below in a frame and
     /// above elsewhere. None for lines of an exact height.
     extra: u32,
+    /// Whether it holds lines of text, not a formula or a picture alone.
+    text: bool,
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
@@ -882,11 +932,11 @@ pub(super) struct FrameEdges {
     /// as Word draws one frame only around paragraphs with the same.
     above: u32,
     below: u32,
-    /// How much of the space at its foot, its padding's included, stands at
-    /// its top instead, in twentieths of a point and whole points: Word sets
-    /// what a line has beyond its text below it, Folio half of it above
-    /// (D-1763-1).
+    /// How much more stands at its top and how much less at its foot, in
+    /// twentieths of a point and whole points: Word sets what a line has
+    /// beyond its text below it, Folio half of it above (D-1763-1).
     raised: u32,
+    lowered: u32,
     /// Whether it stands [`SHIFT`] further in from the end than the frame
     /// before it, which looks the same: Word would join the two.
     shifted: bool,
@@ -901,27 +951,28 @@ const SHIFT: i32 = 1;
 /// written as the same, in twentieths of a point.
 const NEARLY: u32 = 20;
 
-/// The greatest distance between a paragraph's border and its text that
-/// Word sets, in points.
-const MAX_SPACE: u32 = 31;
-
 /// `side` with `extra` more space, in twentieths of a point, between it
-/// and the text, and how much of that it does not take: past what Word
-/// sets, or all on a side with no border, where `fill` does not carry it
+/// and the text, and how much of that it does not take: past `most` points,
+/// or all on a side with no border, where `fill` does not carry it
 /// as a hairline of its own.
-fn widened(side: Option<FrameSide>, fill: Option<Rgb>, extra: u32) -> (Option<FrameSide>, u32) {
+fn widened(
+    side: Option<FrameSide>,
+    fill: Option<Rgb>,
+    extra: u32,
+    most: u32,
+) -> (Option<FrameSide>, u32) {
     if extra == 0 {
         return (side, 0);
     }
     match side {
         Some(side) => {
-            let taken = extra.min(MAX_SPACE.saturating_sub(side.space) * 20);
+            let taken = extra.min(most.saturating_sub(side.space) * 20);
             let space = side.space + (taken + 10) / 20;
             (Some(FrameSide { space, ..side }), extra - taken)
         }
         None => {
-            let taken = extra.min(MAX_SPACE * 20);
-            match super::templates::padding_side(fill, points(taken)) {
+            let taken = extra.min(most * 20);
+            match super::templates::padding_side(fill, points(taken), most) {
                 Some(side) => (Some(side), extra - taken),
                 None => (None, extra),
             }
@@ -932,31 +983,46 @@ fn widened(side: Option<FrameSide>, fill: Option<Rgb>, extra: u32) -> (Option<Fr
 impl FrameEdges {
     /// The borders of a frame, `borders` around `fill`, with these edges.
     pub(super) fn around(&self, borders: ParagraphBorders, fill: Option<Rgb>) -> ParagraphBorders {
-        let bottom = widened(borders.bottom, fill, self.below).0;
+        let most = borders.most_space();
+        let bottom = widened(borders.bottom, fill, self.below, most).0;
         ParagraphBorders {
-            top: widened(borders.top, fill, self.above + self.raised).0,
+            top: widened(borders.top, fill, self.above + self.raised, most).0,
             bottom: bottom.map(|side| FrameSide {
-                space: side.space.saturating_sub(self.raised / 20),
+                space: side.space.saturating_sub(self.lowered / 20),
                 ..side
             }),
             ..borders
         }
     }
 
-    /// With `half` of what its lines have beyond their text moved from its
-    /// foot to its top, as far as both sides of `frame` take it.
-    fn raise(&mut self, frame: &Framed, half: u32) {
-        let around = Self { raised: 0, ..*self }.around(frame.borders, frame.fill);
+    /// With `half` of what the lines of its first and of its last text have
+    /// beyond the text moved from its foot to its top, as far as both sides
+    /// of `frame` take it. Where a formula or a picture, which has none,
+    /// stands at one of them, that side stays as it is.
+    fn raise(&mut self, frame: &Framed, half: (u32, u32)) {
+        let plain = Self {
+            raised: 0,
+            lowered: 0,
+            ..*self
+        };
+        let around = plain.around(frame.borders, frame.fill);
         let Some(bottom) = around.bottom else {
             return;
         };
-        let points = ((half + 10) / 20).min(bottom.space);
-        // A side that a fill alone makes stands as far as its padding.
-        let top = around.top.map_or(0, |side| side.space);
-        let points = points.min(MAX_SPACE.saturating_sub(top));
-        if around.top.is_some() || frame.fill.is_some() {
-            self.raised = points * 20;
+        if around.top.is_none() && frame.fill.is_none() {
+            return;
         }
+        let points = |half: u32| (half + 10) / 20;
+        // A side that a fill alone makes stands as far as its padding.
+        let most = frame.borders.most_space();
+        let room = most.saturating_sub(around.top.map_or(0, |side| side.space));
+        let top = points(half.0).min(room);
+        let foot = points(half.1).min(bottom.space);
+        (self.raised, self.lowered) = match (half.0, half.1) {
+            (0, _) => (0, foot * 20),
+            (_, 0) => (top * 20, 0),
+            _ => (top.min(foot) * 20, top.min(foot) * 20),
+        };
     }
 
     /// Gives a paragraph whose frame is formatted directly, as an exactly
@@ -1054,8 +1120,10 @@ pub(super) fn flow(
                 },
                 _ => Starts::Nothing,
             };
+            let inset = super::body::block_box(props, block).inset();
             Around {
                 key: (block.location, block.part.clone()),
+                inset: (twips(inset.top), twips(inset.bottom)),
                 space_before: format.space_before.unwrap_or(0),
                 space_after: format.space_after.unwrap_or(0),
                 keep_next: format.keep_next.unwrap_or(false),
@@ -1077,15 +1145,26 @@ pub(super) fn flow(
         boxed: false,
         hyphenate,
         frame,
+        starts_frame: None,
         extra: 0,
+        text: false,
         story: (cell, None),
     }
 }
 
 impl Flow {
-    /// The same with lines `extra` higher than Word's at single spacing.
-    pub(super) fn with_extra(mut self, extra: u32) -> Self {
+    /// The same with lines `extra` higher than Word's at single spacing, of
+    /// `text` or of a formula or a picture alone.
+    pub(super) fn with_lines(mut self, text: bool, extra: u32) -> Self {
+        self.text = text;
         self.extra = extra;
+        self
+    }
+
+    /// The same at the top of a frame that shapes draw, which is `flat`
+    /// where it has no border or padding there.
+    pub(super) fn starting_frame(mut self, flat: bool) -> Self {
+        self.starts_frame = Some(flat);
         self
     }
 
@@ -1127,13 +1206,28 @@ impl Flow {
 fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frames {
     let mut unheld = Vec::new();
     let mut held = vec![Held::default(); paragraphs.len()];
+    // The blocks whose frame shapes draw: what leaves the flow from one is
+    // not in its frame, so stands at none of its edges.
+    let drawn: HashSet<_> = (paragraphs.iter().filter_map(|used| used.flow.as_ref()))
+        .filter_map(|f| {
+            let frame = f.frame.as_ref().filter(|frame| frame.borders.behind)?;
+            f.blocks.get(frame.block).map(|b| &b.key)
+        })
+        .collect();
     // The first and last paragraph of each block.
     let mut ends: Ends<'_> = HashMap::new();
     for (i, used) in paragraphs.iter().enumerate() {
-        for block in used.flow.iter().flat_map(|f| &f.blocks) {
-            ends.entry(&block.key)
-                .and_modify(|(_, last)| *last = i)
-                .or_insert((i, i));
+        if let Some(flow) = &used.flow {
+            let out = flow.story.1.is_some();
+            for block in flow
+                .blocks
+                .iter()
+                .filter(|b| !out || !drawn.contains(&b.key))
+            {
+                ends.entry(&block.key)
+                    .and_modify(|(_, last)| *last = i)
+                    .or_insert((i, i));
+            }
         }
     }
     let mut master: Option<&Option<EcoString>> = None;
@@ -1211,11 +1305,12 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         // At a frame's edge, the spaces inside it are the frame's.
         if let Some(frame) = &flow.frame {
             let (above, below) = inside_frame(flow, frame, i, &ends);
+            let most = frame.borders.most_space();
             held[i].top = frame.holds.0 && flow.blocks.get(frame.block).is_some_and(first);
             // The blocks from the innermost cell's first to the framed one.
             let around = flow.blocks.iter().take(frame.block + 1).skip(flow.from);
             if above > 0 {
-                let (_, rest) = widened(frame.borders.top, frame.fill, above);
+                let (_, rest) = widened(frame.borders.top, frame.fill, above, most);
                 let outside = around.clone().filter(|b| first(b)).map(|b| b.space_before);
                 paragraph.space_before = Some(outside.max().unwrap_or(0).max(rest));
                 if rest > 0 {
@@ -1224,7 +1319,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
                 }
             }
             if below > 0 {
-                let (_, rest) = widened(frame.borders.bottom, frame.fill, below);
+                let (_, rest) = widened(frame.borders.bottom, frame.fill, below, most);
                 let outside = around.filter(|b| last(b)).map(|b| b.space_after);
                 paragraph.space_after = Some(outside.max().unwrap_or(0).max(rest));
                 if rest > 0 {
@@ -1283,16 +1378,22 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         }
     }
     cell_edges(paragraphs, signatures);
+    below_struts(paragraphs, signatures);
     beside_frames(paragraphs, signatures, &starts);
     let (edges, runs) = frame_edges(paragraphs, &ends);
     for Whole { frame, paragraphs } in &runs {
+        // The spaces of its paragraphs hold what one that shapes draw does.
+        if frame.borders.behind {
+            continue;
+        }
+        let most = frame.borders.most_space();
         if let (Some(&first), Some(&last)) = (paragraphs.first(), paragraphs.last()) {
             let (above, below) = (edges[first].above, edges[last].below);
-            held[first].above = above - widened(frame.borders.top, frame.fill, above).1;
-            held[last].below = below - widened(frame.borders.bottom, frame.fill, below).1;
+            held[first].above = above - widened(frame.borders.top, frame.fill, above, most).1;
+            held[last].below = below - widened(frame.borders.bottom, frame.fill, below, most).1;
         }
     }
-    for ((used, signature), edges) in paragraphs.iter().zip(signatures).zip(&edges) {
+    for ((used, signature), edges) in paragraphs.iter().zip(&mut *signatures).zip(&edges) {
         // An exactly sized paragraph's frame is formatted directly.
         let Some(frame) =
             (used.flow.as_ref().and_then(|f| f.frame.as_ref())).filter(|_| !used.exact)
@@ -1304,6 +1405,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         paragraph.borders = Some(edges.around(borders, frame.fill));
         paragraph.indent_end = edges.shifted.then_some(SHIFT);
     }
+    beside_shapes(paragraphs, signatures, &ends, &starts);
     Frames {
         edges,
         held,
@@ -1419,14 +1521,16 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
         }
     }
     for run in &mut runs {
-        let extra = |at: Option<&usize>| {
-            let flow = at.and_then(|&i| paragraphs[i].flow.as_ref());
-            flow.map_or(0, |f| f.extra)
+        // Past kept space and ruled lines, which hold no text: what the
+        // line before or after them has beyond its text is at the edge.
+        let half = |at: Option<usize>| {
+            let flow = at.and_then(|i| paragraphs[i].flow.as_ref());
+            flow.map_or(0, |f| f.extra / 2)
         };
-        // The greater of the two, so that a frame that starts or ends with a
-        // formula or a picture, which has none, looks as the others do.
-        let extra = extra(run.paragraphs.first()).max(extra(run.paragraphs.last()));
-        run.edges.raise(run.frame, extra / 2);
+        let mut lines = (run.paragraphs.iter().copied()).filter(|&i| !paragraphs[i].exact);
+        let first = lines.next();
+        let last = lines.next_back().or(first);
+        run.edges.raise(run.frame, (half(first), half(last)));
     }
     let mut out = vec![FrameEdges::default(); paragraphs.len()];
     for at in 0..runs.len() {
@@ -1440,7 +1544,9 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
         let run = &runs[at];
         let shifted = run
             .after
-            .is_some_and(|b| look(&runs[b]) == look(run) && !runs[b].edges.shifted);
+            .is_some_and(|b| look(&runs[b]) == look(run) && !runs[b].edges.shifted)
+            // Word joins no shapes.
+            && !run.frame.borders.behind;
         runs[at].edges.shifted = shifted;
         for &i in &runs[at].paragraphs {
             out[i] = runs[at].edges;
@@ -1476,12 +1582,7 @@ fn beside_frames(paragraphs: &[ParagraphUse], signatures: &mut [Signature], star
         let Some(before) = ended.insert(flow.story, i).filter(|_| !starts[i]) else {
             continue;
         };
-        // A box in a cell of its own, as a rounded one is, stands between.
-        let between = |used: &ParagraphUse| {
-            let box_in = |f: &Flow| f.story.0 != flow.story.0 && f.story.1 == flow.story.1;
-            (used.flow.as_ref()).is_some_and(|f| f.boxed == flow.boxed && box_in(f))
-        };
-        if paragraphs[before + 1..i].iter().any(between) && !paragraphs[before].table {
+        if box_between(paragraphs, before, i) {
             continue;
         }
         let after = signatures[before].paragraph.space_after.unwrap_or(0);
@@ -1490,7 +1591,7 @@ fn beside_frames(paragraphs: &[ParagraphUse], signatures: &mut [Signature], star
             (Some(flow), false) => flow.extra / 2,
             _ => 0,
         };
-        match (framed(before), framed(i)) {
+        match (framed(before), framed(i) || flow.starts_frame.is_some()) {
             (false, true) if half(before) > 0 => {
                 signatures[i].paragraph.space_before = Some(space + half(before));
             }
@@ -1499,6 +1600,138 @@ fn beside_frames(paragraphs: &[ParagraphUse], signatures: &mut [Signature], star
                 signatures[before].paragraph.space_after = Some(after.min(less));
             }
             _ => {}
+        }
+    }
+}
+
+/// Whether a box in a cell of its own, as a rounded one is, stands between
+/// the paragraphs `before` and `after` of one story.
+fn box_between(paragraphs: &[ParagraphUse], before: usize, after: usize) -> bool {
+    let Some(flow) = &paragraphs[after].flow else {
+        return false;
+    };
+    let between = |used: &ParagraphUse| {
+        let box_in = |f: &Flow| f.story.0 != flow.story.0 && f.story.1 == flow.story.1;
+        (used.flow.as_ref()).is_some_and(|f| f.boxed == flow.boxed && box_in(f))
+    };
+    !paragraphs[before].table && paragraphs[before + 1..after].iter().any(between)
+}
+
+/// The space before the paragraph after an empty one that stands for the top
+/// of a frame that shapes draw ([`Flow::starting_frame`]), in `signatures`:
+/// where that has no border or padding, it is above the frame, as it
+/// collapses through its edge, and half the leading of a line of text stands
+/// above the text, as a frame's border otherwise has it (D-1763-1).
+fn below_struts(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
+    let mut ended: HashMap<(usize, Option<Location>), usize> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(flow) = &used.flow else {
+            continue;
+        };
+        let before = ended.insert(flow.story, i);
+        let strut = before.and_then(|at| Some((at, paragraphs[at].flow.as_ref()?.starts_frame?)));
+        let Some((strut, flat)) = strut.filter(|_| !used.table) else {
+            continue;
+        };
+        let mut space = signatures[i].paragraph.space_before.unwrap_or(0);
+        if flat {
+            let above = &mut signatures[strut].paragraph.space_before;
+            *above = Some(above.unwrap_or(0).max(space));
+            space = 0;
+        }
+        let half = match flow.text {
+            true => flow.extra / 2,
+            false => 0,
+        };
+        signatures[i].paragraph.space_before = Some(space + half);
+    }
+}
+
+/// The border and padding above and below what shapes behind the text frame
+/// (D-1767-1), in `signatures`: Word draws no side there, so they are in
+/// the spaces before its first paragraph and after its last, on top of the
+/// space Word would set beside it, the greater of the two that meet there.
+/// Above text, a line no one sees holds it instead, where Word sets one that
+/// far off, as it drops the space before at the top of a page; above a
+/// formula that line would stand out of the shapes, as its frame does. The
+/// padding of the blocks inside, which Word's paragraphs do not have, is in
+/// their spaces too, so that the text fills the shapes.
+/// `starts` says which paragraphs start a page.
+fn beside_shapes(
+    paragraphs: &[ParagraphUse],
+    signatures: &mut [Signature],
+    ends: &Ends<'_>,
+    starts: &[bool],
+) {
+    let room = |i: usize| {
+        let used = &paragraphs[i];
+        let flow = used.flow.as_ref().filter(|_| !used.table);
+        let frame = flow.and_then(|f| f.frame.as_ref().filter(|f| f.borders.behind));
+        let block = flow
+            .zip(frame)
+            .and_then(|(f, frame)| f.blocks.get(frame.block));
+        let (Some(block), Some(borders)) = (block, signatures[i].paragraph.borders) else {
+            return (0, 0);
+        };
+        let (first, last) = ends[&block.key];
+        let (above, below) = borders.height();
+        let at = |edge: usize, height: i32| match edge == i {
+            true => height.unsigned_abs(),
+            false => 0,
+        };
+        (at(first, above), at(last, below))
+    };
+    let rooms: Vec<(u32, u32)> = (0..paragraphs.len()).map(room).collect();
+    // The border and padding above and below each paragraph of the blocks it
+    // starts and ends inside such a frame.
+    let inner = |i: usize| {
+        let flow = paragraphs[i].flow.as_ref().filter(|_| !paragraphs[i].table);
+        let frame = flow.and_then(|f| f.frame.as_ref().filter(|f| f.borders.behind));
+        let (Some(flow), Some(frame)) = (flow, frame) else {
+            return (0, 0);
+        };
+        let inside = || flow.blocks.iter().skip(frame.block + 1);
+        let above = inside().filter(|b| ends[&b.key].0 == i).map(|b| b.inset.0);
+        let below = inside().filter(|b| ends[&b.key].1 == i).map(|b| b.inset.1);
+        (above.sum::<u32>(), below.sum::<u32>())
+    };
+    let inner: Vec<(u32, u32)> = (0..paragraphs.len()).map(inner).collect();
+    // The paragraph, or table, that ends each story so far.
+    let mut ended: HashMap<(usize, Option<Location>), usize> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(flow) = &used.flow else {
+            continue;
+        };
+        let before = (ended.insert(flow.story, i))
+            .filter(|&before| !starts[i] && !box_between(paragraphs, before, i));
+        let own = signatures[i].paragraph.space_before.unwrap_or(0);
+        let (after, below) = before.map_or((0, 0), |at| {
+            (
+                signatures[at].paragraph.space_after.unwrap_or(0),
+                rooms[at].1 + inner[at].1,
+            )
+        });
+        let above = rooms[i].0;
+        if above + inner[i].0 > 0 {
+            let paragraph = &mut signatures[i].paragraph;
+            let top = paragraph
+                .borders
+                .as_mut()
+                .filter(|_| above > 0 && flow.text);
+            let rest = top.and_then(|borders| borders.hold_top()).unwrap_or(above);
+            if let Some(borders) = &mut paragraph.borders {
+                borders.below_top = rest + inner[i].0;
+            }
+            paragraph.space_before = Some(own.max(after) + below + rest + inner[i].0);
+        } else if let Some(before) = before.filter(|_| below > 0 && !used.table) {
+            signatures[before].paragraph.space_after = Some(own.max(after));
+        }
+    }
+    let below = rooms.iter().zip(&inner).map(|(a, b)| a.1 + b.1);
+    for (signature, below) in signatures.iter_mut().zip(below) {
+        if below > 0 {
+            let after = signature.paragraph.space_after.unwrap_or(0);
+            signature.paragraph.space_after = Some(after + below);
         }
     }
 }
@@ -1853,7 +2086,7 @@ impl Styles {
             // §5.3) where another is not, so that the frame stays on its
             // own paragraphs.
             let signatures_ref = &signatures;
-            let voting = |breaks: bool, framed: bool, shifted: bool| {
+            let voting = |breaks: bool, framed: bool, shifted: bool, behind: bool| {
                 uses.iter()
                     .filter(move |&&i| {
                         let used = &self.paragraphs[i];
@@ -1869,14 +2102,16 @@ impl Styles {
                             && starts == breaks
                             && frame == framed
                             && paragraph.indent_end.is_some() == shifted
+                            && paragraph.borders.is_some_and(|b| b.behind) == behind
                     })
                     .map(move |&i| &signatures_ref[i])
             };
             // Nor is one shifted from the frame before it, where another
-            // is not ([`FrameEdges`]).
+            // is not ([`FrameEdges`]), nor one whose frame shapes draw.
             let voted = |breaks: bool, framed: bool| {
-                most_common(voting(breaks, framed, false))
-                    .or_else(|| most_common(voting(breaks, framed, true)))
+                most_common(voting(breaks, framed, false, false))
+                    .or_else(|| most_common(voting(breaks, framed, true, false)))
+                    .or_else(|| most_common(voting(breaks, framed, false, true)))
             };
             let main = voted(false, false)
                 .or_else(|| voted(false, true))
@@ -1906,12 +2141,14 @@ impl Styles {
                 });
             // `Normal` is never framed: what is written in it as such
             // (pictures, rules, the paragraph after a table) would take
-            // the frame, so framed paragraphs are its variants.
+            // the frame, so framed paragraphs are its variants, and so are
+            // those whose first line starts further in (D-1773-1).
             let (mut main, main_item) = main;
             if *source == StyleSource::Builtin(BuiltinStyle::Normal) {
                 main.paragraph.borders = Some(ParagraphBorders::default());
                 main.paragraph.shading = Some(None);
                 main.paragraph.indent_end = None;
+                main.paragraph.first_line = Some(0);
                 if let Some(LineHeight::Multiple(_)) = main.paragraph.line {
                     main.paragraph.line = defaults.paragraph.line;
                 }
@@ -2454,14 +2691,17 @@ impl Made {
 
     /// The frames that Word draws in pieces, given the indents from the
     /// start and the end at which the paragraph of each provisional id's
-    /// frame would stand: it joins paragraphs only where theirs agree.
-    pub(super) fn in_pieces(&self, sides: &HashMap<&str, (i32, i32)>) -> Vec<&Framed> {
+    /// frame would stand, or `None` for a display formula, whose frame stands
+    /// out of the others' (#1767): it joins paragraphs only where theirs
+    /// agree. One that shapes draw is whole.
+    pub(super) fn in_pieces(&self, sides: &HashMap<&str, Option<(i32, i32)>>) -> Vec<&Framed> {
         (self.frames.whole.iter())
+            .filter(|whole| !whole.frame.borders.behind)
             .filter(|whole| {
                 let mut at = (whole.paragraphs.iter())
                     .filter_map(|i| sides.get(format!("{PROVISIONAL}{i}").as_str()));
                 let first = at.next();
-                at.any(|sides| Some(sides) != first)
+                first == Some(&None) || at.any(|sides| Some(sides) != first)
             })
             .map(|whole| &whole.frame)
             .collect()

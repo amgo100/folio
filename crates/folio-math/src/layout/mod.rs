@@ -31,7 +31,7 @@
 //! interface. Nothing here reads a clock or depends on hash order (SPEC
 //! §2.4).
 
-mod accent;
+pub(crate) mod accent;
 pub(crate) mod alphabet;
 mod enclose;
 mod fenced;
@@ -40,7 +40,7 @@ mod fraction;
 mod fragment;
 mod radical;
 mod run;
-mod scripts;
+pub(crate) mod scripts;
 mod table;
 
 use ecow::{EcoString, EcoVec};
@@ -80,7 +80,7 @@ pub enum MathSize {
     ScriptScript,
     /// Scripts.
     Script,
-    /// Inline formulas.
+    /// Inline formulas, unless they are set in display style.
     Text,
     /// Display formulas.
     Display,
@@ -102,6 +102,9 @@ pub struct MathOptions {
     /// How numbers are written, those of quantities and those written in
     /// the formula alike: their decimal marker and digit groups.
     pub number: NumberFormat,
+    /// Whether an inline formula is set in display style, its fractions
+    /// and large operators as tall as a display's (D-1333-1).
+    pub display_style: bool,
 }
 
 /// How a vector is set (SPEC §8.1, the `math-style` of a `math` element's
@@ -238,12 +241,18 @@ pub fn layout_inline(
     source: &dyn Fn(Span) -> SourceRef,
 ) -> InlineMath {
     let mut ctx = Ctx::new(options);
-    let style = Style::new(MathSize::Text);
+    // Both sizes space and break a row alike, so `inline_chunks` need not
+    // know which it is.
+    let style = Style::new(if options.display_style {
+        MathSize::Display
+    } else {
+        MathSize::Text
+    });
     let chunks: Vec<(Frame, Option<(i32, f64)>)> = match inline_row(formula) {
         Some(row) => {
             let (flat, whole) = inline_nodes(row);
             let nodes = format_numbers(&flat, &ctx.number);
-            let prepared = prepare(&nodes, MathSize::Text, false);
+            let prepared = prepare(&nodes, style.size, false);
             let breaks = breaks(&prepared, &whole);
             let laid = ctx.layout_prepared(&nodes, &prepared, style);
             let mut chunks = Vec::new();
@@ -1089,7 +1098,7 @@ fn spacing(l: &mut Prepared, r: &mut Prepared, script: bool) {
 /// spaces of Unicode at their widths, a thin or narrow no-break space as
 /// TeX's thin space, a medium mathematical space as its medium one, and
 /// other spaces as a word space.
-fn space_width(c: char) -> f64 {
+pub(crate) fn space_width(c: char) -> f64 {
     match c {
         '\u{2001}' | '\u{2003}' | '\u{3000}' => 1.0,
         '\u{2000}' | '\u{2002}' => 0.5,

@@ -59,9 +59,9 @@
 //!   flow is built at the block's width and discarded: hidden content
 //!   keeps that height with nothing drawn; answer space keeps its box and
 //!   takes its ruled lines, its `space-height`, or the content's height
-//!   times `space-scale`, whole, or, with `space-breakable: true`, in
-//!   slices a page break may fall between. [`Pages::spaces`] holds the
-//!   heights, which the Office writers will take.
+//!   times `space-allowance`, all times `space-scale`, whole, or, with
+//!   `space-breakable: true`, in slices a page break may fall between.
+//!   [`Pages::spaces`] holds the heights, which the Office writers will take.
 //! - **Fragments**: each page a [`Fragment`](folio_component::Fragment)
 //!   of the master's size, holding its body, which holds a fragment for
 //!   each block with its background, borders, glyph runs, baselines and
@@ -121,12 +121,14 @@ pub use self::master::{
     AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
     PageMaster, Radius, Region, Rules, Sides, stroke,
 };
+pub(crate) use self::math::aspect_ratio;
 use self::math::maths;
 pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
-    MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
-    background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,
+    MAX_BACKDROP_STACK, Refit, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
+    background_grid, clip_below, drawing_items, grid_slice, refitted, resolve_backdrop, resolved,
+    scaled, trim_grid,
 };
 pub(crate) use self::page::StepHides;
 pub(crate) use self::page::redecorated;
@@ -208,7 +210,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
     let host = component_host(db, build.project(db));
-    let containers = Containers::new(host.as_ref(), styled);
+    let containers = Containers::new(host.as_ref(), styled, build.target(db));
     let broken = lines_at(
         text,
         props,
@@ -529,7 +531,10 @@ pub(super) fn lines_at(
             .iter()
             .zip(input.objects.iter())
             .map(|(object, metrics)| match &object.image {
-                Some(image) => math::laid_image(image, object.location, slot.width, indent).metrics,
+                Some(image) => {
+                    math::laid_image(image, object.location, slot.width, indent, metrics.place)
+                        .metrics
+                }
                 None => *metrics,
             })
             .collect();
@@ -587,7 +592,10 @@ pub(super) fn paragraph_measures(
             *metrics = match &image.width {
                 // Sized by their lines, as `math::image_size` reads them.
                 Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
-                _ => math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics,
+                _ => {
+                    math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero(), None)
+                        .metrics
+                }
             };
         }
     }
@@ -681,19 +689,22 @@ fn input_with<'a>(
             .iter()
             .map(|s| {
                 let size = length(&s.style, props, "font-size");
-                let (ascent, descent) = s
+                let heights = s
                     .face
                     .and_then(|face| metrics.get(face))
-                    .unwrap_or((FALLBACK_ASCENT, FALLBACK_DESCENT));
+                    .unwrap_or(FALLBACK_HEIGHTS);
                 // Raised text makes its line reach higher, lowered text
                 // lower (SPEC §5.2).
                 let shift = length(&s.style, props, "baseline-shift");
                 SegmentMetrics {
                     size,
                     tracking: length(&s.style, props, "tracking"),
-                    ascent: (size * ascent + shift).max(Abs::zero()),
-                    descent: (size * descent - shift).max(Abs::zero()),
+                    ascent: (size * heights.ascent + shift).max(Abs::zero()),
+                    descent: (size * heights.descent - shift).max(Abs::zero()),
                     shift,
+                    cap_height: size * heights.cap_height,
+                    x_height: size * heights.x_height,
+                    gap: s.gap,
                 }
             })
             .collect(),
@@ -707,9 +718,18 @@ fn input_with<'a>(
 }
 
 /// The ascent and descent of faces in ems, each read once.
+/// The heights of a face, in ems.
+#[derive(Debug, Copy, Clone)]
+struct FaceHeights {
+    ascent: f64,
+    descent: f64,
+    cap_height: f64,
+    x_height: f64,
+}
+
 struct FaceMetrics<'a> {
     fonts: &'a Fonts,
-    faces: HashMap<usize, Option<(f64, f64)>>,
+    faces: HashMap<usize, Option<FaceHeights>>,
 }
 
 impl<'a> FaceMetrics<'a> {
@@ -720,20 +740,28 @@ impl<'a> FaceMetrics<'a> {
         }
     }
 
-    fn get(&mut self, face: usize) -> Option<(f64, f64)> {
+    fn get(&mut self, face: usize) -> Option<FaceHeights> {
         let fonts = self.fonts;
         *self.faces.entry(face).or_insert_with(|| {
             let font = fonts.faces()[face].font()?;
             let m = font.metrics();
-            Some((m.to_em(m.ascender), -m.to_em(m.descender)))
+            Some(FaceHeights {
+                ascent: m.to_em(m.ascender),
+                descent: -m.to_em(m.descender),
+                cap_height: m.to_em(m.cap_height),
+                x_height: m.to_em(m.x_height),
+            })
         })
     }
 }
 
-/// The ascent of a segment without a face, in ems.
-const FALLBACK_ASCENT: f64 = 0.8;
-/// Its descent.
-const FALLBACK_DESCENT: f64 = 0.2;
+/// The heights of a segment without a face.
+const FALLBACK_HEIGHTS: FaceHeights = FaceHeights {
+    ascent: 0.8,
+    descent: 0.2,
+    cap_height: 0.7,
+    x_height: 0.5,
+};
 
 /// How far past the end of its line the hung text of the paragraph at
 /// `index` of the build's text reaches (`trailer-position: margin`, SPEC
@@ -798,6 +826,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         font_size: length(style, props, "font-size"),
         hang,
         hung_from: paragraph.hung_from,
+        looser: false,
     }
 }
 
@@ -834,6 +863,12 @@ pub mod codes {
     /// A margin note set below its anchor, past a block that reaches into
     /// the margin column, or after the one it is anchored in (SPEC §7.6).
     pub const NOTE_DISPLACED: &str = "note-displaced";
+    /// An `align-point: baseline(<part>)` on an element without that part,
+    /// which stands by its own first baseline (SPEC §7.1).
+    pub const ALIGN_POINT: &str = "align-point";
+    /// A picture whose own centre is not in the middle of its line, which
+    /// leaves no room to move it there (SPEC §7.1).
+    pub const ALIGN_CENTER_LIMITED: &str = "align-center-limited";
     /// A block whose `extend` asks for a margin column one of its pages
     /// does not have on that side, where it keeps the body's width (SPEC
     /// §7.1).
@@ -850,7 +885,8 @@ pub mod codes {
 /// normal form ([`crate::resolve::PAGE_REF_OFF_SLIDES`], D-1447-1).
 /// Content that runs off its line or page ([`codes::OVERFULL_LINE`],
 /// [`codes::PAGE_OVERFLOW`]) is not among them: it is always shown.
-pub const DETAIL_CODES: [&str; 9] = [
+pub const DETAIL_CODES: [&str; 10] = [
+    codes::ALIGN_CENTER_LIMITED,
     codes::UNDERFULL_LINE,
     codes::WIDOW,
     codes::ORPHAN,
@@ -891,6 +927,25 @@ pub(super) fn report_lines(
             _ => justify,
         });
     for line in &layout.lines {
+        if line.off_center > Abs::zero()
+            && let Some(object) = (paragraph.objects.iter())
+                .filter(|o| o.image.is_some() || o.drawing.is_some())
+                .find(|o| line.range.contains(&o.at))
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    object.span,
+                    eco_format!(
+                        "the `center` of this picture is {:.1}pt from the middle of its line, \
+                         which has no room to move it further",
+                        line.off_center.to_pt()
+                    ),
+                )
+                .with_code(codes::ALIGN_CENTER_LIMITED)
+                .with_hint("make the picture narrower with `width`"),
+            );
+        }
         if line.overflow > Abs::zero() {
             let message = eco_format!(
                 "this line is overfull: {:.1}pt wider than its space",

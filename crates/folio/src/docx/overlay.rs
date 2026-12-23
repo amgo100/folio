@@ -16,7 +16,7 @@ use folio_component::{Abs, ExportClass, Location, Mapping, Value};
 use folio_core::layout::{BreakBefore, GridSnap, Line, SpaceHeight};
 use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow, TextMath};
-use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Run};
+use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Rule, Run};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
@@ -59,6 +59,9 @@ pub(super) struct Over<'a> {
     bare: bool,
     /// How many of [`SpaceHeight::over`] have their rules below them.
     ruled: usize,
+    /// The space between its last line of text and one that says the same
+    /// ([`Rule::between`]).
+    between: u32,
 }
 
 /// The lines a paragraph is written in.
@@ -143,6 +146,7 @@ impl<'a> Cx<'a> {
             next: 0,
             taken: 0,
             ruled: 0,
+            between: 0,
         });
         true
     }
@@ -328,7 +332,8 @@ impl<'a> Cx<'a> {
                 if let Some(tighter) = pieces.tightening(from, &text, size) {
                     for item in &mut items {
                         if let Item::Styled { run, .. } = item {
-                            run.format.tracking = Some(tighter);
+                            // On top of what makes a horizontal space.
+                            run.format.tracking = Some(run.format.tracking.unwrap_or(0) + tighter);
                         }
                     }
                 }
@@ -339,6 +344,9 @@ impl<'a> Cx<'a> {
                 // Its label is its first line's. Its text starts after the
                 // same hang, so that Word draws the rules of both alike.
                 format.numbering = None;
+                format.label_tab = None;
+                format.text_tab = None;
+                format.first_line = format.first_line.map(|_| 0);
                 if format.hanging.is_some() {
                     let tab = Run::new("\t", provenance);
                     items.insert(0, Item::Inline(Inline::Run(tab)));
@@ -364,9 +372,22 @@ impl<'a> Cx<'a> {
         rows: u32,
         lines: u32,
     ) {
-        let Some(over) = self.over.last() else { return };
+        let Some(over) = self.over.last_mut() else {
+            return;
+        };
         let height = twips(over.step).saturating_mul(rows);
-        let line = above_rule(height, lines, over.rule);
+        // Word sets a formula lower than Folio may, down to the rule: it
+        // stands a point clear of it, which Word adds to the line (#1768).
+        let formula = |item: &Item| match item {
+            Item::Styled { math, .. } => math.is_some(),
+            Item::Inline(inline) => matches!(inline, Inline::Math(_)),
+            _ => false,
+        };
+        let space = u32::from(over.rule.is_some() && items.iter().any(formula));
+        let line = above_rule(height.saturating_sub(space * 20), lines, over.rule);
+        // Two such lines differ in the space between them, as Word would
+        // add it below the rule too between two that say the same.
+        let between = space.saturating_sub(over.between);
         // Word cuts off what does not fit a line of exact height: one with
         // a formula, which it sets a little taller than Folio may, or a
         // picture, which it sets on the baseline, grows.
@@ -383,7 +404,12 @@ impl<'a> Cx<'a> {
             true => format.line = Some(LineHeight::AtLeast(line)),
             false => format.line_exact = Some(line),
         }
-        format.border_bottom = over.rule;
+        over.between = between;
+        format.border_bottom = over.rule.map(|border| Rule {
+            border,
+            space,
+            between,
+        });
         format.space_before = Some(0);
         format.space_after = Some(0);
         if !over.breakable {

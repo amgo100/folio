@@ -141,7 +141,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Horizontal: no force, so no acceleration.</w:t>
@@ -154,7 +154,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Vertical: the weight gives an acceleration of 9.81 m s⁻² downwards.</w:t>
@@ -503,9 +503,9 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-20405 bytes, sha256 f0c8cbac9f5c528c571eae1d576eaff204ce627d164437eff8d52b330b371cf0
+20462 bytes, sha256 5964acbd6037106be3d5cc51d1e7863e8ec65fb97c48840e4b45e8dbf0f9e29d
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-64340 bytes, sha256 2cb08427ea365bb7406859bd72543f7a4ea7d5e3df753bfcb4a317450dfd0657
+64344 bytes, sha256 c21979a25c32f8865134e4bec320cb71393649fef029e200cac9cb32616ec49b
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 13660 bytes, sha256 83ad0cafd7231388bec2b163488e9525c6e1bfc44275b065a6102f536613cf8a
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)

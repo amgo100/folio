@@ -6,6 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec};
+use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::os2::SelectionFlags;
 use skrifa::string::StringId;
@@ -99,6 +100,17 @@ impl Font {
         self.0.coverage.contains(c)
     }
 
+    /// How far a character's glyph moves the text on, in ems; `None` where
+    /// the face has no glyph for it.
+    pub fn advance(&self, c: char) -> Option<f64> {
+        let font = self.font_ref();
+        let glyph = font.charmap().map(c)?;
+        let units = font
+            .glyph_metrics(Size::unscaled(), LocationRef::default())
+            .advance_width(glyph)?;
+        Some(f64::from(units) / f64::from(self.0.metrics.units_per_em.max(1)))
+    }
+
     /// The parsed face, for the stages that read glyphs and tables.
     pub fn font_ref(&self) -> FontRef<'_> {
         FontRef::from_index(&self.0.data, self.0.index).expect("the face parsed when it was loaded")
@@ -138,8 +150,8 @@ impl Font {
     /// `None` for a glyph the face does not have or cannot draw.
     pub fn depths(&self, glyphs: impl IntoIterator<Item = u16>) -> Vec<Option<f64>> {
         let face = self.font_ref();
-        let size = skrifa::instance::Size::unscaled();
-        let location = skrifa::instance::LocationRef::default();
+        let size = Size::unscaled();
+        let location = LocationRef::default();
         let metrics = face.glyph_metrics(size, location);
         let mut outlines = None;
         let em = f64::from(self.0.metrics.units_per_em.max(1));
@@ -182,10 +194,7 @@ impl Font {
         face.outline_glyphs()
             .get(skrifa::GlyphId::new(u32::from(glyph)))?
             .draw(
-                skrifa::outline::DrawSettings::unhinted(
-                    skrifa::instance::Size::unscaled(),
-                    skrifa::instance::LocationRef::default(),
-                ),
+                skrifa::outline::DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
                 &mut pen,
             )
             .ok()?;
@@ -369,10 +378,7 @@ impl FontInfo {
         let stretch = (attributes.stretch.ratio() * 1000.0)
             .round()
             .clamp(1.0, 10000.0) as u16;
-        let metrics = face.metrics(
-            skrifa::instance::Size::unscaled(),
-            skrifa::instance::LocationRef::default(),
-        );
+        let metrics = face.metrics(Size::unscaled(), LocationRef::default());
         Some(Self {
             family,
             families,
@@ -508,10 +514,7 @@ pub struct Metrics {
 
 impl Metrics {
     fn from_face(face: &FontRef<'_>) -> Self {
-        let m = face.metrics(
-            skrifa::instance::Size::unscaled(),
-            skrifa::instance::LocationRef::default(),
-        );
+        let m = face.metrics(Size::unscaled(), LocationRef::default());
         let units_per_em = m.units_per_em;
         let units = |v: f32| v.round().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16;
         // Common fallbacks, in fractions of the em, for fonts without

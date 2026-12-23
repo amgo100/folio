@@ -51,7 +51,8 @@ const MAIN: &str = "#element worksheet() {\n  kind: block\n  body: blocks\n}\n\n
 
 const SHEET: &str = ".two { columns: 2; column-gap: 6mm; column-rule: 0.4pt solid; \
                      column-fill: auto; footnote-columns: per-column; column-span: none; \
-                     balance-weight: 2; }\n";
+                     balance-weight: 2; \
+                     column-min-lines: 6; }\n";
 
 #[test]
 fn its_stylesheet_and_properties_load_and_every_target_builds() {

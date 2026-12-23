@@ -21,10 +21,10 @@ use crate::graphics::icc::{ICCBasedColorSpace, ICCProfile};
 #[cfg(feature = "raster-images")]
 use crate::graphics::image::Image;
 use crate::graphics::separation::SeparationColorSpace;
-use crate::interactive::destination::{NamedDestination, XyzDestination};
+use crate::interactive::destination::{DestinationForm, NamedDestination, XyzDestination};
 use crate::interchange::embed::EmbeddedFile;
 use crate::interchange::outline::Outline;
-use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagTree};
+use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagId, TagTree};
 use crate::page::{InternalPage, PageLabel, PageLabelContainer};
 #[cfg(feature = "pdf")]
 use crate::pdf::{PdfDocument, PdfSerializerContext};
@@ -242,6 +242,16 @@ pub(crate) enum MaybeDeviceColorSpace {
 pub(crate) struct SerializeContext {
     /// The ref of the page tree.
     page_tree_ref: Ref,
+    /// Folio: what the document's colour glyphs have painted so far
+    /// (`text::glyph::colr`).
+    pub(crate) colr_work: usize,
+    /// Folio: the pixels of the document's bitmap glyphs so far
+    /// (`text::glyph::bitmap`).
+    pub(crate) bitmap_pixels: u64,
+    /// Folio: the pictures of the bitmap glyphs counted there, each decoded
+    /// once for every colour of its text.
+    #[cfg(feature = "raster-images")]
+    pub(crate) bitmap_glyphs: HashMap<(Font, GlyphId), Image>,
     /// PDF 2.0 namespaces.
     pub(crate) pdf2_ns: Pdf2Namespaces,
     /// All global objects, such as PDF fonts, that are populated over time.
@@ -287,6 +297,7 @@ impl SerializeContext {
         let pdf2_ns = Pdf2Namespaces {
             ssn_ref: cur_ref.bump(),
             krilla_ref: cur_ref.bump(),
+            mathml_ref: None,
         };
 
         let chunk_settings = Settings {
@@ -299,6 +310,10 @@ impl SerializeContext {
             global_objects: GlobalObjects::default(),
             cur_ref,
             page_tree_ref,
+            colr_work: 0,
+            bitmap_pixels: 0,
+            #[cfg(feature = "raster-images")]
+            bitmap_glyphs: HashMap::new(),
             page_infos: vec![],
             location: None,
             validation_errors: vec![],
@@ -460,11 +475,14 @@ impl SerializeContext {
         self.serialize_page_tree(&mut chunk_container);
         #[cfg(feature = "pdf")]
         self.serialize_embedded_pdfs(&mut chunk_container)?;
-        self.serialize_xyz_destinations(&mut chunk_container)?;
         // It is important that we serialize the tags AFTER we have serialized the pages,
         // because page serialization will update the annotation refs of the page infos,
         // and when serializing the parent tree map we need to know the refs of the annotations
         self.serialize_tag_tree(&mut chunk_container)?;
+        // Folio: the files of tag groups are known once those are written.
+        self.serialize_associated_files(&mut chunk_container);
+        // Folio: after the tag tree, whose elements destinations name.
+        self.serialize_xyz_destinations(&mut chunk_container)?;
 
         // Create the final PDF.
         let pdf = chunk_container.finish(&mut self)?;
@@ -544,6 +562,46 @@ impl SerializeContext {
         }
     }
 
+    /// Folio: the ref of the MathML namespace, which is written with the tag
+    /// tree.
+    pub(crate) fn mathml_ns(&mut self) -> Ref {
+        match self.pdf2_ns.mathml_ref {
+            Some(ref_) => ref_,
+            None => {
+                let ref_ = self.new_ref();
+                self.pdf2_ns.mathml_ref = Some(ref_);
+                ref_
+            }
+        }
+    }
+
+    /// Folio: gives the tag group with an id its ref, before the tag tree
+    /// is written, so that others can name it.
+    pub(crate) fn register_tag_id(&mut self, id: TagId) {
+        let ref_ = self.new_ref();
+        self.global_objects.tag_refs.entry(id).or_insert(ref_);
+    }
+
+    /// Folio: makes `alias` another id of the tag group with the id `id`.
+    pub(crate) fn register_tag_alias(&mut self, alias: TagId, id: &TagId) {
+        if let Some(ref_) = self.tag_ref(id) {
+            self.global_objects.tag_refs.entry(alias).or_insert(ref_);
+        }
+    }
+
+    /// Folio: the ref of the tag group with an id, if the tag tree has one.
+    pub(crate) fn tag_ref(&self, id: &TagId) -> Option<Ref> {
+        self.global_objects.tag_refs.get(id).copied()
+    }
+
+    /// Folio: the ref of a file associated with a tag group, which is
+    /// written after the tag tree.
+    pub(crate) fn register_associated_file(&mut self, file: EmbeddedFile) -> Ref {
+        self.register_cached(file, |sc, file, root_ref| {
+            sc.global_objects.associated_files.push((root_ref, file));
+        })
+    }
+
     pub(crate) fn register_named_destination(&mut self, nd: NamedDestination) -> Option<Ref> {
         if let Some((dest_ref, existing)) =
             self.global_objects.named_destinations.get(nd.name.as_ref())
@@ -551,7 +609,13 @@ impl SerializeContext {
             return (existing == nd.xyz_dest.as_ref()).then_some(*dest_ref);
         }
 
-        let dest_ref = self.register_xyz_destination((*nd.xyz_dest).clone());
+        // Folio: with its structure element, if it names one.
+        let form = if nd.xyz_dest.is_structural(self) {
+            DestinationForm::Named
+        } else {
+            DestinationForm::Page
+        };
+        let dest_ref = self.register_destination((*nd.xyz_dest).clone(), form);
         self.global_objects
             .named_destinations
             .insert(nd.name.clone(), (dest_ref, (*nd.xyz_dest).clone()));
@@ -622,8 +686,19 @@ impl SerializeContext {
     }
 
     pub(crate) fn register_xyz_destination(&mut self, dest: XyzDestination) -> Ref {
-        self.register_cached(dest, |sc, dest, root_ref| {
-            sc.global_objects.xyz_destinations.push((root_ref, dest));
+        self.register_destination(dest, DestinationForm::Page)
+    }
+
+    /// Folio: the ref of a destination in a form.
+    pub(crate) fn register_destination(
+        &mut self,
+        dest: XyzDestination,
+        form: DestinationForm,
+    ) -> Ref {
+        self.register_cached((form, dest), |sc, (form, dest), root_ref| {
+            sc.global_objects
+                .xyz_destinations
+                .push((root_ref, form, dest));
         })
     }
 
@@ -799,11 +874,18 @@ impl SerializeContext {
         chunk_container: &mut ChunkContainer,
     ) -> KrillaResult<()> {
         let xyz_destinations = self.global_objects.xyz_destinations.take();
-        for (ref_, dest) in &xyz_destinations {
-            dest.serialize(self, chunk_container, *ref_);
+        for (ref_, form, dest) in &xyz_destinations {
+            dest.serialize(self, chunk_container, *form, *ref_)?;
         }
 
         Ok(())
+    }
+
+    /// Folio: the files associated with tag groups.
+    fn serialize_associated_files(&mut self, chunk_container: &mut ChunkContainer) {
+        for (ref_, file) in self.global_objects.associated_files.take() {
+            file.serialize(self, chunk_container, ref_);
+        }
     }
 
     fn serialize_tag_tree(&mut self, chunk_container: &mut ChunkContainer) -> KrillaResult<()> {
@@ -850,7 +932,12 @@ impl SerializeContext {
                 // PDF 2.0 standard structure namespace
                 namespaces.item(self.pdf2_ns.ssn_ref);
                 let mut ns_chunk = self.new_chunk();
-                ns_chunk.namespace(self.pdf2_ns.ssn_ref).pdf_2_ns();
+                // Folio: the namespace as ISO 32000-2, 14.8.6 names it,
+                // which PDF/UA-2 asks for; `pdf-writer` 0.15 writes
+                // another.
+                ns_chunk
+                    .namespace(self.pdf2_ns.ssn_ref)
+                    .ns(TextStr("http://iso.org/pdf2/ssn"));
                 sub_chunks.push(ns_chunk);
 
                 // Custom krilla namspace
@@ -866,6 +953,17 @@ impl SerializeContext {
 
                 ns.finish();
                 sub_chunks.push(ns_chunk);
+
+                // Folio: the MathML namespace, if an element is in it, by
+                // its name in MathML (`pdf-writer` 0.15 writes another).
+                if let Some(mathml_ref) = self.pdf2_ns.mathml_ref {
+                    namespaces.item(mathml_ref);
+                    let mut ns_chunk = self.new_chunk();
+                    ns_chunk
+                        .namespace(mathml_ref)
+                        .ns(TextStr("http://www.w3.org/1998/Math/MathML"));
+                    sub_chunks.push(ns_chunk);
+                }
             }
             tree.children().item(document_ref);
 
@@ -1037,10 +1135,12 @@ impl<T> DerefMut for MaybeTaken<T> {
 }
 
 pub(crate) struct Pdf2Namespaces {
-    /// The ref of the PDF 2.0 standard structure namspace (`https://www.iso.org/pdf2/ssn`).
+    /// The ref of the PDF 2.0 standard structure namspace (`http://iso.org/pdf2/ssn`).
     pub(crate) ssn_ref: Ref,
     /// The ref of the custom krilla namespace used for role mapping.
     pub(crate) krilla_ref: Ref,
+    /// Folio: the ref of the MathML namespace, once an element is in it.
+    pub(crate) mathml_ref: Option<Ref>,
 }
 
 #[derive(Default)]
@@ -1054,7 +1154,7 @@ pub(crate) struct GlobalObjects {
     /// All XYZ destinations used in the document. The reason we need to store them
     /// separately is that we can only serialize them in the very end, once all pages
     /// have been written, so that we know the Ref of the page they belong to.
-    xyz_destinations: MaybeTaken<Vec<(Ref, XyzDestination)>>,
+    xyz_destinations: MaybeTaken<Vec<(Ref, DestinationForm, XyzDestination)>>,
     /// All pages and their corresponding chunks. Similarly to destinations, they need
     /// to be written in the very end, because pages might contain annotations which in turn
     /// depend on future pages (not written yet), so pages must also only be written in the
@@ -1066,6 +1166,10 @@ pub(crate) struct GlobalObjects {
     outline: MaybeTaken<Option<Outline>>,
     /// Stores the tag tree.
     tag_tree: MaybeTaken<Option<TagTree>>,
+    /// Folio: the refs of the tag groups with ids.
+    tag_refs: HashMap<TagId, Ref>,
+    /// Folio: the files associated with tag groups.
+    associated_files: MaybeTaken<Vec<(Ref, EmbeddedFile)>>,
     /// Stores the association of the names of embedded files to their refs,
     /// for the catalog dictionary.
     pub(crate) embedded_files: MaybeTaken<BTreeMap<String, Ref>>,
@@ -1085,6 +1189,7 @@ impl GlobalObjects {
         assert!(self.struct_parents.is_taken());
         assert!(self.outline.is_taken());
         assert!(self.tag_tree.is_taken());
+        assert!(self.associated_files.is_taken());
         assert!(self.embedded_files.is_taken());
         #[cfg(feature = "pdf")]
         assert!(self.pdf_ctx.is_taken());
