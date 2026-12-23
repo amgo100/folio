@@ -1122,19 +1122,31 @@ pub(crate) fn space_width(c: char) -> f64 {
 /// The space around quoted text, in ems.
 const WORD_SPACE: f64 = 1.0 / 3.0;
 
-/// Whether layout sets a word's space before each node of a row, as it does
-/// between quoted text and what stands beside it, in a script or not. The
+/// The spaces layout sets before the nodes of a row, in a script or not,
+/// that Word and PowerPoint leave out, each as a space character of its
+/// width: a third of an em between quoted text and what stands beside it, a
+/// sixth between punctuation and quoted text and before a differential. The
 /// nodes are those of calls themselves ([`crate::call_nodes`]).
-pub fn word_spaces(nodes: &[Node], script: bool) -> Vec<bool> {
+pub fn lost_spaces(nodes: &[Node], script: bool) -> Vec<Option<char>> {
+    const WORD: char = '\u{2004}';
+    const SIXTH: char = '\u{2006}';
     let size = match script {
         true => MathSize::Script,
         false => MathSize::Text,
     };
-    let mut spaces = vec![false; nodes.len()];
-    let mut before = false;
+    let mut spaces = vec![None; nodes.len()];
+    let mut before: Option<Prepared> = None;
     for item in prepare(nodes, size, false) {
-        spaces[item.index] = item.lspace == WORD_SPACE && (item.spaced || before);
-        before = item.spaced;
+        spaces[item.index] = before.as_ref().and_then(|before| {
+            let comma = before.rclass == MathClass::Punctuation && before.rspace == THIN;
+            match item.spaced || before.spaced {
+                _ if item.explicit => Some(SIXTH),
+                true if item.lspace == WORD_SPACE => Some(WORD),
+                true if item.spaced && comma => Some(SIXTH),
+                _ => None,
+            }
+        });
+        before = Some(item);
     }
     spaces
 }

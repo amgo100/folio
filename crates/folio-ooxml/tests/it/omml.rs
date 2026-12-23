@@ -100,11 +100,14 @@ fn quoted_text_and_cases_keep_their_spaces() {
             r"\left( \text{A} \middle| \text{B} \right)",
             "A\u{2004}\u{2004}B",
         ),
+        // Thinner ones after punctuation and before a differential.
+        (r"x, \text{where} y", "x,\u{2006}where\u{2004}y"),
+        (r"\int v \dd t", "v\u{2006}dt"),
         // A case's parts, each a quad from the last and all starting at one
         // place; not aligned lines.
         (
             r"\begin{cases} x & \text{if} y \\ 0 & z \end{cases}",
-            "&x\u{2004}\u{2003}&&if\u{2004}y&0\u{2003}&&z",
+            "&x\u{2004}\u{2004}\u{2004}\u{2004}&&if\u{2004}y&0\u{2004}\u{2004}\u{2004}&&z",
         ),
         (r"a &= b \\ c &= d", "a&=bc&=d"),
         // What an odd point aligns starts at it.
