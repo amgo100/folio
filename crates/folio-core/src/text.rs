@@ -78,8 +78,8 @@ use crate::pipeline::steps::ControlKind;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, UNRESOLVED};
 use crate::style::{
-    BlockKind, Child, ComputedStyle, Expansion, HEADER_PART, Piece as TemplatePiece, Properties,
-    StyledNode, TemplateBlock, content_elements, styled_children,
+    BlockKind, Child, ComputedStyle, Expansion, Piece as TemplatePiece, Properties, StyledNode,
+    TemplateBlock, content_elements, styled_children,
 };
 use crate::variants::select::{Measure, Space};
 
@@ -1535,6 +1535,19 @@ impl Collector<'_> {
                     self.owner = owner;
                     self.close();
                 }
+                // As the template places it where it is shown (D-880-1).
+                Measure::Node(measured) => {
+                    let placed = std::mem::take(&mut self.placed);
+                    let owner = self.own(element);
+                    self.template_block_at(
+                        &measured.element,
+                        &measured.node,
+                        &measured.block,
+                        space.location,
+                    );
+                    self.owner = owner;
+                    self.placed = placed;
+                }
             }
             let measured = self.root.take();
             self.root = root;
@@ -1566,25 +1579,7 @@ impl Collector<'_> {
 
     fn templated_content(&mut self, element: &Element, node: &StyledNode, expansion: &Expansion) {
         if let Some(header) = &expansion.header {
-            let backdrop = self.background_grid(element, &header.style);
-            self.blocks.push(TextBlock {
-                style: header.style.clone(),
-                span: element.span,
-                location: element.location,
-                element: element.name.clone(),
-                part: Name::new(HEADER_PART),
-                children: EcoVec::new(),
-                table: None,
-                number: None,
-                float: false,
-                margin: false,
-                note: false,
-                backdrop,
-                areas: None,
-                run_in: None,
-            });
-            self.pieces(element, node, &header.items, &header.style);
-            self.close();
+            self.template_block(element, node, &header.block());
         }
         match &expansion.body {
             Some(body) => {
@@ -1900,16 +1895,29 @@ impl Collector<'_> {
     /// Collects a block of a template: a row or grid as a grid of cells
     /// (SPEC §7.4), the others as blocks of their part.
     fn template_block(&mut self, element: &Element, node: &StyledNode, block: &TemplateBlock) {
-        let table = match block.kind {
-            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid { header_rows: 0 }),
-            BlockKind::Cell => Some(TableRole::Cell(CellSpec {
-                colspan: 1,
-                rowspan: 1,
-                column: None,
-                row: None,
-            })),
-            _ => None,
-        };
+        // One whose space `hidden` or `space` keeps is found by a location
+        // of its own; Select left it empty (SPEC §6.3, D-880-1).
+        if let Some(space) = block.space {
+            let location = space.location(element.location);
+            self.template_block_at(element, node, block, location);
+            // An emptied grid lays out no cells; the grid it measures does.
+            if let Some(parent) = self.blocks.last_mut()
+                && let Some(TextFlow::Block(kept)) = parent.children.make_mut().last_mut()
+            {
+                if matches!(kept.table, Some(TableRole::Grid { .. })) {
+                    kept.table = None;
+                }
+                // A hidden block draws nothing, by `visibility` too.
+                if space.kind == SpaceKind::Hidden {
+                    kept.backdrop = None;
+                }
+            }
+            let key = (location, Name::new(block.kind.part()));
+            if let Some(space) = self.spaces.get(&key).copied() {
+                self.space(space, element);
+            }
+            return;
+        }
         // Layout lays a grid out by its location, so each grid of an
         // instance has one of its own, made from the instance's; so does
         // each cell, so that PDF's structure tells the cells' boxes apart
@@ -1923,6 +1931,27 @@ impl Collector<'_> {
             }
         } else {
             element.location
+        };
+        self.template_block_at(element, node, block, location);
+    }
+
+    /// [`Self::template_block`], for the block at `location`.
+    fn template_block_at(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        block: &TemplateBlock,
+        location: Location,
+    ) {
+        let table = match block.kind {
+            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid { header_rows: 0 }),
+            BlockKind::Cell => Some(TableRole::Cell(CellSpec {
+                colspan: 1,
+                rowspan: 1,
+                column: None,
+                row: None,
+            })),
+            _ => None,
         };
         let backdrop = self.background_grid(element, &block.style);
         self.blocks.push(TextBlock {
@@ -2514,7 +2543,7 @@ impl Collector<'_> {
         } else if next.is_some_and(|(e, n)| {
             is_builtin(&e.name, "paragraph")
                 && n.template.is_none()
-                && self.one_line(e)
+                && self.one_line(e, n)
                 && layout_role(e, &n.style, self.props) == LayoutRole::Flow
         }) {
             // A slide's title or picture is taken out of its text (SPEC
@@ -2558,7 +2587,7 @@ impl Collector<'_> {
         let mut content = fields.filter(|(key, v)| {
             *key != BODY && matches!(v, eval::Value::Content(_)) && node.template.is_none()
         });
-        if !self.one_line(element) || content.next().is_some() {
+        if !self.one_line(element, node) || content.next().is_some() {
             return Some(
                 "only a heading or another block whose content is text in one paragraph can run in",
             );
@@ -2658,13 +2687,24 @@ impl Collector<'_> {
         )
     }
 
-    /// Whether an element is a block whose body is one paragraph's text.
-    fn one_line(&self, element: &Element) -> bool {
+    /// Whether an element is a block whose body is one paragraph's text, or
+    /// whose template sets no block and shows none of the body, as where a
+    /// placeholder replaces it in its line.
+    fn one_line(&self, element: &Element, node: &StyledNode) -> bool {
+        let of_template = |expansion: &Expansion| {
+            let header = expansion.header.iter().flat_map(|h| h.items.iter());
+            let body = expansion.body.iter().flatten();
+            expansion.body.is_some()
+                && header.chain(body).all(|piece| {
+                    !matches!(piece, TemplatePiece::Block(_) | TemplatePiece::Slot { .. })
+                })
+        };
         element.kind == ElementKind::Block
             && !is_builtin(&element.name, "raw")
             && !self.is_generated(&element.name)
             && !self.spaces.keys().any(|(at, _)| *at == element.location)
-            && matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+            && (matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+                || node.template.as_deref().is_some_and(of_template))
     }
 
     /// Collects the block of a run-in element, which holds nothing: its
@@ -4574,7 +4614,7 @@ pub fn is_margin_note(element: &Element) -> bool {
 
 /// Whether the template an element is shown with places the instances of
 /// `element` with `slot(s, element)` itself: those inside it are its.
-fn takes(node: &StyledNode, element: &QualifiedName) -> bool {
+pub(crate) fn takes(node: &StyledNode, element: &QualifiedName) -> bool {
     fn walk(pieces: &[TemplatePiece], element: &QualifiedName) -> bool {
         pieces.iter().any(|piece| match piece {
             TemplatePiece::Slot { only: Some(e), .. } => e == element,

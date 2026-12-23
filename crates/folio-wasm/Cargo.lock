@@ -578,6 +578,7 @@ dependencies = [
  "indexmap",
  "libm",
  "png",
+ "resvg",
  "roxmltree 0.21.2",
  "salsa",
  "saphyr-parser",
@@ -669,6 +670,7 @@ dependencies = [
  "krilla",
  "krilla-svg",
  "kurbo",
+ "resvg",
  "usvg",
 ]
 

@@ -61,6 +61,10 @@
 //! paragraph, set again on its page and encoded as a display list before
 //! the world takes the edit.
 //!
+//! `type_in_broken_source` counts the parse alone of ten letters typed into
+//! the reference document while another part of it has a syntax error
+//! (#390).
+//!
 //! `recompose` counts what a host waits for after it changes a deck it
 //! composes from twenty sources in memory (#1383,
 //! [`folio_testkit::composed`]): every step of every slide laid out again
@@ -91,10 +95,12 @@
 #![allow(unused_qualifications, missing_docs)]
 
 use std::hint::black_box;
+use std::num::NonZeroU16;
 use std::ops::Range;
 
 use folio::typing::Typist;
 use folio::{BuildMode, Name, Target, World};
+use folio_syntax::{FileId, Source};
 use folio_testkit::composed::{self, Change, Composed};
 use folio_testkit::corpus::{self, Project};
 use folio_testkit::live_budget::{AnimationFrames, RegionFrames};
@@ -416,6 +422,38 @@ fn parse(text: String) -> usize {
     black_box(folio_syntax::parse(&text).len())
 }
 
+/// The reference document with `error` in place of its first word `The`
+/// that starts a paragraph after the given part of the text, and where the
+/// one-word edit in its middle starts.
+fn broken_reference((part, error): (f64, &str)) -> (Source, usize) {
+    let project = refdoc::generate(&Spec::REFERENCE);
+    let mut at = Edit::word(&project).range.start;
+    let mut text = reference_markup();
+    let from = text.ceil_char_boundary((text.len() as f64 * part) as usize);
+    let broken = from + text[from..].find("\n\nThe ").expect("a paragraph") + 2;
+    text.replace_range(broken..broken + "The".len(), error);
+    if broken < at {
+        at = at + error.len() - "The".len();
+    }
+    let source = Source::new(FileId::from_raw(NonZeroU16::MIN), text);
+    assert!(source.root().diagnosis().errors);
+    (source, at)
+}
+
+// Keystrokes in the middle of the reference document while another part of
+// it has a syntax error (#390): ten letters typed one by one, the parse
+// alone. `before` has a broken binding near the start, `after` a call near
+// the end whose `[` is unclosed.
+#[library_benchmark]
+#[bench::before(args = ((0.1, "#let x = )")), setup = broken_reference)]
+#[bench::after(args = ((0.9, "#emph[The")), setup = broken_reference)]
+fn type_in_broken_source((mut source, at): (Source, usize)) -> (usize, Source) {
+    for i in 0..10 {
+        source.edit(at + i..at + i, "x");
+    }
+    (black_box(source.root().len()), source)
+}
+
 // The reference document compiled from source in a fresh world: the full
 // compile of SPEC §14.1, everything from parsing to the PDF's bytes.
 #[library_benchmark]
@@ -533,7 +571,8 @@ library_benchmark_group!(
         compile_paper,
         recompose,
         parse,
-        type_keystroke
+        type_keystroke,
+        type_in_broken_source
     ]
 );
 

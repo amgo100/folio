@@ -1,0 +1,18 @@
+render answerline {
+  body: grid(field(symbol) " =", slot(), field(unit), columns: auto 30mm auto);
+}
+
+answerline grid {
+  border-top: none;
+  border-bottom: none;
+}
+
+answerline cell:nth-col(2) {
+  border-bottom: 0.5pt solid #000000;
+}
+
+@variant exam {
+  answerline cell:nth-col(2) {
+    display: space;
+  }
+}
