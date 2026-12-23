@@ -512,3 +512,33 @@ fn a_margin_box_counts_what_its_line_and_its_start_hold() {
     );
     close(icon, below, 0.06);
 }
+
+/// A picture's own baseline does not move a box it starts, and a frame
+/// around the box's first paragraph counts with the space above it (#1819).
+#[test]
+fn a_margin_box_starts_with_its_frame_or_its_picture() {
+    let offset = |styles: &str, note: &str| {
+        let document = document(&world(
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; }}\n\
+                 paragraph {{ leading: 8pt; space-before: 0pt; space-after: 0pt; }}\n\
+                 marginfigure {{ align-point: top; }}\n{styles}"
+            ),
+            &format!("Words before it.\n\nThe line{note} of the note.\n"),
+        ));
+        let at = document.find("<wp:anchor ").unwrap();
+        values(&document[at..], "<wp:posOffset>")[1] / 12_700.0
+    };
+    let figure = |more: &str| {
+        let note = format!("#marginfigure[#image(\"a.svg\", alt: \"A box.\"{more})]");
+        offset("", &note)
+    };
+    close(figure(", baseline: 50%"), figure(""), 0.06);
+    // Both the frame's top and its text stand where the PDF has them.
+    let framed = |padding: f64| {
+        let style = format!("sidenote {{ border: 1pt solid #000000; padding: {padding}pt; }}\n");
+        offset(&style, "#sidenote[A note.]")
+    };
+    let (near, far) = (framed(2.0), framed(8.0));
+    close(near, far + 6.0, 1.1);
+}

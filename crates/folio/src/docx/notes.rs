@@ -98,8 +98,8 @@ impl State {
 /// stage's.
 #[derive(Debug)]
 struct Level {
-    /// The paragraph it is anchored at.
-    host: usize,
+    /// The paragraph it is anchored at, unless Word gets that line by line.
+    host: Option<usize>,
     /// Where its anchor is in that paragraph's text.
     at: usize,
     /// How far below the place its distance is from layout sets the
@@ -666,6 +666,10 @@ pub(super) fn take(
         if let Some((draft, _)) = near.filter(|_| !kept) {
             insert(made, draft, Some(0), empty_box(note));
         }
+        // The paragraph the box starts with: none where that is a display.
+        let first = (note.drafts.clone())
+            .find(|d| made.get(*d).is_some_and(|(_, blocks)| !blocks.is_empty()))
+            .and_then(|d| floats.paragraphs.get(&d).copied());
         let blocks: Vec<Block> = match kept {
             true => Vec::new(),
             false => made
@@ -774,8 +778,9 @@ pub(super) fn take(
             }
         }
         if let Some((host, place)) = host.filter(|_| placed).zip(place) {
-            let first = (note.drafts.clone()).find_map(|d| floats.paragraphs.get(&d).copied());
             let at = note.paragraph.map_or(0, |(_, at)| at);
+            // A paragraph written line by line has its place by its lines.
+            let host = (!cx.notes.tops.contains_key(&note.provenance)).then_some(host);
             let level = Level {
                 host,
                 at,
@@ -836,21 +841,32 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
     // The height of a paragraph's lines; none where it is exact, as on a
     // baseline grid.
     let line = |paragraph: &Paragraph| {
-        let exact = in_word(paragraph, styles, template, |f| f.line_exact);
-        let line = in_word(paragraph, styles, template, |f| f.line);
-        let line = line.or(match template {
-            Some(_) => Some(LineHeight::Multiple(240)),
-            None => defaults.line,
+        // The nearest that says either says all of it.
+        let said = in_word(paragraph, styles, template, |f| {
+            (f.line_exact.is_some() || f.line.is_some()).then_some((f.line_exact, f.line))
         });
-        line.filter(|_| exact.is_none())
+        match (said, template) {
+            (Some((None, line)), _) => line,
+            (Some(_), _) => None,
+            (None, Some(_)) => Some(LineHeight::Multiple(240)),
+            (None, None) => defaults.line,
+        }
+    };
+    // Those that pages break otherwise than the build's lines.
+    let otherwise: HashSet<usize> = folio_core::layout::pages(cx.db, pass)
+        .iter()
+        .flat_map(|pages| pages.pages.iter())
+        .flat_map(|page| page.rebroken.iter().chain(&page.contained).copied())
+        .collect();
+    let laid = |index: usize, at: usize| {
+        let broken = lines.filter(|_| !otherwise.contains(&index))?;
+        (broken.paragraphs.get(index)?.lines.iter()).find(|l| at < l.range.end)
     };
     // The text of a paragraph, with its line that holds `at`.
     let text = |index: usize, at: usize| {
         let style = &cx.collected.paragraphs.get(index)?.style;
         let text = super::styles::line_height(cx.props, style, cx.faces);
-        let broken = lines.and_then(|l| l.paragraphs.get(index));
-        let held = broken.and_then(|p| p.lines.iter().find(|l| at < l.range.end));
-        Some(held.map_or(text, |l| text.holding(l.ascent, l.descent)))
+        Some(laid(index, at).map_or(text, |l| text.holding(l.ascent, l.descent)))
     };
     // How much lower a box's content starts than its top.
     let start = |blocks: &[Block], level: &Level| -> f64 {
@@ -860,6 +876,12 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         let before = in_word(paragraph, styles, template, |f| f.space_before)
             .or(defaults.space_before.filter(|_| template.is_none()))
             .unwrap_or(0);
+        // Its frame stands above its text.
+        let frame = in_word(paragraph, styles, template, |f| f.borders)
+            .and_then(|borders| borders.top)
+            .map_or(0.0, |top| {
+                f64::from(top.space) * 20.0 + f64::from(top.border.width) * 2.5
+            });
         let mut shown = (paragraph.content.iter())
             .filter(|inline| !matches!(inline, Inline::Mark(_) | Inline::Anchored(_)));
         let alone = match (shown.next(), shown.next()) {
@@ -878,11 +900,14 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                         LineHeight::AtLeast(height) => f64::from(height),
                         LineHeight::Multiple(_) => 0.0,
                     };
-                    height.max(tall) - ours
+                    // Its top, which a baseline of its own does not move.
+                    let up = (level.first.and_then(|first| laid(first, 0)))
+                        .map_or(tall, |l| (l.ascent.to_pt() * 20.0).min(tall));
+                    (height - tall).max(0.0) - (ours - up)
                 }
                 None => text.word_baseline(line) - ours,
             });
-        f64::from(before) + lower
+        f64::from(before) + frame + lower
     };
     let mut each = |paragraph: &mut Paragraph, _| {
         let around = line(paragraph);
@@ -901,7 +926,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             };
             let at = level.baseline.map_or(level.at, |_| 0);
             let lower = around
-                .zip(text(level.host, at))
+                .zip(level.host.and_then(|host| text(host, at)))
                 .map_or(0.0, |(line, text)| {
                     let ours = level.baseline.map(|b| b.to_pt() * 20.0);
                     text.word_baseline(line) - ours.unwrap_or(text.baseline())
