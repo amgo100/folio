@@ -13054,6 +13054,13 @@ mod tests {
     use super::*;
     use crate::{Target, World};
 
+    /// A stylesheet that sets the document in `font`, but for the title,
+    /// whose height places what is below it: a formula moved down its slide
+    /// is laid out with other rounding, and so exported again.
+    fn sheet(font: &str) -> String {
+        format!("doc {{ font: \"{font}\"; }}\nheading {{ font: \"Source Serif 4\"; }}\n")
+    }
+
     /// A deck of one slide of three steps: a formula, and an SVG image
     /// whose text is set in the project's fonts.
     fn world(font: &str) -> World {
@@ -13071,9 +13078,7 @@ mod tests {
                  First. #pause Second. #pause Third.\n]\n",
             )
             .unwrap();
-        world
-            .set_source("main.fsty", &format!("doc {{ font: \"{font}\"; }}\n"))
-            .unwrap();
+        world.set_source("main.fsty", &sheet(font)).unwrap();
         world
             .set_file(
                 "label.svg",
@@ -13126,7 +13131,7 @@ mod tests {
         // The document's font is what text in SVG images falls back to
         // first (SPEC §11.1): the image is exported again, and only it.
         world
-            .set_source("main.fsty", "doc { font: \"Source Sans 3\"; }\n")
+            .set_source("main.fsty", &sheet("Source Sans 3"))
             .unwrap();
         let (_, exports) = deck(&world);
         assert_eq!(exports, 1);
