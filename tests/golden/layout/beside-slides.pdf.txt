@@ -1,20 +1,20 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 720.00 × 405.00, 10 page(s)
 page 1 720.00 × 405.00, 4 line(s)
-  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 62.20..285.13
-    box (0.00, 30.24) 648.00 × 260.92 main.fol:1:2 baselines 31.96..254.89
-      box (0.00, 0.00) 648.00 × 260.92 main.fol:3:2 baselines 31.96..254.89
-        box (0.00, 0.00) 648.00 × 260.92 main.fol:4:1 baselines 31.96..254.89
-          box (0.00, 0.00) 648.00 × 46.25 main.fol:4:1 baselines 31.96..31.96 keep penalty 10000
-            text (0.00, 31.96) SourceSerif4-Bold 25.20 w 80.24 6 glyph(s) "A wave"
-          box (0.00, 64.25) 648.00 × 148.15 main.fol:6:2 baselines 90.89..136.27
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..249.04
+    box (0.00, 0.00) 648.00 × 255.07 main.fol:1:2 baselines 26.11..249.04
+      box (0.00, 0.00) 648.00 × 255.07 main.fol:3:2 baselines 26.11..249.04
+        box (0.00, 0.00) 648.00 × 255.07 main.fol:4:1 baselines 26.11..249.04
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:4:1 baselines 26.11..26.11 keep penalty 10000
+            text (0.00, 26.11) SourceSerif4-Bold 25.20 w 80.24 6 glyph(s) "A wave"
+          box (0.00, 58.40) 648.00 × 148.15 main.fol:6:2 baselines 90.89..136.27
             box (0.00, 0.00) 648.00 × 102.77 main.fol:6:10 baselines 90.89..90.89
               box (139.23, 5.85) 170.08 × 85.04 main.fol:6:10
                 image (0.00, 0.00) 170.08 × 85.04 PNG 5ec2ff3884fea4d9 main.fol:6:10
               text (309.31, 90.89) SourceSerif4-Regular 18.00 w 199.46 27 glyph(s) " Its crests are 4 cm apart."
             box (0.00, 111.77) 648.00 × 36.38 main.fol:6:2 baselines 24.50..24.50
               text (202.46, 24.50) SourceSerif4-Regular 18.00 w 243.07 29 glyph(s) "Displacement against distance"
-          box (0.00, 230.40) 648.00 × 30.53 main.fol:8:1 baselines 24.50..24.50
+          box (0.00, 224.55) 648.00 × 30.53 main.fol:8:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 229.52 28 glyph(s) "The wave moves to the right."
 page 2 720.00 × 405.00, 4 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..293.61

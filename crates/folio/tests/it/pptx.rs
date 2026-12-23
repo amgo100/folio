@@ -1148,7 +1148,8 @@ fn nested_lists_are_measured_once() {
     assert_eq!(slide_count(&parts), 1);
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("After the subs of 2."), "{slide}");
-    assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
+    // The seven lines overfill the body by a few points alone.
+    assert!(font_scale(slide) >= 95_000, "{slide}");
 }
 
 #[test]

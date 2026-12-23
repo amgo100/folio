@@ -1,13 +1,13 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 3 page(s)
 page 1 960.00 × 540.00, 3 line(s)
-  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 78.05..178.91
-    box (0.00, 38.40) 864.00 × 147.21 main.fol:1:2 baselines 39.65..140.51
-      box (0.00, 0.00) 864.00 × 147.21 main.fol:3:2 baselines 39.65..140.51
-        box (0.00, 0.00) 864.00 × 147.21 main.fol:4:3 baselines 39.65..140.51
-          box (0.00, 0.00) 864.00 × 56.87 main.fol:4:3 baselines 39.65..39.65 keep penalty 10000
-            text (0.00, 39.65) SourceSerif4-Bold 32.00 w 260.61 18 glyph(s) "Moving in a circle"
-          box (0.00, 72.87) 864.00 × 74.34 main.fol:6:3 baselines 27.22..67.64
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.15..134.01
+    box (0.00, 0.00) 864.00 × 140.71 main.fol:1:2 baselines 33.15..134.01
+      box (0.00, 0.00) 864.00 × 140.71 main.fol:3:2 baselines 33.15..134.01
+        box (0.00, 0.00) 864.00 × 140.71 main.fol:4:3 baselines 33.15..134.01
+          box (0.00, 0.00) 864.00 × 50.37 main.fol:4:3 baselines 33.15..33.15 keep penalty 10000
+            text (0.00, 33.15) SourceSerif4-Bold 32.00 w 260.61 18 glyph(s) "Moving in a circle"
+          box (0.00, 66.37) 864.00 × 74.34 main.fol:6:3 baselines 27.22..67.64
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 864.00 103 glyph(s) "An object moving in a circle at a constant speed is accelerating, because the direction of its velocity"
             text (0.00, 67.64) SourceSerif4-Regular 20.00 w 78.40 8 glyph(s) "changes."
 page 2 960.00 × 540.00, 3 line(s)

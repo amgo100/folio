@@ -7,11 +7,12 @@ use folio::{Severity, Target, World};
 use folio_core::project::Name;
 
 /// A slide of 400pt by 300pt, whose body is 75pt to 270pt down it.
+/// The title's space sets the content down to where the body's area starts.
 const STYLES: &str = r#"
 doc { font: "Source Serif 4"; font-size: 11pt; }
 slide-master "M" { slide-size: 400pt 300pt; }
 slide-layout "L" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }
-heading { slide-role: title; }
+heading { slide-role: title; space-after: 29.8pt; }
 draw { font-size: 10pt; }
 "#;
 

@@ -1021,3 +1021,103 @@ fn a_slide_s_field_holds_text_alone() {
         "{refused:?}"
     );
 }
+
+/// Where each run of a page stands from its top left, in points, with its
+/// text.
+fn places(page: &folio::Page) -> Vec<(String, f64, f64)> {
+    fn walk(fragment: &folio::Fragment, at: folio::Point, out: &mut Vec<(String, f64, f64)>) {
+        for (offset, item) in &fragment.items {
+            let at = at + *offset;
+            match item {
+                FragmentItem::Group(group) => walk(group, at, out),
+                FragmentItem::Text(run) => {
+                    out.push((run.text.to_string(), at.x.to_pt(), at.y.to_pt()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.fragment, folio::Point::zero(), &mut out);
+    out
+}
+
+#[test]
+fn the_first_slide_starts_where_the_others_do() {
+    // D-1957-1: whatever a slide starts with, the first drops the space and
+    // the half of the leading that the others drop at their page break.
+    let sheet = "heading { slide-role: title; }\n\
+                 .framed { padding: 6pt; border: 1pt solid black; }\n\
+                 .cols { columns: 2; }\n\
+                 figure { placement: here; }";
+    let starts = [
+        ("a title", "== Motion\n\nText."),
+        ("a paragraph", "Text.\n\nMore."),
+        ("a list", "- One\n- Two"),
+        (
+            "a table",
+            "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n|---|---|\n| c | d |\n]",
+        ),
+        ("a figure", "#figure[Drawn][A caption.]\n\nText."),
+        ("a formula", "$ x = 1 $\n\nText."),
+        ("a frame", "#styled(class: \"framed\")[\nText.\n]\n\nMore."),
+        (
+            "columns",
+            "#styled(class: \"cols\")[\nText.\n\nMore.\n]\n\nLast.",
+        ),
+    ];
+    for grid in ["", "page { baseline-grid: 14pt; }\n"] {
+        for (what, body) in starts {
+            let slide = format!("#slide[\n{body}\n]\n\n");
+            let mut world = world(&format!("{grid}{sheet}"), "", &slide.repeat(3));
+            let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
+                            edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\n\
+                            styles = [\"styles/main.fsty\"]\n\n\
+                            [variants.slides]\ntargets = [\"pdf\"]\n";
+            world.set_manifest(manifest).unwrap();
+            let pages = pages(&world, "slides");
+            assert_eq!(pages.pages.len(), 3, "{what}");
+            let [first, second, third] = [0, 1, 2].map(|i| {
+                let mut at = places(&pages.pages[i]);
+                // Captions and formulas count on; only where they stand
+                // is compared.
+                at.iter_mut().for_each(|(text, ..)| {
+                    *text = text.replace(|c: char| c.is_ascii_digit(), "0");
+                });
+                at
+            });
+            assert!(!first.is_empty(), "{what}");
+            assert_eq!(first, second, "{what}, {grid}");
+            assert_eq!(second, third, "{what}, {grid}");
+        }
+    }
+}
+
+#[test]
+fn a_document_of_pages_keeps_the_space_above_its_first_block() {
+    let base = "heading { space-before: 40pt; line-height: 1; leading: 10pt; }";
+    let text = "== Motion\n\nText.\n";
+    let with = |base: &str| places(&pages(&world(base, "", text), "notes").pages[0])[0].2;
+    let without = with(&base.replace("40pt", "0pt"));
+    assert!((with(base) - without - 40.0).abs() < 1e-6);
+}
+
+#[test]
+fn the_first_slide_keeps_its_place_when_slides_are_reordered() {
+    // The page cache tells a deck's first slide from a document's first
+    // page, and both from the pages after them.
+    let sheet = "heading { slide-role: title; }";
+    let one = "#slide[\n== Motion\n\nText.\n]\n\n";
+    let two = "#slide[\n== Forces\n\nMore.\n]\n\n";
+    let mut edited = world(sheet, "", &format!("{one}{two}"));
+    let before = pages(&edited, "slides");
+    edited
+        .set_source("main.fol", &format!("{two}{one}"))
+        .unwrap();
+    let after = pages(&edited, "slides");
+    let fresh = pages(&world(sheet, "", &format!("{two}{one}")), "slides");
+    for (a, b) in after.pages.iter().zip(&fresh.pages) {
+        assert_eq!(places(a), places(b));
+    }
+    assert_eq!(places(&before.pages[0]), places(&after.pages[1]));
+}

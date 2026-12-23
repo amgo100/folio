@@ -1,12 +1,12 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 7 page(s)
 page 1 960.00 × 540.00, 2 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 38.50..285.39
-    box (0.00, 0.00) 844.80 × 291.91 main.fol:1:2 baselines 38.50..285.39
-      box (0.00, 0.00) 844.80 × 291.91 main.fol:15:2 baselines 38.50..285.39
-        box (0.00, 0.00) 844.80 × 291.91 main.fol:16:3 baselines 38.50..285.39
-          box (0.00, 0.00) 844.80 × 55.43 main.fol:16:3 baselines 38.50..38.50 keep penalty 10000
-            text (0.00, 38.50) SourceSans3-Bold 32.00 w 217.60 16 glyph(s) "What is a force?"
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..285.39
+    box (0.00, 0.00) 844.80 × 291.91 main.fol:1:2 baselines 32.00..285.39
+      box (0.00, 0.00) 844.80 × 291.91 main.fol:15:2 baselines 32.00..285.39
+        box (0.00, 0.00) 844.80 × 291.91 main.fol:16:3 baselines 32.00..285.39
+          box (0.00, 0.00) 844.80 × 48.93 main.fol:16:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 217.60 16 glyph(s) "What is a force?"
           box (0.00, 258.89) 844.80 × 33.02 main.fol:18:3 baselines 26.50..26.50
             text (0.00, 26.50) SourceSans3-Regular 20.00 w 412.30 51 glyph(s) "A push or a pull that one object exerts on another."
 page 2 960.00 × 540.00, 4 line(s)

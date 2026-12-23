@@ -1,28 +1,28 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 1 page(s)
 page 1 960.00 × 540.00, 7 line(s)
-  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 39.50..212.48
-    box (0.00, 18.48) 864.00 × 197.19 main.fol:1:2 baselines 21.02..194.00
-      box (0.00, 0.00) 864.00 × 197.19 main.fol:3:2 baselines 21.02..194.00
-        box (0.00, 0.00) 864.00 × 197.19 main.fol:4:3 baselines 21.02..194.00
-          box (0.00, 0.00) 864.00 × 29.14 main.fol:4:3 baselines 21.02..21.02 keep penalty 10000
-            text (0.00, 21.02) NewCM10-Bold 15.40 w 56.16 6 glyph(s) "Launch"
-          box (0.00, 36.84) 864.00 × 22.74 main.fol:6:4 baselines 15.97..15.97
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 17.45..190.42
+    box (0.00, 0.00) 864.00 × 193.61 main.fol:1:2 baselines 17.45..190.42
+      box (0.00, 0.00) 864.00 × 193.61 main.fol:3:2 baselines 17.45..190.42
+        box (0.00, 0.00) 864.00 × 193.61 main.fol:4:3 baselines 17.45..190.42
+          box (0.00, 0.00) 864.00 × 25.57 main.fol:4:3 baselines 17.45..17.45 keep penalty 10000
+            text (0.00, 17.45) NewCM10-Bold 15.40 w 56.16 6 glyph(s) "Launch"
+          box (0.00, 33.27) 864.00 × 22.74 main.fol:6:4 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 70.74 14 glyph(s) fill #1f5fa8ff "Launch angle: "
             box (70.74, 8.46) 15.12 × 7.76 main.fol:6:4
               text (0.00, 7.51) NewCMMath-Regular 11.00 w 11.00 2 glyph(s) fill #1f5fa8ff "45"
               text (11.00, 7.51) NewCMMath-Regular 11.00 w 4.12 1 glyph(s) fill #1f5fa8ff "°"
-          box (0.00, 65.08) 864.00 × 22.74 main.fol:8:4 baselines 15.97..15.97
+          box (0.00, 61.50) 864.00 × 22.74 main.fol:8:4 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 30.46 7 glyph(s) "Balls: "
             box (30.46, 8.65) 5.50 × 7.33 main.fol:8:4
               text (0.00, 7.33) NewCMMath-Regular 11.00 w 5.50 1 glyph(s) "1"
-          box (0.00, 93.32) 864.00 × 22.74 main.fol:10:4 baselines 15.97..15.97
+          box (0.00, 89.74) 864.00 × 22.74 main.fol:10:4 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 84.21 18 glyph(s) "Air resistance: on"
-          box (0.00, 121.55) 864.00 × 22.74 main.fol:12:4 baselines 15.97..15.97
+          box (0.00, 117.98) 864.00 × 22.74 main.fol:12:4 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 65.75 13 glyph(s) "Planet: Earth"
-          box (0.00, 149.79) 864.00 × 22.74 main.fol:14:4 baselines 15.97..15.97
+          box (0.00, 146.21) 864.00 × 22.74 main.fol:14:4 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 57.79 10 glyph(s) "New sample"
-          box (0.00, 178.03) 864.00 × 19.16 main.fol:16:4 baselines 15.97..15.97
+          box (0.00, 174.45) 864.00 × 19.16 main.fol:16:4 baselines 15.97..15.97
             box (0.00, 0.00) 864.00 × 19.16 main.fol:16:12 baselines 15.97..15.97
               box (0.00, 6.85) 47.27 × 9.36 main.fol:16:12
                 text (0.00, 9.12) NewCMMath-Regular 11.00 w 19.56 4 glyph(s) fill #1f5fa8ff "12.5"

@@ -705,7 +705,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="1278204" y="1057509"/>
+            <a:off x="1278204" y="777410"/>
             <a:ext cx="557632" cy="235979"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="557632" cy="235979"/>
@@ -848,7 +848,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="2624442" y="1073384"/>
+            <a:off x="2624442" y="793285"/>
             <a:ext cx="357289" cy="204229"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="357289" cy="204229"/>
@@ -925,7 +925,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="1314806" y="1479542"/>
+            <a:off x="1314806" y="1199444"/>
             <a:ext cx="452438" cy="235979"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="452438" cy="235979"/>
@@ -1072,8 +1072,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="510690"/>
-            <a:ext cx="11155680" cy="6050130"/>
+            <a:off x="518160" y="230592"/>
+            <a:ext cx="11155680" cy="6330228"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
