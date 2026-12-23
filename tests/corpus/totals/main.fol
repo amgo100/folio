@@ -1,3 +1,5 @@
+#doc(title: [Totals at the foot of a page], subject: "Question totals kept with their last line")
+
 #element room() { kind: block
  body: blocks }
 

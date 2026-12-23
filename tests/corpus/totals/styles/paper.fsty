@@ -4,7 +4,8 @@ page { page-size: A5; margin-top: 12mm; margin-bottom: 12mm; margin-inner: 12mm;
 doc { font: "STIX Two Text"; font-size: 10pt; }
 
 room { break-before: page; }
-.words { space-after: 456pt; }
+doc > title { font-size: 14pt; }
+.words { break-before: auto; space-after: 414pt; }
 .whole { space-after: 428pt; }
 .lines { space-after: 398pt; }
 
