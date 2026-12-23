@@ -1090,6 +1090,9 @@
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
               <w:tc>
                 <w:tcPr>
                   <w:tcW w:type="dxa" w:w="624"/>
@@ -1103,6 +1106,7 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Answer"/>
+                    <w:keepNext/>
                   </w:pPr>
                   <w:r>
                     <w:rPr>
@@ -1138,6 +1142,7 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Answer"/>
+                    <w:keepNext/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">The timer starts before the stone is let go.</w:t>
@@ -1157,6 +1162,7 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Answer4"/>
+                    <w:keepNext/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">1</w:t>
@@ -1165,21 +1171,29 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question3"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 1: 5 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="280" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 1: 5 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -1351,6 +1365,9 @@
               <w:gridCol w:w="4592"/>
             </w:tblGrid>
             <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
               <w:tc>
                 <w:tcPr>
                   <w:tcW w:type="dxa" w:w="1644"/>
@@ -1364,6 +1381,7 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Answer"/>
+                    <w:keepNext/>
                   </w:pPr>
                   <w:r>
                     <w:rPr>
@@ -1387,6 +1405,7 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Answer"/>
+                    <w:keepNext/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Names some of the stores.</w:t>
@@ -1395,21 +1414,29 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question5"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 2: 6 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question5"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 2: 6 marks)</w:t>
-      </w:r>
     </w:p>
     <w:sectPr>
       <w:pgSz w:h="11906" w:w="8391"/>

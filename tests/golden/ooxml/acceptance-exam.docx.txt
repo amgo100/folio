@@ -477,6 +477,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal6"/>
+              <w:keepNext/>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -484,20 +485,29 @@
               <w:spacing w:line="444" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question4"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 1: 6 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question4"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="310" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 1: 6 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -831,6 +841,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal6"/>
+              <w:keepNext/>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -838,20 +849,29 @@
               <w:spacing w:line="444" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question4"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 2: 8 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question4"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="310" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 2: 8 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -1291,6 +1311,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal6"/>
+              <w:keepNext/>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -1298,20 +1319,29 @@
               <w:spacing w:line="444" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question4"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 3: 7 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question4"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="310" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 3: 7 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -1652,6 +1682,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal6"/>
+              <w:keepNext/>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -1659,20 +1690,29 @@
               <w:spacing w:line="444" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question4"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 4: 7 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question4"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="310" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 4: 7 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -2040,6 +2080,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal6"/>
+              <w:keepNext/>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -2047,20 +2088,29 @@
               <w:spacing w:line="444" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question4"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 5: 8 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question4"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="310" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 5: 8 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -2516,6 +2566,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal6"/>
+              <w:keepNext/>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -2523,20 +2574,29 @@
               <w:spacing w:line="444" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question4"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 6: 6 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question4"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="310" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 6: 6 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -3015,6 +3075,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal6"/>
+              <w:keepNext/>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -3022,20 +3083,29 @@
               <w:spacing w:line="444" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question10"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 7: 8 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question10"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="90" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 7: 8 marks)</w:t>
-      </w:r>
     </w:p>
     <w:p>
       <w:pPr>

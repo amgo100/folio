@@ -171,6 +171,9 @@ struct TableDraft {
     rows: Vec<RowDraft>,
     /// The index of the draft after its last cell's.
     end: usize,
+    /// The first draft of the line that closes its template, which its last
+    /// cell takes in after its own content ([`take_closing`]).
+    closing: Option<usize>,
     /// Whether it keeps with what follows it (`keep-with-next`), as Word
     /// keeps a table: every paragraph in its rows kept with the next, and
     /// its rows whole (#1116).
@@ -725,6 +728,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         columns: widths,
         rows: rows_out,
         end: cx.drafts.len(),
+        closing: None,
         keep_next,
     });
 }
@@ -1358,6 +1362,7 @@ pub(super) fn formula_item<'a>(
             flowing: None,
         }],
         end: cx.drafts.len(),
+        closing: None,
         keep_next,
     });
     true
@@ -1454,6 +1459,15 @@ fn blocks(
             .collect();
         placed.table = outer;
         let mut rows: Vec<Row> = rows;
+        let mut below = None;
+        if let Some(first) = draft.closing
+            && let Some(cell) = rows.last_mut().and_then(|row| row.cells.last_mut())
+        {
+            placed.table = Some(at);
+            let closing = blocks(first..draft.end, made, tables, ids, marks, styles, placed);
+            placed.table = outer;
+            below = Some(close(&mut cell.content, closing, styles));
+        }
         for (row, kept) in rows.iter_mut().zip(kept) {
             if draft.keep_next {
                 for cell in &mut row.cells {
@@ -1495,9 +1509,76 @@ fn blocks(
             columns: draft.columns,
             rows,
         }));
+        if let Some(below) = below {
+            let mut parting = super::body::low(false);
+            let line = parting.format.line_exact.unwrap_or(0);
+            parting.format.space_before = Some(below.saturating_sub(line));
+            out.push(Block::Paragraph(parting));
+        }
         i = draft.end.max(i + 1);
     }
     out
+}
+
+/// Puts the line that closes a table's template after the `content` of its
+/// last cell, whose last paragraph, or the last row of a table there, is
+/// kept with it, and returns the space below the line, which moves below
+/// the table: in the cell, Word would want room for it on the page.
+fn close(content: &mut Vec<Block>, mut closing: Vec<Block>, styles: &[ParagraphStyle]) -> u32 {
+    match content.last_mut() {
+        Some(Block::Paragraph(paragraph)) => paragraph.format.keep_next = Some(true),
+        Some(Block::Table(table)) => {
+            if let Some(row) = table.rows.last_mut() {
+                row.cant_split = true;
+                for cell in &mut row.cells {
+                    folio_ooxml::docx::paragraphs_mut(&mut cell.content, &mut |p, boxed| {
+                        if !boxed {
+                            p.format.keep_next = Some(true);
+                        }
+                    });
+                }
+            }
+        }
+        _ => {}
+    }
+    let mut below = 0;
+    if let Some(Block::Paragraph(last)) = closing.last_mut() {
+        below = super::body::space_after(last, styles);
+        last.format.space_after = Some(0);
+    }
+    content.extend(closing);
+    below
+}
+
+/// Has the empty paragraph below a table take no room at the end of a page
+/// the document ends itself: where the table fills the page, Word would set
+/// the paragraph on a page of its own (#1923). Before a block that starts a
+/// page, it starts the page in its place. `ends` are the places in the body
+/// where a section on a new page starts, and its end.
+pub(super) fn end_pages(body: &mut [Block], ends: &[usize], styles: &[ParagraphStyle]) {
+    for at in 1..body.len() {
+        let (before, rest) = body.split_at_mut(at);
+        let (Some(Block::Table(_)), [Block::Paragraph(parting), rest @ ..]) = (before.last(), rest)
+        else {
+            continue;
+        };
+        let low = super::body::low(false).format.line_exact;
+        if !parting.content.is_empty()
+            || parting.format.line_exact != low
+            || parting.format.page_break_before != Some(false)
+        {
+            continue;
+        }
+        if ends.contains(&(at + 1)) {
+            parting.format.space_before = Some(0);
+        } else if let Some(Block::Paragraph(next)) = rest.first_mut()
+            && super::body::in_effect(next, styles, |f| f.page_break_before) == Some(true)
+        {
+            parting.format.space_before = Some(0);
+            parting.format.page_break_before = Some(true);
+            next.format.page_break_before = Some(false);
+        }
+    }
 }
 
 /// Moves half of what the lines of each cell's text have beyond it between
@@ -1991,6 +2072,85 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
         }
         draft.columns = columns;
     }
+}
+
+/// Has the last cell of a template's grid take in the line the template
+/// sets right below it, such as a question's total (D-1923-1). Word keeps no
+/// line below a table on the page of the table's last lines where a row
+/// breaks across pages: it can only keep the whole row with it. In the cell,
+/// `keep-with-next` on the paragraph before it does.
+///
+/// `closing` is the block written from the draft `first` on, and `before`
+/// the one before it. Only where the line stands in the cell where it stands
+/// below the grid: set at the end, without a box of its own, and the grid
+/// without lines or a fill, its last cell at its end. In a grid whose rows
+/// have set heights, the line stays below.
+pub(super) fn take_closing(cx: &mut Cx<'_>, before: &TextBlock, closing: &TextBlock, first: usize) {
+    fn grid(block: &TextBlock) -> Option<&TextBlock> {
+        if let Some(TableRole::Grid { .. }) = block.table {
+            return Some(block);
+        }
+        match block.children.last()? {
+            TextFlow::Block(last) if last.part.is_some() => grid(last),
+            _ => None,
+        }
+    }
+    // Pieces of one template.
+    if before.part.is_none() || closing.part.is_none() || closing.span != before.span {
+        return;
+    }
+    let Some(grid) = grid(before) else {
+        return;
+    };
+    let props = cx.props;
+    let is = |block: &TextBlock, name: &str, word: &str| match block
+        .style
+        .value(props, props.builtin(name))
+    {
+        Some(Value::Keyword(k)) => k.as_str() == word,
+        _ => false,
+    };
+    let plain = |block: &TextBlock| {
+        let look = CellLook::of(&BlockBox::for_office(&block.style, props, block.span));
+        look == CellLook::default()
+    };
+    let text = matches!(closing.children.as_slice(), [TextFlow::Paragraph(_)]);
+    if !text || !is(closing, "align", "end") || !plain(closing) || !plain(grid) {
+        return;
+    }
+    let one = cx.drafts.len() == first + 1;
+    // The first of the tables that end there: the others stand in its cell.
+    let index = (cx.tables.drafts.iter()).position(|t| {
+        t.as_ref()
+            .is_some_and(|t| t.end == first && t.closing.is_none())
+    });
+    let Some(table) = index
+        .filter(|_| one)
+        .and_then(|k| cx.tables.drafts[k].as_mut())
+    else {
+        return;
+    };
+    let Some(row) = table.rows.last() else {
+        return;
+    };
+    let breaks = !row.cant_split && row.min_height.is_none() && !table.keep_next;
+    let open = row.cells.last().is_some_and(|cell| {
+        cell.merge == RowMerge::None
+            && cell.format.borders.is_none()
+            && cell.format.shading.is_none()
+    });
+    if !breaks || !open || table.look.borders != TableBorders::default() {
+        return;
+    }
+    table.closing = Some(first);
+    table.end = first + 1;
+    let id = cx.id(closing.span, closing.location);
+    cx.report_direct(
+        "keep-with-next",
+        closing,
+        DirectReason::NoStyleEquivalent,
+        id,
+    );
 }
 
 /// Where the drafts of the cells of table `index` end.
@@ -2494,6 +2654,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         columns,
         rows,
         end: cx.drafts.len(),
+        closing: None,
         keep_next: false,
     });
 }

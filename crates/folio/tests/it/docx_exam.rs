@@ -805,3 +805,104 @@ fn a_mark_scheme_answer_that_ends_in_a_list_has_the_same_frame() {
     assert_eq!(framed.len(), 1, "{framed:?}");
     assert!(framed[0].contains("w:styleId=\"Answer\""), "{framed:?}");
 }
+
+#[test]
+fn a_question_s_total_ends_its_table_and_keeps_with_its_last_lines() {
+    // #1923: Word keeps no paragraph below a table with the end of a row
+    // that breaks, so the total is the last line of the question's cell and
+    // the paragraph before it keeps with it (D-1923-1).
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let document = built.document();
+        let all = paragraphs(document);
+        let mut totals = 0;
+        for (at, total) in all.iter().enumerate() {
+            if !text_of(total).starts_with("(Total for Question") {
+                continue;
+            }
+            totals += 1;
+            assert!(all[at - 1].contains("<w:keepNext/>"), "{}", all[at - 1]);
+            assert!(!total.contains("<w:keepNext/>"), "{total}");
+            // The space below it stands below the table: in the cell, Word
+            // would want room for it at the foot of a page.
+            assert!(total.contains("w:after=\"0\""), "{total}");
+            let end = document.find(total).unwrap() + total.len();
+            let rest = document[end..].trim_start_matches("</w:p>");
+            assert!(rest.starts_with("</w:tc></w:tr></w:tbl><w:p>"), "{variant}");
+            let below = all[at + 1];
+            assert_eq!(text_of(below), "");
+            assert!(!below.contains("w:before=\"0\""), "{below}");
+            assert!(!below.contains("<w:keepNext/>"), "{below}");
+        }
+        assert_eq!(totals, 7, "{variant}");
+    }
+}
+
+#[test]
+fn a_total_keeps_with_a_table_that_ends_its_question() {
+    // #1923: the last row of the table keeps with the total, whole.
+    let mut world = project("acceptance");
+    let source = "#question(marks: 2)[Stem.\n\n\
+                  #grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n]\n";
+    world.set_source("main.fol", source).unwrap();
+    let built = build(&world, "exam");
+    let all = paragraphs(built.document());
+    let at = |text: &str| all.iter().position(|p| text_of(p) == text).unwrap();
+    let kept = |text: &str| all[at(text)].contains("<w:keepNext/>");
+    assert!(kept("c") && kept("d"), "{all:?}");
+    assert!(!kept("a") && !kept("b"), "{all:?}");
+    let total = all[at("(Total for Question 1: 2 marks)")];
+    let document = built.document();
+    let end = document.find(total).unwrap() + total.len();
+    let rest = document[end..].trim_start_matches("</w:p>");
+    assert!(rest.starts_with("</w:tc></w:tr></w:tbl>"));
+}
+
+#[test]
+fn a_total_over_a_rule_of_its_own_stays_below_the_table() {
+    // #1923: a box with lines of its own is as wide as the page's text,
+    // which the question's cell is not.
+    let built = build(&project("classtest"), "test");
+    let document = built.document();
+    let total = document.find("(Total for Question 1 = 3 marks)").unwrap();
+    let before = &document[..total];
+    assert!(before.rfind("</w:tbl>") > before.rfind("<w:tbl>"));
+}
+
+#[test]
+fn nothing_below_a_question_s_table_fills_a_page_of_its_own() {
+    // #1923: where the document ends the page after a question, the space
+    // below its table would stand on an empty page when the table fills
+    // its own: the paragraph there takes none, and starts the next page.
+    let mut world = project("acceptance");
+    let source = "#question(marks: 1)[One.]\n\n#question(marks: 1)[Two.]\n\n\
+                  = After\n\n#question(marks: 1)[Three.]\n";
+    world.set_source("main.fol", source).unwrap();
+    let sheet = "question { break-before: page; } heading { break-before: page; }";
+    world.set_source("styles/paper.fsty", sheet).unwrap();
+    let built = build(&world, "exam");
+    let document = built.document();
+    let breaks = document.matches("<w:pageBreakBefore/>").count();
+    let mut below = Vec::new();
+    for part in document.split("</w:tbl>").skip(1) {
+        below.push(part.split("</w:p>").next().unwrap());
+    }
+    assert_eq!(below.len(), 3, "{document}");
+    for paragraph in &below {
+        assert!(paragraph.contains("w:before=\"0\""), "{paragraph}");
+        assert!(paragraph.contains("w:line=\"20\""), "{paragraph}");
+    }
+    assert!(below[0].contains("<w:pageBreakBefore/>"), "{}", below[0]);
+    assert!(below[1].contains("<w:pageBreakBefore/>"), "{}", below[1]);
+    assert!(below[2].contains("<w:pageBreakBefore w:val=\"0\"/>"));
+    // One for each new page: before Two, After and Three.
+    assert_eq!(breaks, 3, "{document}");
+    // The heading below the second table no longer breaks the page itself.
+    let all = paragraphs(document);
+    let heading = all.iter().find(|p| text_of(p) == "After").unwrap();
+    assert!(
+        heading.contains("<w:pageBreakBefore w:val=\"0\"/>"),
+        "{heading}"
+    );
+}

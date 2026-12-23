@@ -641,10 +641,18 @@ impl<'a> Cx<'a> {
         if over {
             self.answer(block);
         }
-        for child in children {
+        for (at, child) in children.iter().enumerate() {
             match child {
                 TextFlow::Paragraph(index) => self.indexed(*index),
-                TextFlow::Block(child) => self.block(child),
+                TextFlow::Block(child) => {
+                    let first = self.drafts.len();
+                    self.block(child);
+                    if let Some(TextFlow::Block(before)) =
+                        at.checked_sub(1).and_then(|b| children.get(b))
+                    {
+                        super::tables::take_closing(self, before, child, first);
+                    }
+                }
             }
         }
         self.place = place;
@@ -3825,14 +3833,14 @@ fn clear_wraps(
 }
 
 /// Keeps the empty paragraph between two tables that meet with the second
-/// where the first is kept with what follows it (#1065): its last row's
-/// paragraphs keep with the next.
+/// where the first is kept with what follows it (#1065): the last paragraph
+/// of a cell of its last row keeps with the next.
 fn keep_spacers(body: &mut [Block]) {
     let kept = |block: &Block| match block {
         Block::Table(table) => table.rows.last().is_some_and(|row| {
             row.cells
                 .iter()
-                .flat_map(|c| &c.content)
+                .filter_map(|c| c.content.last())
                 .any(|b| matches!(b, Block::Paragraph(p) if p.format.keep_next == Some(true)))
         }),
         _ => false,
@@ -4493,7 +4501,10 @@ const TWIP: i64 = folio_ooxml::content::EMU_PER_PT / 20;
 
 /// The space a paragraph keeps after it, by its own format or its style's
 /// and the styles that style is based on, in twentieths of a point.
-fn space_after(paragraph: &Paragraph, styles: &[folio_ooxml::docx::ParagraphStyle]) -> u32 {
+pub(super) fn space_after(
+    paragraph: &Paragraph,
+    styles: &[folio_ooxml::docx::ParagraphStyle],
+) -> u32 {
     in_effect(paragraph, styles, |format| format.space_after).unwrap_or(0)
 }
 
