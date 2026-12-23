@@ -15,10 +15,12 @@
 //! told, since another field or content of another namespace stands in it,
 //! the part is refused.
 
+use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use quick_xml::XmlVersion;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
 
@@ -97,122 +99,236 @@ fn kind(rel: &TemplateRel) -> &str {
     rel.kind.rsplit('/').next().unwrap_or(&rel.kind)
 }
 
-/// Checks an image that is copied: its relationships, and what an SVG
-/// drawing names.
-pub(crate) fn check_image(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
-    check_rels(part)?;
-    match part.name.to_ascii_lowercase().ends_with(".svg") {
-        true => check_svg(part, limits),
-        false => Ok(()),
-    }
+/// The check of a template's parts.
+pub(crate) struct Check {
+    limits: Limits,
+    /// What the drawing data of all its shapes may still unpack to.
+    left: Cell<u64>,
 }
 
-/// Checks that an SVG drawing holds all it shows, as Folio's own do.
-fn check_svg(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
-    // Within the limit on nesting.
-    walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
-    let malformed = || TemplateError::Malformed(part.name.clone());
-    let linked = |at: &str| refused(part, format!("linked content at `{}`", shown(at)));
-    let text = std::str::from_utf8(&part.bytes).map_err(|_| malformed())?;
-    let mut reader = quick_xml::Reader::from_str(text);
-    // A style sheet's text, which other events may split.
-    let mut style = String::new();
-    loop {
-        match reader.read_event().map_err(|_| malformed())? {
-            Event::Start(start) | Event::Empty(start) => {
-                let link = start.local_name().as_ref() == "a";
-                for attribute in start.attributes().with_checks(false) {
-                    let attribute = attribute.map_err(|_| malformed())?;
-                    if attribute.key.as_namespace_binding().is_some() {
-                        continue;
-                    }
-                    let name = attribute.key.local_name();
-                    // A value with an entity of the drawing's own is not
-                    // read, so it may name nothing.
-                    let read = attribute.normalized_value(XmlVersion::Implicit1_0);
-                    let known = read.is_ok();
-                    let value = read.unwrap_or(attribute.value.clone());
-                    let names = matches!(name.as_ref(), "href" | "src" | "srcset") && !link;
-                    if names && (leads_out(&value) || !known) {
-                        return Err(linked(&value));
-                    }
-                    if let Some(at) = css_address(&value) {
-                        return Err(linked(at));
-                    }
-                }
-            }
-            Event::Text(text) => style.push_str(&text.xml10_content()),
-            Event::CData(text) => style.push_str(&text.xml10_content()),
-            Event::End(_) => {
-                if let Some(at) = css_address(&style) {
-                    return Err(linked(at));
-                }
-                style.clear();
-            }
-            Event::PI(instruction) if instruction.target() == "xml-stylesheet" => {
-                return Err(linked(instruction.content().trim()));
-            }
-            Event::Eof => return Ok(()),
-            _ => {}
+impl Check {
+    pub(crate) fn new(limits: Limits) -> Self {
+        Self {
+            limits,
+            left: Cell::new(limits.unpacked_bytes),
         }
     }
+
+    /// Checks an XML part that is copied: its relationships and its markup.
+    pub(crate) fn part(&self, part: &TemplatePart) -> Result<(), TemplateError> {
+        check_rels(part)?;
+        self.markup(part, false)
+    }
+
+    /// Checks an image that is copied: its relationships, and what it names
+    /// where it is an SVG drawing, whatever its file's name.
+    pub(crate) fn image(&self, part: &TemplatePart) -> Result<(), TemplateError> {
+        check_rels(part)?;
+        let start = part.bytes.trim_ascii_start();
+        // Markup, or text that starts with a mark of its encoding, which no
+        // picture of pixels does.
+        let marks: [&[u8]; 4] = [b"<", b"\xEF\xBB\xBF", b"\xFF\xFE", b"\xFE\xFF"];
+        match marks.iter().any(|mark| start.starts_with(mark)) {
+            true => self.svg(part),
+            false => Ok(()),
+        }
+    }
+
+    /// Checks that an SVG drawing holds all it shows, as Folio's own do.
+    fn svg(&self, part: &TemplatePart) -> Result<(), TemplateError> {
+        // Within the limit on nesting.
+        walk(&part.bytes, &part.name, self.limits, |_, _, _| {})?;
+        let malformed = || TemplateError::Malformed(part.name.clone());
+        let linked = |at: &str| refused(part, format!("linked content at `{}`", shown(at)));
+        let text = std::str::from_utf8(&part.bytes).map_err(|_| malformed())?;
+        let mut reader = quick_xml::Reader::from_str(text);
+        // An element's text, which may be a style sheet's.
+        let mut style = String::new();
+        loop {
+            match reader.read_event().map_err(|_| malformed())? {
+                Event::Start(start) | Event::Empty(start) => {
+                    let link = start.local_name().as_ref() == "a";
+                    for attribute in start.attributes().with_checks(false) {
+                        let attribute = attribute.map_err(|_| malformed())?;
+                        // A drawing program writes namespaces as entities of
+                        // the drawing's own, which stand nowhere else.
+                        if attribute.key.as_namespace_binding().is_some() {
+                            continue;
+                        }
+                        let value = attribute
+                            .normalized_value(XmlVersion::Implicit1_0)
+                            .map_err(|_| malformed())?;
+                        let names = match attribute.key.local_name().as_ref() {
+                            "href" => !link,
+                            "src" | "srcset" | "base" => true,
+                            _ => false,
+                        };
+                        if names && leads_out(&value) {
+                            return Err(linked(&value));
+                        }
+                        if let Some(at) = css_address(&value) {
+                            return Err(linked(&at));
+                        }
+                    }
+                }
+                Event::Text(text) => style.push_str(&text.xml10_content()),
+                Event::CData(text) => style.push_str(&text.xml10_content()),
+                Event::GeneralRef(name) => push_reference(&mut style, &name, malformed)?,
+                Event::End(_) => {
+                    if let Some(at) = css_address(&style) {
+                        return Err(linked(&at));
+                    }
+                    style.clear();
+                }
+                Event::PI(instruction) if instruction.target() == "xml-stylesheet" => {
+                    return Err(linked(instruction.content().trim()));
+                }
+                Event::Decl(decl) => check_encoding(&decl, malformed)?,
+                Event::Eof => return Ok(()),
+                _ => {}
+            }
+        }
+    }
+
+    /// Checks the drawing that a VML shape carries beside its own
+    /// (`o:gfxdata`): a package in base 64, which Word reads the shape
+    /// from. It is copied as it is, so nothing in it goes unread.
+    fn drawing_data(&self, part: &TemplatePart, data: &str) -> Result<(), TemplateError> {
+        let limits = Limits {
+            unpacked_bytes: self.left.get(),
+            ..self.limits
+        };
+        let check = || -> Result<(), TemplateError> {
+            let bytes = base64(data).ok_or(TemplateError::NotZip)?;
+            let mut archive = Archive::open(&bytes, limits)?;
+            for i in 0..archive.zip.len() {
+                let name = archive.zip.name_for_index(i).and_then(Result::ok);
+                let name = name.ok_or(TemplateError::NotZip)?.into_owned();
+                let inner = archive.part(&name)?;
+                self.left.set(limits.unpacked_bytes - archive.unpacked);
+                let lower = name.to_ascii_lowercase();
+                match lower.rsplit('.').next() {
+                    Some("rels") => {
+                        self.markup(&inner, true)?;
+                        plain_relationships(&inner, limits)?;
+                        check_rels(&TemplatePart {
+                            rels: parse_rels(&inner.bytes, "", &name, limits, &mut 0)?,
+                            ..inner
+                        })?;
+                    }
+                    Some("xml") => self.markup(&inner, true)?,
+                    Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "emf")
+                    | Some("wmf" | "svg") => self.image(&inner)?,
+                    _ if name.ends_with('/') => {}
+                    _ => return Err(TemplateError::Malformed(name)),
+                }
+            }
+            Ok(())
+        };
+        check().map_err(|error| match error {
+            TemplateError::Outside { what, .. } => refused(part, what),
+            TemplateError::Limit(what) => TemplateError::Limit(what),
+            _ => refused(part, "a shape whose drawing data cannot be read".to_owned()),
+        })
+    }
 }
 
-/// The address a style names that leads out of the drawing, in `url(..)`
-/// or `@import`.
-fn css_address(style: &str) -> Option<&str> {
+/// Checks that the relationships of a part that is copied as it is read
+/// the same to every reader: with no attribute of another namespace.
+fn plain_relationships(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
+    let mut plain = true;
+    walk(&part.bytes, &part.name, limits, |_, start, _| {
+        plain &= start
+            .attributes()
+            .with_checks(false)
+            .flatten()
+            .all(|a| a.key.prefix().is_none() || a.key.as_namespace_binding().is_some());
+    })?;
+    match plain {
+        true => Ok(()),
+        false => Err(TemplateError::Malformed(part.name.clone())),
+    }
+}
+
+/// Checks that a part is declared to be in the encoding it is read in: in
+/// another, a reader that follows the declaration would read other markup.
+fn check_encoding(
+    decl: &BytesDecl<'_>,
+    malformed: impl Fn() -> TemplateError,
+) -> Result<(), TemplateError> {
+    match decl.encoding() {
+        Some(Ok(encoding)) if !encoding.eq_ignore_ascii_case("utf-8") => Err(malformed()),
+        Some(Err(_)) => Err(malformed()),
+        _ => Ok(()),
+    }
+}
+
+/// Puts the text of a character or entity reference after `text`. One of a
+/// document's own entities cannot be read.
+fn push_reference(
+    text: &mut String,
+    name: &BytesRef<'_>,
+    malformed: impl Fn() -> TemplateError,
+) -> Result<(), TemplateError> {
+    match name.resolve_char_ref().map_err(|_| malformed())? {
+        Some(c) => text.push(c),
+        None => {
+            text.push_str(quick_xml::escape::resolve_predefined_entity(name).ok_or_else(malformed)?)
+        }
+    }
+    Ok(())
+}
+
+/// The longest address read in a style.
+const ADDRESS: usize = 2_048;
+
+/// The address a style names that leads out of the drawing, in `url(..)`,
+/// or what of it may name one in another way.
+fn css_address(style: &str) -> Option<String> {
+    let style = css_text(style);
     let lower = style.to_ascii_lowercase();
-    if let Some(at) = lower.find("@import") {
-        return Some(&style[at..]);
+    let names = ["@import", "image-set(", "src("];
+    if let Some(at) = names.iter().find_map(|name| lower.find(name)) {
+        return Some(style[at..].chars().take(ADDRESS).collect());
     }
     lower.match_indices("url(").find_map(|(at, url)| {
-        let rest = &style[at + url.len()..];
-        let rest = rest.trim_start_matches([' ', '\t', '\r', '\n', '"', '\'']);
-        leads_out(rest.split([')', '"', '\'']).next().unwrap_or(rest))
-            .then(|| rest.split(')').next().unwrap_or(rest))
+        let address: String = style[at + url.len()..]
+            .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
+            .chars()
+            .take(ADDRESS)
+            .take_while(|c| !matches!(c, ')' | '"' | '\''))
+            .collect();
+        leads_out(&address).then_some(address)
     })
 }
 
-/// Checks the drawing that VML carries beside its own (`o:gfxdata`): a
-/// package in base 64, which Word reads the shape from.
-fn check_drawing_data(
-    part: &TemplatePart,
-    data: &str,
-    limits: Limits,
-) -> Result<(), TemplateError> {
-    let unreadable = || refused(part, "a shape whose drawing data cannot be read".to_owned());
-    let limits = Limits {
-        unpacked_bytes: limits.unpacked_bytes.min(16 << 20),
-        ..limits
-    };
-    let check = || -> Result<(), TemplateError> {
-        let bytes = base64(data).ok_or(TemplateError::NotZip)?;
-        let mut archive = Archive::open(&bytes, limits)?;
-        let names: Vec<String> = (0..archive.zip.len())
-            .filter_map(|i| archive.zip.name_for_index(i)?.ok().map(|n| n.into_owned()))
-            .collect();
-        for name in names {
-            let lower = name.to_ascii_lowercase();
-            if lower.ends_with(".rels") {
-                let rels = archive.read(&name)?.unwrap_or_default();
-                check_rels(&TemplatePart {
-                    rels: parse_rels(&rels, "", &name, limits, &mut 0)?,
-                    name,
-                    bytes: Vec::new(),
-                })?;
-            } else if lower.ends_with(".xml") && !lower.ends_with("[content_types].xml") {
-                check_markup(&archive.part(&name)?, limits, true)?;
-            } else if lower.ends_with(".svg") {
-                check_svg(&archive.part(&name)?, limits)?;
-            }
+/// A style's text with its escapes (`\75` for `u`) read.
+fn css_text(style: &str) -> Cow<'_, str> {
+    if !style.contains('\\') {
+        return Cow::Borrowed(style);
+    }
+    let mut out = String::with_capacity(style.len());
+    let mut chars = style.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
         }
-        Ok(())
-    };
-    check().map_err(|error| match error {
-        TemplateError::Outside { what, .. } => refused(part, what),
-        TemplateError::Limit(what) => TemplateError::Limit(what),
-        _ => unreadable(),
-    })
+        let mut code = 0;
+        let mut digits = 0;
+        while digits < 6
+            && let Some(digit) = chars.peek().and_then(|c| c.to_digit(16))
+        {
+            code = code * 16 + digit;
+            digits += 1;
+            chars.next();
+        }
+        if digits > 0 {
+            chars.next_if(|c| c.is_whitespace());
+            out.push(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// Reads base 64, with the white space Word breaks its lines with.
@@ -260,76 +376,61 @@ fn check_rels(part: &TemplatePart) -> Result<(), TemplateError> {
     Ok(())
 }
 
-/// Checks an XML part that is copied: its relationships and its markup.
-pub(crate) fn check_part(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
-    check_rels(part)?;
-    check_markup(part, limits, false)
-}
-
-/// Checks a part's markup. `inner` says that the part is in the drawing
-/// data of another's shape, where Word writes no such data again.
-fn check_markup(part: &TemplatePart, limits: Limits, inner: bool) -> Result<(), TemplateError> {
-    // Within the limit on nesting, which the rest relies on.
-    walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
-    let malformed = || TemplateError::Malformed(part.name.clone());
-    let text = std::str::from_utf8(&part.bytes).map_err(|_| malformed())?;
-    let mut reader = NsReader::from_str(text);
-    let mut open = Open::default();
-    let mut fields = Fields::default();
-    let external = part.rels.iter().filter(|r| r.external);
-    let cx = Cx {
-        part,
-        limits,
-        inner,
-        external: external
-            .map(|r| (r.id.as_str(), r.target.as_str()))
-            .collect(),
-    };
-    loop {
-        let event = reader.read_event().map_err(|_| malformed())?;
-        match event {
-            Event::Start(ref start) | Event::Empty(ref start) => {
-                let element = cx.element(&reader, start, &open, &mut fields)?;
-                if matches!(event, Event::Start(_)) {
-                    open.push(element);
-                } else if element.is(TEXT_BOX) {
-                    fields.leave_story().map_err(|what| refused(part, what))?;
+impl Check {
+    /// Checks a part's markup. `inner` says that the part is in the drawing
+    /// data of another's shape, where Word writes no such data again.
+    fn markup(&self, part: &TemplatePart, inner: bool) -> Result<(), TemplateError> {
+        // Within the limit on nesting, which the rest relies on.
+        walk(&part.bytes, &part.name, self.limits, |_, _, _| {})?;
+        let malformed = || TemplateError::Malformed(part.name.clone());
+        let text = std::str::from_utf8(&part.bytes).map_err(|_| malformed())?;
+        let mut reader = NsReader::from_str(text);
+        let mut open = Open::default();
+        let mut fields = Fields::default();
+        let external = part.rels.iter().filter(|r| r.external);
+        let cx = Cx {
+            check: self,
+            part,
+            inner,
+            external: external
+                .map(|r| (r.id.as_str(), r.target.as_str()))
+                .collect(),
+        };
+        loop {
+            let event = reader.read_event().map_err(|_| malformed())?;
+            match event {
+                Event::Start(ref start) | Event::Empty(ref start) => {
+                    let element = cx.element(&reader, start, &open, &mut fields)?;
+                    if matches!(event, Event::Start(_)) {
+                        open.push(element);
+                    } else if element.is(TEXT_BOX) {
+                        fields.leave_story().map_err(|what| refused(part, what))?;
+                    }
                 }
+                Event::End(_) => {
+                    let ended = open.pop().ok_or_else(malformed)?;
+                    fields.end_text(&open, &ended);
+                    if ended.is(TEXT_BOX) {
+                        fields.leave_story().map_err(|what| refused(part, what))?;
+                    }
+                }
+                Event::Text(text) => fields.text(&open, &text.xml10_content()),
+                Event::CData(text) => fields.text(&open, &text.xml10_content()),
+                Event::GeneralRef(name) => {
+                    let mut text = String::new();
+                    push_reference(&mut text, &name, malformed)?;
+                    fields.text(&open, &text);
+                }
+                // Office refuses a part with a document type, whose entities
+                // could spell anything.
+                Event::DocType(_) => return Err(malformed()),
+                Event::Decl(decl) => check_encoding(&decl, malformed)?,
+                Event::Eof => break,
+                _ => {}
             }
-            Event::End(_) => {
-                let ended = open.pop().ok_or_else(malformed)?;
-                fields.end_text(&open, &ended);
-                if ended.is(TEXT_BOX) {
-                    fields.leave_story().map_err(|what| refused(part, what))?;
-                }
-            }
-            Event::Text(text) => fields.text(&open, &text.xml10_content()),
-            Event::CData(text) => fields.text(&open, &text.xml10_content()),
-            Event::GeneralRef(name) => match name.resolve_char_ref().map_err(|_| malformed())? {
-                Some(c) => fields.text(&open, c.encode_utf8(&mut [0; 4])),
-                None => {
-                    let text = quick_xml::escape::resolve_predefined_entity(&name);
-                    fields.text(&open, text.ok_or_else(malformed)?);
-                }
-            },
-            // Office refuses a part with a document type, whose entities
-            // could spell anything; and one in another encoding than its
-            // bytes would read otherwise there than here.
-            Event::DocType(_) => return Err(malformed()),
-            Event::Decl(decl) => {
-                if let Some(encoding) = decl.encoding()
-                    && !encoding
-                        .map_err(|_| malformed())?
-                        .eq_ignore_ascii_case("utf-8")
-                {
-                    return Err(malformed());
-                }
-            }
-            Event::Eof => break,
-            _ => {}
         }
+        fields.finish().map_err(|what| refused(part, what))
     }
-    fields.finish().map_err(|what| refused(part, what))
 }
 
 /// The namespaces the check tells apart.
@@ -432,8 +533,8 @@ impl Open {
 
 /// What the check of a part's elements reads.
 struct Cx<'a> {
+    check: &'a Check,
     part: &'a TemplatePart,
-    limits: Limits,
     inner: bool,
     /// The addresses of the part's external relationships, by their ids.
     external: BTreeMap<&'a str, &'a str>,
@@ -483,20 +584,30 @@ impl Cx<'_> {
                         return Err(linked(target));
                     }
                 }
-                (Space::Vml, "src" | "althref" | "href") if leads_out(&value) => {
-                    let filled = matches!(element.name.as_str(), "imagedata" | "fill" | "stroke");
-                    if name != "href" || filled {
-                        return Err(linked(&value));
+                (Space::Vml, "src" | "althref") if names_file(&value) => {
+                    return Err(linked(&value));
+                }
+                (Space::Vml, "href") => {
+                    let picture = matches!(element.name.as_str(), "imagedata" | "fill" | "stroke");
+                    let address = value.trim();
+                    if picture && names_file(address) {
+                        return Err(linked(address));
                     }
-                    if !web_address(value.trim()) {
-                        return Err(refuse(link_to(&value)));
+                    if !picture
+                        && !address.is_empty()
+                        && !address.starts_with('#')
+                        && !web_address(address)
+                    {
+                        return Err(refuse(link_to(address)));
                     }
                 }
+                // A video's page, which plays in the document.
+                (_, "embeddedHtml") => return Err(linked(&value)),
                 (Space::Vml, "gfxdata") if !value.is_empty() => {
                     if self.inner {
                         return Err(refuse("a shape within a shape's drawing data".to_owned()));
                     }
-                    check_drawing_data(self.part, &value, self.limits)?;
+                    self.check.drawing_data(self.part, &value)?;
                 }
                 (Space::Word, "instr") if element.name == "fldSimple" => {
                     codes.push(value.into_owned());
@@ -535,20 +646,27 @@ impl Cx<'_> {
     }
 }
 
-/// Whether an address in VML leads out of the document: not a place in it,
-/// data, or a part of a message (`cid:`), and not a bare file name, which
-/// contacts nothing.
-fn leads_out(address: &str) -> bool {
-    let address = address.trim_start_matches(|c: char| c <= ' ');
+/// Whether the address of a picture in VML names a file elsewhere: not a
+/// bare file name, which old files keep of a picture they hold.
+fn names_file(address: &str) -> bool {
+    leads_out(address) || !own_data(address) && address.contains(['/', '\\'])
+}
+
+/// Whether an address is data, a place in the document, or a part of a
+/// message (`cid:`).
+fn own_data(address: &str) -> bool {
     let scheme = |s: &str| {
         address
             .get(..s.len())
             .is_some_and(|a| a.eq_ignore_ascii_case(s))
     };
-    !address.starts_with('#')
-        && !scheme("cid:")
-        && !scheme("data:")
-        && (address.starts_with(['/', '\\']) || address.contains(':'))
+    address.starts_with('#') || scheme("cid:") || scheme("data:")
+}
+
+/// Whether an address leads out of the file that names it.
+fn leads_out(address: &str) -> bool {
+    let address = address.trim_start_matches(|c: char| c <= ' ');
+    !own_data(address) && (address.starts_with(['/', '\\']) || address.contains(':'))
 }
 
 /// How many ways text with tracked changes is read: as it stands, without
@@ -825,6 +943,10 @@ mod tests {
         }
     }
 
+    fn check_part(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
+        Check::new(limits).part(part)
+    }
+
     /// What a header of this content is refused for.
     fn refusal(content: &str) -> Option<String> {
         match check_part(
@@ -964,7 +1086,9 @@ mod tests {
         );
         assert!(refusal(&field(&made)).is_some());
         assert_eq!(refusal(r#"<v:shape href="https://a.org/"/>"#), None);
+        assert_eq!(refusal(r##"<v:shape href="#top"/>"##), None);
         assert!(refusal(r#"<v:shape href="file:///x"/>"#).is_some());
+        assert!(refusal(r#"<v:shape href="notes.docx"/>"#).is_some());
         let of = |target: &str| {
             check_part(
                 &part(&format!("{HEAD}</w:hdr>"), &[target]),
@@ -1005,6 +1129,8 @@ mod tests {
         for bad in [
             r#"<v:imagedata src="http://a.org/x.png"/>"#,
             r#"<v:imagedata o:href="http://a.org/x.png"/>"#,
+            r#"<v:imagedata src="..\x.png"/>"#,
+            r#"<x:webVideoPr embeddedHtml="&lt;iframe/&gt;"/>"#,
             r#"<v:fill o:althref="//server/x"/>"#,
             r#"<v:stroke src="\\server\x"/>"#,
         ] {
@@ -1049,7 +1175,7 @@ mod tests {
                 data.push_str("&#xA;");
             }
         }
-        while data.replace("&#xA;", "").len() % 4 != 0 {
+        while !data.replace("&#xA;", "").len().is_multiple_of(4) {
             data.push('=');
         }
         format!(r#"<v:shape o:gfxdata="{data}"/>"#)
@@ -1076,6 +1202,25 @@ mod tests {
         let blip = r#"<a xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:link="rId1"/>"#;
         assert!(refusal(&shape(&[(name, &web), ("drs/shapexml.xml", blip)])).is_some());
         assert!(refusal(r#"<v:shape o:gfxdata="UEsD"/>"#).is_some());
+        // Nothing in it goes unread, and nothing in it is disguised.
+        assert!(refusal(&shape(&[("drs/shape.dat", "<a/>")])).is_some());
+        let disguised = rels("image", "https://a.org/x.png")
+            .replace("Id=", r#"xmlns:x="urn:x" x:TargetMode="Internal" Id="#);
+        assert!(refusal(&shape(&[(name, &disguised)])).is_some());
+        // All a template's drawing data shares one limit.
+        let one = shape(&[("drs/shapexml.xml", &format!("<a>{:600}</a>", ""))]);
+        let of = |shapes: &str| {
+            let limits = Limits {
+                unpacked_bytes: 1_000,
+                ..Limits::default()
+            };
+            check_part(&part(&format!("{HEAD}{shapes}</w:hdr>"), &[]), limits)
+        };
+        assert_eq!(of(&one), Ok(()));
+        assert!(matches!(
+            of(&format!("{one}{one}")),
+            Err(TemplateError::Limit(_))
+        ));
     }
 
     #[test]
@@ -1085,14 +1230,15 @@ mod tests {
                 r#"<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg" xmlns:l="http://www.w3.org/1999/xlink">{inside}</svg>"#
             );
             let mut image = part(&svg, &[]);
-            image.name = "word/media/crest.svg".into();
-            check_image(&image, Limits::default())
+            image.name = "word/media/crest.png".into();
+            Check::new(Limits::default()).image(&image)
         };
         for ok in [
             r##"<use l:href="#a"/><path fill="url(#b)" style="mask:url('#c')"/>"##,
             r#"<image href="data:image/png;base64,AAAA"/>"#,
             r#"<a href="https://a.org/"><text>http://a.org/</text></a>"#,
             "<style>.a { fill: url(#b) }</style>",
+            r"<text>C:\temp &amp; more</text>",
         ] {
             assert_eq!(of(ok), Ok(()), "{ok}");
         }
@@ -1103,12 +1249,35 @@ mod tests {
             "<style>@import 'http://a.org/x.css';</style>",
             "<style><![CDATA[a { fill: url(http://a.org/x) }]]></style>",
             r#"<?xml-stylesheet href="http://a.org/x.css"?>"#,
+            "<style>a { fill: url&#40;http://a.org/x) }</style>",
+            r"<style>a { fill: \75 r\l(http://a.org/x) }</style>",
+            "<style>a { fill: image-set('http://a.org/x' 1x) }</style>",
+            r#"<g xml:base="http://a.org/"><image href="x.png"/></g>"#,
         ] {
             assert!(
                 matches!(of(bad), Err(TemplateError::Outside { .. })),
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn an_svg_image_that_reads_two_ways_is_malformed() {
+        for svg in [
+            r#"<!DOCTYPE svg [<!ENTITY u "url(http://a.org/x)">]><svg><path style="&u;"/></svg>"#,
+            r#"<!DOCTYPE svg [<!ENTITY u "url(http://a.org/x)">]><svg><style>&u;</style></svg>"#,
+            r#"<?xml version="1.0" encoding="utf-7"?><svg/>"#,
+        ] {
+            assert!(matches!(
+                Check::new(Limits::default()).image(&part(svg, &[])),
+                Err(TemplateError::Malformed(_))
+            ));
+        }
+        // A picture of pixels is not read.
+        assert_eq!(
+            Check::new(Limits::default()).image(&part("GIF89a<", &[])),
+            Ok(())
+        );
     }
 
     #[test]

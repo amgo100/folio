@@ -19,6 +19,7 @@ use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 
 use crate::deck::Frame;
+use crate::outside::Check;
 
 /// The limits a template is read within.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,7 +278,7 @@ pub(crate) fn size_text(n: u64) -> String {
 pub(crate) struct Archive {
     pub(crate) zip: zip::ZipArchive<Cursor<Vec<u8>>>,
     limits: Limits,
-    unpacked: u64,
+    pub(crate) unpacked: u64,
     /// The relationships left out because they point outside the package.
     pub(crate) external: usize,
 }
@@ -432,9 +433,10 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         })
         .cloned()
         .collect();
-    crate::outside::check_part(&master, limits)?;
+    let check = Check::new(limits);
+    check.part(&master)?;
     for layout in &layouts {
-        crate::outside::check_part(&layout.part, limits)?;
+        check.part(&layout.part)?;
     }
     let mut owned: Vec<TemplatePart> = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -448,8 +450,8 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         }
         let part = archive.part(&rel.target)?;
         match rel.kind.ends_with("/theme") || part.name.to_ascii_lowercase().ends_with(".xml") {
-            true => crate::outside::check_part(&part, limits)?,
-            false => crate::outside::check_image(&part, limits)?,
+            true => check.part(&part)?,
+            false => check.image(&part)?,
         }
         queue.extend(part.rels.iter().filter(|r| !r.external).cloned());
         owned.push(part);

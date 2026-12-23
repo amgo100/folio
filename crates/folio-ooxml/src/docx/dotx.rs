@@ -52,7 +52,7 @@ use super::tables::TableStyle;
 use super::{Block, Docx, Inline, Paragraph};
 use crate::ns;
 use crate::opc::{Error, Package, PartId, RelId};
-use crate::outside::{check_image, check_part};
+use crate::outside::Check;
 use crate::report::{ExportReport, ReportStyleKind, StyleOrigin};
 use crate::template::{
     Archive, Limits, TemplateError, TemplatePart, TemplateRel, attr, local, relationship_id, walk,
@@ -354,6 +354,7 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         .target
         .clone();
     let document = archive.part(&main)?;
+    let check = Check::new(limits);
     let mut dotx = Dotx {
         macros: archive.has_macros(),
         ..Dotx::default()
@@ -438,12 +439,12 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
     };
     if let Some(name) = related("styles") {
         let part = archive.part(&name)?;
-        dotx.styles = Some(read_styles(part, limits)?);
+        dotx.styles = Some(read_styles(part, limits, &check)?);
     }
     if let Some(name) = related("theme") {
         let part = archive.part(&name)?;
         dotx.theme_fonts = theme_fonts(&part, limits)?;
-        check_part(&part, limits)?;
+        check.part(&part)?;
         dotx.theme = Some(part);
     }
     if let Some(name) = related("numbering") {
@@ -454,7 +455,7 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         if scan_numbering(&part.bytes).is_none() {
             return Err(TemplateError::Malformed(part.name.clone()).into());
         }
-        check_part(&part, limits)?;
+        check.part(&part)?;
         dotx.numbering = Some(part);
     }
 
@@ -485,9 +486,9 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         }
         let part = archive.part(&name)?;
         if furniture_parts.contains(&name) {
-            check_part(&part, limits)?;
+            check.part(&part)?;
         } else {
-            check_image(&part, limits)?;
+            check.image(&part)?;
         }
         for rel in &part.rels {
             if rel.external {
@@ -516,7 +517,7 @@ fn on(start: &BytesStart<'_>) -> bool {
 }
 
 /// Reads a styles part: checks its root and reads its styles.
-fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxError> {
+fn read_styles(part: TemplatePart, limits: Limits, check: &Check) -> Result<DotxStyles, DotxError> {
     let mut root_ok = false;
     let mut first = true;
     let mut styles: Vec<DotxStyle> = Vec::new();
@@ -593,7 +594,7 @@ fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxErr
     if !root_ok {
         return Err(DotxError::Styles(part.name));
     }
-    check_part(&part, limits)?;
+    check.part(&part)?;
     // The ids a writer names, and a name for a style without one.
     styles.retain(|s| !s.id.is_empty());
     for style in &mut styles {
