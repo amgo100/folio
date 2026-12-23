@@ -1241,7 +1241,52 @@ fn a_closing_line_does_not_move_breaks_far_above_it_or_part_a_number() {
     );
 }
 
-/// A task shown as hidden content breaks across pages as the task does
+/// A row whose cells' lines drift apart still breaks between them: only
+/// the last line keeps with the total.
+#[test]
+fn a_closing_line_leaves_the_other_breaks_of_its_row_free() {
+    let notes = "render task { body: stack(grid(strong(\"1\"), slot(), \
+                 \"n n n n n n n n n n n n n n n n n n n n n n n n n n n n n n\", \
+                 columns: 8mm 1fr 15mm)) box(\"(Total)\"); }\n\
+                 task { leading: 1.31em; }";
+    let body = "One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.";
+    for pages in tasks(notes, body, 10..60) {
+        assert!(pages[0].iter().any(|l| l == "One."), "{pages:?}");
+    }
+}
+
+/// A task that opens a column set keeps its total with its last line too.
+#[test]
+fn a_closing_line_is_kept_in_a_column_set() {
+    let main = "#element task(total: bool = true) { kind: block\n body: blocks }\n\n\
+                #task[One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.]";
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\n[components]\nmulticol = {}\n";
+    for height in (60..180).step_by(4) {
+        let mut world = World::new(manifest).unwrap();
+        let style = format!(
+            "{PAGE}{TASK}page {{ page-size: 100mm {height}mm; }}\n\
+             task {{ columns: 2; column-fill: auto; }}"
+        );
+        world.set_source("main.fsty", &style).unwrap();
+        world.set_source("main.fol", main).unwrap();
+        // The total, and what stands in its column on its page.
+        let pages = pages(&world);
+        let runs: Vec<_> = pages.pages.iter().map(page_runs).collect();
+        let with = (runs.iter())
+            .find(|runs| runs.iter().any(|(_, l)| l == "(Total)"))
+            .unwrap();
+        let (six, _) = (with.iter().find(|(_, l)| l == "Six."))
+            .unwrap_or_else(|| panic!("{height}: {runs:?}"));
+        let (total, _) = with.iter().find(|(_, l)| l == "(Total)").unwrap();
+        assert!(
+            (total.x - six.x).to_pt().abs() < 60.0 && total.y > six.y,
+            "{height}: {runs:?}"
+        );
+    }
+}
+
+/// A task, or its total, shown as hidden content breaks across pages as the task does
 /// where it is shown: what follows it is at the same place.
 #[test]
 fn hidden_content_keeps_its_closing_line() {
@@ -1265,6 +1310,11 @@ fn hidden_content_keeps_its_closing_line() {
         assert_eq!(
             after("", height),
             after("whole { display: hidden; }", height),
+            "{height}"
+        );
+        assert_eq!(
+            after("", height),
+            after("task > box { display: hidden; }", height),
             "{height}"
         );
     }

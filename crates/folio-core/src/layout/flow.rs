@@ -4593,10 +4593,7 @@ impl Builder<'_> {
                     }
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
-                    let closes = !child.shows()
-                        && n.checked_sub(1)
-                            .and_then(|n| block.children.get(n))
-                            .is_some_and(|above| closes_grid(above, b));
+                    let closes = self.closes_grid(&block.children[..n], b, &child);
                     let start = self.items.len();
                     // One that joins a paragraph built before it is not a
                     // block of its own.
@@ -4842,6 +4839,24 @@ impl Builder<'_> {
         }
         over.shift(leaves.len(), above, !nested);
         above
+    }
+
+    /// Whether `line`, whose box is `boxed`, is a line that a render
+    /// template sets right below a grid of its own that ends `above`, such
+    /// as a question's total (SPEC §5.3, D-1939-1): both are blocks the
+    /// template of one element makes, and `line` holds one paragraph and
+    /// draws no box, or keeps the space of such a line.
+    fn closes_grid(&self, above: &[TextFlow], line: &TextBlock, boxed: &BlockBox) -> bool {
+        let Some(TextFlow::Block(above)) = above.last() else {
+            return false;
+        };
+        if line.part.is_none() || boxed.shows() || !ends_with_grid(above, line.span) {
+            return false;
+        }
+        let space = (self.space_at.get(&(line.location, line.part.clone())))
+            .and_then(|&index| self.text.spaces[index].measure.as_ref());
+        let shown = space.unwrap_or(line);
+        matches!(shown.children.as_slice(), [TextFlow::Paragraph(_)])
     }
 
     /// Keeps the line that closes a template, leaf `start`, with the last
@@ -5475,14 +5490,19 @@ impl Builder<'_> {
         builder
             .pending
             .push(Event::Open(content.clone(), Location::DETACHED));
-        for child in block.children {
+        for (n, child) in block.children.iter().enumerate() {
             match child {
                 TextFlow::Paragraph(i) => builder.paragraph(*i),
                 TextFlow::Block(b) if self.leaves_flow(b) => {}
                 TextFlow::Block(b) => {
                     let child = builder.child_box(&content, b);
                     let child = self.shared.block(child, self.now);
+                    let closes = builder.closes_grid(&block.children[..n], b, &child);
+                    let start = builder.items.len();
                     builder.block(b, child);
+                    if closes {
+                        builder.close_grid(start, b.span);
+                    }
                 }
             }
         }
@@ -7123,31 +7143,17 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
     out.extend(std::mem::take(&mut flow.beside).into_iter().map(|b| b.note));
 }
 
-/// Whether `line` is a line that a render template sets right below a grid
-/// of its own that ends `above`, such as a question's total (SPEC §5.3,
-/// D-1939-1): both are blocks the template of one element makes, and `line`
-/// holds one paragraph.
-fn closes_grid(above: &TextFlow, line: &TextBlock) -> bool {
-    let mut above = above;
-    loop {
-        let TextFlow::Block(block) = above else {
-            return false;
-        };
-        if block.part.is_none()
-            || block.span != line.span
-            || block.location.source != line.location.source
-        {
-            return false;
-        }
-        if matches!(block.table, Some(TableRole::Grid { .. })) {
-            break;
-        }
-        let Some(last) = block.children.last() else {
-            return false;
-        };
-        above = last;
+/// Whether `block` ends with a grid that the template of the element at
+/// `span` makes, in blocks of the template or not.
+fn ends_with_grid(block: &TextBlock, span: Span) -> bool {
+    if block.part.is_none() || block.span != span {
+        return false;
     }
-    line.part.is_some() && matches!(line.children.as_slice(), [TextFlow::Paragraph(_)])
+    match (&block.table, block.children.last()) {
+        (Some(TableRole::Grid { .. }), _) => true,
+        (_, Some(TextFlow::Block(last))) => ends_with_grid(last, span),
+        _ => false,
+    }
 }
 
 /// Adds the cost of a break inside block `b` to `out`.
