@@ -662,6 +662,18 @@ async function run(): Promise<void> {
       const s = (await state(window))!;
       return s.text !== boxed && s.text?.includes("#shape") === false && s.laidOut;
     }, 30_000), "Delete takes the selected part away");
+    // Its own baseline (#965): the toolbar's Baseline, a click at the arrow's height.
+    await page(window, `(async () => { ${pointer}
+      const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
+      const tail = g.parts.find((p) => p.element === "arrow").points[0].page;
+      document.querySelector('.drawing-tools button[data-tool="baseline"]').click();
+      send("pointerdown", g.page, tail.x, tail.y);
+      send("pointerup", g.page, tail.x, tail.y);
+    })()`);
+    check(await until("the baseline is written", async () => {
+      const s = (await state(window))!;
+      return s.text?.includes("#draw(unit: 1cm, baseline: 0)[") === true && s.laidOut;
+    }, 30_000), "a click with the Baseline tool writes the drawing's baseline");
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
     check(await page<boolean>(window, "window.folioStudio.drawing?.open === false"), "Escape closes the drawing");
