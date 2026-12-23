@@ -970,9 +970,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         for object in cx.missing_in(block, &in_cells) {
                             let location = object.location;
                             cx.over.insert(location);
-                            if matches!(cx.shown(location), Shown::Visible(_))
-                                && let Some(missing) = cx.missing(object, &fonts)
-                            {
+                            let shown = matches!(cx.shown(location), Shown::Visible(_));
+                            if let Some(area) = area {
+                                in_areas.push((area, location, shown));
+                            }
+                            if !shown {
+                                placed.push(location);
+                            } else if let Some(missing) = cx.missing(object, &fonts) {
                                 cx.drawn.insert(location);
                                 let around = [None, Some(block.location)];
                                 cx.opened.entry(location).or_insert(around);

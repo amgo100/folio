@@ -621,6 +621,38 @@ fn a_box_in_a_figures_table_stands_over_its_cell() {
     assert_eq!(xml.matches("one to come</a:t>").count(), 1, "{xml}");
 }
 
+/// Such a box in the area beside the body's leaves the body's text where it
+/// is without the image.
+#[test]
+fn a_box_in_another_area_leaves_the_body_its_place() {
+    let sheet = "figure { slide-role: picture; slide-area: aside; } grid { pptx-grid: table; }\n\
+                 slide-layout \"Two\" { title: area(5%, 5%, 42%, 15%); \
+                 body: area(5%, 45%, 42%, 45%); aside: area(53%, 5%, 42%, 85%); }\n\
+                 slide { slide-layout: \"Two\"; }";
+    let top = |cell: &str| {
+        let main = format!(
+            "#slide[\n  == Areas\n  Beside it.\n\n  #figure[\n  #grid[\n  #cell[One]\n  \
+             #cell[{cell}]\n  ]\n  ][The table]\n]\n"
+        );
+        let xml = part(&world(&main, sheet), Target::Pptx, "ppt/slides/slide1.xml");
+        assert_eq!(
+            xml.contains("missing image"),
+            cell.contains("#image"),
+            "{xml}"
+        );
+        let before = xml.split("Beside it.").next().unwrap();
+        let shape = &before[before.rfind("<p:sp>").expect("the body")..];
+        let space = shape.split("<a:spcBef>").nth(1).map(str::to_owned);
+        let at = shape
+            .split("<a:off ")
+            .nth(1)
+            .and_then(|s| s.split("/>").next());
+        (at.map(str::to_owned), space)
+    };
+    let boxed = "#image(\"a.png\", alt: \"one to come\", width: 60pt)";
+    assert_eq!(top(boxed), top("Two"));
+}
+
 /// On a baseline grid in Word, the line of the box is whole grid lines, as
 /// that of a picture is.
 #[test]
