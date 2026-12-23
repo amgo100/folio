@@ -650,8 +650,8 @@ the limits of SPEC §14.1 and §15:
   project that is open and laid out, the reference document to Word
   (`docx-export`) and a deck of 40 slides to PowerPoint (`pptx-export`),
   with the same in a fresh world beside them (`docx-full`, `pptx-full`).
-  A scenario whose runs have taken 20 seconds stops there, after five runs
-  at least, and says so;
+  Unless `--iterations` is given, a scenario whose runs have taken 20
+  seconds stops there, after five runs at least, and says so;
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full
@@ -740,8 +740,8 @@ peak memory were run alone, apart from these. The 95th percentiles:
 | --- | --- | --- | --- | --- | --- |
 | Typing, the core's display list | `typing-fast` | 2.3 / 2.0 ms | 5 ms | 10 ms | met |
 | Typing, keystroke to the painted page | Studio's smoke test, three runs | 24.6 / 26.2 / 24.2 ms | 33 ms | 50 ms | met |
-| Structural edit, a question in the exam | `structural-question` | 43.9 / 54.7 / 57.6 ms | 50 ms | 120 ms | over the target in runs 2 and 3 |
-| Structural edit, a figure in 100 pages | `structural-figure` | **7,108 / 6,206 / 6,401 ms** | 50 ms | 120 ms | **over the limit** |
+| Structural edit, a question in the exam | `structural-question` | 40.1 / 48.1 / 54.5 ms | 50 ms | 120 ms | at the target: over it in run 3 |
+| Structural edit, a figure in 100 pages | `structural-figure` | **6,073 / 6,939 / 6,198 ms** | 50 ms | 120 ms | **over the limit** |
 | Edit in a paragraph, preview repaint | `watch-paint` | 43.9 / 40.7 ms | 30 ms | 80 ms | over the target |
 | Reflowing edit, first visible page | `reflow-first` | 74.7 / 72.5 / 55.1 ms | 150 ms | 600 ms | met |
 | Re-balance of one column set | `rebalance` | 2.4 / 2.3 / 1.6 ms | 2 ms | 10 ms | at the target: met in run 3 only |

@@ -9,7 +9,8 @@
 //! It reports three tables:
 //!
 //! - the scenarios: each runs once to warm up, then `N` times (20 by
-//!   default; fewer, at least five, once its runs have taken 20 s), and its 95th percentile is compared with its bounds. The
+//!   default; without `--iterations`, a scenario stops after five or more
+//!   once its runs have taken 20 s), and its 95th percentile is compared with its bounds. The
 //!   M1 exit check, the preview updated within 80 ms of an edit, is
 //!   `watch-edit`: the acceptance exam of the test corpus served by `folio watch`'s
 //!   preview ([`folio_preview`]), an edit written to disk, and the time
@@ -1587,7 +1588,8 @@ fn stage_times(prepared: Prepared) -> [Duration; STAGES.len()] {
 }
 
 /// A scenario whose timed runs have taken this long stops before it has
-/// made all its iterations, once it has made [`FEWEST_RUNS`].
+/// made all its iterations, once it has made [`FEWEST_RUNS`], unless
+/// `--iterations` asks for them.
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
 
 /// The runs a slow scenario makes at least ([`LONG_ENOUGH`]).
@@ -1762,6 +1764,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let mut iterations = 20;
+    // Whether `--iterations` was given: then every scenario makes them all.
+    let mut all_iterations = false;
     let mut keystrokes = 40;
     let mut check = false;
     let mut only: Vec<String> = Vec::new();
@@ -1782,7 +1786,10 @@ fn main() -> ExitCode {
                 }
                 continue;
             }
-            "--iterations" => &mut iterations,
+            "--iterations" => {
+                all_iterations = true;
+                &mut iterations
+            }
             "--keystrokes" => &mut keystrokes,
             _ => {
                 eprintln!(
@@ -1838,7 +1845,9 @@ fn main() -> ExitCode {
         bury();
         let mut times: Vec<Duration> = Vec::new();
         while times.len() < iterations
-            && (times.len() < FEWEST_RUNS || times.iter().sum::<Duration>() < LONG_ENOUGH)
+            && (all_iterations
+                || times.len() < FEWEST_RUNS
+                || times.iter().sum::<Duration>() < LONG_ENOUGH)
         {
             let prepared = (scenario.setup)();
             let start = Instant::now();

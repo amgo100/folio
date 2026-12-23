@@ -63,12 +63,7 @@ pub fn editor_pages(world: &World, variant: Option<&Name>) -> Box<dyn Any> {
     {
         handles.set_in_text(&text);
     }
-    let key = BuildKey {
-        variant: variant.cloned(),
-        version: None,
-        target,
-    };
-    let overrides = folio::overrides(world, [key]).expect("not cancelled");
+    let overrides = folio::overrides(world, [pdf_build(variant)]).expect("not cancelled");
     let fonts = folio::fonts(world).expect("not cancelled");
     let caret_map = CaretMap::with_fonts(world, &fragments, &fonts);
     let caret = caret_map.to_json();
@@ -88,11 +83,25 @@ fn encoded(page: &Fragment) -> Vec<u8> {
     wire::encode(&DisplayList::from_fragment(page))
 }
 
-/// Lays a build out before an edit, as it stands when its pages are shown.
+/// Lays a build out before an edit and runs every query [`editor_pages`]
+/// reads, so that the edit finds the project as it is when its pages are
+/// shown. The caret map, the handles and the index are not memoised, so
+/// making them here would change nothing.
 fn laid_out(world: &World, variant: Option<&Name>) {
     let pages = folio::pages(world, Target::Pdf, variant).expect("not cancelled");
     assert!(pages.is_some(), "the build is laid out");
+    folio::overrides(world, [pdf_build(variant)]).expect("not cancelled");
     folio::fonts(world).expect("not cancelled");
+    folio::svg_fonts(world, Target::Pdf, variant).expect("not cancelled");
+}
+
+/// The PDF build of a variant.
+fn pdf_build(variant: Option<&Name>) -> BuildKey {
+    BuildKey {
+        variant: variant.cloned(),
+        version: None,
+        target: Target::Pdf,
+    }
 }
 
 /// The question [`insert_question`] inserts.
