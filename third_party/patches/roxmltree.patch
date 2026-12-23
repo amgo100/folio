@@ -1,7 +1,7 @@
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 04:01:56.188815171 +0000
-@@ -0,0 +1,24 @@
++++ b/FOLIO.md	2026-12-23 04:17:05.213313488 +0000
+@@ -0,0 +1,25 @@
 +# roxmltree 0.21.3, patched for Folio
 +
 +This is the crates.io release of `roxmltree` 0.21.3
@@ -19,7 +19,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  `MAX_WORK` (2^25) more, the document is `Error::WorkLimitReached`. The
 +  release compares up to 65,535 attributes of an element with each other,
 +  which takes six seconds for each such element, and lets references outside
-+  other entities give any amount of text. `ParsingOptions::work` tells the
++  other entities give any amount of text. A document has at most
++  `MAX_ATTRIBUTES` (2^24). `ParsingOptions::work` tells the
 +  caller how much of `MAX_WORK` a document took, malformed or not, so that
 +  `usvg` can add up the drawings nested in one.
 +
@@ -28,7 +29,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parse.rs b/src/parse.rs
 --- a/src/parse.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parse.rs	2026-12-23 04:01:56.189930179 +0000
++++ b/src/parse.rs	2026-12-23 04:17:05.214475377 +0000
 @@ -1,13 +1,14 @@
  use alloc::string::{String, ToString};
  use alloc::{vec, vec::Vec};
@@ -99,7 +100,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
          }
      }
  }
-@@ -404,6 +424,50 @@
+@@ -404,6 +424,54 @@
      }
  }
  
@@ -108,6 +109,10 @@ diff -ruN a/src/parse.rs b/src/parse.rs
 +/// element may have about 8,000 attributes, and a drawing's entities give
 +/// 32 MiB.
 +pub const MAX_WORK: u64 = 1 << 25;
++
++/// Folio: the most attributes of a document, which take about a gigabyte
++/// (Folio's SPEC §14.3, #1851).
++pub const MAX_ATTRIBUTES: usize = 1 << 24;
 +
 +/// Folio: the work allowed for each byte of the text. An element of 60
 +/// attributes, of ten bytes or more each, takes less.
@@ -150,7 +155,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
  struct TempAttributeData<'input> {
      prefix: &'input str,
      local: &'input str,
-@@ -564,6 +628,7 @@
+@@ -564,6 +632,7 @@
      parent_id: NodeId,
      tag_name: TagNameSpan<'input>,
      loop_detector: LoopDetector,
@@ -158,7 +163,17 @@ diff -ruN a/src/parse.rs b/src/parse.rs
      doc: Document<'input>,
  }
  
-@@ -688,6 +753,11 @@
+@@ -663,7 +732,8 @@
+     let attributes_capacity = memchr_iter(b'=', text.as_bytes())
+         .count()
+         .min(text.len() / 5)
+-        .min(u32::MAX as usize);
++        // Folio: within limits (#1851).
++        .min(MAX_ATTRIBUTES);
+ 
+     // Init document.
+     let mut doc = Document {
+@@ -688,6 +758,11 @@
          .push_ns(Some(NS_XML_PREFIX), StringStorage::Borrowed(NS_XML_URI))?;
  
      let allow_dtd = opt.allow_dtd;
@@ -170,7 +185,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
  
      let mut ctx = Context {
          opt,
-@@ -700,6 +770,7 @@
+@@ -700,6 +775,7 @@
          parent_id: NodeId::new(0),
          tag_name: TagNameSpan::new_null(),
          loop_detector: LoopDetector::default(),
@@ -178,7 +193,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
          doc,
      };
  
-@@ -819,6 +890,10 @@
+@@ -819,6 +895,10 @@
              }
          }
  
@@ -189,7 +204,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
          // Check for duplicated namespaces.
          let own_ns = ctx.namespace_start_idx..ctx.doc.namespaces.tree_order.len();
          if ctx.doc.namespaces.exists(own_ns, Some(local)) {
-@@ -843,7 +918,9 @@
+@@ -843,7 +923,9 @@
              return Err(Error::UnexpectedXmlnsUri(pos));
          }
  
@@ -199,7 +214,19 @@ diff -ruN a/src/parse.rs b/src/parse.rs
          if ctx.doc.namespaces.exists(own_ns, None) {
              let pos = ctx.doc.text_pos_at(range.start);
              return Err(Error::DuplicatedNamespace(String::new(), pos));
-@@ -888,11 +965,18 @@
+@@ -854,6 +936,11 @@
+         #[cfg(not(feature = "positions"))]
+         let _ = (qname_len, eq_len);
+ 
++        // Folio: within limits (#1851).
++        if ctx.doc.attributes.len() + ctx.current_attributes.len() >= MAX_ATTRIBUTES {
++            return Err(Error::AttributesLimitReached);
++        }
++
+         ctx.current_attributes.push(TempAttributeData {
+             prefix,
+             local,
+@@ -888,11 +975,18 @@
          }
      }
  
@@ -219,7 +246,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
      match end_token {
          tokenizer::ElementEnd::Empty => {
              let tag_ns_idx = get_ns_idx_by_prefix(
-@@ -976,13 +1060,13 @@
+@@ -976,13 +1070,13 @@
  }
  
  impl Context<'_> {
@@ -235,7 +262,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
              }
  
              // An inherited binding is shadowed only by the element's own
-@@ -996,13 +1080,15 @@
+@@ -996,13 +1090,15 @@
                      .namespaces
                      .get(self.doc.namespaces.tree_order[i])
                      .name;
@@ -252,7 +279,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
      }
  }
  
-@@ -1033,6 +1119,8 @@
+@@ -1033,6 +1129,8 @@
              // always has no value.'
              None
          } else {
@@ -261,7 +288,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
              get_ns_idx_by_prefix(namespaces, attr.range.start, attr.prefix, &ctx.doc)?
          };
  
-@@ -1041,12 +1129,25 @@
+@@ -1041,12 +1139,25 @@
              local_name: attr.local,
          };
  
@@ -291,7 +318,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
              let pos = ctx.doc.text_pos_at(attr.range.start);
              return Err(Error::DuplicatedAttribute(attr.local.to_string(), pos));
          }
-@@ -1081,7 +1182,7 @@
+@@ -1081,7 +1192,7 @@
      let mut is_as_is = false; // TODO: explain
      let mut stream = Stream::from_substr(ctx.doc.text, range.clone());
      while !stream.at_end() {
@@ -300,7 +327,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
              NextChunk::Byte(c) => {
                  if is_as_is {
                      text_buffer.push_raw(c);
-@@ -1181,7 +1282,28 @@
+@@ -1181,7 +1292,28 @@
      Text(StrSpan<'a>),
  }
  
@@ -330,7 +357,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
      debug_assert!(!stream.at_end());
  
      // Safe, because we already checked that stream is not at the end.
-@@ -1193,10 +1315,8 @@
+@@ -1193,10 +1325,8 @@
          let start = stream.pos();
          match stream.consume_reference() {
              Some(Reference::Char(ch)) => Ok(NextChunk::Char(ch)),
@@ -343,7 +370,7 @@ diff -ruN a/src/parse.rs b/src/parse.rs
                  .ok_or_else(|| {
                      let pos = stream.gen_text_pos_from(start);
                      Error::UnknownEntityReference(name.into(), pos)
-@@ -1262,11 +1382,11 @@
+@@ -1262,11 +1392,11 @@
                      }
                  }
              }

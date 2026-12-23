@@ -154,7 +154,8 @@ fn parse_xml_node_children<'input>(
     doc: &mut Document<'input>,
     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
 ) -> Result<(), Error> {
-    for node in parent.children() {
+    // Folio: within limits, as `use` reads them again (#1851).
+    for node in parent.children().take_while(|_| folio_work::step(1)) {
         parse_xml_node(
             node,
             origin,
@@ -412,6 +413,10 @@ pub(crate) fn parse_svg_element<'input>(
     if doc.nodes.len() > 1_000_000 {
         return Err(Error::NodesLimitReached);
     }
+    // Folio: with those that `use` copies (#1851).
+    if doc.attrs.len() > roxmltree::MAX_ATTRIBUTES {
+        return Err(Error::AttributesLimitReached);
+    }
 
     let node_id = doc.append(
         parent_id,
@@ -611,6 +616,8 @@ fn parse_svg_use_element<'input>(
     for link_child in link
         .descendants()
         .skip(1)
+        // Folio: within limits, as each `use` searches again (#1851).
+        .take_while(|_| folio_work::step(1))
         .filter(|n| n.has_tag_name((SVG_NS, "use")))
     {
         if let Some(link2) = resolve_href(link_child, id_map) {

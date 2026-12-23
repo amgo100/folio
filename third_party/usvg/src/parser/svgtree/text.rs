@@ -5,6 +5,7 @@
 
 use roxmltree::Error;
 
+use super::super::folio_work;
 use super::{AId, Document, EId, NodeId, NodeKind, SvgNode};
 
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
@@ -104,7 +105,11 @@ fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
     let id = svgtypes::IRI::from_str(href).ok()?.0;
 
     // Find linked element in the original tree.
-    let node = xml.descendants().find(|n| n.attribute("id") == Some(id))?;
+    // Folio: within limits, as each `tref` searches again (#1851).
+    let node = xml
+        .descendants()
+        .take_while(|n| folio_work::step(1 + n.attributes().len() as u64 / 8))
+        .find(|n| n.attribute("id") == Some(id))?;
 
     // `tref` should be linked to an SVG element.
     super::parse::parse_tag_name(node)?;
@@ -118,8 +123,11 @@ fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
     // for text nodes in element children therefore we will get duplicates.
     let text: String = node
         .descendants()
+        .take_while(|_| folio_work::step(1))
         .filter(|n| n.is_text())
         .filter_map(|n| n.text())
+        // Folio: each `tref` copies the text (#1851).
+        .take_while(|text| folio_work::take(text.len() as u64 / 4))
         .collect();
     if text.is_empty() { None } else { Some(text) }
 }

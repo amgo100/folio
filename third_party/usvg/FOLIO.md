@@ -57,7 +57,8 @@ carries a comment that starts with `Folio:`.
   `src/parser/paint_server.rs`, `src/parser/filter.rs`,
   `src/parser/marker.rs`, `src/parser/style.rs`, `src/parser/switch.rs`,
   `src/parser/text.rs`, `src/parser/units.rs`, `src/parser/svgtree/mod.rs`,
-  `src/parser/svgtree/parse.rs`, `src/text/flatten.rs`: limits on what
+  `src/parser/svgtree/parse.rs`, `src/parser/svgtree/text.rs`,
+  `src/text/flatten.rs`: limits on what
   reading a drawing takes, as its masks, patterns, clip paths, filters and
   markers can use each other (Folio's SPEC §14.3, D-1814-1). A meter of the
   thread, shared with the drawings nested in the one read, counts the
@@ -70,9 +71,11 @@ carries a comment that starts with `Folio:`.
   nothing more is converted, and the drawing is `Error::TooMuchWork`. A COLR
   glyph's drawing has limits of its
   own and a meter of its own. A compressed drawing decompresses to at most
-  256 MiB. The work of parsing a nested drawing's XML and the attributes past
-  64 of an element that `use` shows again count too, and a drawing has at most
-  4,000,000 XML nodes (#1851).
+  256 MiB. The work of parsing a nested drawing's XML, the attributes past
+  64 of an element that `use` shows again, the elements that `use` and `tref`
+  search and the text that `tref` copies count too; a drawing has at most
+  4,000,000 XML nodes and, with the copies of `use`, 2^24 attributes; and one
+  nested in another is refused with it for its XML (#1851).
 - `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
   collect its paint servers, clip paths, masks and filters) visit what
   several nodes share once, and look up what they found by address, with the

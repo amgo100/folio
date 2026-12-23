@@ -15,7 +15,8 @@ Each changed place carries a comment that starts with `Folio:`.
   `MAX_WORK` (2^25) more, the document is `Error::WorkLimitReached`. The
   release compares up to 65,535 attributes of an element with each other,
   which takes six seconds for each such element, and lets references outside
-  other entities give any amount of text. `ParsingOptions::work` tells the
+  other entities give any amount of text. A document has at most
+  `MAX_ATTRIBUTES` (2^24). `ParsingOptions::work` tells the
   caller how much of `MAX_WORK` a document took, malformed or not, so that
   `usvg` can add up the drawings nested in one.
 

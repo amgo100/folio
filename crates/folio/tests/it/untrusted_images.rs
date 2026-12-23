@@ -1687,6 +1687,33 @@ fn attributes_and_entities_without_end() {
         &format!("<g id='u'{}/>", attributes(4_000)),
         &"<use href='#u'/>".repeat(20_000),
     ));
+    // As many copies of attributes as fill the memory, of a group shown by
+    // `use`.
+    let known = " x='' y='' rx='' ry='' cx='' cy='' r='' fx='' fy='' dx='' dy='' x1='' x2=''";
+    let known = format!("{known} y1='' y2='' width='' height='' opacity='' fill='' stroke=''");
+    let group = format!("<g id='u'>{}</g>", format!("<g{known}/>").repeat(1_000));
+    let message =
+        folio_core::image::read_image(svg(&group, &"<use href='#u'/>".repeat(900)).into())
+            .unwrap_err();
+    assert!(message.contains("too many attributes"), "{message}");
+    // A group of what is no part of SVG, searched for each `use`.
+    entangled(svg(
+        &format!("<g id='u'>{}</g>", "<x/>".repeat(50_000)),
+        &"<use href='#u'/>".repeat(20_000),
+    ));
+    // A text copied by each `tref`, or searched for.
+    let text = format!("<text id='z'>{}</text>", "x".repeat(500_000));
+    let references = "<tref href='#z'/>".repeat(3_000);
+    entangled(svg(&text, &format!("<text>{references}</text>")));
+    let references = "<tref href='#none'/>".repeat(20_000);
+    entangled(svg("", &format!("<text>{references}</text>")));
+
+    // One past the limit nested in another, which is not drawn without it.
+    let inner = base64(&svg("", &format!("<g{}/>", attributes(9_000))));
+    entangled(svg(
+        "",
+        &format!("<image width='9' height='9' href='data:image/svg+xml;base64,{inner}'/>"),
+    ));
     // Drawings nested in one, each within the limit, malformed or not.
     let nested = |inner: &[u8]| {
         let inner = base64(inner);

@@ -430,6 +430,10 @@ impl fmt::Debug for ParsingOptions<'_> {
 /// 32 MiB.
 pub const MAX_WORK: u64 = 1 << 25;
 
+/// Folio: the most attributes of a document, which take about a gigabyte
+/// (Folio's SPEC §14.3, #1851).
+pub const MAX_ATTRIBUTES: usize = 1 << 24;
+
 /// Folio: the work allowed for each byte of the text. An element of 60
 /// attributes, of ten bytes or more each, takes less.
 const WORK_PER_BYTE: u64 = 4;
@@ -728,7 +732,8 @@ fn parse<'input>(text: &'input str, opt: ParsingOptions<'input>) -> Result<Docum
     let attributes_capacity = memchr_iter(b'=', text.as_bytes())
         .count()
         .min(text.len() / 5)
-        .min(u32::MAX as usize);
+        // Folio: within limits (#1851).
+        .min(MAX_ATTRIBUTES);
 
     // Init document.
     let mut doc = Document {
@@ -930,6 +935,11 @@ fn process_attribute<'input>(
     } else {
         #[cfg(not(feature = "positions"))]
         let _ = (qname_len, eq_len);
+
+        // Folio: within limits (#1851).
+        if ctx.doc.attributes.len() + ctx.current_attributes.len() >= MAX_ATTRIBUTES {
+            return Err(Error::AttributesLimitReached);
+        }
 
         ctx.current_attributes.push(TempAttributeData {
             prefix,
