@@ -273,16 +273,20 @@ pub(in crate::layout) fn lay_alone(
     grid: Option<BaselineGrid>,
 ) -> Laid {
     let grid = leaf.over.map_or(grid, |over| over.grid);
-    // Over the lines of a space, or on a grid, its lines may stand further
-    // apart.
-    let spread = match (leaf.over, grid) {
-        (Some(over), _) => over.spread(line_count(&leaf.flow)),
-        // Each line, and each part of the container, moves down by less than
-        // a step, and columns made level take one more.
-        (None, Some(grid)) => grid.step * (2 * line_count(&leaf.flow) + 1) as f64,
-        (None, None) => Abs::zero(),
+    // On a slide's grid, as tall as it is there; over the lines of a space,
+    // its lines may stand further apart.
+    let on_grid = grid.filter(|_| leaf.over.is_none());
+    let height = match on_grid {
+        Some(_) => {
+            let column = lay_column(leaf, caches, width, Abs::inf(), true, top, grid);
+            column.fragment.size.height
+        }
+        None => {
+            let spread = |over: SetOver| over.spread(line_count(&leaf.flow));
+            leaf.height + leaf.over.map_or(Abs::zero(), spread)
+        }
     };
-    let mut room = leaf.height + spread + Abs::pt(1.0);
+    let mut room = height + Abs::pt(1.0);
     let lay = |room: Abs| {
         lay_container(
             leaf,
@@ -304,29 +308,28 @@ pub(in crate::layout) fn lay_alone(
     // The child flow's height leaves out the notes set at a region's foot:
     // where they find no room beside its content, it takes theirs too.
     let mut laid = lay(room);
-    // Notes and floats at a region's foot stand as far down as there is room
-    // for lines that the grid may move: then as tall as its content is on
-    // the grid as one column.
-    let at_foot = |laid: &Laid| laid.fragment.size.height >= room - Abs::pt(1.0);
-    let ample = match grid.filter(|_| leaf.over.is_none()) {
-        Some(_) if laid.as_ref().is_none_or(at_foot) => {
-            let column = lay_whole(leaf, caches, width, true, top, grid);
-            room = column.fragment.size.height + Abs::pt(1.0);
-            std::mem::replace(&mut laid, lay(room))
-        }
-        _ => None,
-    };
     if laid.as_ref().is_none_or(|laid| laid.notes_left) {
         let notes = notes_height(&leaf.flow);
         if notes > Abs::zero() {
-            laid = lay(room + notes).or(laid);
+            room += notes;
+            laid = lay(room).or(laid);
+        }
+    }
+    // The grid may move each line, and each part of the container, by a step
+    // more than in one column. Only as much as it needs: notes stand at the
+    // region's foot, and a set filled in order fills its first column first.
+    if let Some(grid) = on_grid {
+        let most = 2 * line_count(&leaf.flow) + 1;
+        let mut steps = 1;
+        while steps <= most && laid.as_ref().is_none_or(|laid| laid.notes_left) {
+            laid = lay(room + grid.step * steps as f64).or(laid);
+            steps *= 2;
         }
     }
     let laid = laid
-        .or(ample)
         // Its room is the height of the whole child flow.
         .map(|laid| Laid { read: None, ..laid })
-        .unwrap_or_else(|| lay_whole(leaf, caches, width, false, top, grid));
+        .unwrap_or_else(|| lay_whole(leaf, caches, width, top, grid));
     whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
 }
 
@@ -383,28 +386,51 @@ pub(super) fn whole(mut laid: Laid, over: Option<SetOver>) -> Laid {
 /// The whole of `leaf` as one column `width` wide, without its container:
 /// how a container is set inside a table cell or a note, whose flows are
 /// read whole, when the container does not fit it in one region as tall
-/// as its content set as one column. Its notes stand at its foot, or are
-/// left to the page with `page_notes`.
+/// as its content set as one column. Its notes stand below its content.
 fn lay_whole(
     leaf: &ContainerLeaf,
     caches: Caches<'_>,
     width: Abs,
+    top: bool,
+    grid: Option<BaselineGrid>,
+) -> Laid {
+    let lay = |height| lay_column(leaf, caches, width, height, false, top, grid);
+    let mut laid = lay(Abs::inf());
+    // Notes stand at the foot of the region, which one without an end lacks:
+    // in the lowest of regions ever taller that holds all of it.
+    if !laid.fragment.size.height.is_finite() {
+        let content = lay_column(leaf, caches, width, Abs::inf(), true, top, grid);
+        let content = content.fragment.size.height;
+        let mut more = notes_height(&leaf.flow) + Abs::pt(1.0);
+        for _ in 0..MAX_TALLER {
+            laid = lay(content + more);
+            if laid.resume.is_none() && !laid.notes_left {
+                break;
+            }
+            more = more * 2.0;
+        }
+    }
+    laid.resume = None;
+    laid.read = None;
+    laid
+}
+
+/// How many regions, each with twice the room for notes of the one before,
+/// [`lay_whole`] tries at most.
+const MAX_TALLER: usize = 24;
+
+/// `leaf` as one column `width` wide in a region `height` tall, without its
+/// container. Its notes stand at the region's foot, or are left out of it
+/// with `page_notes`.
+fn lay_column(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    width: Abs,
+    height: Abs,
     page_notes: bool,
     top: bool,
     grid: Option<BaselineGrid>,
 ) -> Laid {
-    // Its notes stand at the foot of a region as tall as its content and
-    // them.
-    let notes = match page_notes {
-        true => Abs::zero(),
-        false => notes_height(&leaf.flow),
-    };
-    let height = if notes > Abs::zero() {
-        let content = lay_whole(leaf, caches, width, true, top, grid);
-        content.fragment.size.height + notes + Abs::pt(1.0)
-    } else {
-        Abs::inf()
-    };
     let cx = Cx {
         leaf,
         caches,
@@ -421,11 +447,7 @@ fn lay_whole(
         read: ContainerRead::NONE,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
-    let size = Size::new(width, height);
-    let mut laid = fallback(cx, &flow, None, size);
-    laid.resume = None;
-    laid.read = None;
-    laid
+    fallback(cx, &flow, None, Size::new(width, height))
 }
 
 /// The earliest place in the child flow that a container's state holds,

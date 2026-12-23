@@ -18,8 +18,17 @@ slide-layout "Beside" {
   aside: area(66%, 31%, 28%, 61%);
 }
 
+slide-layout "Flow" {
+  title: area(6%, 6%, 88%, 14%);
+  body: area(6%, 24%, 88%, 68%);
+}
+
 slide {
   slide-layout: "Beside";
+}
+
+slide.flow {
+  slide-layout: "Flow";
 }
 
 heading {

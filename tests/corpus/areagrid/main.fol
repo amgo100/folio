@@ -44,8 +44,6 @@
     - Displacement
   ]
 
-  #figure[A force of 5 N to the left][A quantity with a direction.]
-
   #aside[
     #styled(class: "pair")[
       newton
@@ -56,5 +54,18 @@
 
       metre
     ]
+  ]
+]
+
+#slide(class: "flow")[
+  = A slide without areas
+
+  Its text flows, on the same grid as the areas of the others.
+
+  #styled(class: "pair")[
+    - Force
+    - Mass
+    - Velocity
+    - Energy
   ]
 ]

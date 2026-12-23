@@ -547,6 +547,10 @@ fn columns_in_an_area_stand_on_the_masters_grid() {
 fn notes_of_columns_in_an_area_stand_below_their_lines() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[components]\nmulticol = {}\n";
+    let long = "Some words that fill a few lines of a column of the set. ".repeat(4);
+    let long = format!("One.\n\n{long}#footnote[Noted.]\n\n{long}");
+    let table = "One.\n\n#note(class: \"wide\")[Across.#footnote[Noted.]]\n\n\
+                 #grid(column-tracks: (1fr,))[\n| Cell#footnote[Noted.] |\n]\n\nFour.";
     let sets = [
         ("auto", "One.#footnote[Noted.]\n\nTwo.\n\nThree.\n\nFour."),
         (
@@ -557,6 +561,8 @@ fn notes_of_columns_in_an_area_stand_below_their_lines() {
             "balance",
             "One.\n\nTwo.\n\n#note(class: \"wide\")[Across.#footnote[Noted.]]\n\nThree.\n\nFour.",
         ),
+        ("auto", &long),
+        ("balance", table),
     ];
     for (fill, set) in sets {
         let gap = |grid: &str| {
@@ -573,12 +579,41 @@ fn notes_of_columns_in_an_area_stand_below_their_lines() {
             let mut world = world(&style, &text);
             world.set_manifest(manifest).unwrap();
             let pages = pages(&world);
+            if set.contains("Four") {
+                at(&pages, 0, "Four");
+            }
             at(&pages, 0, "After").1 - at(&pages, 0, "One").1
         };
         let (with, without) = (gap("baseline-grid: 16pt;"), gap(""));
         // Six lines at most, each moved less than a step.
         assert!(with < without + 60.0, "{fill}: {with}, {without} without");
     }
+}
+
+/// A set filled in order in an area uses its second column on a grid as it
+/// does without one.
+#[test]
+fn a_set_filled_in_order_in_an_area_fills_its_columns_on_a_grid() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[components]\nmulticol = {}\n";
+    let long = "Some words that fill a few lines of a column of the set. ".repeat(5);
+    let last = |grid: &str| {
+        let style = DECK.replace(
+            "slide-size: 400pt 300pt;",
+            &format!("slide-size: 400pt 300pt; {grid}"),
+        ) + ".cols { columns: 2; column-gap: 20pt; column-fill: auto; }\n";
+        let text = format!(
+            "#slide[\n= Title\n\n#styled(class: \"cols\")[\nOne.\n\n{long}\n\nLast.\n]\n\n\
+             #note(class: \"timer\")[Minutes]\n]\n"
+        );
+        let mut world = world(&style, &text);
+        world.set_manifest(manifest).unwrap();
+        let pages = pages(&world);
+        at(&pages, 0, "Last").0 - at(&pages, 0, "One").0
+    };
+    // Without one, prose that is taller in columns than across them is set
+    // as one column; on the grid it takes the room it needs.
+    assert!(last("baseline-grid: 16pt;") > 100.0);
 }
 
 /// An edit that moves a set in its area, or the grid, sets it on the grid
