@@ -46,29 +46,76 @@ pub fn span(source: SourceRef) -> Span {
 /// node `span` gave, by the rules of the [module](self): exactly those
 /// bytes where the node's text is written as it is, else the whole node.
 /// `None` when the span is not of a node of this file (it is detached, of
-/// another file, or from another revision).
+/// another file, or from another revision). Every call looks the node up:
+/// for many parts of one node, make its [`NodeMap`] once.
 pub fn text_range(source: &Source, span: Span, within: Range<usize>) -> Option<Range<usize>> {
     let node = source.find(span)?;
-    let whole = node.range();
-    let text = source.text();
-    let exact = match node.kind() {
-        SyntaxKind::Text | SyntaxKind::Link => verbatim(whole.clone(), within),
-        SyntaxKind::Str => {
-            let written = text.get(whole.clone())?;
-            if written.len() >= 2 && !written.contains('\\') {
-                verbatim(whole.start + 1..whole.end - 1, within)
-            } else {
-                None
-            }
-        }
-        SyntaxKind::Raw => raw(&node, within),
-        _ => None,
-    };
-    Some(
+    Some(NodeMap::new(source, &node).range(source, within))
+}
+
+/// How the text that a source node gave maps to the bytes of its file, by
+/// the rules of the [module](self): what [`text_range`] finds out about the
+/// node, kept to answer for each of its glyphs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeMap {
+    /// The bytes of the whole node.
+    whole: Range<usize>,
+    written: Written,
+}
+
+/// Where a node's text is written as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Written {
+    /// Nowhere: every part of the text maps to the whole node.
+    Nowhere,
+    /// Over these bytes.
+    At(Range<usize>),
+    /// Over the lines of a `raw` element, joined by newlines.
+    Lines(Vec<Range<usize>>),
+}
+
+impl NodeMap {
+    /// The map of `node`, a node of `source`.
+    pub fn new(source: &Source, node: &LinkedNode<'_>) -> Self {
+        let whole = node.range();
+        let written = match node.kind() {
+            SyntaxKind::Text | SyntaxKind::Link => Written::At(whole.clone()),
+            SyntaxKind::Str => match source.text().get(whole.clone()) {
+                Some(text) if text.len() >= 2 && !text.contains('\\') => {
+                    Written::At(whole.start + 1..whole.end - 1)
+                }
+                _ => Written::Nowhere,
+            },
+            // A raw element's lines are the text nodes among its children.
+            SyntaxKind::Raw => Written::Lines(
+                node.children()
+                    .filter(|child| child.kind() == SyntaxKind::Text)
+                    .map(|child| child.range())
+                    .collect(),
+            ),
+            _ => Written::Nowhere,
+        };
+        Self { whole, written }
+    }
+
+    /// The bytes of the whole node.
+    pub fn whole(&self) -> &Range<usize> {
+        &self.whole
+    }
+
+    /// The bytes of `source`, the file the map was made from, that show the
+    /// bytes `within` of the node's text, as [`text_range`] answers.
+    pub fn range(&self, source: &Source, within: Range<usize>) -> Range<usize> {
+        let text = source.text();
+        let exact = match &self.written {
+            Written::Nowhere => None,
+            Written::At(base) => verbatim(base.clone(), within),
+            Written::Lines(lines) => in_lines(lines, within),
+        };
         exact
             .filter(|r| text.is_char_boundary(r.start) && text.is_char_boundary(r.end))
-            .unwrap_or(whole),
-    )
+            .unwrap_or_else(|| self.whole.clone())
+    }
 }
 
 /// The part `within` of text written as it is at `base`, if it lies in it.
@@ -77,19 +124,14 @@ fn verbatim(base: Range<usize>, within: Range<usize>) -> Option<Range<usize>> {
         .then(|| base.start + within.start..base.start + within.end)
 }
 
-/// The part `within` of a `raw` element's text: its lines, the text nodes
-/// among its children, joined by newlines (as the evaluator joins them).
+/// The part `within` of a `raw` element's text: its lines joined by
+/// newlines (as the evaluator joins them).
 /// A part that starts at a newline starts where its line ends; one that
 /// ends after a newline ends where the next line starts.
-fn raw(node: &LinkedNode<'_>, within: Range<usize>) -> Option<Range<usize>> {
-    let lines: Vec<Range<usize>> = node
-        .children()
-        .filter(|child| child.kind() == SyntaxKind::Text)
-        .map(|child| child.range())
-        .collect();
+fn in_lines(lines: &[Range<usize>], within: Range<usize>) -> Option<Range<usize>> {
     let map = |p: usize, end: bool| {
         let mut f = 0;
-        for line in &lines {
+        for line in lines {
             let e = f + line.len();
             if (!end && f <= p && p < e) || (end && f < p && p <= e) {
                 return Some(line.start + (p - f));
