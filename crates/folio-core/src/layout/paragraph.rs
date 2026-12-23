@@ -830,14 +830,18 @@ impl Prepared {
             };
             // A picture alone on its line is centred by its own centre, as
             // far as the slot has room (SPEC §7.1, D-965-3). Text hung in
-            // the margin takes no room beside it.
+            // the margin takes no room beside it, nor do anchors.
+            let paragraph = &input.shaped.paragraph;
+            let shown = paragraph.after_anchors(start.offset);
             let shown_end = (input.style.hung_from)
                 .filter(|_| !self.rtl)
-                .map_or(content_end, |from| content_end.min(from));
+                .map_or(content_end, |from| {
+                    paragraph.before_anchors(content_end.min(from))
+                });
             let own = (align == Align::Center && end.kind != BreakKind::Hyphenate)
-                .then(|| offsets.binary_search(&start.offset).ok())
+                .then(|| offsets.binary_search(&shown).ok())
                 .flatten()
-                .filter(|_| shown_end == start.offset + folio_text::OBJECT.len_utf8())
+                .filter(|_| shown_end == shown + folio_text::OBJECT.len_utf8())
                 .and_then(|i| input.objects.get(i)?.center());
             // What stands before it on the line: the indent, and the start
             // of the boxes around it.
@@ -846,7 +850,7 @@ impl Prepared {
                 (Some(_), false) => {
                     let indent = if index == 0 { params.indent } else { 0.0 };
                     let boxes = (input.boxes.iter())
-                        .filter(|b| b.range.start == start.offset)
+                        .filter(|b| b.range.start == shown)
                         .map(|b| b.start.to_pt());
                     indent + start.start_extra + boxes.sum::<f64>()
                 }

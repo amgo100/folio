@@ -1709,7 +1709,8 @@ fn starts_with_text(flow: &Flow) -> bool {
     flow.items.first().is_some_and(|item| match &item.leaf {
         Leaf::Paragraph(info) => {
             let text = info.shaped.text();
-            let words = text.len() - text.trim_start().len();
+            // Anchors before them draw nothing.
+            let words = (info.shaped.paragraph).after_anchors(text.len() - text.trim_start().len());
             let first = info.objects.iter().find(|o| o.at >= words);
             !first.is_some_and(|o| o.at == words && o.is_picture())
         }
