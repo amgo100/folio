@@ -452,6 +452,7 @@ export class StudioWindow {
       ask: (question, value) => this.askDialog.ask(question, value),
       confirm: (question) => this.askDialog.confirm(question),
       status: (text) => this.status(text),
+      statusLater: () => this.statusLater(),
       onError: (e) => this.status(e instanceof Error ? e.message : String(e)),
       moving: (path, on) => {
         if (on) this.moving.add(path);
@@ -1792,11 +1793,24 @@ export class StudioWindow {
     element("build-state").dataset.state = this.session === null ? "none" : this.session.laidOut ? "built" : "building";
     const pages = this.session?.view().lists.length ?? 0;
     if (!this.session?.laidOut) return;
-    this.status(`${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`);
+    // The document's state, not a message: `statusLater` does not count it.
+    element("status").textContent = `${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`;
   }
 
+  /** Counts messages, each finished step's from when it finished. */
+  private messages = 0;
+
   status(text: string): void {
+    this.messages += 1;
     element("status").textContent = text;
+  }
+
+  /** Says a finished step's status later, unless a newer message or finished step came since this call (#1930). */
+  private statusLater(): (text: string) => void {
+    const at = ++this.messages;
+    return (text) => {
+      if (this.messages === at) this.status(text);
+    };
   }
 
   /** What the window shows, for tests and the developer tools. */
