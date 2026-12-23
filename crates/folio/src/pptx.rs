@@ -258,7 +258,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         fitted: HashSet::new(),
         boxes_left_out: HashSet::new(),
         lines_left_out: HashSet::new(),
-        lines_drawn: HashSet::new(),
+        lines_drawn: HashMap::new(),
+        lines_cut: HashSet::new(),
         group_lines: None,
         grouped: None,
         in_text: HashSet::new(),
@@ -1855,6 +1856,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
                 on
             });
+            for item in &free {
+                let of = match &item.kind {
+                    FreeKind::Group(grouped) => &grouped.ruled[..],
+                    _ => &[],
+                };
+                let whole = page(item.location);
+                let cut = of.iter().filter(|r| last_page(r.location()) != whole);
+                cx.lines_cut.extend(cut.map(ruled::Ruled::id));
+            }
             let mut own_lift = None;
             let align = slides
                 .slides
@@ -2525,7 +2535,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
             over_text: std::mem::take(&mut cx.render.over_text),
-            unsupported: std::mem::take(&mut cx.render.unsupported)
+            unsupported: cx
+                .unsupported()
                 .into_iter()
                 .map(|(property, element, at)| (property.to_owned(), element, at))
                 .collect(),
@@ -5769,8 +5780,10 @@ struct Cx<'a> {
     /// The blocks whose ruled lines (`rule-lines`) the export report says
     /// are left out.
     lines_left_out: HashSet<(Location, Option<crate::Name>)>,
-    /// The blocks whose ruled lines are drawn.
-    lines_drawn: HashSet<Location>,
+    /// The blocks whose ruled lines a slide is to draw, with their elements.
+    lines_drawn: HashMap<ruled::RuledId, (String, ProvenanceId)>,
+    /// Those of them whose lines layout sets on more pages than the slide has.
+    lines_cut: HashSet<ruled::RuledId>,
     /// While a grouped element's text is written, the blocks in it whose
     /// ruled lines its group draws.
     group_lines: Option<Vec<ruled::Ruled>>,
@@ -6167,7 +6180,9 @@ impl Free {
             FreeKind::Table(_, cells) => cells.iter().flat_map(|c| c.measured()).collect(),
             FreeKind::Group(grouped) => {
                 let head = grouped.header.as_ref().and_then(|header| header.owner);
-                grouped.owners.iter().copied().chain(head).collect()
+                let ruled = grouped.ruled.iter().map(ruled::Ruled::location);
+                let owners = grouped.owners.iter().copied();
+                owners.chain(head).chain(ruled).collect()
             }
             FreeKind::Backdrop(_) => vec![self.location],
             _ => Vec::new(),
@@ -6515,6 +6530,16 @@ struct Backdrop {
 }
 
 impl Backdrop {
+    /// Whether ruled lines are all it draws.
+    fn only_lines(&self) -> bool {
+        let (grid, drawn) = self.drawn.layers();
+        let drawn = drawn.is_some_and(|d| !d.items.is_empty());
+        let plain = grid.is_none() && !drawn && self.fill.is_none();
+        let side = Abs::pt(100.0);
+        let borders = self.frame(folio_component::Size::new(side, side)).1;
+        plain && borders.is_empty() && !self.ruled.is_empty()
+    }
+
     /// The element's box, `size` large, as layout draws it: its outline
     /// filled with the colour under the backdrop, and its borders.
     fn frame(
@@ -6643,6 +6668,7 @@ impl Backdrop {
     /// Its shapes, or where it cannot be shapes its picture, reported, at
     /// `frame` for the element's box, `laid`.
     fn placed(&self, laid: &Fragment, frame: Frame, render: &mut Render<'_>) -> Option<Shape> {
+        ruled::note(&self.ruled, laid, render);
         match self.shapes(laid)? {
             Ok(drawing) => Some(Shape::Drawing { frame, drawing }),
             Err(fallback) => {
@@ -8524,15 +8550,11 @@ impl<'a> Cx<'a> {
             return;
         };
         if self.boxes_left_out.insert(location) {
-            let lines = !self.ruled(block).is_empty();
-            let boxed = self.boxed(block);
-            let other = (block.backdrop.is_some() || !lines).then_some("backdrop");
-            let at = self.id(block.span, location);
-            for property in boxed
-                .or(other)
-                .into_iter()
-                .chain(lines.then_some("rule-lines"))
-            {
+            // Its ruled lines are reported by themselves.
+            let ruled = !self.ruled(block).is_empty();
+            let other = (block.backdrop.is_some() || !ruled).then_some("backdrop");
+            if let Some(property) = self.boxed(block).or(other) {
+                let at = self.id(block.span, location);
                 let element = block.element.to_string();
                 self.render.unsupported.push((property, element, at));
             }
@@ -8871,8 +8893,12 @@ impl<'a> Cx<'a> {
     ) -> FreeKind {
         // The element's box over the slide's background; its header over
         // the element's box.
+        let grouping = std::mem::replace(&mut self.grouping, true);
         let own_lines = self.ruled(block);
-        self.draws_lines(&own_lines);
+        self.grouping = grouping;
+        if self.hiding == 0 {
+            self.draws_lines(&own_lines);
+        }
         let group_lines = self.group_lines.replace(own_lines);
         let body_look = self.look_of(block, self.under);
         let under = match body_look.fill {
@@ -9153,7 +9179,7 @@ impl<'a> Cx<'a> {
     /// table's cell and of the slide's title.
     fn rules_left_out(&mut self, block: &TextBlock) {
         if self.hiding == 0
-            && !self.lines_drawn.contains(&block.location)
+            && !(self.lines_drawn).contains_key(&(block.location, block.part.clone()))
             && self.is_ruled(block)
             && (self.lines_left_out).insert((block.location, block.part.clone()))
         {
@@ -11441,7 +11467,10 @@ fn place(
                     }
                 }
                 let ruled = own
-                    .and_then(|own| ruled::drawing(&ruled, own, &name, &slots))
+                    .and_then(|own| {
+                        ruled::note(&ruled, own, render);
+                        ruled::drawing(&ruled, own, &name, &slots)
+                    })
                     .map(|drawing| (ruled::under_text(&mut panels), drawing));
                 slide.shapes.push(Shape::Group {
                     frame,
@@ -11636,6 +11665,8 @@ struct Render<'a> {
     /// What PowerPoint cannot express: the property, its element and
     /// where, for the export report.
     unsupported: Vec<(&'static str, String, ProvenanceId)>,
+    /// The blocks whose ruled lines a slide has.
+    ruled: HashSet<ruled::RuledId>,
     /// The inline boxes reported, which each step's slide meets again.
     reported_boxes: HashSet<(Span, Location)>,
 }
@@ -11663,6 +11694,7 @@ impl<'a> Render<'a> {
             placed: Vec::new(),
             over_text: Vec::new(),
             unsupported: Vec::new(),
+            ruled: HashSet::new(),
             reported_boxes: HashSet::new(),
         }
     }

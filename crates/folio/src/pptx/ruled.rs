@@ -5,12 +5,17 @@
 
 use super::*;
 
+/// What tells a ruled block from the others: its location, and the part its
+/// template makes of it.
+pub(super) type RuledId = (Location, Option<crate::Name>);
+
 /// A block with ruled lines.
 #[derive(Clone)]
 pub(super) struct Ruled {
     /// The block's own location, which a part that a variant shows as a space
     /// does not share with its element (D-880-1).
     location: Location,
+    part: Option<crate::Name>,
     /// Its box, as the step being written styles it.
     boxed: Box<folio_core::layout::BlockBox>,
     /// Its element's name, which names the shape.
@@ -27,19 +32,60 @@ impl<'a> Cx<'a> {
     }
 
     /// The blocks with ruled lines among an element's own: its block and
-    /// those its template makes.
+    /// those its template makes, but for the slide's title and the grids,
+    /// whose cells draw their own. A row whose cells' text is a line of a
+    /// grouped element's is no grid.
     pub(super) fn ruled(&mut self, block: &TextBlock) -> Vec<Ruled> {
         let mut out = Vec::new();
         self.add_ruled(block, &mut out);
         out
     }
 
-    /// Notes that a slide draws the lines of `blocks`, an element's.
+    /// Notes that a slide is to draw the lines of `blocks`, an element's,
+    /// where layout has them.
     pub(super) fn draws_lines(&mut self, blocks: &[Ruled]) {
-        self.lines_drawn.extend(blocks.iter().map(|b| b.location));
+        for block in blocks {
+            self.lines_drawn
+                .entry(block.id())
+                .or_insert_with(|| (block.name.clone(), block.id));
+        }
+    }
+
+    /// What PowerPoint cannot express, with the blocks whose lines no slide
+    /// has after all, as layout sets them on another page than the shapes
+    /// they go with.
+    pub(super) fn unsupported(&mut self) -> Vec<(&'static str, String, ProvenanceId)> {
+        let mut missing: Vec<_> = self
+            .lines_drawn
+            .drain()
+            .filter(|(id, _)| !self.render.ruled.contains(id) || self.lines_cut.contains(id))
+            .filter(|(id, _)| self.lines_left_out.insert(id.clone()))
+            .map(|(_, (element, at))| ("rule-lines", element, at))
+            .collect();
+        missing.sort_by_key(|(.., at)| *at);
+        let mut out = std::mem::take(&mut self.render.unsupported);
+        out.extend(missing);
+        out
+    }
+
+    /// The lines of `ruled`, those of a cell a template makes, alone.
+    pub(super) fn lines_of(&mut self, cell: &TextBlock, ruled: Vec<Ruled>) -> Backdrop {
+        let nothing = folio_core::text::TextBackdrop {
+            items: Default::default(),
+            slice: true,
+        };
+        let mut lines = self.backdrop_of(cell, std::sync::Arc::new(nothing));
+        lines.fill = None;
+        lines.boxed.border = Default::default();
+        lines.ruled = ruled;
+        lines
     }
 
     fn add_ruled(&mut self, block: &TextBlock, out: &mut Vec<Ruled>) {
+        let title = self.title_part.is_some_and(|t| std::ptr::eq(t, block));
+        if title {
+            return;
+        }
         if self.is_ruled(block) && !self.box_of(block).is_slide() {
             let style = match block.part {
                 None => self.step_style(block.location, &block.style),
@@ -54,6 +100,7 @@ impl<'a> Cx<'a> {
             );
             out.push(Ruled {
                 location: block.location,
+                part: block.part.clone(),
                 boxed: Box::new(boxed),
                 name: block.element.name.to_string(),
                 id: self.id(block.span, block.location),
@@ -62,10 +109,23 @@ impl<'a> Cx<'a> {
         for child in &block.children {
             if let TextFlow::Block(b) = child
                 && b.part.is_some()
+                && (!matches!(b.table, Some(TableRole::Grid { .. }))
+                    || (self.grouping && is_row(b)))
             {
                 self.add_ruled(b, out);
             }
         }
+    }
+}
+
+impl Ruled {
+    pub(super) fn id(&self) -> RuledId {
+        (self.location, self.part.clone())
+    }
+
+    /// Its own location, at which layout has its box.
+    pub(super) fn location(&self) -> Location {
+        self.location
     }
 }
 
@@ -110,6 +170,14 @@ pub(super) fn shapes<'r>(
         walk(blocks, laid, folio_component::Point::zero(), &mut out);
     }
     out
+}
+
+/// Notes which of `blocks` have lines in `laid`, a box a slide draws.
+pub(super) fn note(blocks: &[Ruled], laid: &Fragment, render: &mut Render<'_>) {
+    let drawn = shapes(blocks, laid);
+    render
+        .ruled
+        .extend(drawn.iter().map(|(block, _)| block.id()));
 }
 
 /// [`shapes`] for the shapes writer.

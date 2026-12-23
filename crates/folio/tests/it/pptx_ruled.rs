@@ -224,6 +224,13 @@ fn a_cells_lines_stand_between_its_box_and_its_text() {
     let cell = "#grid[\n  #cell[One]\n  #cell[Two]\n]";
     assert_lines(&world(own, cell), 4);
 
+    // A grid's own are left out, however it is written.
+    for form in ["table", "shapes"] {
+        let own = format!("grid {{ rule-lines: 2; pptx-grid: {form}; }}\n");
+        let lines = left_out(&world(&own, "#grid[\n  | One | Two |\n]"));
+        assert!(lines.iter().any(|(_, p)| p == "rule-lines"), "{lines:?}");
+    }
+
     // A PowerPoint table has no place for them.
     let table = world("grid { pptx-grid: table; }\n", grid);
     let slide = slides(&table).remove(0);
@@ -293,4 +300,74 @@ fn hidden_and_blank_lines_are_not_drawn() {
         assert!(!slide.contains("ruled lines"), "{styles}: {slide}");
         assert!(left_out(&of).is_empty(), "{styles}");
     }
+}
+
+#[test]
+fn the_cells_of_a_templates_grid_have_their_lines() {
+    let card = "card cell { background: #eeeeff; padding: 6pt; rule-lines: 2; \
+                rule-spacing: 20pt; rule-stroke: 0.7pt solid #aa0000; }\n\
+                render card { body: grid(columns: 2, \"Name\", slot()); }\n";
+    let text = "Before\n\n#card[Inside]";
+    let slide = assert_lines(&world(card, text), 4);
+    // Over the cells' boxes, under their text.
+    assert!(slide.rfind("EEEEFF").unwrap() < place(&slide, "ruled lines"));
+    assert!(place(&slide, "ruled lines") < place(&slide, "Inside"));
+
+    let table = world(&format!("{card}card grid {{ pptx-grid: table; }}\n"), text);
+    let slide = slides(&table).remove(0);
+    assert!(drawn(&slide).is_empty(), "{slide}");
+    let lines = left_out(&table);
+    assert!(lines.iter().any(|(_, p)| p == "rule-lines"), "{lines:?}");
+}
+
+#[test]
+fn a_titles_lines_are_left_out() {
+    let card = "card header { slide-role: title; rule-lines: 2; \
+                rule-stroke: 0.7pt solid #aa0000; }\n\
+                render card { header: \"Head\"; body: slot(); }\n";
+    let of = world(card, "#card[Inside]");
+    let slide = slides(&of).remove(0);
+    assert!(drawn(&slide).is_empty(), "{slide}");
+    let lines = left_out(&of);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0].1, "rule-lines");
+}
+
+#[test]
+fn lines_on_another_page_of_a_slide_are_left_out() {
+    let long = "#card[\nWord\n\n".to_owned() + &"More\n\n".repeat(20) + "#answer[SECRET]\n]";
+    for template in [
+        "",
+        "card { background: #eeeeff; }\nrender card { header: \"Head\"; body: slot(); }\n",
+    ] {
+        let of = world(template, &long);
+        let slide = slides(&of).remove(0);
+        assert!(drawn(&slide).is_empty(), "{template}: {slide}");
+        let lines = left_out(&of);
+        let count = lines.iter().filter(|(_, p)| p == "rule-lines").count();
+        assert_eq!(count, 1, "{template}: {lines:?}");
+    }
+}
+
+#[test]
+fn a_tall_picture_is_fitted_above_an_answer_space() {
+    let text = "Question\n\n#image(\"tall.svg\", alt: \"A\")\n\n#answer[SECRET]\n\nAfter";
+    let mut of = world("image { width: 100pt; }\n", text);
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"160\">\
+               <rect width=\"100\" height=\"160\"/></svg>";
+    of.set_file("tall.svg", svg.as_bytes().to_vec()).unwrap();
+    let slide = slides(&of).remove(0);
+    let lines = drawn(&slide);
+    assert_eq!(lines.len(), 3, "{slide}");
+    let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+    let (top, height) = (
+        number(picture, "<a:off", "y"),
+        number(picture, "<a:xfrm>", "cy"),
+    );
+    assert!(height < 159.0, "{height}");
+    assert!(
+        lines.iter().all(|l| l[1] > top + height && l[1] < 270.0),
+        "{lines:?} {top} {height}"
+    );
+    assert!(left_out(&of).is_empty(), "{:?}", left_out(&of));
 }
