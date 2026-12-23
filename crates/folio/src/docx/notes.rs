@@ -59,6 +59,9 @@ pub(super) struct State {
     /// paragraph of Word that holds an anchor starts, by the note, where a
     /// paragraph is written line by line ([`super::overlay`]).
     pub(super) tops: HashMap<ProvenanceId, Abs>,
+    /// The paragraphs a placed text box is level with and starts with, as
+    /// indices into the text stage's, by its note ([`level`]).
+    levels: HashMap<ProvenanceId, (usize, Option<usize>)>,
     /// Whether the walk is in a note's blocks.
     inside: bool,
     /// Whether it is in the blocks of a note's text box.
@@ -673,6 +676,7 @@ pub(super) fn take(
         // Down the page: as far below the top of its anchor's paragraph
         // as layout sets it, where both are on one page, so that notes
         // Folio stacks stay stacked; else level with its anchor's line.
+        let mut placed = place.is_some();
         let mut vertical = place
             .zip(note.anchor.and_then(|anchor| paragraphs.get(&anchor)))
             .filter(|(place, paragraph)| place.page == paragraph.page)
@@ -688,6 +692,7 @@ pub(super) fn take(
                     .and_then(|set| set.line)
                     .filter(|_| !set.is_some_and(|s| s.moved));
                 let from = place.zip(line).map(|(place, line)| place.at.y - line);
+                placed = from.is_some();
                 Position::Offset(Relative::Line, from.map_or(0, emu))
             });
         // A note layout sets on another page than its anchor's line,
@@ -699,6 +704,10 @@ pub(super) fn take(
         // never stands over the notes before it. With none, it stays by
         // its anchor, which the export report lists.
         let mut moved = None;
+        let mut host = match near {
+            Some((draft, _)) => floats.paragraphs.get(&draft).copied(),
+            None => note.paragraph.map(|(p, _)| p),
+        };
         if let Some(set) = set.filter(|set| set.moved && !kept) {
             // The paragraphs that can anchor it: of the body, starting on
             // its page with a box of their own there.
@@ -723,11 +732,13 @@ pub(super) fn take(
                 .copied();
             moved = target.map(|(_, draft, _)| draft);
             match target {
-                Some((_, _, top)) => {
+                Some((paragraph, _, top)) => {
+                    (host, placed) = (Some(paragraph), true);
                     let below = (set.place.at.y - top).max(Abs::zero());
                     vertical = Position::Offset(Relative::Paragraph, emu(below));
                 }
                 None if note.beside => {
+                    placed = false;
                     vertical = Position::Offset(Relative::Paragraph, 0);
                 }
                 None => {
@@ -739,6 +750,10 @@ pub(super) fn take(
                     });
                 }
             }
+        }
+        if let Some(host) = host.filter(|_| placed) {
+            let first = (note.drafts.clone()).find_map(|d| floats.paragraphs.get(&d).copied());
+            cx.notes.levels.insert(note.provenance, (host, first));
         }
         // A margin figure that `bleed` lets into the body keeps the text
         // it wraps `wrap-gap` from it, as layout does, on both sides, as
@@ -771,6 +786,80 @@ pub(super) fn take(
         }
     }
 }
+
+/// Moves the text boxes [`take`] placed by how much lower Word sets the
+/// text of their lines than Folio, less how much lower it sets what they
+/// start with (#1819), so that they stand level with their lines as layout
+/// has them: Word puts the height a line has beyond its text above it,
+/// where Folio puts half of its leading on each side, and keeps the space
+/// before a box's first paragraph, which layout drops.
+pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
+    let levels = &cx.notes.levels;
+    if levels.is_empty() {
+        return;
+    }
+    let (styles, defaults) = (&docx.styles, &docx.defaults.paragraph);
+    // The height of a paragraph's lines; none where it is exact, as on a
+    // baseline grid.
+    let line = |paragraph: &Paragraph| {
+        let exact = super::body::in_effect(paragraph, styles, |f| f.line_exact);
+        let line = super::body::in_effect(paragraph, styles, |f| f.line).or(defaults.line);
+        line.filter(|_| exact.is_none())
+    };
+    let text = |index: usize| {
+        let paragraph = cx.collected.paragraphs.get(index)?;
+        Some(super::styles::line_height(
+            cx.props,
+            &paragraph.style,
+            cx.faces,
+        ))
+    };
+    // How much lower a box's content starts than its top.
+    let start = |blocks: &[Block], first: Option<usize>| -> Option<f64> {
+        let Some(Block::Paragraph(paragraph)) = blocks.first() else {
+            return None;
+        };
+        let (line, text) = (line(paragraph)?, text(first?)?);
+        let before = super::body::in_effect(paragraph, styles, |f| f.space_before)
+            .or(defaults.space_before)
+            .unwrap_or(0);
+        let picture = (paragraph.content.iter())
+            .find(|inline| !matches!(inline, Inline::Mark(_)))
+            .and_then(|inline| match inline {
+                Inline::Picture(p) | Inline::FormattedPicture(p, _) => Some(p.height),
+                _ => None,
+            });
+        let lower = match picture {
+            Some(tall) => text.picture_lower(line, tall as f64 / EMU_PER_TWIP),
+            None => text.lower(line),
+        };
+        Some(f64::from(before) + lower)
+    };
+    let mut each = |paragraph: &mut Paragraph, _| {
+        let around = line(paragraph);
+        for inline in &mut paragraph.content {
+            let Inline::Anchored(anchored) = inline else {
+                continue;
+            };
+            let Some(&(host, first)) = levels.get(&anchored.provenance) else {
+                continue;
+            };
+            let Floated::TextBox(blocks) = &anchored.content else {
+                continue;
+            };
+            let Position::Offset(_, offset) = &mut anchored.vertical else {
+                continue;
+            };
+            let lower = around.zip(text(host)).map_or(0.0, |(l, t)| t.lower(l));
+            let by = lower - start(blocks, first).unwrap_or(0.0);
+            *offset += (by * EMU_PER_TWIP).round() as i64;
+        }
+    };
+    folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);
+}
+
+/// How many English Metric Units a twentieth of a point is.
+const EMU_PER_TWIP: f64 = 635.0;
 
 /// Warns once a build that a note is paragraphs after its anchor's.
 fn warn_after(cx: &mut Cx<'_>, span: Span) {

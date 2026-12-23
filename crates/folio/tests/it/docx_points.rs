@@ -267,9 +267,10 @@ fn a_margin_box_on_a_later_page_stands_by_its_point() {
     close(top - bottom, height - CAPITALS, 0.05);
     // Its top is as far down the line as the top of the capitals.
     assert!((0.0..10.0).contains(&top), "{top}");
-    // Below half the leading, as Folio's lines start with it.
+    // Below half the leading, as Folio's lines start with it, and by as much
+    // again as Word sets the line's text lower and the picture higher (#1819).
     let (loose, _) = place("top", "paragraph { leading: 6pt; }\n");
-    close(loose - top, 3.0, 0.05);
+    close(loose - top, 9.0, 0.05);
     // On a baseline grid, whose lines are not as far apart as the text's,
     // level with the line.
     let (gridded, _) = place("top", "page { baseline-grid: 16pt; }\n");
@@ -430,4 +431,49 @@ fn a_picture_centred_on_a_wider_page_has_its_room() {
         10.0,
         0.2,
     );
+}
+
+/// Word puts the height a line has beyond its text above it, Folio half of
+/// the leading on each side: a box moves by the difference, less its own
+/// first line's and the space Word keeps before that (#1819).
+#[test]
+fn a_margin_box_stands_level_with_its_line_as_word_sets_both() {
+    let offset = |text: &str, leading: f64, before: f64| {
+        let document = document(&world(
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; }}\n\
+                 paragraph {{ leading: {leading}pt; space-before: 0pt; space-after: 0pt; }}\n\
+                 marginfigure {{ font-size: 10pt; space-before: {before}pt; align-point: top; }}\n\
+                 marginfigure paragraph, sidenote paragraph {{ leading: 4pt; }}\n\
+                 sidenote {{ font-size: 10pt; space-before: {before}pt; }}\n"
+            ),
+            &format!("Words before it.\n\nThe line{text} of the note.\n"),
+        ));
+        let anchor = &document[document.find("<wp:anchor ").unwrap()..];
+        let vertical = &anchor[anchor.find("<wp:positionV ").unwrap()..];
+        assert!(vertical.starts_with("<wp:positionV relativeFrom=\"paragraph\">"));
+        values(vertical, "<wp:posOffset>")[0] / 12_700.0
+    };
+    // STIX Two Text reaches 0.762em up and 0.238em down, and Word's single
+    // spacing of it is 1.25em. In Folio the baselines are level: the box
+    // is as far down as the two first baselines differ below their tops.
+    let note = "#sidenote[A note.]";
+    let folio = |leading: f64| (0.762 * 11.0 + leading / 2.0) - (0.762 * 10.0 + 2.0);
+    // In Word, a line's text stands on its foot.
+    let word = |leading: f64, before: f64| {
+        let line = (11.0 + leading).max(1.25 * 11.0) - 0.238 * 11.0;
+        line - (14.0 - 0.238 * 10.0 + before)
+    };
+    for (leading, before) in [(7.0, 0.0), (7.0, 4.0), (12.0, 4.0), (0.0, 0.0)] {
+        close(offset(note, leading, before), word(leading, before), 0.06);
+    }
+    // At a leading of the same share the box needs no more than Folio's.
+    assert!((word(4.4, 0.0) - folio(4.4)).abs() < 0.3);
+    // A picture that starts a box is at its top but for the space before,
+    // where Folio has half its leading above it.
+    let picture = "#marginfigure[#image(\"a.svg\", alt: \"A box.\")]";
+    let tight = offset(picture, 7.0, 0.0);
+    close(tight - offset(picture, 7.0, 4.0), 4.0, 0.06);
+    // Down by half of the text's leading for Folio and half for Word.
+    close(offset(picture, 12.0, 0.0) - tight, 5.0, 0.06);
 }
