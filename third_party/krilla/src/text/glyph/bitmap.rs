@@ -43,10 +43,14 @@ pub(crate) fn draw_glyph(font: Font, glyph: GlyphId, surface: &mut Surface) -> O
             // hold a PNG that takes gigabytes decoded.
             let (width, height) = png_size(data)?;
             let pixels = u64::from(width) * u64::from(height);
-            if pixels > MAX_PIXELS || surface.sc.bitmap_pixels + pixels > MAX_DOCUMENT_PIXELS {
-                return None;
+            let counted = (font.clone(), glyph);
+            if !surface.sc.bitmap_glyphs.contains(&counted) {
+                if pixels > MAX_PIXELS || surface.sc.bitmap_pixels + pixels > MAX_DOCUMENT_PIXELS {
+                    return None;
+                }
+                surface.sc.bitmap_pixels += pixels;
+                surface.sc.bitmap_glyphs.insert(counted);
             }
-            surface.sc.bitmap_pixels += pixels;
             let image = Image::from_png(data.to_vec().into(), false).ok()?;
             let size = Size::from_wh(image.size().0 as f32, image.size().1 as f32).unwrap();
 

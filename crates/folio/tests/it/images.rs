@@ -576,6 +576,11 @@ fn large_bitmap_glyphs_are_outlines() {
     assert_eq!(images("C\n"), 0);
     let many: String = (0x4E00..0x4E28).filter_map(char::from_u32).collect();
     assert_eq!(images(&many), 32);
+    // One picture in many colours counts once.
+    let colours: String = (0..34)
+        .map(|k| format!("#styled(color: rgb({k}, 0, 0))[\u{4e00}] "))
+        .collect();
+    assert_eq!(images(&format!("{colours}\u{4e01}\n")), 2);
 }
 
 /// Changing an image's bytes at the same size changes its page's hash, so

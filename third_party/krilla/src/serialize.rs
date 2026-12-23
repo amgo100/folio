@@ -248,6 +248,8 @@ pub(crate) struct SerializeContext {
     /// Folio: the pixels of the document's bitmap glyphs so far
     /// (`text::glyph::bitmap`).
     pub(crate) bitmap_pixels: u64,
+    /// Folio: the bitmap glyphs counted there, one picture in every colour.
+    pub(crate) bitmap_glyphs: HashSet<(Font, GlyphId)>,
     /// PDF 2.0 namespaces.
     pub(crate) pdf2_ns: Pdf2Namespaces,
     /// All global objects, such as PDF fonts, that are populated over time.
@@ -307,6 +309,7 @@ impl SerializeContext {
             page_tree_ref,
             colr_work: 0,
             bitmap_pixels: 0,
+            bitmap_glyphs: HashSet::new(),
             page_infos: vec![],
             location: None,
             validation_errors: vec![],
