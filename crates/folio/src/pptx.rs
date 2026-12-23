@@ -1518,14 +1518,17 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             }
         }
     }
-    // How the lines of each block stand in Folio's layout, where shapes
-    // stand on lines or layout places anything beside text: what those
-    // slides set in PowerPoint (SPEC §7.2, §11.3).
+    // How the lines of each block stand in Folio's layout, for what a deck
+    // sets by them in PowerPoint (SPEC §7.2, §11.3): on a template, only
+    // where shapes stand on lines or layout places anything beside text.
     let mut line_sets: HashMap<Location, LineSet> = {
-        let lined = deck_slides.iter().any(|made| {
+        // The spaces between paragraphs, which a template sets itself, are
+        // measured between those lines (#1960).
+        let lined = |made: &Draft| {
             made.lined || made.areas.iter().any(|part| part.lined) || !made.free.is_empty()
-        });
-        let settled = lined.then(|| folio_core::pipeline::settle(db, build).clone());
+        };
+        let wanted = !on_template || deck_slides.iter().any(lined);
+        let settled = wanted.then(|| folio_core::pipeline::settle(db, build).clone());
         let set = settled.and_then(|s| {
             let pass = build.pass_of(db, s);
             let lines = folio_core::layout::lines(db, pass).as_ref()?;
@@ -1843,7 +1846,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         // Folio does not know how far apart a template sets paragraphs, and
         // leaves them to it.
         if !on_template {
-            spaces.extend(natural_spaces(owners, elsewhere, &inner, &leadings));
+            spaces.extend(natural_spaces(
+                owners, elsewhere, &inner, &leadings, &line_sets,
+            ));
         }
         let x = |v: i64| (v as f64 * scale.0).round() as i64;
         let across = owners.iter().filter_map(|owner| {
@@ -3447,7 +3452,7 @@ struct Measured<'a> {
     /// Whether fitting counts the room paragraphs keep for what layout
     /// sets between them ([`Self::gaps`]).
     keep_room: bool,
-    /// The space layout keeps above each block below another, in EMU, where
+    /// The space kept above each block below another, in EMU, where
     /// the deck writes it ([`natural_spaces`]).
     spaces: Option<&'a HashMap<Location, i64>>,
     /// The figures that picture placeholders hold whole, and their
@@ -3563,18 +3568,26 @@ fn own_part(
         .then_some(part)
 }
 
-/// The space layout keeps above each block of a text, in EMU, but for the
-/// topmost: down from the foot of what is nearest above it, another block
-/// or something that leaves the text (`elsewhere`), on its page, with the
-/// half of its lines' leading (`leadings`) above its first line and, below
-/// another block, the half below that one's last.
+/// The space PowerPoint keeps above each block of a text, in EMU, but for the
+/// topmost, for its first line to stand as far below the last line before it
+/// as in layout: down from the foot of what is nearest above it, another
+/// block or something that leaves the text (`elsewhere`), on its page, with
+/// the half of its lines' leading (`leadings`) above its first line and,
+/// below another block, the half below that one's last, corrected by how
+/// much PowerPoint's lines take beyond layout's there (`line_sets`, #1960).
 fn natural_spaces(
     owners: &[Location],
     elsewhere: &[Location],
     extents: &Extents,
     leadings: &HashMap<Location, i64>,
+    line_sets: &HashMap<Location, LineSet>,
 ) -> Vec<(Location, i64)> {
     let half = |l: &Location| leadings.get(l).map_or(0, |leading| leading / 2);
+    // What leaves the text has no line of PowerPoint's in it.
+    let under = |l: &Location| {
+        let set = line_sets.get(l).filter(|_| owners.contains(l));
+        half(l) - set.map_or(0, LineSet::deeper)
+    };
     let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
     let first = |l: &Location| boxes(l).first().copied();
     let topmost = owners
@@ -3601,21 +3614,21 @@ fn natural_spaces(
             .filter(|l| *l != owner)
             .flat_map(|l| boxes(l).iter().map(move |(p, f)| (l, p, f)))
             .filter(|(_, p, f)| **p == page && across(**f, frame))
-            .map(|(l, _, f)| (f.y + f.height, half(l)))
+            .map(|(l, _, f)| (f.y + f.height, under(l)))
             .filter(|(foot, _)| *foot <= frame.y + TEXT_SLACK)
             .max();
         // The leading above a set's first line is above its box already.
         let above = match extents.unled.contains(owner) {
             true => 0,
             false => half(owner),
-        };
+        } + line_sets.get(owner).map_or(0, LineSet::lower);
         let space = match foot {
-            Some((foot, below)) => (frame.y - foot).max(0) + below + above,
+            Some((foot, below)) => ((frame.y - foot).max(0) + below + above).max(0),
             // Layout drops the space at the top of the pages after the
             // first, which are one slide here.
             None => match out.last() {
                 Some((_, last)) if topmost.is_some_and(|(first, _)| page > first) => *last,
-                _ => above,
+                _ => above.max(0),
             },
         };
         out.push((*owner, space));
@@ -3654,7 +3667,8 @@ impl Grouped {
         if self.body.0.paragraphs.len() != self.owners.len() {
             return;
         }
-        let spaces = natural_spaces(&self.owners, &[], extents, leadings);
+        let sets = measured.line_sets;
+        let spaces = natural_spaces(&self.owners, &[], extents, leadings, sets);
         for (i, paragraph) in self.body.0.paragraphs.iter_mut().enumerate() {
             let owner = self.owners[i];
             if let Some((_, space)) = spaces.iter().find(|(l, _)| *l == owner)
@@ -3901,6 +3915,18 @@ impl LineSet {
     /// page.
     fn lower(&self) -> i64 {
         emu(Abs::pt(self.first.ascent - self.first.single(self.scale).1))
+    }
+
+    /// How far below the foot of its last line's text in layout the foot of
+    /// PowerPoint's is, where both have one baseline, in EMU of layout's
+    /// page.
+    fn deeper(&self) -> i64 {
+        let last = match self.baselines.len() {
+            0 | 1 => self.first,
+            _ => self.rest,
+        };
+        let (single, drop) = last.single(self.scale);
+        emu(Abs::pt(single - drop - last.descent))
     }
 
     /// From one line's baseline to the next's, in points, where the last
@@ -4765,6 +4791,11 @@ fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64,
         true => 0,
         false => measured.leadings.get(&owners[i]).map_or(0, |l| l / 2),
     };
+    // How much deeper than layout's its last line is there.
+    let deeper = |i: usize| match measured.is_exact(i) {
+        true => 0,
+        false => (measured.line_sets.get(&owners[i])).map_or(0, LineSet::deeper),
+    };
     (0..owners.len())
         .map(|i| {
             let before = i.checked_sub(1).filter(|b| owners[*b] != owners[i])?;
@@ -4789,7 +4820,7 @@ fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64,
                 None => boxed(before)?
                     .iter()
                     .filter(|(p, _)| *p == page)
-                    .map(|(_, f)| f.y + f.height - half(before))
+                    .map(|(_, f)| f.y + f.height - half(before) + deeper(before))
                     .max()?,
             };
             Some(((top - foot).max(0), own.is_some() && above.is_some()))
