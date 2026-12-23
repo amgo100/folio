@@ -171,16 +171,20 @@ impl Check {
         let mut style = String::new();
         let mut in_style = false;
         loop {
-            match reader.read_event().map_err(|_| malformed())? {
+            let event = reader.read_event().map_err(|_| malformed())?;
+            match event {
                 // A style sheet holds text alone, which is read whole.
                 Event::Start(_) | Event::Empty(_) if in_style => return Err(malformed()),
-                Event::Start(start) if start.local_name().as_ref() == "style" => {
-                    in_style = true;
-                    style.clear();
-                }
-                Event::Start(start) | Event::Empty(start) => {
+                Event::Start(ref start) | Event::Empty(ref start) => {
                     let element = start.local_name();
                     let element: &str = element.as_ref();
+                    if element == "script" {
+                        return Err(refused(part, "a script in an image".to_owned()));
+                    }
+                    if element == "style" && matches!(event, Event::Start(_)) {
+                        in_style = true;
+                        style.clear();
+                    }
                     let animates = element == "set" || element.starts_with("animate");
                     for attribute in start.attributes().with_checks(false) {
                         let attribute = attribute.map_err(|_| malformed())?;
@@ -205,16 +209,17 @@ impl Check {
                                     && !address.starts_with('#')
                                     && !web_address(address)
                             }
-                            // A list of addresses.
-                            "srcset" => !value.trim().is_empty(),
-                            "href" | "src" | "base" | "data" | "poster" => {
+                            // A list of addresses, and a page.
+                            "srcset" | "srcdoc" => !value.trim().is_empty(),
+                            "href" | "src" | "base" | "data" | "poster" | "background" => {
                                 leads_out(&value) || holds_drawing(&value)
                             }
                             // What an animation sets an address to.
                             "to" | "from" | "by" | "values" if animates => value
                                 .split(';')
                                 .any(|value| leads_out(value) || holds_drawing(value)),
-                            _ => false,
+                            // What a script does on an event.
+                            _ => name.starts_with("on"),
                         };
                         if leads {
                             return Err(linked(&value));
@@ -295,7 +300,7 @@ impl Check {
                     }
                     Some("xml") => self.xml(&inner, true)?,
                     Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "emf")
-                    | Some("wmf" | "svg") => self.image(&inner)?,
+                    | Some("wmf" | "emz" | "wmz" | "svg") => self.image(&inner)?,
                     _ if name.ends_with('/') => {}
                     _ => return Err(TemplateError::Malformed(name)),
                 }
@@ -812,7 +817,9 @@ impl Cx<'_> {
 /// Whether the address of a picture in VML names a file elsewhere: not a
 /// bare file name, which old files keep of a picture they hold.
 fn names_file(address: &str) -> bool {
-    leads_out(address) || !own_data(address) && address.contains(['/', '\\'])
+    leads_out(address)
+        || holds_drawing(address)
+        || !own_data(address) && address.contains(['/', '\\'])
 }
 
 /// Whether an address is data, a place in the document, or a part of a
@@ -1051,10 +1058,13 @@ fn link_addresses(code: &str) -> Vec<String> {
         }
         let mut word = String::new();
         if matches!(c, '"' | '\u{201C}' | '\u{201D}') {
+            // A quotation ends as it starts: in straight marks, curly ones
+            // are text.
+            let ends = |end: char| (end == '"') == (c == '"');
             chars.next();
             while let Some(c) = chars.next() {
                 match c {
-                    '"' | '\u{201C}' | '\u{201D}' => break,
+                    '"' | '\u{201C}' | '\u{201D}' if ends(c) => break,
                     // A quotation mark or a backslash in the text.
                     '\\' => word.push(chars.next_if(|c| matches!(c, '"' | '\\')).unwrap_or(c)),
                     _ => word.push(c),
@@ -1154,6 +1164,7 @@ mod tests {
             " HYPERLINK &quot;https://school.org/a&quot; \\t &quot;_blank&quot; ",
             " hyperlink mailto:office@school.org ",
             r" HYPERLINK &quot;https://a.org&quot; \* MERGEFORMAT ",
+            r" HYPERLINK &quot;https://a.org&quot; \o &quot;the “new” site&quot; ",
             r" HYPERLINK &quot;https://a.org&quot; \o &quot;the \&quot;new\&quot; site&quot; ",
             "",
         ] {
@@ -1315,6 +1326,7 @@ mod tests {
             r#"<v:imagedata src="http://a.org/x.png"/>"#,
             r#"<v:imagedata o:href="http://a.org/x.png"/>"#,
             r#"<v:imagedata src="..\x.png"/>"#,
+            r#"<v:imagedata src="data:image/svg+xml,x"/>"#,
             r#"<x:webVideoPr embeddedHtml="&lt;iframe/&gt;"/>"#,
             r#"<v:fill o:althref="//server/x"/>"#,
             r#"<v:stroke src="\\server\x"/>"#,
@@ -1473,6 +1485,9 @@ mod tests {
             "<style>@import 'http://a.org/x.css';</style>",
             "<style><![CDATA[a { fill: url(http://a.org/x) }]]></style>",
             r#"<?xml-stylesheet href="http://a.org/x.css"?>"#,
+            r#"<style xml:base="http://a.org/">a { fill: url(x.svg#p) }</style>"#,
+            "<script>fetch('http://a.org/x')</script>",
+            r#"<g onload="fetch('http://a.org/x')"/>"#,
             r#"<a href="file:///C:/x.exe"/>"#,
             r#"<image href="data:image/svg+xml;base64,AAAA"/>"#,
             r#"<image href=" data:image/svg+xml,AAAA"/>"#,
