@@ -189,7 +189,9 @@ slide-layout "Title and Content" {
 ```
 
 `area(x, y, width, height)` is a box on the slide, as percentages of its
-width and height. The first layout defined is the one a slide takes when
+width and height. Text starts at its edges, in PowerPoint too, where the
+placeholder is a little larger than the area because PowerPoint keeps a
+margin inside every text box. The first layout defined is the one a slide takes when
 nothing asks for another.
 
 The `lesson` example also has a layout for its title slide, one for its

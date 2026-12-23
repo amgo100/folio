@@ -83,6 +83,9 @@ mod cache;
 mod container;
 mod flow;
 mod footnote;
+pub use self::footnote::{
+    RULE_ABOVE as NOTE_RULE_ABOVE, SKIP as NOTE_SKIP, rule_length as note_rule_length,
+};
 mod furniture;
 pub use self::furniture::{FurniturePart, PartAlign};
 mod grid;

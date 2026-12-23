@@ -564,6 +564,7 @@
     <w:next w:val="Normal11"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="40" w:before="0"/>
     </w:pPr>
   </w:style>
@@ -573,6 +574,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="0" w:before="200"/>
       <w:jc w:val="center"/>
     </w:pPr>
@@ -583,6 +585,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
