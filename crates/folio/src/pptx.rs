@@ -2274,6 +2274,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     unlined.extend(crossed);
                     // The rest of its box stays.
                     if crossed.is_some() && !ruled::without_lines(shape) {
+                        left_boxes.extend(crossed);
                         return false;
                     }
                     let of = at.filter(gone);
