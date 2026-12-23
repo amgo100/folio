@@ -165,7 +165,7 @@
               <w:top w:type="dxa" w:w="50"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="50"/>
-              <w:right w:type="dxa" w:w="3760"/>
+              <w:right w:type="dxa" w:w="3750"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -196,7 +196,7 @@
               <w:top w:type="dxa" w:w="50"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="50"/>
-              <w:right w:type="dxa" w:w="3760"/>
+              <w:right w:type="dxa" w:w="3750"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -227,7 +227,7 @@
               <w:top w:type="dxa" w:w="50"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="50"/>
-              <w:right w:type="dxa" w:w="3760"/>
+              <w:right w:type="dxa" w:w="3750"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>

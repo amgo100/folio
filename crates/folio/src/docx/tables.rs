@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Place, Sides};
+use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Grow, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
@@ -379,9 +379,16 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let inside = cx.width - grid_box.padding.left - grid_box.padding.right;
     let tracks = lengths.iter().fold(Abs::zero(), |a, b| a + *b);
     let mut room = twips(layout.width.min(inside) - tracks);
-    // A line that just fits in the last column takes from it what keeps it
-    // one line in Word.
-    let slack = line_slack(cx, &cells, columns, room);
+    // The lines of a track as wide as its content just fit, where Word,
+    // which sets text a little wider, would break them ([`line_room`]).
+    let content = (value(props, &block.style, "column-tracks"))
+        .and_then(|v| folio_core::layout::parse_tracks(v, Abs::pt(11.0), inside))
+        .and_then(|tracks| tracks.get(columns - 1).copied())
+        .is_none_or(|track| track.max == Grow::Auto);
+    let slack = match (content, lengths.last()) {
+        (true, Some(last)) => line_wants(*last).min(room),
+        _ => 0,
+    };
     let taken = super::styles::points(slack);
     room -= slack;
     let reaches = |look: &CellLook| {
@@ -394,10 +401,10 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let over = reaches(&grid_look) || (header_rows > 0 && header_rule.is_some());
     let padded = room > 0
         && over
-        && !reaches(&common)
-        && !cells
-            .iter()
-            .any(|(_, place, look)| place.column + place.colspan >= columns && reaches(look));
+        && !owner.iter().any(|row| match row[columns - 1] {
+            Some(k) => reaches(&cells[k].2),
+            None => reaches(&common),
+        });
     // What the table's column in Word has beyond the grid's box, such as its
     // borders' width, too: the table is as wide as that column.
     let rest = (inside - tracks - taken).max(Abs::zero());
@@ -624,38 +631,6 @@ fn widen_for_hung(cx: &Cx<'_>, widths: &mut [u32], rows: &mut [RowDraft], common
     if over > 0 {
         widen_last(over, widths, rows, common);
     }
-}
-
-/// How much wider the last of a grid's `columns` has to be, up to `free`,
-/// for Word to keep the cells that end in it and hold one line of text on
-/// one line ([`line_room`]).
-fn line_slack(
-    cx: &Cx<'_>,
-    cells: &[(&TextFlow, Place, CellLook)],
-    columns: usize,
-    free: u32,
-) -> u32 {
-    if free == 0 {
-        return 0;
-    }
-    let last = || (cells.iter()).filter(|(_, place, _)| place.column + place.colspan >= columns);
-    let wanted = last()
-        .map(|(child, ..)| location_of(cx, child))
-        .collect::<std::collections::HashSet<_>>();
-    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
-    let pass = cx.build.pass_of(cx.db, settled);
-    let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
-        return 0;
-    };
-    let boxes = super::drawing::boxes(pages, &wanted);
-    let lacking = last().filter_map(|(child, _, look)| {
-        let laid = boxes.get(&location_of(cx, child))?;
-        let line = line_room(laid)?;
-        let spare = twips(laid.size.width - line.text);
-        let beside = spare.saturating_sub(look.margins.left + look.margins.right);
-        Some(line.wanted.saturating_sub(beside))
-    });
-    lacking.max().unwrap_or(0).min(free)
 }
 
 /// Makes the last column of a table wider by `by`, and its cells' right
@@ -1153,6 +1128,12 @@ pub(super) struct LineRoom {
     pub(super) wanted: u32,
 }
 
+/// The room Word needs beside a line `text` wide: a twentieth of it and two
+/// points.
+fn line_wants(text: Abs) -> u32 {
+    twips(text * 0.05) + 40
+}
+
 /// The room Word needs beside the text of `boxed`, where it is one line, as
 /// in a box as wide as its content (#1727): Word sets text without Folio's
 /// kerning and at its own font's widths, so a line that just fits in Folio
@@ -1199,8 +1180,7 @@ pub(super) fn line_room(boxed: &folio_component::Fragment) -> Option<LineRoom> {
         return None;
     }
     let text = end - start;
-    // A twentieth of the line and two points.
-    let wanted = twips(text * 0.05) + 40;
+    let wanted = line_wants(text);
     Some(LineRoom { text, wanted })
 }
 

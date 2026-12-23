@@ -123,6 +123,7 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     };
     let world = world(
         "grid.boxed cell { border: 0.5pt solid; }\n\
+         grid.keyed > cell:nth-col(1) { background: #dddddd; }\n\
          grid.bare { border-top: none; border-bottom: none; }\n",
         &format!(
             "{}\n{}\n{}\n{}\n{}",
@@ -130,13 +131,14 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
             grid("column-tracks: (1fr,)"),
             grid("column-tracks: (50%,), class: \"boxed\""),
             grid("column-tracks: (4cm,), class: \"bare\""),
-            "#grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n",
+            "#grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n\n\
+             #grid(column-tracks: (4cm, 4cm), class: \"keyed\")[\n| a | b |\n| c | d |\n]\n",
         ),
     );
     let (document, _, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let tables = tables(&document);
-    assert_eq!(tables.len(), 5);
+    assert_eq!(tables.len(), 6);
     // The rules go on over the room beside the track, which is the cell's
     // right margin, beside its padding of half of 11pt.
     assert!(columns(tables[0])[0].abs_diff(9071) <= 1, "{}", tables[0]);
@@ -150,6 +152,8 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     assert!(columns(tables[2])[0].abs_diff(4535) <= 1, "{}", tables[2]);
     assert!(!tables[2].contains("<w:tcMar>"), "{}", tables[2]);
     assert_eq!(columns(tables[3]), [2268]);
+    // A fill beside the last column does not end the rules at the tracks.
+    assert!(columns(tables[5]).iter().sum::<u32>().abs_diff(9071) <= 2);
     // Automatic tracks: the room is the last column's cells' alone.
     assert!(columns(tables[4]).iter().sum::<u32>().abs_diff(9071) <= 2);
     assert_eq!(tables[4].matches("<w:tcMar>").count(), 2, "{}", tables[4]);
