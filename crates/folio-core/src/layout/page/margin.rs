@@ -132,17 +132,16 @@ pub(super) struct MarginPage {
 /// Places the margin notes of a page whose margin column is `column`, in
 /// the page's coordinates, with its top level with the body's: those moved
 /// from the page before (`carried`), then those anchored on the page, each
-/// with the heights of its anchor line from the body's top. The notes were
-/// built for a body `body` wide. On the last page (`last`) no note moves
-/// on. No note stands in the column's `keepouts`, the stretches that
-/// blocks reaching into the column cover, from the column's top: a note
-/// moved past one is level with the first line below it.
+/// with the heights of its anchor line from the body's top. On the last
+/// page (`last`) no note moves on. No note stands in the column's
+/// `keepouts`, the stretches that blocks reaching into the column cover,
+/// from the column's top: a note moved past one is level with the first
+/// line below it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place(
     carried: &[Arc<Note>],
     anchored: &[(Arc<Note>, Level)],
     column: Rect,
-    body: Abs,
     caches: Caches<'_>,
     note_grid: Option<Abs>,
     last: bool,
@@ -157,7 +156,7 @@ pub(super) fn place(
     // above that it may move.
     let mut wanted: Vec<(Laid, Abs, Abs, Option<Level>)> = Vec::new();
     for note in carried {
-        let laid = lay(note, column.size.width, body, caches, note_grid);
+        let laid = lay(note, column.size.width, caches, note_grid);
         wanted.push((laid, Abs::zero(), Abs::zero(), None));
     }
     for (note, line) in anchored {
@@ -173,7 +172,7 @@ pub(super) fn place(
             Some(_) => note.margin.map_or(Abs::zero(), |m| m.bleed) + gutter,
             None => Abs::zero(),
         };
-        let mut laid = lay(note, column.size.width + bleed, body, caches, note_grid);
+        let mut laid = lay(note, column.size.width + bleed, caches, note_grid);
         laid.bleed = bleed;
         let top = at.unwrap_or_else(|| laid.beside(*line).max(Abs::zero()));
         let raise = note.margin.map_or(Abs::zero(), |m| m.max_raise);
@@ -410,14 +409,14 @@ fn level(stretch: (Abs, Abs, Option<Level>), laid: &Laid) -> Abs {
     }
 }
 
-/// `note` laid out whole in a column `width` wide: built for a body `body`
-/// wide, its paragraphs broken again at the column's width, and its lines
-/// on the page's grid of notes, `note_grid` apart, where it has one (SPEC
-/// §7.3): from its first line, which stands level with its anchor.
+/// `note` laid out whole in a column `width` wide: its paragraphs broken
+/// again at the column's width, whatever the body of the page it is
+/// anchored on, and its lines on the page's grid of notes, `note_grid`
+/// apart, where it has one (SPEC §7.3): from its first line, which stands
+/// level with its anchor.
 pub(super) fn lay(
     note: &Arc<Note>,
     width: Abs,
-    body: Abs,
     caches: Caches<'_>,
     note_grid: Option<Abs>,
 ) -> Laid {
@@ -428,7 +427,7 @@ pub(super) fn lay(
         state: State::START,
         queue: &[],
         width,
-        body,
+        body: note.body,
         reserve: None,
         floats: &[],
         limits: Limits::DEFAULT,
@@ -476,7 +475,7 @@ pub(super) fn lay(
         .items
         .iter()
         .filter_map(|item| match &item.leaf {
-            Leaf::Paragraph(info) => Some(info.at_width(body, width, caches).0.layout.clone()),
+            Leaf::Paragraph(info) => Some(info.at_width(note.body, width, caches).0.layout.clone()),
             _ => None,
         })
         .collect();

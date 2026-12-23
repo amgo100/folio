@@ -1,0 +1,11 @@
+#doc(title: [Moved notes], subject: "Margin notes that move on to a page of another size")
+
+#section(class: "wide")[= On a landscape page
+
+In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. A long note stands beside this line,#sidenote[This note nearly fills the margin column of the landscape page. In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. ] a second one moves on to the next page,#sidenote[This note moved on from the landscape page, and is as wide as the margin column of this one. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. ] and so does a picture.#marginfigure[#image("assets/wave.svg", width: 100%, alt: "A sine wave")][A wave that moved on too, as wide as the column with its caption.]
+]
+
+#section(class: "narrow")[= On a portrait page
+
+In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. This page has a note of its own.#sidenote[A note of this page, below those that moved.] In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. 
+]

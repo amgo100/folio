@@ -177,6 +177,10 @@ pub struct Section {
     pub grid: Option<u32>,
     /// Its text columns, `None` for one column.
     pub columns: Option<Columns>,
+    /// Whether a continuous section of one column stays where it holds no
+    /// block, so that Word balances the columns of the section before it
+    /// (SPEC §13.2).
+    pub balances: bool,
 }
 
 impl Section {

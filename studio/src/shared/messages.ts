@@ -61,6 +61,8 @@ export type MainMessage =
   | { type: "present-end"; id: number }
   /** A step on disk the core asked for (`create`, `rename`) is done: its error, or null. */
   | { type: "done"; id: number; error: string | null }
+  /** Write `id` of a file is on disk, or failed: what `changed` says of the file from now on is no older. */
+  | { type: "wrote"; path: string; id: number }
   /**
    * The files of template `name` for a new project in the folder
    * `project`, declaring the first-party `components` too (D-1602-1):
@@ -76,8 +78,8 @@ export type CoreMessage =
   | { type: "template-files"; id: number; files: { path: string; text: string }[] | null; error: string | null }
   /** A project opened, or failed to. */
   | { type: "opened"; name: string; error: string | null }
-  /** A file to write to the project's folder, which a save made. */
-  | { type: "write"; path: string; bytes: Uint8Array }
+  /** A file to write to the project's folder, which a save made: answered by `wrote` with the same id. */
+  | { type: "write"; path: string; bytes: Uint8Array; id: number }
   /** A file to remove from the project's folder. */
   | { type: "remove"; path: string }
   /**
