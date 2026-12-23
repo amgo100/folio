@@ -58,7 +58,7 @@ static SEGMENTER: LazyLock<icu_segmenter::LineSegmenterBorrowed<'static>> =
 /// when its first letter's span allows it and its language has patterns,
 /// unless the author placed soft hyphens in it. A space after a word that
 /// its language binds to the next ([`Lang::binds_to_next`]) is not a
-/// break.
+/// break, nor is a slash between short parts, as in `m/s`.
 pub(crate) fn breaks(text: &str, spans: &[LangSpan<'_>]) -> Vec<Break> {
     // Spans are sorted and do not overlap, so a binary search finds the
     // span of an offset.
@@ -99,7 +99,9 @@ pub(crate) fn breaks(text: &str, spans: &[LangSpan<'_>]) -> Vec<Break> {
         }
         prev = offset;
 
-        if kind == BreakKind::Normal && binds(text, offset, &lang_at) {
+        if kind == BreakKind::Normal
+            && (binds(text, offset, &lang_at) || in_short_slash(text, offset))
+        {
             continue;
         }
         out.push(Break { offset, kind });
@@ -259,6 +261,36 @@ fn binds<'a>(
         .is_some_and(|lang| lang.binds_to_next(word))
 }
 
+/// The most letters and digits a part beside a slash may have for the slash
+/// to keep both parts on one line.
+const SHORT_PART: usize = 2;
+
+/// Whether the break at `offset` follows a slash between two short parts,
+/// as in `m/s`, `N/kg` or `w/o`, which stay on one line (D-1954-1). A part
+/// reaches to the next space or slash; one that holds an inline object is
+/// not short, as its length is not known here.
+fn in_short_slash(text: &str, offset: usize) -> bool {
+    let Some(before) = text[..offset].strip_suffix('/') else {
+        return false;
+    };
+    is_short_part(before.chars().rev()) && is_short_part(text[offset..].chars())
+}
+
+/// Whether the part of a text that `chars` walks, away from a slash, is not
+/// empty and has at most [`SHORT_PART`] letters and digits.
+fn is_short_part(chars: impl Iterator<Item = char>) -> bool {
+    let mut empty = true;
+    let mut count = 0;
+    for c in chars.take_while(|&c| c != '/' && !c.is_whitespace()) {
+        empty = false;
+        count += usize::from(c.is_alphanumeric());
+        if count > SHORT_PART || c == '\u{FFFC}' {
+            return false;
+        }
+    }
+    !empty
+}
+
 /// Whether a character is a combining mark, which belongs to the letter
 /// before it.
 fn is_mark(c: char) -> bool {
@@ -344,6 +376,31 @@ mod tests {
         // In English, `a` and `I` are ordinary words.
         let en = Lang::english();
         assert_eq!(marked("I saw a cat", &en, false), "I |saw |a |cat¶");
+    }
+
+    #[test]
+    fn short_parts_beside_a_slash_stay_together() {
+        for lang in [Lang::english(), Lang::polish()] {
+            for whole in [
+                "m/s", "(km/h),", "N/kg", "kg/m³", "m/s/s", "°C/s", "%/K", "1/2", "w/o", "J/(kg",
+            ] {
+                assert_eq!(marked(whole, &lang, true), format!("{whole}¶"));
+            }
+            assert_eq!(
+                marked("at 3.0 m/s in\u{A0}m/s", &lang, false),
+                "at |3.0 |m/s |in\u{A0}m/s¶"
+            );
+        }
+        // Longer parts, addresses and objects still break after a slash.
+        let en = Lang::english();
+        assert_eq!(marked("and/or or/and", &en, false), "and/|or |or/|and¶");
+        assert_eq!(
+            marked("https://example.org/ab/notes", &en, false),
+            "https://|example.org/|ab/|notes¶"
+        );
+        assert_eq!(marked("\u{FFFC}/s", &en, false), "\u{FFFC}/|s¶");
+        // A zero-width space after the slash allows the break.
+        assert_eq!(marked("m/\u{200B}s", &en, false), "m/\u{200B}|s¶");
     }
 
     #[test]
