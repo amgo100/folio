@@ -127,7 +127,7 @@ export class FolioDefinitionsElement extends PanelElement<DefinitionsPanel> {
     row.addEventListener("click", () => {
       this.confirming = null;
       // As it is by now: an edit elsewhere may have changed it while the row was pressed.
-      const now = model.definitions.filter((d) => d.path === key.path && d.name === key.name)[key.nth];
+      const now = model.find(key);
       if (now) model.startEdit(now);
     });
     return row;
