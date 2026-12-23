@@ -2075,16 +2075,31 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
         }
-        // The boxes of ruled lines behind its text, and the room its texts
-        // keep for what stands there.
-        let ruled: HashSet<Location> = placements
+        // The boxes of ruled lines behind its text, each with the area it
+        // stands in, and the room each text keeps for what stands there.
+        let set = slides.slides.get(group).and_then(|s| s.areas.as_deref());
+        let body_area = set.and_then(|areas| areas.body());
+        let mut within = HashMap::new();
+        for (block, area) in set.into_iter().flat_map(|areas| &areas.blocks) {
+            if let Some(block) = cx.blocks.get(block) {
+                stand_in(block, *area, &mut within);
+            }
+        }
+        let ruled: HashMap<Location, Option<usize>> = placements
             .iter()
             .flat_map(|placed| placed.behind.iter().flatten())
             .filter(|location| cx.ruled_boxes.contains_key(location))
-            .copied()
+            .map(|location| (*location, within.get(location).copied().or(body_area)))
             .collect();
-        let lines = !ruled.is_empty();
-        let rooms: Vec<Vec<bool>> = steps.iter().map(|(out, ..)| kept_rooms(out)).collect();
+        let lines = |area: Option<usize>| ruled.values().any(|of| *of == area);
+        let rooms: Vec<Vec<(Option<usize>, Vec<bool>)>> = steps
+            .iter()
+            .zip(&step_parts)
+            .map(|((out, ..), parts)| {
+                let areas = parts.iter().map(|part| Some(part.area));
+                areas.chain([body_area]).zip(kept_rooms(out)).collect()
+            })
+            .collect();
         // The areas' texts likewise, each in its own area, and shrunk to
         // it where they are too long.
         for (area, lifts) in &area_lifts {
@@ -2105,7 +2120,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &mut steps,
                 &step_parts,
                 &texts,
-                (fitting, lines),
+                (fitting, lines(Some(*area))),
                 span,
                 measured,
             );
@@ -2171,7 +2186,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let kept = Kept {
             title: own_title,
             body: body_shared.then_some(frame),
-            lines,
+            lines: lines(body_area),
         };
         if placed_text || !placed_areas.is_empty() {
             fixed.extend(slides.slides.get(group));
@@ -2190,17 +2205,22 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         );
         // Text too long for its placeholder even shrunk keeps no room, so
         // that it would stand across the lines.
-        let closed = lines
-            && fitted[start..].iter().zip(&rooms).any(|(slide, before)| {
-                let after = kept_rooms(slide);
-                before
+        let mut closed: HashSet<Option<usize>> = HashSet::new();
+        for (slide, before) in fitted[start..].iter().zip(&rooms) {
+            for ((area, before), after) in before.iter().zip(kept_rooms(slide)) {
+                if before
                     .iter()
                     .zip(after)
                     .any(|(before, after)| *before && !after)
-            });
+                {
+                    closed.insert(*area);
+                }
+            }
+        }
+        closed.retain(|area| lines(*area));
         // The first part of a split slide keeps its boxes but for those of
         // text that a later part holds, or that stand below where it starts.
-        if !later.is_empty() || closed {
+        if !later.is_empty() || !closed.is_empty() {
             let at = |l: &Location| extents.get(l)?.first().copied();
             let from = later
                 .iter()
@@ -2221,7 +2241,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         })
                 };
                 (cx.around.contains(location) && (holds() || below()))
-                    || (closed && ruled.contains(location))
+                    || ruled
+                        .get(location)
+                        .is_some_and(|area| closed.contains(area))
             };
             for (slide, placed) in fitted[start..].iter_mut().zip(&mut placements) {
                 let mut kept = Vec::new();
@@ -4491,12 +4513,17 @@ fn exact_lines(text: &TextBody) -> Vec<bool> {
     lines.map(|p| p.line_spacing.is_some()).collect()
 }
 
-/// Whether each paragraph of a slide's texts keeps room above it for what
+/// Whether each paragraph of a slide's texts, its areas' and its body's, keeps room above it for what
 /// layout sets there.
-fn kept_rooms(slide: &DeckSlide) -> Vec<bool> {
+fn kept_rooms(slide: &DeckSlide) -> Vec<Vec<bool>> {
     let areas = slide.areas.iter().map(|area| &area.body);
-    let paragraphs = areas.chain(&slide.body).flat_map(|b| &b.paragraphs);
-    paragraphs.map(|p| p.space_before.is_some()).collect()
+    let kept = |b: &TextBody| {
+        b.paragraphs
+            .iter()
+            .map(|p| p.space_before.is_some())
+            .collect()
+    };
+    areas.chain(&slide.body).map(kept).collect()
 }
 
 /// Takes the room of what layout sets before a paragraph off it, on a slide
@@ -11148,10 +11175,12 @@ fn place(
     for item in backdrops {
         if let FreeKind::Backdrop(backdrop) = &item.kind
             && let Some((origin, size, fragment)) = boxes.get(&item.location).map(|own| {
-                // Where its last step has the lines of this one.
+                // Where its last step has the lines of this one, which a
+                // `:step` rule may change.
                 let last = last_box(own, plain_boxes.get(&item.location));
+                let restyled = backdrop.ruled.iter().any(ruled::Ruled::stepped);
                 let lost = !backdrop.ruled.is_empty()
-                    && ruled::shapes(&backdrop.ruled, &last.2).is_empty();
+                    && (restyled || ruled::shapes(&backdrop.ruled, &last.2).is_empty());
                 if lost { own } else { last }
             })
             && let Some(shape) = backdrop.placed(fragment, frame_of(*origin, *size), render)

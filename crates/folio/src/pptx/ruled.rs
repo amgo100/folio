@@ -21,6 +21,8 @@ pub(super) struct Ruled {
     /// Its element's name, which names the shape.
     name: String,
     id: ProvenanceId,
+    /// Whether a `:step` rule may change its lines.
+    stepped: bool,
 }
 
 impl<'a> Cx<'a> {
@@ -117,6 +119,7 @@ impl<'a> Cx<'a> {
                 boxed: Box::new(boxed),
                 name: block.element.name.to_string(),
                 id: self.id(block.span, block.location),
+                stepped: self.ruled_steps.contains(&block.location),
             });
         }
         for child in &block.children {
@@ -140,6 +143,10 @@ pub(super) fn has_lines(props: &Properties, style: &ComputedStyle, span: Span) -
 impl Ruled {
     pub(super) fn id(&self) -> RuledId {
         (self.location, self.part.clone())
+    }
+
+    pub(super) fn stepped(&self) -> bool {
+        self.stepped
     }
 
     /// Its own location, at which layout has its box.

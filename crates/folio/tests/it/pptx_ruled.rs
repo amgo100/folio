@@ -396,6 +396,12 @@ fn a_step_shows_its_own_lines() {
     let count: Vec<usize> = slides.iter().map(|s| drawn(s).len()).collect();
     assert_eq!(count.iter().sum::<usize>(), 3, "{count:?}");
     assert!(left_out(&of).is_empty(), "{:?}", left_out(&of));
+
+    // And as many as it has.
+    let styles = "answer:step(2-) { rule-lines: 5; }\n";
+    let slides = self::slides(&world(styles, text));
+    let count: Vec<usize> = slides.iter().map(|s| drawn(s).len()).collect();
+    assert!(count == [3, 5] || count == [8], "{count:?}");
 }
 
 #[test]
@@ -455,4 +461,19 @@ fn text_stays_clear_of_the_lines_on_a_full_slide() {
         full = n;
     }
     assert!(full >= 12, "{full}");
+}
+
+#[test]
+fn a_full_area_keeps_the_lines_of_another() {
+    let styles = "slide-layout \"Two\" { title: area(5%, 5%, 90%, 15%); \
+                  body: area(5%, 25%, 43%, 65%); side: area(52%, 25%, 43%, 65%); }\n\
+                  slide { slide-layout: \"Two\"; slide-overflow: shrink; }\n\
+                  card { slide-area: side; }\n";
+    let shapes = "#draw(width: 100pt)[\n  #shape(rect((0, 0), (10, 12)))\n]\n\n";
+    let text = "Word\n\n".to_owned()
+        + &shapes.repeat(2)
+        + "End\n\n#card[\nQuestion\n\n#answer[SECRET]\n\nAfter\n]";
+    let of = world(styles, &text);
+    let slide = slides(&of).remove(0);
+    assert_eq!(drawn(&slide).len(), 3, "{:?} {slide}", left_out(&of));
 }
