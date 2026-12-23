@@ -106,6 +106,7 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
         }
         ImageFormat::Svg => {
             let tree = usvg::Tree::from_data(&bytes, &svg_options()).map_err(|e| broken(&e))?;
+            svg_filters_fit(&tree).map_err(|e| broken(&e))?;
             svg_rasters_fit(&tree).map_err(|e| broken(&e))?;
             text = svg_has_text(&bytes);
             let size = tree.size();
@@ -202,6 +203,20 @@ fn raster_bytes(format: ImageFormat, bytes: &[u8]) -> Result<u64, String> {
     Ok((size.width as u64)
         .saturating_mul(size.height as u64)
         .saturating_mul(per_pixel))
+}
+
+/// Checks that the filters of an SVG drawing take a bounded amount of work
+/// ([`resvg::MAX_FILTER_WORK`]) drawn with few pixels, as the PDF writer and
+/// the renderer rasterise them. A drawing whose masks, patterns or filters
+/// draw each other again and again fails too, so this check comes before
+/// any other walk of the tree. Text, which has no fonts here, is counted by
+/// the PDF writer and the renderer, which check the drawing again.
+fn svg_filters_fit(tree: &usvg::Tree) -> Result<(), &'static str> {
+    if resvg::TreeFilterWork::fits(tree) {
+        Ok(())
+    } else {
+        Err(resvg::TOO_MUCH_WORK)
+    }
 }
 
 /// Checks the rasters an SVG drawing holds (as `data:` URLs, in it or in
@@ -330,8 +345,9 @@ fn pdf_within_limits(pdf: &hayro_syntax::Pdf) -> Result<(), String> {
 /// Checks that a PDF figure's page can be drawn within the PDF reader's
 /// limits, by converting it to SVG as the PDF writer and the renderer do:
 /// no form XObject that draws itself, no more work than the reader does,
-/// images that take at most [`MAX_IMAGE_BYTES`] decoded together, and
-/// other streams that decompress to at most as much together, or to
+/// images that take at most [`MAX_IMAGE_BYTES`] decoded together, no shading
+/// whose raster would take more, or all of them more than
+/// [`MAX_DRAWN_BYTES`] (the distinct ones then count as images), and other streams that decompress to at most as much together, or to
 /// [`hayro_syntax::MAX_READ_BYTES`] counted as often as they are read.
 fn pdf_page_fits(
     pdf: &hayro_syntax::Pdf,
@@ -376,6 +392,12 @@ fn pdf_page_fits(
                     megabytes(MAX_IMAGE_BYTES)
                 ));
             }
+            InterpreterWarning::ShadingTooLarge => {
+                return Err(format!(
+                    "a gradient in it fills an area that takes more than the {} Folio draws",
+                    megabytes(MAX_IMAGE_BYTES)
+                ));
+            }
             _ => {}
         }
     }
@@ -386,6 +408,7 @@ fn pdf_page_fits(
     // copies take too much to draw, is reported here too.
     let tree = usvg::Tree::from_data(svg.as_bytes(), &svg_options())
         .map_err(|e| format!("its page converts to a drawing that cannot be read: {e}"))?;
+    svg_filters_fit(&tree)?;
     svg_rasters_fit(&tree)
 }
 

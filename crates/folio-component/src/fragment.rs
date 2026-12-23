@@ -64,6 +64,35 @@ pub struct Fragment {
     /// that element's content as one column too (SPEC §13.2, D-1344-3). It
     /// changes nothing of what the box shows.
     pub one_column: bool,
+    /// For a picture sized in its line (SPEC §7.2, D-1866-1), the lines it
+    /// was sized in, from which a writer lays it out again as the page has
+    /// it; `None` for any other box.
+    pub line: Option<PictureLine>,
+}
+
+/// The lines a picture whose width can be a part of theirs was sized in
+/// (SPEC §7.2, D-1866-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct PictureLine {
+    /// How wide the lines are that its `width` is a part of.
+    pub of: Abs,
+    /// How wide the lines are that give it the size it has: as `of`, but
+    /// less where it had less room than its part, as in a float beside
+    /// text (§7.7).
+    pub sized: Abs,
+}
+
+impl PictureLine {
+    /// The lines of a picture as wide as its part of lines `of` wide.
+    pub fn new(of: Abs) -> Self {
+        Self { of, sized: of }
+    }
+
+    /// The same for one that has the size it takes in lines `sized` wide.
+    pub fn sized(self, sized: Abs) -> Self {
+        Self { sized, ..self }
+    }
 }
 
 impl Fragment {
@@ -81,6 +110,7 @@ impl Fragment {
             break_penalty_after: 0,
             artifact: false,
             one_column: false,
+            line: None,
         }
     }
 

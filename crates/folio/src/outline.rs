@@ -126,7 +126,7 @@ pub fn outline(
             handles,
             shown: &shown,
             numbers: &numbers,
-            reading: &|content| folio_core::model::reading(db, build, content).to_string(),
+            reading: &|at, content| folio_core::model::reading(db, build, at, content).to_string(),
             starts_slide: &|element| {
                 folio_core::pipeline::slides::starts_slide(db, world.project(), &element.name)
             },
@@ -154,7 +154,7 @@ struct Walk<'a> {
     /// The elements of the tree after Select, by location.
     shown: &'a HashMap<Location, &'a Element>,
     numbers: &'a HashMap<Location, String>,
-    reading: &'a dyn Fn(&folio_core::eval::Content) -> String,
+    reading: &'a dyn Fn(&folio_core::style::TextPlace<'_>, &folio_core::eval::Content) -> String,
     starts_slide: &'a dyn Fn(&Element) -> bool,
     out: Vec<OutlineEntry>,
 }
@@ -240,8 +240,11 @@ impl<'a> Walk<'a> {
         let text: Vec<String> = element
             .fields
             .iter()
-            .filter_map(|(_, value)| match value {
-                Value::Content(content) => Some((self.reading)(content)),
+            .filter_map(|(name, value)| match value {
+                Value::Content(content) => {
+                    let at = folio_core::style::TextPlace::new(element.location, name);
+                    Some((self.reading)(&at, content))
+                }
                 _ => None,
             })
             .collect();

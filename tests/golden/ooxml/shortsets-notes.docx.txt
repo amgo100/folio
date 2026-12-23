@@ -148,7 +148,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The amplitude is the height of a crest.</w:t>
@@ -161,7 +161,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The wavelength is the distance between two crests.</w:t>
@@ -614,7 +614,6 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

@@ -13,7 +13,7 @@ use folio_syntax::Span;
 use std::sync::Arc;
 
 use super::super::container::{ContainerLeaf, ContainerRead, Containers};
-use super::super::flow::{Caches, Float, Flow, Item, Leaf, Note};
+use super::super::flow::{Caches, Float, Flow, Item, Leaf, Level, Note};
 use super::super::master::BaselineGrid;
 use super::super::overlay::SetOver;
 use super::PageLine;
@@ -60,9 +60,9 @@ pub(in crate::layout) struct Laid {
     /// of its fragment it left the child flow.
     pub(in crate::layout) floats: EcoVec<(Arc<Float>, Abs)>,
     /// The margin notes anchored in the child flow it places, each with
-    /// its anchor line's baseline from the top of its fragment, which the
+    /// the heights of its anchor line from the top of its fragment, which the
     /// page's margin column sets (SPEC §3.3, §7.6).
-    pub(in crate::layout) margin: EcoVec<(Arc<Note>, Abs)>,
+    pub(in crate::layout) margin: EcoVec<(Arc<Note>, Level)>,
     /// The lines of the child flow it places, each its leaf of the child
     /// flow, its line and the path into a band's cell, in the order the
     /// container's fragment holds them (`Page::lines`).
@@ -456,9 +456,9 @@ struct Cx<'a> {
 
 /// What a part of a child flow holds, from its top: the baselines of its
 /// lines of text, the floats it hands back to the page builder, and its
-/// margin notes with their anchor lines' baselines; and what laying it out
-/// found. A container may lay out parts that it does not place, to measure
-/// them, so only the parts its fragment holds count.
+/// margin notes with the heights of their anchor lines; and what laying it
+/// out found. A container may lay out parts that it does not place, to
+/// measure them, so only the parts its fragment holds count.
 #[derive(Debug, Clone, Default)]
 struct PieceMarks {
     /// The leaves of the child flow it places, wholly or in part.
@@ -474,7 +474,7 @@ struct PieceMarks {
     notes_left: bool,
     baselines: EcoVec<Abs>,
     floats: EcoVec<(Arc<Float>, Abs)>,
-    margin: EcoVec<(Arc<Note>, Abs)>,
+    margin: EcoVec<(Arc<Note>, Level)>,
     lines: EcoVec<PageLine>,
 }
 
@@ -643,8 +643,10 @@ impl Cx<'_> {
             grid: self.grid,
             note_grid: self.note_grid,
             note: false,
+            sought: None,
             places_notes: self.in_regions,
             outer_right: true,
+            ends_spread: false,
             drops_start: self.top,
             container_floats: self.edges,
             column_breaks: self.columns,
@@ -963,8 +965,12 @@ fn piece_marks(
         out.baselines.extend(marks.baselines.iter().map(|&b| y + b));
         out.floats
             .extend(marks.floats.iter().map(|(f, at)| (f.clone(), y + *at)));
-        out.margin
-            .extend(marks.margin.iter().map(|(n, at)| (n.clone(), y + *at)));
+        out.margin.extend(
+            marks
+                .margin
+                .iter()
+                .map(|(n, at)| (n.clone(), at.lowered(y))),
+        );
         out.lines.extend(marks.lines.iter().cloned());
         out.items.extend(marks.items.iter().copied());
         for (path, set) in &marks.nested {
@@ -1184,6 +1190,7 @@ mod tests {
                     stack: EcoVec::new(),
                     inside: Boundary::default(),
                     floats,
+                    wraps: EcoVec::new(),
                     beside: EcoVec::new(),
                     clears: false,
                     blank: None,
@@ -1206,6 +1213,7 @@ mod tests {
             location: folio_component::Location::DETACHED,
             span: Span::detached(),
             flow: flow_of(vec![EcoVec::new()]),
+            held: None,
             place: super::super::super::flow::FloatPlace::Auto,
             class: name.into(),
             max_defer: 0,
@@ -1215,6 +1223,7 @@ mod tests {
             head: Default::default(),
             body: Abs::zero(),
             notes: EcoVec::new(),
+            no_part: None,
         })
     }
 

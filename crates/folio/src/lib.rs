@@ -869,10 +869,8 @@ pub fn select(
         )
         .clone()
         .unwrap_or_default();
-        folio_core::pipeline::selected_root(db, build).map(|root| model::Document {
-            root: root.clone(),
-            uses,
-        })
+        folio_core::pipeline::selected_root(db, build)
+            .map(|root| model::Document::new(root.clone(), uses))
     })
 }
 

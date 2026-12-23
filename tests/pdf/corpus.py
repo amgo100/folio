@@ -1,16 +1,18 @@
 """Checks the PDFs that Folio writes for the test corpus in tests/corpus
-(SPEC §11.1, issue #32): each must pass veraPDF's PDF/UA-1 profile, and the
+(SPEC §11.1, issue #32): each must pass veraPDF's profile of the part of
+PDF/UA it claims, PDF/UA-1 or PDF/UA-2 (`[output] pdf-standard`), and the
 text that `pdftotext` extracts from it must be the document's text.
 
 Usage:
-    python tests/pdf/corpus.py [--verapdf CMD] [--pdftotext CMD] [--out DIR]
+    python tests/pdf/corpus.py [--verapdf CMD] [--pdftotext CMD] [--out DIR] [--ua2]
 
 The script builds the corpus with `cargo test -p folio --test it pdf::`, which
 writes each document's PDF and the text a reader should extract (its
 paragraphs, one per line) into DIR (default: a temporary directory). CMD is
 the veraPDF command line (default: `verapdf` on PATH) and the `pdftotext`
-command (default: `pdftotext`, from Poppler). Standard library only. Exits
-with 1 if any document fails.
+command (default: `pdftotext`, from Poppler). With --ua2 every project of
+the corpus is built for PDF/UA-2, whatever its manifest says. Standard
+library only. Exits with 1 if any document fails.
 
 Text is compared as a reader would copy it: a soft hyphen (U+00AD) at the
 end of a line, or on a line of its own (where Poppler puts the actual text of
@@ -50,17 +52,27 @@ MATH_START = "\ufdd0"  # where a formula's text starts in the expected text
 MATH_END = "\ufdd1"  # and where it ends
 
 
-def build(out):
+def build(out, ua2):
     env = dict(os.environ, FOLIO_PDF_OUT=out)
+    tests = "pdf::"
+    if ua2:
+        env["FOLIO_PDF_UA2"] = "1"
+        tests = "pdf::corpus_is_pdf_ua_1"
     subprocess.run(
         ["cargo", "test", "-p", "folio", "--test", "it", "--locked", "--quiet",
-         "pdf::"],
+         tests],
         cwd=ROOT, env=env, check=True)
+
+
+def part(path):
+    """The part of PDF/UA the file claims, or 1 if it claims none."""
+    with open(path, "rb") as f:
+        return 2 if b"<pdfuaid:part>2</pdfuaid:part>" in f.read() else 1
 
 
 def verapdf(command, path):
     """Returns (compliant, failed rules)."""
-    result = subprocess.run(command + ["-f", "ua1", "--format", "xml", path],
+    result = subprocess.run(command + ["-f", f"ua{part(path)}", "--format", "xml", path],
                             capture_output=True, check=False)
     try:
         root = ET.fromstring(result.stdout)
@@ -183,6 +195,8 @@ def main():
     parser.add_argument("--verapdf", default="verapdf")
     parser.add_argument("--pdftotext", default="pdftotext")
     parser.add_argument("--out", help="where to write the PDFs (kept)")
+    parser.add_argument("--ua2", action="store_true",
+                        help="build every project for PDF/UA-2")
     args = parser.parse_args()
     verapdf_cmd = shlex.split(args.verapdf)
     if not shutil.which(verapdf_cmd[0]):
@@ -193,7 +207,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         out = args.out or tmp
-        build(out)
+        build(out, args.ua2)
         names = sorted(f[:-4] for f in os.listdir(out) if f.endswith(".pdf"))
         if not names:
             sys.exit("the build wrote no PDFs")
@@ -207,7 +221,7 @@ def main():
                 # slides per step, so only PDF/UA is checked here.
                 failures += not compliant
                 status = "ok  " if compliant else "FAIL"
-                ua = "PDF/UA-1 pass" if compliant else f"PDF/UA-1 FAIL {failed}"
+                ua = f"PDF/UA-{part(pdf)} " + ("pass" if compliant else f"FAIL {failed}")
                 print(f"{status} {name}: {ua}; text not compared (slide deck or handout)")
                 continue
             with open(os.path.join(out, f"{name}.txt"), encoding="utf-8") as f:
@@ -220,7 +234,7 @@ def main():
             ok = compliant and same
             failures += not ok
             status = "ok  " if ok else "FAIL"
-            ua = "PDF/UA-1 pass" if compliant else f"PDF/UA-1 FAIL {failed}"
+            ua = f"PDF/UA-{part(pdf)} " + ("pass" if compliant else f"FAIL {failed}")
             text = "text round-trips" if same else "text DIFFERS"
             print(f"{status} {name}: {ua}; {text}")
             if not same:

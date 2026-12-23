@@ -141,6 +141,7 @@ use crate::configure::validate::VersionedFeature;
 use crate::configure::{PdfVersion, ValidationError};
 use crate::error::{KrillaError, KrillaResult};
 use crate::geom::Rect;
+use crate::interchange::embed::EmbeddedFile;
 use crate::page::page_root_transform;
 use crate::serialize::SerializeContext;
 
@@ -557,6 +558,11 @@ impl TagKind {
             Self::TFoot(_) => write_kind_compat(sc, struct_elem, StructRole2::TFoot),
             Self::Span(_) => write_kind_compat(sc, struct_elem, StructRole2::Span),
             Self::InlineQuote(_) => write_kind_1_7(struct_elem, StructRole::Quote),
+            // Folio: PDF 2.0 has `FENote` for `Note`, which PDF/UA-2
+            // forbids (ISO 14289-2, 8.2.5.14).
+            Self::Note(_) if pdf_version >= PdfVersion::Pdf20 => {
+                struct_elem.kind_2(StructRole2::FENote, sc.pdf2_ns.ssn_ref);
+            }
             Self::Note(_) => write_kind_1_7(struct_elem, StructRole::Note),
             Self::Reference(_) => write_kind_1_7(struct_elem, StructRole::Reference),
             Self::BibEntry(_) => write_kind_1_7(struct_elem, StructRole::BibEntry),
@@ -570,7 +576,19 @@ impl TagKind {
             // Custom structure roles that are registered in the `RoleMap`.
             Self::Datetime(_) => write_kind_custom(sc, struct_elem, Name(b"Datetime")),
             Self::Terms(_) => write_kind_custom(sc, struct_elem, Name(b"Terms")),
+            // Folio: PDF 2.0 has `Title`, which the custom namespace does
+            // not map.
+            Self::Title(_) if pdf_version >= PdfVersion::Pdf20 => {
+                struct_elem.kind_2(StructRole2::Title, sc.pdf2_ns.ssn_ref);
+            }
             Self::Title(_) => write_kind_custom(sc, struct_elem, Name(b"Title")),
+            // Folio: an element of the MathML namespace, which PDF 2.0
+            // allows (ISO 32000-2, 14.8.6.3).
+            Self::MathML(tag) if pdf_version >= PdfVersion::Pdf20 => {
+                struct_elem.custom_kind(Name(tag.element().as_bytes()));
+                struct_elem.namespace(sc.mathml_ns());
+            }
+            Self::MathML(_) => write_kind_1_7(struct_elem, StructRole::Span),
             // PDF 2.0 structure roles that are conditionally registered.
             Self::Hn(tag) => {
                 let role2 = StructRole2::Heading(tag.level());
@@ -647,6 +665,7 @@ impl TagKind {
             Self::Title(_) => PdfVersion::Pdf14,
             Self::Strong(_) => PdfVersion::Pdf14,
             Self::Em(_) => PdfVersion::Pdf14,
+            Self::MathML(_) => PdfVersion::Pdf14,
         }
     }
 
@@ -748,6 +767,16 @@ pub struct TagGroup {
     pub tag: TagKind,
     /// The children of the tag group.
     pub children: Vec<Node>,
+    /// Folio: the ids of the tag groups it refers to (`/Ref`), such as the
+    /// note of a [`Tag::Reference`], and the references of a [`Tag::Note`],
+    /// which PDF/UA-2 asks to name each other. They are only written in
+    /// PDF 2.0.
+    pub refs: Vec<TagId>,
+    /// Folio: the files associated with it (`/AF`), such as the MathML of a
+    /// formula. They are written once where several groups have the same
+    /// file, are not listed among the document's embedded files, and are
+    /// only written in PDF 2.0.
+    pub files: Vec<EmbeddedFile>,
 }
 
 impl TagGroup {
@@ -756,6 +785,8 @@ impl TagGroup {
         Self {
             tag: tag.into(),
             children: vec![],
+            refs: vec![],
+            files: vec![],
         }
     }
 
@@ -764,7 +795,21 @@ impl TagGroup {
         Self {
             tag: tag.into(),
             children,
+            refs: vec![],
+            files: vec![],
         }
+    }
+
+    /// Folio: set the files associated with it ([`Self::files`]).
+    pub fn with_files(mut self, files: Vec<EmbeddedFile>) -> Self {
+        self.files = files;
+        self
+    }
+
+    /// Folio: set the ids of the tag groups it refers to ([`Self::refs`]).
+    pub fn with_refs(mut self, refs: Vec<TagId>) -> Self {
+        self.refs = refs;
+        self
     }
 
     /// Append a new child to the tag group.
@@ -781,7 +826,12 @@ impl TagGroup {
         note_id: &mut u32,
         struct_elems: &mut Chunk,
     ) -> KrillaResult<Reference> {
-        let elem_ref = sc.new_ref();
+        // Folio: an element with an id has its reference before the tree is
+        // written, as others may name it.
+        let elem_ref = match self.tag.id().and_then(|id| sc.tag_ref(id)) {
+            Some(elem_ref) => elem_ref,
+            None => sc.new_ref(),
+        };
         let mut children_refs = vec![];
 
         for child in &self.children {
@@ -830,7 +880,17 @@ impl TagGroup {
             sc.register_validation_error(ValidationError::MissingHeadingTitle);
         }
 
-        if self.tag.should_have_alt() && tag.alt_text().is_none_or(str::is_empty) {
+        // Folio: a formula in MathML needs no alternate description, which
+        // readers would read in its place.
+        let is_mathml = |child: &Node| {
+            matches!(child, Node::Group(group) if matches!(group.tag, TagKind::MathML(_)))
+        };
+        let in_mathml =
+            matches!(self.tag, TagKind::Formula(_)) && self.children.iter().any(is_mathml);
+        if self.tag.should_have_alt()
+            && !in_mathml
+            && tag.alt_text().is_none_or(str::is_empty)
+        {
             sc.register_validation_error(ValidationError::MissingAltText(tag.location));
         }
 
@@ -866,11 +926,42 @@ impl TagGroup {
                 }
 
                 // Not really an attribute
-                StructAttr::HeadingLevel(_) => (),
+                StructAttr::HeadingLevel(_) | StructAttr::MathElement(_) => (),
+                // Written with the attributes below.
+                StructAttr::NoteType(_) | StructAttr::MathAttributes(_) => (),
             }
         }
 
+        // Folio: the elements it refers to. An unknown id is an error of
+        // `validate`.
+        if pdf_version >= PdfVersion::Pdf20 && !self.refs.is_empty() {
+            struct_elem.refs(self.refs.iter().filter_map(|id| sc.tag_ref(id)));
+        }
+
+        // Folio: the files associated with it.
+        if pdf_version >= PdfVersion::Pdf20 && !self.files.is_empty() {
+            let refs: Vec<_> = self
+                .files
+                .iter()
+                .map(|file| sc.register_associated_file(file.clone()))
+                .collect();
+            struct_elem.insert(Name(b"AF")).array().items(refs);
+        }
+
         let mut attributes = LazyCell::new(|| struct_elem.attributes());
+
+        // Folio: the attributes of notes and of MathML, for PDF 2.0.
+        if pdf_version >= PdfVersion::Pdf20 {
+            if let Some(note_type) = tag.note_type() {
+                attributes.push().note().note_type(note_type.to_pdf());
+            }
+            if let Some(values) = tag.attributes().filter(|values| !values.is_empty()) {
+                let mut math = attributes.push().namespace(sc.mathml_ns());
+                for (name, value) in values {
+                    math.pair(Name(name.as_bytes()), TextStr(value));
+                }
+            }
+        }
 
         // Lazily initialize the list attributes to avoid an empty array.
         let mut list_attributes = LazyCell::new(|| attributes.push().list());
@@ -880,7 +971,7 @@ impl TagGroup {
             };
             match attr {
                 ListAttr::Numbering(numbering) => {
-                    list_attributes.list_numbering(numbering.to_pdf());
+                    list_attributes.list_numbering(numbering.to_pdf(pdf_version));
                 }
             }
         }
@@ -1103,12 +1194,30 @@ impl TagGroup {
             }
         }
 
+        for id in &self.refs {
+            if !id_tree.contains_key(id) {
+                return Err(KrillaError::UnknownTagId(id.clone(), self.tag.location()));
+            }
+        }
+
         for child in self.children.iter() {
             if let Node::Group(group) = child {
                 group.validate(id_tree)?;
             }
         }
         Ok(())
+    }
+
+    /// Folio: gives every group with an id in it a reference.
+    fn register_ids(&self, sc: &mut SerializeContext) {
+        if let Some(id) = self.tag.id() {
+            sc.register_tag_id(id.clone());
+        }
+        for child in &self.children {
+            if let Node::Group(group) = child {
+                group.register_ids(sc);
+            }
+        }
     }
 }
 
@@ -1119,6 +1228,12 @@ pub struct TagTree {
     pub children: Vec<Node>,
     /// Language attribute for the auto-generated Document root structure element.
     pub lang: Option<String>,
+    /// Folio: other ids of tag groups of the tree, each with the group's own
+    /// id: a destination made before the tree is known names its element by
+    /// one ([`XyzDestination::with_element`]).
+    ///
+    /// [`XyzDestination::with_element`]: crate::destination::XyzDestination::with_element
+    pub aliases: Vec<(TagId, TagId)>,
 }
 
 impl From<Vec<Node>> for TagTree {
@@ -1126,6 +1241,7 @@ impl From<Vec<Node>> for TagTree {
         Self {
             children,
             lang: None,
+            aliases: vec![],
         }
     }
 }
@@ -1136,6 +1252,7 @@ impl TagTree {
         Self {
             children: vec![],
             lang: None,
+            aliases: vec![],
         }
     }
 
@@ -1146,6 +1263,12 @@ impl TagTree {
     /// [`Metadata::language`](crate::metadata::Metadata::language).
     pub fn with_lang(mut self, lang: Option<String>) -> Self {
         self.lang = lang;
+        self
+    }
+
+    /// Folio: set other ids of its tag groups ([`Self::aliases`]).
+    pub fn with_aliases(mut self, aliases: Vec<(TagId, TagId)>) -> Self {
+        self.aliases = aliases;
         self
     }
 
@@ -1162,6 +1285,14 @@ impl TagTree {
         id_tree_map: &mut BTreeMap<TagId, Ref>,
         struct_tree_ref: Ref,
     ) -> KrillaResult<Ref> {
+        for child in &self.children {
+            if let Node::Group(group) = child {
+                group.register_ids(sc);
+            }
+        }
+        for (alias, id) in &self.aliases {
+            sc.register_tag_alias(alias.clone(), id);
+        }
         let root_ref = sc.new_ref();
         let mut struct_elems = sc.new_chunk();
 
@@ -1188,7 +1319,9 @@ impl TagTree {
         }
 
         let mut struct_elem = struct_elems.indirect(root_ref).start::<StructElement>();
-        struct_elem.kind(StructRole::Document);
+        // Folio: in PDF 2.0, of its namespace, as PDF/UA-2 asks (ISO
+        // 14289-2, 8.2.5.2).
+        write_kind_compat(sc, &mut struct_elem, StructRole2::Document);
         struct_elem.parent(struct_tree_ref);
         if let Some(lang) = &self.lang {
             if sc.serialize_settings().pdf_version() >= PdfVersion::Pdf14 {

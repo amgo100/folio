@@ -89,13 +89,13 @@ page 1 595.28 × 841.89, 29 line(s)
                 box (5.50, 2.75) 374.51 × 47.67 main.fol:19:6 baselines 15.97..40.91
                   box (0.00, 0.00) 374.51 × 47.67 main.fol:20:7 baselines 15.97..40.91
                     box (16.50, 0.00) 358.01 × 22.74 main.fol:20:7 baselines 15.97..15.97
-                      box (0.00, 0.00) 358.01 × 22.74 main.fol:20:9 baselines 15.97..15.97
-                        text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) "•\u{a0}"
-                        text (14.06, 15.97) NewCM10-Regular 11.00 w 89.65 19 glyph(s) "No resultant force."
+                      box (16.50, 0.00) 341.51 × 22.74 main.fol:20:9 baselines 15.97..15.97
+                        text (-16.50, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) "•\u{a0}"
+                        text (0.00, 15.97) NewCM10-Regular 11.00 w 89.65 19 glyph(s) "No resultant force."
                     box (16.50, 24.94) 358.01 × 22.74 main.fol:21:7 baselines 15.97..15.97
-                      box (0.00, 0.00) 358.01 × 22.74 main.fol:21:9 baselines 15.97..15.97
-                        text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) "•\u{a0}"
-                        text (14.06, 15.97) NewCM10-Regular 11.00 w 186.49 36 glyph(s) "No resultant moment about any point."
+                      box (16.50, 0.00) 341.51 × 22.74 main.fol:21:9 baselines 15.97..15.97
+                        text (-16.50, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) "•\u{a0}"
+                        text (0.00, 15.97) NewCM10-Regular 11.00 w 186.49 36 glyph(s) "No resultant moment about any point."
                 box (5.50, 55.92) 374.51 × 22.71 main.fol:23:6 baselines 15.95..15.95
                   box (0.00, 0.00) 374.51 × 22.71 main.fol:23:18 baselines 15.95..15.95
                     text (0.00, 15.95) NewCM10-Italic 11.00 w 121.90 23 glyph(s) "Many forget the moment."

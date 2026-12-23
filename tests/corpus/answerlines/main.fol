@@ -1,0 +1,49 @@
+#doc(title: [Answer lines])
+
+// A value the pupil writes on a line, between its symbol and its unit.
+#element answerline(symbol: content, unit: str = "") {
+  kind: block
+  body: inline
+}
+
+// A check of the method, its verdict a field.
+#element check(verdict: str) {
+  kind: block
+  body: blocks
+}
+
+// A worked step, headed by the rule it uses.
+#element method(rule: content) {
+  kind: block
+  body: blocks
+}
+
+// A sentence to complete.
+#element complete(word: str) {
+  kind: block
+  body: inline
+}
+
+= Speed and force
+
+A trolley of mass 2.0 kg travels 240 m in 3.0 s at a steady speed.
+
+#answerline(symbol: [$v$], unit: "m/s")[80]
+
+#answerline(symbol: [$p$], unit: "kg m/s")[160]
+
+#check(verdict: "Balanced")[
+  Are the forces on the trolley balanced?
+]
+
+#method(rule: [Newton's second law])[
+  Name the law that gives the force which stops the trolley.
+]
+
+#complete(word: "inertia")[A body stays at rest because of its]
+
+#complete(word: "newton", class: "open")[The unit of force is the]
+
+The force that stops it in 4.0 s is found the same way.
+
+#answerline(symbol: [$F$], unit: "N")[40]

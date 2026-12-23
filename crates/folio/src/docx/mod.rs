@@ -224,6 +224,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: Vec::new(),
         place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
+        grid_cell: None,
         cells: 0,
         hang: body::Hang::Page,
         note_style: false,
@@ -628,6 +629,8 @@ struct Cx<'a> {
     /// number (both 0 outside tables), and how the spaces at its edges
     /// meet what is around them.
     cell: (usize, usize, styles::CellEdges),
+    /// The cell of a grid that is written, whose Word cell has its look.
+    grid_cell: Option<&'a TextBlock>,
     /// The Word table cells written so far.
     cells: usize,
     /// Where a trailer may hang past the end of what is written now.

@@ -348,10 +348,9 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     }
     Some(match property.name.name.as_str() {
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
-        // one side, beside the top of the anchor's paragraph.
+        // one side.
         "wrap-shape" => "text that wraps around a figure's outline",
         "wrap-sides" => "text on both sides of a figure",
-        "wrap-align" => "figures level with their anchor's line",
         _ => return by_group(property),
     })
 }
@@ -740,6 +739,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     );
     prop("keep-with-next", Bool, Value::Bool(false), Layout);
     prop("keep-together", Bool, Value::Bool(false), Layout);
+    // SPEC §7.1 (#1340): in a two-sided document, a page break that parts
+    // two spreads avoids the block, and one that falls in it is a warning
+    // (D-1340-1).
+    prop("keep-on-spread", Bool, Value::Bool(false), Layout);
     prop(
         "break-before",
         any_of([
@@ -1027,6 +1030,21 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("note-min-width", Length, mm(20.0), Layout);
+    // SPEC §7.1: the point of a margin note or `wrap` float that is level
+    // with the line it stands beside: an edge, the middle, its first
+    // baseline or that of a part (`baseline(caption)`). `auto`: the first
+    // baseline, or the top of a margin figure that starts with a picture
+    // and of a `wrap` float (D-965-1, D-965-2, D-1778-1).
+    prop(
+        "align-point",
+        any_of([
+            Auto,
+            kw(&["top", "center", "bottom", "baseline"]),
+            PropertyType::Call(EcoVec::from([n("baseline")])),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // How far a margin figure anchored at the start of a paragraph reaches
     // into the body (`bleed: body 20mm`), the text beside it wrapping
     // around it (SPEC §7.6, D-82-4).
@@ -1035,9 +1053,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // gives (`auto`: the outer side) and text takes the free side beside
     // it, the wider unless `wrap-sides: both`, `wrap-gap` from it, where
     // that is at least `wrap-min-line` of the body. Blocks that meet it are
-    // set below it unless `wrap-clear: none`. It stands level with the top
-    // of its anchor's paragraph, or with `wrap-align: anchor-line` its
-    // anchor's line.
+    // set below it unless `wrap-clear: none`. It stands level with the
+    // first line of its paragraph, or with `wrap-align: anchor-line` its
+    // anchor's line, by the point `align-point` names (D-1778-1).
     prop(
         "wrap-sides",
         any_of([Auto, kw(&["both"])]),

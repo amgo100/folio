@@ -5,8 +5,8 @@ This directory holds what Folio takes from other projects.
 - `typst/`: the licence and notice of Typst, from which `folio-syntax` and
   `folio-math` derive (see `NOTICE` at the repository root).
 - `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `krilla/`, `krilla-svg/`, `kurbo/`,
-  `moxcms/`, `resvg/`, `salsa/`, `svgtypes/`, `tiny-skia/`, `tiny-skia-path/`,
-  `ttf-parser/`, `usvg/`: patched copies of crates.io
+  `moxcms/`, `resvg/`, `roxmltree/`, `salsa/`, `simplecss/`, `svgtypes/`,
+  `tiny-skia/`, `tiny-skia-path/`, `ttf-parser/`, `usvg/`: patched copies of crates.io
   releases, which the workspace uses in place of the releases through
   `[patch.crates-io]` in the root `Cargo.toml` (and in `fuzz/Cargo.toml`
   and `crates/folio-wasm/Cargo.toml`).
@@ -25,6 +25,17 @@ query), and a claim that unwinds then releases its waiters with
 they retry and meet the cancellation themselves. `PropagatedPanic` then
 always means a panic. The patch can go once salsa releases such claims as
 cancelled upstream.
+
+`simplecss`, which reads the style sheets of SVG drawings, is patched for
+its limits alone (#1846, SPEC §14.3): it read a style sheet in time that
+grew with the square of its length, copied the declarations of a rule for
+each of its selectors, and matched a selector of many siblings on the stack.
+
+`roxmltree`, which parses the XML of SVG drawings, is patched for its limits
+alone too (#1851, SPEC §14.3): it compared each attribute of an element with
+all the others, searched the namespaces and entities one by one, and put no
+limit on the text that references to entities give, so that a file of 160 KB
+asked for 64 GB. The copy counts that work (`MAX_WORK`).
 
 The crates below are patched for platform-independent output.
 
@@ -67,7 +78,8 @@ skews its layers with `ttf_parser::Transform::new_rotate` and `new_skew`,
 which took sines, cosines and tangents from the platform; the copy takes
 them from `libm` (#531), and stops a glyph after 10,000 paints, as fonts
 are files Folio does not trust (SPEC §14.3); the copy of `usvg` bounds
-the SVG a COLR glyph writes and the nodes a drawing's COLR glyphs add. The
+the SVG a COLR glyph writes and the nodes a drawing's COLR glyphs add, and
+what reading a drawing takes whose parts use each other (#1814). The
 copy of `usvg` draws no bitmap or SVG glyphs: the bitmaps would escape the
 limits figures' rasters are held to, and usvg read SVG glyphs with options
 that load the files they name. Such glyphs are drawn with their outlines,
@@ -86,16 +98,36 @@ none of the limits above. Its copy draws text that is not embedded (Folio
 never embeds it) as the paths usvg flattens it to, as `folio-render` does
 for the preview (#745). It needs no `libm`.
 
+The copy of `resvg` also estimates, before anything is drawn, how much work
+an SVG drawing's filters take (`TreeFilterWork`), with one limit
+(`MAX_FILTER_WORK`) that the core, `krilla-svg` and `folio-render` apply:
+a small file could ask for hours of filtering (#377, SPEC §14.3).
+
 The PDF writer itself is `krilla`, whose 0.8.2 release cannot write page
 transitions, which slides need on the first page of each slide (SPEC
 §10.4, §11.1). As SPEC §16.2 provides, its copy adds them
 (`PageSettings::with_transition`, written with `pdf-writer`'s transition
-writer) until a release has them (#911). The copy also takes the angle of
+writer) until a release has them (#911), and in the same way what PDF/UA-2
+needs: the level itself, the namespaces of PDF 2.0 and MathML, files
+associated with structure elements and destinations that name elements
+(#162; `krilla/FOLIO.md` lists the steps). The copy also takes the angle of
 a PostScript shading's axis from `libm::atan2f`, as the other copies do.
+It limits the colour glyphs of a project's own fonts, which it paints
+through `skrifa` in ordinary text: a COLR glyph of more than 10,000 paints,
+the limit of `ttf-parser`'s copy, or 2²⁰ path segments, every COLR glyph
+after a document's have taken 2²² of both together, and a bitmap glyph of
+more than 2,048 × 2,048 pixels, or past 2²⁷ in a document, are drawn as
+their outlines (SPEC §14.3, #166). A font of no units per em is refused,
+and a long PostScript name is cut between characters. krilla draws no SVG
+glyphs, as Folio gives it no function that does.
 
 cargo-deny matches RustSec advisories only against registry releases, so
-it does not check the copies: when a crate here gets an advisory, check by
-hand whether it reaches the copy.
+its checks of the workspaces do not see the copies.
+`scripts/third-party-advisories.sh`, part of `scripts/check.sh --only
+format`, checks the releases `crates.txt` names instead (#1827). When it
+reports one, check whether it reaches the copy: fix the copy, move to a
+release without it, or list it in `deny.toml` with the reason it does not
+apply.
 
 PDF figures that Folio converts to SVG (under PDF/A or PDF/UA, or when
 their PDF version is newer than the output's; SPEC §11.1) are read by
@@ -134,7 +166,9 @@ work, and decodes images only up to `MAX_IMAGE_BYTES` for a page, sending a
 warning for each limit reached. Read with `Pdf::new_limited`, a file's
 streams take at most `MAX_STREAM_BYTES` (256 MiB) decompressed and its
 reading at most `MAX_READ_BYTES` (2 GiB) in all (#376), and functions,
-colour spaces and page trees nest only so deep (#382). Folio's image reader
+colour spaces and page trees nest only so deep (#382). The rasters and points
+that shadings make, the entries of width tables and the search for the end of
+an inline image are bounded too (#1809). Folio's image reader
 (`folio_core::image::read_image`) converts every PDF figure's page once
 and refuses the figure on those warnings and limits, so that `folio check` and
 `folio build` give the same error.
@@ -153,6 +187,7 @@ changes, and every changed file carries a comment that starts with
 | kurbo | 0.13.1 | Apache-2.0 OR MIT | `patches/kurbo.patch` |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | `patches/moxcms.patch` |
 | resvg | 0.47.0 | Apache-2.0 OR MIT | `patches/resvg.patch` |
+| roxmltree | 0.21.3 | MIT OR Apache-2.0 | `patches/roxmltree.patch` |
 | svgtypes | 0.16.2 | Apache-2.0 OR MIT | `patches/svgtypes.patch` |
 | tiny-skia | 0.12.0 | BSD-3-Clause | `patches/tiny-skia.patch` |
 | tiny-skia-path | 0.12.0 | BSD-3-Clause | `patches/tiny-skia-path.patch` |

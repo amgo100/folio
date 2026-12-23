@@ -18,6 +18,8 @@
 //!   `cargo test` (`tests/it/fuzz.rs`).
 //! - [`fuzz_image`] holds the body of the `image` fuzz target (image files
 //!   read, written to PDF and rendered), which [`fuzz`] registers.
+//! - [`fuzz_inputs`] holds the bodies of the `data`, `font`, `package` and
+//!   `portable` fuzz targets, which [`fuzz`] registers.
 //! - [`fuzz_template`] holds the body of the `template` fuzz target (Word
 //!   and PowerPoint templates read, and a document written on a Word one),
 //!   which [`fuzz`] registers.
@@ -47,6 +49,7 @@ pub mod conformance;
 pub mod corpus;
 pub mod fuzz;
 pub mod fuzz_image;
+pub mod fuzz_inputs;
 pub mod fuzz_template;
 pub mod golden;
 pub mod live_budget;

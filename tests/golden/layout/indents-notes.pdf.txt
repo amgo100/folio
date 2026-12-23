@@ -27,40 +27,42 @@ page 1 419.53 × 595.28, 19 line(s)
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 153.43 35 glyph(s) "Follow these steps for each height."
           box (7.00, 32.21) 303.48 × 155.88 main.fol:27:1 baselines 13.61..149.28
             box (15.00, 0.00) 288.48 × 70.04 main.fol:27:1 baselines 13.61..67.57
-              box (0.00, 0.00) 288.48 × 20.21 main.fol:27:3 baselines 13.61..13.61
-                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
-                text (5.38, 13.61) SourceSerif4-Regular 10.00 w 262.36 60 glyph(s) "Set the height of the ball above the beam with a metre rule."
-              box (0.00, 20.21) 288.48 × 40.42 main.fol:29:3 baselines 13.61..33.82
-                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 288.48 68 glyph(s) "Read the scale at eye level, once at the top and once at the bottom,"
-                text (0.00, 33.82) SourceSerif4-Regular 10.00 w 176.42 41 glyph(s) "so that the error of the height is known."
-              box (0.00, 60.63) 288.48 × 9.41 main.fol:31:3 baselines 6.94..6.94
-                text (118.76, 6.94) NewCMMath-Regular 10.00 w 5.76 1 glyph(s) "ℎ"
-                text (127.30, 6.94) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
-                text (137.86, 6.94) NewCMMath-Regular 10.00 w 5.76 1 glyph(s) "ℎ"
-                text (143.62, 9.41) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "1"
-                text (149.90, 6.94) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "−"
-                text (159.90, 6.94) NewCMMath-Regular 10.00 w 5.76 1 glyph(s) "ℎ"
-                text (165.66, 9.41) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "2"
+              box (15.00, 0.00) 273.48 × 20.21 main.fol:27:3 baselines 13.61..13.61
+                text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 262.36 60 glyph(s) "Set the height of the ball above the beam with a metre rule."
+              box (15.00, 20.21) 273.48 × 40.42 main.fol:29:3 baselines 13.61..33.82
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 270.36 64 glyph(s) "Read the scale at eye level, once at the top and once at the bot"
+                text (270.36, 13.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                text (0.00, 33.82) SourceSerif4-Regular 10.00 w 199.50 46 glyph(s) "tom, so that the error of the height is known."
+              box (15.00, 60.63) 273.48 × 9.41 main.fol:31:3 baselines 6.94..6.94
+                text (111.26, 6.94) NewCMMath-Regular 10.00 w 5.76 1 glyph(s) "ℎ"
+                text (119.80, 6.94) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+                text (130.36, 6.94) NewCMMath-Regular 10.00 w 5.76 1 glyph(s) "ℎ"
+                text (136.12, 9.41) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "1"
+                text (142.40, 6.94) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "−"
+                text (152.40, 6.94) NewCMMath-Regular 10.00 w 5.76 1 glyph(s) "ℎ"
+                text (158.16, 9.41) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "2"
             box (15.00, 70.04) 288.48 × 85.84 main.fol:33:1 baselines 13.61..79.24
-              box (0.00, 0.00) 288.48 × 20.21 main.fol:33:3 baselines 13.61..13.61
-                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
-                text (5.38, 13.61) SourceSerif4-Regular 10.00 w 72.76 17 glyph(s) "Release the ball."
-              box (0.00, 25.21) 288.48 × 60.63 main.fol:35:3 baselines 13.61..54.03
-                box (15.00, 0.00) 273.48 × 60.63 main.fol:35:3 baselines 13.61..54.03
-                  box (0.00, 0.00) 273.48 × 20.21 main.fol:35:5 baselines 13.61..13.61
-                    text (0.00, 13.61) SourceSerif4-Regular 10.00 w 7.45 2 glyph(s) "–\u{a0}"
-                    text (7.45, 13.61) SourceSerif4-Regular 10.00 w 108.46 24 glyph(s) "Take the time five times."
-                  box (0.00, 20.21) 273.48 × 40.42 main.fol:37:5 baselines 13.61..33.82
-                    text (0.00, 13.61) SourceSerif4-Regular 10.00 w 273.48 60 glyph(s) "Leave out a reading that differs from the others by more than"
-                    text (0.00, 33.82) SourceSerif4-Regular 10.00 w 34.04 8 glyph(s) "a tenth."
+              box (15.00, 0.00) 273.48 × 20.21 main.fol:33:3 baselines 13.61..13.61
+                text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 72.76 17 glyph(s) "Release the ball."
+              box (15.00, 25.21) 273.48 × 60.63 main.fol:35:3 baselines 13.61..54.03
+                box (15.00, 0.00) 258.48 × 60.63 main.fol:35:3 baselines 13.61..54.03
+                  box (15.00, 0.00) 243.48 × 20.21 main.fol:35:5 baselines 13.61..13.61
+                    text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 7.45 2 glyph(s) "–\u{a0}"
+                    text (0.00, 13.61) SourceSerif4-Regular 10.00 w 108.46 24 glyph(s) "Take the time five times."
+                  box (15.00, 20.21) 243.48 × 40.42 main.fol:37:5 baselines 13.61..33.82
+                    text (0.00, 13.61) SourceSerif4-Regular 10.00 w 243.48 55 glyph(s) "Leave out a reading that differs from the others by more"
+                    text (0.00, 33.82) SourceSerif4-Regular 10.00 w 56.73 13 glyph(s) "than a tenth."
         box (0.00, 390.25) 317.48 × 48.17 main.fol:40:2 baselines 19.61..44.82
           shape (0.00, 0.00) M(0.00, 0.00) L(317.48, 0.00) L(317.48, 48.17) L(0.00, 48.17) Z fill #eef3f8ff NonZero main.fol:40:2
           box (6.00, 6.00) 305.48 × 20.21 main.fol:41:1 baselines 13.61..13.61
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 79.73 18 glyph(s) "Before the lesson:"
           box (6.00, 31.21) 305.48 × 16.96 main.fol:43:1 baselines 13.61..13.61
             box (15.00, 0.00) 290.48 × 16.96 main.fol:43:1 baselines 13.61..13.61
-              box (0.00, 0.00) 290.48 × 16.96 main.fol:43:3 baselines 13.61..13.61
-                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 87.68 20 glyph(s) "1.\u{a0}Charge the timer."
+              box (15.00, 0.00) 275.48 × 16.96 main.fol:43:3 baselines 13.61..13.61
+                text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 77.35 17 glyph(s) "Charge the timer."
 page 2 419.53 × 595.28, 9 line(s)
   box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 10.36..203.54
     box (0.00, 0.00) 317.48 × 214.39 main.fol:1:2 baselines 10.36..203.54
@@ -69,9 +71,9 @@ page 2 419.53 × 595.28, 9 line(s)
           shape (0.00, 0.00) M(0.00, 0.00) L(317.48, 0.00) L(317.48, 48.17) L(0.00, 48.17) Z fill #eef3f8ff NonZero main.fol:40:2
           box (6.00, 0.00) 305.48 × 37.17 main.fol:43:1 baselines 10.36..30.57
             box (15.00, 0.00) 290.48 × 37.17 main.fol:43:1 baselines 10.36..30.57
-              box (0.00, 0.00) 290.48 × 37.17 main.fol:45:3 baselines 10.36..30.57
-                text (0.00, 10.36) SourceSerif4-Regular 10.00 w 290.48 64 glyph(s) "It takes about an hour, and the display dims when the battery is"
-                text (0.00, 30.57) SourceSerif4-Regular 10.00 w 18.20 4 glyph(s) "low."
+              box (15.00, 0.00) 275.48 × 37.17 main.fol:45:3 baselines 10.36..30.57
+                text (0.00, 10.36) SourceSerif4-Regular 10.00 w 275.48 61 glyph(s) "It takes about an hour, and the display dims when the battery"
+                text (0.00, 30.57) SourceSerif4-Regular 10.00 w 27.85 7 glyph(s) "is low."
         box (0.00, 56.17) 317.48 × 158.22 main.fol:48:2 baselines 21.11..147.37
           shape (0.00, 0.00) M(0.00, 0.75) L(317.48, 0.75) stroke #336699ff 1.50 Round Miter Dash { array: [0.0pt, 3.0pt], phase: 0.0pt } main.fol:48:2
           shape (0.00, 0.00) M(0.00, 157.47) L(317.48, 157.47) stroke #336699ff 1.50 Round Miter Dash { array: [0.0pt, 3.0pt], phase: 0.0pt } main.fol:48:2
@@ -85,9 +87,9 @@ page 2 419.53 × 595.28, 9 line(s)
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 163.19 36 glyph(s) "adds the same time to every reading."
           box (7.50, 93.34) 302.48 × 57.38 main.fol:53:1 baselines 13.61..54.03
             box (15.00, 0.00) 287.48 × 57.38 main.fol:53:1 baselines 13.61..54.03
-              box (0.00, 0.00) 287.48 × 20.21 main.fol:53:3 baselines 13.61..13.61
-                text (14.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
-                text (19.38, 13.61) SourceSerif4-Regular 10.00 w 134.83 32 glyph(s) "Its size is read from the graph."
-              box (0.00, 20.21) 287.48 × 37.17 main.fol:55:3 baselines 13.61..33.82
-                text (14.00, 13.61) SourceSerif4-Regular 10.00 w 273.48 66 glyph(s) "It is the square of the time at which the line meets the axis, and"
-                text (0.00, 33.82) SourceSerif4-Regular 10.00 w 155.15 35 glyph(s) "the gradient does not depend on it."
+              box (15.00, 0.00) 272.48 × 20.21 main.fol:53:3 baselines 13.61..13.61
+                text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 134.83 32 glyph(s) "Its size is read from the graph."
+              box (15.00, 20.21) 272.48 × 37.17 main.fol:55:3 baselines 13.61..33.82
+                text (14.00, 13.61) SourceSerif4-Regular 10.00 w 258.48 62 glyph(s) "It is the square of the time at which the line meets the axis,"
+                text (0.00, 33.82) SourceSerif4-Regular 10.00 w 174.25 39 glyph(s) "and the gradient does not depend on it."

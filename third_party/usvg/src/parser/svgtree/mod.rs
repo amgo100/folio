@@ -236,6 +236,11 @@ impl PartialEq for SvgNode<'_, '_> {
 }
 
 impl<'a, 'input: 'a> SvgNode<'a, 'input> {
+    // Folio: for the meter of `folio_work`.
+    pub(crate) fn kind_ref(&self) -> &'a NodeKind {
+        &self.d.kind
+    }
+
     #[inline]
     fn id(&self) -> NodeId {
         self.id
@@ -489,6 +494,7 @@ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
             curr: self.id(),
             is_first: true,
             is_finished: false,
+            followed: 0,
         }
     }
 }
@@ -614,6 +620,8 @@ pub struct HrefIter<'a, 'input: 'a> {
     curr: NodeId,
     is_first: bool,
     is_finished: bool,
+    // Folio: the links followed.
+    followed: usize,
 }
 
 impl<'a, 'input: 'a> Iterator for HrefIter<'a, 'input> {
@@ -627,6 +635,16 @@ impl<'a, 'input: 'a> Iterator for HrefIter<'a, 'input> {
         if self.is_first {
             self.is_first = false;
             return Some(self.doc.get(self.curr));
+        }
+
+        // Folio: within limits, as a chain may be long, and one that goes in
+        // a circle without this element, longer than the drawing has
+        // elements, has no end (#1814).
+        self.followed += 1;
+        let circle = self.followed > self.doc.nodes.len();
+        if !super::folio_work::step(if circle { u64::MAX } else { 8 }) {
+            self.is_finished = true;
+            return None;
         }
 
         if let Some(link) = self.doc.get(self.curr).node_attribute(AId::Href) {

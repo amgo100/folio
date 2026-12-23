@@ -801,6 +801,11 @@ impl<'a> Cx<'a> {
     /// A block's frame ([`frame_of`]), without a fill Word would hide a
     /// backdrop's group with.
     fn frame(&self, block: &TextBlock) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
+        // A table's cell draws its own borders, fill and padding (#1813).
+        // One outside a table is a block like any other.
+        if self.grid_cell.is_some_and(|cell| std::ptr::eq(cell, block)) {
+            return (None, None, 0);
+        }
         let (borders, shading, added) = frame_of(self.props, block);
         // An anchored background is at the back of its own group, which
         // Word draws below shading.
@@ -1576,6 +1581,8 @@ impl<'a> Cx<'a> {
                 Some(VertAlign::Subscript) => -25_000,
                 _ => 0,
             },
+            // From twentieths of a point.
+            spacing: run.tracking.unwrap_or(0) * 5,
             hidden: false,
         };
         let mut pieces = Vec::new();
@@ -1892,6 +1899,11 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        // A line that ends at a horizontal space drops it
+                        // (SPEC §4.2).
+                        if crate::office_shapes::dropped_gap(text, from..to, style) {
+                            continue;
+                        }
                         while let Some((line, (_, hyphen, repeats))) =
                             starts.next_if(|(_, (at, ..))| *at <= from)
                         {
@@ -1987,6 +1999,16 @@ impl<'a> Cx<'a> {
                         }
                         let mut run = styles::run_format(self.props, &style.style, &self.refs);
                         self.inline_boxes(paragraph, from..to, &mut run);
+                        // A horizontal space is one space, as wide as it
+                        // is by its character spacing (D-1345-4).
+                        let size = f64::from(run.size.unwrap_or(22)) / 2.0;
+                        run.tracking = crate::office_shapes::gap_spacing(
+                            style,
+                            piece.chars().next(),
+                            size,
+                            self.faces,
+                        )
+                        .map(styles::tracking);
                         // A note's anchor: Word's mark, or raised text
                         // (#110).
                         if let Some(anchor) = paragraph
@@ -2570,7 +2592,10 @@ impl<'a> Cx<'a> {
 /// spaces are left of is no paragraph. One that `continues` the line of a
 /// run-in element starts with the element's separator.
 pub(super) fn trim(items: &mut Vec<Item>, continues: bool) {
-    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
+    // A horizontal space that no line breaks at stays, as one that starts
+    // its line is there on purpose (SPEC §4.2).
+    let kept = |run: &Run| run.format.tracking.is_some() && run.text.contains('\u{a0}');
+    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t') && !kept(run));
     // A comment's marks hold no text: what is at the edges is looked for
     // past them (SPEC §12.5).
     let mark = |item: &Item| {
@@ -2816,7 +2841,6 @@ pub(super) fn finish(
     let mut natives = Vec::new();
     let mut laid = Vec::new();
     let mut spaces = false;
-    let mut slides = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
         match item {
             Item::Laid { location, .. } => {
@@ -2832,8 +2856,11 @@ pub(super) fn finish(
                 natives.extend(&dynamic.drawings);
             }
             Item::Space { .. } => spaces = true,
-            Item::Slide { .. } => slides = true,
-            Item::Inline(_) | Item::Styled { .. } | Item::Table(_) | Item::Line(_) => {}
+            Item::Slide { .. }
+            | Item::Inline(_)
+            | Item::Styled { .. }
+            | Item::Table(_)
+            | Item::Line(_) => {}
         }
     }
     // The last layout pass of the page-number fixpoint, which lays the
@@ -2862,12 +2889,6 @@ pub(super) fn finish(
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
-    // The pictures of a handout's slides, as the same layout pass set
-    // them in their lines (SPEC §10.4).
-    let slide_lines = match slides {
-        false => None,
-        true => folio_core::layout::lines(cx.db, pass()).as_ref(),
-    };
     // A drawing that a template sets in a line has no box of its own on the
     // page: its picture is of the drawing itself.
     natives.extend(laid.into_iter().filter(|l| !boxes.contains_key(l)));
@@ -2876,15 +2897,13 @@ pub(super) fn finish(
     let resolved: HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>> =
         match natives.is_empty() {
             true => HashMap::new(),
-            false => folio_core::layout::lines(cx.db, pass())
-                .as_ref()
-                .map(|lines| {
-                    natives
-                        .iter()
-                        .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
-                        .collect()
+            false => natives
+                .iter()
+                .filter_map(|l| {
+                    let drawing = folio_core::layout::placed_drawing(cx.db, pass(), *l)?;
+                    Some((*l, drawing.clone()))
                 })
-                .unwrap_or_default(),
+                .collect(),
         };
     // Blocks narrower than their column, indented to their boxes.
     if let Some(pages) = pages {
@@ -3138,8 +3157,9 @@ pub(super) fn finish(
                     alt,
                     provenance,
                 } => {
-                    let picture = slide_lines
-                        .and_then(|lines| lines.maths.slide(location))
+                    // As the same layout pass set it in its lines (SPEC
+                    // §10.4).
+                    let picture = folio_core::layout::placed_slide(cx.db, pass(), location)
                         .filter(|f| drawing::shown(f.size))
                         .and_then(|f| cx.render.export(f, &alt, provenance));
                     match picture {

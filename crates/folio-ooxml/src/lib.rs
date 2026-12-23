@@ -35,6 +35,7 @@ pub mod fonts;
 pub mod media;
 pub mod omml;
 pub mod opc;
+mod outside;
 pub mod pptx;
 pub mod provenance;
 pub mod report;

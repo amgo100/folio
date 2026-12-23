@@ -7,8 +7,11 @@ styles = ["styles/beside.fsty"]
 
 # Figures that are their slides' pictures and hold more than an image
 # (SPEC §11.3, #1772): words in the image's own paragraph, with the image
-# where layout sets it, sized by a length and by its line, and in a picture
+# where layout sets it, sized by a length, by its line and by its own size,
+# in a list's item too, and in a picture
 # placeholder; paragraphs, a list and a table around it; and one that a step
-# shows. All of it is on the slides.
+# shows. All of it is on the slides. Then narrow images between paragraphs
+# and list items, which keep room for them (#1787), and last, captions and
+# words under images between paragraphs and in a table's cell (#1797).
 [variants.slides]
 targets = ["pdf", "pptx"]

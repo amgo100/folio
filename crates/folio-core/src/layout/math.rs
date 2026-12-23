@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, FontId, Fragment, FragmentItem, ImageBox, Location, Path, PathItem, Point, Shape,
-    Size, SourceRef, Stroke, Value,
+    Abs, Color, FontId, Fragment, FragmentItem, ImageBox, Location, Path, PathItem, Point, Scalar,
+    Shape, Size, SourceRef, Stroke, Value,
 };
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
@@ -39,7 +39,8 @@ pub use self::draw::{
 use super::Cache;
 use super::cache::CachedMath;
 use super::flow::Placeholder;
-use super::paragraph::{ObjectBreak, ObjectMetrics};
+use super::length;
+use super::paragraph::{ObjectBreak, ObjectMetrics, PicturePlace, PicturePoint, TextLevel};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, MATH_FONT, chosen_family, fonts};
@@ -47,7 +48,10 @@ use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
-use crate::text::{TextImage, TextMath, TextObject, TextSlide, collect_text, text};
+use crate::text::{
+    Collected, PictureAlign, PicturePoints, TextImage, TextMath, TextObject, TextSlide,
+    collect_text, text,
+};
 
 /// How far apart an equation and its number are at least, in ems.
 const NUMBER_GUTTER: f64 = 0.5;
@@ -69,6 +73,18 @@ pub struct Maths {
 /// The images of a build sized, by the location of their elements.
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct Images(HashMap<Location, LaidImage>);
+
+impl Images {
+    /// The one at `location`.
+    pub(super) fn get(&self, location: Location) -> Option<&LaidImage> {
+        self.0.get(&location)
+    }
+
+    /// Adds the one at `location`.
+    pub(super) fn insert(&mut self, location: Location, laid: LaidImage) {
+        self.0.insert(location, laid);
+    }
+}
 
 impl Hash for Images {
     /// Independent of the map's order: the sum of a hash of each entry.
@@ -103,6 +119,89 @@ pub(super) struct LaidImage {
     /// `from` first, for the writers that show each frame; empty for any
     /// other drawing, and where the states keep boxes of their own.
     pub states: EcoVec<Arc<resolved::ResolvedDrawing>>,
+    /// For a drawing or a slide's picture whose size its lines' width
+    /// sets, what sizes it in lines of another width (#1866).
+    pub fit: Option<Arc<LineFit>>,
+}
+
+impl LaidImage {
+    /// The slide's page that a slide's picture draws.
+    pub(super) fn picture(&self) -> Option<&Fragment> {
+        match self.items.first()? {
+            (_, FragmentItem::Group(group)) => Some(group),
+            _ => None,
+        }
+    }
+}
+
+/// What sizes a drawing or a slide's picture whose size depends on the
+/// width of its lines, in lines of any width (SPEC §7.2, D-1866-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) enum LineFit {
+    /// A drawing whose `width` is a part of its line's (D-1141-1).
+    Drawing(draw::DrawingFit),
+    /// The picture of a handout's slide (SPEC §10.4).
+    Slide {
+        slide: TextSlide,
+        picture: Option<Fragment>,
+        /// The slide's source and element instance.
+        span: Span,
+        location: Location,
+    },
+}
+
+impl LineFit {
+    /// It in lines `line` wide, the first indented by `indent`.
+    pub(super) fn at(&self, line: Abs, indent: Abs, cache: &Cache) -> LaidImage {
+        self.checked(line, indent, cache).0
+    }
+
+    /// It as [`Self::at`] lays it out, with the warnings its layout gives.
+    pub(super) fn checked(
+        &self,
+        line: Abs,
+        indent: Abs,
+        cache: &Cache,
+    ) -> (LaidImage, Vec<Diagnostic>) {
+        match self {
+            Self::Drawing(fit) => fit.at(line, cache),
+            Self::Slide {
+                slide,
+                picture,
+                span,
+                location,
+            } => (
+                laid_slide(slide, picture.as_ref(), *span, *location, line, indent),
+                Vec::new(),
+            ),
+        }
+    }
+
+    /// The width that sizes it in lines `line` wide, the first indented by
+    /// `indent`, where [`Self::at`] is given no indent: a slide's picture
+    /// without a width is as wide as the first line leaves.
+    pub(super) fn unindented(&self, line: Abs, indent: Abs) -> Abs {
+        match self {
+            Self::Slide { slide, .. } if slide.width == Value::Auto => {
+                (line - indent.max(Abs::zero())).max(Abs::zero())
+            }
+            _ => line,
+        }
+    }
+
+    /// The width of the lines whose part it takes is `width`: `None` where it
+    /// takes no part of them.
+    pub(super) fn line_of(&self, width: Abs) -> Option<Abs> {
+        let part = match self {
+            Self::Drawing(fit) => fit.of_line(),
+            Self::Slide { slide, .. } => match &slide.width {
+                Value::Ratio(ratio) => ratio.get(),
+                Value::Auto => 1.0,
+                value => crate::style::number(value)?,
+            },
+        };
+        (part > 0.0).then(|| width / part)
+    }
 }
 
 /// A formula laid out.
@@ -158,6 +257,7 @@ impl Maths {
                 shift: Abs::zero(),
                 binds: true,
                 after: None,
+                place: None,
             };
             return Some((metrics, &NOTHING));
         }
@@ -184,6 +284,7 @@ impl Maths {
                 penalty: after.penalty,
                 space: after.space,
             }),
+            place: None,
         };
         Some((metrics, &laid.items))
     }
@@ -199,10 +300,27 @@ impl Maths {
     /// (SPEC §10.4): the slide's page, scaled and framed, at the top left
     /// of its box.
     pub fn slide(&self, location: Location) -> Option<&Fragment> {
-        match self.images.0.get(&location)?.items.first()? {
-            (_, FragmentItem::Group(group)) => Some(group),
-            _ => None,
-        }
+        self.images.0.get(&location)?.picture()
+    }
+
+    /// The drawings and slide pictures whose size their lines' width sets,
+    /// by location.
+    pub(super) fn fitted(&self) -> impl Iterator<Item = (Location, &LaidImage)> {
+        (self.drawings.0.iter())
+            .chain(&self.images.0)
+            .filter(|(_, laid)| laid.fit.is_some())
+            .map(|(location, laid)| (*location, laid))
+    }
+
+    /// What sizes a drawing or a slide's picture in lines of another
+    /// width, for one whose size depends on it.
+    pub(super) fn fit(&self, object: &TextObject) -> Option<&Arc<LineFit>> {
+        let of = match (&object.drawing, &object.slide) {
+            (Some(_), _) => &self.drawings,
+            (None, Some(_)) => &self.images,
+            (None, None) => return None,
+        };
+        of.0.get(&object.location)?.fit.as_ref()
     }
 
     /// The sizes of a paragraph's objects as the paragraph builder reads
@@ -372,7 +490,7 @@ pub(super) fn sized(object: &TextObject) -> bool {
 /// a part of the lines' width, with the height that keeps the image's
 /// shape; with `width: auto`, at its natural size, narrowed to the width
 /// the paragraph's first line leaves where it is wider. `None` when the document could not be styled.
-fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> Option<Images> {
+fn images(db: &dyn Db, build: Build<'_>, collected: &Collected) -> Option<Images> {
     let mut images = HashMap::new();
     if !collected.paragraphs.iter().any(|p| {
         p.objects
@@ -413,6 +531,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         None
     };
     let mut warned = build.is_pass(db) || !draws;
+    let places = Places::new(collected);
     let mut metrics = None;
     for (paragraph, slot) in collected.paragraphs.iter().zip(&slots) {
         if !paragraph
@@ -425,7 +544,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         // Hanging markers' gutter takes no width from the line.
         let indent = match paragraph.hang {
             Some(_) => Abs::zero(),
-            None => super::length(&paragraph.style, props, "indent"),
+            None => length(&paragraph.style, props, "indent"),
         };
         for object in &paragraph.objects {
             if let Some(slide) = &object.slide {
@@ -444,14 +563,32 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
                 }
                 images.insert(
                     object.location,
-                    laid_slide(slide, picture, object, slot.width, indent),
+                    LaidImage {
+                        fit: (!matches!(slide.width, Value::Length(_))).then(|| {
+                            Arc::new(LineFit::Slide {
+                                slide: slide.clone(),
+                                picture: picture.cloned(),
+                                span: object.span,
+                                location: object.location,
+                            })
+                        }),
+                        ..laid_slide(
+                            slide,
+                            picture,
+                            object.span,
+                            object.location,
+                            slot.width,
+                            indent,
+                        )
+                    },
                 );
                 continue;
             }
             let Some(image) = &object.image else {
                 continue;
             };
-            let mut laid = laid_image(image, object.location, slot.width, indent);
+            let place = places.image(object.location);
+            let mut laid = laid_image(image, object.location, slot.width, indent, place);
             if let Some(placeholder) = &object.placeholder
                 && let Some(text) = text(db, build)
                 && let Some(label) = text.paragraphs.get(placeholder.paragraph)
@@ -471,11 +608,13 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
 
 /// An image of the element instance at `location` sized in lines `line`
 /// wide, in a paragraph whose first line is indented by `indent`.
+/// `place` is where its own points are ([`Places::image`]).
 pub(super) fn laid_image(
     image: &TextImage,
     location: Location,
     line: Abs,
     indent: Abs,
+    place: Option<PicturePlace>,
 ) -> LaidImage {
     let size = image_size(image, line, indent);
     let (view, view_size, radii) = image_view(image, size);
@@ -486,6 +625,7 @@ pub(super) fn laid_image(
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     let item = FragmentItem::Image(
         ImageBox::new(size, image.loaded.image.clone(), location)
@@ -494,11 +634,98 @@ pub(super) fn laid_image(
     );
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
     LaidImage {
-        metrics,
+        metrics: metrics.placed(place),
         items,
         placeholder: None,
         drawing: None,
         states: EcoVec::new(),
+        fit: None,
+    }
+}
+
+/// Where the pictures of a build's paragraphs with points of their own, or
+/// an `align-point`, are placed in their lines (SPEC §7.1).
+pub(super) struct Places(HashMap<Location, PicturePoints>);
+
+impl Places {
+    pub(super) fn new(collected: &Collected) -> Self {
+        Self(collected.points.iter().copied().collect())
+    }
+
+    /// The place of the image at `location`.
+    fn image(&self, location: Location) -> Option<PicturePlace> {
+        let points = *self.0.get(&location)?;
+        // Given from the top; a place is above the foot.
+        let up = |y: Scalar| share(1.0 - y.get());
+        Some(place(
+            points.align,
+            points.center.map(|(x, y)| (share(x.get()), up(y))),
+            points.baseline.map(up),
+        ))
+    }
+
+    /// The place of the drawing at `location`, laid out as `resolved`.
+    pub(super) fn drawing(
+        &self,
+        location: Location,
+        resolved: &resolved::ResolvedDrawing,
+    ) -> Option<PicturePlace> {
+        Some(drawing_place(*self.0.get(&location)?, resolved))
+    }
+
+    /// The points of the picture at `location`, where it has any.
+    pub(super) fn points(&self, location: Location) -> Option<PicturePoints> {
+        self.0.get(&location).copied()
+    }
+}
+
+/// The place of a drawing with its own `points`, laid out as `resolved`.
+pub(super) fn drawing_place(
+    points: PicturePoints,
+    resolved: &resolved::ResolvedDrawing,
+) -> PicturePlace {
+    // No further off than a picture may be large.
+    let by = |by: Abs| PicturePoint {
+        share: Scalar::ZERO,
+        by: by.clamp(-Abs::pt(MAX_SIDE), Abs::pt(MAX_SIDE)),
+    };
+    let [x, y] = resolved.unit;
+    let up = |v: Scalar| by(Abs::pt(v.get() * y.get()) - resolved.offset.y);
+    let across = |v: Scalar| by(Abs::pt(v.get() * x.get()) + resolved.offset.x);
+    place(
+        points.align,
+        points.center.map(|(x, y)| (across(x), up(y))),
+        points.baseline.map(up),
+    )
+}
+
+/// A share of a picture's side.
+fn share(share: f64) -> PicturePoint {
+    PicturePoint {
+        share: Scalar::new(share),
+        by: Abs::zero(),
+    }
+}
+
+/// The place of a picture with its `center` and `baseline` in its box.
+fn place(
+    align: PictureAlign,
+    center: Option<(PicturePoint, PicturePoint)>,
+    baseline: Option<PicturePoint>,
+) -> PicturePlace {
+    let beside_text = match align {
+        PictureAlign::Baseline => None,
+        PictureAlign::Bottom => Some((PicturePoint::default(), TextLevel::Baseline)),
+        PictureAlign::Top => Some((share(1.0), TextLevel::Capitals)),
+        PictureAlign::Center => {
+            let middle = center.map_or(share(0.5), |(_, y)| y);
+            Some((middle, TextLevel::Middle))
+        }
+    };
+    PicturePlace {
+        center: center.map(|(x, _)| x),
+        baseline: baseline.unwrap_or_default(),
+        beside_text,
     }
 }
 
@@ -511,7 +738,8 @@ pub(super) fn laid_image(
 pub(super) fn laid_slide(
     slide: &TextSlide,
     picture: Option<&Fragment>,
-    object: &TextObject,
+    span: Span,
+    location: Location,
     line: Abs,
     indent: Abs,
 ) -> LaidImage {
@@ -543,14 +771,15 @@ pub(super) fn laid_slide(
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     let mut group = match picture {
         Some(picture) => scaled(picture, scale),
         None => Fragment::new(size),
     };
     group.size = size;
-    group.source = source_ref(object.span);
-    group.instance = object.location.instance;
+    group.source = source_ref(span);
+    group.instance = location.instance;
     // A hairline around the slide, which shows its edge on white paper,
     // inside its box, so that a picture of the box shows all of it.
     let hairline = Abs::pt(0.5);
@@ -575,6 +804,7 @@ pub(super) fn laid_slide(
         placeholder: None,
         drawing: None,
         states: EcoVec::new(),
+        fit: None,
     }
 }
 
@@ -586,6 +816,8 @@ pub fn scaled(fragment: &Fragment, k: f64) -> Fragment {
     let size = |s: Size| Size::new(s.width * k, s.height * k);
     let mut out = fragment.clone();
     out.size = size(fragment.size);
+    // Nothing sizes a scaled picture in its lines.
+    out.line = None;
     out.first_baseline = fragment.first_baseline * k;
     out.last_baseline = fragment.last_baseline * k;
     out.items = fragment

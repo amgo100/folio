@@ -1,0 +1,31 @@
+#doc(title: [Waves], subject: "Year 12 physics")
+
+#slide[
+= Text and an image
+
+A progressive wave transfers energy without transferring matter.
+
+#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 8cm)
+
+The graph repeats every wavelength.
+]
+
+#slide[
+= Text alone
+
+- The amplitude is the greatest displacement from equilibrium.
+- The wavelength is the distance between two adjacent crests.
+]
+
+#slide(class: "wide")[
+= Other margins
+
+The table starts where the text does.
+
+#grid(column-tracks: (auto, 1fr))[
+| Quantity | Unit |
+|----------|------|
+| Wavelength | m |
+| Frequency | Hz |
+]
+]

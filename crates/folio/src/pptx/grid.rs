@@ -12,7 +12,11 @@
 //! own, and a cell a step changes inside has its text apart from its box,
 //! so that each comes in by its own effect.
 
+use folio_core::layout::BlockBox;
+use folio_ooxml::deck::CELL_INSET;
+
 use super::*;
+use crate::office_shapes::line_wants;
 
 /// What a grid's cells draw together, or, where a step changes the grid,
 /// what one of them does ([`FreeKind::Cells`]).
@@ -158,6 +162,197 @@ struct CellText {
     sides: Option<(i64, i64)>,
 }
 
+/// A cell of a grid written as a table, where it starts.
+pub(super) struct TablePlace {
+    pub(super) row: usize,
+    pub(super) col: usize,
+    /// Whether it reaches the end of the last column.
+    pub(super) ends: bool,
+    /// The borders and padding at its left and right together.
+    pub(super) insets: Abs,
+    /// The cell's instance.
+    pub(super) at: Location,
+    /// The block each of its paragraphs is the content of.
+    pub(super) owners: Vec<Location>,
+    /// The slide's pictures that stand over it.
+    pub(super) over: Vec<Location>,
+}
+
+impl TablePlace {
+    /// The boxes that place its text, where pictures stand over it.
+    pub(super) fn measured(&self) -> impl Iterator<Item = Location> + '_ {
+        let text = std::iter::once(&self.at).chain(&self.owners);
+        text.filter(|_| !self.over.is_empty())
+            .chain(&self.over)
+            .copied()
+    }
+}
+
+/// The cells of a grid written as a table, and how it ends at the right.
+#[derive(Default)]
+pub(super) struct TableCells {
+    pub(super) places: Vec<TablePlace>,
+    /// The grid's own border and padding at its right.
+    pub(super) inset: Abs,
+    /// Whether what the grid draws goes on past tracks that leave part of
+    /// its width free, and no cell draws anything at the end of its last
+    /// track, which would go on with it.
+    pub(super) goes_on: bool,
+    /// Whether the last track is as wide as its content.
+    pub(super) fitted: bool,
+}
+
+/// Whether a box draws lines or a fill that reach its right edge.
+pub(super) fn reaches(boxed: &BlockBox) -> bool {
+    let b = &boxed.border;
+    b.top.is_some() || b.right.is_some() || b.bottom.is_some() || boxed.background.is_some()
+}
+
+/// Sizes a table's columns and rows as layout set its cells: each track
+/// from where the cells that start in it start, the last to where its cells
+/// end; equal shares where layout has no box for a cell. Gives the table's
+/// width: `frame`'s, or less where the table ends with its tracks (#1869).
+/// `scale` is that of the boxes' widths.
+pub(super) fn size_tracks(
+    table: &mut Table,
+    cells: &TableCells,
+    frame: Frame,
+    boxes: &Boxes,
+    scale: f64,
+) -> i64 {
+    let columns = table.columns.len();
+    let rows = table.rows.len();
+    let mut xs: Vec<Option<i64>> = vec![None; columns];
+    let mut ys: Vec<Option<i64>> = vec![None; rows];
+    let mut end = None;
+    for place in &cells.places {
+        if let Some((origin, size, _)) = boxes.get(&place.at) {
+            let (x, y) = (emu(origin.x) - frame.x, emu(origin.y) - frame.y);
+            let (col, row) = (place.col, place.row);
+            xs[col] = Some(xs[col].map_or(x, |old| old.min(x)));
+            ys[row] = Some(ys[row].map_or(y, |old| old.min(y)));
+            if place.ends {
+                end = end.max(Some(x + emu(size.width)));
+            }
+        }
+    }
+    let tracks = |starts: &[Option<i64>], total: i64| -> Vec<i64> {
+        let n = starts.len().max(1) as i64;
+        // Every track needs a cell that starts in it, in order; otherwise
+        // the tracks take equal shares.
+        let known: Vec<i64> = starts.iter().map(|s| s.unwrap_or(-1)).collect();
+        let ordered =
+            known.first().is_some_and(|f| *f >= 0) && known.windows(2).all(|w| w[1] > w[0]);
+        if !ordered {
+            return vec![total / n; starts.len()];
+        }
+        let mut out = Vec::with_capacity(starts.len());
+        for (i, start) in known.iter().enumerate() {
+            // The first track from the frame's edge, so the tracks fill it.
+            let start = if i == 0 { &0 } else { start };
+            let end = known.get(i + 1).copied().unwrap_or(total);
+            out.push((end - start).max(0));
+        }
+        out
+    };
+    let heights = tracks(&ys, frame.height);
+    for (row, height) in table.rows.iter_mut().zip(heights) {
+        row.0 = height;
+    }
+
+    // Tracks narrower than the grid's box leave room at its end, but for
+    // what rounding makes.
+    let own = |length: Abs| emu(length * scale);
+    let end = end.unwrap_or(frame.width);
+    let room = frame.width - own(cells.inset) - end;
+    table.columns = tracks(&xs, end);
+    // The lines of a track as wide as its content just fit, where PowerPoint,
+    // which sets text a little wider and has margins of its own, would break
+    // them.
+    let last = table.columns.last().copied().unwrap_or(0);
+    let wants = match cells.fitted {
+        true => emu(line_wants(Abs::pt(last as f64 / EMU_PER_PT))),
+        false => 0,
+    };
+    let ends = || cells.places.iter().filter(|place| place.ends);
+    let insets = ends().map(|p| own(p.insets)).min().unwrap_or(0);
+    let placed_in = |p: &Paragraph| {
+        use folio_ooxml::deck::Align;
+        matches!(p.align, Some(Align::Center | Align::End))
+    };
+    let slack = match cells.fitted {
+        true => wants + (2 * CELL_INSET - insets).max(0),
+        false => 0,
+    };
+    let width = match room > slack + MIN_ROOM {
+        // What the grid draws goes on over the room, which is the right
+        // margin of the last column's cells: their text is as wide as in
+        // layout.
+        true if cells.goes_on => {
+            for place in ends() {
+                let margin = frame.width - end + own(place.insets) - CELL_INSET - wants;
+                let row = table.rows.get_mut(place.row);
+                if let Some(TableCell::Cell { body, right, .. }) =
+                    row.and_then(|(_, cells)| cells.get_mut(place.col))
+                    // A track as wide as its content breaks no line, in
+                    // whatever font PowerPoint shows it, so the margin only
+                    // places text that does not start at the left.
+                    && (!cells.fitted || body.paragraphs.iter().any(placed_in))
+                {
+                    *right = Some(margin.max(0));
+                }
+            }
+            frame.width
+        }
+        true => end + slack,
+        false => frame.width,
+    };
+    if let Some(last) = table.columns.last_mut() {
+        *last += width - end;
+    }
+    width
+}
+
+/// The least room beside a table's tracks that is more than rounding, in
+/// EMU: a tenth of a point.
+const MIN_ROOM: i64 = 1_270;
+
+/// Sets the text of a table's cells that pictures stand over where layout has
+/// it, clear of them, as that of a cell written as a shape (#1797).
+fn settle_table(
+    table: &mut Table,
+    places: &[TablePlace],
+    measured: Measured<'_>,
+    scale: (f64, f64),
+    pad: &dyn Fn(Location) -> [i64; 4],
+) {
+    for place in places.iter().filter(|place| !place.over.is_empty()) {
+        let cell = table.rows.get_mut(place.row);
+        let cell = cell.and_then(|(_, cells)| cells.get_mut(place.col));
+        let Some(TableCell::Cell { body, top, .. }) = cell else {
+            continue;
+        };
+        if body.paragraphs.len() != place.owners.len() {
+            continue;
+        }
+        let mut text = CellText {
+            body: std::mem::take(body),
+            owners: place.owners.clone(),
+            listed: HashSet::new(),
+            lined: false,
+            elsewhere: place.over.clone(),
+            top: None,
+            sides: None,
+        };
+        settle_text(&mut text, place.at, measured, scale, pad);
+        // Its text is where layout aligns it.
+        if text.top.is_some() {
+            text.body.anchor = None;
+        }
+        (*body, *top) = (text.body, text.top);
+    }
+}
+
 impl Cells {
     /// The boxes it is placed at.
     pub(super) fn boxes(&self) -> impl Iterator<Item = Location> + '_ {
@@ -275,6 +470,7 @@ impl Cells {
             panels,
             lines,
             backdrop: None,
+            ruled: None,
         })
     }
 }
@@ -293,120 +489,135 @@ pub(super) fn settle(
 ) -> Vec<Span> {
     let mut broken = Vec::new();
     for item in free {
-        let FreeKind::Cells(cells) = &mut item.kind else {
-            continue;
+        let cells = match &mut item.kind {
+            FreeKind::Cells(cells) => cells,
+            FreeKind::Table(table, cells) => {
+                settle_table(table, &cells.places, measured, scale, pad);
+                continue;
+            }
+            _ => continue,
         };
         let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
         if boxes(&cells.grid).windows(2).any(|w| w[0].0 != w[1].0) {
             broken.push(cells.span);
         }
         for cell in &mut cells.cells {
-            let Some(text) = &mut cell.text else {
-                continue;
-            };
-            let Some((page, whole)) = boxes(&cell.at).first().copied() else {
-                continue;
-            };
-            let laid: Vec<_> = measured
-                .laid(&text.owners, &text.elsewhere)
-                .into_iter()
-                .filter(|(_, p, _)| *p == page)
-                .collect();
-            // Each block's first paragraph, where its text starts and its
-            // box ends, or where the text itself does (`true`).
-            let mut blocks: Vec<(usize, Location, i64, i64, bool)> = Vec::new();
-            // The sides of the text, but for lists, which PowerPoint
-            // indents itself.
-            let mut sides: Option<(i64, i64)> = None;
-            for (i, owner) in text.owners.iter().enumerate() {
-                if text.owners[..i].contains(owner) {
-                    continue;
-                }
-                if let Some((_, f)) = boxes(owner).iter().find(|(p, _)| *p == page) {
-                    let [left, top, right, _] = pad(*owner);
-                    let inside = Frame { y: f.y + top, ..*f };
-                    if !text.listed.contains(owner) {
-                        let (l, r) = (f.x + left, f.x + f.width - right);
-                        sides = Some(sides.map_or((l, r), |(a, b)| (a.min(l), b.max(r))));
-                    }
-                    let on_lines = measured
-                        .on_lines(*owner)
-                        .filter(|(p, ..)| text.lined && *p == page);
-                    let exact = text
-                        .body
-                        .paragraphs
-                        .get(i)
-                        .is_some_and(|p| p.math.is_empty())
-                        && !text.owners[i + 1..].contains(owner);
-                    let alone = !text.owners[i + 1..].contains(owner);
-                    let line = measured
-                        .on_first_line(*owner)
-                        .filter(|(p, ..)| !text.lined && *p == page);
-                    let opens = measured.text_top(&text.owners, *owner, page, inside, &laid);
-                    let (top, foot, fits) = match (on_lines.filter(|_| exact), line) {
-                        (Some((_, top, foot)), _) => (top, foot, true),
-                        (None, Some((_, top, foot))) if alone => (top, foot, true),
-                        (None, Some((_, top, _))) => (top, f.y + f.height, false),
-                        (None, None) => (opens, f.y + f.height, false),
-                    };
-                    // Clear of what opens its block, such as an image on its
-                    // line.
-                    let lower = match opens > inside.y {
-                        true => (opens - top).max(0),
-                        false => 0,
-                    };
-                    let (top, foot) = (top + lower, foot + lower);
-                    blocks.push((i, *owner, top, foot, fits));
-                }
-            }
-            if text.lined {
-                // Not where a formula may make a line taller.
-                for (paragraph, owner) in text.body.paragraphs.iter_mut().zip(&text.owners) {
-                    if paragraph.math.is_empty() {
-                        paragraph.line_spacing = measured.line_spacing(*owner);
-                    }
-                }
-            }
-            text.sides = sides.map(|(left, right)| {
-                let x = |v: i64| (v.max(0) as f64 * scale.0).round() as i64;
-                (x(left - whole.x), x(whole.x + whole.width - right))
-            });
-            if text.lined {
-                let own = pad(cell.at);
-                let (left, right) = text.sides.unwrap_or((own[0], own[2]));
-                let x = |v: i64| (v as f64 * scale.0).round() as i64;
-                let across = (x(whole.x) + left, x(whole.width) - left - right);
-                hang_items(&mut text.body, &text.owners, across, measured, scale);
-            }
-            let mut reached = None;
-            for (k, (i, owner, top, bottom, fits)) in blocks.iter().enumerate() {
-                match reached {
-                    None => {
-                        let down = (top - whole.y).max(0);
-                        text.top = Some((down as f64 * scale.1).round() as i64);
-                    }
-                    Some(reached) if *top > reached => {
-                        text.body.paragraphs[*i].space_before =
-                            Some(space_points(top - reached, scale));
-                    }
-                    Some(_) => {}
-                }
-                // How tall PowerPoint sets it, less what is laid in it.
-                let end = blocks
-                    .get(k + 1)
-                    .map_or(*bottom, |next| (*bottom).min(next.2));
-                let within = laid_within(&laid, page, *top, end);
-                let height = (end - top - within).max(0) as f64;
-                let tighter = match text.lined || *fits {
-                    true => 1.0,
-                    false => measured.tighter.get(owner).copied().unwrap_or(1.0),
-                };
-                let height = height * tighter;
-                reached = Some(reached.map_or(*top, |r: i64| r.max(*top)) + height as i64);
+            if let Some(text) = &mut cell.text {
+                settle_text(text, cell.at, measured, scale, pad);
             }
         }
     }
     broken
+}
+
+/// Sets the text of the cell `at` where layout has it ([`settle`]).
+fn settle_text(
+    text: &mut CellText,
+    at: Location,
+    measured: Measured<'_>,
+    scale: (f64, f64),
+    pad: &dyn Fn(Location) -> [i64; 4],
+) {
+    let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
+    let Some((page, whole)) = boxes(&at).first().copied() else {
+        return;
+    };
+    let laid: Vec<_> = measured
+        .laid(&text.owners, &text.elsewhere)
+        .into_iter()
+        .filter(|(_, p, _)| *p == page)
+        .collect();
+    // Each block's first paragraph, where its text starts and its
+    // box ends, or where the text itself does (`true`).
+    let mut blocks: Vec<(usize, Location, i64, i64, bool)> = Vec::new();
+    // The sides of the text, but for lists, which PowerPoint
+    // indents itself.
+    let mut sides: Option<(i64, i64)> = None;
+    for (i, owner) in text.owners.iter().enumerate() {
+        if text.owners[..i].contains(owner) {
+            continue;
+        }
+        if let Some((_, f)) = boxes(owner).iter().find(|(p, _)| *p == page) {
+            let [left, top, right, _] = pad(*owner);
+            let inside = Frame { y: f.y + top, ..*f };
+            if !text.listed.contains(owner) {
+                let (l, r) = (f.x + left, f.x + f.width - right);
+                sides = Some(sides.map_or((l, r), |(a, b)| (a.min(l), b.max(r))));
+            }
+            let on_lines = measured
+                .on_lines(*owner)
+                .filter(|(p, ..)| text.lined && *p == page);
+            let exact = text
+                .body
+                .paragraphs
+                .get(i)
+                .is_some_and(|p| p.math.is_empty())
+                && !text.owners[i + 1..].contains(owner);
+            let alone = !text.owners[i + 1..].contains(owner);
+            let line = measured
+                .on_first_line(*owner)
+                .filter(|(p, ..)| !text.lined && *p == page);
+            let opens = measured.text_top(&text.owners, *owner, page, inside, &laid);
+            let (top, foot, fits) = match (on_lines.filter(|_| exact), line) {
+                (Some((_, top, foot)), _) => (top, foot, true),
+                (None, Some((_, top, foot))) if alone => (top, foot, true),
+                (None, Some((_, top, _))) => (top, f.y + f.height, false),
+                (None, None) => (opens, f.y + f.height, false),
+            };
+            // Clear of what opens its block, such as an image on its
+            // line.
+            let lower = match opens > inside.y {
+                true => (opens - top).max(0),
+                false => 0,
+            };
+            let (top, foot) = (top + lower, foot + lower);
+            blocks.push((i, *owner, top, foot, fits));
+        }
+    }
+    if text.lined {
+        // Not where a formula may make a line taller.
+        for (paragraph, owner) in text.body.paragraphs.iter_mut().zip(&text.owners) {
+            if paragraph.math.is_empty() {
+                paragraph.line_spacing = measured.line_spacing(*owner);
+            }
+        }
+    }
+    text.sides = sides.map(|(left, right)| {
+        let x = |v: i64| (v.max(0) as f64 * scale.0).round() as i64;
+        (x(left - whole.x), x(whole.x + whole.width - right))
+    });
+    if text.lined {
+        let own = pad(at);
+        let (left, right) = text.sides.unwrap_or((own[0], own[2]));
+        let x = |v: i64| (v as f64 * scale.0).round() as i64;
+        let across = (x(whole.x) + left, x(whole.width) - left - right);
+        hang_items(&mut text.body, &text.owners, across, measured, scale);
+    }
+    let mut reached = None;
+    for (k, (i, owner, top, bottom, fits)) in blocks.iter().enumerate() {
+        match reached {
+            None => {
+                let down = (top - whole.y).max(0);
+                text.top = Some((down as f64 * scale.1).round() as i64);
+            }
+            Some(reached) if *top > reached => {
+                text.body.paragraphs[*i].space_before = Some(space_points(top - reached, scale));
+            }
+            Some(_) => {}
+        }
+        // How tall PowerPoint sets it, less what is laid in it.
+        let end = blocks
+            .get(k + 1)
+            .map_or(*bottom, |next| (*bottom).min(next.2));
+        let within = laid_within(&laid, page, *top, end);
+        let height = (end - top - within).max(0) as f64;
+        let tighter = match text.lined || *fits {
+            true => 1.0,
+            false => measured.tighter.get(owner).copied().unwrap_or(1.0),
+        };
+        let height = height * tighter;
+        reached = Some(reached.map_or(*top, |r: i64| r.max(*top)) + height as i64);
+    }
 }
 
 /// The elements a slide's steps change, for the grids that hold them.
@@ -486,6 +697,7 @@ impl<'a> Cx<'a> {
         let name = |block: &TextBlock| Some(block.element.name.to_string());
         if matches!(block.table, Some(TableRole::Grid { .. }))
             || (block.part.is_none() && block.backdrop.is_some())
+            || self.ruled_ever(block)
         {
             return name(block);
         }
@@ -548,6 +760,8 @@ impl<'a> Cx<'a> {
         fonts: &ThemeFonts,
         free: &mut Vec<Free>,
     ) {
+        // Its own, below its last row.
+        self.rules_left_out(block);
         let (blocks, places, columns, rows) = self.grid_cells(block);
         let apart = self.changed.inside(block);
         if self.grids_seen.insert(block.location) {
@@ -659,6 +873,18 @@ impl<'a> Cx<'a> {
             let away = self.away.len();
             let mut body = TextBody::default();
             let mut inside = Vec::new();
+            // The lines of a template's cell, which is no element that
+            // draws its own.
+            if cell.part.is_some() && self.hiding == 0 {
+                let ruled = self.ruled(cell);
+                if !ruled.is_empty() {
+                    self.draws_lines(&ruled);
+                    inside.push(Free {
+                        location: cell.location,
+                        kind: FreeKind::Backdrop(Box::new(self.lines_of(cell, ruled))),
+                    });
+                }
+            }
             let (spacers, behind) = (self.in_text_spacers, self.behind);
             self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
             // Icons among the cell's words keep their room in its lines,

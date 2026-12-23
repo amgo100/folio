@@ -16,6 +16,14 @@ The wave moves to the right.
 The same current flows through both.
 ]
 
+#slide[
+= A picture at its own size
+
+#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths") It is a transverse wave.
+
+- #image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 25%) It is a series circuit.
+]
+
 #slide(class: "beside")[
 = The same wave in its placeholder
 
@@ -48,4 +56,47 @@ First, describe the circuit.
 #pause
 
 #figure[#image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 5cm) Current is the same all the way round.][The circuit again]
+]
+
+#slide[
+= Between paragraphs
+
+Look at the wave:
+
+#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 3cm)
+
+Its shape repeats.
+
+- a transverse wave
+
+  #image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 3cm)
+
+- a longitudinal wave
+]
+
+#slide[
+= A caption between paragraphs
+
+The wave starts at a trough:
+
+#figure[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 4cm)][Three halves of a wave]
+
+Count the crests.
+]
+
+#slide[
+= Pictures in a table
+
+#figure[
+#grid(class: "table", column-tracks: (1fr, 1fr))[
+#cell[
+Along a rope
+
+#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 3cm)
+
+is transverse.
+]
+#cell[Sound in air is longitudinal.]
+]
+][Two kinds of wave]
 ]

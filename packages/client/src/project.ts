@@ -14,6 +14,12 @@ export interface Built {
   hasErrors: boolean;
   /** The diagnostics as a JSON array (`docs/diagnostics-json.md`). */
   diagnostics: string;
+  /**
+   * Every file the build read, or tried to read, which no output may
+   * replace: `kind` is `content`, `stylesheet`, `data`, `image` or
+   * `template` (API 0.2.52).
+   */
+  files?: { path: string; kind: string }[];
 }
 
 /** A step's display lists in the wire format of SPEC §12.2, and its size in points. */

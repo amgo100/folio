@@ -38,6 +38,12 @@ enum { numbering: "1."; }
 enum enum { numbering: "(a)"; }
 enum enum enum { numbering: "(i)"; }
 
+// Markers hang, so that an item's later lines start under its text
+// (SPEC §4.5, D-1741-2), in a gutter as wide as the list is indented, and
+// a wider one for the roman numerals of the third depth.
+list-item, enum-item { marker-position: hanging; }
+enum enum enum enum-item { marker-position: hanging 2.25em; }
+
 // Figures stand apart from the text, centred, and a page break does not
 // part a figure's body from its caption. A figure without a caption, such
 // as an answer space, is not kept, so its ruled lines may break (SPEC

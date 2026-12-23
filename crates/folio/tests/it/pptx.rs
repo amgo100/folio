@@ -169,6 +169,26 @@ fn placeholders_restyle_from_the_master() {
     assert!(slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/></a:pPr><a:r><a:rPr lang="en-GB"/><a:t>Record.</a:t>"#), "{slide}");
 }
 
+/// PowerPoint counts `1.` but not `(a)`, which is text before a tab: it
+/// hangs by indents of its own, for the master's reach only its bullets.
+#[test]
+fn a_letter_written_as_text_hangs_on_a_slide() {
+    let world = world(MASTER, "== Steps\n\n+ Measure.\n  + The length.\n");
+    let (parts, _) = compile(&world);
+    let (_, slide) = parts
+        .iter()
+        .find(|(_, slide)| slide.contains("The length."))
+        .unwrap();
+    let paragraph = slide
+        .split("<a:p>")
+        .find(|p| p.contains("The length."))
+        .unwrap();
+    assert!(
+        paragraph.contains("marL=\"1524000\" indent=\"-381000\""),
+        "{paragraph}"
+    );
+}
+
 #[test]
 fn every_level_and_the_footer_take_the_masters_styles() {
     // #1058: every layout placeholder has a text body, so PowerPoint
@@ -223,6 +243,14 @@ fn every_level_and_the_footer_take_the_masters_styles() {
     }
     let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
     assert!(master.contains("<a:lvl9pPr "), "{master}");
+    // Its levels are indented as Folio's lists are, so items say nothing
+    // of their own (D-1741-2).
+    let slides = parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide"));
+    for (name, slide) in slides {
+        assert!(!slide.contains("indent=\"-"), "{name}: {slide}");
+    }
     assert!(
         master.contains(r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>Second level</a:t>"#),
         "{master}"

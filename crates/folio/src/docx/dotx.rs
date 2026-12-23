@@ -126,7 +126,7 @@ fn load(db: &dyn Db, build: Build<'_>, path: &ProjectPath, span: Span) -> Option
     };
     if !read.unsupported.is_empty() {
         error(eco_format!(
-            "the headers and footers of the template `{}` hold parts Folio does not copy: {}",
+            "the headers, footers, theme or numbering of the template `{}` name parts Folio does not copy: {}",
             path.as_str(),
             read.unsupported
                 .iter()

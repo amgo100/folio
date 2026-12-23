@@ -83,9 +83,9 @@ page 1 419.53 × 595.28, 29 line(s)
                   box (0.00, 0.00) 328.82 × 13.71 baselines 10.36..10.36
                     box (0.00, 0.00) 328.82 × 13.71 main.fol:54:1 baselines 10.36..10.36
                       box (15.00, 0.00) 313.82 × 13.71 main.fol:54:1 baselines 10.36..10.36
-                        box (0.00, 0.00) 313.82 × 13.71 main.fol:54:3 baselines 10.36..10.36
-                          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
-                          text (5.38, 10.36) SourceSerif4-Regular 10.00 w 167.68 39 glyph(s) "The amplitude is the height of a crest."
+                        box (15.00, 0.00) 298.82 × 13.71 main.fol:54:3 baselines 10.36..10.36
+                          text (-15.00, 10.36) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 167.68 39 glyph(s) "The amplitude is the height of a crest."
 page 2 419.53 × 595.28, 38 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 10.36..379.54
     box (0.00, 0.00) 328.82 × 384.14 main.fol:1:2 baselines 10.36..379.54
@@ -98,9 +98,9 @@ page 2 419.53 × 595.28, 38 line(s)
                   box (0.00, 0.00) 328.82 × 56.13 baselines 10.36..52.78
                     box (0.00, 0.00) 328.82 × 14.96 main.fol:54:1 baselines 10.36..10.36
                       box (15.00, 0.00) 313.82 × 14.96 main.fol:55:1 baselines 10.36..10.36
-                        box (0.00, 0.00) 313.82 × 14.96 main.fol:55:3 baselines 10.36..10.36
-                          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
-                          text (5.38, 10.36) SourceSerif4-Regular 10.00 w 226.30 50 glyph(s) "The wavelength is the distance between two crests."
+                        box (15.00, 0.00) 298.82 × 14.96 main.fol:55:3 baselines 10.36..10.36
+                          text (-15.00, 10.36) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 226.30 50 glyph(s) "The wavelength is the distance between two crests."
                     box (0.00, 19.96) 328.82 × 16.21 main.fol:57:2 baselines 11.61..11.61
                       box (0.00, 0.00) 328.82 × 16.21 main.fol:57:10 baselines 11.61..11.61
                         text (0.00, 11.61) SourceSerif4-Bold 10.00 w 136.48 29 glyph(s) "Neither depends on the other."

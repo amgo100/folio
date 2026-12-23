@@ -102,7 +102,7 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 | `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
-| `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, and keeps and unbreakable blocks that a page break split. Overfull lines and content too tall for a page are always reported |
+| `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, keeps and unbreakable blocks that a page break split, and pictures with no room to be centred by their own `center`. Overfull lines and content too tall for a page are always reported |
 | `--leaks` | Also check that content a variant hides reaches none of its outputs. On without it with `--ci`, in strict mode, with `[leaks] check = true` in `folio.toml`, and for variants in a numbering group unless it sets `check = false` |
 | `--ci` | Check as on a CI server, as `folio build --ci` does |
 | `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |
@@ -468,6 +468,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 | --- | --- | --- |
 | `path` | Where each output is written, with the placeholders `{stem}` (the entry file's name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{stem}-{variant}-{version}.{ext}"` |
 | `embed-fonts` | `true` puts the fonts the text uses into every DOCX and PPTX output, so that the file looks the same on a computer that does not have them. A font whose licence forbids embedding is an error that names it. Only TrueType fonts are embedded, cut down to the letters the file uses where the licence allows; Word and PowerPoint ignore fonts with CFF outlines (most `.otf` files), so those are not embedded, whatever their licence, with a warning, and recipients need them installed | `false`: the file only names its fonts, and `--report export` lists those the recipients need installed |
+| `pdf-standard` | The accessibility standard PDF outputs are written for. `"ua-1"` is PDF/UA-1, in PDF 1.7, which every reader opens; formulas carry a description in words. `"ua-2"` is PDF/UA-2, in PDF 2.0; formulas carry MathML, so a screen reader that knows it can read and explore them as maths. Either way the document needs a title, and one that falls short of the standard is written without claiming it, with a warning that says why | `"ua-1"` |
 
 A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for a project without variants or versions. Two outputs with the same path are an error.
 

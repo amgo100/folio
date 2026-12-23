@@ -276,7 +276,7 @@
       </a:lvl9pPr>
     </p:titleStyle>
     <p:bodyStyle>
-      <a:lvl1pPr algn="l" indent="-228600" marL="228600">
+      <a:lvl1pPr algn="l" indent="-342900" marL="685800">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -291,7 +291,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl1pPr>
-      <a:lvl2pPr algn="l" indent="-228600" marL="685800">
+      <a:lvl2pPr algn="l" indent="-342900" marL="1371600">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -306,7 +306,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl2pPr>
-      <a:lvl3pPr algn="l" indent="-228600" marL="1143000">
+      <a:lvl3pPr algn="l" indent="-342900" marL="2057400">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -321,7 +321,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl3pPr>
-      <a:lvl4pPr algn="l" indent="-228600" marL="1600200">
+      <a:lvl4pPr algn="l" indent="-342900" marL="2743200">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -336,7 +336,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl4pPr>
-      <a:lvl5pPr algn="l" indent="-228600" marL="2057400">
+      <a:lvl5pPr algn="l" indent="-342900" marL="3429000">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -351,7 +351,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl5pPr>
-      <a:lvl6pPr algn="l" indent="-228600" marL="2514600">
+      <a:lvl6pPr algn="l" indent="-342900" marL="4114800">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -366,7 +366,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl6pPr>
-      <a:lvl7pPr algn="l" indent="-228600" marL="2971800">
+      <a:lvl7pPr algn="l" indent="-342900" marL="4800600">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -381,7 +381,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl7pPr>
-      <a:lvl8pPr algn="l" indent="-228600" marL="3429000">
+      <a:lvl8pPr algn="l" indent="-342900" marL="5486400">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>
@@ -396,7 +396,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl8pPr>
-      <a:lvl9pPr algn="l" indent="-228600" marL="3886200">
+      <a:lvl9pPr algn="l" indent="-342900" marL="6172200">
         <a:spcBef>
           <a:spcPts val="1200"/>
         </a:spcBef>

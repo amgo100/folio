@@ -134,6 +134,34 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "data"
+path = "fuzz_targets/data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "font"
+path = "fuzz_targets/font.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "package"
+path = "fuzz_targets/package.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "portable"
+path = "fuzz_targets/portable.rs"
+test = false
+doc = false
+bench = false
+
 # The same patched crates as the main workspace (SPEC §2.4, D-300-1; see
 # the root Cargo.toml), so that the fuzz targets build what Folio ships.
 [patch.crates-io]
@@ -145,7 +173,9 @@ krilla-svg = { path = "../third_party/krilla-svg" }
 kurbo = { path = "../third_party/kurbo" }
 moxcms = { path = "../third_party/moxcms" }
 resvg = { path = "../third_party/resvg" }
+roxmltree = { path = "../third_party/roxmltree" }
 salsa = { path = "../third_party/salsa" }
+simplecss = { path = "../third_party/simplecss" }
 svgtypes = { path = "../third_party/svgtypes" }
 tiny-skia = { path = "../third_party/tiny-skia" }
 tiny-skia-path = { path = "../third_party/tiny-skia-path" }

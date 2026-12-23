@@ -515,6 +515,11 @@ impl Image {
 
 const PNG_TRANSFORMATIONS: Transformations = Transformations::EXPAND;
 
+/// Folio: the width and height of a PNG by its header, before it is decoded.
+pub(crate) fn png_size(data: &[u8]) -> Option<(u32, u32)> {
+    png_metadata(data).ok().map(|metadata| metadata.size)
+}
+
 fn png_metadata(data: &[u8]) -> Result<ImageMetadata, String> {
     let cursor = Cursor::new(data);
     let mut decoder = png::Decoder::new(cursor);

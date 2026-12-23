@@ -1749,6 +1749,70 @@ fn a_sum_that_copies_a_shared_operand_counts_the_copy() {
     assert!(errors.contains("memory limit"), "{errors}");
 }
 
+/// A call hashes and compares a long string once however often its
+/// arguments hold it, in each kind of value that can (#1802, D-1802-1).
+/// Read once per item, each of these is tens of gigabytes.
+#[test]
+fn a_call_reads_a_shared_long_string_once() {
+    for value in [
+        "(s,) * 60000",
+        "((s,),) * 60000",
+        "((k: s),) * 60000",
+        "([#s],) * 60000",
+        "([*#s*],) * 60000",
+        "{ let d = (:); d.insert(s, 1); (d,) * 60000 }",
+        "{ let d = (:); for i in range(20000) { d.insert(str(i), s) }; d }",
+        "[#s] * 60000",
+        "([#strong(id: s)[a]],) * 60000",
+    ] {
+        // Made twice, so that the second call compares its arguments with
+        // the first's.
+        let main = format!(
+            "#let s = \"x\" * 1000000\n#let g(x) = 1\n#let make(n) = {value}\n\
+             #g(make(1))#g(make(2))#(make(1) == make(2))\n"
+        );
+        assert_eq!(text(&main), "11true", "{value}");
+    }
+    // A loop tells its items apart without reading each in full.
+    let main = "#let s = \"x\" * 1000000\n#let n = 0\n\
+                #for x in (s,) * 60000 { n += 1 }\n#str(n)\n";
+    assert_eq!(text(main), "60000");
+    // Long strings that differ at their ends are still different.
+    let main = "#let s = \"x\" * 5000\n#let g(x) = x.at(1).slice(5000)\n\
+                #g((s, s + \"a\")) #g((s, s + \"b\"))\n";
+    assert_eq!(text(main), "a b");
+}
+
+/// An evaluation reads a long string once however many calls and closures
+/// hold it (#1838, D-1838-1). Read once per call, each of these is a
+/// hundred gigabytes.
+#[test]
+fn many_calls_read_a_long_string_once() {
+    for call in [
+        "g(s, i)",
+        "g((s, i), 0)",
+        "g((k: s), i)",
+        "h(s, i)",
+        "{ let c() = s.len() + i; c() }",
+        "{ let c(x: s) = i; c() }",
+    ] {
+        // The second loop reads the variant, so the file is evaluated again
+        // with a string of its own, whose calls the first's memos answer.
+        let main = format!(
+            "#let s = \"x\" * 10000000\n#let g(x, i) = 1\n\
+             #let h(x, i) = {{ for y in (x,) {{ g(y, i) }} }}\n#let n = 0\n\
+             #for i in range(5000) {{ let y = {call}; n += 1 }}\n\
+             #let v = variant\n#str(n)\n"
+        );
+        assert_eq!(text(&main), "5000", "{call}");
+    }
+    // Strings that differ at their ends, and one that a sum extends after a
+    // call read it, are still told apart.
+    let main = "#let s = \"x\" * 5000\n#let g(x) = x.slice(5000)\n\
+                #let t = s + \"a\"\n#g(t)#(t += \"b\")#g(t)#g(s + \"c\")#g(t)\n";
+    assert_eq!(text(main), "aabcab");
+}
+
 #[test]
 fn joining_strings_counts_and_writes_the_whole_string() {
     assert_eq!(

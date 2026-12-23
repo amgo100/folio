@@ -929,6 +929,7 @@ mod tests {
                 kind: SegmentKind::Object,
                 lang: None,
                 hyphenate: false,
+                anchor: false,
             }]),
         })
     }
@@ -953,6 +954,8 @@ mod tests {
                 ascent: Abs::pt(8.0),
                 descent: Abs::pt(2.0),
                 shift: Abs::zero(),
+                cap_height: Abs::pt(7.0),
+                x_height: Abs::pt(5.0),
                 gap: None,
             }]),
             objects: EcoVec::from([ObjectMetrics {
@@ -962,6 +965,7 @@ mod tests {
                 shift: Abs::zero(),
                 after: None,
                 binds: false,
+                place: None,
             }]),
             boxes: EcoVec::new(),
         }
@@ -1093,6 +1097,7 @@ mod tests {
                 kind: SegmentKind::Object,
                 lang: None,
                 hyphenate: false,
+                anchor: false,
             }]),
         });
         let input = |ascent: f64| ParagraphInput {
@@ -1114,6 +1119,8 @@ mod tests {
                 ascent: Abs::pt(8.0),
                 descent: Abs::pt(2.0),
                 shift: Abs::zero(),
+                cap_height: Abs::pt(7.0),
+                x_height: Abs::pt(5.0),
                 gap: None,
             }]),
             objects: EcoVec::from([ObjectMetrics {
@@ -1123,6 +1130,7 @@ mod tests {
                 shift: Abs::zero(),
                 after: None,
                 binds: false,
+                place: None,
             }]),
             boxes: EcoVec::new(),
         };
@@ -1152,6 +1160,7 @@ mod tests {
             kind: SegmentKind::Object,
             lang: None,
             hyphenate: true,
+            anchor: false,
         };
         cache.hyphen(&segment(()), '-');
         cache.hyphen(&segment(()), '\u{2010}');
