@@ -11,8 +11,8 @@ use std::io::{Cursor, Read};
 use ecow::EcoVec;
 use folio::{Name, Registry, Target, World};
 use folio_component::{
-    Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, Fallback, MappingDecl,
+    Abs, Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
+    ElementSchema, Fallback, Fragment, FragmentItem, Location, MappingDecl,
 };
 
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
@@ -554,6 +554,30 @@ fn a_wrap_float_level_with_its_line_is_anchored_there() {
     assert!(foot.contains(r#"distT="114300""#), "{foot}");
 }
 
+/// A paragraph with no room beside its figures stands below them, which stand
+/// at its top: they are not raised from its first line.
+#[test]
+fn wrap_floats_with_no_room_beside_them_stand_at_their_paragraphs_top() {
+    let figure = |side: &str| {
+        format!(
+            "#figure(class: \"{side}\")[#image(\"box-60.svg\", alt: \"A box\", \
+             width: 32mm)][A box]"
+        )
+    };
+    let text = format!(
+        "{FILLER}\n\nIts own text.{}{} {FILLER}\n",
+        figure("left"),
+        figure("right")
+    );
+    let style = "figure { placement: wrap; }\n\
+                 .left { side: left; }\n.right { side: right; }\n";
+    let (xml, _) = compile(&world(style, &text));
+    let paragraph = paragraph_starting(&xml, "Its own text.");
+    assert_eq!(paragraph.matches("<wp:anchor ").count(), 2, "{paragraph}");
+    let at_top = r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>0<"#;
+    assert_eq!(paragraph.matches(at_top).count(), 2, "{paragraph}");
+}
+
 /// A figure that layout sets at the top of the next page, beside the rest of
 /// its paragraph, is not level with the paragraph after it.
 #[test]
@@ -806,4 +830,39 @@ fn a_heading_before_a_wrap_float_has_no_break() {
                 Wrapped.#footnote[$ x^2 $]\n";
     let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
     assert!(!xml.contains(CLEAR), "{xml}");
+}
+
+/// How far below the top of `fragment` the box of `location` starts.
+fn top_of(fragment: &Fragment, location: Location) -> Option<Abs> {
+    fragment.items.iter().find_map(|(at, item)| {
+        let FragmentItem::Group(group) = item else {
+            return None;
+        };
+        match group.location() == location {
+            true => Some(at.y),
+            false => top_of(group, location).map(|y| at.y + y),
+        }
+    })
+}
+
+/// On a baseline grid a paragraph that wraps keeps the spacing of its lines,
+/// so a figure stands as far from its line's baseline as on the page.
+#[test]
+fn a_wrap_float_on_a_baseline_grid_is_level_with_its_line() {
+    let text = format!(
+        "Its own text. {FILLER} {FILLER} It comes later on in its text Here#figure[#image(\"box-60.svg\", \
+         alt: \"A box\", width: 30mm)][A box] and on. {FILLER}\n"
+    );
+    let style = "page { baseline-grid: 23pt; }\n\
+                 figure { placement: wrap; wrap-align: anchor-line; }\n";
+    let world = world(style, &text);
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let page = &pages.pages[0];
+    let line = page.beside.first().expect("the figure's line");
+    let top = top_of(&page.fragment, line.location).expect("the figure");
+    let baseline = top - line.top;
+    let off = (page.baselines.iter())
+        .map(|b| (*b - baseline).to_pt().abs())
+        .fold(f64::INFINITY, f64::min);
+    assert!(off < 0.01, "{off} from {:?}", page.baselines);
 }

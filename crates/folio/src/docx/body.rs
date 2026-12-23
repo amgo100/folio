@@ -3804,16 +3804,14 @@ fn anchor_floats(
                 };
                 // The template's own defaults, or else Folio's.
                 let defaults = (template.is_none()).then_some(&cx.defaults.paragraph);
-                let exact = super::backdrop::in_word(paragraph, styles, template, |f| f.line_exact);
-                let least = super::backdrop::in_word(paragraph, styles, template, |f| f.line);
-                let (baseline, height) = match exact.is_some() || least.is_some() {
-                    true => drawing::word_line(line, exact, least),
-                    false => drawing::word_line(
-                        line,
-                        defaults.and_then(|d| d.line_exact),
-                        defaults.and_then(|d| d.line),
-                    ),
+                // What says a line's height says it whole.
+                let spacing = |f: &ParagraphFormat| {
+                    (f.line_exact.is_some() || f.line.is_some()).then_some((f.line_exact, f.line))
                 };
+                let (exact, least) = super::backdrop::in_word(paragraph, styles, template, spacing)
+                    .or_else(|| defaults.and_then(spacing))
+                    .unwrap_or_default();
+                let (baseline, height) = drawing::word_line(line, exact, least);
                 // From its paragraph's first line, where that anchors it.
                 let above = height
                     * if mark.is_some() {
@@ -3821,7 +3819,11 @@ fn anchor_floats(
                     } else {
                         line.line as f64
                     };
-                Some((line, at, above + baseline + line.top))
+                // Where the paragraph found no room beside its floats and
+                // moved below them, Word moves its lines too: the float
+                // stands at the paragraph's top.
+                let below = line.below < -Abs::pt(1.0);
+                Some((line, at, (!below).then(|| above + baseline + line.top)))
             });
         let after = (float.drafts.end..count).find(|&d| candidate(d));
         let default = after.or_else(|| (0..float.drafts.start).rev().find(|&d| candidate(d)));
@@ -3966,7 +3968,10 @@ fn anchor_floats(
                     Side::Outer => (PosAlign::Outside, WrapText::Largest),
                 };
                 let vertical = match (own_line, moved, line) {
-                    (Some((_, _, offset)), ..) => Position::Offset(Relative::Line, emu(offset)),
+                    (Some((_, _, Some(offset))), ..) => {
+                        Position::Offset(Relative::Line, emu(offset))
+                    }
+                    (Some((_, _, None)), ..) => Position::Offset(Relative::Paragraph, 0),
                     (None, true, _) => {
                         Position::Offset(Relative::Margin, emu(place.at.y.max(Abs::zero())))
                     }
@@ -3976,7 +3981,7 @@ fn anchor_floats(
                 // The lines of its paragraph above it keep the gap too, not
                 // the text above the paragraph.
                 let above = own_line
-                    .filter(|(.., offset)| *offset < Abs::zero())
+                    .filter(|(.., offset)| offset.is_some_and(|o| o < Abs::zero()))
                     .map_or(Abs::zero(), |(line, ..)| {
                         line.below.max(Abs::zero()).min(gap)
                     });
