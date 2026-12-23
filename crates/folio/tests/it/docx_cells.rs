@@ -615,3 +615,72 @@ fn a_card_at_a_cells_edge_holds_no_space_there() {
         assert_eq!(after(text), 0, "{text}");
     }
 }
+
+/// The pieces of a fill meet whatever stands between or beside them.
+#[test]
+fn a_fills_pieces_stay_whole_and_apart_from_the_next() {
+    let styles = "frame { background: #dde8f5; padding: 9pt; }\n\
+                  card { background: #dde8f5; padding: 9pt 20pt; }\n";
+    let cell = |more: &str, text: &str| {
+        let text = format!("#grid(column-tracks: (1fr,))[\n#cell[{text}]\n]\n");
+        (format!("{styles}{more}"), text)
+    };
+    let left_out = |styles: &str, text: &str| {
+        let key = BuildKey {
+            variant: Some(Name::new("notes").unwrap()),
+            target: Target::Docx,
+            version: None,
+        };
+        let world = world(styles, text);
+        let reports = folio::export_report(&world, [key]).unwrap();
+        (reports[0].items.iter())
+            .filter(|item| {
+                matches!(&item.item, ReportItem::Unsupported { property, .. }
+                    if property == "border" || property == "background")
+            })
+            .count()
+    };
+
+    // Two boxes of a formula alone, which differ only by their sides.
+    let (style, text) = cell("", "#frame[$ v = u $]\n\n#card(title: \"\")[$ v = w $]");
+    let (document, parts) = compile(&style, &text);
+    let ends: Vec<_> = ["u", "w"]
+        .map(|name| {
+            let at = document.find(&format!("preserve\">{name}<")).unwrap();
+            let start = document[..at].rfind("<w:p>").unwrap();
+            let id = value(&document[start..at], "pStyle", "val").unwrap();
+            let at = parts.find(&format!("w:styleId=\"{id}\"")).unwrap();
+            let style = &parts[at..at + parts[at..].find("</w:style>").unwrap()];
+            value(style, "ind", "right").map(str::to_owned)
+        })
+        .into();
+    assert_ne!(ends[0], ends[1], "{ends:?}");
+
+    // More space than Word sets one side off text by takes both.
+    let (style, text) = cell(
+        "paragraph { space-after: 50pt; }\n",
+        "#frame[First.\n\n$ v = u $]",
+    );
+    let (document, parts) = compile(&style, &text);
+    assert_eq!(side(&document, &parts, FORMULA, "top"), Some(31));
+    assert!(side(&document, &parts, "First.", "bottom").unwrap() > 0);
+    assert_eq!(twips(&document, &parts, "First.", "after"), 0);
+    assert_eq!(left_out(&style, &text), 0);
+
+    // A formula in padding is shaded past it, which the report says.
+    let (style, text) = cell(
+        "card { background: none; padding: 0pt 0pt 0pt 20pt; }\n",
+        "#frame[First.\n\n#card(title: \"\")[$ v = u $]]",
+    );
+    assert_eq!(left_out(&style, &text), 1);
+
+    // A run-in heading below a formula leaves no space of its own.
+    let (style, text) = cell(
+        "heading { display: run-in; space-before: 20pt; }\n",
+        "\n#frame[\nFirst.\n\n$ v = u $\n\n= Lead\n\nLast.\n]\n",
+    );
+    let (document, parts) = compile(&style, &text);
+    for text in ["Lead", "Last."] {
+        assert_eq!(twips(&document, &parts, text, "before"), 0, "{text}");
+    }
+}

@@ -3319,12 +3319,16 @@ pub(super) fn finish(
         .map(|draft| {
             let format = &draft.format;
             let (start, end) = cx.styles.sides(&draft.style);
-            let start = format.indent_start.unwrap_or(start) - format.hanging.unwrap_or(0);
+            let start = format.indent_start.unwrap_or(start);
             let end = format.indent_end.unwrap_or(end);
             let display =
                 |item: &Item| matches!(item, Item::Inline(Inline::Math(m)) if m.math.display);
             let formula = draft.items.iter().any(display);
-            (draft.style.as_str(), (!formula).then_some((start, end)))
+            let stands = match formula {
+                true => styles::Stands::Formula(start, end),
+                false => styles::Stands::Text(start - format.hanging.unwrap_or(0), end),
+            };
+            (draft.style.as_str(), stands)
         })
         .collect();
     for frame in made.in_pieces(&sides) {

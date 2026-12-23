@@ -1310,13 +1310,21 @@ pub(super) struct Held {
     pub(super) top: bool,
 }
 
+/// The indents from the start and the end at which a paragraph's frame would
+/// stand, of its first line, in twentieths of a point.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Stands {
+    Text(i32, i32),
+    /// Of a display formula, its own indents, which Word does not heed.
+    Formula(i32, i32),
+}
+
 /// A frame with the noted paragraphs in it, by their numbers.
 #[derive(Debug, Clone)]
 struct Whole {
     frame: Framed,
     paragraphs: Vec<usize>,
-    /// Whether it is a fill drawn in pieces that meet and are as wide as
-    /// each other ([`part_formulas`]).
+    /// Whether it is a fill drawn in pieces that meet ([`part_formulas`]).
     pieced: bool,
 }
 
@@ -1649,14 +1657,15 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     beside_frames(paragraphs, signatures, &neighbours);
     beside_others(paragraphs, signatures, &neighbours);
     let moved = beside_high(paragraphs, signatures, &neighbours, &leading);
-    let (cut, short) = beside_formulas(paragraphs, signatures, &neighbours, &leading);
+    let (mut cut, short) = beside_formulas(paragraphs, signatures, &neighbours, &leading);
     let (mut edges, mut runs) = frame_edges(paragraphs, &ends, &dropped, &leading);
     part_formulas(
         paragraphs,
         signatures,
         &mut runs,
         &mut edges,
-        (&leading, &short),
+        &neighbours,
+        (&leading, &short, &mut cut),
     );
     for Whole {
         frame, paragraphs, ..
@@ -2156,13 +2165,14 @@ fn part_formulas(
     signatures: &mut [Signature],
     runs: &mut [Whole],
     edges: &mut [FrameEdges],
-    (leading, short): (&[Leading], &[i32]),
+    neighbours: &[(usize, usize)],
+    (leading, short, cut): (&[Leading], &[i32], &mut [u32]),
 ) {
     let formula = |i: usize| match paragraphs[i].flow.as_ref().map(|f| f.lines) {
         Some(Lines::Formula(line)) => Some(line),
         _ => None,
     };
-    for run in runs {
+    for run in runs.iter_mut() {
         let of = &run.paragraphs;
         let (first, last) = (of[0], of[of.len() - 1]);
         if !pieces(&paragraphs[first], &run.frame) || !of.iter().any(|&i| formula(i).is_some()) {
@@ -2201,6 +2211,7 @@ fn part_formulas(
             over += above;
         }
         let mut pieces: Vec<(Vec<usize>, Piece)> = Vec::new();
+        let mut meets = true;
         for &i in of {
             let is = formula(i);
             let Some((before, piece)) = pieces.last_mut() else {
@@ -2253,15 +2264,30 @@ fn part_formulas(
                 before.push(i);
                 continue;
             }
-            // The formula's piece holds the space between the two.
-            signatures[at].paragraph.space_after = Some(0);
-            signatures[i].paragraph.space_before = Some(0);
+            // The formula's piece holds the space between the two, as far as
+            // Word sets a side from it, and the text's what is more; past
+            // that it stays white.
             let gap = Edge::Inner(wanted);
-            over += room(gap.side(None, fill, most)) as i32 - wanted as i32;
+            let held = room(gap.side(None, fill, most));
+            let more = Edge::Inner(match held >= most * 20 {
+                true => wanted.saturating_sub(held),
+                false => 0,
+            });
+            let held = held + room(more.side(None, fill, most));
+            let rest = match held >= 2 * most * 20 {
+                true => wanted.saturating_sub(held),
+                false => 0,
+            };
+            meets &= rest == 0;
+            signatures[at].paragraph.space_after = Some(rest);
+            signatures[i].paragraph.space_before = Some(0);
+            // Nor does a run-in heading there keep its own.
+            cut[i] = u32::MAX;
+            over += (held + rest) as i32 - wanted as i32;
             let formula = is.is_some();
             let (above, top) = match formula {
-                true => (Edge::Inner(0), gap),
-                false => (gap, Edge::Inner(0)),
+                true => (more, gap),
+                false => (gap, more),
             };
             piece.bottom = above;
             let bottom = Edge::Outer(0);
@@ -2285,9 +2311,32 @@ fn part_formulas(
                 edges[i].piece = Some(piece);
             }
         }
-        // A formula in padding inside the fill is shaded past it.
-        run.pieced =
-            (run.paragraphs.iter()).all(|&i| formula(i).is_none() || signatures[i].sides == (0, 0));
+        run.pieced = meets;
+    }
+    // Two fills one after the other whose pieces that touch look the same,
+    // which Word would join, though the frames do not.
+    let of: HashMap<usize, &Whole> = (runs.iter())
+        .filter(|run| run.paragraphs.iter().any(|&i| edges[i].piece.is_some()))
+        .flat_map(|run| run.paragraphs.iter().map(move |&i| (i, run)))
+        .collect();
+    for &(before, i) in neighbours {
+        let (Some(first), Some(second)) = (of.get(&before), of.get(&i)) else {
+            continue;
+        };
+        let look = |at: usize, run: &Whole| {
+            (
+                edges[at].around(run.frame.borders, run.frame.fill),
+                edges[at].shifted,
+            )
+        };
+        if frame_of(&paragraphs[before]) != frame_of(&paragraphs[i])
+            && look(before, first) == look(i, second)
+        {
+            let shifted = !edges[i].shifted;
+            for &at in &second.paragraphs {
+                edges[at].shifted = shifted;
+            }
+        }
     }
 }
 
@@ -3740,20 +3789,27 @@ impl Made {
             .is_some_and(spaced_below)
     }
 
-    /// The frames that Word draws in pieces, given the indents from the
-    /// start and the end at which the paragraph of each provisional id's
-    /// frame would stand, or `None` for a display formula, whose frame stands
-    /// out of the others' (#1767): it joins paragraphs only where theirs
-    /// agree. One that shapes draw is whole, as is a fill whose pieces meet.
-    pub(super) fn in_pieces(&self, sides: &HashMap<&str, Option<(i32, i32)>>) -> Vec<&Framed> {
+    /// The frames that Word draws in pieces that do not agree, given where
+    /// the paragraph of each provisional id stands: Word joins paragraphs
+    /// into one only where theirs do, and that of a display formula stands
+    /// out of the others' (#1767). One that shapes draw is whole, and so is
+    /// a fill whose pieces meet ([`part_formulas`]), unless what is around a
+    /// formula inside it sets that further in, which Word does not heed.
+    pub(super) fn in_pieces(&self, stands: &HashMap<&str, Stands>) -> Vec<&Framed> {
         (self.frames.whole.iter())
             .filter(|whole| !whole.frame.borders.behind)
             .filter(|whole| {
-                let mut at = (whole.paragraphs.iter())
-                    .filter_map(|i| sides.get(format!("{PROVISIONAL}{i}").as_str()))
-                    .filter(|sides| sides.is_some() || !whole.pieced);
-                let first = at.next();
-                first == Some(&None) || at.any(|sides| Some(sides) != first)
+                let mut text = None;
+                (whole.paragraphs.iter())
+                    .filter_map(|i| stands.get(format!("{PROVISIONAL}{i}").as_str()))
+                    .any(|stands| match *stands {
+                        Stands::Formula(start, end) => {
+                            !whole.pieced || start.max(end) > LEAST_CHANGE as i32
+                        }
+                        Stands::Text(start, end) => {
+                            *text.get_or_insert((start, end)) != (start, end)
+                        }
+                    })
             })
             .map(|whole| &whole.frame)
             .collect()
