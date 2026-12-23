@@ -142,9 +142,9 @@ page 1 481.89 × 680.31, 14 line(s)
       box (0.00, 52.14) 107.72 × 33.27 main.fol:12:177 baselines 12.11..30.46
         text (0.00, 12.11) SourceSerif4-Regular 8.40 w 107.72 27 glyph(s) "Figure\u{a0}1: A wave beside the"
         text (0.00, 30.46) SourceSerif4-Regular 8.40 w 16.68 5 glyph(s) "text."
-page 2 481.89 × 680.31, 15 line(s)
-  box (51.02, 51.02) 277.80 × 578.27 main.fol:1:2 baselines 17.72..427.56
-    box (0.00, 0.00) 277.80 × 431.08 main.fol:1:2 baselines 17.72..427.56
+page 2 481.89 × 680.31, 16 line(s)
+  box (51.02, 51.02) 277.80 × 578.27 main.fol:1:2 baselines 17.72..448.78
+    box (0.00, 0.00) 277.80 × 452.30 main.fol:1:2 baselines 17.72..448.78
       box (0.00, 0.00) 277.80 × 73.22 main.fol:6:1 baselines 17.72..64.28
         box (0.00, 0.00) 277.80 × 73.22 main.fol:16:1 baselines 17.72..64.28
           box (0.00, 0.00) 277.80 × 73.22 main.fol:25:2 baselines 17.72..64.28
@@ -180,7 +180,7 @@ page 2 481.89 × 680.31, 15 line(s)
               box (5.25, 2.62) 128.40 × 17.33 main.fol:29:15 baselines 11.81..11.81
                 box (0.00, 4.64) 7.15 × 7.17 main.fol:29:15
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 7.15 1 glyph(s) "𝐿"
-      box (0.00, 83.72) 277.80 × 347.36 main.fol:32:1 baselines 18.41..343.84
+      box (0.00, 83.72) 277.80 × 368.58 main.fol:32:1 baselines 18.41..365.06
         box (0.00, 0.00) 277.80 × 26.72 main.fol:32:1 baselines 18.41..18.41 keep penalty 10000
           text (0.00, 18.41) SourceSans3-Bold 15.00 w 91.05 12 glyph(s) "Adding waves"
         box (0.00, 31.97) 277.80 × 42.44 main.fol:34:1 baselines 14.29..35.51
@@ -301,41 +301,41 @@ page 2 481.89 × 680.31, 15 line(s)
           text (250.85, 8.91) NewCMMath-Regular 10.50 w 0.00 1 glyph(s) "\u{304}"
           box (264.38, 1.06) 13.42 × 10.46 baselines 7.85..7.85
             text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(6)"
-        box (0.00, 229.97) 277.80 × 94.33 main.fol:45:1 baselines 14.29..87.40
-          box (15.75, 0.00) 262.05 × 21.22 main.fol:45:1 baselines 14.29..14.29
-            box (0.00, 0.00) 262.05 × 21.22 main.fol:45:3 baselines 14.29..14.29
-              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.38 2 glyph(s) "•\u{a0}"
-              text (5.38, 14.29) SourceSerif4-Regular 10.50 w 132.04 28 glyph(s) "The waves are in step where "
-              box (137.42, 9.65) 20.87 × 6.93 main.fol:45:31
+        box (0.00, 229.97) 277.80 × 115.55 main.fol:45:1 baselines 14.29..108.62
+          box (15.75, 0.00) 262.05 × 42.44 main.fol:45:1 baselines 14.29..35.51
+            box (15.75, 0.00) 246.30 × 42.44 main.fol:45:3 baselines 14.29..35.51
+              text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 137.43 28 glyph(s) "The waves are in step where "
+              box (137.43, 9.65) 20.87 × 6.93 main.fol:45:31
                 text (0.00, 4.64) NewCMMath-Regular 10.50 w 6.87 1 glyph(s) "𝜑"
                 text (9.78, 4.64) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
-              box (158.29, 7.30) 5.25 × 7.22 main.fol:45:31
+              box (158.30, 7.30) 5.25 × 7.22 main.fol:45:31
                 text (0.00, 6.99) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "0"
-              text (163.54, 14.29) SourceSerif4-Regular 10.50 w 82.23 19 glyph(s) ": the amplitude is "
-              box (245.77, 6.77) 13.12 × 7.52 main.fol:45:59
+              text (163.55, 14.29) SourceSerif4-Regular 10.50 w 82.74 18 glyph(s) ": the amplitude is"
+              box (0.00, 27.99) 13.12 × 7.52 main.fol:45:59
                 text (0.00, 7.52) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "2"
                 text (5.25, 7.52) NewCMMath-Regular 10.50 w 7.88 1 glyph(s) "𝐴"
-              text (258.90, 14.29) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."
-          box (15.75, 23.32) 262.05 × 71.01 main.fol:46:1 baselines 14.29..64.08
-            box (0.00, 0.00) 262.05 × 21.22 main.fol:46:3 baselines 14.29..14.29
-              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
-              text (5.65, 14.29) SourceSerif4-Regular 10.50 w 90.07 18 glyph(s) "They cancel where "
-              box (95.72, 9.65) 20.87 × 6.93 main.fol:46:21
+              text (13.12, 35.51) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."
+          box (15.75, 44.54) 262.05 × 71.01 main.fol:46:1 baselines 14.29..64.08
+            box (15.75, 0.00) 246.30 × 21.22 main.fol:46:3 baselines 14.29..14.29
+              text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 90.07 18 glyph(s) "They cancel where "
+              box (90.07, 9.65) 20.87 × 6.93 main.fol:46:21
                 text (0.00, 4.64) NewCMMath-Regular 10.50 w 6.87 1 glyph(s) "𝜑"
                 text (9.78, 4.64) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
-              box (116.59, 9.76) 6.25 × 4.64 main.fol:46:21
+              box (110.94, 9.76) 6.25 × 4.64 main.fol:46:21
                 text (0.00, 4.53) NewCMMath-Regular 10.50 w 6.25 1 glyph(s) "𝜋"
-              text (122.83, 14.29) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."
-            box (0.00, 26.47) 262.05 × 44.54 main.fol:47:3 baselines 14.29..37.61
-              box (15.75, 0.00) 246.30 × 21.22 main.fol:47:3 baselines 14.29..14.29
-                box (0.00, 0.00) 246.30 × 21.22 main.fol:47:5 baselines 14.29..14.29
-                  text (0.00, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "1.\u{a0}"
-                  text (10.85, 14.29) SourceSerif4-Regular 10.50 w 148.09 33 glyph(s) "This is destructive interference."
-              box (15.75, 23.32) 246.30 × 21.22 main.fol:48:3 baselines 14.29..14.29
-                box (0.00, 0.00) 246.30 × 21.22 main.fol:48:5 baselines 14.29..14.29
-                  text (0.00, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "2.\u{a0}"
-                  text (10.85, 14.29) SourceSerif4-Regular 10.50 w 123.03 26 glyph(s) "It needs equal amplitudes."
-        box (0.00, 329.55) 277.80 × 17.81 main.fol:50:1 baselines 14.29..14.29
+              text (117.19, 14.29) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."
+            box (15.75, 26.47) 246.30 × 44.54 main.fol:47:3 baselines 14.29..37.61
+              box (15.75, 0.00) 230.55 × 21.22 main.fol:47:3 baselines 14.29..14.29
+                box (15.75, 0.00) 214.80 × 21.22 main.fol:47:5 baselines 14.29..14.29
+                  text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "1.\u{a0}"
+                  text (0.00, 14.29) SourceSerif4-Regular 10.50 w 148.09 33 glyph(s) "This is destructive interference."
+              box (15.75, 23.32) 230.55 × 21.22 main.fol:48:3 baselines 14.29..14.29
+                box (15.75, 0.00) 214.80 × 21.22 main.fol:48:5 baselines 14.29..14.29
+                  text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "2.\u{a0}"
+                  text (0.00, 14.29) SourceSerif4-Regular 10.50 w 123.03 26 glyph(s) "It needs equal amplitudes."
+        box (0.00, 350.77) 277.80 × 17.81 main.fol:50:1 baselines 14.29..14.29
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 124.66 28 glyph(s) "More is in the guide of the "
           text (124.66, 14.29) SourceSerif4-Regular 10.50 w 126.50 28 glyph(s) "Web Accessibility Initiative"
           text (251.16, 14.29) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."

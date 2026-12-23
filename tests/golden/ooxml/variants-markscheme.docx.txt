@@ -47,7 +47,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -60,7 +60,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:ind w:left="390"/>
+        <w:ind w:left="690"/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -107,7 +107,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -120,7 +120,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:ind w:left="390"/>
+        <w:ind w:left="690"/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -237,7 +237,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -250,7 +250,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:ind w:left="390"/>
+        <w:ind w:left="690"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The forces two bodies exert on each other are equal in size and opposite in direction, B1; they act on different bodies, B1.</w:t>
@@ -518,7 +518,6 @@
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
       <w:pStyle w:val="Normal2"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="%1."/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

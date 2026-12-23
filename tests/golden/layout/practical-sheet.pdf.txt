@@ -18,17 +18,17 @@ page 1 419.53 × 595.28, 16 line(s)
             text (0.00, 12.93) SourceSerif4-Regular 9.50 w 41.71 9 glyph(s) "You need:"
           box (5.50, 34.20) 317.82 × 61.40 main.fol:19:3 baselines 12.93..55.13
             box (14.25, 0.00) 303.57 × 19.20 main.fol:19:3 baselines 12.93..12.93
-              box (0.00, 0.00) 303.57 × 19.20 main.fol:19:5 baselines 12.93..12.93
-                text (0.00, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
-                text (5.11, 12.93) SourceSerif4-Regular 9.50 w 76.56 17 glyph(s) "a stand and clamp"
+              box (14.25, 0.00) 289.32 × 19.20 main.fol:19:5 baselines 12.93..12.93
+                text (-14.25, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
+                text (0.00, 12.93) SourceSerif4-Regular 9.50 w 76.56 17 glyph(s) "a stand and clamp"
             box (14.25, 21.10) 303.57 × 19.20 main.fol:20:3 baselines 12.93..12.93
-              box (0.00, 0.00) 303.57 × 19.20 main.fol:20:5 baselines 12.93..12.93
-                text (0.00, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
-                text (5.11, 12.93) SourceSerif4-Regular 9.50 w 102.35 24 glyph(s) "a bob on 1.5 m of thread"
+              box (14.25, 0.00) 289.32 × 19.20 main.fol:20:5 baselines 12.93..12.93
+                text (-14.25, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
+                text (0.00, 12.93) SourceSerif4-Regular 9.50 w 102.35 24 glyph(s) "a bob on 1.5 m of thread"
             box (14.25, 42.20) 303.57 × 19.20 main.fol:21:3 baselines 12.93..12.93
-              box (0.00, 0.00) 303.57 × 19.20 main.fol:21:5 baselines 12.93..12.93
-                text (0.00, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
-                text (5.11, 12.93) SourceSerif4-Regular 9.50 w 50.19 11 glyph(s) "a stopwatch"
+              box (14.25, 0.00) 289.32 × 19.20 main.fol:21:5 baselines 12.93..12.93
+                text (-14.25, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
+                text (0.00, 12.93) SourceSerif4-Regular 9.50 w 50.19 11 glyph(s) "a stopwatch"
         box (0.00, 141.66) 328.82 × 75.50 main.fol:24:1 baselines 12.93..69.54
           text (0.00, 12.93) SourceSerif4-Regular 9.50 w 328.82 78 glyph(s) "Clamp the thread so that the bob hangs freely, and measure the length from the"
           text (0.00, 32.13) SourceSerif4-Regular 9.50 w 129.73 31 glyph(s) "clamp to the centre of the bob."
@@ -86,13 +86,13 @@ page 2 419.53 × 595.28, 6 line(s)
               text (0.00, 12.93) SourceSerif4-Regular 9.50 w 51.75 13 glyph(s) "For the plot:"
             box (5.50, 34.20) 317.82 × 40.30 main.fol:50:3 baselines 12.93..34.03
               box (14.25, 0.00) 303.57 × 19.20 main.fol:50:3 baselines 12.93..12.93
-                box (0.00, 0.00) 303.57 × 19.20 main.fol:50:5 baselines 12.93..12.93
-                  text (0.00, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
-                  text (5.11, 12.93) SourceSerif4-Regular 9.50 w 51.43 11 glyph(s) "graph paper"
+                box (14.25, 0.00) 289.32 × 19.20 main.fol:50:5 baselines 12.93..12.93
+                  text (-14.25, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
+                  text (0.00, 12.93) SourceSerif4-Regular 9.50 w 51.43 11 glyph(s) "graph paper"
               box (14.25, 21.10) 303.57 × 19.20 main.fol:51:3 baselines 12.93..12.93
-                box (0.00, 0.00) 303.57 × 19.20 main.fol:51:5 baselines 12.93..12.93
-                  text (0.00, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
-                  text (5.11, 12.93) SourceSerif4-Regular 9.50 w 108.44 26 glyph(s) "a sharp pencil and a ruler"
+                box (14.25, 0.00) 289.32 × 19.20 main.fol:51:5 baselines 12.93..12.93
+                  text (-14.25, 12.93) SourceSerif4-Regular 9.50 w 5.11 2 glyph(s) "•\u{a0}"
+                  text (0.00, 12.93) SourceSerif4-Regular 9.50 w 108.44 26 glyph(s) "a sharp pencil and a ruler"
       box (0.00, 163.52) 328.82 × 66.37 main.fol:54:1 baselines 16.87..63.19
         box (0.00, 0.00) 328.82 × 24.41 main.fol:54:1 baselines 16.87..16.87 keep penalty 10000
           text (0.00, 16.87) SourceSerif4-Bold 13.30 w 185.61 27 glyph(s) "2\u{a0}Improving the measurement"
