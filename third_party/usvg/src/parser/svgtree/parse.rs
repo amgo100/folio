@@ -231,19 +231,8 @@ pub(crate) fn parse_svg_element<'input>(
 ) -> Result<NodeId, Error> {
     let attrs_start_idx = doc.attrs.len();
 
-    // Folio: an element's attributes are read again wherever `use` shows it:
-    // many of them, long names, a long `style` and a long link count, and past a
-    // limit the drawing is refused (#1851).
-    let many = 4 * xml_node.attributes().len().saturating_sub(64);
-    let long = xml_node.attributes().map(|a| match a.name() {
-        "style" | "href" => a.value().len() / 16,
-        name => name.len() / 16,
-    });
-    let read = (many + long.sum::<usize>()) as u64;
-    let attributes = folio_work::step(read).then(|| xml_node.attributes());
-
     // Copy presentational attributes first.
-    for attr in attributes.into_iter().flatten() {
+    for attr in xml_node.attributes() {
         match attr.namespace() {
             None | Some(SVG_NS) | Some(XLINK_NS) | Some(XML_NAMESPACE_NS) => {}
             _ => continue,
@@ -346,6 +335,10 @@ pub(crate) fn parse_svg_element<'input>(
             insert_attribute(AId::MarkerMid, val, imp);
             insert_attribute(AId::MarkerEnd, val, imp);
         } else if declaration.name == "font" {
+            // Folio: it sets all of these (#1851).
+            if !folio_work::step(32) {
+                return;
+            }
             if let Ok(shorthand) = FontShorthand::from_str(val) {
                 // First we need to reset all values to their default.
                 insert_attribute(AId::FontStyle, "normal", imp);
@@ -581,6 +574,16 @@ fn resolve_href<'a, 'input: 'a>(
     id_map.get(link_id).copied()
 }
 
+/// Folio: what reading an element, without its children, or a text takes, in
+/// steps: by its attributes, and by the bytes of their names and values, of
+/// its name and of the text (#1851).
+fn size(node: &roxmltree::Node) -> u64 {
+    let bytes = |a: roxmltree::Attribute| a.name().len() + a.value().len();
+    let text = if node.is_text() { node.text().map_or(0, str::len) } else { 0 };
+    let long = text + node.tag_name().name().len() + node.attributes().map(bytes).sum::<usize>();
+    1 + 2 * node.attributes().len() as u64 + long as u64 / 8
+}
+
 fn parse_svg_use_element<'input>(
     node: roxmltree::Node<'_, 'input>,
     origin: roxmltree::Node,
@@ -626,11 +629,13 @@ fn parse_svg_use_element<'input>(
     //
     // `use1` should be removed.
     let mut is_recursive = false;
+    folio_work::step(size(&link)); // Folio: as below.
     for link_child in link
         .descendants()
         .skip(1)
-        // Folio: within limits, as each `use` searches again (#1851).
-        .take_while(|_| folio_work::step(1))
+        // Folio: within limits: each `use` searches what it shows, and then
+        // reads it as a copy (#1851).
+        .take_while(|n| folio_work::step(size(n)))
         .filter(|n| n.has_tag_name((SVG_NS, "use")))
     {
         if let Some(link2) = resolve_href(link_child, id_map) {
@@ -639,6 +644,11 @@ fn parse_svg_use_element<'input>(
                 break;
             }
         }
+    }
+
+    // Folio: past a limit, the drawing is refused (#1851).
+    if folio_work::over() {
+        return Ok(());
     }
 
     if is_recursive {

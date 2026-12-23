@@ -1711,8 +1711,16 @@ fn attributes_and_entities_without_end() {
     entangled(svg(&style, &uses));
     let link = format!("<g id='z'><use href='#{}'/></g>", "x".repeat(500_000));
     entangled(svg(&link, &uses));
-    let name = format!("<g id='z' {}=''/>", "x".repeat(500_000));
-    entangled(svg(&name, &uses));
+    let long = "x".repeat(500_000);
+    entangled(svg(&format!("<g id='z' {long}=''/>"), &uses));
+    entangled(svg(&format!("<g id='z'><{long}/></g>"), &uses));
+    // A link in what is no part of SVG, and one that is recursive.
+    let link = format!("<use href='#{long}'/>");
+    entangled(svg(&format!("<g id='z'><x>{link}</x></g>"), &uses));
+    let recursive = format!("<g id='z'>{link}<use href='#z'/></g>");
+    entangled(svg(&recursive, &uses));
+    let fonts = "font:1px a;".repeat(20_000);
+    entangled(svg(&format!("<g id='z' style='{fonts}'/>"), &uses));
     let references = "<tref href='#none'/>".repeat(20_000);
     entangled(svg("", &format!("<text>{references}</text>")));
 

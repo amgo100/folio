@@ -116,7 +116,7 @@ fn resolve_tref_text(xml: &roxmltree::Document, href: &str) -> Option<String> {
     // Folio: within limits, as each `tref` searches again (#1851).
     let node = xml
         .descendants()
-        .take_while(|n| folio_work::step(1 + n.attributes().len() as u64 / 8))
+        .take_while(|n| folio_work::step(1 + (n.attributes().len() + id.len()) as u64 / 8))
         .find(|n| n.attribute("id") == Some(id))?;
 
     // `tref` should be linked to an SVG element.
