@@ -11,13 +11,13 @@ page 1 595.28 × 841.89, 4 line(s)
       box (0.00, 150.15) 481.89 × 276.84 main.fol:37:2 baselines 274.64..274.64
         box (0.00, 3.58) 481.89 × 271.06 main.fol:37:2
           box (0.00, 0.00) 481.89 × 271.06 main.fol:37:2
-            box (24.09, 13.55) 433.70 × 235.82 main.fol:1:2 baselines 36.39..65.76
-              box (0.00, 18.07) 433.70 × 51.05 main.fol:1:2 baselines 18.32..47.69
-                box (0.00, 0.00) 433.70 × 51.05 main.fol:37:2 baselines 18.32..47.69
-                  box (0.00, 0.00) 433.70 × 51.05 main.fol:38:3 baselines 18.32..47.69
-                    box (0.00, 0.00) 433.70 × 26.49 main.fol:38:3 baselines 18.32..18.32 keep penalty 10000
-                      text (0.00, 18.32) SourceSans3-Bold 15.06 w 114.86 17 glyph(s) fill #1f5fa8ff "Projectile motion"
-                    box (0.00, 34.02) 433.70 × 17.03 main.fol:40:3 baselines 13.66..13.66
+            box (24.09, 13.55) 433.70 × 235.82 main.fol:1:2 baselines 15.06..44.42
+              box (0.00, 0.00) 433.70 × 47.79 main.fol:1:2 baselines 15.06..44.42
+                box (0.00, 0.00) 433.70 × 47.79 main.fol:37:2 baselines 15.06..44.42
+                  box (0.00, 0.00) 433.70 × 47.79 main.fol:38:3 baselines 15.06..44.42
+                    box (0.00, 0.00) 433.70 × 23.23 main.fol:38:3 baselines 15.06..15.06 keep penalty 10000
+                      text (0.00, 15.06) SourceSans3-Bold 15.06 w 114.86 17 glyph(s) fill #1f5fa8ff "Projectile motion"
+                    box (0.00, 30.76) 433.70 × 17.03 main.fol:40:3 baselines 13.66..13.66
                       text (0.00, 13.66) SourceSerif4-Regular 10.04 w 162.29 36 glyph(s) "Year 12 physics: mechanics, lesson 7"
             shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 2 595.28 × 841.89, 2 line(s)

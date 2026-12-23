@@ -116,11 +116,12 @@ pub(super) struct Draft {
 }
 
 /// What the lines of a paragraph hold ([`Cx::style_for`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Holds {
     Text,
-    /// A display formula, as Office Math.
-    Formula,
+    /// A display formula, as Office Math, with how far it reaches in Folio's
+    /// layout and in Word, where that is known.
+    Formula(Option<styles::Reach>),
     /// Another thing alone, such as a picture.
     Other,
 }
@@ -1288,7 +1289,7 @@ impl<'a> Cx<'a> {
         let line = Some(height.at_least());
         let first_line = match holds {
             Holds::Text => styles::first_line(props, style),
-            Holds::Formula | Holds::Other => None,
+            Holds::Formula(_) | Holds::Other => None,
         };
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
@@ -1342,11 +1343,11 @@ impl<'a> Cx<'a> {
         let free = self.over.is_empty() && !super::grid::gridded(self);
         let (lines, extra) = match holds {
             Holds::Text if free => (styles::Lines::Text(height.multiple()), height.extra()),
-            Holds::Formula if free => {
+            Holds::Formula(reach) if free => {
                 // At least as high as Folio's text, Word would leave what
                 // the line has beyond a low formula above it (D-1780-1).
                 format.line = Some(folio_ooxml::docx::LineHeight::Multiple(240));
-                let formula = styles::FormulaLine::new(props, style, height);
+                let formula = styles::FormulaLine::new(props, style, height, reach);
                 (styles::Lines::Formula(formula), 0)
             }
             _ => (styles::Lines::Other, 0),
@@ -2491,6 +2492,45 @@ impl<'a> Cx<'a> {
         self.styled_run(items, reading, &run, location, context, provenance);
     }
 
+    /// How far a display formula in a table's cell reaches, `split` where its
+    /// lines are paragraphs of their own.
+    fn reach(
+        &mut self,
+        math: &folio_core::text::TextMath,
+        block: &TextBlock,
+        split: bool,
+    ) -> Option<styles::Reach> {
+        if self.cell.1 == 0 {
+            return None;
+        }
+        let at = (self.collected.maths.iter()).position(|m| std::ptr::eq(m, math))?;
+        // The width of its block's content, in which its numbers stand.
+        let inset = |b: &TextBlock| {
+            let inset = block_box(self.props, b).inset();
+            inset.left + inset.right
+        };
+        let around = self.enclosing.iter().skip(self.cell.0);
+        let around = around.filter(|b| b.location != block.location || b.part != block.part);
+        let width = around.fold(self.width - inset(block), |width, b| width - inset(b));
+        let size = styles::font_size(self.props, &block.style);
+        let display = super::grid::lines(self)?.maths.display(at)?;
+        let (above, below) = display.reach(width, size);
+        let laid = &display.math;
+        let (first, last) = (*laid.baselines.first()?, *laid.baselines.last()?);
+        let formula = &math.formula;
+        let lines = laid.baselines.len();
+        let past = folio_ooxml::omml::past(formula);
+        Some(styles::Reach {
+            above,
+            below,
+            past: past.unwrap_or_default(),
+            array: !split && lines > 1,
+            // Only lines of text alone are known to stand as far apart in
+            // Word as its text's do.
+            span: (past.is_none() && !split).then(|| (last - first, lines.saturating_sub(1))),
+        })
+    }
+
     /// A display formula, in the style of its block (SPEC §8.3, §11.2): a
     /// paragraph of Office Math; a numbered one centred by a tab with its
     /// number flush right after another, a line numbered on its own in a
@@ -2507,8 +2547,23 @@ impl<'a> Cx<'a> {
     ) {
         let provenance = self.id(math.span, math.location);
         let fits = folio_ooxml::omml::fits(&math.formula);
+        let resolution = folio_core::pipeline::resolution(self.db, self.build);
+        let number = |line: Option<u32>| {
+            let target = folio_core::resolve::Target {
+                location: math.location,
+                line,
+            };
+            resolution?.number(target)?.number.clone()
+        };
+        let lines: Vec<Option<ecow::EcoString>> = (0..math.formula.lines().len())
+            .map(|i| number(u32::try_from(i).ok()))
+            .collect();
+        let aligned = folio_ooxml::omml::aligned(&math.formula);
         let holds = match fits && !row {
-            true => Holds::Formula,
+            true => {
+                let split = !aligned && lines.iter().any(Option::is_some);
+                Holds::Formula(self.reach(math, block, split))
+            }
             false => Holds::Other,
         };
         let (noted, mask) = self.style_for(&block.style, holds);
@@ -2549,17 +2604,6 @@ impl<'a> Cx<'a> {
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
             return;
         }
-        let resolution = folio_core::pipeline::resolution(self.db, self.build);
-        let number = |line: Option<u32>| {
-            let target = folio_core::resolve::Target {
-                location: math.location,
-                line,
-            };
-            resolution?.number(target)?.number.clone()
-        };
-        let lines: Vec<Option<ecow::EcoString>> = (0..math.formula.lines().len())
-            .map(|i| number(u32::try_from(i).ok()))
-            .collect();
         let numbered = |line: Option<usize>, text: &ecow::EcoString, this: &mut Self| {
             let mut items = vec![
                 Item::Inline(Inline::PositionTab(PositionTab::Center)),
@@ -2573,7 +2617,6 @@ impl<'a> Cx<'a> {
             items.extend(this.equation_number(target, text, provenance));
             items
         };
-        let aligned = folio_ooxml::omml::aligned(&math.formula);
         let mut paragraphs: Vec<Vec<Item>> = Vec::new();
         if aligned && lines.iter().any(Option::is_some) {
             // Lines that align, numbered on their own: one equation array
@@ -3303,12 +3346,16 @@ pub(super) fn finish(
         .map(|draft| {
             let format = &draft.format;
             let (start, end) = cx.styles.sides(&draft.style);
-            let start = format.indent_start.unwrap_or(start) - format.hanging.unwrap_or(0);
+            let start = format.indent_start.unwrap_or(start);
             let end = format.indent_end.unwrap_or(end);
             let display =
                 |item: &Item| matches!(item, Item::Inline(Inline::Math(m)) if m.math.display);
             let formula = draft.items.iter().any(display);
-            (draft.style.as_str(), (!formula).then_some((start, end)))
+            let stands = match formula {
+                true => styles::Stands::Formula(start, end),
+                false => styles::Stands::Text(start - format.hanging.unwrap_or(0), end),
+            };
+            (draft.style.as_str(), stands)
         })
         .collect();
     for frame in made.in_pieces(&sides) {

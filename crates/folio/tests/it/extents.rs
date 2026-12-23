@@ -258,15 +258,6 @@ fn an_edit_to_extend_lays_the_pages_out_as_a_fresh_world_does() {
 }
 
 #[test]
-fn a_table_inside_an_extended_block_keeps_its_columns() {
-    let text =
-        "#wide[#grid(column-tracks: (1fr, 1fr))[\n  | Alpha | Beta |\n  | Gamma | Delta |\n]]\n";
-    let narrow = runs(&pages(&world("", text)));
-    let wide = runs(&pages(&world("wide { extend: outer; }\n", text)));
-    assert_eq!(narrow, wide);
-}
-
-#[test]
 fn the_lines_of_an_extended_block_are_reported_at_its_width() {
     // A word wider than the body that fits the body and the column.
     let text = "#wide[A Pneumonoultramicroscopicsilicovolcanoconiosis case.]\n";

@@ -64,6 +64,9 @@ pub(super) struct State {
     pub(super) tops: HashMap<ProvenanceId, Abs>,
     /// What a placed text box is level with, by its note ([`level`]).
     levels: HashMap<ProvenanceId, Level>,
+    /// The margin columns of the notes layout sets in one, with the widths
+    /// of the bodies beside them ([`columns`]), once one is written.
+    columns: Option<HashMap<Location, (Column, Abs)>>,
     /// Whether the walk is in a note's blocks.
     inside: bool,
     /// Whether it is in the blocks of a note's text box.
@@ -119,6 +122,8 @@ struct Level {
     /// Where it starts on a later page than the first: how far its top is
     /// below the body's.
     page_top: Option<Abs>,
+    /// The width of the body of the page layout sets the box on.
+    body: Abs,
 }
 
 /// How Word sets the lines of a paragraph.
@@ -189,6 +194,8 @@ struct Note {
     /// Its `wrap-gap`, the distance a margin figure that `bleed` lets into
     /// the body keeps from the text beside it (SPEC §7.6).
     gap: Abs,
+    /// Its margin column and the width of the body beside it ([`column`]).
+    column: (Column, Abs),
 }
 
 /// A footnote's blocks, out of the body.
@@ -331,6 +338,7 @@ fn plan(
         .filter(|c| *c != folio_text::OBJECT)
         .collect();
     let resolution = folio_core::pipeline::resolution(cx.db, cx.build);
+    let column = column(cx, note);
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
@@ -351,6 +359,7 @@ fn plan(
         ends: false,
         element: note.element.to_string(),
         gap: wrap_gap(cx, note),
+        column,
     };
     if !wants_footnote(cx, note) {
         // A text box (a float out of the flow, [`super::drawing::out_of_flow`],
@@ -422,7 +431,7 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
     // A margin note's pictures, and a text box's, are as wide as the margin
     // column lets them be.
     if is_margin_note(note) || matches!(plan, Plan::Box(_)) {
-        cx.width = column(cx).width;
+        cx.width = column(cx, note).0.width;
     }
     match plan {
         Plan::After => {
@@ -495,6 +504,7 @@ pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, ends: bool) -> b
         write(cx, block, Plan::After);
         return true;
     }
+    let column = column(cx, block);
     let mut made = Note {
         drafts: 0..0,
         location: block.location,
@@ -511,6 +521,7 @@ pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, ends: bool) -> b
         ends,
         element: block.element.to_string(),
         gap: wrap_gap(cx, block),
+        column,
     };
     let plan = if wants_footnote(cx, block) {
         made.custom = Some(UNMARKED.to_owned());
@@ -558,16 +569,56 @@ impl Column {
     }
 }
 
-/// The margin column of the document's own master.
-fn column(cx: &Cx<'_>) -> Column {
-    match folio_core::pipeline::step_styled(cx.db, cx.build) {
-        Some(styled) => Column::of(&folio_core::layout::PageMaster::of(&styled.page, cx.props)),
-        None => Column {
-            outer: true,
-            width: Abs::mm(20.0),
-            gap: Abs::mm(5.0),
-        },
+/// The margin column of the page layout sets `note` on, which one moved on
+/// from a full column may not share with its anchor (SPEC §7.6), and the
+/// width of that page's body: for a note layout sets in no margin, those of
+/// the master the blocks being written are on.
+fn column(cx: &mut Cx<'_>, note: &TextBlock) -> (Column, Abs) {
+    if cx.notes.columns.is_none() {
+        cx.notes.columns = Some(columns(cx));
     }
+    let set = cx.notes.columns.as_ref();
+    if let Some(column) = set.and_then(|columns| columns.get(&note.location)) {
+        return *column;
+    }
+    let master = super::sections::page_master(cx);
+    (Column::of(&master), master.body.size.width)
+}
+
+/// The margin columns, with the widths of the bodies, of the pages layout
+/// sets the build's margin notes on.
+fn columns(cx: &Cx<'_>) -> HashMap<Location, (Column, Abs)> {
+    fn margin(block: &TextBlock, out: &mut HashSet<Location>) {
+        if is_margin_note(block) {
+            out.insert(block.location);
+        }
+        for child in &block.children {
+            if let TextFlow::Block(child) = child {
+                margin(child, out);
+            }
+        }
+    }
+    let mut wanted = HashSet::new();
+    margin(&cx.collected.root, &mut wanted);
+    for note in cx.collected.notes.iter() {
+        margin(note, &mut wanted);
+    }
+    if wanted.is_empty() {
+        return HashMap::new();
+    }
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
+        return HashMap::new();
+    };
+    super::drawing::places(pages, &wanted)
+        .into_iter()
+        .filter_map(|(location, place)| {
+            let master = &pages.pages.get(place.page)?.master;
+            master.margin_column.as_ref()?;
+            Some((location, (Column::of(master), master.body.size.width)))
+        })
+        .collect()
 }
 
 /// Takes the drafts of footnotes and of margin notes in text boxes out of
@@ -669,7 +720,6 @@ pub(super) fn take(
     }
     let found = places(cx, &boxes, floats, &shared);
     let mirrored = mirrored(cx);
-    let fallback = column(cx);
     // The drafts no moved note is anchored at: notes' own, floats' set
     // out of the flow, and the entries of a table of contents, which Word
     // writes again (#108).
@@ -722,15 +772,13 @@ pub(super) fn take(
         // A footnote's place is at the page's foot, not in the margin.
         let set = places.get(&note.location).filter(|_| note.margin);
         let place = set.map(|set| &set.place);
-        let column = set.map_or(fallback, |set| set.column);
+        let (column, body) = match set {
+            Some(set) => (set.column, set.body),
+            None => note.column,
+        };
         let width = place.map_or(column.width, |place| place.size.width);
         let height = place.map_or(Abs::pt(12.0), |place| place.size.height);
-        let horizontal = horizontal(
-            cx.width,
-            mirrored,
-            column,
-            set.map(|s| (&s.place, s.enters)),
-        );
+        let horizontal = horizontal(body, mirrored, column, set.map(|s| (&s.place, s.enters)));
         // Down the page: as far below the top of its anchor's paragraph
         // as layout sets it, where both are on one page, so that notes
         // Folio stacks stay stacked; else level with its anchor's line.
@@ -829,6 +877,7 @@ pub(super) fn take(
                 first,
                 start: place.baseline,
                 page_top,
+                body,
             };
             cx.notes.levels.insert(note.provenance, level);
         }
@@ -877,7 +926,6 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
     }
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
-    let lines = folio_core::layout::lines(cx.db, pass).as_ref();
     // One without styles gives the document none of its own.
     let template = (docx.template.as_ref().map(|t| &*t.dotx)).filter(|t| t.styles.is_some());
     let (styles, defaults) = (&docx.styles, &docx.defaults.paragraph);
@@ -909,20 +957,30 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                 f64::from(top.space) * 20.0 + f64::from(top.border.width) * 2.5
             })
     };
-    // Those that pages break otherwise than the build's lines.
-    let otherwise: HashSet<usize> = folio_core::layout::pages(cx.db, pass)
-        .iter()
-        .flat_map(|pages| pages.pages.iter())
-        .flat_map(|page| page.rebroken.iter().chain(&page.contained).copied())
-        .collect();
-    let laid = |index: usize, at: usize| {
-        let broken = lines.filter(|_| !otherwise.contains(&index))?;
+    let pages = folio_core::layout::pages(cx.db, pass).as_ref();
+    // Those that pages break otherwise than the lines of their bodies, and
+    // how wide the body is that each paragraph of the pages starts in.
+    let mut otherwise: HashSet<usize> = HashSet::new();
+    let mut bodies: HashMap<usize, Abs> = HashMap::new();
+    for page in pages.iter().flat_map(|pages| pages.pages.iter()) {
+        otherwise.extend(page.rebroken.iter().chain(&page.contained).copied());
+        for line in &page.lines {
+            let width = page.master.body.size.width;
+            bodies.entry(line.paragraph).or_insert(width);
+        }
+    }
+    // The line that holds `at` of a paragraph, by the lines of the page it is
+    // on: of `body` for one the pages do not list, as in a cell or a note.
+    let laid = |index: usize, at: usize, body: Abs| {
+        let body = bodies.get(&index).copied().unwrap_or(body);
+        let broken = (!otherwise.contains(&index))
+            .then(|| folio_core::layout::lines_in(cx.db, pass, body))??;
         (broken.paragraphs.get(index)?.lines.iter()).find(|l| at < l.range.end)
     };
     // The text of a paragraph, with its line that holds `at`, and whether
     // that is all of it: not where the line may hold more than text of the
     // paragraph's own and is broken otherwise.
-    let text = |index: usize, at: usize| {
+    let text = |index: usize, at: usize, body: Abs| {
         let paragraph = cx.collected.paragraphs.get(index)?;
         // What runs in to it stands on its lines too.
         let parts = cx.run_ins.parts_of(index);
@@ -936,7 +994,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         let is_text =
             |s: &folio_text::Segment| matches!(s.kind, folio_text::SegmentKind::Text { .. });
         let text = super::styles::line_height(cx.props, &paragraph.style, cx.faces);
-        let Some(line) = laid(index, at) else {
+        let Some(line) = laid(index, at, body) else {
             let more = segments.any(|(_, s, own)| {
                 let taller = || {
                     let own = super::styles::line_height(cx.props, &own.style, cx.faces);
@@ -973,7 +1031,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         };
         let space = f64::from(space_before(set));
         // Its frame is as tall in layout, which measures from above it.
-        let first = level.first.and_then(|first| text(first, 0));
+        let first = level.first.and_then(|first| text(first, 0, level.body));
         let Some((line, (text, whole))) = line(set).zip(first).filter(|_| known) else {
             return space;
         };
@@ -999,7 +1057,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                     Lines::Loose(LineHeight::Multiple(_)) => 0.0,
                 };
                 // Its top, which a baseline of its own does not move.
-                let up = (level.first.and_then(|first| laid(first, 0)))
+                let up = (level.first.and_then(|first| laid(first, 0, level.body)))
                     .map_or(tall, |l| (l.ascent.to_pt() * 20.0).min(tall));
                 (height - tall).max(0.0) - (ours - up)
             }
@@ -1035,7 +1093,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             };
             for (provenance, level) in boxed {
                 let at = level.baseline.map_or(level.at, |_| 0);
-                let text = level.host.and_then(|host| text(host, at));
+                let text = level.host.and_then(|host| text(host, at, level.body));
                 // Without them, nothing of how Word sets the line is known.
                 let known = text.zip(line(set));
                 let by = match level.baseline.filter(|_| level.host.is_some()) {
@@ -1244,6 +1302,8 @@ struct NotePlace {
     place: Place,
     /// Its page's margin column.
     column: Column,
+    /// The width of its page's body.
+    body: Abs,
     /// Whether it reaches into its page's body.
     enters: bool,
     /// Whether layout sets it on another page than its anchor's line.
@@ -1272,13 +1332,14 @@ struct Found {
 /// The page the anchor of a note stands on: that of the line of its
 /// paragraph (`paragraph`, as an index into the text stage's) that holds
 /// `offset`, where the pages hold as many lines of the paragraph as the
-/// build's lines break it into, else that of its first line. A layout
+/// lines of the body it starts in (`lines`, by its width) break it into,
+/// else that of its first line. A layout
 /// container's paragraph, whose lines the pages number as its regions
-/// break them, not as the build's lines do, takes its first line's page
+/// break them, not as the body's lines do, takes its first line's page
 /// (SPEC §3.3, #1185). `None` for a paragraph no page lists.
-fn anchor_page(
+fn anchor_page<'a>(
     pages: &folio_core::layout::Pages,
-    lines: Option<&folio_core::layout::Lines>,
+    lines: impl Fn(Abs) -> Option<&'a folio_core::layout::Lines>,
     (paragraph, offset): (usize, usize),
 ) -> Option<usize> {
     let refs: Vec<(usize, usize)> = pages
@@ -1296,6 +1357,7 @@ fn anchor_page(
     if pages.pages[first].contained.contains(&paragraph) {
         return Some(first);
     }
+    let lines = lines(pages.pages[first].master.body.size.width);
     let broken = lines.and_then(|l| l.paragraphs.get(paragraph));
     let Some(broken) = broken.filter(|b| b.lines.len() == refs.len()) else {
         return Some(first);
@@ -1313,14 +1375,15 @@ fn anchor_page(
 /// The top of the line of text that anchors `note` on page `page`, from the
 /// top of the page's body, where the paragraph began on an earlier page:
 /// its box there starts with the first of its lines on the page, and they
-/// are as far apart as the build's lines. As a paragraph's box does, it
+/// are as far apart as the lines of the body the paragraph starts in
+/// (`lines`, by its width). As a paragraph's box does, it
 /// starts with half of its `leading`, which the first line on a page drops.
-/// `None` where layout broke it at another width, sets it in a container,
+/// `None` where layout broke it otherwise, sets it in a container,
 /// or sets its lines on a baseline grid.
-fn anchor_line(
+fn anchor_line<'a>(
     pages: &folio_core::layout::Pages,
     leading: Abs,
-    lines: Option<&folio_core::layout::Lines>,
+    lines: impl Fn(Abs) -> Option<&'a folio_core::layout::Lines>,
     note: &Note,
     page: usize,
 ) -> Option<Abs> {
@@ -1329,7 +1392,9 @@ fn anchor_line(
         let lines = pages.pages[page].lines.iter();
         lines.filter(|l| l.paragraph == paragraph).map(|l| l.line)
     };
-    let broken = lines?.paragraphs.get(paragraph)?;
+    let start = (0..pages.pages.len()).find(|p| on(*p).next().is_some())?;
+    let lines = lines(pages.pages[start].master.body.size.width)?;
+    let broken = lines.paragraphs.get(paragraph)?;
     let count: usize = (0..pages.pages.len()).map(|p| on(p).count()).sum();
     let elsewhere = pages.pages.iter().any(|p| p.rebroken.contains(&paragraph));
     let on_page = &pages.pages[page];
@@ -1368,7 +1433,8 @@ fn places(
     let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
         return Found::default();
     };
-    let lines = folio_core::layout::lines(cx.db, pass);
+    // Of the master a paragraph's page is of (#1946).
+    let lines = |body: Abs| folio_core::layout::lines_in(cx.db, pass, body);
     let found = super::drawing::places(pages, &wanted);
     // As [`super::body`] anchors floats: those out of the flow
     // ([`super::drawing::out_of_flow`]) that layout places.
@@ -1405,7 +1471,7 @@ fn places(
             // paragraph of its page, as a note moved there does.
             let moved = n.beside
                 || n.paragraph
-                    .and_then(|p| anchor_page(pages, lines.as_ref(), p))
+                    .and_then(|p| anchor_page(pages, lines, p))
                     .is_some_and(|anchor| anchor != place.page);
             let starting = page
                 .lines
@@ -1419,10 +1485,11 @@ fn places(
                 NotePlace {
                     place,
                     column,
+                    body,
                     enters,
                     moved,
                     starting,
-                    line: anchor_line(pages, leading(n), lines.as_ref(), n, place.page),
+                    line: anchor_line(pages, leading(n), lines, n, place.page),
                 },
             ))
         })

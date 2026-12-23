@@ -43,6 +43,9 @@ pub(in crate::layout) struct Laid {
     pub(in crate::layout) nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// What to report: the source of each problem and what it is.
     pub(in crate::layout) reports: EcoVec<(Span, EcoString)>,
+    /// The tables it starts whose columns are wider than they are in its
+    /// regions, by how much.
+    pub(in crate::layout) overfull: EcoVec<(Span, Abs)>,
     /// Where in the child flow its part starts and where it ends: the
     /// footnotes anchored between them are its (SPEC §7.8).
     pub(in crate::layout) from: State,
@@ -468,6 +471,8 @@ struct PieceMarks {
     nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// What to report.
     reports: EcoVec<(Span, EcoString)>,
+    /// As [`Laid::overfull`].
+    overfull: EcoVec<(Span, Abs)>,
     /// Whether notes were carried past it.
     lost: bool,
     /// Whether any did not fit in it: carried past it, or taller than it.
@@ -512,6 +517,7 @@ impl Cx<'_> {
             items: items.into_iter().collect(),
             nested: marks.nested,
             reports: self.reports,
+            overfull: marks.overfull,
             from: State::START,
             to: State::end(len),
             page_notes: !self.in_regions,
@@ -645,6 +651,7 @@ impl Cx<'_> {
             note: false,
             sought: None,
             places_notes: self.in_regions,
+            in_container: true,
             outer_right: true,
             ends_spread: false,
             drops_start: self.top,
@@ -742,6 +749,7 @@ impl Cx<'_> {
                 items,
                 nested,
                 reports,
+                overfull: out.overfull.clone(),
                 lost: !out.queue.is_empty(),
                 notes_left,
                 baselines: out.baselines.clone(),
@@ -977,6 +985,7 @@ fn piece_marks(
             add_nested(&mut out.nested, path, set);
         }
         out.reports.extend(marks.reports.iter().cloned());
+        out.overfull.extend(marks.overfull.iter().copied());
         out.lost |= marks.lost;
         out.notes_left |= marks.notes_left;
         return;

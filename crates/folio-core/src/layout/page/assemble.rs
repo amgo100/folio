@@ -259,10 +259,6 @@ impl Assembler {
 
     /// How the blocks inside the innermost of `stack` are placed, as
     /// [`Self::innermost`] places it.
-    fn placing(&self, stack: &[(Arc<BlockBox>, Location)]) -> Placing {
-        self.placed(stack).1
-    }
-
     fn placed(&self, stack: &[(Arc<BlockBox>, Location)]) -> (Option<Arc<BlockBox>>, Placing) {
         let (reach, outer) = self.extent.unwrap_or_default();
         let covers = |b: &BlockBox| self.extent.is_some() && b.extend.covers(outer);
@@ -429,7 +425,7 @@ impl Assembler {
         let again = leaf.piece.as_ref().filter(|piece| piece.repeat);
         let at = if let (Some(piece), Leaf::Band(row)) = (again, &item.leaf) {
             let above = row
-                .headers
+                .headers_with(&piece.band)
                 .iter()
                 .take_while(|h| !Arc::ptr_eq(h, &piece.band));
             Over::below_line(above.fold(lead, |sum, h| sum + h.height))
@@ -828,16 +824,18 @@ pub(super) fn lay_with(
                     .as_ref()
                     .is_none_or(|next| next.read != piece.read);
             if ends {
-                // Moved with the blocks around it that `width` sizes,
-                // where the page places them again (#1649).
-                let stack = &run.flow.items[leaf.item].stack;
-                let shift = asm.placing(stack).fitted();
+                // Moved with the blocks around it, where the page places
+                // them elsewhere than the flow it was laid out for (#1649).
+                let (grid, placing) = asm.placed(&run.flow.items[leaf.item].stack);
+                let shift = match (&grid, &piece.band.areas) {
+                    (Some(grid), None) => grid.content().0 - piece.band.x,
+                    _ => placing.fitted(),
+                };
                 let mark = asm.added();
                 let fitted = grid_whole(run, k, end, floats, asm, &mut whole_grid);
-                let whole = fitted.as_ref().and_then(|fitted| {
-                    let (grid, _) = run.flow.items[leaf.item].stack.last()?;
-                    Some((&**grid, fitted))
-                });
+                let whole = fitted
+                    .as_ref()
+                    .and_then(|fitted| Some((&**grid.as_ref()?, fitted)));
                 draw_band(run, piece, top, whole, asm);
                 // A note moved past a keepout may stand level with a
                 // table's top, as with a line (SPEC §7.6).

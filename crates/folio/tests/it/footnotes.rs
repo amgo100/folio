@@ -1165,3 +1165,38 @@ fn the_mark_of_a_note_continued_in_a_sized_item_stands_at_the_notes_edge() {
         }
     }
 }
+
+#[test]
+fn a_table_in_a_continued_note_keeps_its_rows_on_pages_with_margin_columns() {
+    // The pages give a table that takes in the margin column several widths
+    // (D-851-1): a note goes on at the row, or inside the row, where the
+    // page before ended, on whichever page it is.
+    let masters = "page.wide { margin-outer: 50mm; margin-column: outer, width 34mm, gap 5mm; }\n\
+                   grid { extend: outer; }\n";
+    let rows: Vec<String> = (0..40)
+        .map(|i| format!("| a{i}x | b{i}x {} |", "word ".repeat(i % 7)))
+        .collect();
+    let rows = rows.join("\n");
+    let note = format!("Start.\n\n#grid(column-tracks: (1fr, 1fr))[\n{rows}\n]\n\nEnd.");
+    let long = prose(3, 420);
+    let row = format!("#grid(column-tracks: (1fr, 1fr))[\n#cell[{long}]\n#cell[]\n]");
+    let breakable = "grid { row-breakable: true; }\n";
+    // The columns keep their widths, so a part may be wider than its page's
+    // body; no row is lost or set twice.
+    for (style, note, expected) in [
+        ("", &note, format!("Start{rows}End")),
+        (breakable, &note, format!("Start{rows}End")),
+        (breakable, &row, long),
+    ] {
+        for classes in ROUTES {
+            let world = across(classes, &format!("{masters}{style}"), note);
+            let parts = parts(&pages(&world), text(&world).notes[0].location);
+            assert!(parts.len() > 1, "{classes:?}");
+            assert_eq!(
+                letters(&parts),
+                format!("1{}", plain(&expected)),
+                "{classes:?} {style}"
+            );
+        }
+    }
+}

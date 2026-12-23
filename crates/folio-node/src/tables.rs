@@ -66,7 +66,7 @@ impl Host {
         }
         let columns = self
             .columns(pages, page, |grids| {
-                table_columns::columns_of(pages.handles(), grids, page, element)
+                table_columns::columns_of(pages.handles(), grids, page, element, Abs::pt(x))
             })
             .ok_or_else(|| HostError("the element is not a grid on the page".into()))?;
         let tracks = table_columns::dragged_tracks(&columns, edge, Abs::pt(x))
@@ -83,7 +83,7 @@ impl Host {
         &self,
         pages: &EditPages,
         page: usize,
-        find: impl FnOnce(&[folio::layout::GridLayout]) -> Option<Columns>,
+        find: impl Fn(&[folio::layout::GridLayout]) -> Option<Columns>,
     ) -> Option<Columns> {
         let key = pages.key();
         if pages.revision != self.revision()
@@ -92,7 +92,25 @@ impl Host {
         {
             return None;
         }
-        let lines = folio::lines(self.world(), key.target, key.variant.as_ref()).ok()??;
-        find(&lines.grids)
+        let variant = key.variant.as_ref();
+        let lines = folio::lines(self.world(), key.target, variant).ok()??;
+        let found = find(&lines.grids)?;
+        // Where the page gives the grid another width than the body does,
+        // its columns as they are at that width.
+        let mut stretch = match table_columns::stretch(pages.handles(), &found) {
+            None => return Some(found),
+            Some(stretch) => stretch,
+        };
+        let (mut region, mut width) = (lines.width, found.content);
+        for _ in 0..3 {
+            region += width * (stretch - 1.0);
+            let lines = folio::lines_in(self.world(), key.target, variant, region).ok()??;
+            let there = find(&lines.grids)?;
+            match table_columns::stretch(pages.handles(), &there) {
+                None => return Some(there),
+                Some(more) => (stretch, width) = (more, there.content),
+            }
+        }
+        Some(found)
     }
 }

@@ -70,7 +70,7 @@ use self::floats::{Limits, Waiting};
 use super::cache::Cache;
 use super::codes;
 use super::container::Containers;
-use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
+use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Setting, Sizes, Walk};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
@@ -681,6 +681,14 @@ struct PageOut {
     /// each a leaf counted from the page's first: their lines' diagnostics
     /// are the page's to report.
     rebroken: EcoVec<(usize, Arc<ParagraphLayout>)>,
+    /// The bands that start on the page of tables in blocks that ask for an
+    /// extent (`extend`), each a leaf counted from the page's first and the
+    /// band at the width it is set at: their diagnostics too.
+    extended: EcoVec<(usize, Arc<super::flow::Band>)>,
+    /// The tables that start on it whose columns are wider than they are at
+    /// the width it sets them at, by how much: in blocks that ask for an
+    /// extent and in the regions of layout containers.
+    overfull: EcoVec<(Span, Abs)>,
     /// As [`Page::beside`], the paragraphs leaves counted from the page's
     /// first.
     beside: EcoVec<BesideLine>,
@@ -1089,7 +1097,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let margin = super::margin_note_paragraphs(text);
     // The page builder reports the lines of the paragraphs of extended
     // blocks at the width it sets them in (SPEC §7.1).
-    let extended = super::extended_paragraphs(text, props);
+    let extended = super::Extended::of(text, props, &containers);
     // Where the masters' bodies differ in width, each paragraph, grid and
     // display is reported at the width of the body its flow was built for,
     // where it was first placed, and what no page placed, such as the
@@ -1104,6 +1112,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 db.layout_cache(),
                 &containers,
                 width,
+                super::flow::GridRegions::Pages,
                 &mut || db.unwind_if_revision_cancelled(),
             )
         };
@@ -1122,8 +1131,8 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 props,
                 text,
                 broken,
-                &|p| paragraphs.contains(&p) && !extended.contains(&p),
-                &|l| blocks.contains(&l),
+                &|p| paragraphs.contains(&p) && !extended.paragraphs.contains(&p),
+                &|l| blocks.contains(&l) && !extended.grids.contains(&l),
             );
         }
         let broken = at(master.body.size.width);
@@ -1135,10 +1144,13 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             &broken,
             &|p| {
                 !margin.contains(&p)
-                    && !extended.contains(&p)
+                    && !extended.paragraphs.contains(&p)
                     && !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p))
             },
-            &|l| !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l)),
+            &|l| {
+                !extended.grids.contains(&l)
+                    && !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l))
+            },
         );
     }
     // The lines of margin notes, at the width of the margin column they are
@@ -3164,7 +3176,7 @@ struct Input<'a> {
     /// `field(doc.<name>)` prints (D-1331-1).
     doc: &'a [(EcoString, EcoString)],
     /// The deck sections of a deck, which `section-number()` and
-    /// `section-count()` print (#1638).
+    /// `section-count()` print (#1638); `None` for a document of pages.
     deck: Option<&'a super::furniture::DeckSections>,
 }
 
@@ -3483,6 +3495,24 @@ fn build_pages(
             page_styles.push((m.name.clone(), page));
         }
     }
+    // The margin columns of the pages whose body is as wide as a flow's,
+    // which blocks with `extend` take in (SPEC §7.1, D-851-1).
+    let settings = |width: Abs| -> EcoVec<Setting> {
+        let mut out: EcoVec<Setting> = EcoVec::new();
+        for (name, _) in &page_styles {
+            for (first, left) in [(true, false), (false, false), (true, true), (false, true)] {
+                let style = styled.master(name.as_deref(), first, left);
+                let of = PageMaster::of(&style.page, props);
+                let of = match spread::in_spreads(&styled.page, props) && left {
+                    true => of.mirrored(),
+                    false => of,
+                };
+                let setting = Setting::of(&of).filter(|_| of.body.size.width == width);
+                out.extend(setting.filter(|s| !out.contains(s)));
+            }
+        }
+        out
+    };
     // The flow of the text in a body of each size its pages' masters have,
     // the default master's first: tables, measured spaces and `min-height`
     // laid out in that body (SPEC §7.1). Lines broken at another width are
@@ -3501,6 +3531,7 @@ fn build_pages(
             sizes,
             &lines.grids,
             &page_styles,
+            settings(master.body.size.width),
             &mut *check,
         ),
     )];
@@ -3524,6 +3555,7 @@ fn build_pages(
                 layout_cache,
                 input.containers,
                 size.width,
+                super::flow::GridRegions::Pages,
                 &mut *check,
             );
             brokens.push((size.width, broken));
@@ -3544,6 +3576,7 @@ fn build_pages(
             sizes,
             &at_width.grids,
             &page_styles,
+            settings(size.width),
             &mut *check,
         );
         flows.push((size, flow));
@@ -3796,6 +3829,10 @@ fn build_pages(
                 })
             }
         });
+        // The first slide of a deck starts as the slides after it do, whose
+        // page break drops the space above them (D-1957-1).
+        let drops_start =
+            deck.is_some() && *state == State::START && queue.is_empty() && floats.is_empty();
         let page = PageRequest {
             flow,
             caches,
@@ -3826,9 +3863,10 @@ fn build_pages(
             note: false,
             sought: None,
             places_notes: true,
+            in_container: false,
             outer_right: !page_master.inner_right,
             ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
-            drops_start: false,
+            drops_start,
             container_floats: None,
             column_breaks: false,
             until: None,
@@ -3850,17 +3888,24 @@ fn build_pages(
             .and_then(|&(r, p)| previous[r].get(p + 1).cloned());
         run.push((key, out.clone()));
         let fragment = dress(&out.fragment, root, &page_master);
-        let rebroken: Vec<(usize, &ParagraphLayout)> = out
+        let mut rebroken: Vec<(usize, &ParagraphLayout)> = out
             .rebroken
             .iter()
             .map(|(k, layout)| (paragraph(state.item + k), &**layout))
             .collect();
+        for (k, band) in &out.extended {
+            let item = state.item + k;
+            let Some(super::flow::Leaf::Band(own)) = flow.items.get(item).map(|i| &i.leaf) else {
+                continue;
+            };
+            let at = flow.cells.partition_point(|(i, _)| *i < item);
+            if let Some((_, sources)) = flow.cells.get(at).filter(|(i, _)| *i == item) {
+                let sources = sources.iter().skip(own.index_of(band) * own.cells.len());
+                cell_paragraphs(band, sources, &mut rebroken);
+            }
+        }
         notes(&out, &rebroken);
-        let rebroken_paragraphs: EcoVec<usize> = out
-            .rebroken
-            .iter()
-            .map(|(k, _)| paragraph(state.item + k))
-            .collect();
+        let rebroken_paragraphs: EcoVec<usize> = rebroken.iter().map(|(p, _)| *p).collect();
         // The running marks set on the page (SPEC §7.8): at the leaves
         // whose first line or part it places.
         let starts_inside = state.line > 0 || !state.band.is_empty() || state.container.is_some();
@@ -4755,6 +4800,44 @@ fn cell_origin(cells: &CellOrigins, item: usize, path: &[(usize, usize)]) -> Opt
     cell_origin(&source.cells, *j, rest)
 }
 
+/// Gives `out` the grids of which `band` is the first band, or that its
+/// cells hold, whose columns are wider than their width, and by how much.
+fn overfull_grids(band: &super::flow::Band, out: &mut EcoVec<(Span, Abs)>) {
+    if band.overflow > Abs::zero() {
+        out.push((band.span, band.overflow));
+    }
+    for item in band.cells.iter().flat_map(|c| &c.flow.items) {
+        if let super::flow::Leaf::Band(inner) = &item.leaf {
+            overfull_grids(inner, out);
+        }
+    }
+}
+
+/// Adds the paragraphs in the cells of `band`, and of the grids nested in
+/// them, whose leaves come from `sources`, with their lines there.
+fn cell_paragraphs<'b>(
+    band: &'b super::flow::Band,
+    sources: impl Iterator<Item = &'b super::flow::CellSource>,
+    out: &mut Vec<(usize, &'b ParagraphLayout)>,
+) {
+    for (cell, source) in band.cells.iter().zip(sources) {
+        for (i, (item, origin)) in cell.flow.items.iter().zip(&source.origins).enumerate() {
+            match (&item.leaf, origin) {
+                (super::flow::Leaf::Paragraph(info), Origin::Paragraph(p)) => {
+                    out.push((*p, &info.layout));
+                }
+                (super::flow::Leaf::Band(inner), _) => {
+                    let at = source.cells.partition_point(|(k, _)| *k < i);
+                    if let Some((_, nested)) = source.cells.get(at).filter(|(k, _)| *k == i) {
+                        cell_paragraphs(inner, nested.iter(), out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// A hash of what a page shows: its fragments' sizes, positions,
 /// baselines and break data, its glyph runs and its shapes, without the
 /// sources that fragments, glyphs and shapes name.
@@ -5104,6 +5187,9 @@ fn report(db: &dyn Db, out: &PageOut) {
             .with_code(codes::PAGE_OVERFLOW)
             .with_hint("make it smaller, or the page's margins"),
         );
+    }
+    for &(span, by) in &out.overfull {
+        diag::report(db, super::overfull_grid(span, by));
     }
     for (span, message) in &out.reports {
         diag::report(

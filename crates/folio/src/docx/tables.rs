@@ -1153,6 +1153,8 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
         location: block.location,
         span: block.span,
         width: inside,
+        dx: Abs::zero(),
+        narrowed: false,
         columns: std::iter::repeat_n(each, columns).collect(),
         offsets: (0..columns).map(|i| each * i as f64).collect(),
         places: places.into_iter().collect(),
@@ -1843,6 +1845,11 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                         styles.multiply(id);
                     }
                 }
+                // Nor does Folio leave Word's room below a formula there
+                // (#1941).
+                let past = end.filter(|p| Some(p.story) == story);
+                let past = past.map_or(0, |p| p.past);
+                margins.bottom = margins.bottom.saturating_sub(past);
                 let own = |p: &Option<super::styles::Placed>| p.map(|p| p.story) == story;
                 for (id, _) in (placed.iter()).filter(|(_, p)| whole && own(p)) {
                     styles.share(id);

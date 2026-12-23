@@ -1,0 +1,177 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 5 page(s)
+page 1 419.53 × 595.28, 17 line(s)
+  box (42.52, 42.52) 249.45 × 510.24 main.fol:1:2 baselines 19.83..375.31
+    box (0.00, 0.00) 249.45 × 378.66 main.fol:1:2 baselines 19.83..375.31
+      box (0.00, 0.00) 249.45 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 148.08 19 glyph(s) "Notes on wide pages"
+      box (0.00, 44.44) 249.45 × 334.22 main.fol:3:1 baselines 16.72..330.87
+        box (0.00, 0.00) 249.45 × 24.32 main.fol:3:1 baselines 16.72..16.72 keep penalty 10000
+          text (0.00, 16.72) SourceSerif4-Bold 13.00 w 108.22 18 glyph(s) "On a portrait page"
+        box (0.00, 29.32) 249.45 × 181.89 main.fol:5:1 baselines 13.61..175.29
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 246.33 52 glyph(s) "A wave carries energy from one place to another with"
+          text (246.33, 13.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "out carrying matter. In a transverse wave the oscillations"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 246.33 56 glyph(s) "are perpendicular to the direction of travel. In a longi"
+          text (246.33, 54.03) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 249.45 55 glyph(s) "tudinal wave they are parallel to it. The wavelength is"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 249.45 54 glyph(s) "the distance between two neighbouring points in phase."
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 249.45 56 glyph(s) "The frequency is the number of oscillations each second."
+          text (0.00, 134.87) SourceSerif4-Regular 10.00 w 246.33 54 glyph(s) "The speed is the product of the two. A wave carries en"
+          text (246.33, 134.87) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 155.08) SourceSerif4-Regular 10.00 w 249.45 55 glyph(s) "ergy from one place to another without carrying matter."
+          text (0.00, 175.29) SourceSerif4-Regular 10.00 w 123.44 29 glyph(s) "A note stands beside its line"
+          text (123.44, 175.29) SourceSerif4-Regular 10.00 w 42.03 10 glyph(s) " here too."
+        box (0.00, 216.21) 249.45 × 118.01 main.fol:7:1 baselines 13.61..114.66
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 246.33 56 glyph(s) "In a longitudinal wave they are parallel to it. The wave"
+          text (246.33, 13.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 249.45 54 glyph(s) "length is the distance between two neighbouring points"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 249.45 53 glyph(s) "in phase. The frequency is the number of oscillations"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 249.45 56 glyph(s) "each second. The speed is the product of the two. A wave"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 246.33 54 glyph(s) "carries energy from one place to another without carry"
+          text (246.33, 94.45) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 48.66 11 glyph(s) "ing matter."
+  box (306.14, 42.52) 96.38 × 510.24
+    box (0.00, 238.16) 96.38 × 45.90 main.fol:5:476 baselines 10.89..43.22
+      box (0.00, 0.00) 96.38 × 45.90 main.fol:5:485 baselines 10.89..43.22
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 74.17 21 glyph(s) "On the portrait page,"
+        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 89.27 28 glyph(s) "beside the last lines of its"
+        text (0.00, 43.22) SourceSerif4-Regular 8.00 w 39.13 10 glyph(s) "paragraph."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (42.52, 568.53) 249.45 × 10.97
+      text (122.72, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "1"
+page 2 595.28 × 419.53, 15 line(s)
+  box (42.52, 42.52) 382.68 × 334.49 main.fol:1:2 baselines 13.47..328.05
+    box (0.00, 0.00) 382.68 × 331.40 main.fol:1:2 baselines 13.47..328.05
+      box (0.00, 0.00) 382.68 × 331.40 main.fol:9:2 baselines 13.47..328.05
+        box (0.00, 0.00) 382.68 × 21.07 main.fol:9:25 baselines 13.47..13.47 keep penalty 10000
+          text (0.00, 13.47) SourceSerif4-Bold 13.00 w 117.55 18 glyph(s) "On landscape pages"
+        box (0.00, 26.07) 382.68 × 161.68 main.fol:11:1 baselines 13.61..155.08
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 379.56 83 glyph(s) "A wave carries energy from one place to another without carrying matter. In a trans"
+          text (379.56, 13.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 382.68 91 glyph(s) "verse wave the oscillations are perpendicular to the direction of travel. In a longitudinal"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 382.68 85 glyph(s) "wave they are parallel to it. The wavelength is the distance between two neighbouring"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 382.68 86 glyph(s) "points in phase. The frequency is the number of oscillations each second. The speed is"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 379.56 83 glyph(s) "the product of the two. A wave carries energy from one place to another without car"
+          text (379.56, 94.45) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 382.68 86 glyph(s) "rying matter. In a transverse wave the oscillations are perpendicular to the direction"
+          text (0.00, 134.87) SourceSerif4-Regular 10.00 w 382.68 92 glyph(s) "of travel. In a longitudinal wave they are parallel to it. The lines of this page are longer"
+          text (0.00, 155.08) SourceSerif4-Regular 10.00 w 89.65 21 glyph(s) "than those before it."
+        box (0.00, 192.75) 382.68 × 96.48 main.fol:13:1 baselines 29.25..89.88
+          text (0.00, 29.25) SourceSerif4-Regular 10.00 w 327.68 73 glyph(s) "A picture stands on the first line, which is long enough here to hold it: "
+          box (327.68, 3.25) 52.00 × 26.00 main.fol:13:76
+            image (0.00, 0.00) 52.00 × 26.00 SVG c1bee49a6ff0cfe2 main.fol:13:76
+          text (379.68, 29.25) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) ","
+          text (0.00, 49.46) SourceSerif4-Regular 10.00 w 245.83 58 glyph(s) "and the note beside the paragraph is level with that line."
+          text (245.83, 49.46) SourceSerif4-Regular 10.00 w 136.85 31 glyph(s) " The wavelength is the distance"
+          text (0.00, 69.67) SourceSerif4-Regular 10.00 w 382.68 85 glyph(s) "between two neighbouring points in phase. The frequency is the number of oscillations"
+          text (0.00, 89.88) SourceSerif4-Regular 10.00 w 218.30 49 glyph(s) "each second. The speed is the product of the two."
+        box (0.00, 294.23) 382.68 × 37.17 main.fol:15:2 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 382.68 88 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of travel. In a"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 382.68 85 glyph(s) "longitudinal wave they are parallel to it. The wavelength is the distance between two"
+  box (442.20, 42.52) 136.06 × 334.49
+    box (0.00, 150.05) 136.06 × 29.74 main.fol:11:612 baselines 10.89..27.06
+      box (0.00, 0.00) 136.06 × 29.74 main.fol:11:621 baselines 10.89..27.06
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 120.76 33 glyph(s) "On the landscape page, beside the"
+        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 87.11 24 glyph(s) "end of a long paragraph."
+    box (0.00, 203.00) 136.06 × 13.57 main.fol:13:196 baselines 10.89..10.89
+      box (0.00, 0.00) 136.06 × 13.57 main.fol:13:205 baselines 10.89..10.89
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 117.86 35 glyph(s) "Level with the line of the picture."
+    box (0.00, 222.97) 136.06 × 111.52 main.fol:15:2 baselines 70.63..108.84
+      box (0.00, 0.00) 136.06 × 74.83 main.fol:15:16 baselines 70.63..70.63
+        box (0.00, 2.60) 136.06 × 68.03 main.fol:15:16
+          image (0.00, 0.00) 136.06 × 68.03 SVG c1bee49a6ff0cfe2 main.fol:15:16
+      box (0.00, 79.83) 136.06 × 31.69 main.fol:15:2 baselines 11.54..29.01
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 133.57 36 glyph(s) "Figure\u{a0}1: A wave as wide as this col"
+        text (133.57, 11.54) SourceSerif4-Regular 8.00 w 2.50 1 glyph(s) "-"
+        text (0.00, 29.01) SourceSerif4-Regular 8.00 w 19.12 4 glyph(s) "umn."
+  box (0.00, 0.00) 595.28 × 419.53 artifact
+    box (42.52, 392.78) 382.68 × 10.97
+      text (189.34, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "2"
+page 3 595.28 × 419.53, 16 line(s)
+  box (42.52, 42.52) 382.68 × 334.49 main.fol:1:2 baselines 10.36..313.51
+    box (0.00, 0.00) 382.68 × 316.86 main.fol:1:2 baselines 10.36..313.51
+      box (0.00, 0.00) 382.68 × 316.86 main.fol:9:2 baselines 10.36..313.51
+        box (0.00, 0.00) 382.68 × 316.86 main.fol:15:2 baselines 10.36..313.51
+          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 379.56 82 glyph(s) "neighbouring points in phase. The frequency is the number of oscillations each sec"
+          text (379.56, 10.36) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 30.57) SourceSerif4-Regular 10.00 w 379.56 84 glyph(s) "ond. The speed is the product of the two. A wave carries energy from one place to an"
+          text (379.56, 30.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 50.78) SourceSerif4-Regular 10.00 w 382.68 86 glyph(s) "other without carrying matter. In a transverse wave the oscillations are perpendicular"
+          text (0.00, 70.99) SourceSerif4-Regular 10.00 w 382.68 93 glyph(s) "to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is"
+          text (0.00, 91.20) SourceSerif4-Regular 10.00 w 382.68 82 glyph(s) "the distance between two neighbouring points in phase. The frequency is the number"
+          text (0.00, 111.41) SourceSerif4-Regular 10.00 w 382.68 87 glyph(s) "of oscillations each second. The speed is the product of the two. A wave carries energy"
+          text (0.00, 131.62) SourceSerif4-Regular 10.00 w 382.68 88 glyph(s) "from one place to another without carrying matter. In a transverse wave the oscillations"
+          text (0.00, 151.83) SourceSerif4-Regular 10.00 w 382.68 93 glyph(s) "are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it."
+          text (0.00, 172.04) SourceSerif4-Regular 10.00 w 177.34 39 glyph(s) "This paragraph began on the page before"
+          text (177.34, 172.04) SourceSerif4-Regular 10.00 w 205.33 46 glyph(s) " and goes on here. The frequency is the number"
+          text (0.00, 192.25) SourceSerif4-Regular 10.00 w 382.68 87 glyph(s) "of oscillations each second. The speed is the product of the two. A wave carries energy"
+          text (0.00, 212.46) SourceSerif4-Regular 10.00 w 382.68 88 glyph(s) "from one place to another without carrying matter. In a transverse wave the oscillations"
+          text (0.00, 232.67) SourceSerif4-Regular 10.00 w 382.68 89 glyph(s) "are perpendicular to the direction of travel. In a longitudinal wave they are parallel to"
+          text (0.00, 252.88) SourceSerif4-Regular 10.00 w 379.56 84 glyph(s) "it. The wavelength is the distance between two neighbouring points in phase. The fre"
+          text (379.56, 252.88) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 273.09) SourceSerif4-Regular 10.00 w 382.68 88 glyph(s) "quency is the number of oscillations each second. The speed is the product of the two. A"
+          text (0.00, 293.30) SourceSerif4-Regular 10.00 w 382.68 86 glyph(s) "wave carries energy from one place to another without carrying matter. In a transverse"
+          text (0.00, 313.51) SourceSerif4-Regular 10.00 w 382.68 90 glyph(s) "wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave"
+  box (442.20, 42.52) 136.06 × 334.49
+    box (0.00, 161.15) 136.06 × 29.74 main.fol:15:1051 baselines 10.89..27.06
+      box (0.00, 0.00) 136.06 × 29.74 main.fol:15:1060 baselines 10.89..27.06
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 134.50 36 glyph(s) "On the second landscape page, beside"
+        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 124.98 35 glyph(s) "a paragraph that began on the first."
+  box (0.00, 0.00) 595.28 × 419.53 artifact
+    box (42.52, 392.78) 382.68 × 10.97
+      text (189.34, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "3"
+page 4 595.28 × 419.53, 8 line(s)
+  box (42.52, 42.52) 382.68 × 334.49 main.fol:1:2 baselines 10.36..156.83
+    box (0.00, 0.00) 382.68 × 160.18 main.fol:1:2 baselines 10.36..156.83
+      box (0.00, 0.00) 382.68 × 160.18 main.fol:9:2 baselines 10.36..156.83
+        box (0.00, 0.00) 382.68 × 97.80 main.fol:15:2 baselines 10.36..91.20
+          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 382.68 87 glyph(s) "they are parallel to it. The wavelength is the distance between two neighbouring points"
+          text (0.00, 30.57) SourceSerif4-Regular 10.00 w 382.68 83 glyph(s) "in phase. The frequency is the number of oscillations each second. The speed is the"
+          text (0.00, 50.78) SourceSerif4-Regular 10.00 w 382.68 84 glyph(s) "product of the two. A wave carries energy from one place to another without carrying"
+          text (0.00, 70.99) SourceSerif4-Regular 10.00 w 382.68 91 glyph(s) "matter. In a transverse wave the oscillations are perpendicular to the direction of travel."
+          text (0.00, 91.20) SourceSerif4-Regular 10.00 w 111.56 23 glyph(s) "The paragraph ends here"
+          text (111.56, 91.20) SourceSerif4-Regular 10.00 w 31.56 9 glyph(s) " at last."
+        box (0.00, 102.80) 382.68 × 57.38 main.fol:17:1 baselines 13.61..54.03
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 382.68 86 glyph(s) "In a longitudinal wave they are parallel to it. The wavelength is the distance between"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 382.68 82 glyph(s) "two neighbouring points in phase. The frequency is the number of oscillations each"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 195.10 44 glyph(s) "second. The speed is the product of the two."
+  box (442.20, 42.52) 136.06 × 334.49
+    box (0.00, 80.31) 136.06 × 29.74 main.fol:15:2172 baselines 10.89..27.06
+      box (0.00, 0.00) 136.06 × 29.74 main.fol:15:2181 baselines 10.89..27.06
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 106.88 32 glyph(s) "Beside the last line of the long"
+        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 39.13 10 glyph(s) "paragraph."
+  box (0.00, 0.00) 595.28 × 419.53 artifact
+    box (42.52, 392.78) 382.68 × 10.97
+      text (189.34, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "4"
+page 5 419.53 × 595.28, 13 line(s)
+  box (42.52, 42.52) 249.45 × 510.24 main.fol:1:2 baselines 13.47..261.99
+    box (0.00, 0.00) 249.45 × 265.34 main.fol:1:2 baselines 13.47..261.99
+      box (0.00, 0.00) 249.45 × 265.34 main.fol:20:1 baselines 13.47..261.99
+        box (0.00, 0.00) 249.45 × 21.07 main.fol:20:1 baselines 13.47..13.47 keep penalty 10000
+          text (0.00, 13.47) SourceSerif4-Bold 13.00 w 143.70 24 glyph(s) "On a portrait page again"
+        box (0.00, 26.07) 249.45 × 239.27 main.fol:22:1 baselines 13.61..235.92
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 249.45 55 glyph(s) "In a transverse wave the oscillations are perpendicular"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 249.45 59 glyph(s) "to the direction of travel. In a longitudinal wave they are"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "parallel to it. The wavelength is the distance between two"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 246.33 54 glyph(s) "neighbouring points in phase. The frequency is the num"
+          text (246.33, 74.24) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 249.45 57 glyph(s) "ber of oscillations each second. The speed is the product"
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 246.33 54 glyph(s) "of the two. A wave carries energy from one place to an"
+          text (246.33, 114.66) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 134.87) SourceSerif4-Regular 10.00 w 249.45 55 glyph(s) "other without carrying matter. The body is narrow again"
+          text (0.00, 155.08) SourceSerif4-Regular 10.00 w 249.45 55 glyph(s) "and so is the margin column. A wave carries energy from"
+          text (0.00, 175.29) SourceSerif4-Regular 10.00 w 246.33 56 glyph(s) "one place to another without carrying matter. In a trans"
+          text (246.33, 175.29) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 195.50) SourceSerif4-Regular 10.00 w 246.33 55 glyph(s) "verse wave the oscillations are perpendicular to the di"
+          text (246.33, 195.50) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 215.71) SourceSerif4-Regular 10.00 w 249.45 59 glyph(s) "rection of travel. In a longitudinal wave they are parallel"
+          text (0.00, 235.92) SourceSerif4-Regular 10.00 w 20.30 6 glyph(s) "to it."
+  box (306.14, 42.52) 96.38 × 510.24
+    box (0.00, 150.05) 96.38 × 29.74 main.fol:22:398 baselines 10.89..27.06
+      box (0.00, 0.00) 96.38 × 29.74 main.fol:22:407 baselines 10.89..27.06
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 95.46 25 glyph(s) "Back in the narrow margin"
+        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 29.64 7 glyph(s) "column."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (42.52, 568.53) 249.45 × 10.97
+      text (122.72, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "5"
