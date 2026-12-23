@@ -148,7 +148,7 @@ page 5 595.28 × 841.89, 1 line(s)
                                 box (24.19, 3.59) 13.85 × 6.50 main.fol:98:53
                                   text (0.00, 4.44) NewCMMath-Regular 10.04 w 8.81 1 glyph(s) "𝑚"
                                   text (8.81, 4.44) NewCMMath-Regular 10.04 w 5.04 1 glyph(s) "𝑔"
-                              box (80.80, 0.00) 9.45 × 10.59 main.fol:99:6 baselines 8.03..10.51
+                              box (80.80, 0.00) 9.45 × 10.59 main.fol:99:6 baselines 8.03..8.03
                                 box (0.00, 3.59) 9.45 × 6.99 main.fol:99:60
                                   text (0.00, 4.44) NewCMMath-Regular 10.04 w 4.98 1 glyph(s) "𝑣"
                                   text (4.87, 6.92) NewCMMath-Regular 7.03 w 4.02 1 glyph(s) "𝑥"
@@ -589,7 +589,7 @@ page 11 595.28 × 841.89, 1 line(s)
                                 text (0.00, 4.68) SourceSerif4-Regular 4.52 w 2.26 1 glyph(s) "8"
                               box (2.39, 8.23) 4.52 × 6.19 main.fol:202:6 baselines 4.68..4.68
                                 text (0.00, 4.68) SourceSerif4-Regular 4.52 w 4.52 2 glyph(s) "10"
-                              box (0.44, 0.00) 16.46 × 6.19 main.fol:202:6 baselines 4.68..3.04
+                              box (0.44, 0.00) 16.46 × 6.19 main.fol:202:6 baselines 4.68..4.68
                                 box (0.00, 2.68) 2.24 × 2.05 main.fol:202:6
                                   text (0.00, 2.00) NewCMMath-Regular 4.52 w 2.24 1 glyph(s) "𝑣"
                                 text (2.24, 4.68) SourceSerif4-Regular 4.52 w 3.60 3 glyph(s) " / "
