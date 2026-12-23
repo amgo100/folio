@@ -274,6 +274,19 @@ pub struct Paragraph {
     /// positive `indent`: its marker then stands where the lines after
     /// start, as PowerPoint sets a bullet no further in than they do.
     pub hang: Option<(i64, i64)>,
+    /// The [`Self::hang`] its level has in the body placeholder's own
+    /// style ([`level_hang`]): in a placeholder, a hang that is the same is
+    /// left to the master, whose change then reaches it.
+    pub level_hang: Option<(i64, i64)>,
+}
+
+/// Where the text of a list's `level`, from 0, starts in body text of
+/// `size` hundredths of a point, and the gutter before it that holds the
+/// marker, in EMU: as Folio's base stylesheet sets lists (SPEC §5.1), each
+/// a gutter as wide as the list is indented, an em and a half.
+pub fn level_hang(level: u8, size: u32) -> (i64, i64) {
+    let gutter = i64::from(size) * crate::content::EMU_PER_PT * 3 / 200;
+    (gutter * 2 * (i64::from(level) + 1), gutter)
 }
 
 impl Paragraph {
@@ -292,6 +305,7 @@ impl Paragraph {
             inset: (0, 0),
             line_spacing: None,
             hang: None,
+            level_hang: None,
         }
     }
 }
@@ -1725,22 +1739,31 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900 + from).to_string();
     // In a placeholder, what stands in a box is as far in from its level's
     // indent on the master ([`write_levels`]).
-    let inside = (i64::from(paragraph.level.min(8)) * 457_200 + 228_600 + from).to_string();
+    let level_start = paragraph.level_hang.map_or_else(
+        || level_hang(paragraph.level.min(8), 1800).0,
+        |(start, _)| start,
+    );
+    let inside = (level_start + from).to_string();
     let right = to.to_string();
     // A hanging marker hangs its gutter back from where the text starts,
     // and one in the line stands where the lines after it do, in a
-    // placeholder too.
-    let hang = paragraph.hang.map(|(start, gutter)| {
-        let start = (start.max(0) + from).to_string();
-        (start, (-gutter).to_string())
-    });
+    // placeholder too. Only a paragraph PowerPoint marks takes its level's: one whose marker
+    // is text is written as prose, which the master's hang does not reach.
+    let of_master = !own && paragraph.bullet != Bullet::None;
+    let near =
+        |(a, b): (i64, i64), (c, d): (i64, i64)| (a - c).abs() <= 100 && (b - d).abs() <= 100;
+    let hang = paragraph
+        .hang
+        .map(|(start, gutter)| (start.max(0) + from, gutter))
+        .filter(|hang| !of_master || !paragraph.level_hang.is_some_and(|level| near(*hang, level)))
+        .map(|(start, gutter)| (start.to_string(), (-gutter).to_string()));
     if let Some((start, indent)) = &hang {
         attrs.push(("marL", start));
         attrs.push(("indent", indent));
     } else if own && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
-    } else if from > 0 && paragraph.bullet != Bullet::None {
+    } else if from > 0 && paragraph.hang.is_none() && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &inside));
     }
     if to > 0 {
@@ -1866,11 +1889,12 @@ const LEVELS: u8 = 9;
 fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullets: bool) {
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
-        let margin = (i64::from(level) * 457_200 - 228_600).to_string();
+        let (start, gutter) = level_hang(level - 1, style.size.unwrap_or(1800));
+        let (margin, indent) = (start.to_string(), (-gutter).to_string());
         let mut attrs: Vec<(&str, &str)> = vec![("algn", "l")];
         if bullets {
             attrs.push(("marL", &margin));
-            attrs.push(("indent", "-228600"));
+            attrs.push(("indent", &indent));
         } else {
             attrs.push(("marL", "0"));
             attrs.push(("indent", "0"));

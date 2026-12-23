@@ -18,13 +18,13 @@ page 2 960.00 × 540.00, 4 line(s)
               text (0.00, 27.22) SourceSerif4-Regular 20.00 w 408.68 47 glyph(s) "Velocity is the rate of change of displacement."
             box (0.00, 110.79) 864.00 × 78.34 main.fol:14:3 baselines 27.22..71.64
               box (30.00, 0.00) 834.00 × 40.42 main.fol:14:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 40.42 main.fol:14:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 309.48 35 glyph(s) "It has a magnitude and a direction."
+                box (30.00, 0.00) 804.00 × 40.42 main.fol:14:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 309.48 35 glyph(s) "It has a magnitude and a direction."
               box (30.00, 44.42) 834.00 × 33.92 main.fol:15:3 baselines 27.22..27.22
-                box (0.00, 0.00) 834.00 × 33.92 main.fol:15:5 baselines 27.22..27.22
-                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
-                  text (10.76, 27.22) SourceSerif4-Regular 20.00 w 282.54 33 glyph(s) "Its unit is the metre per second."
+                box (30.00, 0.00) 804.00 × 33.92 main.fol:15:5 baselines 27.22..27.22
+                  text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                  text (0.00, 27.22) SourceSerif4-Regular 20.00 w 282.54 33 glyph(s) "Its unit is the metre per second."
 page 3 960.00 × 540.00, 2 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.15..87.59
     box (0.00, 0.00) 864.00 × 94.65 main.fol:1:2 baselines 33.15..87.59
