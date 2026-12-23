@@ -724,13 +724,13 @@ impl Label {
         let mut line = ((line + unit / 2) / unit).max(1);
         // PowerPoint takes a spacing of 1.2 times the font size for its own
         // 100%, whose baseline is the font's (measured, #1728): half a point
-        // more is not that.
-        // Lines of its own keep their distance.
-        if flavour == Flavour::Slide
-            && breaks == 0
-            && (line * unit - size * 6 / 5).abs() < 25 * unit
-        {
-            line += 50;
+        // more is not that. Several lines keep their distance, which is then
+        // PowerPoint's own.
+        if flavour == Flavour::Slide && (line * unit - size * 6 / 5).abs() < 25 * unit {
+            match breaks {
+                0 => line += 50,
+                _ => return None,
+            }
         }
         // PowerPoint sets a formula with something taller than letters about
         // 0.07 of its size higher in its line (measured, #1912; a root over
@@ -743,18 +743,20 @@ impl Label {
         // The parts of a small fraction stand 0.17 of its size further from
         // its bar there than in Folio (measured, #1912): the part next to
         // what the label labels stays where Folio has it, clear of it.
-        let small = |p: &Piece| matches!(p, Piece::Math { math, .. } if math.small_fraction());
         // A root over one stands higher by itself: its foot is level with
         // Folio's, and its top higher still.
-        let root = |p: &Piece| matches!(p, Piece::Math { math, .. } if math.tall_root());
-        let root = self.pieces.iter().any(root);
-        let first = match self.stands {
-            _ if flavour == Flavour::Word || !self.pieces.iter().any(small) => first,
-            Stands::Above if root => first,
-            Stands::Below if root => first + size * 28 / 100,
-            Stands::Above => first - size * 17 / 100,
-            Stands::Below => first + size * 17 / 100,
-            Stands::Beside => first,
+        let (small, rooted) = self.pieces.iter().fold((false, false), |found, p| match p {
+            Piece::Math { math, .. } => {
+                let (small, rooted) = math.small_fractions();
+                (found.0 || small, found.1 || rooted)
+            }
+            Piece::Run { .. } => found,
+        });
+        let first = match (flavour, self.stands) {
+            (Flavour::Slide, Stands::Above) if small => first - size * 17 / 100,
+            (Flavour::Slide, Stands::Below) if rooted => first + size * 28 / 100,
+            (Flavour::Slide, Stands::Below) if small => first + size * 17 / 100,
+            _ => first,
         };
         // A line's spacing is whole units: less than one is no reason to
         // move the box.
@@ -2199,14 +2201,14 @@ mod tests {
             label_box(&lines, Flavour::Word),
             ((100_000, 200_000), (300_000, 584_200))
         );
-        // On a slide too, even where they are 1.2 of the size apart, which
+        // On a slide too, except where they are 1.2 of the size apart, which
         // is PowerPoint's own spacing.
         assert_eq!(lines.room(Flavour::Slide).unwrap().line, 2300);
         let own = Label {
             pitch: 167_640,
             ..lines.clone()
         };
-        assert_eq!(own.room(Flavour::Slide).unwrap().line, 1320);
+        assert_eq!(own.room(Flavour::Slide), None);
         // Lines closer than their font's size are Word's.
         let close = Label {
             pitch: 100_000,

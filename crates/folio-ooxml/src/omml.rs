@@ -1390,31 +1390,35 @@ impl Math {
                 .any(|line| tall(&line.row) || limits(&line.row, display))
     }
 
-    /// Whether it holds a small fraction on its line, whose parts Cambria
-    /// Math sets further apart than Folio, not in a script.
-    pub(crate) fn small_fraction(&self) -> bool {
-        fn holds(row: &Row) -> bool {
-            row.nodes().iter().any(|node| match node {
-                Node::Frac(frac) => !frac.linear,
-                Node::Binom(_) => true,
-                Node::Attach(attach) => holds(&attach.base),
-                Node::Limits(_) | Node::Nary(_) => false,
-                node => node.rows().into_iter().any(holds),
-            })
+    /// Whether it holds a small fraction on its line, and whether it holds
+    /// one in a root there: Cambria Math sets their parts further apart than
+    /// Folio. Those in scripts, limits, notes and cells do not count.
+    pub(crate) fn small_fractions(&self) -> (bool, bool) {
+        fn find(row: &Row, rooted: bool, found: &mut (bool, bool)) {
+            for node in row.nodes() {
+                match node {
+                    Node::Frac(frac) if frac.linear => {}
+                    Node::Frac(_) | Node::Binom(_) => match rooted {
+                        true => found.1 = true,
+                        false => found.0 = true,
+                    },
+                    Node::Root(root) => find(&root.radicand, true, found),
+                    Node::Attach(attach) => find(&attach.base, rooted, found),
+                    Node::Decoration(decoration) => find(&decoration.body, rooted, found),
+                    Node::Limits(_) | Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) => {}
+                    node => {
+                        for row in node.rows() {
+                            find(row, rooted, found);
+                        }
+                    }
+                }
+            }
         }
-        let lines = self.formula.lines();
-        !self.display && self.enlarge.is_none() && matches!(lines, [line] if holds(&line.row))
-    }
-
-    /// Whether it holds a root over something tall.
-    pub(crate) fn tall_root(&self) -> bool {
-        fn holds(row: &Row) -> bool {
-            row.nodes().iter().any(|node| match node {
-                Node::Root(root) if tall(&root.radicand) => true,
-                node => node.rows().into_iter().any(holds),
-            })
+        let mut found = (false, false);
+        if let ([line], false, None) = (self.formula.lines(), self.display, self.enlarge) {
+            find(&line.row, false, &mut found);
         }
-        self.formula.lines().iter().any(|line| holds(&line.row))
+        found
     }
 }
 
