@@ -184,10 +184,11 @@ impl<'a> Cx<'a> {
             }
             Some(super::rounded::Rounding::Square) => super::rounded::square(self, block),
             // One that holds a display formula, whose own frame Word draws
-            // past the text's ([`super::framing`]).
+            // past the text's, or ruled lines, which have none
+            // ([`super::framing`]).
             None => {
-                if super::framing::behind(self, block) {
-                    self.drawn.insert(block.location);
+                if super::framing::behind(self, block) || super::framing::ruled(self, block) {
+                    (self.drawn).insert((block.location, block.part.clone()), start);
                 }
             }
         }
@@ -214,7 +215,7 @@ impl<'a> Cx<'a> {
         // section's.
         // One whose frame shapes behind its text draw stands where layout
         // sets that frame, whatever its width.
-        let drawn = block.part.is_none() && self.drawn.contains(&block.location);
+        let drawn = super::framing::drawn(self, block);
         if (self.fits(block) || drawn) && self.tables.count() == tables && !entered.opened() {
             let id = self.id(block.span, block.location);
             // In a table cell, Word's indents are from the cell's content
@@ -541,7 +542,7 @@ impl<'a> Cx<'a> {
         if let Some((above, _)) = room {
             self.kept(above, true);
         }
-        if own && self.drawn.contains(&block.location) {
+        if own && super::framing::drawn(self, block) {
             super::framing::strut(self, block);
         }
         let content = self.drafts.len();
@@ -755,16 +756,40 @@ impl<'a> Cx<'a> {
             return;
         };
         let rule = rules.stroke.as_ref().map(stroke_border);
-        super::templates::unframed(self, None);
+        // The frame shapes draw around the lines is their block's own, or
+        // that of one around it.
+        let drawn = super::framing::drawn(self, block);
+        super::templates::unframed(self, drawn.then_some(block));
         // Inside the shapes that draw a frame around them, as wide as there.
         let mut around = ParagraphFormat::default();
-        let _ = super::templates::frame(self, &mut around);
+        let frame = match drawn {
+            true => {
+                around.borders = Some(super::framing::sides(self, block));
+                self.framed_by(block, around.borders, None)
+            }
+            false => super::templates::frame(self, &mut around).filter(|f| f.borders.behind),
+        };
         let sides = around.borders.filter(|b| b.behind).map(|b| b.inset());
+        // Where nothing is above them, the first is taller by the border and
+        // padding above it.
+        let key = (block.location, block.part.clone());
+        let above = match self.drawn.get(&key) == Some(&self.drafts.len()) {
+            true => twips(block_box(self.props, block).inset().top),
+            false => 0,
+        };
+        if drawn {
+            let first = self.drafts.len();
+            (self.lined).insert(block.location, first..first + lines as usize);
+        }
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
         let provenance = self.id(block.span, block.location);
         for i in 0..lines {
             let last = i + 1 == lines;
-            let flow = self.body_flow(None);
+            let line = match i {
+                0 => (line + above).min(MAX_LINE),
+                _ => line,
+            };
+            let flow = self.body_flow(frame.clone());
             let style = self.styles.exact_paragraph(&self.defaults, flow);
             super::grid::note(
                 self,
@@ -776,8 +801,14 @@ impl<'a> Cx<'a> {
                     line,
                 ),
             );
-            if let Some(sides) = sides {
-                self.set_in.push((self.drafts.len(), sides));
+            // Every other line ends a little earlier: Word joins paragraphs
+            // of the same rule and indents, and draws the rule between two
+            // of them above the lower one, at the top of the next page or
+            // below the space between two blocks (measured, #1893).
+            let (start, end) = sides.unwrap_or_default();
+            let shift = i32::from(self.drafts.len() % 2 == 1) * styles::SHIFT;
+            if start != 0 || end + shift != 0 {
+                self.set_in.push((self.drafts.len(), (start, end + shift)));
             }
             self.drafts.push(Draft {
                 style,
@@ -2911,8 +2942,12 @@ pub(super) fn finish(
     }
     for (draft, (start, end)) in std::mem::take(&mut cx.set_in) {
         let format = &mut drafts[draft].format;
-        format.indent_start = Some(format.indent_start.unwrap_or(0) + start);
-        format.indent_end = Some(format.indent_end.unwrap_or(0) + end);
+        if start != 0 {
+            format.indent_start = Some(format.indent_start.unwrap_or(0) + start);
+        }
+        if end != 0 {
+            format.indent_end = Some(format.indent_end.unwrap_or(0) + end);
+        }
     }
     if let Some(pages) = pages {
         super::tables::fit_tabs(cx, pages);

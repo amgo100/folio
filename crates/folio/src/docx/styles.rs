@@ -945,7 +945,7 @@ pub(super) struct FrameEdges {
 /// How much further in from the end a frame stands that follows one with
 /// the same borders, in twentieths of a point: enough for Word to draw the
 /// two apart, too little to see (#1740).
-const SHIFT: i32 = 1;
+pub(super) const SHIFT: i32 = 1;
 
 /// How much the spaces inside two frames of one element may differ to be
 /// written as the same, in twentieths of a point.
@@ -1670,11 +1670,18 @@ fn beside_shapes(
         let block = flow
             .zip(frame)
             .and_then(|(f, frame)| f.blocks.get(frame.block));
-        let (Some(block), Some(borders)) = (block, signatures[i].paragraph.borders) else {
+        // A ruled line has no style's, and the first is taller by what is
+        // above it.
+        let borders = match used.exact {
+            true => frame.map(|f| f.borders),
+            false => signatures[i].paragraph.borders,
+        };
+        let (Some(block), Some(borders)) = (block, borders) else {
             return (0, 0);
         };
         let (first, last) = ends[&block.key];
         let (above, below) = borders.height();
+        let above = if used.exact { 0 } else { above };
         let at = |edge: usize, height: i32| match edge == i {
             true => height.unsigned_abs(),
             false => 0,
