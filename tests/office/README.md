@@ -369,7 +369,9 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 Word 16.0 build 20527 on Windows 11, measured on 23 December 2026 in the PDFs Word exported on 22 and 23 December from the corpora `acceptance` and `fitted` and hand-made documents of framed paragraphs:
 
 - **Word draws a paragraph's side borders 1.5pt further out** than their `w:space` and width say: the outer edges of borders 0.25, 0.75 and 2pt wide, 2, 6 and 8pt from the text, all stand 1.4 to 1.5pt outside the indent less both.
-- **A table cell cuts them off.** In the acceptance mark scheme the cell ends at 538.6 and the answers' right border runs from 539.6 to 540.1, so it is in the PDF but not seen. A left border at the cell's edge is lost in the same way (`fitted`). LibreOffice draws both.
+- **A table cell cuts them off.** In the acceptance mark scheme the cell ends at 538.6 and the answers' right border runs from 539.6 to 540.1, so it is in the PDF but not seen. A left border at the cell's edge is lost in the same way (`fitted`).
+- **What Folio writes** (D-1884-1): in a cell the sides' `w:space` is 2pt less. It is in whole points, and 1pt less would leave the border half a point past the edge; 2pt less puts it half a point inside.
+- **LibreOffice differs:** it draws the sides where `w:space` says, so in a cell they now stand 2pt inside Folio's box, whole and with the text in its place.
 
 ### Dashed and dotted paragraph borders (§11.2, #1761): confirmed
 
