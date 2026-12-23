@@ -493,6 +493,55 @@ fn pdf_svg_text_is_drawn_as_usvg_flattens_it() {
     assert!(!pdf.is_empty());
 }
 
+/// Text in a project font, one paragraph, compiled to PDF.
+fn text_in(font: &[u8], family: &str, text: &str) -> Vec<u8> {
+    let mut world = world(true, text);
+    world.set_fonts([folio::FontFile::new(
+        folio::FontOrigin::Project("fonts/test.ttf".into()),
+        font.to_vec(),
+    )]);
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{PAGE}doc {{ font: \"{family}\"; font-size: 10pt; }}\n"),
+        )
+        .unwrap();
+    compile(&world).0
+}
+
+/// Text in a colour font is painted within the limits of SVG text: a glyph
+/// that would paint 255 to the fifth power times (`B`) is drawn as its
+/// outline, and one of about 7,400 paints (`D`) in colour (SPEC §14.3,
+/// #166).
+#[test]
+fn colour_glyphs_in_text_stop() {
+    let font = include_bytes!("../../../folio-pdf/tests/data/colr-nested.ttf");
+    let nested = text_in(font, "Folio Nested", "B\n");
+    let within = text_in(font, "Folio Nested", "D\n");
+    assert!(!nested.is_empty());
+    assert!(
+        within.len() > nested.len() + 1000,
+        "{} and {} bytes",
+        within.len(),
+        nested.len()
+    );
+}
+
+/// A bitmap glyph is drawn as an image, and one of more pixels than Folio
+/// decodes for a glyph as its outline (SPEC §14.3, #166).
+#[test]
+fn large_bitmap_glyphs_are_outlines() {
+    let font = include_bytes!("../../../folio-pdf/tests/data/bitmap-large.ttf");
+    let images = |text: &str| {
+        let pdf = text_in(font, "Folio Bitmap", text);
+        String::from_utf8_lossy(&pdf)
+            .matches("/Subtype/Image")
+            .count()
+    };
+    assert_eq!(images("A\n"), 1);
+    assert_eq!(images("B\n"), 0);
+}
+
 /// Changing an image's bytes at the same size changes its page's hash, so
 /// the preview draws the page again.
 #[test]

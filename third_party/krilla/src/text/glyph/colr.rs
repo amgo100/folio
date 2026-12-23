@@ -1,5 +1,6 @@
 use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode};
 use skrifa::outline::DrawSettings;
+use skrifa::raw::tables::colr::{Colr, Paint};
 use skrifa::raw::types::BoundingBox;
 use skrifa::raw::TableProvider;
 use skrifa::MetadataProvider;
@@ -41,6 +42,11 @@ pub(crate) fn draw_glyph(
     let colr_glyphs = font.font_ref().color_glyphs();
     let colr_glyph = colr_glyphs.get(glyph.to_skrifa())?;
 
+    // Folio: a glyph of more paints is drawn as its outline.
+    if !within_max_paints(&font, glyph) {
+        return None;
+    }
+
     let mut colr_canvas = ColrBuilder::new(font.clone(), context_color);
     colr_glyph
         .paint(font.location_ref(), &mut colr_canvas)
@@ -52,6 +58,96 @@ pub(crate) fn draw_glyph(
     surface.pop();
 
     Some(())
+}
+
+/// Folio: the paints a colour glyph may visit, layers counted with them, as
+/// in Folio's copy of ttf-parser. Layers that name one another multiply, so
+/// a small font can ask for more paints than any build finishes, and
+/// skrifa bounds only how deeply they nest.
+const MAX_PAINTS: usize = 10_000;
+
+/// Folio: how deeply paints may nest: skrifa's own limit.
+const MAX_DEPTH: usize = 64;
+
+/// Folio: whether painting a glyph visits at most [`MAX_PAINTS`] paints.
+/// What cannot be read counts as nothing; skrifa refuses the glyph for it.
+fn within_max_paints(font: &Font, glyph: GlyphId) -> bool {
+    let Ok(colr) = font.font_ref().colr() else {
+        return true;
+    };
+    let glyph = glyph.to_skrifa();
+    let mut left = MAX_PAINTS;
+    match colr.v1_base_glyph(glyph) {
+        Ok(Some((paint, _))) => count_paints(&colr, &paint, MAX_DEPTH, &mut left).is_some(),
+        _ => match colr.v0_base_glyph(glyph) {
+            Ok(Some(layers)) => layers.len() <= MAX_PAINTS,
+            _ => true,
+        },
+    }
+}
+
+/// Folio: takes the paints that `paint` visits from `left`; `None` when
+/// they do not fit or nest too deeply.
+fn count_paints(colr: &Colr, paint: &Paint, depth: usize, left: &mut usize) -> Option<()> {
+    *left = left.checked_sub(1)?;
+    let depth = depth.checked_sub(1)?;
+    let child = match paint {
+        Paint::ColrLayers(layers) => {
+            let first = layers.first_layer_index() as usize;
+            for index in first..first + layers.num_layers() as usize {
+                *left = left.checked_sub(1)?;
+                if let Ok((layer, _)) = colr.v1_layer(index) {
+                    count_paints(colr, &layer, depth, left)?;
+                }
+            }
+            return Some(());
+        }
+        Paint::ColrGlyph(base) => {
+            if let Ok(Some((paint, _))) = colr.v1_base_glyph(base.glyph_id().into()) {
+                count_paints(colr, &paint, depth, left)?;
+            }
+            return Some(());
+        }
+        Paint::Composite(composite) => {
+            if let Ok(backdrop) = composite.backdrop_paint() {
+                count_paints(colr, &backdrop, depth, left)?;
+            }
+            composite.source_paint()
+        }
+        Paint::Solid(_)
+        | Paint::VarSolid(_)
+        | Paint::LinearGradient(_)
+        | Paint::VarLinearGradient(_)
+        | Paint::RadialGradient(_)
+        | Paint::VarRadialGradient(_)
+        | Paint::SweepGradient(_)
+        | Paint::VarSweepGradient(_) => return Some(()),
+        Paint::Glyph(p) => p.paint(),
+        Paint::Transform(p) => p.paint(),
+        Paint::VarTransform(p) => p.paint(),
+        Paint::Translate(p) => p.paint(),
+        Paint::VarTranslate(p) => p.paint(),
+        Paint::Scale(p) => p.paint(),
+        Paint::VarScale(p) => p.paint(),
+        Paint::ScaleAroundCenter(p) => p.paint(),
+        Paint::VarScaleAroundCenter(p) => p.paint(),
+        Paint::ScaleUniform(p) => p.paint(),
+        Paint::VarScaleUniform(p) => p.paint(),
+        Paint::ScaleUniformAroundCenter(p) => p.paint(),
+        Paint::VarScaleUniformAroundCenter(p) => p.paint(),
+        Paint::Rotate(p) => p.paint(),
+        Paint::VarRotate(p) => p.paint(),
+        Paint::RotateAroundCenter(p) => p.paint(),
+        Paint::VarRotateAroundCenter(p) => p.paint(),
+        Paint::Skew(p) => p.paint(),
+        Paint::VarSkew(p) => p.paint(),
+        Paint::SkewAroundCenter(p) => p.paint(),
+        Paint::VarSkewAroundCenter(p) => p.paint(),
+    };
+    match child {
+        Ok(child) => count_paints(colr, &child, depth, left),
+        Err(_) => Some(()),
+    }
 }
 
 // Interpret the glyph bytecode

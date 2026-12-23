@@ -92,6 +92,11 @@ transitions, which slides need on the first page of each slide (SPEC
 (`PageSettings::with_transition`, written with `pdf-writer`'s transition
 writer) until a release has them (#911). The copy also takes the angle of
 a PostScript shading's axis from `libm::atan2f`, as the other copies do.
+It limits the colour glyphs of a project's own fonts, which it paints
+through `skrifa` in ordinary text: a COLR glyph of more than 10,000 paints,
+the limit of `ttf-parser`'s copy, and a bitmap glyph of more than 2,048 ×
+2,048 pixels are drawn as their outlines (SPEC §14.3, #166). krilla draws
+no SVG glyphs, as Folio gives it no function that does.
 
 cargo-deny matches RustSec advisories only against registry releases, so
 it does not check the copies: when a crate here gets an advisory, check by

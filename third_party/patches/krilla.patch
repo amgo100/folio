@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-02 17:59:11.821974018 +0000
++++ b/Cargo.toml	2026-12-22 23:57:49.329778885 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,7 +15,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-02 17:59:11.821811707 +0000
++++ b/FOLIO.md	2026-12-22 23:57:49.329900340 +0000
 @@ -0,0 +1,28 @@
 +# krilla 0.8.2, patched for Folio
 +
@@ -47,7 +47,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-02 17:59:11.823653075 +0000
++++ b/src/graphics/shading_function.rs	2026-12-22 23:57:49.331414093 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -61,7 +61,7 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
          Transform::from_rotate_at(angle, start.x, start.y),
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-02 17:59:11.824591378 +0000
++++ b/src/page.rs	2026-12-22 23:57:49.332101810 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -226,3 +226,147 @@ diff -ruN a/src/page.rs b/src/page.rs
          if let Some(struct_parent) = self.struct_parent {
              page.struct_parents(struct_parent);
          }
+diff -ruN a/src/text/glyph/bitmap.rs b/src/text/glyph/bitmap.rs
+--- a/src/text/glyph/bitmap.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/glyph/bitmap.rs	2026-12-22 23:57:49.332378819 +0000
+@@ -7,6 +7,9 @@
+ use crate::text::Font;
+ use crate::text::GlyphId;
+ 
++/// Folio: the pixels a bitmap glyph may have, 2,048 × 2,048: 16 MB decoded.
++const MAX_PIXELS: u64 = 1 << 22;
++
+ pub(crate) fn has_bitmap_data(font: &Font, glyph: GlyphId) -> bool {
+     // We only support PNG.
+     get_bitmap_glyph(font, glyph).is_some_and(|b| matches!(b.data, BitmapData::Png(_)))
+@@ -32,6 +35,11 @@
+     match bitmap_glyph.data {
+         BitmapData::Png(data) => {
+             let image = Image::from_png(data.to_vec().into(), false).ok()?;
++            // Folio: a larger strike is not drawn, since a small file can
++            // hold a PNG that takes gigabytes decoded.
++            if u64::from(image.size().0) * u64::from(image.size().1) > MAX_PIXELS {
++                return None;
++            }
+             let size = Size::from_wh(image.size().0 as f32, image.size().1 as f32).unwrap();
+ 
+             // Adapted from vello.
+diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
+--- a/src/text/glyph/colr.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/glyph/colr.rs	2026-12-22 23:57:49.332322685 +0000
+@@ -1,5 +1,6 @@
+ use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode};
+ use skrifa::outline::DrawSettings;
++use skrifa::raw::tables::colr::{Colr, Paint};
+ use skrifa::raw::types::BoundingBox;
+ use skrifa::raw::TableProvider;
+ use skrifa::MetadataProvider;
+@@ -41,6 +42,11 @@
+     let colr_glyphs = font.font_ref().color_glyphs();
+     let colr_glyph = colr_glyphs.get(glyph.to_skrifa())?;
+ 
++    // Folio: a glyph of more paints is drawn as its outline.
++    if !within_max_paints(&font, glyph) {
++        return None;
++    }
++
+     let mut colr_canvas = ColrBuilder::new(font.clone(), context_color);
+     colr_glyph
+         .paint(font.location_ref(), &mut colr_canvas)
+@@ -54,6 +60,96 @@
+     Some(())
+ }
+ 
++/// Folio: the paints a colour glyph may visit, layers counted with them, as
++/// in Folio's copy of ttf-parser. Layers that name one another multiply, so
++/// a small font can ask for more paints than any build finishes, and
++/// skrifa bounds only how deeply they nest.
++const MAX_PAINTS: usize = 10_000;
++
++/// Folio: how deeply paints may nest: skrifa's own limit.
++const MAX_DEPTH: usize = 64;
++
++/// Folio: whether painting a glyph visits at most [`MAX_PAINTS`] paints.
++/// What cannot be read counts as nothing; skrifa refuses the glyph for it.
++fn within_max_paints(font: &Font, glyph: GlyphId) -> bool {
++    let Ok(colr) = font.font_ref().colr() else {
++        return true;
++    };
++    let glyph = glyph.to_skrifa();
++    let mut left = MAX_PAINTS;
++    match colr.v1_base_glyph(glyph) {
++        Ok(Some((paint, _))) => count_paints(&colr, &paint, MAX_DEPTH, &mut left).is_some(),
++        _ => match colr.v0_base_glyph(glyph) {
++            Ok(Some(layers)) => layers.len() <= MAX_PAINTS,
++            _ => true,
++        },
++    }
++}
++
++/// Folio: takes the paints that `paint` visits from `left`; `None` when
++/// they do not fit or nest too deeply.
++fn count_paints(colr: &Colr, paint: &Paint, depth: usize, left: &mut usize) -> Option<()> {
++    *left = left.checked_sub(1)?;
++    let depth = depth.checked_sub(1)?;
++    let child = match paint {
++        Paint::ColrLayers(layers) => {
++            let first = layers.first_layer_index() as usize;
++            for index in first..first + layers.num_layers() as usize {
++                *left = left.checked_sub(1)?;
++                if let Ok((layer, _)) = colr.v1_layer(index) {
++                    count_paints(colr, &layer, depth, left)?;
++                }
++            }
++            return Some(());
++        }
++        Paint::ColrGlyph(base) => {
++            if let Ok(Some((paint, _))) = colr.v1_base_glyph(base.glyph_id().into()) {
++                count_paints(colr, &paint, depth, left)?;
++            }
++            return Some(());
++        }
++        Paint::Composite(composite) => {
++            if let Ok(backdrop) = composite.backdrop_paint() {
++                count_paints(colr, &backdrop, depth, left)?;
++            }
++            composite.source_paint()
++        }
++        Paint::Solid(_)
++        | Paint::VarSolid(_)
++        | Paint::LinearGradient(_)
++        | Paint::VarLinearGradient(_)
++        | Paint::RadialGradient(_)
++        | Paint::VarRadialGradient(_)
++        | Paint::SweepGradient(_)
++        | Paint::VarSweepGradient(_) => return Some(()),
++        Paint::Glyph(p) => p.paint(),
++        Paint::Transform(p) => p.paint(),
++        Paint::VarTransform(p) => p.paint(),
++        Paint::Translate(p) => p.paint(),
++        Paint::VarTranslate(p) => p.paint(),
++        Paint::Scale(p) => p.paint(),
++        Paint::VarScale(p) => p.paint(),
++        Paint::ScaleAroundCenter(p) => p.paint(),
++        Paint::VarScaleAroundCenter(p) => p.paint(),
++        Paint::ScaleUniform(p) => p.paint(),
++        Paint::VarScaleUniform(p) => p.paint(),
++        Paint::ScaleUniformAroundCenter(p) => p.paint(),
++        Paint::VarScaleUniformAroundCenter(p) => p.paint(),
++        Paint::Rotate(p) => p.paint(),
++        Paint::VarRotate(p) => p.paint(),
++        Paint::RotateAroundCenter(p) => p.paint(),
++        Paint::VarRotateAroundCenter(p) => p.paint(),
++        Paint::Skew(p) => p.paint(),
++        Paint::VarSkew(p) => p.paint(),
++        Paint::SkewAroundCenter(p) => p.paint(),
++        Paint::VarSkewAroundCenter(p) => p.paint(),
++    };
++    match child {
++        Ok(child) => count_paints(colr, &child, depth, left),
++        Err(_) => Some(()),
++    }
++}
++
+ // Interpret the glyph bytecode
+ fn interpret(instructions: Vec<Instruction>, surface: &mut Surface) {
+     for instruction in instructions {

@@ -7,6 +7,9 @@ use crate::surface::Surface;
 use crate::text::Font;
 use crate::text::GlyphId;
 
+/// Folio: the pixels a bitmap glyph may have, 2,048 × 2,048: 16 MB decoded.
+const MAX_PIXELS: u64 = 1 << 22;
+
 pub(crate) fn has_bitmap_data(font: &Font, glyph: GlyphId) -> bool {
     // We only support PNG.
     get_bitmap_glyph(font, glyph).is_some_and(|b| matches!(b.data, BitmapData::Png(_)))
@@ -32,6 +35,11 @@ pub(crate) fn draw_glyph(font: Font, glyph: GlyphId, surface: &mut Surface) -> O
     match bitmap_glyph.data {
         BitmapData::Png(data) => {
             let image = Image::from_png(data.to_vec().into(), false).ok()?;
+            // Folio: a larger strike is not drawn, since a small file can
+            // hold a PNG that takes gigabytes decoded.
+            if u64::from(image.size().0) * u64::from(image.size().1) > MAX_PIXELS {
+                return None;
+            }
             let size = Size::from_wh(image.size().0 as f32, image.size().1 as f32).unwrap();
 
             // Adapted from vello.
