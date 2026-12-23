@@ -240,6 +240,24 @@ test("the panels draw their models, make their edits, and the source pane edits 
     s = await settled();
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
 
+    // The panel drawn again while a number is typed: half of it is not
+    // written, and the whole is once the field is left.
+    await marks.focus();
+    await marks.fill("1");
+    await tab.evaluate(() => document.getElementById("inspector").draw());
+    s = await settled();
+    assert.equal(await marks.inputValue(), "1");
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+    await marks.fill("12");
+    await tab.evaluate(() => document.getElementById("inspector").draw());
+    await marks.blur();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 12)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+
     // Typing in the source pane reaches the session and the core.
     await tab.locator("#source .cm-content").click();
     await tab.keyboard.press("Control+End");

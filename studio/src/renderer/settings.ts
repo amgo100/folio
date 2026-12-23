@@ -5,7 +5,7 @@
 // (`folio::manifest_edit`); a change the manifest's rules refuse is shown
 // in the dialog and nothing is written.
 
-import { PressGate, Refusals } from "@folio/panels";
+import { PressGate, redrawFields, Refusals, restoreTyped } from "@folio/panels";
 
 /** What `Project.settings()` answers. */
 export interface Settings {
@@ -137,22 +137,28 @@ export class SettingsDialog {
   }
 
   private redraw(settings: Settings, keepTyped: boolean): void {
-    const focused = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
+    const active = document.activeElement as HTMLElement | null;
+    const focused = active?.dataset.key ?? null;
+    const caret = active instanceof HTMLInputElement && active.type === "text"
+      ? [active.selectionStart, active.selectionEnd] as const : null;
     // Text typed and not yet committed stays: a reload while a new
-    // variant's name is typed must not take it away.
+    // variant's name is typed must not take it away, nor the answer to a
+    // change what is typed in the next field by then.
     const typed = new Map<string, string>();
     for (const i of this.body.querySelectorAll<HTMLInputElement>("input[type=text][data-key]")) {
-      if (keepTyped && i.value !== i.dataset.drawn) typed.set(i.dataset.key!, i.value);
+      if ((keepTyped || i === document.activeElement) && i.value !== i.dataset.drawn) typed.set(i.dataset.key!, i.value);
     }
     const sections: HTMLElement[] = [
       this.general(settings), this.switches(settings), this.variants(settings), this.groups(settings), this.output(settings),
     ];
-    this.body.replaceChildren(...sections);
+    redrawFields(this.body, () => this.body.replaceChildren(...sections));
     for (const [key, value] of typed) {
       const i = this.body.querySelector<HTMLInputElement>(`input[type=text][data-key="${CSS.escape(key)}"]`);
-      if (i) i.value = value;
+      if (i) restoreTyped(i, value);
     }
     if (focused) this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+    const now = document.activeElement;
+    if (caret && now instanceof HTMLInputElement && typed.has(focused!)) now.setSelectionRange(...caret);
   }
 
   private general(s: Settings): HTMLElement {
@@ -364,6 +370,8 @@ function onCommit(field: HTMLInputElement, commit: (value: string) => unknown): 
   const done = () => {
     if (field.value === last) return;
     last = field.value;
+    // Written, so a redraw shows what the manifest has.
+    field.dataset.drawn = last;
     void commit(field.value);
   };
   field.addEventListener("change", done);

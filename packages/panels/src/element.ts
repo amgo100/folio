@@ -38,6 +38,7 @@ import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
 import { pageNow, shownNow } from "./models.ts";
+import { redrawFields, restoreTyped } from "./typed.ts";
 import { PressGate } from "./press.ts";
 import { openSource, revealBytes } from "./source.ts";
 
@@ -81,6 +82,8 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
   private frame = 0;
   /** Puts a redraw off while one of the panel's controls is pressed (#1880). */
   private readonly press = new PressGate(this);
+  /** What each field was drawn with, to tell whether it has been typed in. */
+  private drawn = new WeakMap<Element, string>();
 
   constructor(style: string) {
     super();
@@ -148,7 +151,7 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const typed = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
     const key = typed?.dataset.key;
     const kept = key !== undefined && typed !== null
-      ? { value: typed.value, start: typed.selectionStart, end: typed.selectionEnd }
+      ? { value: typed.value, edited: typed.value !== this.drawn.get(typed), start: typed.selectionStart, end: typed.selectionEnd }
       : null;
     // Any other control with a key, such as a button, keeps focus, so
     // that keyboard use goes on where it was.
@@ -163,10 +166,13 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     // Removing a focused input fires its focusout, which is no leaving.
     redrawing++;
     try {
-      this.body.replaceChildren();
+      redrawFields(this.body, () => this.body.replaceChildren());
       if (this.current) this.render(this.current, this.body);
     } finally {
       redrawing--;
+    }
+    for (const field of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+      this.drawn.set(field, field.value);
     }
     for (const [pendingKey, { value, written }] of pending) {
       const again = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
@@ -184,7 +190,8 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const next = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `input[data-key="${CSS.escape(key)}"], textarea[data-key="${CSS.escape(key)}"]`);
     if (!next) return;
-    next.value = kept.value;
+    // One not typed in shows what its element has now.
+    if (kept.edited) restoreTyped(next, kept.value);
     if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
     next.focus();
     try {
