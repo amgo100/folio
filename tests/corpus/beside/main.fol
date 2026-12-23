@@ -16,6 +16,14 @@ The wave moves to the right.
 The same current flows through both.
 ]
 
+#slide[
+= A picture at its own size
+
+#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths") It is a transverse wave.
+
+- #image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 25%) It is a series circuit.
+]
+
 #slide(class: "beside")[
 = The same wave in its placeholder
 

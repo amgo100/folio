@@ -1131,24 +1131,31 @@ fn a_grid_of_images_leaves_no_empty_cells() {
     assert!(!slide.contains("<p:grpSp>"), "{slide}");
 }
 
-/// In a grid's cell too, words beside an image sized by its line stand clear
-/// under it (#1772).
+/// In a grid's cell too, words stand beside an image sized by its line,
+/// which keeps its room in their line (#1797), and words under one that has
+/// its line to itself stand clear of it (#1772).
 #[test]
-fn words_in_a_cell_stand_under_an_image_sized_by_its_line() {
+fn words_in_a_cell_stand_beside_an_image_sized_by_its_line() {
     let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
                   grid { pptx-grid: shapes; }\n";
-    let image = "#image(\"a.svg\", alt: \"A box\", width: 25%)";
-    let text = format!(
-        "  = Title\n\n  #grid[\n  #cell[#figure[{image} Beside it][The box]]\n  #cell[Two]\n  ]\n"
-    );
-    let slide = slides(&captioned(styles, &text)).remove(0);
-    let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
-    let body = shape(&slide, "Beside it");
-    let inset = body.split("tIns=\"").nth(1).unwrap();
-    let inset: f64 = inset.split('"').next().unwrap().parse().unwrap();
-    let top = frame(body)[1] + inset / 12_700.0;
-    let foot = picture[1] + picture[3];
-    assert!(top >= foot - 0.1, "{top} above {foot}: {slide}");
+    for (width, beside) in [("25%", true), ("100%", false)] {
+        let image = format!("#image(\"a.svg\", alt: \"A box\", width: {width})");
+        let text = format!(
+            "  = Title\n\n  #grid(column-tracks: (90pt, 1fr))[\n  #cell[#figure[{image} Beside it][The box]]\n  #cell[Two]\n  ]\n"
+        );
+        let slide = slides(&captioned(styles, &text)).remove(0);
+        let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
+        let body = shape(&slide, "Beside it");
+        assert_eq!(body.contains('\u{a0}'), beside, "{width}: {body}");
+        if beside {
+            continue;
+        }
+        let inset = body.split("tIns=\"").nth(1).unwrap();
+        let inset: f64 = inset.split('"').next().unwrap().parse().unwrap();
+        let top = frame(body)[1] + inset / 12_700.0;
+        let foot = picture[1] + picture[3];
+        assert!(top >= foot - 0.1, "{top} above {foot}: {slide}");
+    }
 }
 
 /// The caption of a figure that runs onto a second page of its slide stands
@@ -1167,32 +1174,96 @@ fn a_caption_on_a_second_page_stands_under_its_figure() {
     assert!(space > 100.0, "{space}: {slide}");
 }
 
-/// The words of a line whose image is sized by it stand clear under the
-/// image, at their size, whatever is above (#1772).
+/// Words under an image that takes a whole line, which layout sets on the
+/// next, stand clear under the image, at their size, whatever is above
+/// (#1772).
 #[test]
-fn words_beside_an_image_sized_by_its_line_stand_under_it() {
+fn words_under_an_image_as_wide_as_its_line_stand_under_it() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+         image { aspect-ratio: 8; }\n";
+    for above in ["", "  Above\n\n"] {
+        let text = format!(
+            "  = Title\n\n{above}  #image(\"a.svg\", alt: \"A box\", width: 100%) Under\n\n  Below\n"
+        );
+        let slide = slides(&captioned(styles, &text)).remove(0);
+        assert!(!slide.contains("fontScale"), "{slide}");
+        let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
+        let body = shape(&slide, "Under");
+        assert!(!body.contains('\u{a0}'), "{body}");
+        let mut top = frame(body)[1] + 3.6;
+        if !above.is_empty() {
+            top += 13.2 + f64::from(space_before(body, "Under").unwrap()) / 100.0;
+        }
+        let foot = picture[1] + picture[3];
+        assert!(
+            (foot - 1.0..foot + 12.0).contains(&top),
+            "{top} {picture:?}"
+        );
+    }
+}
+
+/// Words beside an image sized by its line, or at its natural size, stand
+/// beside it as they do beside one as wide as a length: the line keeps the
+/// width layout gives the image, and its baseline is the picture's foot
+/// (#1797).
+#[test]
+fn words_beside_an_image_sized_by_its_line_stand_beside_it() {
     let styles =
         "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n";
-    for above in ["", "  Above\n\n"] {
-        for (open, close) in [("#figure[", "][The box]"), ("", "")] {
-            let text = format!(
-                "  = Title\n\n{above}  {open}#image(\"a.svg\", alt: \"A box\", width: 25%) Beside it{close}\n\n  Below\n\n  More\n\n  Last\n"
-            );
-            let slide = slides(&captioned(styles, &text)).remove(0);
-            assert!(!slide.contains("fontScale"), "{slide}");
+    for width in [", width: 25%", ""] {
+        for (open, close) in [("#figure[", "][The box]"), ("", ""), ("- ", "")] {
+            let slide_of = |width: &str| {
+                let text = format!(
+                    "  = Title\n\n  {open}#image(\"a.svg\", alt: \"A box\"{width}) Beside it{close}\n\n  Below\n"
+                );
+                slides(&captioned(styles, &text)).remove(0)
+            };
+            let slide = slide_of(width);
             let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
             let body = shape(&slide, "Beside it");
-            let mut top = frame(body)[1] + 3.6;
-            if !above.is_empty() {
-                top += 13.2 + f64::from(space_before(body, "Beside it").unwrap()) / 100.0;
-            }
-            let foot = picture[1] + picture[3];
-            assert!(
-                (foot - 1.0..foot + 12.0).contains(&top),
-                "{top} {picture:?}"
-            );
+            let line = body.split("<a:p>").find(|p| p.contains("Beside it"));
+            let line = line.unwrap();
+            assert!(line.find('\u{a0}') < line.find("Beside it"), "{line}");
+            // As with a length of the same width.
+            let fixed = slide_of(&format!(", width: {}pt", picture[2]));
+            let spacing = |slide: &str| {
+                let body = shape(slide, "Beside it");
+                let spc = body.split(" spc=\"").nth(1).unwrap();
+                spc.split('"').next().unwrap().parse::<i32>().unwrap()
+            };
+            assert!((spacing(&slide) - spacing(&fixed)).abs() <= 2, "{line}");
+            assert_eq!(frame(body), frame(shape(&fixed, "Beside it")), "{width}");
         }
     }
+}
+
+/// So do words beside an image that stands level with its text's top, above
+/// the baseline (#1797).
+#[test]
+fn words_stand_beside_a_raised_image() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  image { align-point: top; }\n";
+    let text = "  = Title\n\n  #image(\"a.svg\", alt: \"A box\", width: 2%) Beside it\n";
+    let slide = slides(&captioned(styles, text)).remove(0);
+    assert!(shape(&slide, "Beside it").contains('\u{a0}'), "{slide}");
+}
+
+/// The image keeps its room on the steps that hide it, and on a slide that
+/// runs past its page, whose pictures are made smaller, the words stay
+/// under it (#1797).
+#[test]
+fn an_image_sized_by_its_line_on_steps_and_tall_slides() {
+    let styles =
+        "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n";
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 25%)";
+    let text = format!("  = Title\n\n  #uncover(on: \"2-\")[{image}] Beside it\n");
+    for slide in slides(&captioned(styles, &text)) {
+        assert!(shape(&slide, "Beside it").contains('\u{a0}'), "{slide}");
+    }
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 70%)";
+    let text = format!("  = Title\n\n  {image} Beside it\n\n  {image} Last\n");
+    let slide = slides(&captioned(styles, &text)).remove(0);
+    assert!(!shape(&slide, "Beside it").contains('\u{a0}'), "{slide}");
 }
 
 /// A figure's image between its words keeps its place on the steps that hide
