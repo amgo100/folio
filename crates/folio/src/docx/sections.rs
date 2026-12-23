@@ -232,6 +232,28 @@ pub(crate) fn spans_columns(props: &folio_core::style::Properties, style: &Compu
     })
 }
 
+/// Whether a column set of `style` fills its columns in order, each to its
+/// foot, rather than evenly (SPEC §13.2).
+pub(crate) fn fills_in_order(props: &folio_core::style::Properties, style: &ComputedStyle) -> bool {
+    column_set(props, style)
+        .and_then(|(_, mapping)| mapping.in_order.as_ref())
+        .is_some_and(|(property, keyword)| is_keyword(props, style, *property, keyword))
+}
+
+/// Whether a property of `style` has the value `keyword` names.
+fn is_keyword(
+    props: &folio_core::style::Properties,
+    style: &ComputedStyle,
+    property: folio_core::style::PropId,
+    keyword: &folio_component::Name,
+) -> bool {
+    match style.value(props, property) {
+        Some(Value::Keyword(k)) => k == keyword,
+        Some(Value::Auto) => keyword.as_str() == "auto",
+        _ => false,
+    }
+}
+
 /// The properties of a column set's style that its mapping says the Office
 /// writers cannot express, by their names (#1558).
 fn unexpressed<'p>(
@@ -242,11 +264,7 @@ fn unexpressed<'p>(
     mapping
         .unexpressed
         .iter()
-        .filter(|(property, keyword)| match style.value(props, *property) {
-            Some(Value::Keyword(k)) => k == keyword,
-            Some(Value::Auto) => keyword.as_str() == "auto",
-            _ => false,
-        })
+        .filter(|(property, keyword)| is_keyword(props, style, *property, keyword))
         .map(|(property, _)| props.get(*property).name.name.as_str())
         .collect()
 }

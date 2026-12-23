@@ -286,6 +286,10 @@ pub struct OfficeColumns {
     /// The property whose keyword `all` makes a block inside the columns
     /// span them, as one column across their width.
     pub span: Option<Name>,
+    /// The property and its keyword (`auto` also matching the value `auto`)
+    /// that fill the columns in order, each to its foot, rather than
+    /// evenly.
+    pub in_order: Option<(Name, Name)>,
     /// Values the writers cannot express, each a property and its keyword
     /// (`auto` also matching the value `auto`): an element that takes one
     /// is listed in the export report.
@@ -301,6 +305,7 @@ impl OfficeColumns {
             gap: None,
             rule: None,
             span: None,
+            in_order: None,
             unexpressed: EcoVec::new(),
         }
     }
@@ -323,6 +328,13 @@ impl OfficeColumns {
         self
     }
 
+    /// The columns, filled in order where `property` is `keyword`, and
+    /// evenly otherwise.
+    pub fn with_in_order(mut self, property: Name, keyword: Name) -> Self {
+        self.in_order = Some((property, keyword));
+        self
+    }
+
     /// The columns, with `keyword` of `property` listed in the export
     /// report as what the writers cannot express.
     pub fn with_unexpressed(mut self, property: Name, keyword: Name) -> Self {
@@ -336,6 +348,7 @@ impl OfficeColumns {
             .chain(&self.gap)
             .chain(&self.rule)
             .chain(&self.span)
+            .chain(self.in_order.iter().map(|(p, _)| p))
             .chain(self.unexpressed.iter().map(|(p, _)| p))
     }
 }

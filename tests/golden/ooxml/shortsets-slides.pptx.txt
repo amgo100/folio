@@ -972,10 +972,15 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="457200" y="1131570"/>
+            <a:ext cx="8229600" cy="2438400"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr numCol="2" spcCol="215900">
-            <a:normAutofit/>
+            <a:spAutoFit/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
