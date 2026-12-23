@@ -5071,6 +5071,13 @@ fn report(db: &dyn Db, out: &PageOut) {
                 "a page break falls inside this grid's header rows or directly after them",
                 "the header rows and the row after them do not fit on one page",
             ),
+            Constraint::ClosingLine(span) => (
+                span,
+                codes::BROKEN_KEEP_WITH_NEXT,
+                "a page break separates the line that closes this element from the line above it",
+                "no better break was found; let the rows and blocks above it break, or shorten \
+                 them",
+            ),
         };
         diag::report(
             db,
