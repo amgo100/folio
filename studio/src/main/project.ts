@@ -207,6 +207,38 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
   }
 }
 
+/** What a build reads a file as, by folio-node's kinds, in the command line's words. */
+const READ_AS: Record<string, string> = {
+  content: "a content file", stylesheet: "a stylesheet", data: "a data file", image: "an image", template: "an Office template",
+};
+
+/**
+ * Writes a build's output as `writeProjectFile` does, but never over a file
+ * that a build reads or tries to read (`read`), as `folio build` refuses it
+ * (#1826): by its path, whatever its case, or on disk, through a link on
+ * the way or as the target of a link that a build reads.
+ */
+export async function writeOutput(root: string, path: string, bytes: Uint8Array,
+  read: { path: string; kind: string }[]): Promise<void> {
+  const file = diskPath(root, path);
+  if (!file) throw new Error(`not a path in the project: ${path}`);
+  const folded = (p: string) => p.normalize("NFC").toLowerCase();
+  // Where a file's name stands, through the links to its folder; null
+  // where the folder is not there.
+  const place = (p: string) => realpath(dirname(p)).then((dir) => folded(join(dir, basename(p))), () => null);
+  const output = await place(file);
+  for (const { path: other, kind } of read) {
+    let same = folded(other) === folded(path);
+    const source = diskPath(root, other);
+    if (!same && output !== null && source) {
+      const target = await realpath(source).then(folded, () => null);
+      same = target === output || await place(source) === output;
+    }
+    if (same) throw new Error(`cannot write \`${path}\`: a build reads \`${other}\` as ${READ_AS[kind] ?? "a file"}`);
+  }
+  await writeProjectFile(root, path, bytes);
+}
+
 /**
  * Refuses a file of the project whose folder a link on the way leads out
  * of the project's, as reads refuse it. A folder that is not there is one

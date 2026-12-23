@@ -114,3 +114,48 @@ fn a_formula_s_speech_follows_edits() {
         None
     );
 }
+
+/// What an export must not replace (#1826): each build's own reads, and
+/// what evaluating any build reads, a missing file and one that is an
+/// output of the project too.
+#[test]
+fn the_files_builds_read_are_listed() {
+    let manifest = format!(
+        "{MANIFEST}\n[variants.key]\ntargets = [\"pdf\"]\n\n[formatting]\noverrides-sheet = \"fixes.fsty\"\n"
+    );
+    let mut host = Host::new(&manifest, None).unwrap();
+    host.set_source("main.fsty", "doc { font: \"Source Serif 4\"; }\n")
+        .unwrap();
+    host.set_source("fixes.fsty", "").unwrap();
+    host.set_source(
+        "main.fol",
+        "#include \"part.fol\"\n\n#if variant == \"key\" [#read(\"marks.txt\")]\n\n\
+         #in-variant(\"key\")[#image(\"out/main-notes.pdf\", alt: \"The paper\")]\n",
+    )
+    .unwrap();
+    host.set_source("part.fol", "Text.\n").unwrap();
+    host.set_file("marks.txt", b"12".to_vec()).unwrap();
+
+    let built = host.compile(Some("notes"), "pdf", None).unwrap();
+    let own: Vec<&str> = built.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(own.contains(&"main.fol") && own.contains(&"part.fol"));
+    assert!(!own.contains(&"marks.txt"), "{own:?}");
+
+    let all = host.files_read().unwrap();
+    let kind = |path: &str| {
+        let found: Vec<&str> = all
+            .iter()
+            .filter(|f| f.path == path)
+            .map(|f| f.kind)
+            .collect();
+        assert!(found.len() <= 1, "{all:?}");
+        found.first().copied()
+    };
+    assert_eq!(kind("main.fol"), Some("content"));
+    assert_eq!(kind("part.fol"), Some("content"));
+    assert_eq!(kind("main.fsty"), Some("stylesheet"));
+    assert_eq!(kind("fixes.fsty"), Some("stylesheet"));
+    assert_eq!(kind("marks.txt"), Some("data"));
+    assert_eq!(kind("out/main-notes.pdf"), Some("image"));
+    assert_eq!(kind("folio.toml"), None);
+}

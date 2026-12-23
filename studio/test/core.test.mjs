@@ -78,9 +78,11 @@ class FakeProject {
   pin() { return { pinned: "0.1.0", compiler: "0.0.0", matches: false }; }
   // Whether every build runs the leak check (API 0.2.41).
   checksLeaks() { return true; }
+  // What evaluating every build reads (API 0.2.52).
+  filesRead() { return [{ path: "main.fol", kind: "content" }, { path: "marks.csv", kind: "data" }]; }
   async compileAsync(target, variant) {
     const text = this.text("main.fol");
-    const bad = text.includes("fail");
+    const bad = text.includes("fail") || text.includes("long");
     const leak = text.includes("leak");
     const diagnostics = leak
       ? [{ severity: "error", code: "leak", message: "the answer reaches the paper",
@@ -88,12 +90,15 @@ class FakeProject {
         hints: ["allow it in [leaks]"] }]
       : text.includes("unread")
         ? [{ severity: "warning", code: "leak-unsearched", message: "its text was not read" }]
+      : text.includes("long")
+        ? [{ severity: "error", code: "leak-unsearched", message: "page 3 was not read" }]
         : [{ severity: bad ? "error" : "warning", code: null, message: bad ? "broken" : "careful" }];
     const report = target === "pptx" && !bad && !leak
       ? JSON.stringify({ variant, version: null, target, items: [{ kind: "font", family: "Inter", embedded: false }] })
       : null;
     return { target, variant, version: null, output: bad || leak ? null : bytes(`${target}:${text}`),
-      hasErrors: bad || leak, diagnostics: JSON.stringify(diagnostics), report };
+      hasErrors: bad || leak, diagnostics: JSON.stringify(diagnostics), report,
+      files: [{ path: "main.fol", kind: "content" }, { path: "school.potx", kind: "template" }] };
   }
   // The step editor (API 0.2.17).
   deckSteps(target, variant) { return target === "pptx" ? [{ index: 0, asked: [target, variant] }] : null; }
@@ -696,6 +701,9 @@ test("a window exports the builds where the manifest puts them, and says which c
   const writes = sent.filter((m) => m.type === "export");
   assert.deepEqual(writes.map((m) => m.path), ["out/main-exam.pdf", "out/main-slides.pptx"]);
   assert.equal(new TextDecoder().decode(writes[0].bytes), "pdf:one\ntwo\n");
+  // With what it must not replace: the files this build read, and those any
+  // other build reads (#1826).
+  assert.deepEqual([...new Set(writes[0].read.map((f) => f.path))], ["main.fol", "school.potx", "marks.csv"]);
   // An output is no source: the project's files do not keep it.
   assert.equal(core.panels.store.read("out/main-exam.pdf"), null);
   // One build; an undeclared one says why.
@@ -751,6 +759,15 @@ test("a build that leaks is written nowhere and says what leaked", async () => {
   assert.equal(unread.files[0].path, "out/main-exam.pdf");
   assert.equal(unread.files[0].leaks, "incomplete");
   assert.deepEqual(unread.files[0].leakMessages, ["its text was not read"]);
+  // One that could not be read back whole is an error: nothing is written,
+  // and the leak check is not passed (#1841).
+  const before = sent.filter((m) => m.type === "export").length;
+  a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 7 }, text: "long " }], null);
+  const long = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
+  assert.equal(long.files[0].path, null);
+  assert.equal(long.files[0].leaks, "incomplete");
+  assert.deepEqual(long.files[0].leakMessages, ["page 3 was not read"]);
+  assert.equal(sent.filter((m) => m.type === "export").length, before);
 });
 
 test("a build with errors exports nothing", async () => {
