@@ -1,2 +1,2 @@
-8a706b94a28531e1758b6ca969177861b7834a0812abe15bcb0e86a813de5d10  masters-booklet.docx
+6c42f3495f11e06a84573cdb6c5ee759be1769be17852b2dd43229fcf6be69b0  masters-booklet.docx
 00d8701be6125fa68a2a6d5a644e9f0bbec52cfe338b8375ce54c6d9a9e8ce34  masters-booklet.pdf

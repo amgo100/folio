@@ -412,7 +412,7 @@ pub(super) fn high_lines(
         let Some(&index) = paragraphs.get(&at) else {
             continue;
         };
-        let laid = super::grid::lines(cx).and_then(|l| l.paragraphs.get(index).cloned());
+        let laid = super::grid::lines_of(cx, at).and_then(|l| l.paragraphs.get(index).cloned());
         let (Some(laid), Some(text)) = (laid, cx.collected.paragraphs.get(index)) else {
             continue;
         };
