@@ -66,6 +66,12 @@ fn web_address(address: &str) -> bool {
     }
 }
 
+/// Whether a link may stand in a template: to a web page or an email
+/// address, or to a place in the document (`#name`).
+fn link_allowed(address: &str) -> bool {
+    address.starts_with('#') || web_address(address)
+}
+
 /// An address of the template's as a message shows it: short, and without
 /// control characters.
 fn shown(address: &str) -> String {
@@ -167,7 +173,7 @@ impl Check {
         let linked = |at: &str| refused(part, format!("linked content at `{}`", shown(at)));
         let text = std::str::from_utf8(&part.bytes).map_err(|_| malformed())?;
         let mut reader = quick_xml::Reader::from_str(text);
-        // An element's text, which may be a style sheet's.
+        // A style sheet's text.
         let mut style = String::new();
         let mut in_style = false;
         loop {
@@ -205,9 +211,7 @@ impl Check {
                         let leads = match name {
                             "href" if element == "a" => {
                                 let address = value.trim();
-                                !address.is_empty()
-                                    && !address.starts_with('#')
-                                    && !web_address(address)
+                                !address.is_empty() && !link_allowed(address)
                             }
                             // A list of addresses, and a page.
                             "srcset" | "srcdoc" => !value.trim().is_empty(),
@@ -229,10 +233,12 @@ impl Check {
                         }
                     }
                 }
-                Event::Text(text) => style.push_str(&text.xml10_content()),
-                Event::CData(text) => style.push_str(&text.xml10_content()),
-                Event::GeneralRef(name) => push_reference(&mut style, &name, malformed)?,
-                Event::End(_) => {
+                Event::Text(text) if in_style => style.push_str(&text.xml10_content()),
+                Event::CData(text) if in_style => style.push_str(&text.xml10_content()),
+                Event::GeneralRef(name) if in_style => {
+                    push_reference(&mut style, &name, malformed)?
+                }
+                Event::End(_) if in_style => {
                     if let Some(at) = css_address(&style) {
                         return Err(linked(&at));
                     }
@@ -367,21 +373,25 @@ fn check_encoding(
 /// with no more in it than entities of plain text, which drawing programs
 /// write. Where the drawing uses one is checked there.
 fn plain_doctype(kind: &str) -> bool {
-    let (outer, inner) = kind.split_once('[').unwrap_or((kind, ""));
-    // The last text in quotation marks is the file's address.
-    let mut literals = Vec::new();
-    let mut rest = outer;
-    while let Some(at) = rest.find(['"', '\'']) {
-        let mark = &rest[at..=at];
-        let (literal, after) = rest[at + 1..]
-            .split_once(mark)
-            .unwrap_or((&rest[at + 1..], ""));
-        literals.push(literal);
+    // The last text in quotation marks before the entities is the file's
+    // address.
+    let mut address = None;
+    let mut rest = kind;
+    let inner = loop {
+        let Some(at) = rest.find(['"', '\'', '[']) else {
+            break "";
+        };
+        let (mark, after) = rest[at..].split_at(1);
+        if mark == "[" {
+            break after;
+        }
+        let Some((literal, after)) = after.split_once(mark) else {
+            return false;
+        };
+        address = Some(literal);
         rest = after;
-    }
-    literals
-        .last()
-        .is_none_or(|address| address.starts_with("http://www.w3.org/"))
+    };
+    address.is_none_or(|address| address.starts_with("http://www.w3.org/"))
         && ["<!ATTLIST", "SYSTEM", "PUBLIC", "%"]
             .iter()
             .all(|word| !inner.contains(word))
@@ -527,7 +537,7 @@ fn check_rels(part: &TemplatePart) -> Result<(), TemplateError> {
                 ),
             ));
         }
-        if !web_address(&rel.target) {
+        if !link_allowed(&rel.target) {
             return Err(refused(part, link_to(&rel.target)));
         }
     }
@@ -756,16 +766,27 @@ impl Cx<'_> {
                     return Err(linked(&value));
                 }
                 (Space::Vml, "href") => {
-                    let picture = matches!(element.name.as_str(), "imagedata" | "fill" | "stroke");
+                    // A shape's is a link; any other element's is
+                    // where a picture came from.
+                    let picture = !matches!(
+                        element.name.as_str(),
+                        "shape"
+                            | "shapetype"
+                            | "group"
+                            | "rect"
+                            | "roundrect"
+                            | "oval"
+                            | "line"
+                            | "polyline"
+                            | "arc"
+                            | "curve"
+                            | "image"
+                    );
                     let address = value.trim();
                     if picture && names_file(address) {
                         return Err(linked(address));
                     }
-                    if !picture
-                        && !address.is_empty()
-                        && !address.starts_with('#')
-                        && !web_address(address)
-                    {
+                    if !picture && !address.is_empty() && !link_allowed(address) {
                         return Err(refuse(link_to(address)));
                     }
                 }
@@ -1011,7 +1032,7 @@ fn check_code(code: &str) -> Result<(), String> {
         _ => return Ok(()),
     };
     for address in link_addresses(rest) {
-        if !web_address(&address) {
+        if !link_allowed(&address) {
             return Err(link_to(&address.replace(OBJECT, "…")));
         }
     }
@@ -1292,6 +1313,8 @@ mod tests {
         };
         assert_eq!(of("HTTPS://a.org"), Ok(()));
         assert_eq!(of("mailto:a@b.org"), Ok(()));
+        assert_eq!(of("#top"), Ok(()));
+        assert_eq!(refusal(&field(&instr("HYPERLINK \"#top\""))), None);
         for target in [
             "file:///x",
             "notes.docx",
@@ -1329,6 +1352,7 @@ mod tests {
             r#"<v:imagedata src="data:image/svg+xml,x"/>"#,
             r#"<x:webVideoPr embeddedHtml="&lt;iframe/&gt;"/>"#,
             r#"<v:fill o:althref="//server/x"/>"#,
+            r#"<v:stroke><o:left o:href="http://a.org/x.png"/></v:stroke>"#,
             r#"<v:stroke src="\\server\x"/>"#,
         ] {
             assert!(refusal(bad).is_some(), "{bad}");
@@ -1473,7 +1497,7 @@ mod tests {
             r#"<path id="a"><animate attributeName="x" values="0;1" to="2"/></path>"#,
             r#"<a href="https://a.org/"><text>http://a.org/</text></a>"#,
             "<style>.a { fill: url(#b) }</style>",
-            r"<text>C:\temp &amp; more</text>",
+            r"<text>C:\temp &amp; more, url(http://a.org), &own;</text>",
             "<style>@font-face { src: url(data:font/woff2;base64,AAAA) }</style>",
         ] {
             assert_eq!(of(ok), Ok(()), "{ok}");
@@ -1517,6 +1541,7 @@ mod tests {
             "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><svg>\u{e9}</svg>",
             r#"<!DOCTYPE svg SYSTEM "http://a.org/x.dtd"><svg/>"#,
             r#"<!DOCTYPE svg PUBLIC "http://www.w3.org/x" 'http://a.org/x.dtd'><svg/>"#,
+            r#"<!DOCTYPE svg PUBLIC "http://www.w3.org/[" "http://a.org/x.dtd"><svg/>"#,
             r#"<!DOCTYPE svg [<!ATTLIST image href CDATA "http://a.org/x.png">]><svg/>"#,
             r#"<!DOCTYPE svg [<!ENTITY % p SYSTEM "http://a.org/x">%p;]><svg/>"#,
         ] {
