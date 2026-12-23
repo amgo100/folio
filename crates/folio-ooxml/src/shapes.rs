@@ -635,7 +635,34 @@ impl Label {
     /// holds no line break, is not turned, and has its baseline.
     fn on_one_line(&self) -> bool {
         let breaks = |p: &Piece| matches!(p, Piece::Run { text, .. } if text.contains('\n'));
-        !self.wraps && self.turns % 4 == 0 && self.baseline > 0 && !self.pieces.iter().any(breaks)
+        !self.wraps
+            && self.turns.is_multiple_of(4)
+            && self.baseline > 0
+            && !self.pieces.iter().any(breaks)
+    }
+
+    /// How far below its box's top the baseline of the line Word sets it on
+    /// is to stand: Folio's. A formula of several lines is an array in
+    /// Word, centred on the formula's axis, a quarter of its size above the
+    /// baseline, where Folio's baseline is its first line's.
+    fn word_baseline(&self) -> i64 {
+        let several = |p: &Piece| {
+            matches!(p, Piece::Math { math, .. }
+                if math.line.is_none() && math.formula.lines().len() > 1)
+        };
+        match self.pieces.iter().any(several) {
+            true => self.height / 2 + self.size() / 4,
+            false => self.baseline,
+        }
+    }
+
+    /// Its largest font size, in EMU.
+    fn size(&self) -> i64 {
+        let look = |p: &Piece| match p {
+            Piece::Run { look, .. } | Piece::Math { look, .. } => look.size,
+        };
+        // From hundredths of a point.
+        i64::from(self.pieces.iter().map(look).max().unwrap_or(0)) * 127
     }
 
     /// The line Word sets a label that is no shape's own text on, exactly
@@ -653,12 +680,9 @@ impl Label {
         if !self.on_one_line() {
             return None;
         }
-        let look = |p: &Piece| match p {
-            Piece::Run { look, .. } | Piece::Math { look, .. } => look.size,
-        };
-        // From hundredths of a point.
-        let size = i64::from(self.pieces.iter().map(look).max().unwrap_or(0)) * 127;
-        let (above, below) = (self.baseline, (self.height - self.baseline).max(0));
+        let size = self.size();
+        let above = self.word_baseline();
+        let below = (self.height - above).max(0);
         let (above, below) = match self.has_math() {
             true => (above * 5 / 4 + size / 4, below * 5 / 4 + size / 4),
             false => (above.max(size * 9 / 10), below.max(size * 3 / 10)),
@@ -1398,7 +1422,7 @@ fn label_box(label: &Label, flavour: Flavour) -> (Pt, (i64, i64)) {
         let baseline = line * TWIP * 4 / 5;
         // A line's spacing is whole twentieths of a point: less than one is
         // no reason to move the box.
-        let up = baseline - label.baseline;
+        let up = baseline - label.word_baseline();
         let up = if up.abs() < TWIP { 0 } else { up };
         at.1 -= up;
         size.1 = (size.1 + up).max(baseline + below).max(line * TWIP);

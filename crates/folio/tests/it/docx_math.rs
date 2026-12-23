@@ -194,6 +194,26 @@ fn a_drawings_label_has_a_box_as_tall_as_word_sets_it() {
 }
 
 #[test]
+fn a_drawings_label_of_several_lines_has_room_above_its_middle() {
+    // Word sets a formula of several lines centred on its axis, not with
+    // the baseline of its first line (D-1900-1).
+    let world = world(
+        "draw { export-as: native; font-size: 11pt; }\n",
+        "#draw(width: 6cm, alt: \"Lines\")[\
+         #arrow((0, 0), (4, 0), label: $a = 1 \\ b = 2 \\ c = 3$)\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let label = document.split("<wps:cNvSpPr txBox=\"1\"/>").nth(1);
+    let label = label.expect(&document);
+    let line = label.split("w:line=\"").nth(1).expect(label);
+    let line: f64 = line[..line.find('"').unwrap()].parse().unwrap();
+    assert!(label.contains("m:eqArr"), "{label}");
+    // Three lines of 13pt or so: half of them, and the axis's height.
+    assert!(line / 20.0 * 0.8 > 22.0, "{line}: {label}");
+}
+
+#[test]
 fn inline_formulas_take_the_format_of_their_text() {
     // A formula in coloured, larger, bold text has that colour, size and
     // weight on its runs, beside the math font, as the text's runs have
