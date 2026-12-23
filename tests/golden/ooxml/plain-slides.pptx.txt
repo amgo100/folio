@@ -1596,7 +1596,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="1737360" y="640080"/>
-            <a:ext cx="9326880" cy="863249"/>
+            <a:ext cx="9326880" cy="908969"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
