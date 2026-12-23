@@ -799,7 +799,8 @@ fn write_boxed_paragraph(
 ) -> Result<(), Error> {
     w.start("w:p", &[]);
     write_paragraph_props(w, paragraph);
-    for inline in &paragraph.content {
+    let alone = super::body::alone_on_lines(&paragraph.content);
+    for (at, inline) in paragraph.content.iter().enumerate() {
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
@@ -825,6 +826,9 @@ fn write_boxed_paragraph(
                 parts.run_logged(mark.text.clone(), mark.provenance);
             }
             Inline::Math(math) => {
+                if alone.contains(&at) {
+                    super::body::write_beside(w, math);
+                }
                 if let Some(text) = super::body::write_math(w, math) {
                     parts.run_logged(text, math.provenance);
                 }

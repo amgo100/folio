@@ -222,11 +222,10 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
     assert_eq!(sides[4], [None, None, None]);
     assert_eq!(sides[5], [None, None]);
     // Of a column, the cell that is as wide as it.
-    // Word centres a formula alone in its cell, which gives on both sides.
+    // A formula alone in its cell stands where text does (D-1892-1).
     let (left, right) = sides[6][0].unwrap();
-    assert!(left == right && left < full, "{left} {right}");
+    assert!(left == full && right < full, "{left} {right}");
     assert_eq!(sides[6][2], None);
-    // Beside text it goes with the text, which stays where it is.
     let (left, right) = sides[7][0].unwrap();
     assert!(left == full && (40..70).contains(&right), "{left} {right}");
     // The columns are those of the same grid without a formula's allowance.
