@@ -242,7 +242,7 @@ fn right_to_left_items_keep_their_markers_in_the_line_and_no_gutter() {
 }
 
 #[test]
-fn an_element_whose_template_places_its_number_has_no_gutter() {
+fn an_element_with_a_template_has_no_gutter() {
     // The template says where the number stands (D-1924-1).
     let left = |template: &str| {
         let w = world(
@@ -260,6 +260,9 @@ fn an_element_whose_template_places_its_number_has_no_gutter() {
         left("body: grid(counter(), slot(), columns: 30pt 1fr);"),
         30.0
     ));
-    // One that shows no number keeps it.
-    assert!(close(left("body: box(slot());"), 20.0));
+    // Nor one that shows no number, as no marker is set.
+    assert!(close(left("body: box(slot());"), 0.0));
+    // A backdrop alone leaves the content, and its gutter, as they are.
+    let backdrop = "backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%)));";
+    assert!(close(left(backdrop), 20.0));
 }

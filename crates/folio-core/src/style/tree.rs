@@ -1762,19 +1762,9 @@ impl<'a> Walker<'a> {
             }
             Child::Part(..) => None,
         };
-        // The gutter of a marker that hangs goes with the marker, which an
-        // element whose template places its number does not have (SPEC §4.5,
-        // D-1924-1). The document's own marker hangs in none.
-        let position = style.value(&self.cascade.properties, builtin_id!("marker-position"));
-        let gutter = match position {
-            Some(folio_component::Value::Keyword(k)) => k.as_str() == "hanging",
-            Some(folio_component::Value::Array(_)) => true,
-            _ => false,
-        };
-        let style = match (&template, &self.root_style) {
-            (Some(template), Some(root)) if gutter && template.numbers() => {
-                self.styler
-                    .adopt(&style, root, &[builtin_id!("marker-position")])
+        let style = match child {
+            Child::Element(element) if self.gutter_void(element, &style) => {
+                self.styler.reset(&style, builtin_id!("marker-position"))
             }
             _ => style,
         };
@@ -1828,6 +1818,39 @@ impl<'a> Walker<'a> {
         block.node.clone()
     }
 
+    /// Whether the gutter that `style` hangs an element's marker in holds
+    /// nothing: a template with a body sets no marker, and says itself where
+    /// what it shows stands, the number too (SPEC §4.5, §5.3, D-1924-1). So
+    /// it is in a variant that keeps the element's space alone.
+    fn gutter_void(&self, element: &Element, style: &ComputedStyle) -> bool {
+        let cascade = self.cascade;
+        let hangs = match style.value(&cascade.properties, builtin_id!("marker-position")) {
+            Some(folio_component::Value::Keyword(k)) => k.as_str() == "hanging",
+            Some(folio_component::Value::Array(_)) => true,
+            _ => false,
+        };
+        hangs
+            && self
+                .template_name(style)
+                .and_then(|name| {
+                    template::choose(&cascade.templates, &element.name, name.as_deref())
+                })
+                .is_some_and(|template| template.has_body())
+    }
+
+    /// The name of the template that `style` asks for, `None` inside for the
+    /// default one; `None` where it asks for none.
+    fn template_name(&self, style: &ComputedStyle) -> Option<Option<EcoString>> {
+        match style.value(&self.cascade.properties, builtin_id!("template")) {
+            // Most builds have no templates: `auto` asks for none then.
+            Some(folio_component::Value::Auto) | None if self.cascade.templates.is_empty() => None,
+            Some(folio_component::Value::Auto) | None => Some(None),
+            Some(folio_component::Value::Keyword(name)) => Some(Some(name.as_str().into())),
+            Some(folio_component::Value::Str(name)) => Some(Some(name.clone())),
+            Some(_) => None,
+        }
+    }
+
     /// The render template of an element whose style is `style`, expanded
     /// (SPEC §5.3): the one its computed `template` chooses, if any.
     fn template(
@@ -1856,16 +1879,7 @@ impl<'a> Walker<'a> {
         if !shown {
             return None;
         }
-        let name: Option<EcoString> = match style.value(props, builtin_id!("template")) {
-            // Most builds have no templates: `auto` asks for none then.
-            Some(folio_component::Value::Auto) | None if cascade.templates.is_empty() => {
-                return None;
-            }
-            Some(folio_component::Value::Auto) | None => None,
-            Some(folio_component::Value::Keyword(name)) => Some(name.as_str().into()),
-            Some(folio_component::Value::Str(name)) => Some(name.clone()),
-            Some(_) => return None,
-        };
+        let name = self.template_name(style)?;
         let Some(chosen) = template::choose(&cascade.templates, &element.name, name.as_deref())
         else {
             if let Some(name) = name

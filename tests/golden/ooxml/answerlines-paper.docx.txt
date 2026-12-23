@@ -254,6 +254,7 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="510" w:lineRule="exact"/>
+        <w:ind w:left="153" w:right="153"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -396,7 +397,7 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="387" w:lineRule="exact"/>
-        <w:ind w:right="124"/>
+        <w:ind w:left="153" w:right="154"/>
       </w:pPr>
     </w:p>
     <w:tbl>

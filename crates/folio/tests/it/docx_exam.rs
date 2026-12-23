@@ -806,7 +806,9 @@ fn a_part_s_text_and_answer_lines_start_past_its_number_s_column() {
         );
         for line in &paragraphs[part + 1..][..lines] {
             assert!(line.contains("<w:between "), "{line}");
-            assert_eq!(indents(line), (level * COLUMN, 0), "{line}");
+            // Word draws the rule 1.5pt past each end of the paragraph.
+            assert_eq!(indents(line), (level * COLUMN + 30, 0), "{line}");
+            assert!(line.contains("w:right=\"3"), "{line}");
         }
     }
 }

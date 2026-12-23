@@ -61,8 +61,9 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 // Word numbers (1, (a), (i)): a question's number stands beside its body
 // as its default template sets it, and a part is a numbered paragraph, its
 // text and answer space indented past its number as far as the number's
-// column of its template is wide, rather than the grid of its template. The component maps them to Word itself (SPEC §13.1),
-// and names Word styles for teachers to restyle them by.
+// column of its template is wide, rather than the grid of its template. The
+// component maps them to Word itself (SPEC §13.1), and names Word styles
+// for teachers to restyle them by.
 @target docx {
   part { template: none; marker-position: hanging 9mm; }
   question { export-name: "Question"; }

@@ -146,6 +146,10 @@ pub(super) type Around = ((usize, usize, styles::CellEdges), Hang);
 /// twentieths of a point.
 pub(super) const MAX_LINE: u32 = 31_680;
 
+/// How far past the text of a paragraph Word draws its borders at each
+/// side, in twentieths of a point (measured, #1884, #1924).
+const PAST_TEXT: i32 = 30;
+
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
@@ -810,7 +814,14 @@ impl<'a> Cx<'a> {
             return false;
         };
         let breakable = rules.breakable || answer && self.space_breakable(block);
+        let first = self.drafts.len();
         self.empty_lines(block, rules.count as u32, breakable);
+        // Their rules end where layout ends them. Over the lines of an
+        // answer they stand under text, which has the same place as those
+        // below it ([`super::overlay`]).
+        if rules.stroke.is_some() {
+            self.drawn_past.extend(first..self.drafts.len());
+        }
         true
     }
 
@@ -3220,6 +3231,13 @@ pub(super) fn finish(
     // Blocks narrower than their column, indented to their boxes.
     if let Some(pages) = pages {
         fit(cx, &mut drafts, pages);
+    }
+    for draft in std::mem::take(&mut cx.drawn_past) {
+        let draft = &mut drafts[draft];
+        let (start, end) = cx.styles.sides(&draft.style);
+        let format = &mut draft.format;
+        format.indent_start = Some(format.indent_start.unwrap_or(start) + PAST_TEXT);
+        format.indent_end = Some(format.indent_end.unwrap_or(end) + PAST_TEXT);
     }
     for draft in std::mem::take(&mut cx.apart) {
         let draft = &mut drafts[draft];

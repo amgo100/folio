@@ -40,6 +40,8 @@ const SPACE: f64 = 0.3;
 #[derive(Debug)]
 pub(super) struct Over<'a> {
     block: &'a TextBlock,
+    /// Where the lines that nothing stands on start and end.
+    place: super::numbering::Place,
     /// How many blocks are open around what is directly in it.
     depth: usize,
     space: &'a SpaceHeight,
@@ -136,6 +138,7 @@ impl<'a> Cx<'a> {
         let breakable = rules.breakable || self.space_breakable(block);
         self.over.push(Over {
             block,
+            place: self.place,
             depth: self.enclosing.len(),
             bare: false,
             space,
@@ -199,11 +202,15 @@ impl<'a> Cx<'a> {
         let lines = above.saturating_sub(over.taken);
         over.taken += lines;
         let (block, breakable, bare) = (over.block, over.breakable, over.bare);
+        let lines_at = over.place;
         if bare || lines == 0 {
             return;
         }
         let first = self.drafts.len();
+        // Not where a list on the lines below them does.
+        let place = std::mem::replace(&mut self.place, lines_at);
         self.empty_lines(block, lines, breakable);
+        self.place = place;
         for draft in &mut self.drafts[first..] {
             // The spaces of the blocks in the space are not in it.
             draft.format.space_before = Some(0);
