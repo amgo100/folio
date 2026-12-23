@@ -2073,47 +2073,47 @@
   <Relationship Id="rId22" Target="media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-34191 bytes, sha256 2a2da31e688db0e8a9090f88afffa9734e00c5a89bbc74ab3250d0e6e09e6cce
+13148 bytes, sha256 67271ff2369774cf432de105a3b944337c11d4ff01a69b3f61bdd9f9864bf27f
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 454 bytes, sha256 2ec4894baf32f02402551eb66abaee41e1d536885c8aa84fcbbb36043c23ad94
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-268 bytes, sha256 30cef4070710119881515c48867b72ca917c00432fa1b66602056486a9813761
+152 bytes, sha256 1897a8c8efee5cd29616d2ab365b6a767aa43d55876188eac985c41e2273fab2
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 251 bytes, sha256 c8896c9dd8692dbdfd42e8e835260a8218525c16d8cf7be4e6864e92b385a848
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-318 bytes, sha256 52f4c6a6d9e9be714a50dcc1577087300052c4806f9e2868394234db1e2c0a19
+175 bytes, sha256 658e7f81180796e4298beb73d6925256bac7c670362881efab6edabb0526571a
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 282 bytes, sha256 7032d57325c5fafb8f55416c8fd67561e8e2f0aae0a7a50e1da82fca33f70e66
 == word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-313 bytes, sha256 39bd99526a6552e8bb97bda4dfb9d25819d2176688f0cb3bea349629e353ec2e
+171 bytes, sha256 480ca63aaccb84177ac3fc41663e2193dc8181b9cddcc2cd4a5ee7c63469d12c
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 285 bytes, sha256 fab26ab45414032efb0a1b94bde107af13cb6daf99d2d60707095651cff7cc06
 == word/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-310 bytes, sha256 4a1a7f3cae50981c2f395849cb6942b67cd149703dfbf8a647d743182c55321c
+170 bytes, sha256 d99610e0f99642eac5af96accca18fac8e99706e65ad892765aa19d2c805dbcc
 == word/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 279 bytes, sha256 395fc3b9ab79cdfd9551c1be55b9f2c5496b267169dd0cbb04653a5b7c5f28ff
 == word/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-312 bytes, sha256 8cabe5d4b22c3df482b3555bb949042b86c1b0da0a89831b26a45bc98aad855a
+169 bytes, sha256 8dde3a2bee182660fbe3baf334bde648e1d1e378225e4071303a17d8f915f9ce
 == word/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 282 bytes, sha256 7a2469999236f1316a145a4f0c00c2cca29a197d2161e911d5ecd8026c1a0ac3
 == word/media/image7.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-2061 bytes, sha256 fe2c5b4f116e2c6bb00a9a44543a938b9fa680664c5fd5560563f5d86fc59b60
+731 bytes, sha256 00dfe5f490a6df760660f71e29495f63dea7559576b2c9d19ec483cd8e0b6fd4
 == word/media/image7.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 419 bytes, sha256 8d2e22ed68b927b3ccb4578a2bb78d6c46a1090586610b9471ba155e99375824
 == word/media/image8.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-538 bytes, sha256 bef9557578aa1b252f974cf5e8c50e80d49a711fbab5cb3785e5ab4c3f1134c2
+189 bytes, sha256 eb1b4c0ec48770382744ac018ba06bc996875cce424bcb10e9ce29ef761532a1
 == word/media/image8.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 227 bytes, sha256 7422d57c8fe9c7f7214165e960a9dc8e1fb22a9add90c709fad5d0a72d748c3e
 == word/media/image9.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4382 bytes, sha256 699260fb14380cdadfa09dbdcbbfb62af17d9ebc45c4d503118bf8f41f2b07fa
+1770 bytes, sha256 218c39c316e89cfbf9dbfd268f399d352934641cb4cf337ac92f68f0cfb5404f
 == word/media/image9.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 8533 bytes, sha256 86782e14df32c12554383e8d3d2930cbee5f5b7e4397ceba531cd04992e6a37d
 == word/media/image10.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-538 bytes, sha256 bef9557578aa1b252f974cf5e8c50e80d49a711fbab5cb3785e5ab4c3f1134c2
+189 bytes, sha256 eb1b4c0ec48770382744ac018ba06bc996875cce424bcb10e9ce29ef761532a1
 == word/media/image10.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 227 bytes, sha256 77165cbd55b8e61346736e2ebb581ba8a91eb27914f0c681cea536e5ee787463
 == word/media/image11.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4310 bytes, sha256 97b38b6f7b71d427827a20538942b05402ebd94ecd20156a3daec7c00c753be9
+1813 bytes, sha256 df31ef8ff45e0fe2d9699134195ac8294ef0381e9e8dda81a14972384e4f3331
 == word/media/image11.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 8687 bytes, sha256 9eb73a652c83b412a71ecca3426dac17b9cdf7134f991732096978d0809ffdd2
 == word/footer1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -2397,11 +2397,11 @@
   <Relationship Id="rId4" Target="media/image13.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == word/media/image12.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-298 bytes, sha256 67e15c9926428e0f81abd004bf3360bf03e74ba25e091c555a174a00bfc96657
+185 bytes, sha256 08a0ca578ff7b819ab90d5ae6821d5a4e564b45c0a44795f3915968ff8acd364
 == word/media/image12.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 253 bytes, sha256 bd064d52fae8266615baf3c9140f2f2a8e5baffb3538df90217e86cf025b0ef0
 == word/media/image13.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-7673 bytes, sha256 83050a79194cce53bf06cf77f0acfd61faab8e9bf607ff0e4ddec8e08b0b0f9b
+3364 bytes, sha256 d14b1b7de80ea3fe045c7bc50bd6640bd0562bf77ef0cde1bdc062ceb340216e
 == word/media/image13.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 9092 bytes, sha256 84c7c64708e6799ae6c00dc57dcba53ebea32ba135402a238460211497912581
 == word/footer2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)

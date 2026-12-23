@@ -7,6 +7,9 @@
 //! module stores both, once per distinct image, and writes the `a:blip`
 //! that names them.
 
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, LazyLock};
+
 use crate::opc::{Error, Package, PartId, RelId, content_type, rel_type};
 use crate::xml::XmlWriter;
 
@@ -22,8 +25,58 @@ pub enum Image {
         /// The SVG file.
         svg: Vec<u8>,
         /// Its rendering as a PNG file.
-        fallback: Vec<u8>,
+        fallback: Fallback,
     },
+}
+
+/// Bytes made when they are first read.
+pub type Later = Arc<LazyLock<Vec<u8>, Box<dyn FnOnce() -> Vec<u8> + Send>>>;
+
+/// The PNG file of an SVG drawing's fallback, made when it is first read,
+/// on any thread, and kept: drawing and compressing it takes most of the
+/// time of writing a picture, so a caller may have it made in the
+/// background meanwhile (D-1907-2).
+#[derive(Clone)]
+pub struct Fallback(Later);
+
+impl Fallback {
+    /// The file, which this waits for where another thread is making it.
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<Later> for Fallback {
+    fn from(later: Later) -> Self {
+        Self(later)
+    }
+}
+
+impl From<Vec<u8>> for Fallback {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(Arc::new(LazyLock::new(Box::new(move || bytes))))
+    }
+}
+
+/// The same bytes; two of one origin are equal without being made.
+impl PartialEq for Fallback {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.bytes() == other.bytes()
+    }
+}
+
+impl Eq for Fallback {}
+
+impl Hash for Fallback {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.bytes().hash(state);
+    }
+}
+
+impl std::fmt::Debug for Fallback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Fallback").field(&self.bytes()).finish()
+    }
 }
 
 /// The parts of an image in a package.
@@ -98,7 +151,7 @@ impl Media {
                 raster: package.add_part(
                     &format!("{folder}/image{n}.png"),
                     content_type::PNG,
-                    fallback.clone(),
+                    fallback.bytes().to_vec(),
                 )?,
                 svg: Some(package.add_part(
                     &format!("{folder}/image{n}.svg"),
@@ -155,6 +208,25 @@ pub fn write_blip(w: &mut XmlWriter, ids: &BlipIds) {
 mod tests {
     use super::*;
 
+    /// A fallback is made once, when its bytes are first read, and one kept
+    /// twice is equal to itself unmade (D-1907-2).
+    #[test]
+    fn a_fallback_is_made_when_read() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let made = Arc::new(AtomicUsize::new(0));
+        let count = made.clone();
+        let later: Later = Arc::new(LazyLock::new(Box::new(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            b"png".to_vec()
+        })));
+        let fallback = Fallback::from(later);
+        assert!(fallback == fallback.clone());
+        assert_eq!(made.load(Ordering::Relaxed), 0);
+        assert_eq!(fallback, Fallback::from(b"png".to_vec()));
+        assert_ne!(fallback, Fallback::from(b"other".to_vec()));
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+    }
+
     #[test]
     fn stores_each_image_once() {
         let mut pkg = Package::new();
@@ -164,7 +236,7 @@ mod tests {
         let mut media = Media::new("/word/media");
         let svg = Image::Svg {
             svg: b"<svg/>".to_vec(),
-            fallback: b"png".to_vec(),
+            fallback: b"png".to_vec().into(),
         };
         let a = media.add(&mut pkg, &svg).unwrap();
         let b = media.add(&mut pkg, &Image::Png(b"png".to_vec())).unwrap();

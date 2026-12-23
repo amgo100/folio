@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
@@ -159,7 +159,12 @@ impl ExportKey {
 
 /// A box exported ([`Cache::export`]): its SVG drawing and PNG fallback,
 /// or `None` where it cannot be exported.
-pub type Exported = Option<Arc<(Vec<u8>, Vec<u8>)>>;
+pub type Exported = Option<Arc<(Vec<u8>, LaterBytes)>>;
+
+/// Bytes made when they are first read, on any thread, and kept: the
+/// fallback of a box exported, which the writers have made in the
+/// background (D-1907-2).
+pub type LaterBytes = Arc<LazyLock<Vec<u8>, Box<dyn FnOnce() -> Vec<u8> + Send>>>;
 
 /// The fonts of text in SVG images that an export read, by identity: the
 /// font database the writer was given, or `None` for none.

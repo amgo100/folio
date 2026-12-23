@@ -565,7 +565,7 @@ const BODY: &str = "A ball leaves the ground at 12 m/s & 50° <above> the horizo
 fn svg() -> Image {
     Image::Svg {
         svg: br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18" fill="#2563EB"/></svg>"##.to_vec(),
-        fallback: PNG.to_vec(),
+        fallback: PNG.to_vec().into(),
     }
 }
 

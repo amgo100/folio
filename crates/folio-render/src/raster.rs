@@ -255,19 +255,30 @@ pub fn render_overlay(
     Ok(to_image(&pixmap))
 }
 
+/// The size in pixels of the image [`render`] makes of a display list at a
+/// scale.
+///
+/// # Errors
+///
+/// As [`render`].
+pub(crate) fn size(list: &DisplayList, scale: f32) -> Result<(u32, u32), RenderError> {
+    let width = (list.width * scale).ceil();
+    let height = (list.height * scale).ceil();
+    let side = |v: f32| (v >= 1.0 && v <= MAX_SIDE as f32).then_some(v as u32);
+    match (side(width), side(height)) {
+        (Some(w), Some(h)) => Ok((w, h)),
+        _ => Err(RenderError::Size(width, height)),
+    }
+}
+
 fn draw_list(
     list: &DisplayList,
     fonts: &dyn Fonts,
     outlines: &mut Outlines,
     options: &Options,
 ) -> Result<sk::Pixmap, RenderError> {
-    let width = (list.width * options.scale).ceil();
-    let height = (list.height * options.scale).ceil();
-    let side = |v: f32| (v >= 1.0 && v <= MAX_SIDE as f32).then_some(v as u32);
-    let (Some(w), Some(h)) = (side(width), side(height)) else {
-        return Err(RenderError::Size(width, height));
-    };
-    let mut pixmap = sk::Pixmap::new(w, h).ok_or(RenderError::Size(width, height))?;
+    let (w, h) = size(list, options.scale)?;
+    let mut pixmap = sk::Pixmap::new(w, h).ok_or(RenderError::Size(w as f32, h as f32))?;
     if let Some(color) = options.background {
         pixmap.fill(sk::Color::from_rgba8(color.r, color.g, color.b, color.a));
     }
@@ -350,6 +361,110 @@ fn to_image(pixmap: &sk::Pixmap) -> Image {
         width: pixmap.width(),
         height: pixmap.height(),
         rgba,
+    }
+}
+
+/// Renders a display list, without a background, to a PNG file with
+/// [`render`]'s pixels: the fallback of a picture in an Office file.
+///
+/// A drawing has few colours, so its file has a palette where they are at
+/// most 256: a quarter of the bytes to compress, in about a fifth of the
+/// time, for a file about half the size (D-1907-1). Any other is compressed as RGBA at the balanced level
+/// (D-1033-1).
+///
+/// # Errors
+///
+/// As [`render`], and when the encoder fails, which it does only for an
+/// image whose pixels do not match its size.
+pub(crate) fn render_png(
+    list: &DisplayList,
+    fonts: &dyn Fonts,
+    outlines: &mut Outlines,
+    scale: f32,
+) -> Result<Vec<u8>, RenderError> {
+    let options = Options {
+        scale,
+        background: None,
+    };
+    let pixmap = draw_list(list, fonts, outlines, &options)?;
+    match Indexed::of(pixmap.pixels()) {
+        Some(indexed) => indexed.png(pixmap.width(), pixmap.height()),
+        None => to_image(&pixmap).png_at(png::Compression::Balanced),
+    }
+}
+
+/// Pixels as places in a palette of at most 256 colours.
+struct Indexed {
+    /// The colours, transparent first, then in the order the pixels first
+    /// have them.
+    palette: Vec<sk::PremultipliedColorU8>,
+    /// Each pixel's place in the palette.
+    pixels: Vec<u8>,
+}
+
+impl Indexed {
+    /// `None` where the pixels have more than 256 colours, transparent
+    /// among them whether or not one has it.
+    fn of(pixels: &[sk::PremultipliedColorU8]) -> Option<Self> {
+        const CLEAR: sk::PremultipliedColorU8 = sk::PremultipliedColorU8::TRANSPARENT;
+        /// The pixels passed over at once where all are transparent, as
+        /// nearly all of a drawing's are.
+        const RUN: usize = 16;
+        let bits = |p: &sk::PremultipliedColorU8| {
+            u32::from_le_bytes([p.red(), p.green(), p.blue(), p.alpha()])
+        };
+        let mut palette = vec![CLEAR];
+        let mut places = HashMap::from([(bits(&CLEAR), 0u8)]);
+        // The colour of the pixel before, which most have too.
+        let mut last = (CLEAR, 0u8);
+        let mut out = vec![0u8; pixels.len()];
+        for (from, to) in pixels.chunks(RUN).zip(out.chunks_mut(RUN)) {
+            if from.iter().fold(0, |all, p| all | bits(p)) == 0 {
+                continue;
+            }
+            for (&pixel, to) in from.iter().zip(to) {
+                if pixel != last.0 {
+                    let place = match places.get(&bits(&pixel)) {
+                        Some(&place) => place,
+                        None => {
+                            let place = u8::try_from(palette.len()).ok()?;
+                            palette.push(pixel);
+                            places.insert(bits(&pixel), place);
+                            place
+                        }
+                    };
+                    last = (pixel, place);
+                }
+                *to = last.1;
+            }
+        }
+        Some(Self {
+            palette,
+            pixels: out,
+        })
+    }
+
+    /// The pixels as a PNG file with a palette, whose colours are
+    /// demultiplied as [`to_image`] does.
+    fn png(&self, width: u32, height: u32) -> Result<Vec<u8>, RenderError> {
+        let colors = self.palette.iter().map(|p| p.demultiply());
+        let (rgb, alpha): (Vec<_>, Vec<_>) = colors
+            .map(|c| ([c.red(), c.green(), c.blue()], c.alpha()))
+            .unzip();
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_color(png::ColorType::Indexed);
+        encoder.set_palette(rgb.concat());
+        encoder.set_trns(alpha);
+        encoder.set_compression(png::Compression::Balanced);
+        // Filters predict colours, which places in a palette are not.
+        encoder.set_filter(png::Filter::NoFilter);
+        let err = |e: png::EncodingError| RenderError::Png(e.to_string());
+        let mut writer = encoder.write_header().map_err(err)?;
+        writer.write_image_data(&self.pixels).map_err(err)?;
+        writer.finish().map_err(err)?;
+        Ok(out)
     }
 }
 
@@ -575,6 +690,33 @@ impl Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fallback has the pixels `render` draws, whether its colours fit a
+    /// palette or not (D-1907-1).
+    #[test]
+    fn a_palette_keeps_the_pixels() {
+        let row = |colors: u16| {
+            // A blank stretch, `colors` colours of all alphas but none
+            // transparent, and the first again.
+            let color = |n: u16| {
+                let a = u8::try_from(255 - n % 255).unwrap();
+                let green = if n < 255 { a } else { 0 };
+                sk::PremultipliedColorU8::from_rgba(a / 3, green, a, a).unwrap()
+            };
+            let blank = std::iter::repeat_n(sk::PremultipliedColorU8::TRANSPARENT, 37);
+            let pixels: Vec<_> = blank.chain((0..colors).map(color)).collect();
+            let width = u32::try_from(pixels.len()).unwrap();
+            let mut pixmap = sk::Pixmap::new(width, 1).unwrap();
+            pixmap.pixels_mut().copy_from_slice(&pixels);
+            pixmap
+        };
+        let most = row(255);
+        let indexed = Indexed::of(most.pixels()).unwrap();
+        assert_eq!(indexed.palette.len(), 256);
+        let png = indexed.png(most.width(), 1).unwrap();
+        assert_eq!(Image::from_png(&png).unwrap(), to_image(&most));
+        assert!(Indexed::of(row(256).pixels()).is_none());
+    }
 
     /// `to_image` copies blank and opaque pixels without demultiplying
     /// them: every pixel it gives is what `demultiply` gives (#1390).

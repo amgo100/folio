@@ -12242,35 +12242,68 @@ pub(crate) fn export_box(
             .map(|id| (id, face(id)))
             .collect(),
     };
+    let faces = key.faces.clone();
     let exported = db.layout_cache().export(key, read, || {
         #[cfg(test)]
         EXPORTS.with(|n| n.set(n.get() + 1));
         // The export reads the fonts of text in SVG images it is keyed by
         // and no others, so that a hit and a miss read the same queries.
         let fonts = Keyed {
-            fonts,
+            faces,
             svg: svg.flatten(),
         };
-        folio_render::export(fragment, alt, &fonts, outlines, &options)
-            .ok()
-            .map(|exported| Arc::new((exported.svg, exported.png)))
+        let (svg, fallback) =
+            folio_render::export_svg(fragment, alt, &fonts, outlines, &options).ok()?;
+        let png = made_ahead(move || {
+            fallback
+                .png(&fonts, &mut folio_render::Outlines::default())
+                .expect("a fallback of a size checked is written")
+        });
+        Some(Arc::new((svg, png)))
     });
     exported.map(|exported| Image::Svg {
         svg: exported.0.clone(),
-        fallback: exported.1.clone(),
+        fallback: exported.1.clone().into(),
     })
 }
 
-/// A writer's fonts with the fonts of text in SVG images that an export
-/// is keyed by ([`export_box`]).
-struct Keyed<'a> {
-    fonts: &'a dyn folio_render::Fonts,
+/// Bytes made on another thread of the caller's `rayon` pool while the
+/// caller goes on, or by the first to read them where no thread has begun
+/// (D-1907-2). `make` must be pure and wait for nothing, so that whoever
+/// reads the bytes waits for work that goes on. With one thread nothing is
+/// handed over, which also keeps the work on the thread that the
+/// instruction-count benchmarks measure.
+fn made_ahead(make: impl FnOnce() -> Vec<u8> + Send + 'static) -> folio_core::layout::LaterBytes {
+    use std::sync::{Arc, LazyLock};
+    let later: folio_core::layout::LaterBytes = Arc::new(LazyLock::new(Box::new(make)));
+    if rayon::current_num_threads() > 1 {
+        let ahead = later.clone();
+        rayon::spawn(move || {
+            // A panic is for the reader, whose read panics too.
+            let make = std::panic::AssertUnwindSafe(|| {
+                LazyLock::force(&ahead);
+            });
+            let _ = std::panic::catch_unwind(make);
+        });
+    }
+    later
+}
+
+/// The faces and the fonts of text in SVG images that an export is keyed
+/// by ([`export_box`]).
+struct Keyed {
+    faces: Vec<(folio_component::FontId, Option<folio_fonts::Font>)>,
     svg: Option<std::sync::Arc<folio_render::fontdb::Database>>,
 }
 
-impl folio_render::Fonts for Keyed<'_> {
+impl folio_render::Fonts for Keyed {
     fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        self.fonts.font(id)
+        let at = self.faces.binary_search_by_key(&id, |(id, _)| *id).ok()?;
+        let font = self.faces[at].1.as_ref()?;
+        Some(folio_render::FontBytes {
+            data: font.data(),
+            index: font.index(),
+        })
     }
 
     fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
