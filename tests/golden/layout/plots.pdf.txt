@@ -126,7 +126,7 @@ page 1 595.28 × 841.89, 12 line(s)
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "18"
               box (3.90, 17.73) 9.00 × 12.34 main.fol:8:2 baselines 9.32..9.32
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
-              box (0.00, 0.00) 32.80 × 12.34 main.fol:8:2 baselines 9.32..6.06
+              box (0.00, 0.00) 32.80 × 12.34 main.fol:8:2 baselines 9.32..9.32
                 box (0.00, 5.35) 4.46 × 4.08 main.fol:8:2
                   text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
                 text (4.46, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "
@@ -194,7 +194,7 @@ page 1 595.28 × 841.89, 12 line(s)
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
               box (3.90, 17.73) 9.00 × 12.34 main.fol:20:2 baselines 9.32..9.32
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "25"
-              box (0.00, 0.00) 32.80 × 12.34 main.fol:20:2 baselines 9.32..6.06
+              box (0.00, 0.00) 32.80 × 12.34 main.fol:20:2 baselines 9.32..9.32
                 box (0.00, 5.35) 4.46 × 4.08 main.fol:20:2
                   text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
                 text (4.46, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "
@@ -362,7 +362,7 @@ page 2 595.28 × 841.89, 11 line(s)
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "18"
               box (0.00, 17.73) 9.00 × 12.34 main.fol:44:2 baselines 9.32..9.32
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
-              box (0.26, 0.00) 24.49 × 12.34 main.fol:44:2 baselines 9.32..6.06
+              box (0.26, 0.00) 24.49 × 12.34 main.fol:44:2 baselines 9.32..9.32
                 box (0.00, 2.98) 5.22 × 8.19 main.fol:44:2
                   text (0.00, 6.34) NewCMMath-Regular 9.00 w 5.22 1 glyph(s) "𝑓"
                 text (5.22, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "

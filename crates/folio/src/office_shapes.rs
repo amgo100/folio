@@ -220,6 +220,7 @@ pub(crate) fn item_shapes(
         let provenance = (names.id)(item.provenance.span, item.provenance.location);
         let made_label = match (names.label)(label) {
             Some(pieces) => {
+                let (baseline, pitch) = baselines(label, &pieces);
                 let label = shapes::Label {
                     name: label_name,
                     at: box_at,
@@ -229,7 +230,8 @@ pub(crate) fn item_shapes(
                     wraps: false,
                     align: shapes::TextAlign::Start,
                     turns: 0,
-                    baseline: baseline(label),
+                    baseline,
+                    pitch,
                     provenance,
                 };
                 // A label in the middle of its rectangle, circle or
@@ -259,18 +261,46 @@ pub(crate) fn item_shapes(
     made
 }
 
-/// Where the baseline of a label's line stands in its box, that of the box
-/// layout sets it in, as a fraction's numerator stands above it; 0 for one
-/// without text.
-fn baseline(label: &ResolvedLabel) -> i64 {
-    label
-        .items
-        .iter()
-        .find_map(|(at, item)| match item {
-            FragmentItem::Group(own) => Some(emu(at.y + own.first_baseline)),
-            _ => None,
-        })
-        .unwrap_or(0)
+/// Where the baseline of a label's first line stands in its box, that of
+/// the box layout sets it in, as a fraction's numerator stands above it,
+/// and how far apart the baselines of its lines are, where line breaks give
+/// it several, all as far apart; 0 for what it does not have.
+fn baselines(label: &ResolvedLabel, pieces: &[shapes::Piece]) -> (i64, i64) {
+    /// The baselines of the runs of text among `items`, `top` down.
+    fn runs(items: &[(Point, FragmentItem)], top: Abs, out: &mut Vec<Abs>) {
+        for (at, item) in items {
+            match item {
+                FragmentItem::Text(_) => out.push(top + at.y),
+                FragmentItem::Group(inner) => runs(&inner.items, top + at.y, out),
+                _ => {}
+            }
+        }
+    }
+    let own = label.items.iter().find_map(|(at, item)| match item {
+        FragmentItem::Group(own) => Some((at.y, own)),
+        _ => None,
+    });
+    let Some((top, own)) = own else {
+        return (0, 0);
+    };
+    let first = emu(top + own.first_baseline);
+    let breaks = |piece: &shapes::Piece| match piece {
+        shapes::Piece::Run { text, .. } => text.matches('\n').count(),
+        shapes::Piece::Math { .. } => 0,
+    };
+    let breaks = pieces.iter().map(breaks).sum::<usize>();
+    if breaks == 0 {
+        return (first, 0);
+    }
+    let pitch = (own.last_baseline - own.first_baseline) / breaks as f64;
+    let mut set = Vec::new();
+    runs(&own.items, Abs::zero(), &mut set);
+    // Each line between the first and the last stands where it would.
+    let even = (1..breaks).all(|line| {
+        let at = own.first_baseline + pitch * line as f64;
+        set.iter().any(|run| (*run - at).to_pt().abs() < 0.1)
+    });
+    (first, if even { emu(pitch) } else { 0 })
 }
 
 /// Whether a label's box lies inside a preset's box with its middle at

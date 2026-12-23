@@ -68,6 +68,9 @@ pub(super) struct Snap {
     /// instance and how many paragraphs it takes: its height is that of
     /// its box in Folio's layout, shared between them.
     pub(super) display: Option<(Location, u32)>,
+    /// For a paragraph of text, how many lines it has and how tall the
+    /// tallest is in Folio's layout, in twentieths of a point.
+    pub(super) lines: Option<(u32, u32)>,
 }
 
 impl Snap {
@@ -77,7 +80,37 @@ impl Snap {
             kind,
             content,
             display: None,
+            lines: None,
         }
+    }
+
+    /// Makes the exact lines of `paragraph` tall enough for the drawings it
+    /// holds, which are taller in Word than Folio's where a label needs
+    /// room past their edge (#1900): whole grid lines of `step` where its
+    /// lines are. Returns whether it did.
+    fn make_room(&mut self, paragraph: &mut Paragraph, step: u32) -> bool {
+        let room = |inline: &Inline| match inline {
+            Inline::Drawing(drawing) => drawing.word_room().max(0) / EMU_PER_TWIP,
+            _ => 0,
+        };
+        let room = paragraph.content.iter().map(room).max().unwrap_or(0);
+        let (Some((n, tallest)), Some(line)) = (self.lines, paragraph.format.line_exact) else {
+            return false;
+        };
+        let needed = tallest.saturating_add(u32::try_from(room).unwrap_or(MAX_LINE));
+        let needed = match self.kind {
+            SnapKind::Lines => needed.div_ceil(step).saturating_mul(step),
+            _ => needed,
+        }
+        .min(MAX_LINE);
+        if room == 0 || needed <= line {
+            return false;
+        }
+        paragraph.format.line_exact = Some(needed);
+        self.content = self
+            .content
+            .saturating_add((needed - line).saturating_mul(n));
+        true
     }
 }
 
@@ -264,9 +297,11 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
         GridSnap::Block | GridSnap::None => (laid, SnapKind::Block(align)),
     };
     format.line_exact = Some(line);
-    cx.grid
-        .snaps
-        .insert(cx.drafts.len(), Snap::new(kind, line.saturating_mul(n)));
+    let snap = Snap {
+        lines: Some((n, tallest)),
+        ..Snap::new(kind, line.saturating_mul(n))
+    };
+    cx.grid.snaps.insert(cx.drafts.len(), snap);
     true
 }
 
@@ -364,10 +399,14 @@ impl Padder {
                 changed = true;
                 Snap::new(snap.kind, line)
             }
-            Some(snap) => Snap {
-                content: snap.content + extra,
-                ..*snap
-            },
+            Some(snap) => {
+                let mut snap = Snap {
+                    content: snap.content + extra,
+                    ..*snap
+                };
+                changed |= snap.make_room(paragraph, step);
+                snap
+            }
             None => match pictures(paragraph) {
                 // A paragraph of pictures, such as a display formula's:
                 // its line exactly as tall as whole grid lines that hold

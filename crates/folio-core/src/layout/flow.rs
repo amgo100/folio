@@ -7097,6 +7097,8 @@ pub(super) struct Alone {
     pub size: Size,
     /// The baseline of its first line, from its top.
     pub baseline: Abs,
+    /// The baseline of its last line, from its top.
+    pub last_baseline: Abs,
     /// What it draws, from its top-left corner.
     pub items: EcoVec<(Point, FragmentItem)>,
 }
@@ -7189,6 +7191,7 @@ pub(super) fn set_alone(
             (last.baseline + last.descent - top).max(Abs::zero()),
         ),
         baseline: first.baseline - top,
+        last_baseline: last.baseline - top,
         items: items.into_iter().collect(),
     })
 }

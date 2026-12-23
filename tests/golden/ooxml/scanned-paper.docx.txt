@@ -1722,7 +1722,7 @@
                       <w:txbxContent>
                         <w:p>
                           <w:pPr>
-                            <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                            <w:spacing w:after="0" w:before="0" w:line="175" w:lineRule="exact"/>
                           </w:pPr>
                           <w:r>
                             <w:rPr>
@@ -1966,7 +1966,7 @@
                       <w:txbxContent>
                         <w:p>
                           <w:pPr>
-                            <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                            <w:spacing w:after="0" w:before="0" w:line="175" w:lineRule="exact"/>
                           </w:pPr>
                           <w:r>
                             <w:rPr>
@@ -2308,7 +2308,7 @@
                       <w:txbxContent>
                         <w:p>
                           <w:pPr>
-                            <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                            <w:spacing w:after="0" w:before="0" w:line="225" w:lineRule="exact"/>
                           </w:pPr>
                           <w:r>
                             <w:rPr>
@@ -3770,7 +3770,7 @@
                       <w:txbxContent>
                         <w:p>
                           <w:pPr>
-                            <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                            <w:spacing w:after="0" w:before="0" w:line="175" w:lineRule="exact"/>
                           </w:pPr>
                           <w:r>
                             <w:rPr>
@@ -4014,7 +4014,7 @@
                       <w:txbxContent>
                         <w:p>
                           <w:pPr>
-                            <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                            <w:spacing w:after="0" w:before="0" w:line="175" w:lineRule="exact"/>
                           </w:pPr>
                           <w:r>
                             <w:rPr>
