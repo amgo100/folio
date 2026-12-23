@@ -575,6 +575,10 @@ fn css_text(style: &str) -> Cow<'_, str> {
         if digits > 0 {
             chars.next_if(|c| c.is_whitespace());
             out.push(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+        } else {
+            // Any other character stands for itself, a backslash too, and a
+            // line's end for nothing.
+            out.extend(chars.next().filter(|c| !matches!(c, '\n' | '\r' | '\u{c}')));
         }
     }
     Cow::Owned(out)
@@ -1607,6 +1611,7 @@ mod tests {
             r#"<use href="//server/x.svg#a"/>"#,
             r#"<path style="fill: URL( 'http://a.org/x')"/>"#,
             "<style>@import 'http://a.org/x.css';</style>",
+            r"<style>a { fill: url('\\\\a.org/x') }</style>",
             "<style>a { x: url(/*); fill: url(http://a.org/x); y: url(*/) }</style>",
             "<style>a { x: '/*'; fill: url(http://a.org/x); y: '*/' }</style>",
             "<style>/* a */ a { fill: url(http://a.org/x) }</style>",
