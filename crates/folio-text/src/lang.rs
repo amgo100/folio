@@ -189,6 +189,73 @@ impl Quotes {
     }
 }
 
+/// Chooses the quotation marks of a text that is read piece by piece, by
+/// the characters around each ([`Quotes::mark`]). A mark waits for the
+/// character after it: each method gives the mark that waited, if any,
+/// which stands before what the method is told of.
+#[derive(Debug, Clone, Default)]
+pub struct QuoteReader {
+    /// The character read last; `None` at a start.
+    last: Option<char>,
+    /// The mark that waits.
+    waiting: Option<Waiting>,
+}
+
+/// A quotation mark that waits for the character after it.
+#[derive(Debug, Clone)]
+struct Waiting {
+    quotes: Quotes,
+    double: bool,
+    before: Option<char>,
+}
+
+impl QuoteReader {
+    /// Reads a quotation mark of markup, in a language's marks.
+    pub fn quote(&mut self, quotes: Quotes, double: bool) -> Option<char> {
+        let mark = self.settle(None);
+        self.waiting = Some(Waiting {
+            quotes,
+            double,
+            before: self.last,
+        });
+        mark
+    }
+
+    /// Reads text.
+    pub fn text(&mut self, text: &str) -> Option<char> {
+        let mark = self.settle(Some(text.chars().next()?));
+        self.last = text.chars().next_back();
+        mark
+    }
+
+    /// Reads an object of the line, such as a formula or an image.
+    pub fn object(&mut self) -> Option<char> {
+        let mark = self.settle(Some(OBJECT));
+        self.last = Some(OBJECT);
+        mark
+    }
+
+    /// Reads the anchor of a note: what follows it reads as if it did not
+    /// stand there (SPEC §7.2, D-1833-1).
+    pub fn anchor(&mut self) -> Option<char> {
+        self.settle(Some(OBJECT))
+    }
+
+    /// Ends the text; what is read next starts another.
+    pub fn end(&mut self) -> Option<char> {
+        let mark = self.settle(None);
+        self.last = None;
+        mark
+    }
+
+    fn settle(&mut self, after: Option<char>) -> Option<char> {
+        let waiting = self.waiting.take()?;
+        let mark = waiting.quotes.mark(waiting.double, waiting.before, after);
+        self.last = Some(mark);
+        Some(mark)
+    }
+}
+
 /// A language's hyphenation patterns, with the fewest letters a
 /// hyphenation leaves at the start and at the end of a word.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]

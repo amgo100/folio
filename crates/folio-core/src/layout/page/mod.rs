@@ -2952,7 +2952,10 @@ fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
         .iter()
         .filter_map(|(name, value)| {
             let text = match value {
-                crate::eval::Value::Content(content) => crate::model::reading(db, build, content),
+                crate::eval::Value::Content(content) => {
+                    let at = crate::style::TextPlace::new(root.location, name);
+                    crate::model::reading(db, build, &at, content)
+                }
                 crate::eval::Value::Str(text) => text.clone(),
                 _ => return None,
             };
@@ -3024,7 +3027,10 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
         .iter()
         .map(|section| {
             let text = match headings.get(&section.heading).and_then(|h| h.field("body")) {
-                Some(crate::eval::Value::Content(body)) => crate::model::reading(db, build, body),
+                Some(crate::eval::Value::Content(body)) => {
+                    let at = crate::style::TextPlace::new(section.heading, "body");
+                    crate::model::reading(db, build, &at, body)
+                }
                 _ => EcoString::new(),
             };
             let words: Vec<&str> = text
@@ -3050,7 +3056,10 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
             .fields
             .iter()
             .filter(|(name, _)| crate::pipeline::slides::is_own_field(schema, name))
-            .filter_map(|(name, value)| Some((name.clone(), slide_value(db, build, value)?)))
+            .filter_map(|(name, value)| {
+                let at = crate::style::TextPlace::new(start, name);
+                Some((name.clone(), slide_value(db, build, &at, value)?))
+            })
             .collect()
     };
     Some(super::furniture::DeckSections::new(
@@ -3060,11 +3069,16 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
 
 /// A slide's field as furniture and packages read it (D-1638-1): content
 /// as its text on one line.
-fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Option<Value> {
+fn slide_value(
+    db: &dyn Db,
+    build: Build<'_>,
+    at: &crate::style::TextPlace<'_>,
+    value: &crate::eval::Value,
+) -> Option<Value> {
     use crate::eval::Value as V;
     Some(match value {
         V::Content(content) => {
-            let text = crate::model::reading(db, build, content);
+            let text = crate::model::reading(db, build, at, content);
             let words: Vec<&str> = text
                 .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
                 .filter(|w| !w.is_empty())
@@ -3078,7 +3092,7 @@ fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Opt
         V::Array(items) => Value::Array(
             items
                 .iter()
-                .filter_map(|item| slide_value(db, build, item))
+                .filter_map(|item| slide_value(db, build, at, item))
                 .collect(),
         ),
         _ => return None,
