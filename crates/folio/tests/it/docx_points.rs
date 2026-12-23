@@ -321,14 +321,24 @@ fn a_lowered_picture_over_ruled_lines_is_not_cut_off() {
     assert!(!line(", baseline: 80%"));
 }
 
-/// An image as wide as a share of its line stands by its points as large as
+/// An image or a drawing as wide as a share of its line stands by its points as large as
 /// Word sets it, in a column or on a master with a wider body too.
 #[test]
 fn a_picture_sized_by_its_line_is_lowered_by_its_own_size() {
+    lowered_by_half("Words #image(\"a.svg\", width: 50%, baseline: 50%, alt: \"a\") beside.");
+    // After its item's number.
+    lowered_by_half(
+        "+ #draw(unit: 10pt, width: 50%, alt: \"a\", baseline: 1.5)[\
+         #shape(rect((0, 0), (4, 3)))]",
+    );
+}
+
+/// Checks that the picture in `line`, whose baseline is half-way up, is
+/// lowered by half its height on each page.
+fn lowered_by_half(line: &str) {
     let styles = "page { page-size: A5; }\n\
                   page.wide { page-size: A4; }\n\
                   .turned { break-before: page(wide); }";
-    let line = "Words #image(\"a.svg\", width: 50%, baseline: 50%, alt: \"a\") beside.";
     let text = format!(
         "{line}\n\n#section(class: \"set\")[{line}]\n\n#section(class: \"turned\")[{line}]\n"
     );

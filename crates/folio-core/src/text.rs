@@ -1289,7 +1289,7 @@ impl Collector<'_> {
         // place of its own, as an inline element does (SPEC §10.5).
         let instead = match crate::runtime::static_fallback(
             self.db,
-            self.project,
+            self.build,
             element,
             node.style.value(self.props, builtin_id!("fallback")),
         ) {
@@ -3056,7 +3056,7 @@ impl Collector<'_> {
         // in place of its own (SPEC §10.5).
         match crate::runtime::static_fallback(
             self.db,
-            self.project,
+            self.build,
             element,
             style.value(self.props, builtin_id!("fallback")),
         ) {
@@ -3403,7 +3403,8 @@ impl Collector<'_> {
                 state.absent.into_iter().chain(state.hidden).collect()
             })
             .unwrap_or_default();
-        let alt = first_heading(element, &unseen)
+        let languages = crate::style::languages(self.db, self.build);
+        let alt = first_heading(element, &unseen, languages)
             .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|title| !title.is_empty())
             .map_or_else(|| eco_format!("Slide {number}"), EcoString::from);
@@ -3734,14 +3735,8 @@ impl Collector<'_> {
         let language = self.project.manifest(self.db).project.lang.v.language();
         let props = self.props;
         let keyword = |property: &str| crate::variants::select::keyword_of(style, props, property);
-        let mut texts = crate::runtime::renderings(
-            self.db,
-            self.project,
-            element,
-            &language,
-            &format,
-            &keyword,
-        )?;
+        let mut texts =
+            crate::runtime::renderings(self.db, self.build, element, &language, &format, &keyword)?;
         if texts.is_empty() {
             return None;
         }
@@ -4973,31 +4968,21 @@ fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Op
 /// of its picture in a handout (SPEC §10.4), without what its picture does
 /// not show: the elements at `unseen` and all they hold, notes and speaker
 /// notes; `None` where it holds no such heading.
-fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoString> {
+fn first_heading(
+    element: &Element,
+    unseen: &HashSet<Location>,
+    languages: &crate::style::Languages,
+) -> Option<EcoString> {
     fn skipped(element: &Element, unseen: &HashSet<Location>) -> bool {
         unseen.contains(&element.location)
             || element.kind == ElementKind::Note
             || is_builtin(&element.name, "speaker")
     }
-    fn plain(content: &Content, unseen: &HashSet<Location>, out: &mut EcoString) {
-        for node in content.nodes() {
-            match node {
-                Node::Text { text, .. } => out.push_str(text),
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
-                Node::Element(element) if !skipped(element, unseen) => {
-                    for (key, value) in element.fields.iter() {
-                        if let eval::Value::Content(body) = value
-                            && key != "numbers"
-                        {
-                            plain(body, unseen, out);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    fn find(content: &Content, unseen: &HashSet<Location>) -> Option<EcoString> {
+    fn find(
+        content: &Content,
+        unseen: &HashSet<Location>,
+        languages: &crate::style::Languages,
+    ) -> Option<EcoString> {
         for node in content.nodes() {
             let Node::Element(element) = node else {
                 continue;
@@ -5006,15 +4991,16 @@ fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoStr
                 continue;
             }
             if is_builtin(&element.name, "heading") {
-                let mut out = EcoString::new();
-                if let Some(eval::Value::Content(body)) = element.field(BODY) {
-                    plain(body, unseen, &mut out);
-                }
-                return Some(out);
+                let Some(eval::Value::Content(body)) = element.field(BODY) else {
+                    return Some(EcoString::new());
+                };
+                let at = crate::style::TextPlace::new(element.location, BODY);
+                let skipped = |element: &Element| skipped(element, unseen);
+                return Some(body.shown_text_without(languages, &at, &skipped));
             }
             for (_, value) in element.fields.iter() {
                 if let eval::Value::Content(body) = value
-                    && let Some(found) = find(body, unseen)
+                    && let Some(found) = find(body, unseen, languages)
                 {
                     return Some(found);
                 }
@@ -5023,7 +5009,7 @@ fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoStr
         None
     }
     element.fields.iter().find_map(|(_, value)| match value {
-        eval::Value::Content(body) => find(body, unseen),
+        eval::Value::Content(body) => find(body, unseen, languages),
         _ => None,
     })
 }

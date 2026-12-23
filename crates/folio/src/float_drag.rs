@@ -110,10 +110,10 @@ pub fn resizable(handles: &Handles, element: usize) -> bool {
 
 /// The width a resize grip gives the image or drawing `element` dragged to
 /// `width` on page `page`, as a stylesheet writes it: a whole percentage,
-/// from 5% to 100%, of the width of the box around it there (its line's
-/// block, as `width` takes a ratio of the line), or of the body's where
-/// none shows. `None` for an element that does not read `width` or a page
-/// that shows none of it.
+/// from 5% to 100%, of the width of the lines `width` takes a part of there
+/// ([`Handles::picture_line`]), or of the box around it or the body where
+/// the page gives none. `None` for an element that does not read `width` or
+/// a page that shows none of it.
 pub fn object_width(
     handles: &Handles,
     frame: &Frame,
@@ -126,9 +126,12 @@ pub fn object_width(
     }
     page_box(handles, page, element)?;
     let around = handles
-        .parent(element)
-        .and_then(|parent| page_box(handles, page, parent))
-        .map_or(frame.body.size.width, |r| r.size.width)
+        .picture_line(page, element)
+        .or_else(|| {
+            let parent = handles.parent(element)?;
+            Some(page_box(handles, page, parent)?.size.width)
+        })
+        .unwrap_or(frame.body.size.width)
         .to_pt();
     let share = if around > 0.0 {
         width.to_pt() / around

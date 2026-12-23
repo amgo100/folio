@@ -91,6 +91,8 @@ use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
 
+use crate::one_column::OneColumn;
+
 use self::styles::{Mask, Styles, ThemeRefs};
 
 /// A document and the element instance each provenance id names.
@@ -214,6 +216,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         faces,
         page,
         sections: sections::Tracker::new(styled),
+        one_column: OneColumn::new(db, build),
         omitted: Vec::new(),
         reported_boxes: HashSet::new(),
         furniture_looks: Vec::new(),
@@ -264,6 +267,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
+    sections::begin(&mut cx, &collected.root);
     cx.block(&collected.root);
     fields::finish(&mut cx);
 
@@ -609,6 +613,8 @@ struct Cx<'a> {
     page: folio_ooxml::docx::PageSetup,
     /// What the walk records for sections.
     sections: sections::Tracker<'a>,
+    /// The column sets that layout sets as one column.
+    one_column: OneColumn<'a>,
     /// What Word cannot express, for the export report.
     omitted: Vec<folio_ooxml::docx::Omitted>,
     /// The inline boxes whose dropped padding or border is reported.

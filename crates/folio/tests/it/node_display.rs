@@ -831,8 +831,8 @@ fn a_space_cell_draws_its_border_once_in_word() {
 }
 
 /// A header, or a box in one, shown as a space has its fill and borders in
-/// PowerPoint, as a shown one does, and the export report names the ruled
-/// lines the slide leaves out (#1813).
+/// PowerPoint, as a shown one does, and its ruled lines are drawn (#1813,
+/// #1875).
 #[test]
 fn a_space_header_keeps_its_box_in_powerpoint() {
     let content = on_a_slide();
@@ -859,6 +859,8 @@ fn a_space_header_keeps_its_box_in_powerpoint() {
             version: None,
             target: Target::Pptx,
         };
+        let lines = slide.matches("ruled lines\"").count();
+        assert_eq!(lines > 0, rules.contains("space; rule-lines"), "{slide}");
         let left_out = folio::export_report(&world, [key])
             .unwrap()
             .iter()
@@ -880,7 +882,7 @@ fn a_space_header_keeps_its_box_in_powerpoint() {
     assert_eq!(fills(&header, "task header { display: space; }\n"), shown);
     assert_eq!(
         fills(&header, "task header { display: space; rule-lines: 3; }\n"),
-        (shown.0, shown.1, shown.2, 1)
+        shown
     );
     // `hidden` draws nothing of it.
     assert_eq!(

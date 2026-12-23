@@ -82,6 +82,11 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// with `side: outer` stands (SPEC §7.7): every page of a one-sided
     /// document, and the right-hand pages of a two-sided one.
     pub(in crate::layout) outer_right: bool,
+    /// Whether it is the last page of its spread, a right-hand page of a
+    /// two-sided document, in a build with a block that asks to be seen on
+    /// one spread (`keep-on-spread`, SPEC §7.1), which a break at its end
+    /// should not fall in.
+    pub(in crate::layout) ends_spread: bool,
     /// Whether the flow's start drops the spaces before its first leaf, as
     /// a page's top does, where the page starts there: the child flow of a
     /// layout container whose leaf starts a page whose top drops the spaces
@@ -894,6 +899,7 @@ impl<'a> Run<'a> {
             sought: None,
             places_notes: true,
             outer_right: self.page.outer_right,
+            ends_spread: false,
             drops_start: false,
             container_floats: None,
             column_breaks: false,
@@ -1155,6 +1161,7 @@ impl<'a> Run<'a> {
                 next.constraints.push(Constraint::UnbreakableRow(band.span));
             }
             next.penalty += item.inside.penalty;
+            next.spreads += item.inside.spreads;
             next.constraints
                 .extend(item.inside.constraints.iter().copied());
             for (c, run) in runs.iter().enumerate() {
@@ -1169,6 +1176,7 @@ impl<'a> Run<'a> {
                     if m < total[c] {
                         let b = run.boundary(m);
                         next.penalty += b.penalty;
+                        next.spreads += b.spreads;
                         next.constraints.extend(b.constraints.iter().copied());
                         // A page break a block inside a cell asks for
                         // breaks the row there, where it may break
@@ -2432,7 +2440,12 @@ pub(super) fn break_page<'a>(
         let empty = ((space - used).to_pt() / height.to_pt()).max(0.0);
         let split = if placed.split { NOTE_SPLIT } else { 0.0 };
         let deferred = DEFER * floats.deferred() as f64;
-        let cost = FILL * empty * empty + boundary.penalty + split + deferred;
+        let spread = if run.page.ends_spread {
+            boundary.spread_penalty()
+        } else {
+            0.0
+        };
+        let cost = FILL * empty * empty + boundary.penalty + spread + split + deferred;
         if k >= must && best.as_ref().is_none_or(|(_, c, _, _)| cost <= *c) {
             best = Some((k + 1, cost, placed.clone(), floats.len()));
         }

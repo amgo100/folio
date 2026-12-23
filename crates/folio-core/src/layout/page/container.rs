@@ -646,6 +646,7 @@ impl Cx<'_> {
             sought: None,
             places_notes: self.in_regions,
             outer_right: true,
+            ends_spread: false,
             drops_start: self.top,
             container_floats: self.edges,
             column_breaks: self.columns,
@@ -791,6 +792,10 @@ impl LayoutCx for Cx<'_> {
         width: Abs,
         by: Abs,
     ) -> EcoVec<FlowStretch> {
+        // Word and PowerPoint balance their columns themselves.
+        if self.leaf.measured {
+            return EcoVec::new();
+        }
         let flow = &self.leaf.flow;
         let len = flow.items.len();
         let start = from.map_or(State::START, |p| decode(p, len));
@@ -1208,6 +1213,7 @@ mod tests {
             location: folio_component::Location::DETACHED,
             span: Span::detached(),
             flow: flow_of(vec![EcoVec::new()]),
+            held: None,
             place: super::super::super::flow::FloatPlace::Auto,
             class: name.into(),
             max_defer: 0,

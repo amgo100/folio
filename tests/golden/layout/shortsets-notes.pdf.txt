@@ -1,0 +1,208 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 4 page(s)
+page 1 419.53 × 595.28, 29 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 17.83..483.72
+    box (0.00, 0.00) 328.82 × 487.07 main.fol:1:2 baselines 17.83..483.72
+      box (0.00, 0.00) 328.82 × 24.44 main.fol:1:2 baselines 17.83..17.83 keep penalty 10000
+        text (0.00, 17.83) SourceSerif4-Bold 16.00 w 72.94 10 glyph(s) "Short sets"
+      box (0.00, 40.44) 328.82 × 446.64 main.fol:32:2 baselines 15.75..443.29
+        box (0.00, 0.00) 328.82 × 86.07 main.fol:33:1 baselines 15.75..81.47
+          box (0.00, 0.00) 328.82 × 21.69 main.fol:33:1 baselines 15.75..15.75 keep penalty 10000
+            text (0.00, 15.75) SourceSerif4-Bold 14.00 w 94.67 15 glyph(s) "A short callout"
+          box (0.00, 27.69) 328.82 × 36.17 main.fol:35:2 baselines 11.61..32.82
+            box (0.00, 1.25) 328.82 × 34.92 main.fol:35:2 baselines 10.36..31.57
+              box (0.00, 0.00) 328.82 × 34.92 baselines 10.36..31.57
+                box (0.00, 0.00) 328.82 × 34.92 baselines 10.36..31.57
+                  box (0.00, 0.00) 328.82 × 34.92 baselines 10.36..31.57
+                    box (0.00, 0.00) 328.82 × 14.96 main.fol:19:1 baselines 10.36..10.36
+                      text (0.00, 10.36) SourceSerif4-Regular 10.00 w 217.60 48 glyph(s) "A wave carries energy from one place to another."
+                    box (0.00, 19.96) 328.82 × 14.96 main.fol:21:1 baselines 11.61..11.61
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 212.35 48 glyph(s) "The matter it passes through stays where it was."
+          box (0.00, 69.86) 328.82 × 16.21 main.fol:37:1 baselines 11.61..11.61
+            text (0.00, 11.61) SourceSerif4-Regular 10.00 w 107.31 25 glyph(s) "The text goes on after it."
+        box (0.00, 96.07) 328.82 × 104.57 main.fol:39:1 baselines 15.75..99.97
+          box (0.00, 0.00) 328.82 × 21.69 main.fol:39:1 baselines 15.75..15.75 keep penalty 10000
+            text (0.00, 15.75) SourceSerif4-Bold 14.00 w 148.13 24 glyph(s) "A short callout in a box"
+          box (0.00, 27.69) 328.82 × 54.67 main.fol:41:2 baselines 23.36..44.57
+            shape (0.00, 0.00) M(0.00, 0.00) L(328.82, 0.00) L(328.82, 54.67) L(0.00, 54.67) Z fill #eef4fbff NonZero main.fol:41:2
+            shape (0.00, 0.00) M(0.00, 0.38) L(328.82, 0.38) stroke #1f5fa8ff 0.75 Butt Miter main.fol:41:2
+            shape (0.00, 0.00) M(0.00, 54.30) L(328.82, 54.30) stroke #1f5fa8ff 0.75 Butt Miter main.fol:41:2
+            shape (0.00, 0.00) M(0.38, 0.00) L(0.38, 54.67) stroke #1f5fa8ff 0.75 Butt Miter main.fol:41:2
+            shape (0.00, 0.00) M(328.44, 0.00) L(328.44, 54.67) stroke #1f5fa8ff 0.75 Butt Miter main.fol:41:2
+            box (6.75, 13.00) 315.32 × 34.92 main.fol:41:2 baselines 10.36..31.57
+              box (0.00, 0.00) 315.32 × 34.92 baselines 10.36..31.57
+                box (-6.75, 0.00) 328.82 × 34.92 baselines 10.36..31.57
+                  box (6.75, 0.00) 315.32 × 34.92 baselines 10.36..31.57
+                    box (0.00, 0.00) 315.32 × 14.96 main.fol:19:1 baselines 10.36..10.36
+                      text (0.00, 10.36) SourceSerif4-Regular 10.00 w 217.60 48 glyph(s) "A wave carries energy from one place to another."
+                    box (0.00, 19.96) 315.32 × 14.96 main.fol:21:1 baselines 11.61..11.61
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 212.35 48 glyph(s) "The matter it passes through stays where it was."
+          box (0.00, 88.36) 328.82 × 16.21 main.fol:43:1 baselines 11.61..11.61
+            text (0.00, 11.61) SourceSerif4-Regular 10.00 w 107.31 25 glyph(s) "The text goes on after it."
+        box (0.00, 210.65) 328.82 × 183.33 main.fol:45:1 baselines 15.75..178.73
+          box (0.00, 0.00) 328.82 × 21.69 main.fol:45:1 baselines 15.75..15.75 keep penalty 10000
+            text (0.00, 15.75) SourceSerif4-Bold 14.00 w 89.04 14 glyph(s) "A long callout"
+          box (0.00, 27.69) 328.82 × 133.43 main.fol:47:2 baselines 11.61..130.08
+            box (0.00, 1.25) 328.82 × 132.18 main.fol:47:2 baselines 10.36..128.83
+              box (0.00, 0.00) 155.91 × 132.18 baselines 10.36..128.83
+                box (0.00, 0.00) 155.91 × 132.18 baselines 10.36..128.83
+                  box (0.00, 0.00) 155.91 × 132.18 baselines 10.36..128.83
+                    box (0.00, 0.00) 155.91 × 96.01 main.fol:25:1 baselines 10.36..91.41
+                      text (0.00, 10.36) SourceSerif4-Regular 10.00 w 155.91 34 glyph(s) "In a transverse wave the particles"
+                      text (0.00, 26.57) SourceSerif4-Regular 10.00 w 155.91 37 glyph(s) "move at right angles to the direction"
+                      text (0.00, 42.78) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "in which the wave carries energy."
+                      text (0.00, 58.99) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "Light, waves on a string and ripples"
+                      text (0.00, 75.20) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "on water are transverse, and only"
+                      text (0.00, 91.41) SourceSerif4-Regular 10.00 w 153.62 34 glyph(s) "transverse waves can be polarised."
+                    box (0.00, 101.01) 155.91 × 31.17 main.fol:27:1 baselines 11.61..27.82
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "In a longitudinal wave the particles"
+                      text (0.00, 27.82) SourceSerif4-Regular 10.00 w 155.91 35 glyph(s) "move to and fro along the direction"
+              box (172.91, 0.00) 155.91 × 132.18 baselines 10.36..128.83
+                box (0.00, 0.00) 155.91 × 132.18 baselines 10.36..128.83
+                  box (0.00, 0.00) 155.91 × 132.18 baselines 10.36..128.83
+                    box (0.00, 0.00) 155.91 × 79.80 main.fol:27:1 baselines 10.36..75.20
+                      text (0.00, 10.36) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "in which the wave carries energy, so"
+                      text (0.00, 26.57) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "the wave is a row of compressions"
+                      text (0.00, 42.78) SourceSerif4-Regular 10.00 w 152.79 34 glyph(s) "and rarefactions. Sound is a longi"
+                      text (152.79, 42.78) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                      text (0.00, 58.99) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "tudinal wave, in air as in water and"
+                      text (0.00, 75.20) SourceSerif4-Regular 10.00 w 35.04 9 glyph(s) "in steel."
+                    box (0.00, 84.80) 155.91 × 47.38 main.fol:29:1 baselines 11.61..44.03
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 155.91 29 glyph(s) "Both kinds obey the same wave"
+                      text (0.00, 27.82) SourceSerif4-Regular 10.00 w 155.91 32 glyph(s) "equation, and both are reflected,"
+                      text (0.00, 44.03) SourceSerif4-Regular 10.00 w 108.55 24 glyph(s) "refracted and diffracted."
+          box (0.00, 167.12) 328.82 × 16.21 main.fol:49:1 baselines 11.61..11.61
+            text (0.00, 11.61) SourceSerif4-Regular 10.00 w 107.31 25 glyph(s) "The text goes on after it."
+        box (0.00, 403.98) 328.82 × 42.65 main.fol:51:1 baselines 15.75..39.30
+          box (0.00, 0.00) 328.82 × 21.69 main.fol:51:1 baselines 15.75..15.75 keep penalty 10000
+            text (0.00, 15.75) SourceSerif4-Bold 14.00 w 263.06 41 glyph(s) "A short callout with a list and a summary"
+          box (0.00, 27.69) 328.82 × 14.96 main.fol:53:2 baselines 11.61..11.61
+            box (0.00, 1.25) 328.82 × 13.71 main.fol:53:2 baselines 10.36..10.36
+              box (0.00, 0.00) 328.82 × 13.71 baselines 10.36..10.36
+                box (0.00, 0.00) 328.82 × 13.71 baselines 10.36..10.36
+                  box (0.00, 0.00) 328.82 × 13.71 baselines 10.36..10.36
+                    box (0.00, 0.00) 328.82 × 13.71 main.fol:54:1 baselines 10.36..10.36
+                      box (15.00, 0.00) 313.82 × 13.71 main.fol:54:1 baselines 10.36..10.36
+                        box (15.00, 0.00) 298.82 × 13.71 main.fol:54:3 baselines 10.36..10.36
+                          text (-15.00, 10.36) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 167.68 39 glyph(s) "The amplitude is the height of a crest."
+page 2 419.53 × 595.28, 38 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 10.36..379.54
+    box (0.00, 0.00) 328.82 × 384.14 main.fol:1:2 baselines 10.36..379.54
+      box (0.00, 0.00) 328.82 × 384.14 main.fol:32:2 baselines 10.36..379.54
+        box (0.00, 0.00) 328.82 × 56.13 main.fol:51:1 baselines 10.36..52.78
+          box (0.00, 0.00) 328.82 × 56.13 main.fol:53:2 baselines 10.36..52.78
+            box (0.00, 0.00) 328.82 × 56.13 main.fol:53:2 baselines 10.36..52.78
+              box (0.00, 0.00) 328.82 × 56.13 baselines 10.36..52.78
+                box (0.00, 0.00) 328.82 × 56.13 baselines 10.36..52.78
+                  box (0.00, 0.00) 328.82 × 56.13 baselines 10.36..52.78
+                    box (0.00, 0.00) 328.82 × 14.96 main.fol:54:1 baselines 10.36..10.36
+                      box (15.00, 0.00) 313.82 × 14.96 main.fol:55:1 baselines 10.36..10.36
+                        box (15.00, 0.00) 298.82 × 14.96 main.fol:55:3 baselines 10.36..10.36
+                          text (-15.00, 10.36) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 226.30 50 glyph(s) "The wavelength is the distance between two crests."
+                    box (0.00, 19.96) 328.82 × 16.21 main.fol:57:2 baselines 11.61..11.61
+                      box (0.00, 0.00) 328.82 × 16.21 main.fol:57:10 baselines 11.61..11.61
+                        text (0.00, 11.61) SourceSerif4-Bold 10.00 w 136.48 29 glyph(s) "Neither depends on the other."
+                    box (0.00, 41.17) 328.82 × 14.96 main.fol:59:1 baselines 11.61..11.61
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 75.59 17 glyph(s) "Both are lengths."
+        box (0.00, 66.13) 328.82 × 318.01 main.fol:62:1 baselines 15.75..313.41
+          box (0.00, 0.00) 328.82 × 21.69 main.fol:62:1 baselines 15.75..15.75 keep penalty 10000
+            text (0.00, 15.75) SourceSerif4-Bold 14.00 w 153.36 25 glyph(s) "A short set in a long one"
+          box (0.00, 27.69) 328.82 × 290.32 main.fol:64:2 baselines 11.61..285.72
+            box (0.00, 1.25) 328.82 × 289.07 main.fol:64:2 baselines 10.36..284.47
+              box (0.00, 0.00) 155.91 × 289.07 baselines 10.36..285.72
+                box (0.00, 0.00) 155.91 × 289.07 baselines 10.36..285.72
+                  box (0.00, 0.00) 155.91 × 289.07 baselines 10.36..285.72
+                    box (0.00, 0.00) 155.91 × 96.01 main.fol:25:1 baselines 10.36..91.41
+                      text (0.00, 10.36) SourceSerif4-Regular 10.00 w 155.91 34 glyph(s) "In a transverse wave the particles"
+                      text (0.00, 26.57) SourceSerif4-Regular 10.00 w 155.91 37 glyph(s) "move at right angles to the direction"
+                      text (0.00, 42.78) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "in which the wave carries energy."
+                      text (0.00, 58.99) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "Light, waves on a string and ripples"
+                      text (0.00, 75.20) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "on water are transverse, and only"
+                      text (0.00, 91.41) SourceSerif4-Regular 10.00 w 153.62 34 glyph(s) "transverse waves can be polarised."
+                    box (0.00, 101.01) 155.91 × 113.47 main.fol:27:1 baselines 11.61..108.87
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "In a longitudinal wave the particles"
+                      text (0.00, 27.82) SourceSerif4-Regular 10.00 w 155.91 35 glyph(s) "move to and fro along the direction"
+                      text (0.00, 44.03) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "in which the wave carries energy, so"
+                      text (0.00, 60.24) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "the wave is a row of compressions"
+                      text (0.00, 76.45) SourceSerif4-Regular 10.00 w 152.79 34 glyph(s) "and rarefactions. Sound is a longi"
+                      text (152.79, 76.45) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                      text (0.00, 92.66) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "tudinal wave, in air as in water and"
+                      text (0.00, 108.87) SourceSerif4-Regular 10.00 w 35.04 9 glyph(s) "in steel."
+                    box (0.00, 219.48) 155.91 × 48.63 main.fol:29:1 baselines 11.61..44.03
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 155.91 29 glyph(s) "Both kinds obey the same wave"
+                      text (0.00, 27.82) SourceSerif4-Regular 10.00 w 155.91 32 glyph(s) "equation, and both are reflected,"
+                      text (0.00, 44.03) SourceSerif4-Regular 10.00 w 108.55 24 glyph(s) "refracted and diffracted."
+                    box (0.00, 274.11) 155.91 × 14.96 main.fol:67:2 baselines 11.61..11.61
+                      box (0.00, 1.25) 155.91 × 13.71 main.fol:67:2 baselines 10.36..10.36
+                        box (0.00, 0.00) 155.91 × 13.71 baselines 10.36..10.36
+                          box (0.00, 0.00) 155.91 × 13.71 baselines 10.36..10.36
+                            box (0.00, 0.00) 155.91 × 13.71 baselines 10.36..10.36
+                              box (0.00, 0.00) 155.91 × 13.71 main.fol:67:26 baselines 10.36..10.36
+                                text (0.00, 10.36) SourceSerif4-Regular 10.00 w 152.79 29 glyph(s) "Amplitude, wavelength and fre"
+                                text (152.79, 10.36) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+              box (172.91, 0.00) 155.91 × 287.82 baselines 10.36..284.47
+                box (0.00, 0.00) 155.91 × 287.82 baselines 10.36..284.47
+                  box (0.00, 0.00) 155.91 × 287.82 baselines 10.36..284.47
+                    box (0.00, 0.00) 155.91 × 13.71 main.fol:67:2 baselines 10.36..10.36
+                      box (0.00, 0.00) 155.91 × 13.71 main.fol:67:2 baselines 10.36..10.36
+                        box (0.00, 0.00) 155.91 × 13.71 baselines 10.36..10.36
+                          box (0.00, 0.00) 155.91 × 13.71 baselines 10.36..10.36
+                            box (0.00, 0.00) 155.91 × 13.71 baselines 10.36..10.36
+                              box (0.00, 0.00) 155.91 × 13.71 main.fol:67:26 baselines 10.36..10.36
+                                text (0.00, 10.36) SourceSerif4-Regular 10.00 w 34.55 7 glyph(s) "quency."
+                    box (0.00, 19.71) 155.91 × 97.26 main.fol:25:1 baselines 11.61..92.66
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 155.91 34 glyph(s) "In a transverse wave the particles"
+                      text (0.00, 27.82) SourceSerif4-Regular 10.00 w 155.91 37 glyph(s) "move at right angles to the direction"
+                      text (0.00, 44.03) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "in which the wave carries energy."
+                      text (0.00, 60.24) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "Light, waves on a string and ripples"
+                      text (0.00, 76.45) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "on water are transverse, and only"
+                      text (0.00, 92.66) SourceSerif4-Regular 10.00 w 153.62 34 glyph(s) "transverse waves can be polarised."
+                    box (0.00, 121.97) 155.91 × 113.47 main.fol:27:1 baselines 11.61..108.87
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "In a longitudinal wave the particles"
+                      text (0.00, 27.82) SourceSerif4-Regular 10.00 w 155.91 35 glyph(s) "move to and fro along the direction"
+                      text (0.00, 44.03) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "in which the wave carries energy, so"
+                      text (0.00, 60.24) SourceSerif4-Regular 10.00 w 155.91 33 glyph(s) "the wave is a row of compressions"
+                      text (0.00, 76.45) SourceSerif4-Regular 10.00 w 152.79 34 glyph(s) "and rarefactions. Sound is a longi"
+                      text (152.79, 76.45) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                      text (0.00, 92.66) SourceSerif4-Regular 10.00 w 155.91 36 glyph(s) "tudinal wave, in air as in water and"
+                      text (0.00, 108.87) SourceSerif4-Regular 10.00 w 35.04 9 glyph(s) "in steel."
+                    box (0.00, 240.44) 155.91 × 47.38 main.fol:29:1 baselines 11.61..44.03
+                      text (0.00, 11.61) SourceSerif4-Regular 10.00 w 155.91 29 glyph(s) "Both kinds obey the same wave"
+                      text (0.00, 27.82) SourceSerif4-Regular 10.00 w 155.91 32 glyph(s) "equation, and both are reflected,"
+                      text (0.00, 44.03) SourceSerif4-Regular 10.00 w 108.55 24 glyph(s) "refracted and diffracted."
+page 3 419.53 × 595.28, 4 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 14.50..79.47
+    box (0.00, 0.00) 328.82 × 82.82 main.fol:1:2 baselines 14.50..79.47
+      box (0.00, 0.00) 328.82 × 82.82 main.fol:32:2 baselines 14.50..79.47
+        box (0.00, 0.00) 328.82 × 82.82 main.fol:62:1 baselines 14.50..79.47
+          box (0.00, 0.00) 328.82 × 82.82 main.fol:72:2 baselines 14.50..79.47
+            box (0.00, 0.00) 328.82 × 82.82 main.fol:72:2 baselines 14.50..79.47
+              box (0.00, 0.00) 328.82 × 82.82 baselines 14.50..79.47
+                box (0.00, 0.00) 328.82 × 82.82 baselines 14.50..79.47
+                  box (0.00, 0.00) 328.82 × 82.82 baselines 14.50..79.47
+                    box (0.00, 0.00) 328.82 × 82.82 main.fol:73:1 baselines 14.50..79.47
+                      box (0.00, 0.00) 328.82 × 20.44 main.fol:73:1 baselines 14.50..14.50 keep penalty 10000
+                        text (0.00, 14.50) SourceSerif4-Bold 14.00 w 54.87 7 glyph(s) "Symbols"
+                      box (0.00, 25.44) 328.82 × 16.21 main.fol:75:1 baselines 11.61..11.61
+                        text (0.00, 11.61) SourceSerif4-Regular 10.00 w 93.85 21 glyph(s) "Amplitude is written "
+                        text (93.85, 11.61) SourceSerif4-It 10.00 w 6.76 1 glyph(s) "A"
+                        text (100.61, 11.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
+                      box (0.00, 46.65) 328.82 × 16.21 main.fol:77:1 baselines 11.61..11.61
+                        text (0.00, 11.61) SourceSerif4-Regular 10.00 w 99.15 22 glyph(s) "Wavelength is written "
+                        text (99.15, 11.61) SourceSerif4-It 10.00 w 5.16 1 glyph(s) "λ"
+                        text (104.31, 11.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
+                      box (0.00, 67.86) 328.82 × 14.96 main.fol:79:1 baselines 11.61..11.61
+                        text (0.00, 11.61) SourceSerif4-Regular 10.00 w 94.18 21 glyph(s) "Frequency is written "
+                        text (94.18, 11.61) SourceSerif4-It 10.00 w 2.94 1 glyph(s) "f"
+                        text (97.12, 11.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
+page 4 419.53 × 595.28, 2 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 14.50..37.05
+    box (0.00, 0.00) 328.82 × 40.40 main.fol:1:2 baselines 14.50..37.05
+      box (0.00, 0.00) 328.82 × 40.40 main.fol:32:2 baselines 14.50..37.05
+        box (0.00, 0.00) 328.82 × 40.40 main.fol:82:1 baselines 14.50..37.05
+          box (0.00, 0.00) 328.82 × 20.44 main.fol:82:1 baselines 14.50..14.50 keep penalty 10000
+            text (0.00, 14.50) SourceSerif4-Bold 14.00 w 113.53 16 glyph(s) "After the symbols"
+          box (0.00, 25.44) 328.82 × 14.96 main.fol:84:1 baselines 11.61..11.61
+            text (0.00, 11.61) SourceSerif4-Regular 10.00 w 146.29 32 glyph(s) "The page is in one column again."

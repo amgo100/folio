@@ -454,6 +454,10 @@ pub struct DeckPicture {
     pub clip: Option<crate::content::PictureClip>,
 }
 
+/// How far in from a cell's left and right edges PowerPoint sets its text
+/// where the cell does not say (0.1in), in EMU.
+pub const CELL_INSET: i64 = 91_440;
+
 /// A cell of a table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TableCell {
@@ -468,6 +472,9 @@ pub enum TableCell {
         /// How far below its top its text starts, in EMU (`marT`), where
         /// not as far as PowerPoint's own inset.
         top: Option<i64>,
+        /// How far in from its right edge its text ends, in EMU (`marR`),
+        /// likewise.
+        right: Option<i64>,
     },
     /// A place covered by a cell that starts to its left or above.
     Covered {
@@ -571,6 +578,10 @@ pub enum Shape {
         /// The element's backdrop (SPEC §5.3), behind its panels, at the
         /// group's frame; [`crate::shapes::coverage`] accepts it.
         backdrop: Option<Box<crate::shapes::Drawing>>,
+        /// The ruled lines of the answer space in it (SPEC §6.3), at the
+        /// group's frame, and how many of its panels, from the first, they
+        /// stand in front of; [`crate::shapes::coverage`] accepts them.
+        ruled: Option<(usize, Box<crate::shapes::Drawing>)>,
     },
 }
 
@@ -823,12 +834,16 @@ impl DeckSlide {
                     }
                 }
                 Shape::Group {
-                    panels, backdrop, ..
+                    panels,
+                    backdrop,
+                    ruled,
+                    ..
                 } => {
                     for panel in panels {
                         body(&mut panel.body, f);
                     }
-                    if let Some(drawing) = backdrop {
+                    let ruled = ruled.iter_mut().map(|(_, drawing)| drawing);
+                    for drawing in backdrop.iter_mut().chain(ruled) {
                         drawing.provenances_mut(f);
                     }
                 }
@@ -1466,23 +1481,24 @@ struct GroupShapes<'a> {
     panels: &'a [Panel],
     lines: &'a [Line],
     backdrop: Option<&'a crate::shapes::Drawing>,
+    ruled: Option<(usize, &'a crate::shapes::Drawing)>,
 }
 
 /// How many ids a shape takes beside its own: a group's panels and lines
-/// and its backdrop's shapes, a drawing's shapes.
+/// and the shapes of its backdrop and its ruled lines, a drawing's shapes.
 fn shape_ids(shape: &Shape) -> usize {
     match shape {
         Shape::Group {
             panels,
             lines,
             backdrop,
+            ruled,
             ..
         } => {
-            panels.len()
-                + lines.len()
-                + backdrop
-                    .as_deref()
-                    .map_or(0, |b| crate::shapes::id_count(b) + 1)
+            let ruled = ruled.iter().map(|(_, drawing)| drawing);
+            let drawings = backdrop.iter().chain(ruled);
+            let drawn = drawings.map(|d| crate::shapes::id_count(d) + 1);
+            panels.len() + lines.len() + drawn.sum::<usize>()
         }
         Shape::Drawing { drawing, .. } => crate::shapes::id_count(drawing),
         _ => 0,
@@ -3195,6 +3211,7 @@ impl Deck {
                 panels,
                 lines,
                 backdrop,
+                ruled,
             } => {
                 let math = panels.iter().any(|p| p.body.has_math())
                     || backdrop.as_deref().is_some_and(crate::shapes::has_math);
@@ -3203,6 +3220,7 @@ impl Deck {
                         panels,
                         lines,
                         backdrop: backdrop.as_deref(),
+                        ruled: ruled.as_ref().map(|(at, drawing)| (*at, &**drawing)),
                     };
                     self.write_group(w, id, ids, *frame, name, group, cx, fallback);
                 });
@@ -3322,7 +3340,8 @@ impl Deck {
     }
 
     /// A group of panels and lines, whose child coordinates are the
-    /// slide's, with the element's backdrop behind them.
+    /// slide's, with the element's backdrop behind them and its ruled lines
+    /// between them.
     #[allow(clippy::too_many_arguments)]
     fn write_group(
         &self,
@@ -3339,6 +3358,7 @@ impl Deck {
             panels,
             lines,
             backdrop,
+            ruled,
         } = group;
         w.start("p:grpSp", &[]);
         w.start("p:nvGrpSpPr", &[]);
@@ -3357,11 +3377,19 @@ impl Deck {
         w.end("a:xfrm");
         w.end("p:grpSpPr");
         // The backdrop first, behind the panels, in ids of its own.
-        let taken = backdrop.map_or(0, |b| crate::shapes::id_count(b) + 1);
-        let (own, ids) = ids.split_at(taken.min(ids.len()));
-        if let Some(drawing) = backdrop
-            && let Some((&group_id, rest)) = own.split_first()
-        {
+        let split = |ids: &'_ [u32], drawing: Option<&crate::shapes::Drawing>| {
+            let taken = drawing.map_or(0, |d| crate::shapes::id_count(d) + 1);
+            taken.min(ids.len())
+        };
+        let (own, ids) = ids.split_at(split(ids, backdrop));
+        let (ruled_ids, ids) = ids.split_at(split(ids, ruled.map(|(_, d)| d)));
+        let draw = |w: &mut XmlWriter,
+                    drawing: &crate::shapes::Drawing,
+                    own: &[u32],
+                    cx: &mut SlideCx<'_>| {
+            let Some((&group_id, rest)) = own.split_first() else {
+                return;
+            };
             let placed = crate::shapes::Placed {
                 x: frame.x,
                 y: frame.y,
@@ -3374,9 +3402,17 @@ impl Deck {
                 log: &mut cx.log,
             };
             crate::shapes::write_slide_group(w, drawing, placed, group_id, &mut host, fallback);
+        };
+        if let Some(drawing) = backdrop {
+            draw(w, drawing, own, cx);
         }
+        // The ruled lines before the first panel in front of them.
+        let ruled = ruled.map(|(at, drawing)| (at.min(panels.len()), drawing));
         let mut ids = ids.iter();
-        for panel in panels {
+        for (n, panel) in panels.iter().enumerate() {
+            if let Some((_, drawing)) = ruled.filter(|(at, _)| *at == n) {
+                draw(w, drawing, ruled_ids, cx);
+            }
             let id = ids.next().copied().unwrap_or(id);
             w.start("p:sp", &[]);
             w.start("p:nvSpPr", &[]);
@@ -3441,6 +3477,9 @@ impl Deck {
             write_paragraphs(w, &panel.body, &self.language, &mut cx.log, own, fallback);
             w.end("p:txBody");
             w.end("p:sp");
+        }
+        if let Some((_, drawing)) = ruled.filter(|(at, _)| *at == panels.len()) {
+            draw(w, drawing, ruled_ids, cx);
         }
         for line in lines {
             let id = ids.next().copied().unwrap_or(id);
@@ -3616,6 +3655,7 @@ impl Deck {
                     colspan: 1,
                     rowspan: 1,
                     top: None,
+                    right: None,
                 });
                 let (body, attrs) = match &cell {
                     TableCell::Cell {
@@ -3655,11 +3695,15 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let top = match &cell {
-                    TableCell::Cell { top: Some(top), .. } => Some(top.max(&0).to_string()),
-                    _ => None,
+                let (top, right) = match &cell {
+                    TableCell::Cell { top, right, .. } => (*top, *right),
+                    TableCell::Covered { .. } => (None, None),
                 };
-                let attrs: Vec<_> = (top.iter().map(|top| ("marT", top.as_str())))
+                let margins: Vec<(&str, String)> = [("marR", right), ("marT", top)]
+                    .into_iter()
+                    .filter_map(|(name, by)| Some((name, by?.max(0).to_string())))
+                    .collect();
+                let attrs: Vec<_> = (margins.iter().map(|(name, by)| (*name, by.as_str())))
                     .chain(Anchor::attr(body.anchor))
                     .collect();
                 w.empty("a:tcPr", &attrs);

@@ -168,14 +168,13 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
 
     // Whether layout sampled states of a drawing, which a frame slide's
     // shape of it shows: other drawings on a frame slide stand still.
-    let lines = std::cell::OnceCell::new();
+    let pass = std::cell::OnceCell::new();
     let sampled = |at: Location| {
-        let lines = lines.get_or_init(|| {
+        let pass = pass.get_or_init(|| {
             let settled = folio_core::pipeline::settle(db, build).clone();
-            let pass = build.pass_of(db, settled);
-            folio_core::layout::lines(db, pass).as_ref()
+            build.pass_of(db, settled)
         });
-        lines.is_some_and(|l| !l.maths.drawing_states(at).is_empty())
+        !folio_core::layout::placed_states(db, *pass, at).is_empty()
     };
 
     let mut out = Vec::new();

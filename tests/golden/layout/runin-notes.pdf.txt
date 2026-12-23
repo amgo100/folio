@@ -6,7 +6,7 @@ page 1 419.53 × 595.28, 19 line(s)
       box (0.00, 0.00) 249.45 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
         text (0.00, 19.83) SourceSerif4-Bold 16.00 w 136.22 17 glyph(s) "Forces and motion"
       box (0.00, 44.44) 249.45 × 202.10 main.fol:8:2 baselines 13.61..195.50
-        text (0.00, 13.61) SourceSerif4-Regular 10.00 w 82.57 19 glyph(s) "1.\u{a0}Newton's laws, 1"
+        text (0.00, 13.61) SourceSerif4-Regular 10.00 w 82.47 19 glyph(s) "1.\u{a0}Newton’s laws, 1"
         text (0.00, 33.82) SourceSerif4-Regular 10.00 w 64.43 15 glyph(s) "The first law, 1"
         text (0.00, 54.03) SourceSerif4-Regular 10.00 w 64.27 16 glyph(s) "1.1.1\u{a0}Inertia, 1"
         text (0.00, 74.24) SourceSerif4-Regular 10.00 w 112.96 25 glyph(s) "1.1.2\u{a0}Equilibrium, where "

@@ -1,0 +1,22 @@
+page { page-size: A5; margin-top: 16mm; margin-bottom: 16mm;
+       margin-inner: 16mm; margin-outer: 16mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; leading: 2.5pt; }
+paragraph { space-after: 4pt; }
+heading { space-before: 10pt; space-after: 4pt; }
+
+callout { columns: 2; column-gap: 6mm; column-min-lines: 5;
+          space-before: 6pt; space-after: 6pt; }
+callout.boxed { padding: 6pt; border: 0.75pt solid #1f5fa8; background: #eef4fb; }
+callout.three { columns: 3; column-gap: 4mm; }
+summary { column-span: all; font-weight: bold; }
+
+appendix { break-before: page(appendix); }
+page.appendix { columns: 2; column-gap: 6mm; column-min-lines: 5; }
+
+@variant slides {
+  doc { font-size: 18pt; leading: 3pt; }
+}
+slide-master "Plain" { slide-size: 720pt 405pt; }
+slide-layout "Text" { title: area(5%, 5%, 90%, 14%); body: area(5%, 22%, 90%, 70%); }
+slide { slide-layout: "Text"; }
+slide heading { slide-role: title; }

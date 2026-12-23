@@ -1075,6 +1075,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         sought: None,
         places_notes: true,
         outer_right: page.outer_right,
+        ends_spread: false,
         drops_start: false,
         container_floats: None,
         column_breaks: false,
@@ -1103,7 +1104,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         return measure(page, float, false);
     }
     let request = PageRequest {
-        flow: &float.flow,
+        flow: float.held.as_deref().unwrap_or(&float.flow),
         caches: page.caches,
         region: Size::new(width, Abs::inf()),
         state: State::START,
@@ -1129,6 +1130,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         },
         places_notes: true,
         outer_right: page.outer_right,
+        ends_spread: false,
         drops_start: false,
         container_floats: None,
         column_breaks: false,

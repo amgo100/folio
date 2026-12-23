@@ -154,6 +154,13 @@ impl Paragraph {
     /// The end of the text before `offset` without the anchors that draw
     /// nothing ([`Segment::is_hidden`]) it ends with.
     pub fn before_anchors(&self, offset: usize) -> usize {
+        // An anchor that draws nothing is an [`OBJECT`]: line breaking asks
+        // this at every break, and most stand after text.
+        let mut object = [0; OBJECT.len_utf8()];
+        let object = OBJECT.encode_utf8(&mut object).as_bytes();
+        if !self.text.as_bytes()[..offset].ends_with(object) {
+            return offset;
+        }
         let mut end = offset;
         let after = self.segments.partition_point(|s| s.range.start < offset);
         for segment in self.segments[..after].iter().rev() {

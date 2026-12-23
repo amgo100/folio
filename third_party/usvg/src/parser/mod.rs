@@ -79,7 +79,7 @@ impl std::fmt::Display for Error {
             Error::TooMuchWork => {
                 write!(
                     f,
-                    "its masks, patterns, clip paths, filters or markers use each other too often or too deeply"
+                    "its masks, patterns, clip paths, filters or markers use each other too often or too deeply, or its text is set in too many ways"
                 )
             }
             Error::ParsingFailed(ref e) => {
@@ -167,13 +167,23 @@ impl crate::Tree {
 
     /// Parses `Tree` from an SVG string.
     pub fn from_str(text: &str, opt: &Options) -> Result<Self, Error> {
+        // Folio: the work of parsing a drawing nested in another counts with
+        // the other's, malformed as it may be (#1851).
+        let work = std::cell::Cell::new(0);
         let xml_opt = roxmltree::ParsingOptions {
             allow_dtd: true,
+            // Folio: at most four nodes for each of the elements a drawing
+            // may have (#1851).
+            nodes_limit: 4_000_000,
+            work: Some(&work),
             ..Default::default()
         };
 
-        let doc =
-            roxmltree::Document::parse_with_options(text, xml_opt).map_err(Error::ParsingFailed)?;
+        let doc = roxmltree::Document::parse_with_options(text, xml_opt);
+        if !folio_work::step(work.get()) {
+            return Err(Error::TooMuchWork);
+        }
+        let doc = doc.map_err(past_limit)?;
 
         Self::from_xmltree(&doc, opt)
     }
@@ -182,10 +192,11 @@ impl crate::Tree {
     pub fn from_xmltree(doc: &roxmltree::Document, opt: &Options) -> Result<Self, Error> {
         // Folio: within limits, which a drawing nested in this one shares.
         let _reading = folio_work::read();
-        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref())?;
+        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref());
         if folio_work::over() {
             return Err(Error::TooMuchWork);
         }
+        let doc = doc.map_err(past_limit)?;
         folio_work::allow(doc.root());
         let tree = self::converter::convert_doc(&doc, opt);
         if folio_work::over() {
@@ -193,6 +204,22 @@ impl crate::Tree {
         }
         tree
     }
+}
+
+/// Folio: the error of a drawing whose XML is not read. Where that is for a
+/// limit, a drawing it is nested in is refused too, rather than drawn without
+/// it (#1851).
+fn past_limit(error: roxmltree::Error) -> Error {
+    if matches!(
+        error,
+        roxmltree::Error::WorkLimitReached
+            | roxmltree::Error::NodesLimitReached
+            | roxmltree::Error::AttributesLimitReached
+            | roxmltree::Error::NamespacesLimitReached
+    ) {
+        folio_work::step(u64::MAX);
+    }
+    Error::ParsingFailed(error)
 }
 
 /// Folio: the most an SVGZ file may decompress to: 256 MiB, as the streams of
