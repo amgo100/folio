@@ -266,6 +266,9 @@ impl NoteSeparator {
         };
         w.start("w:p", &[]);
         w.start("w:pPr", &[]);
+        // In a paragraph that runs right to left, as a template's `Normal`
+        // may, left and right are the start and the end.
+        w.empty("w:bidi", &[("w:val", "0")]);
         w.empty(
             "w:spacing",
             &[

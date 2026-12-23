@@ -5145,6 +5145,7 @@
   <w:footnote w:id="-1" w:type="separator">
     <w:p>
       <w:pPr>
+        <w:bidi w:val="0"/>
         <w:spacing w:after="0" w:before="83" w:line="20" w:lineRule="exact"/>
         <w:ind w:firstLine="0" w:left="0" w:right="6425"/>
         <w:jc w:val="left"/>
@@ -5162,6 +5163,7 @@
   <w:footnote w:id="0" w:type="continuationSeparator">
     <w:p>
       <w:pPr>
+        <w:bidi w:val="0"/>
         <w:spacing w:after="0" w:before="83" w:line="20" w:lineRule="exact"/>
         <w:ind w:firstLine="0" w:left="0" w:right="6425"/>
         <w:jc w:val="left"/>

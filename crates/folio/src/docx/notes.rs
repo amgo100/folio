@@ -128,7 +128,7 @@ struct Note {
     marker: Option<String>,
     /// The mark Word shows in place of its number, if any.
     custom: Option<String>,
-    /// For a footnote, its first paragraph, as an index into the text
+    /// For a footnote, the paragraph it starts with, as an index into the text
     /// stage's.
     first: Option<usize>,
     /// Folio's text for its mark.
@@ -1419,12 +1419,13 @@ fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Ma
     }
 }
 
-/// The first paragraph in `block`, as an index into the text stage's.
+/// The paragraph `block` starts with, as an index into the text stage's;
+/// `None` where it starts with something else, such as a drawing.
 fn first_paragraph(block: &TextBlock) -> Option<usize> {
-    block.children.iter().find_map(|child| match child {
+    match block.children.first()? {
         TextFlow::Paragraph(index) => Some(*index),
         TextFlow::Block(block) => first_paragraph(block),
-    })
+    }
 }
 
 /// The line above the footnotes where Folio's layout draws it (D-1925-1),
@@ -1459,7 +1460,8 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSepar
             (f.line_exact.is_some() || f.line.is_some()).then_some((f.line_exact, f.line))
         };
         let spaced = super::backdrop::in_word(paragraph, &docx.styles, dotx, spacing);
-        let spaced = spaced.or_else(|| match template {
+        // The document's defaults, but for a template's in place of them.
+        let spaced = spaced.or_else(|| match dotx.and_then(|t| t.styles.as_ref()) {
             None => spacing(&docx.defaults.paragraph),
             Some(_) => None,
         });
@@ -1487,11 +1489,12 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSepar
         }
         page.text_width()
     };
-    let mut widths = docx.sections.iter().map(|s| match &s.columns {
+    let sections = docx.kept_sections();
+    let mut widths = sections.iter().map(|s| match &s.columns {
         None => Some(text_width(s.page)),
         Some(_) => None,
     });
-    let width = widths.next().unwrap_or_else(|| Some(text_width(docx.page)));
+    let width = widths.next().flatten();
     let width = width.filter(|width| widths.all(|w| w == Some(*width)));
     let inset = width.map(|width| {
         let width = f64::from(width) / 20.0;
