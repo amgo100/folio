@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { launch, missing } from "./harness.mjs";
+import { launch, missing, steadyBox } from "./harness.mjs";
 
 const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
@@ -66,7 +66,7 @@ test("settings change folio.toml through a form", { skip }, async () => {
   const box = dialog.locator('[data-key="group:paper:notes"]');
   await counters.fill("question, part, figure");
   await box.scrollIntoViewIfNeeded();
-  const at = await box.boundingBox();
+  const at = await steadyBox(box);
   await window.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await window.mouse.down();
   await until("the counters are written", (s) => s.settings?.groups.includes("paper: exam markscheme / question part figure"));
@@ -79,7 +79,7 @@ test("settings change folio.toml through a form", { skip }, async () => {
   const left = "paper: exam markscheme / question part figure";
   await dialog.getByLabel("Language").fill("not a tag");
   await box.scrollIntoViewIfNeeded();
-  const to = await box.boundingBox();
+  const to = await steadyBox(box);
   await window.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
   await window.mouse.down();
   await until("the language is refused", (s) => s.settings?.error !== "");

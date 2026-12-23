@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { launch, missing } from "./harness.mjs";
+import { launch, missing, steadyBox } from "./harness.mjs";
 
 const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
@@ -64,7 +64,7 @@ test("an entry and a file pressed while their lists are made again still have th
   const { window } = studio;
   /** Presses `item`, has `again` make its list again, and lets go. */
   const pressed = async (item, again) => {
-    const box = await item.boundingBox();
+    const box = await steadyBox(item);
     await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await window.mouse.down();
     await again();
@@ -79,7 +79,7 @@ test("an entry and a file pressed while their lists are made again still have th
   // An entry dragged stays the one dragged until it is dropped: here back
   // where it was, which moves nothing.
   const entry = tree.getByRole("treeitem", { name: /^2 A ball is kicked/u });
-  const at = await entry.boundingBox();
+  const at = await steadyBox(entry);
   await window.evaluate(() => {
     window.dragged = null;
     window.addEventListener("dragstart", (e) => { window.dragged = e.target.closest("[role=treeitem]"); }, { once: true, capture: true });

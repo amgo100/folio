@@ -7,7 +7,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { launch, missing } from "./harness.mjs";
+import { launch, missing, steadyBox } from "./harness.mjs";
 
 const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
@@ -130,7 +130,7 @@ test("a tool pressed while the toolbar is drawn and placed again still has its c
   await key("spin-up").waitFor();
   const before = (await boxes()).toolbar;
   await window.evaluate(() => window.folioStudio.panels.settled());
-  const box = await key("spin-up").boundingBox();
+  const box = await steadyBox(key("spin-up"));
   await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await window.mouse.down();
   // The inspector answers again, which draws the toolbar, and the pages
