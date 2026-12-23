@@ -202,7 +202,10 @@ pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
     if cx.flowing.contains_key(&block.location) {
         return Placement::None;
     }
-    let rounded = block.part.is_none() && cx.behind.contains(&block.location);
+    // So is the frame of one that holds a display formula
+    // ([`super::framing`]).
+    let rounded = block.part.is_none()
+        && (cx.behind.contains(&block.location) || cx.drawn.contains(&block.location));
     if !rounded && (block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some())
     {
         return Placement::None;
@@ -343,8 +346,9 @@ pub(super) fn anchor(
     } in decorated
     {
         // A rounded block's corners are drawn behind its text with its
-        // backdrop, or alone ([`super::rounded`]).
-        let rounded = cx.behind.contains(&block.location);
+        // backdrop, or alone ([`super::rounded`]), and so is the frame of
+        // one that holds a display formula ([`super::framing`]).
+        let rounded = cx.behind.contains(&block.location) || cx.drawn.contains(&block.location);
         if block.backdrop.is_none() && !rounded {
             continue;
         }
@@ -390,14 +394,19 @@ pub(super) fn anchor(
                 .iter()
                 .any(|i| matches!(i, Item::Table(_)) || !rooms && matches!(i, Item::Space { .. }))
         };
-        // Nor one in a text box or a note, whose paragraphs hold no anchored
+        // Nor one in a text box, a note or the row of an item that is a
+        // formula, whose paragraphs hold no anchored
         // drawings.
         let boxed_in: Vec<Range<usize>> = (floats.list.iter())
             .map(|f| f.drafts.clone())
             .filter(|f| f.start >= range.start && f.end <= range.end && *f != range)
             .collect();
         let away: Vec<usize> = (range.clone())
-            .filter(|d| cx.notes.holds(*d) || boxed_in.iter().any(|f| f.contains(d)))
+            .filter(|d| {
+                cx.notes.holds(*d)
+                    || boxed_in.iter().any(|f| f.contains(d))
+                    || super::tables::in_item(cx, *d)
+            })
             .collect();
         let anchorable = |drafts: &[Draft], d: usize| !away.contains(&d) && holds(&drafts[d]);
         // Whether a draft keeps room: a space of no height is no paragraph
@@ -513,6 +522,45 @@ pub(super) fn anchor(
             // The paragraph that starts nearest the slice's middle, which is
             // on the page in Word too where its breaks are a few lines off;
             // else the middle line of the one paragraph on the page.
+            let starts = |d: &usize| {
+                (pages.pages[page].lines.iter())
+                    .any(|l| l.line == 0 && paragraphs.get(d) == Some(&l.paragraph))
+            };
+            // Where it holds no text, only display formulas, the paragraph of
+            // text that starts next on the page after the element: Word
+            // keeps a formula on a line of its own only alone in its
+            // paragraph, so one of them holds it only where none does
+            // (measured, #1767).
+            let beside = |drafts: &[Draft]| {
+                (range.end..drafts.len())
+                    .take_while(|d| !matches!(drafts[*d].items.as_slice(), [Item::Table(_)]))
+                    .find(|d| {
+                        starts(d)
+                            && holds(&drafts[*d])
+                            && !cx.displays.contains_key(d)
+                            && !cx.notes.holds(*d)
+                            && !floats.list.iter().any(|f| f.drafts.contains(d))
+                    })
+            };
+            let formula = |drafts: &[Draft]| {
+                (after + 1..range.end).find(|d| {
+                    let at = cx.displays.get(d).and_then(|l| top_of(slice, *l));
+                    at.is_some() && anchorable(drafts, *d)
+                })
+            };
+            // Whether it holds one that starts there, which holds it.
+            let texts = match at_top {
+                true => !held.is_empty(),
+                false => (after + 1..range.end).any(|d| anchorable(drafts, d) && starts(&d)),
+            };
+            let alone = (k > 0 && !rooms && !texts)
+                .then(|| formula(drafts))
+                .flatten();
+            let outside = alone.and_then(|_| beside(drafts));
+            let held = match alone.filter(|_| at_top && outside.is_none()) {
+                Some(d) => vec![(d, 0)],
+                None => held,
+            };
             let middle = held.len() / 2;
             let inside = held
                 .iter()
@@ -523,11 +571,16 @@ pub(super) fn anchor(
                 .map(|(_, held)| *held);
             // Its cell's margin stands above the text of its last slice too,
             // which reaches so much further down, a backdrop of its own aside.
-            if k == last && inside.is_some() && drawn.items.is_empty() && grid.is_none() {
+            if k == last
+                && (inside.is_some() || at_top && outside.is_some())
+                && drawn.items.is_empty()
+                && grid.is_none()
+            {
                 size.height = (size.height + cell_top).min(body.size.height);
             }
             // The draft the slice's group is anchored at.
             let draft = match k {
+                _ if outside.is_some() => outside,
                 _ if inside.is_some() => inside.map(|(draft, _)| draft),
                 0 if rooms => (range.start..range.end).find(|&d| tall(&drafts[d])),
                 0 => (range.start..range.end).find(|&d| anchorable(drafts, d)),
@@ -538,16 +591,18 @@ pub(super) fn anchor(
                             top_of(slice, l).is_some() && top_of(laid[k - 1].2, l).is_none()
                         })
                 }),
-                _ => (after..range.end).find(|&d| {
-                    d > after
-                        && anchorable(drafts, d)
-                        && paragraphs.get(&d).is_some_and(|p| {
-                            pages.pages[page]
-                                .lines
-                                .iter()
-                                .any(|l| l.paragraph == *p && l.line == 0)
-                        })
-                }),
+                _ => (after..range.end)
+                    .find(|&d| {
+                        d > after
+                            && anchorable(drafts, d)
+                            && paragraphs.get(&d).is_some_and(|p| {
+                                pages.pages[page]
+                                    .lines
+                                    .iter()
+                                    .any(|l| l.paragraph == *p && l.line == 0)
+                            })
+                    })
+                    .or_else(|| formula(drafts)),
             };
             let Some(draft) = draft else {
                 // Nothing to draw behind.
@@ -568,19 +623,21 @@ pub(super) fn anchor(
                 cx.warn_once("backdrop-unanchored", block.span, message);
                 continue;
             };
-            after = draft;
+            // The next slice is after what this one holds.
+            after = alone.filter(|_| outside.is_some()).unwrap_or(draft);
             // How far below the slice's top its anchor paragraph starts: a
             // later slice's, below what goes on from the page before, such
             // as the lines of a paragraph broken across the pages, which
             // the group must reach up over (#1241).
             let below = match k {
-                _ if inside.is_some() => Abs::zero(),
+                _ if inside.is_some() || outside.is_some() => Abs::zero(),
                 0 => Abs::zero(),
                 _ => space(&drafts[draft])
                     .or_else(|| {
                         let p = cx.collected.paragraphs.get(*paragraphs.get(&draft)?)?;
                         Some(p.location)
                     })
+                    .or_else(|| cx.displays.get(&draft).copied())
                     .and_then(|l| top_of(slice, l))
                     .unwrap_or(Abs::zero()),
             };
@@ -819,6 +876,13 @@ pub(super) fn anchor(
             if inside.is_some() {
                 at_place.1 = Position::Offset(Relative::Margin, -emu(cell_top));
             }
+            // Beside the element, where layout sets the slice on its page.
+            if outside.is_some() {
+                at_place = (
+                    Position::Offset(Relative::Page, emu(at.x)),
+                    Position::Offset(Relative::Margin, emu(at.y - body.origin.y)),
+                );
+            }
             let mut anchors = Vec::new();
             if !shapes.items.is_empty() {
                 // Its picture, the fallback of applications that do not read
@@ -868,10 +932,15 @@ pub(super) fn anchor(
             }
             framed |= !anchors.is_empty();
             // A slice placed from the page's top stands where it is.
-            if !anchors.is_empty() && !in_cell && inside.is_none() {
+            if !anchors.is_empty() && !in_cell && inside.is_none() && outside.is_none() {
                 let top = pages.pages[page].master.body.origin.y;
                 cx.raised.push(Raised {
                     draft,
+                    first: k == 0,
+                    drawn: cx.drawn.contains(&block.location),
+                    strut: k == 0
+                        && cx.drawn.contains(&block.location)
+                        && drafts[draft].items.is_empty(),
                     provenance: id,
                     frame: match k {
                         0 if !starts_framed(cx.props, block) => {
@@ -955,6 +1024,13 @@ fn starts_framed(props: &folio_core::style::Properties, block: &TextBlock) -> bo
 #[derive(Debug)]
 pub(super) struct Raised {
     draft: usize,
+    /// Whether it is the element's first slice.
+    first: bool,
+    /// Whether its shapes draw its frame ([`super::framing`]).
+    drawn: bool,
+    /// Whether that is the empty paragraph that stands for its border and
+    /// padding above a formula ([`super::framing::strut`]).
+    strut: bool,
     /// The element's.
     provenance: ProvenanceId,
     /// The top of the element's own frame, where the slice starts with it.
@@ -989,6 +1065,17 @@ pub(super) fn settle(
         let Some(at) = (first..body.len().min(first + 2)).find(|&at| holds(&body[at])) else {
             continue;
         };
+        // What runs in to the paragraph after it stands on that one's line,
+        // whose space before and frame Word takes for all of it.
+        let runs_in = |b: &Block| matches!(b, Block::Paragraph(p) if p.run_in);
+        let line = (at..body.len()).find(|&k| !runs_in(&body[k]));
+        let said = match line.and_then(|k| body.get(k)) {
+            Some(Block::Paragraph(line)) => (
+                in_word(line, styles, template, |f| f.space_before),
+                in_word(line, styles, template, |f| f.borders),
+            ),
+            _ => (None, None),
+        };
         let Some((Block::Paragraph(paragraph), above)) = body[..=at].split_last_mut() else {
             continue;
         };
@@ -1004,12 +1091,17 @@ pub(super) fn settle(
         };
         let before = match raised.page_top && !starts_page {
             true => 0,
-            false => in_word(paragraph, styles, template, |f| f.space_before).unwrap_or(0),
+            false => said.0.unwrap_or(0),
         };
         let extra = i64::from(before.saturating_sub(after)) * EMU_PER_PT / 20;
         // Word draws the innermost frame alone, which may be that of a
         // block inside the element.
-        let drawn = in_word(paragraph, styles, template, |f| f.borders).and_then(|b| b.top);
+        let borders = said.1;
+        // The border and padding of a frame these shapes draw are in the
+        // space before its first paragraph, or its top holds them.
+        let held = (borders.filter(|b| b.behind && raised.first))
+            .map(|b| i64::from(b.below_top) * EMU_PER_PT / 20);
+        let drawn = borders.and_then(|b| b.top);
         // The space inside a frame is in its border's distance from the text,
         // too (#1740).
         let line = |side: Option<FrameSide>| side.map(|s| s.border);
@@ -1019,9 +1111,13 @@ pub(super) fn settle(
                 && anchored.provenance == raised.provenance
                 && let Position::Offset(Relative::Paragraph, offset) = &mut anchored.vertical
             {
-                *offset = match framed {
-                    true => extra,
-                    false => *offset + extra,
+                *offset = match (held, framed) {
+                    _ if raised.strut => extra,
+                    (Some(above), _) if raised.drawn => extra - above,
+                    // An element around the one whose frame they draw.
+                    (Some(above), _) => *offset + extra - above,
+                    (None, true) => extra,
+                    (None, false) => *offset + extra,
                 };
             }
         }

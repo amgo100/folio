@@ -584,13 +584,44 @@ fn rows(document: &str) -> Vec<&str> {
 /// In a frame Word draws around paragraphs, which a table would break in
 /// two, the formula stays a paragraph in it, its number reported.
 #[test]
-fn a_formula_item_in_a_frame_stays_in_it() {
+fn a_formula_item_in_a_frame_of_words_stays_in_it() {
     let styles = format!("{HUNG}.box {{ border: 1pt solid #112233; padding: 6pt; }}\n");
-    let text = "#section(class: \"box\")[\nAbove.\n\n+ $ s = u t $\n+ Below.\n]\n";
+    let text = "#section(class: \"box\")[\nAbove.\n\n+ $ s = u t $\n+ Below.\n\n\
+                #grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]\n]\n";
     let world = world(&styles, text);
     let parts = compile(&world, "markscheme");
-    assert!(rows(&parts.document).is_empty(), "{}", parts.document);
+    assert!(
+        !(rows(&parts.document).iter()).any(|r| r.contains("<m:oMath")),
+        "{}",
+        parts.document
+    );
     assert!(reports_numbering(&world), "{}", parts.document);
+}
+
+/// In a frame that shapes behind the text draw (D-1767-1) it is a row, its
+/// cells without the frame's sides, and the frame's padding stands below
+/// the last one.
+#[test]
+fn formula_items_in_a_frame_of_shapes_are_rows_in_it() {
+    let styles = format!("{HUNG}.box {{ border: 1pt solid #112233; padding: 6pt; }}\n");
+    let text = "#section(class: \"box\")[\nAbove.\n\n+ $ s = u t $\n]\n\nAfter.\n";
+    let world = world(&styles, text);
+    let parts = compile(&world, "markscheme");
+    let rows = rows(&parts.document);
+    assert_eq!(rows.len(), 1, "{}", parts.document);
+    assert!(!reports_numbering(&world), "{}", parts.document);
+    assert_eq!(value(rows[0], "<w:tblInd w:w"), 140, "{}", rows[0]);
+    assert!(
+        rows[0].contains(r#"<w:ind w:left="360" w:hanging="360"/>"#),
+        "{}",
+        rows[0]
+    );
+    assert!(!rows[0].contains("<wp:anchor"), "{}", rows[0]);
+    let (_, below) = parts.document.split_once("</w:tbl>").unwrap();
+    let foot = below.split("</w:p>").next().unwrap();
+    assert_eq!(value(foot, "w:line"), 140, "{foot}");
+    // The cells' paragraphs are in `Normal`, with no indent of the frame's.
+    assert!(!rows[0].contains("<w:pStyle"), "{}", rows[0]);
 }
 
 /// A block's `width` holds for the row of an item in it, as for the

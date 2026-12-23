@@ -83,6 +83,27 @@ pub(super) struct ItemRow {
     pub(super) indent: i32,
     pub(super) right: i32,
     column: i32,
+    /// The drafts of its cells, from the first to before the last's end.
+    cells: (usize, usize),
+}
+
+/// Whether the draft at `index` is in a cell of such a row.
+pub(super) fn in_item(cx: &Cx<'_>, index: usize) -> bool {
+    (cx.tables.items.values()).any(|row| (row.cells.0..row.cells.1).contains(&index))
+}
+
+/// Whether what was written last is such a row, which is then kept with
+/// what is written next.
+pub(super) fn ends_with_item(cx: &mut Cx<'_>) -> bool {
+    let end = cx.drafts.len();
+    let last = (cx.tables.items.iter()).find(|(_, row)| row.cells.1 == end);
+    let Some((&table, _)) = last else {
+        return false;
+    };
+    if let Some(Some(draft)) = cx.tables.drafts.get_mut(table) {
+        draft.keep_next = true;
+    }
+    true
 }
 
 /// The row of an item that is a formula that `draft` marks, by its table.
@@ -1000,14 +1021,10 @@ pub(super) fn formula_item<'a>(
     let width = (twips(outer) as i32 - indent - right).max(40);
     let first = gutter.max(marker).clamp(20, width - 20);
     let widths = [first as u32, (width - first) as u32];
-    let row = ItemRow {
-        indent,
-        right,
-        column: twips(outer) as i32,
-    };
-    cx.tables.items.insert(index, row);
-    // A `width` around it is the row's, not its cells' paragraphs'.
+    // A `width` around it is the row's, not its cells' paragraphs', and so is
+    // a frame that shapes draw ([`super::framing`]).
     let cells_from = cx.drafts.len();
+    let floor = std::mem::replace(&mut cx.frame_floor, cx.enclosing.len());
 
     let mut cells = Vec::with_capacity(2);
     let mut cell =
@@ -1058,7 +1075,15 @@ pub(super) fn formula_item<'a>(
         cx.display_math(math, block);
     });
     (cx.width, cx.place) = (outer, place);
+    cx.frame_floor = floor;
     cx.unfitted.push(cells_from..cx.drafts.len());
+    let row = ItemRow {
+        indent,
+        right,
+        column: twips(outer) as i32,
+        cells: (cells_from, cx.drafts.len()),
+    };
+    cx.tables.items.insert(index, row);
     cx.tables.drafts[index] = Some(TableDraft {
         name: "Formula Item".into(),
         look: Look {

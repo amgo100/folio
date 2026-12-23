@@ -607,6 +607,22 @@ pub(super) fn cap(
     })
 }
 
+/// Whether `block` stands in a float, a cell or a note, where Word anchors
+/// no drawing, or in the page furniture after the body, which no float
+/// leaves.
+pub(super) fn boxed_in(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    cx.render.floats.open > 0
+        || cx.render.floats.body.is_some()
+        || !cx.render.cells.is_empty()
+        || cx.note_style
+        || block.float
+        || super::notes::is_margin_note(block)
+        || cx.enclosing.iter().any(|b| {
+            super::notes::is_margin_note(b)
+                || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
+        })
+}
+
 /// How Word draws the rounded corners of a block on one page, and
 /// [`Rounding::Behind`] of one broken across pages.
 fn on_one_page(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
@@ -635,19 +651,7 @@ fn on_one_page(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     if cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
         return None;
     }
-    // In a float, a cell or a note, where Word anchors no drawing, or in
-    // the page furniture after the body, which no float leaves.
-    let boxed_in = cx.render.floats.open > 0
-        || cx.render.floats.body.is_some()
-        || !cx.render.cells.is_empty()
-        || cx.note_style
-        || block.float
-        || super::notes::is_margin_note(block)
-        || cx.enclosing.iter().any(|b| {
-            super::notes::is_margin_note(b)
-                || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
-        });
-    if boxed_in {
+    if boxed_in(cx, block) {
         return Some(Rounding::Square);
     }
     let behind = Some(Rounding::Behind);

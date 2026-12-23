@@ -32,8 +32,8 @@ pub(super) use self::draw::label_paragraphs;
 pub use self::draw::resolved;
 pub(crate) use self::draw::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::draw::{
-    MAX_BACKDROP_STACK, backdrop, backdrop_slice, background_grid, clip_below, drawing_items,
-    grid_slice, resolve_backdrop, trim_grid,
+    MAX_BACKDROP_STACK, Refit, backdrop, backdrop_slice, background_grid, clip_below,
+    drawing_items, grid_slice, refitted, resolve_backdrop, trim_grid,
 };
 
 use super::Cache;
@@ -581,7 +581,7 @@ pub(super) fn laid_slide(
 /// `fragment` scaled by `k` about its top-left corner: its size, the
 /// positions and sizes of what it holds, its glyphs' size, its paths and
 /// their strokes.
-pub(super) fn scaled(fragment: &Fragment, k: f64) -> Fragment {
+pub fn scaled(fragment: &Fragment, k: f64) -> Fragment {
     let point = |p: Point| Point::new(p.x * k, p.y * k);
     let size = |s: Size| Size::new(s.width * k, s.height * k);
     let mut out = fragment.clone();
