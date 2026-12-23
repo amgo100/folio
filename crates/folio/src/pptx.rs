@@ -4168,6 +4168,9 @@ impl LineSet {
     /// shrunk: it rounds the size to whole points (measured,
     /// `tests/office/README.md`), a half up.
     fn shrunk_font(&self, shrunk: Shrink) -> f64 {
+        if shrunk.font_scale == 100_000 {
+            return 1.0;
+        }
         let size = self.size * f64::from(shrunk.font_scale) / 100_000.0;
         ((size + 0.501).floor() / self.size.max(1.0)).clamp(0.01, 1.0)
     }
