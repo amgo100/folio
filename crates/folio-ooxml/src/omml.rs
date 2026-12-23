@@ -593,6 +593,9 @@ struct Style {
 struct RunProps {
     sty: Option<Sty>,
     scr: Option<&'static str>,
+    /// Literal (`m:lit`): an `&` or a `#` to show, which an `m:eqArr` would
+    /// read as a mark of its own.
+    lit: bool,
     /// Normal text (`m:nor`): quoted text.
     nor: bool,
     /// Whether the math italicises it by default: a letter of a variable.
@@ -744,7 +747,7 @@ impl Writer<'_, '_> {
     /// that its spaces and punctuation stay as its pattern writes them.
     fn line_number(&mut self, number: &LineNumber) {
         self.flush();
-        self.atom("#", Kind::Plain);
+        self.atom("#", Kind::Mark);
         self.flush();
         if number.parts.is_empty() {
             // Its bookmark around it: OMML holds bookmarks among its runs
@@ -900,7 +903,7 @@ impl Writer<'_, '_> {
             Node::Differential(_) => self.atom("d", Kind::Upright),
             Node::AlignPoint(_) => {
                 if align {
-                    self.atom("&", Kind::Plain);
+                    self.atom("&", Kind::Mark);
                 }
             }
             Node::Frac(frac) => {
@@ -1121,14 +1124,17 @@ impl Writer<'_, '_> {
         if text.is_empty() {
             return;
         }
+        let lit = kind != Kind::Mark && text.contains(['&', '#']);
         let props = match kind {
             Kind::Text => RunProps {
+                lit,
                 sty: None,
                 scr: None,
                 nor: true,
                 letter: false,
             },
             _ => RunProps {
+                lit,
                 sty: self.style.sty.or(match kind {
                     Kind::Upright => Some(Sty::Plain),
                     _ => None,
@@ -1155,8 +1161,11 @@ impl Writer<'_, '_> {
             return;
         };
         self.w.start("m:r", &[]);
-        if props.nor || props.sty.is_some() || props.scr.is_some() {
+        if props.lit || props.nor || props.sty.is_some() || props.scr.is_some() {
             self.w.start("m:rPr", &[]);
+            if props.lit {
+                self.w.empty("m:lit", &[]);
+            }
             if props.nor {
                 self.w.empty("m:nor", &[]);
             } else {
@@ -1467,6 +1476,9 @@ enum Kind {
     Upright,
     /// Quoted text, as normal text.
     Text,
+    /// An `&` or a `#` that an `m:eqArr` reads: an alignment point, or the
+    /// start of a row's number.
+    Mark,
 }
 
 fn script(scr: &'static str) -> Style {

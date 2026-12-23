@@ -101,6 +101,13 @@ fn a_displays_lines_are_the_rows_of_one_array() {
     assert_eq!(xml.matches("<m:e>").count(), 2, "{xml}");
     assert_eq!(text, "a&=bc&=d");
     assert!(!display("a").0.contains("m:eqArr"));
+    // An array would read a literal `&` or `#` as a mark of its own.
+    for (latex, shown) in [(r"A \& B \\ C", "&amp;"), (r"A \# B \\ C", "#")] {
+        let xml = display(latex).0;
+        let run = format!(r#"<m:rPr><m:lit/></m:rPr><m:t xml:space="preserve">{shown}</m:t>"#);
+        assert!(xml.contains(&run), "{latex}: {xml}");
+    }
+    assert!(!display(r"a &= b \\ c &= d").0.contains("m:lit"));
 }
 
 #[test]
