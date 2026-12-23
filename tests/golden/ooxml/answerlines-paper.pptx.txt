@@ -1431,7 +1431,7 @@
         </p:nvGraphicFramePr>
         <p:xfrm>
           <a:off x="540000" y="4801513"/>
-          <a:ext cx="4248000" cy="320167"/>
+          <a:ext cx="2638933" cy="320167"/>
         </p:xfrm>
         <a:graphic>
           <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -1441,7 +1441,7 @@
               </a:tblPr>
               <a:tblGrid>
                 <a:gridCol w="2002917"/>
-                <a:gridCol w="2245083"/>
+                <a:gridCol w="636016"/>
               </a:tblGrid>
               <a:tr h="320167">
                 <a:tc>
@@ -1521,7 +1521,7 @@
         </p:nvGraphicFramePr>
         <p:xfrm>
           <a:off x="540000" y="5248680"/>
-          <a:ext cx="4248000" cy="320167"/>
+          <a:ext cx="2067560" cy="320167"/>
         </p:xfrm>
         <a:graphic>
           <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -1531,7 +1531,7 @@
               </a:tblPr>
               <a:tblGrid>
                 <a:gridCol w="1404874"/>
-                <a:gridCol w="2843126"/>
+                <a:gridCol w="662686"/>
               </a:tblGrid>
               <a:tr h="320167">
                 <a:tc>
