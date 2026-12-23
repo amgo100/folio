@@ -418,7 +418,7 @@ impl PartialEq for Value {
         match (self, other) {
             (Self::Str(a), Self::Str(b))
             | (Self::Label(a), Self::Label(b))
-            | (Self::Token(a), Self::Token(b)) => same_text(a, b),
+            | (Self::Token(a), Self::Token(b)) => same_key_text(a, b),
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Int(a), Self::Int(b)) => a == b,
             (Self::Float(a), Self::Float(b)) => a == b,
@@ -549,22 +549,41 @@ thread_local! {
 }
 
 impl Texts {
-    fn keep(&mut self, text: &EcoString, hash: u64, same: usize) {
+    /// Keeps strings that are equal and have this hash, if anything runs.
+    fn keep(&mut self, equal: &[&EcoString], hash: u64) {
         if self.running == 0 {
             return;
         }
-        let len = text.len() as u64;
-        if self.limit.is_some_and(|limit| self.bytes + len > limit) {
+        let new = |texts: &Self| {
+            let new = equal.iter().filter(|text| texts.get(text).is_none());
+            new.map(|text| text.len() as u64).sum::<u64>()
+        };
+        let mut added = new(self);
+        if self
+            .limit
+            .is_some_and(|limit| self.bytes.saturating_add(added) > limit)
+        {
             self.kept.clear();
             self.bytes = 0;
+            added = new(self);
         }
-        let kept = KeptText {
-            text: text.clone(),
-            hash,
-            same,
+        self.bytes += added;
+        // After the table was cleared, so that it names a string that is
+        // kept: the address of one that is not can come to hold another.
+        let address = |text: &&EcoString| {
+            let own = text.as_ptr() as usize;
+            self.get(text).map_or(own, |kept| kept.same)
         };
-        if self.kept.insert(text.as_ptr() as usize, kept).is_none() {
-            self.bytes += len;
+        let Some(same) = equal.iter().map(address).min() else {
+            return;
+        };
+        for &text in equal {
+            let kept = KeptText {
+                text: text.clone(),
+                hash,
+                same,
+            };
+            self.kept.insert(text.as_ptr() as usize, kept);
         }
     }
 
@@ -586,7 +605,7 @@ pub(crate) fn hash_text<H: Hasher>(text: &EcoString, state: &mut H) {
     }
     state.write_u64(kept_hash(text).unwrap_or_else(|| {
         let hash = long_hash(text);
-        TEXTS.with_borrow_mut(|texts| texts.keep(text, hash, text.as_ptr() as usize));
+        TEXTS.with_borrow_mut(|texts| texts.keep(&[text], hash));
         hash
     }));
 }
@@ -638,10 +657,11 @@ impl Drop for KeepTexts {
 }
 
 /// Whether two strings are equal. Two long ones are not compared where they
-/// share their storage, and once while a comparison of values that hold
-/// them runs ([`compare_once`]). Where one is kept because it was hashed
-/// ([`hash_text`]), they are compared once while it is kept: a call finds
-/// the memo an earlier evaluation left by arguments of other storage.
+/// share their storage or are kept and known to be equal or not, and once
+/// while a comparison of values that hold them runs ([`compare_once`]).
+///
+/// It keeps neither, as the operators of the language need: extending a
+/// variable in place after comparing it copies nothing (D-677-1).
 pub(crate) fn same_text(a: &EcoString, b: &EcoString) -> bool {
     if a.len() != b.len() || (a.len() as u64) < LONG {
         return a == b;
@@ -655,22 +675,24 @@ pub(crate) fn same_text(a: &EcoString, b: &EcoString) -> bool {
         (Some(a), Some(b)) if a.hash != b.hash => Some(false),
         _ => None,
     });
-    if let Some(known) = known {
-        return known;
-    }
-    let equal = compare_once(at, other, Equality::Strict, || a == b);
-    if equal {
+    known.unwrap_or_else(|| compare_once(at, other, Equality::Strict, || a == b))
+}
+
+/// Whether two strings in the keys of memos are equal, as [`same_text`]
+/// answers. Where one was hashed ([`hash_text`]) they are compared once
+/// while an evaluation runs, since the memos an earlier evaluation left
+/// hold strings of other storage, which each call compares with its own.
+pub(crate) fn same_key_text(a: &EcoString, b: &EcoString) -> bool {
+    let equal = same_text(a, b);
+    if equal && a.len() as u64 >= LONG && a.as_ptr() != b.as_ptr() {
         TEXTS.with_borrow_mut(|texts| {
             let (x, y) = (texts.get(a), texts.get(b));
-            // Two strings that were not hashed are not kept: one of them
-            // may be a variable that the script goes on extending in place.
-            let Some(hash) = x.or(y).map(|kept| kept.hash) else {
-                return;
-            };
-            let same = |kept: Option<&KeptText>, own| kept.map_or(own, |kept| kept.same);
-            let same = same(x, at).min(same(y, other));
-            texts.keep(a, hash, same);
-            texts.keep(b, hash, same);
+            let known = x.zip(y).is_some_and(|(x, y)| x.same == y.same);
+            if let Some(hash) = x.or(y).map(|kept| kept.hash)
+                && !known
+            {
+                texts.keep(&[a, b], hash);
+            }
         });
     }
     equal
@@ -1451,7 +1473,7 @@ impl PartialEq for Dict {
             self.map
                 .iter()
                 .zip(other.map.iter())
-                .all(|((a, x), (b, y))| same_text(a, b) && x == y)
+                .all(|((a, x), (b, y))| same_key_text(a, b) && x == y)
         };
         if !self.caches_hash() {
             return compare();
@@ -2270,6 +2292,44 @@ mod tests {
     use std::hash::DefaultHasher;
 
     use super::*;
+
+    /// Two strings found equal are known to be while both are kept, and what
+    /// is known of them never names a string that is not kept, whose
+    /// address another can take (#1838).
+    #[test]
+    fn long_strings_are_kept_within_the_limit() {
+        let text = |c: &str| EcoString::from(c.repeat(2000));
+        let hash = |text: &EcoString| hash_text(text, &mut DefaultHasher::new());
+        let dangling = || {
+            TEXTS.with_borrow(|texts| {
+                let bytes: u64 = texts.kept.values().map(|kept| kept.text.len() as u64).sum();
+                assert_eq!(texts.bytes, bytes);
+                let mut kept = texts.kept.values();
+                kept.any(|kept| !texts.kept.contains_key(&kept.same))
+            })
+        };
+        let running = KeepTexts::evaluation(5000);
+        let (a, b, c) = (text("a"), text("a"), text("c"));
+        hash(&a);
+        assert!(same_text(&a, &b));
+        assert_eq!(kept_hash(&b), None, "a comparison keeps nothing");
+        assert!(same_key_text(&a, &b));
+        assert_eq!(kept_hash(&a), Some(long_hash(&a)));
+        assert_eq!(kept_hash(&b), kept_hash(&a));
+        assert!(same_key_text(&b, &a) && !same_key_text(&a, &c) && !dangling());
+        // One more does not fit: the table starts anew.
+        hash(&c);
+        assert_eq!((kept_hash(&a), kept_hash(&b)), (None, None));
+        assert!(kept_hash(&c).is_some());
+        // Two found equal are kept together, though only one was before and
+        // the table is cleared for the other.
+        hash(&a);
+        assert!(same_key_text(&a, &b) && !dangling());
+        assert_eq!(kept_hash(&c), None);
+        assert_eq!(kept_hash(&b), kept_hash(&a));
+        drop(running);
+        assert_eq!((kept_hash(&a), kept_hash(&b)), (None, None));
+    }
 
     /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and
     /// by an index beyond, and keep insertion order either way, across
