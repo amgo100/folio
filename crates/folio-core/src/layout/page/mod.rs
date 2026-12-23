@@ -392,7 +392,8 @@ fn same(a: &Fragment, b: &Fragment) -> bool {
         && a.last_baseline == b.last_baseline
         && a.keep_with_next == b.keep_with_next
         && a.break_penalty_after == b.break_penalty_after
-        && a.artifact == b.artifact;
+        && a.artifact == b.artifact
+        && a.one_column == b.one_column;
     if !fields || a.items.len() != b.items.len() {
         return false;
     }
@@ -1560,6 +1561,19 @@ pub fn placed_drawing<'db>(
         Some(laid) => laid.drawing.as_ref(),
         None => maths.drawing(location),
     }
+}
+
+/// The metrics of a drawing whose size its lines' width sets, at the size
+/// its page has it in, with that width: `None` where that is the size
+/// [`lines()`] has it in, and for any other object.
+pub(super) fn placed_metrics(
+    db: &dyn Db,
+    build: Build<'_>,
+    object: &TextObject,
+) -> Option<(ObjectMetrics, Abs)> {
+    let fit = lines(db, build).as_ref()?.maths.fit(object)?;
+    let laid = placed_fits(db, build).get(object.location)?;
+    Some((laid.metrics, fit.line_of(laid.metrics.width)?))
 }
 
 /// The other sampled states of the animation whose shown state is the

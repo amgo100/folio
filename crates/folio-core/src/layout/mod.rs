@@ -107,7 +107,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ecow::{EcoVec, eco_format};
-use folio_component::{Abs, Location, Name, Value};
+use folio_component::{Abs, Location, Name, QualifiedName, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
@@ -533,16 +533,7 @@ pub(super) fn lines_at(
             .objects
             .iter()
             .zip(input.objects.iter())
-            .map(
-                |(object, metrics)| match (&object.image, maths.fit(object)) {
-                    (Some(image), _) => {
-                        math::laid_image(image, object.location, slot.width, indent, metrics.place)
-                            .metrics
-                    }
-                    (None, Some(fit)) => fit.at(slot.width, indent, cache).metrics,
-                    (None, None) => *metrics,
-                },
-            )
+            .map(|(object, metrics)| in_slot(object, metrics, maths, slot.width, indent, cache))
             .collect();
     }
     // The paragraph builder places lines relative to their slots.
@@ -795,6 +786,195 @@ const FALLBACK_HEIGHTS: FaceHeights = FaceHeights {
     cap_height: 0.7,
     x_height: 0.5,
 };
+
+/// Where layout sets a picture in its line by its own points (SPEC §7.1),
+/// for the Office writers, which set it so by settings of their own (§11.2,
+/// §11.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PlacedPicture {
+    /// Its element.
+    pub element: QualifiedName,
+    /// How far its foot is above the line's baseline, or below it where
+    /// negative.
+    pub raise: Abs,
+    /// How far to the right of the middle of its line's slot it stands, or
+    /// to the left where negative, where it is centred by its own centre.
+    pub aside: Abs,
+    /// Whether it is all its paragraph holds.
+    pub alone: bool,
+    /// Its size and points as [`lines()`] sets it.
+    metrics: ObjectMetrics,
+    /// The heights of its line's text, where it has some.
+    heights: Option<(Abs, Abs)>,
+    /// What stands before it on its line, where it is centred by its own
+    /// centre there, and what stands beside it at either side: an indent
+    /// and the edges of inline boxes.
+    beside: Option<(Abs, Abs)>,
+    /// How wide its line's slot is, and the body [`lines()`] sets it in.
+    slot: (Abs, Abs),
+}
+
+impl PlacedPicture {
+    /// Its [`raise`](Self::raise) as an image `height` tall.
+    pub fn raise_at(&self, height: Abs) -> Abs {
+        let metrics = ObjectMetrics {
+            ascent: height,
+            ..self.metrics
+        };
+        metrics.placed(metrics.place).beside(self.heights).shift
+    }
+
+    /// Sets it as an image `size` large in lines `line` wide, where they are
+    /// not as wide as [`lines()`] sets them: in a column, or on another page
+    /// master.
+    pub fn resize(&mut self, size: folio_component::Size, line: Abs) {
+        self.raise = self.raise_at(size.height);
+        // `metrics` stay layout's, for one Word is given more than once.
+        let metrics = ObjectMetrics {
+            width: size.width,
+            ..self.metrics
+        };
+        self.center_in(&metrics, line);
+    }
+
+    /// Sets it as a drawing its lines size, with the `metrics` it has in
+    /// those of its page, `line` wide.
+    fn refit(&mut self, metrics: ObjectMetrics, line: Abs) {
+        self.raise = metrics.beside(self.heights).shift;
+        self.center_in(&metrics, line);
+        self.metrics = metrics;
+    }
+
+    /// Sets it aside, with `metrics`, in lines `line` wide.
+    fn center_in(&mut self, metrics: &ObjectMetrics, mut line: Abs) {
+        // A block narrower than the body keeps the width layout gives it, or
+        // grew as the image did, so that the picture stays in it on a wider
+        // page. A block that is a share of a narrower one counts as wider
+        // than it is.
+        let (slot, page) = self.slot;
+        if slot < page {
+            let grown = metrics.width.to_pt() / self.metrics.width.to_pt().max(f64::MIN_POSITIVE);
+            line = line.min(slot * grown.max(1.0));
+        }
+        if let Some((center, (before, beside))) = metrics.center().zip(self.beside) {
+            // As layout centres a line, as far as it has room.
+            let free = line - metrics.width - beside;
+            let wanted = line / 2.0 - center - before;
+            let shift = wanted.max(free.min(Abs::zero())).min(free.max(Abs::zero()));
+            self.aside = shift - free / 2.0;
+        }
+    }
+}
+
+/// The `metrics` of an object, those of a picture its lines size as in lines
+/// `width` wide, the first indented by `indent`.
+fn in_slot(
+    object: &TextObject,
+    metrics: &ObjectMetrics,
+    maths: &Maths,
+    width: Abs,
+    indent: Abs,
+    cache: &Cache,
+) -> ObjectMetrics {
+    match (&object.image, maths.fit(object)) {
+        (Some(image), _) => {
+            math::laid_image(image, object.location, width, indent, metrics.place).metrics
+        }
+        (None, Some(fit)) => fit.at(width, indent, cache).metrics,
+        (None, None) => *metrics,
+    }
+}
+
+/// The pictures of a build with points of their own or an `align-point`, by
+/// the location of their elements, as [`lines()`] sets them.
+pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, PlacedPicture> {
+    let mut out = HashMap::new();
+    // Most documents name no such point.
+    let named: HashSet<Location> = match crate::text::collect_text(db, build) {
+        Some(collected) if !collected.points.is_empty() => {
+            collected.points.iter().map(|(at, _)| *at).collect()
+        }
+        _ => return out,
+    };
+    let (Some(text), Some(lines), Some(styled)) = (
+        text(db, build).as_ref(),
+        lines(db, build).as_ref(),
+        step_styled(db, build),
+    ) else {
+        return out;
+    };
+    for ((paragraph, laid), slot) in
+        (text.paragraphs.iter().zip(&lines.paragraphs)).zip(&lines.slots)
+    {
+        if !paragraph
+            .objects
+            .iter()
+            .any(|o| named.contains(&o.location))
+        {
+            continue;
+        }
+        let style = paragraph_style(paragraph, &styled.properties);
+        let metrics = lines.maths.metrics(&paragraph.objects);
+        for (object, metrics) in paragraph.objects.iter().zip(&metrics) {
+            // An image in a cell is sized in the cell's width.
+            let metrics = &in_slot(
+                object,
+                metrics,
+                &lines.maths,
+                slot.width,
+                style.indent,
+                db.layout_cache(),
+            );
+            let line = laid
+                .lines
+                .iter()
+                .find(|line| line.range.contains(&object.at));
+            let Some(line) = line.filter(|_| named.contains(&object.location)) else {
+                continue;
+            };
+            let end = object.at + folio_text::OBJECT.len_utf8();
+            let alone = line.range.start == object.at && line.content_end == end;
+            // Marks hung in the margin take no room beside it.
+            let shown_end = (paragraph.hung_from)
+                .filter(|_| paragraph.shaped.level.is_multiple_of(2))
+                .map_or(line.content_end, |from| line.content_end.min(from));
+            let alone_shown = line.range.start == object.at && shown_end == end;
+            let centred =
+                metrics.place.is_some_and(|p| p.center.is_some()) && style.align == Align::Center;
+            let mut picture = PlacedPicture {
+                element: object.element.clone(),
+                raise: metrics.beside(line.heights).shift,
+                aside: match alone_shown && centred {
+                    true => line.x - (slot.width - line.width) / 2.0,
+                    false => Abs::zero(),
+                },
+                alone: alone && laid.lines.len() == 1,
+                metrics: *metrics,
+                heights: line.heights,
+                slot: (slot.width, lines.width),
+                beside: metrics
+                    .center()
+                    .filter(|_| alone_shown && centred)
+                    .map(|center| {
+                        let beside = line.width - metrics.width;
+                        // Where it would stand with room to be centred.
+                        let wanted = match line.x > (slot.width - line.width) / 2.0 {
+                            true => line.x + line.off_center,
+                            false => line.x - line.off_center,
+                        };
+                        let before = slot.width / 2.0 - center - wanted;
+                        (before, beside)
+                    }),
+            };
+            // A drawing its lines size, on a page whose lines are not as wide.
+            if let Some((metrics, line)) = page::placed_metrics(db, build, object) {
+                picture.refit(metrics, line);
+            }
+            out.insert(object.location, picture);
+        }
+    }
+    out
+}
 
 /// How far past the end of its line the hung text of the paragraph at
 /// `index` of the build's text reaches (`trailer-position: margin`, SPEC

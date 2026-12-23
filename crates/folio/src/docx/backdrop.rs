@@ -893,6 +893,7 @@ pub(super) fn anchor(
                     Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
                         drawing: shapes,
                         fallback: picture,
+                        position: None,
                     })),
                     Err(uncovered) => {
                         cx.pictures.push(folio_ooxml::shapes::Fallback {

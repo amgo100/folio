@@ -961,10 +961,127 @@ pub(super) fn above(
     (!low.1).then_some(at.y - low.0)
 }
 
+/// Where layout sets the picture at `location` in its line, where it stands
+/// by points of its own (SPEC §7.1, D-965-4).
+fn placed(cx: &mut super::Cx<'_>, location: Location) -> Option<folio_core::layout::PlacedPicture> {
+    // Most documents name no such point, and need no layout for it.
+    if cx.collected.points.is_empty() {
+        return None;
+    }
+    let (db, build) = (cx.db, cx.build);
+    let placed = cx.placed.get_or_insert_with(|| {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        folio_core::layout::placed_pictures(db, build.pass_of(db, settled))
+    });
+    placed.get(&location).cloned()
+}
+
+/// Has the image at `location` stand by its points as large as Word sets
+/// it, `size`, in lines `line` wide: those of its column or section.
+pub(super) fn resize(cx: &mut super::Cx<'_>, location: Location, size: Size, line: Abs) {
+    if placed(cx, location).is_some()
+        && let Some(placed) = cx.placed.as_mut().and_then(|p| p.get_mut(&location))
+    {
+        placed.resize(size, line);
+    }
+}
+
+/// How far the run of the picture at `location`, `height` EMU tall and
+/// `above` the foot of the box layout sets it in, is raised in its line, in
+/// half-points, or lowered where negative: `None` on the line, as Word sets
+/// a picture, and where it is all its paragraph holds. Word lowers one by its own height at
+/// most, which the export report says where layout goes further.
+pub(super) fn position(
+    cx: &mut super::Cx<'_>,
+    location: Location,
+    height: i64,
+    above: Abs,
+    provenance: ProvenanceId,
+) -> Option<i32> {
+    // Word may break its line elsewhere, so also where it is alone on one.
+    let placed = placed(cx, location).filter(|p| !p.alone)?;
+    let raise = (placed.raise + above).to_pt();
+    let height = height as f64 / EMU_PER_PT as f64;
+    if raise < -height - 0.25 {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "align-point".into(),
+            element: placed.element.to_string(),
+            at: Some(provenance),
+        });
+    }
+    // Word's own range, 1,638 points either way.
+    let half = (raise.max(-height).clamp(-1_638.0, 1_638.0) * 2.0).round() as i32;
+    (half != 0).then_some(half)
+}
+
+/// Notes the draft written next as that of the picture at `location`, which
+/// is all it holds, where it is centred by its own centre.
+/// `framed` is whether Word draws a frame around it, which an indent would
+/// move with it: it is centred by its box there, as the report says.
+pub(super) fn note_aside(
+    cx: &mut super::Cx<'_>,
+    location: Location,
+    framed: bool,
+    provenance: ProvenanceId,
+) {
+    let Some(placed) = placed(cx, location) else {
+        return;
+    };
+    let aside = (placed.aside.to_pt() * 20.0).round() as i32;
+    if aside == 0 {
+        return;
+    }
+    if framed || !placed.alone {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "center".into(),
+            element: placed.element.to_string(),
+            at: Some(provenance),
+        });
+        return;
+    }
+    cx.aside.push((cx.drafts.len(), aside));
+}
+
+/// Indents the paragraphs of the pictures centred by their own centre on
+/// one side, by twice as far as they stand from the middle, so that Word
+/// centres them there.
+pub(super) fn set_aside(cx: &mut super::Cx<'_>, drafts: &mut [super::body::Draft]) {
+    for (draft, aside) in std::mem::take(&mut cx.aside) {
+        let Some(draft) = drafts.get_mut(draft) else {
+            continue;
+        };
+        // Its indents are from the start of its lines, which are the left
+        // in text that runs left to right.
+        let side = match aside > 0 {
+            true => &mut draft.format.indent_start,
+            false => &mut draft.format.indent_end,
+        };
+        *side = Some(side.unwrap_or(0) + 2 * aside.abs());
+    }
+}
+
 /// The first place layout gives each wanted instance's box in a build's
 /// pages.
 pub(super) fn places(
     pages: &folio_core::layout::Pages,
+    wanted: &HashSet<Location>,
+) -> HashMap<Location, Place> {
+    places_on(pages, 0..pages.pages.len(), wanted)
+}
+
+/// Where page `page` holds the box of the instance at `location`.
+pub(super) fn place_on(
+    pages: &folio_core::layout::Pages,
+    page: usize,
+    location: Location,
+) -> Option<Place> {
+    places_on(pages, page..page + 1, &HashSet::from([location])).remove(&location)
+}
+
+/// The first places on the pages `on`.
+fn places_on(
+    pages: &folio_core::layout::Pages,
+    on: std::ops::Range<usize>,
     wanted: &HashSet<Location>,
 ) -> HashMap<Location, Place> {
     fn walk(
@@ -999,7 +1116,12 @@ pub(super) fn places(
         }
     }
     let mut out = HashMap::new();
-    for (index, page) in pages.pages.iter().enumerate() {
+    for (index, page) in pages
+        .pages
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| on.contains(i))
+    {
         let body = page.master.body.origin;
         walk(
             &page.fragment,

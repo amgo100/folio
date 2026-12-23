@@ -301,6 +301,9 @@ pub(super) struct ContainerLeaf {
     /// Whether its container is to keep to the width its flow was built
     /// for ([`LayoutCx::keeps_width`](folio_component::LayoutCx::keeps_width)).
     pub keeps_width: bool,
+    /// Whether the build's layout only measures ([`Containers::measures_only`]),
+    /// so that the core finds no ways to stretch the flow.
+    pub measured: bool,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -377,6 +380,7 @@ impl ContainerLeaf {
             || self.style != other.style
             || self.over != other.over
             || self.keeps_width != other.keeps_width
+            || self.measured != other.measured
         {
             return false;
         }
@@ -465,6 +469,7 @@ impl ContainerLeaf {
             over: None,
             alone: None,
             keeps_width: false,
+            measured: false,
         }
     }
 }
