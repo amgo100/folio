@@ -1651,6 +1651,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="80"/>
+      <w:ind w:left="170" w:right="170"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>

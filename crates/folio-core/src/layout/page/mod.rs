@@ -64,7 +64,7 @@ use folio_component::{
 use folio_syntax::Span;
 
 pub(crate) use self::assemble::redecorated;
-pub use self::assemble::rounded_shapes;
+pub use self::assemble::{rounded_shapes, ruled_lines};
 use self::cache::RunPage;
 use self::floats::{Limits, Waiting};
 use super::cache::Cache;
@@ -392,7 +392,8 @@ fn same(a: &Fragment, b: &Fragment) -> bool {
         && a.last_baseline == b.last_baseline
         && a.keep_with_next == b.keep_with_next
         && a.break_penalty_after == b.break_penalty_after
-        && a.artifact == b.artifact;
+        && a.artifact == b.artifact
+        && a.one_column == b.one_column;
     if !fields || a.items.len() != b.items.len() {
         return false;
     }

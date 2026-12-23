@@ -74,9 +74,26 @@ pub(super) fn fit_pictures(
         // Text on the lines of which shapes stand is where its lines are, and
         // text in a box where the box is; a picture's own box goes with it.
         let plain = |d: &Draft| {
+            // Ruled lines alone move with their block, whole on its page and
+            // with no picture among them.
+            let moves = |f: &Free, extents: &Extents| {
+                let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
+                let [(page, own)] = boxes(&f.location) else {
+                    return boxes(&f.location).is_empty();
+                };
+                let others = d.free.iter().filter(|o| !o.under_text());
+                !others
+                    .flat_map(|o| boxes(&o.location))
+                    .any(|(on, o)| on == page && o.y < own.y + own.height && own.y < o.y + o.height)
+            };
+            let moves = |f: &Free| {
+                moves(f, extents)
+                    && (step_extents.get(&(d.group, d.step))).is_none_or(|step| moves(f, step))
+            };
             let holds_text = |f: &Free| {
                 let own = |o: &Free| o.location == f.location && !o.under_text();
-                match f.kind {
+                match &f.kind {
+                    FreeKind::Backdrop(b) if b.only_lines() && moves(f) => false,
                     FreeKind::Backdrop(_) => !d.free.iter().any(own),
                     _ => f.under_text() || in_text.contains(&f.location),
                 }
@@ -362,6 +379,8 @@ impl<'a> Fold<'a> {
                 // Below half its leading, where PowerPoint's first line is,
                 // which layout leaves out at the top of a page but the first.
                 let opens = *page > 0 && ends.get(page).is_some_and(|(top, _)| f.y <= *top);
+                // A one-column set leaves it out too (D-1344-3).
+                let opens = opens || extents.unled.contains(l);
                 Some((*page, f.y, (of.above)(*l, opens)))
             })
             .min()

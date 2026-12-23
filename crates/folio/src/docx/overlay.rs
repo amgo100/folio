@@ -160,7 +160,7 @@ impl<'a> Cx<'a> {
             b.location != table.location
                 && (matches!(b.table, Some(TableRole::Grid { .. }))
                     && super::body::block_box(self.props, b).grid_snap != GridSnap::Rows
-                    || super::sections::columns_of(self.props, &b.style).is_some())
+                    || super::sections::opens(self, b).is_some())
         };
         if self.enclosing.iter().skip(over.depth).any(apart) {
             return None;
@@ -611,29 +611,27 @@ impl Cx<'_> {
 
     /// Makes the column as wide as the box layout gives `block` on the page
     /// where it starts, for the table that frames it, and returns how far
-    /// from the start of the body it stands, in twentieths of a point.
-    pub(super) fn frame_box(&mut self, block: &TextBlock) -> u32 {
+    /// from the start of the body it stands, in twentieths of a point; none
+    /// where layout's box does not say.
+    pub(super) fn frame_box(&mut self, block: &TextBlock) -> Option<u32> {
         let settled = folio_core::pipeline::settle(self.db, self.build).clone();
         let pass = self.build.pass_of(self.db, settled);
-        let Some(pages) = folio_core::layout::pages(self.db, pass).as_ref() else {
-            return 0;
-        };
+        let pages = folio_core::layout::pages(self.db, pass).as_ref()?;
         let wanted = std::iter::once(block.location).collect();
         let places = super::drawing::places(pages, &wanted);
-        let Some(place) = places.get(&block.location) else {
-            return 0;
-        };
+        let place = places.get(&block.location)?;
         // Word's indents are from the sides of a cell or a column, which
         // layout's box does not tell: only a `width` narrows it there.
         let body = self.in_body(block);
         let width = block.style.value(self.props, self.props.builtin("width"));
-        if body || !matches!(width, None | Some(Value::Auto)) {
-            self.width = place.size.width.min(self.width).max(Abs::pt(1.0));
+        if !body && matches!(width, None | Some(Value::Auto)) {
+            return None;
         }
-        match body {
+        self.width = place.size.width.min(self.width).max(Abs::pt(1.0));
+        Some(match body {
             true => twips(place.at.x),
-            false => 0,
-        }
+            false => twips(self.place.edge().0),
+        })
     }
 
     /// Whether anything in `block` is a table, indented or a display

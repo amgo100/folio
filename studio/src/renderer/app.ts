@@ -21,7 +21,7 @@ import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio
 import {
   type Build, type CommentChange, type Contributions, ContributionsModel, type SummaryRow, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type DefinitionChange, DefinitionsPanel, type Diagnostic, type DocxOutline, DocxOutlineView,
   type ElementStyle, type Hover, type Insertable, type LetDefinition, type InspectorForm, type Inspection, MasterEditor, type Masters,
-  type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
+  type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, PressGate, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
   LocalFormatting, importedSource, isDataFile, type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
 } from "@folio/panels";
@@ -380,6 +380,8 @@ export class StudioWindow {
   /** The navigator's Files tab (#1568). */
   readonly files: FilesView;
   private readonly askDialog: AskDialog;
+  /** Keeps the view switch as it is while one of its views is pressed (#1880). */
+  private readonly viewPress = new PressGate(element("view"));
   private math: MathEditing | null = null;
   /** The "Show hidden" box's controller (#153), while a project is open. */
   hidden: ShowHidden | null = null;
@@ -854,6 +856,7 @@ export class StudioWindow {
     const view = element("view");
     const compare = element<HTMLSelectElement>("compare");
     if (!panels) {
+      this.viewPress.cancel();
       view.replaceChildren();
       compare.replaceChildren();
       this.frame.setAvailable("dock", "outline", false);
@@ -865,7 +868,8 @@ export class StudioWindow {
     if (targets.includes("pptx") || targets.includes("live")) views.push(["slides", "Slides"]);
     if (targets.includes("docx")) views.push(["outline", "Word outline"]);
     // The view switch: a radio group, arrows moving along it as along any.
-    view.replaceChildren(...views.map(([value, label]) => {
+    // Made again once one pressed has had its click (#1880).
+    this.viewPress.run(() => view.replaceChildren(...views.map(([value, label]) => {
       const radio = document.createElement("button");
       radio.type = "button";
       radio.setAttribute("role", "radio");
@@ -877,7 +881,7 @@ export class StudioWindow {
       radio.tabIndex = on ? 0 : -1;
       radio.disabled = views.length === 1;
       return radio;
-    }));
+    })));
     this.frame.setAvailable("dock", "outline", targets.includes("docx") && this.view !== "outline");
     // Another variant with pages: the pane beside lays out its PDF build.
     const others = panels.builds.variants.filter((v): v is string => v !== null && v !== variant

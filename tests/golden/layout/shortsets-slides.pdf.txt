@@ -1,0 +1,78 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 720.00 × 405.00, 3 page(s)
+page 1 720.00 × 405.00, 3 line(s)
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 37.61..113.38
+    box (0.00, 10.00) 648.00 × 109.41 main.fol:1:2 baselines 27.61..103.38
+      box (0.00, 0.00) 648.00 × 109.41 main.fol:87:2 baselines 27.61..103.38
+        box (0.00, 0.00) 648.00 × 109.41 main.fol:88:2 baselines 27.61..103.38
+          box (0.00, 0.00) 648.00 × 109.41 main.fol:89:1 baselines 27.61..103.38
+            box (0.00, 0.00) 648.00 × 37.55 main.fol:89:1 baselines 27.61..27.61 keep penalty 10000
+              text (0.00, 27.61) SourceSerif4-Bold 25.20 w 123.13 11 glyph(s) "A short set"
+            box (0.00, 46.55) 648.00 × 62.86 main.fol:91:2 baselines 20.15..56.83
+              box (0.00, 1.50) 648.00 × 61.36 main.fol:91:2 baselines 18.65..55.33
+                box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
+                  box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
+                    box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
+                      box (0.00, 0.00) 648.00 × 26.18 main.fol:19:1 baselines 18.65..18.65
+                        text (0.00, 18.65) SourceSerif4-Regular 18.00 w 391.68 48 glyph(s) "A wave carries energy from one place to another."
+                      box (0.00, 35.18) 648.00 × 26.18 main.fol:21:1 baselines 20.15..20.15
+                        text (0.00, 20.15) SourceSerif4-Regular 18.00 w 382.23 48 glyph(s) "The matter it passes through stays where it was."
+page 2 720.00 × 405.00, 5 line(s)
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..173.73
+    box (0.00, 0.00) 648.00 × 179.76 main.fol:1:2 baselines 26.11..173.73
+      box (0.00, 0.00) 648.00 × 179.76 main.fol:87:2 baselines 26.11..173.73
+        box (0.00, 0.00) 648.00 × 179.76 main.fol:94:2 baselines 26.11..173.73
+          box (0.00, 0.00) 648.00 × 179.76 main.fol:95:1 baselines 26.11..173.73
+            box (0.00, 0.00) 648.00 × 36.05 main.fol:95:1 baselines 26.11..26.11 keep penalty 10000
+              text (0.00, 26.11) SourceSerif4-Bold 25.20 w 302.83 27 glyph(s) "A short set after other text"
+            box (0.00, 45.05) 648.00 × 27.68 main.fol:97:1 baselines 20.15..20.15
+              text (0.00, 20.15) SourceSerif4-Regular 18.00 w 196.31 23 glyph(s) "What does a wave carry?"
+            box (0.00, 81.73) 648.00 × 62.86 main.fol:99:2 baselines 20.15..56.83
+              box (0.00, 1.50) 648.00 × 61.36 main.fol:99:2 baselines 18.65..55.33
+                box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
+                  box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
+                    box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
+                      box (0.00, 0.00) 648.00 × 26.18 main.fol:19:1 baselines 18.65..18.65
+                        text (0.00, 18.65) SourceSerif4-Regular 18.00 w 391.68 48 glyph(s) "A wave carries energy from one place to another."
+                      box (0.00, 35.18) 648.00 × 26.18 main.fol:21:1 baselines 20.15..20.15
+                        text (0.00, 20.15) SourceSerif4-Regular 18.00 w 382.23 48 glyph(s) "The matter it passes through stays where it was."
+            box (0.00, 153.58) 648.00 × 26.18 main.fol:101:1 baselines 20.15..20.15
+              text (0.00, 20.15) SourceSerif4-Regular 18.00 w 153.50 19 glyph(s) "Energy, not matter."
+page 3 720.00 × 405.00, 16 line(s)
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..240.27
+    box (0.00, 0.00) 648.00 × 273.97 main.fol:1:2 baselines 26.11..240.27
+      box (0.00, 0.00) 648.00 × 273.97 main.fol:87:2 baselines 26.11..240.27
+        box (0.00, 0.00) 648.00 × 273.97 main.fol:104:2 baselines 26.11..240.27
+          box (0.00, 0.00) 648.00 × 273.97 main.fol:105:1 baselines 26.11..240.27
+            box (0.00, 0.00) 648.00 × 36.05 main.fol:105:1 baselines 26.11..26.11 keep penalty 10000
+              text (0.00, 26.11) SourceSerif4-Bold 25.20 w 113.00 10 glyph(s) "A long set"
+            box (0.00, 45.05) 648.00 × 228.92 main.fol:107:2 baselines 20.15..195.22
+              box (0.00, 1.50) 648.00 × 227.42 main.fol:107:2 baselines 18.65..193.72
+                box (0.00, 0.00) 315.50 × 227.42 baselines 18.65..221.39
+                  box (0.00, 0.00) 315.50 × 227.42 baselines 18.65..221.39
+                    box (0.00, 0.00) 315.50 × 227.42 baselines 18.65..221.39
+                      box (0.00, 0.00) 315.50 × 164.57 main.fol:25:1 baselines 18.65..157.04
+                        text (0.00, 18.65) SourceSerif4-Regular 18.00 w 315.50 39 glyph(s) "In a transverse wave the particles move"
+                        text (0.00, 46.33) SourceSerif4-Regular 18.00 w 315.50 41 glyph(s) "at right angles to the direction in which"
+                        text (0.00, 74.00) SourceSerif4-Regular 18.00 w 315.50 40 glyph(s) "the wave carries energy. Light, waves on"
+                        text (0.00, 101.68) SourceSerif4-Regular 18.00 w 309.88 39 glyph(s) "a string and ripples on water are trans"
+                        text (309.88, 101.68) SourceSerif4-Regular 18.00 w 5.62 1 glyph(s) "-"
+                        text (0.00, 129.36) SourceSerif4-Regular 18.00 w 315.50 39 glyph(s) "verse, and only transverse waves can be"
+                        text (0.00, 157.04) SourceSerif4-Regular 18.00 w 80.03 10 glyph(s) "polarised."
+                      box (0.00, 173.57) 315.50 × 53.86 main.fol:27:1 baselines 20.15..47.83
+                        text (0.00, 20.15) SourceSerif4-Regular 18.00 w 315.50 36 glyph(s) "In a longitudinal wave the particles"
+                        text (0.00, 47.83) SourceSerif4-Regular 18.00 w 315.50 38 glyph(s) "move to and fro along the direction in"
+                box (332.50, 0.00) 315.50 × 199.75 baselines 18.65..193.72
+                  box (0.00, 0.00) 315.50 × 199.75 baselines 18.65..193.72
+                    box (0.00, 0.00) 315.50 × 199.75 baselines 18.65..193.72
+                      box (0.00, 0.00) 315.50 × 109.21 main.fol:27:1 baselines 18.65..101.68
+                        text (0.00, 18.65) SourceSerif4-Regular 18.00 w 315.50 37 glyph(s) "which the wave carries energy, so the"
+                        text (0.00, 46.33) SourceSerif4-Regular 18.00 w 309.88 37 glyph(s) "wave is a row of compressions and rar"
+                        text (309.88, 46.33) SourceSerif4-Regular 18.00 w 5.62 1 glyph(s) "-"
+                        text (0.00, 74.00) SourceSerif4-Regular 18.00 w 315.50 40 glyph(s) "efactions. Sound is a longitudinal wave,"
+                        text (0.00, 101.68) SourceSerif4-Regular 18.00 w 235.35 32 glyph(s) "in air as in water and in steel."
+                      box (0.00, 118.21) 315.50 × 81.53 main.fol:29:1 baselines 20.15..75.50
+                        text (0.00, 20.15) SourceSerif4-Regular 18.00 w 309.88 34 glyph(s) "Both kinds obey the same wave equa"
+                        text (309.88, 20.15) SourceSerif4-Regular 18.00 w 5.62 1 glyph(s) "-"
+                        text (0.00, 47.83) SourceSerif4-Regular 18.00 w 315.50 38 glyph(s) "tion, and both are reflected, refracted"
+                        text (0.00, 75.50) SourceSerif4-Regular 18.00 w 117.79 14 glyph(s) "and diffracted."

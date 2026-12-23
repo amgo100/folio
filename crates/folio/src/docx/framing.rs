@@ -56,7 +56,7 @@ pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && !holds_table(cx, block)
         && !holds_backdrop(cx, block)
         && !templated(cx, block)
-        && !super::sections::spans_columns(cx.props, &block.style)
+        && !super::sections::spans(cx, block)
         && !holds_columns(cx, block)
         && !super::rounded::boxed_in(cx, block)
         && ends(cx, block, false)
@@ -88,9 +88,9 @@ fn holds_table(cx: &Cx<'_>, block: &TextBlock) -> bool {
 }
 
 /// Whether `block`, or something it holds in the flow, sets its text in
-/// columns, whose paragraphs Word sets in from the columns' sides.
+/// columns in Word, whose paragraphs Word sets in from the columns' sides.
 fn holds_columns(cx: &Cx<'_>, block: &TextBlock) -> bool {
-    super::sections::column_set(cx.props, &block.style).is_some()
+    super::sections::opens(cx, block).is_some()
         || (block.children.iter()).any(|child| match child {
             TextFlow::Block(child) => !leaves(cx, child) && holds_columns(cx, child),
             TextFlow::Paragraph(_) => false,
@@ -196,6 +196,9 @@ const LEADING: u32 = 6;
 fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
     let boxed = block_box(cx.props, block);
     let (mut inner, mut space) = (Abs::zero(), 0);
+    if is_item(cx, block) {
+        return true;
+    }
     let mut first = edge(cx, block, false);
     while let Some(TextFlow::Block(child)) = first {
         if is_display(cx, child) {
@@ -232,7 +235,8 @@ fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
             let written = (cx.collected.maths.iter())
                 .filter(|m| m.display && m.location == child.location)
                 .all(|m| folio_ooxml::omml::fits(&m.formula));
-            return match super::grid::gridded(cx) || !written {
+            // The row of an item says what it leaves itself.
+            return match super::grid::gridded(cx) || !written || is_item(cx, child) {
                 true => 0,
                 false => super::styles::above_formula(cx.props, &child.style).saturating_sub(space),
             };
@@ -240,6 +244,33 @@ fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
         first = edge(cx, child, false);
     }
     0
+}
+
+/// Whether `block` is a display formula that is a list's item, which Word
+/// shows in a row of a table ([`super::tables::formula_item`]).
+fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let item = |m: &folio_core::text::TextMath| {
+        let marked = |lead: usize| {
+            let text = &cx.collected.paragraphs[lead].paragraph.text;
+            cx.marker_width(lead, text.len()).is_some()
+        };
+        m.display && m.location == block.location && m.lead.is_some_and(marked)
+    };
+    block.part.is_none() && cx.collected.maths.iter().any(item)
+}
+
+/// The border and padding at the top of `block`, or at its `last` at the
+/// foot, and of what starts or ends it there, where that is such an item.
+fn row_at(cx: &Cx<'_>, block: &TextBlock, last: bool) -> Option<Abs> {
+    let inset = block_box(cx.props, block).inset();
+    let own = if last { inset.bottom } else { inset.top };
+    if is_item(cx, block) {
+        return Some(own);
+    }
+    match edge(cx, block, last) {
+        Some(TextFlow::Block(child)) => Some(own + row_at(cx, child, last)?),
+        _ => None,
+    }
 }
 
 /// Writes the border and padding at the top of `block`, whose frame shapes
@@ -254,16 +285,25 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
     if !propped(cx, block) {
         return;
     }
-    let height = twips(block_box(cx.props, block).inset().top);
-    let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(height == 0));
+    // The padding inside it too above a row, which has none of its own.
+    let height = twips(match row_at(cx, block, false) {
+        Some(inset) => inset,
+        None => block_box(cx.props, block).inset().top,
+    });
+    let flat = height == 0;
+    let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(flat));
     let height = height
         .saturating_sub(above_formula(cx, block))
         .clamp(20, super::body::MAX_LINE);
-    let style = cx.styles.exact_paragraph(&cx.defaults, flow);
-    super::grid::note(
-        cx,
-        super::grid::Snap::new(super::grid::SnapKind::Part, height),
-    );
+    let sides = cx.place.sides(false);
+    let style = cx.styles.exact_paragraph(&cx.defaults, flow, sides);
+    // One that stands for no height takes no line of the grid.
+    if !flat {
+        super::grid::note(
+            cx,
+            super::grid::Snap::new(super::grid::SnapKind::Part, height),
+        );
+    }
     cx.drafts.push(Draft {
         style,
         format: ParagraphFormat {
@@ -318,6 +358,42 @@ pub(super) fn high_lines(
             cx.styles.high(&draft.style, (high(first), high(last)));
         }
     }
+}
+
+/// Writes the border and padding at the foot of `block`, whose frame shapes
+/// draw, as an empty paragraph as tall where it ends with the row of an item
+/// that is a formula ([`super::tables::formula_item`]): a row has no space
+/// after it that the shapes would reach down over. Where there is neither,
+/// nothing is written, so that the spaces inside and below it are one.
+pub(super) fn foot(cx: &mut Cx<'_>, block: &TextBlock) {
+    let Some(inset) = row_at(cx, block, true).filter(|inset| *inset > Abs::zero()) else {
+        return;
+    };
+    if !super::tables::ends_with_item(cx) {
+        return;
+    }
+    let keep_next = cx.kept_with_next().then_some(true);
+    let height = twips(inset);
+    let height = height.clamp(20, super::body::MAX_LINE);
+    let flow = cx.body_flow(None);
+    let sides = cx.place.sides(false);
+    let style = cx.styles.exact_paragraph(&cx.defaults, flow, sides);
+    super::grid::note(
+        cx,
+        super::grid::Snap::new(
+            super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+            height,
+        ),
+    );
+    cx.drafts.push(Draft {
+        style,
+        format: ParagraphFormat {
+            line_exact: Some(height),
+            keep_next,
+            ..ParagraphFormat::default()
+        },
+        items: Vec::new(),
+    });
 }
 
 /// How far a side that shapes draw holds the text off: its `padding` and

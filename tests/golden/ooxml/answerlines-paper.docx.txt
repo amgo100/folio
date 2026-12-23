@@ -142,7 +142,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="180" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -247,6 +247,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal5"/>
         <w:keepNext/>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -257,7 +258,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal6"/>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -290,7 +291,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
+              <w:pStyle w:val="Normal7"/>
               <w:keepNext/>
               <w:spacing w:line="404" w:lineRule="exact"/>
             </w:pPr>
@@ -310,7 +311,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Name the law that gives the force which stops the trolley.</w:t>
@@ -324,7 +325,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="180" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -380,7 +381,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="180" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -434,7 +435,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The force that stops it in 4.0 s is found the same way.</w:t>
@@ -645,7 +646,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120"/>
+      <w:ind w:left="123" w:right="123"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -654,7 +655,8 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="80"/>
+      <w:spacing w:after="120"/>
+      <w:ind w:left="123" w:right="123"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
@@ -663,11 +665,20 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="20" w:line="354" w:lineRule="auto"/>
+      <w:spacing w:after="80"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
     <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100" w:before="20" w:line="354" w:lineRule="auto"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
