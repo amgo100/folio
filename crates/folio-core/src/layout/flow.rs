@@ -2802,6 +2802,9 @@ pub(super) struct Blank {
     master: Option<EcoString>,
     /// The leaf of the content it stands for, by its index there.
     item: usize,
+    /// Whether that leaf is followed by its template's closing line
+    /// ([`Item::closed`]).
+    closed: bool,
 }
 
 impl Blank {
@@ -2906,6 +2909,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         band: None,
                         master: None,
                         item: 0,
+                        closed: false,
                     });
                 }
                 for (l, line) in lines.iter().enumerate() {
@@ -2936,6 +2940,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             band: None,
                             master: None,
                             item: 0,
+                            closed: false,
                         });
                     } else {
                         let between = item.between(paragraph, l);
@@ -2952,6 +2957,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             band: None,
                             master: None,
                             item: 0,
+                            closed: false,
                         });
                     }
                 }
@@ -2975,6 +2981,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         band: None,
                         master: None,
                         item: 0,
+                        closed: false,
                     });
                     (Abs::zero(), Abs::zero(), GLUED)
                 } else {
@@ -2993,6 +3000,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     band: Some(blank_band(band, location, &mut headers)),
                     master: None,
                     item: 0,
+                    closed: false,
                 });
             }
             leaf => {
@@ -3011,12 +3019,14 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     band: None,
                     master: None,
                     item: 0,
+                    closed: false,
                 });
             }
         }
         for blank in &mut out[from..] {
             blank.item = i;
             blank.master = item.master().cloned();
+            blank.closed = item.closed;
         }
     }
     if out.is_empty() {
@@ -3033,6 +3043,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             band: None,
             master: None,
             item: 0,
+            closed: false,
         });
     }
     // What lies inside the flow's box above its first leaf and below its
@@ -3164,7 +3175,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 clears: false,
                 blank: None,
                 over: None,
-                closed: false,
+                closed: blank.closed,
             }
         })
         .collect();
@@ -3230,6 +3241,7 @@ fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks {
                 band: None,
                 master: None,
                 item: 0,
+                closed: false,
             }
         })
         .collect();
@@ -6086,6 +6098,7 @@ impl Builder<'_> {
             self.leaf(leaf, Origin::Empty);
             let item = self.items.last_mut().expect("a leaf was added");
             item.blank = Some(blank.item);
+            item.closed = blank.closed;
             // The leaf asks for the master its content's leaf asks for: the
             // hidden block, innermost in its stack, names it (#854).
             if let Some(master) = &blank.master

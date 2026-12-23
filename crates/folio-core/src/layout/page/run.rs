@@ -546,9 +546,8 @@ pub(in crate::layout) struct Piece {
     pub(super) total: EcoVec<usize>,
     /// Where each cell stands at the start of the part.
     at: EcoVec<CellAt>,
-    /// Whether the break before the part leaves no whole line of the band
-    /// below it, or parts lines that stand side by side ([`torn`]).
-    torn: bool,
+    /// What the break before the part does to the band's lines.
+    tear: Tear,
     /// Whether it is a header band set again at the top of a page, which
     /// is drawn as a copy and anchors no footnotes.
     pub(in crate::layout) repeat: bool,
@@ -557,33 +556,57 @@ pub(in crate::layout) struct Piece {
     pub(in crate::layout) lines: EcoVec<CellLine>,
 }
 
-/// Whether a break of a band at `cut` below the top of its read leaves no
-/// whole line of it below the break, or parts lines that stand side by
-/// side, such as a number from the line it numbers: where a cell goes on
-/// with a leaf that mostly stands above the break. The cells' `runs` have
-/// placed `kept` leaves each by then, which reach `heights`.
-fn torn(runs: &[Run<'_>], heights: &[Vec<Abs>], kept: &[usize], cut: Abs) -> bool {
-    let mut left = false;
-    for ((run, heights), &m) in runs.iter().zip(heights).zip(kept) {
-        let (Some(leaf), Some(&foot)) = (run.leaves.get(m), heights.get(m)) else {
-            continue;
+/// What a break inside a band does to its lines, which the line that closes
+/// the grid's template keeps with (SPEC §5.3, D-1939-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq)]
+struct Tear {
+    /// Whether it parts lines that stand side by side, such as a number
+    /// from the line it numbers.
+    parts: bool,
+    /// Whether it leaves no line of the band below it.
+    empty: bool,
+}
+
+impl Tear {
+    /// That of a break at `cut` below the top of the band's read, whose
+    /// cells' `runs` have placed `kept` leaves each by then, which reach
+    /// `heights`. Lines are parted where a cell goes on with a leaf that
+    /// stands above the break by more than half of its height, or of
+    /// `line`, the band's shortest leaf: less is only a difference between
+    /// the heights of lines side by side.
+    fn of(runs: &[Run<'_>], heights: &[Vec<Abs>], kept: &[usize], cut: Abs, line: Abs) -> Self {
+        let mut tear = Self {
+            parts: false,
+            empty: true,
         };
-        if leaf.piece.as_ref().is_some_and(|piece| piece.torn) {
-            return true;
+        for ((run, heights), &m) in runs.iter().zip(heights).zip(kept) {
+            let (Some(leaf), Some(&foot)) = (run.leaves.get(m), heights.get(m)) else {
+                continue;
+            };
+            let inner = leaf.piece.as_ref().map(|p| p.tear).unwrap_or_default();
+            let how = if m + 1 == heights.len() {
+                Walk::End
+            } else {
+                Walk::Bottom
+            };
+            let height = leaf.height();
+            let top = foot - run.boundary(m + 1).walk(how, |_, _| {}) - height;
+            tear.parts |= inner.parts || cut - top > height.min(line) / 2.0;
+            // The rest of a nested band may be only the foot of its row.
+            let rest = m + usize::from(inner.empty);
+            tear.empty &= (run.leaves[rest..].iter()).all(|l| l.height().to_pt() <= EPSILON);
         }
-        let how = if m + 1 == heights.len() {
-            Walk::End
-        } else {
-            Walk::Bottom
-        };
-        let height = leaf.height();
-        let top = foot - run.boundary(m + 1).walk(how, |_, _| {}) - height;
-        if height > Abs::zero() && cut - top > height / 2.0 {
-            return true;
-        }
-        left |= (run.leaves[m..].iter()).any(|leaf| leaf.height().to_pt() > EPSILON);
+        tear
     }
-    !left
+}
+
+/// The height of the shortest leaf of a band's cells that is no band.
+fn shortest(runs: &[Run<'_>]) -> Abs {
+    (runs.iter().flat_map(|run| &run.leaves))
+        .filter(|leaf| leaf.piece.is_none())
+        .map(Placed::height)
+        .filter(|height| height.to_pt() > EPSILON)
+        .fold(Abs::inf(), Abs::min)
 }
 
 /// A line of a cell of a band: the cells and leaves that lead to it, the
@@ -1113,7 +1136,8 @@ impl<'a> Run<'a> {
         let mut kept_before: Vec<usize> = vec![0; heights.len()];
         let mut from = Abs::zero();
         let mut before = Some(before);
-        let mut parted = false;
+        let mut tear = Tear::default();
+        let line = shortest(&runs);
         for (index, &cut) in cuts.iter().enumerate() {
             let last = index + 1 == cuts.len();
             let kept: EcoVec<usize> = heights
@@ -1179,7 +1203,7 @@ impl<'a> Run<'a> {
                     kept: kept.clone(),
                     total: total.clone(),
                     at: at.iter().cloned().collect(),
-                    torn: parted,
+                    tear,
                     repeat,
                     lines,
                 }),
@@ -1196,8 +1220,8 @@ impl<'a> Run<'a> {
             }
             // The line that closes the grid's template keeps with a whole
             // line of the band (D-1939-1).
-            parted = torn(&runs, &heights, &kept, cut);
-            if item.closed && parted {
+            tear = Tear::of(&runs, &heights, &kept, cut, line);
+            if item.closed && (tear.parts || tear.empty) {
                 next.penalty += KEEP;
                 next.constraints.push(Constraint::ClosingLine(band.span));
             }

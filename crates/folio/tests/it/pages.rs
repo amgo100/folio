@@ -1208,6 +1208,68 @@ fn a_line_that_closes_a_template_keeps_with_the_last_line_above_it() {
     }
 }
 
+/// A break is no worse for the closing line where it falls in the empty
+/// foot of a table's row above more lines, and a number stays with a
+/// line much taller than it.
+#[test]
+fn a_closing_line_does_not_move_breaks_far_above_it_or_part_a_number() {
+    let tall = "task paragraph { min-height: 60pt; }";
+    for pages in tasks(tall, "One.", 40..130) {
+        let page = |line: &str| pages.iter().position(|p| p.iter().any(|l| l == line));
+        assert_eq!(page("1"), page("One."), "{pages:?}");
+        assert_eq!(page("One."), page("(Total)"), "{pages:?}");
+    }
+    let table = "task grid { row-tracks: 40pt; row-breakable: true; }";
+    let body = "One.\n\n#grid[\n| Row. |\n]\n\nTwo.\n\nThree.";
+    let with = tasks(table, body, 60..130);
+    let without = tasks(
+        &format!("{table} task > box {{ background: #ffffff; }}"),
+        body,
+        60..130,
+    );
+    for (with, without) in with.iter().zip(&without) {
+        // Where the page ends in or right after the table, the total has
+        // no say.
+        if without[0].last().is_some_and(|l| l == "Row.") {
+            assert_eq!(with[0], without[0]);
+        }
+    }
+    assert!(
+        without
+            .iter()
+            .any(|p| p[0].last().is_some_and(|l| l == "Row."))
+    );
+}
+
+/// A task shown as hidden content breaks across pages as the task does
+/// where it is shown: what follows it is at the same place.
+#[test]
+fn hidden_content_keeps_its_closing_line() {
+    let after = |style: &str, height: usize| {
+        let world = world(
+            &format!("{TASK}{style}\nfill {{ space-after: {height}pt; }}"),
+            "#element task(total: bool = true) { kind: block\n body: blocks }\n\
+             #element fill() { kind: block\n body: blocks }\n\
+             #element whole() { kind: block\n body: blocks }\n\n\
+             #fill[Above]\n\n#whole[#task[One.\n\nTwo.\n\nThree.]]\n\nAfter.",
+        );
+        let pages = pages(&world);
+        (pages.pages.iter().enumerate())
+            .find_map(|(i, page)| {
+                let (at, _) = page_runs(page).into_iter().find(|(_, l)| l == "After.")?;
+                Some((i, (at.y.to_pt() * 100.0).round() as i64))
+            })
+            .unwrap()
+    };
+    for height in (60..130).step_by(2) {
+        assert_eq!(
+            after("", height),
+            after("whole { display: hidden; }", height),
+            "{height}"
+        );
+    }
+}
+
 /// Where nothing else fits, the closing line starts a page alone, with a
 /// diagnostic on request.
 #[test]
