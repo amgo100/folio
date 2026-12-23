@@ -84,7 +84,7 @@ carries a comment that starts with `Folio:`.
   usvg shaped all of it for each `tspan`; and a segment of a path is compared
   only with the clusters that may be on it. Shaping a text again, reading a
   path again for each text along it, and what can still take the square of a
-  text (`dx` that goes back along a path, spans shifted each otherwise in a
+  text (the segments of a path each chunk looks for its place on, `dx` that goes back along a path, spans shifted each otherwise in a
   vertical text) count with the meter above. Glyphs of a span in
   another font take the place of whole clusters: where one font joins
   letters that another does not, usvg lost or repeated letters, or panicked.

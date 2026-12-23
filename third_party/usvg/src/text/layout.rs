@@ -852,6 +852,12 @@ fn collect_normals(
 
     let mut length: f64 = 0.0;
     for seg in path.segments() {
+        // Folio: each chunk of the text measures the path again, up to its own
+        // end (#1865).
+        if normals.len() == offsets.len() || !folio_work::step(8) {
+            break;
+        }
+
         let curve = match seg {
             tiny_skia_path::PathSegment::MoveTo(p) => {
                 prev_mx = p.x;

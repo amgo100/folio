@@ -973,6 +973,14 @@ mod tests {
         let along = format!("<text><textPath href='#p'>{words}</textPath></text>");
         assert_eq!(refuses(&path, &along), None);
 
+        // A chunk for each letter, each of which looks for its place.
+        let placed = |x: &str| {
+            let (xs, letters) = (x.repeat(5_000), "a".repeat(5_000));
+            format!("<text x='{xs}'><textPath href='#p'>{letters}</textPath></text>")
+        };
+        assert_eq!(refuses(&path, &placed("0 ")), None);
+        assert!(refuses(&path, &placed("1e9 ")).is_some_and(|why| why.contains("too many ways")));
+
         let families = ["Source Serif 4", "Source Sans 3", "STIX Two Text"];
         let spans: String = (0..10_000)
             .map(|i| {
