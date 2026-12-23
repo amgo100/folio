@@ -1,0 +1,1126 @@
+//! What a template's parts may name outside the document (SPEC §14.3,
+//! D-1825-1).
+//!
+//! A part of a template is copied into every document written on it, so a
+//! linked picture or a field that reads an address would have Office
+//! contact whatever the template's maker chose when the document is
+//! opened. A part that Folio copies may therefore name only links that a
+//! reader follows, to `http`, `https` and `mailto` addresses (the rule of
+//! `#link`, D-604-1). Anything else is refused: a part that lost its
+//! relationship would show a broken picture.
+//!
+//! Markup is read as Word reads it where that decides what a field is: a
+//! field's code may be split over runs and paragraphs, hold other fields,
+//! and stand partly in tracked changes. Where the code's name cannot be
+//! told, since another field or content of another namespace stands in it,
+//! the part is refused.
+
+use std::collections::BTreeMap;
+
+use quick_xml::XmlVersion;
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::name::ResolveResult;
+use quick_xml::reader::NsReader;
+
+use crate::ns;
+use crate::template::{
+    Archive, Limits, TemplateError, TemplatePart, TemplateRel, parse_rels, walk,
+};
+
+/// The fields that read a file, an address or another program.
+const READING: [&str; 10] = [
+    "INCLUDEPICTURE",
+    "INCLUDETEXT",
+    "INCLUDE",
+    "IMPORT",
+    "LINK",
+    "DDE",
+    "DDEAUTO",
+    "RD",
+    "DATABASE",
+    "DATA",
+];
+
+/// Stands in a field's code for what is not text: a field in it, or an
+/// element of another namespace.
+const OBJECT: char = '\u{FFFC}';
+
+/// Stands in a field's code for white space at the ends of an element
+/// without `xml:space="preserve"`, which a reader may leave out.
+const LOOSE_SPACE: char = '\u{FFFD}';
+
+/// Whether a link may open an address: `http` and `https` with a host, and
+/// `mailto` (D-604-1).
+fn web_address(address: &str) -> bool {
+    let Some((scheme, rest)) = address.split_once(':') else {
+        return false;
+    };
+    match scheme.to_ascii_lowercase().as_str() {
+        "http" | "https" => rest
+            .strip_prefix("//")
+            .is_some_and(|r| !r.starts_with(['/', '\\', '?', '#']) && !r.is_empty()),
+        "mailto" => !rest.is_empty(),
+        _ => false,
+    }
+}
+
+/// An address of the template's as a message shows it: short, and without
+/// control characters.
+fn shown(address: &str) -> String {
+    let mut out: String = address
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(80)
+        .collect();
+    if address.chars().count() > 80 {
+        out.push('…');
+    }
+    out
+}
+
+fn link_to(address: &str) -> String {
+    format!(
+        "a link to `{}`, where only `http`, `https` and `mailto` addresses may stand",
+        shown(address)
+    )
+}
+
+fn refused(part: &TemplatePart, what: String) -> TemplateError {
+    TemplateError::Outside {
+        part: part.name.clone(),
+        what,
+    }
+}
+
+/// The last segment of a relationship's type.
+fn kind(rel: &TemplateRel) -> &str {
+    rel.kind.rsplit('/').next().unwrap_or(&rel.kind)
+}
+
+/// Checks an image that is copied: its relationships, and what an SVG
+/// drawing names.
+pub(crate) fn check_image(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
+    check_rels(part)?;
+    match part.name.to_ascii_lowercase().ends_with(".svg") {
+        true => check_svg(part, limits),
+        false => Ok(()),
+    }
+}
+
+/// Checks that an SVG drawing holds all it shows, as Folio's own do.
+fn check_svg(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
+    // Within the limit on nesting.
+    walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
+    let malformed = || TemplateError::Malformed(part.name.clone());
+    let linked = |at: &str| refused(part, format!("linked content at `{}`", shown(at)));
+    let text = std::str::from_utf8(&part.bytes).map_err(|_| malformed())?;
+    let mut reader = quick_xml::Reader::from_str(text);
+    // A style sheet's text, which other events may split.
+    let mut style = String::new();
+    loop {
+        match reader.read_event().map_err(|_| malformed())? {
+            Event::Start(start) | Event::Empty(start) => {
+                let link = start.local_name().as_ref() == "a";
+                for attribute in start.attributes().with_checks(false) {
+                    let attribute = attribute.map_err(|_| malformed())?;
+                    if attribute.key.as_namespace_binding().is_some() {
+                        continue;
+                    }
+                    let name = attribute.key.local_name();
+                    // A value with an entity of the drawing's own is not
+                    // read, so it may name nothing.
+                    let read = attribute.normalized_value(XmlVersion::Implicit1_0);
+                    let known = read.is_ok();
+                    let value = read.unwrap_or(attribute.value.clone());
+                    let names = matches!(name.as_ref(), "href" | "src" | "srcset") && !link;
+                    if names && (leads_out(&value) || !known) {
+                        return Err(linked(&value));
+                    }
+                    if let Some(at) = css_address(&value) {
+                        return Err(linked(at));
+                    }
+                }
+            }
+            Event::Text(text) => style.push_str(&text.xml10_content()),
+            Event::CData(text) => style.push_str(&text.xml10_content()),
+            Event::End(_) => {
+                if let Some(at) = css_address(&style) {
+                    return Err(linked(at));
+                }
+                style.clear();
+            }
+            Event::PI(instruction) if instruction.target() == "xml-stylesheet" => {
+                return Err(linked(instruction.content().trim()));
+            }
+            Event::Eof => return Ok(()),
+            _ => {}
+        }
+    }
+}
+
+/// The address a style names that leads out of the drawing, in `url(..)`
+/// or `@import`.
+fn css_address(style: &str) -> Option<&str> {
+    let lower = style.to_ascii_lowercase();
+    if let Some(at) = lower.find("@import") {
+        return Some(&style[at..]);
+    }
+    lower.match_indices("url(").find_map(|(at, url)| {
+        let rest = &style[at + url.len()..];
+        let rest = rest.trim_start_matches([' ', '\t', '\r', '\n', '"', '\'']);
+        leads_out(rest.split([')', '"', '\'']).next().unwrap_or(rest))
+            .then(|| rest.split(')').next().unwrap_or(rest))
+    })
+}
+
+/// Checks the drawing that VML carries beside its own (`o:gfxdata`): a
+/// package in base 64, which Word reads the shape from.
+fn check_drawing_data(
+    part: &TemplatePart,
+    data: &str,
+    limits: Limits,
+) -> Result<(), TemplateError> {
+    let unreadable = || refused(part, "a shape whose drawing data cannot be read".to_owned());
+    let limits = Limits {
+        unpacked_bytes: limits.unpacked_bytes.min(16 << 20),
+        ..limits
+    };
+    let check = || -> Result<(), TemplateError> {
+        let bytes = base64(data).ok_or(TemplateError::NotZip)?;
+        let mut archive = Archive::open(&bytes, limits)?;
+        let names: Vec<String> = (0..archive.zip.len())
+            .filter_map(|i| archive.zip.name_for_index(i)?.ok().map(|n| n.into_owned()))
+            .collect();
+        for name in names {
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with(".rels") {
+                let rels = archive.read(&name)?.unwrap_or_default();
+                check_rels(&TemplatePart {
+                    rels: parse_rels(&rels, "", &name, limits, &mut 0)?,
+                    name,
+                    bytes: Vec::new(),
+                })?;
+            } else if lower.ends_with(".xml") && !lower.ends_with("[content_types].xml") {
+                check_markup(&archive.part(&name)?, limits, true)?;
+            } else if lower.ends_with(".svg") {
+                check_svg(&archive.part(&name)?, limits)?;
+            }
+        }
+        Ok(())
+    };
+    check().map_err(|error| match error {
+        TemplateError::Outside { what, .. } => refused(part, what),
+        TemplateError::Limit(what) => TemplateError::Limit(what),
+        _ => unreadable(),
+    })
+}
+
+/// Reads base 64, with the white space Word breaks its lines with.
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut held) = (0u32, 0);
+    for b in text.bytes().filter(|b| !b.is_ascii_whitespace()) {
+        let digit = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ => return None,
+        };
+        bits = bits << 6 | u32::from(digit);
+        held += 6;
+        if held >= 8 {
+            held -= 8;
+            out.push((bits >> held) as u8);
+            bits &= (1 << held) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// Checks the relationships of a part that is copied with them.
+fn check_rels(part: &TemplatePart) -> Result<(), TemplateError> {
+    for rel in part.rels.iter().filter(|r| r.external) {
+        if kind(rel) != "hyperlink" {
+            return Err(refused(
+                part,
+                format!(
+                    "linked content (`{}`) at `{}`",
+                    kind(rel),
+                    shown(&rel.target)
+                ),
+            ));
+        }
+        if !web_address(&rel.target) {
+            return Err(refused(part, link_to(&rel.target)));
+        }
+    }
+    Ok(())
+}
+
+/// Checks an XML part that is copied: its relationships and its markup.
+pub(crate) fn check_part(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
+    check_rels(part)?;
+    check_markup(part, limits, false)
+}
+
+/// Checks a part's markup. `inner` says that the part is in the drawing
+/// data of another's shape, where Word writes no such data again.
+fn check_markup(part: &TemplatePart, limits: Limits, inner: bool) -> Result<(), TemplateError> {
+    // Within the limit on nesting, which the rest relies on.
+    walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
+    let malformed = || TemplateError::Malformed(part.name.clone());
+    let text = std::str::from_utf8(&part.bytes).map_err(|_| malformed())?;
+    let mut reader = NsReader::from_str(text);
+    let mut open = Open::default();
+    let mut fields = Fields::default();
+    let external = part.rels.iter().filter(|r| r.external);
+    let cx = Cx {
+        part,
+        limits,
+        inner,
+        external: external
+            .map(|r| (r.id.as_str(), r.target.as_str()))
+            .collect(),
+    };
+    loop {
+        let event = reader.read_event().map_err(|_| malformed())?;
+        match event {
+            Event::Start(ref start) | Event::Empty(ref start) => {
+                let element = cx.element(&reader, start, &open, &mut fields)?;
+                if matches!(event, Event::Start(_)) {
+                    open.push(element);
+                } else if element.is(TEXT_BOX) {
+                    fields.leave_story().map_err(|what| refused(part, what))?;
+                }
+            }
+            Event::End(_) => {
+                let ended = open.pop().ok_or_else(malformed)?;
+                fields.end_text(&open, &ended);
+                if ended.is(TEXT_BOX) {
+                    fields.leave_story().map_err(|what| refused(part, what))?;
+                }
+            }
+            Event::Text(text) => fields.text(&open, &text.xml10_content()),
+            Event::CData(text) => fields.text(&open, &text.xml10_content()),
+            Event::GeneralRef(name) => match name.resolve_char_ref().map_err(|_| malformed())? {
+                Some(c) => fields.text(&open, c.encode_utf8(&mut [0; 4])),
+                None => {
+                    let text = quick_xml::escape::resolve_predefined_entity(&name);
+                    fields.text(&open, text.ok_or_else(malformed)?);
+                }
+            },
+            // Office refuses a part with a document type, whose entities
+            // could spell anything; and one in another encoding than its
+            // bytes would read otherwise there than here.
+            Event::DocType(_) => return Err(malformed()),
+            Event::Decl(decl) => {
+                if let Some(encoding) = decl.encoding()
+                    && !encoding
+                        .map_err(|_| malformed())?
+                        .eq_ignore_ascii_case("utf-8")
+                {
+                    return Err(malformed());
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    fields.finish().map_err(|what| refused(part, what))
+}
+
+/// The namespaces the check tells apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Space {
+    /// WordprocessingML, transitional or strict.
+    Word,
+    /// VML and its Office additions.
+    Vml,
+    /// The attributes that name relationships.
+    Rels,
+    /// Any other.
+    Other,
+}
+
+fn space_of(resolved: ResolveResult<'_>) -> Space {
+    let ResolveResult::Bound(namespace) = resolved else {
+        return Space::Other;
+    };
+    match namespace.as_ref() {
+        ns::WORDML | "http://purl.oclc.org/ooxml/wordprocessingml/main" => Space::Word,
+        "urn:schemas-microsoft-com:vml" | "urn:schemas-microsoft-com:office:office" => Space::Vml,
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        | "http://purl.oclc.org/ooxml/officeDocument/relationships" => Space::Rels,
+        _ => Space::Other,
+    }
+}
+
+/// The element of a text box's own text, whose fields are its own.
+const TEXT_BOX: &str = "txbxContent";
+
+/// An open element.
+struct Element {
+    space: Space,
+    name: String,
+    /// Whether it keeps its white space.
+    preserve: bool,
+}
+
+impl Element {
+    /// Whether it is WordprocessingML's element of this name.
+    fn is(&self, name: &str) -> bool {
+        self.space == Space::Word && self.name == name
+    }
+
+    /// Whether the text it holds is a field's code, or plain text; `None`
+    /// for an element that holds no text.
+    fn code(&self) -> Option<bool> {
+        match self.name.as_str() {
+            "instrText" | "delInstrText" if self.space == Space::Word => Some(true),
+            "t" | "delText" if self.space == Space::Word => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// The elements open around a place, outermost first.
+#[derive(Default)]
+struct Open {
+    elements: Vec<Element>,
+    /// How many of them are the properties of a run, hold what a tracked
+    /// change deletes, and hold what one inserts.
+    within: [usize; 3],
+}
+
+impl Open {
+    fn kinds(element: &Element) -> [bool; 3] {
+        [
+            element.is("rPr"),
+            element.is("del") || element.is("moveFrom"),
+            element.is("ins") || element.is("moveTo"),
+        ]
+    }
+
+    fn push(&mut self, element: Element) {
+        for (count, is) in self.within.iter_mut().zip(Self::kinds(&element)) {
+            *count += usize::from(is);
+        }
+        self.elements.push(element);
+    }
+
+    fn pop(&mut self) -> Option<Element> {
+        let element = self.elements.pop()?;
+        for (count, is) in self.within.iter_mut().zip(Self::kinds(&element)) {
+            *count -= usize::from(is);
+        }
+        Some(element)
+    }
+
+    /// Whether the place is in the properties of a run.
+    fn in_properties(&self) -> bool {
+        self.within[0] > 0
+    }
+
+    /// The readings of the text that hold the place ([`Field::codes`]).
+    fn readings(&self) -> [bool; READINGS] {
+        [true, self.within[1] == 0, self.within[2] == 0]
+    }
+}
+
+/// What the check of a part's elements reads.
+struct Cx<'a> {
+    part: &'a TemplatePart,
+    limits: Limits,
+    inner: bool,
+    /// The addresses of the part's external relationships, by their ids.
+    external: BTreeMap<&'a str, &'a str>,
+}
+
+impl Cx<'_> {
+    /// Checks an element's attributes, and tells `fields` of it.
+    fn element(
+        &self,
+        reader: &NsReader<&[u8]>,
+        start: &BytesStart<'_>,
+        open: &Open,
+        fields: &mut Fields,
+    ) -> Result<Element, TemplateError> {
+        let malformed = || TemplateError::Malformed(self.part.name.clone());
+        let refuse = |what: String| refused(self.part, what);
+        let mut element = Element {
+            space: space_of(reader.resolver().resolve_element(start.name()).0),
+            name: start.local_name().as_ref().to_owned(),
+            preserve: false,
+        };
+        let linked = |address: &str| {
+            refuse(format!(
+                "linked content (`{}`) at `{}`",
+                shown(start.local_name().as_ref()),
+                shown(address)
+            ))
+        };
+        let mut codes = Vec::new();
+        let mut mark = None;
+        for attribute in start.attributes().with_checks(false) {
+            let attribute = attribute.map_err(|_| malformed())?;
+            let value = attribute
+                .normalized_value(XmlVersion::Implicit1_0)
+                .map_err(|_| malformed())?;
+            let (resolved, name) = reader.resolver().resolve_attribute(attribute.key);
+            let space = space_of(resolved);
+            let name: &str = name.as_ref();
+            match (element.space, name) {
+                // An address allowed as a link is allowed as nothing else.
+                _ if space == Space::Rels || name == "relid" => {
+                    let link = matches!(
+                        element.name.as_str(),
+                        "hyperlink" | "hlinkClick" | "hlinkHover" | "hlinkMouseOver"
+                    );
+                    if !link && let Some(target) = self.external.get(&*value) {
+                        return Err(linked(target));
+                    }
+                }
+                (Space::Vml, "src" | "althref" | "href") if leads_out(&value) => {
+                    let filled = matches!(element.name.as_str(), "imagedata" | "fill" | "stroke");
+                    if name != "href" || filled {
+                        return Err(linked(&value));
+                    }
+                    if !web_address(value.trim()) {
+                        return Err(refuse(link_to(&value)));
+                    }
+                }
+                (Space::Vml, "gfxdata") if !value.is_empty() => {
+                    if self.inner {
+                        return Err(refuse("a shape within a shape's drawing data".to_owned()));
+                    }
+                    check_drawing_data(self.part, &value, self.limits)?;
+                }
+                (Space::Word, "instr") if element.name == "fldSimple" => {
+                    codes.push(value.into_owned());
+                }
+                (Space::Word, "fldCharType") if space == Space::Word => {
+                    mark = Some(value.into_owned());
+                }
+                (_, "space") if attribute.key.as_ref() == "xml:space" => {
+                    element.preserve = value == "preserve";
+                }
+                _ => {}
+            }
+        }
+        let readings = open.readings();
+        if element.is("fldSimple") {
+            fields.add(OBJECT, readings);
+            for code in codes {
+                check_code(&code).map_err(refuse)?;
+            }
+        } else if element.is("fldChar") {
+            fields
+                .mark(mark.as_deref().unwrap_or_default(), readings)
+                .map_err(refuse)?;
+        } else if element.is(TEXT_BOX) {
+            fields.stories.push(fields.open.len());
+        } else if element.space == Space::Word {
+            match element.name.as_str() {
+                "p" | "tab" | "ptab" | "br" | "cr" => fields.add(' ', readings),
+                "sym" => fields.add(OBJECT, readings),
+                _ => {}
+            }
+        } else if !open.in_properties() {
+            fields.add(OBJECT, readings);
+        }
+        Ok(element)
+    }
+}
+
+/// Whether an address in VML leads out of the document: not a place in it,
+/// data, or a part of a message (`cid:`), and not a bare file name, which
+/// contacts nothing.
+fn leads_out(address: &str) -> bool {
+    let address = address.trim_start_matches(|c: char| c <= ' ');
+    let scheme = |s: &str| {
+        address
+            .get(..s.len())
+            .is_some_and(|a| a.eq_ignore_ascii_case(s))
+    };
+    !address.starts_with('#')
+        && !scheme("cid:")
+        && !scheme("data:")
+        && (address.starts_with(['/', '\\']) || address.contains(':'))
+}
+
+/// How many ways text with tracked changes is read: as it stands, without
+/// what they delete, and without what they insert.
+const READINGS: usize = 3;
+
+/// A field whose end has not been read.
+#[derive(Default)]
+struct Field {
+    /// Its code, in each reading.
+    codes: [String; READINGS],
+    /// The readings that hold its start; in the others it is no field.
+    starts: [bool; READINGS],
+    /// The readings in which its result has started, whose plain text and
+    /// objects are not its code.
+    result: [bool; READINGS],
+}
+
+impl Field {
+    /// Checks its code in the readings that hold its start.
+    fn check(&self) -> Result<(), String> {
+        let codes = self.codes.iter().zip(self.starts);
+        codes
+            .filter(|(_, starts)| *starts)
+            .try_for_each(|(code, _)| check_code(code))
+    }
+}
+
+/// The fields being read, outermost first.
+#[derive(Default)]
+struct Fields {
+    open: Vec<Field>,
+    /// For each text box being read, how many fields stand open around it.
+    stories: Vec<usize>,
+    /// The text of the element being read.
+    pending: String,
+}
+
+impl Fields {
+    /// The fields around the text box being read, which its own do not
+    /// touch.
+    fn base(&self) -> usize {
+        self.stories.last().copied().unwrap_or(0)
+    }
+
+    /// The innermost field open in the text being read.
+    fn innermost(&mut self) -> Option<&mut Field> {
+        let base = self.base();
+        self.open[base..].last_mut()
+    }
+
+    /// Puts a character in the innermost field's code.
+    fn add(&mut self, c: char, readings: [bool; READINGS]) {
+        let Some(field) = self.innermost() else {
+            return;
+        };
+        for (i, code) in field.codes.iter_mut().enumerate() {
+            if readings[i] && !field.result[i] && !code.ends_with(c) {
+                code.push(c);
+            }
+        }
+    }
+
+    /// Reads a `w:fldChar`.
+    fn mark(&mut self, mark: &str, readings: [bool; READINGS]) -> Result<(), String> {
+        match mark {
+            "begin" => {
+                self.add(OBJECT, readings);
+                self.open.push(Field {
+                    starts: readings,
+                    ..Field::default()
+                });
+            }
+            "separate" => {
+                if let Some(field) = self.innermost() {
+                    let first = field.result == [false; READINGS];
+                    for (result, holds) in field.result.iter_mut().zip(readings) {
+                        *result |= holds;
+                    }
+                    if first {
+                        field.check()?;
+                    }
+                }
+            }
+            "end" => {
+                // An end that a reading lacks ends no field that starts in
+                // that reading.
+                let ends = |f: &mut Field| (0..READINGS).all(|i| readings[i] || !f.starts[i]);
+                if self.innermost().is_some_and(ends)
+                    && let Some(field) = self.open.pop()
+                {
+                    field.check()?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Reads a piece of an element's text.
+    fn text(&mut self, open: &Open, text: &str) {
+        if open.elements.last().is_some_and(|e| e.code().is_some()) {
+            self.pending.push_str(text);
+        }
+    }
+
+    /// Ends an element of text, which is code where it is an element of a
+    /// field's code, or where plain text stands before the field's result.
+    fn end_text(&mut self, open: &Open, element: &Element) {
+        let Some(code) = element.code() else {
+            return;
+        };
+        let text = std::mem::take(&mut self.pending);
+        let mut readings = open.readings();
+        readings[1] &= !element.name.starts_with("del");
+        if self.innermost().is_none() && code {
+            // Code whose field's start is missing.
+            self.open.push(Field {
+                starts: [true; READINGS],
+                result: [true; READINGS],
+                ..Field::default()
+            });
+        }
+        let Some(field) = self.innermost() else {
+            return;
+        };
+        let kept = text.trim();
+        let text = match element.preserve || kept.len() == text.len() {
+            true => text,
+            false => format!("{LOOSE_SPACE}{kept}{LOOSE_SPACE}"),
+        };
+        for (i, held) in field.codes.iter_mut().enumerate() {
+            if readings[i] && (code || !field.result[i]) {
+                held.push_str(&text);
+            }
+        }
+    }
+
+    /// Ends the text box being read, and the fields left open in it.
+    fn leave_story(&mut self) -> Result<(), String> {
+        let base = self.stories.pop().unwrap_or(0);
+        self.open
+            .drain(base.min(self.open.len())..)
+            .try_for_each(|field| field.check())
+    }
+
+    /// Checks the fields left open at the part's end.
+    fn finish(&self) -> Result<(), String> {
+        self.open.iter().try_for_each(Field::check)
+    }
+}
+
+/// Checks a field's code: that it reads nothing outside the document, and
+/// that a link it makes opens a web page or an email address.
+fn check_code(code: &str) -> Result<(), String> {
+    // White space a reader may leave out, there and left out.
+    let spaced = code.replace(LOOSE_SPACE, " ");
+    let glued: String = code.chars().filter(|&c| c != LOOSE_SPACE).collect();
+    let (glued_name, glued_rest) = field_name(&glued)?;
+    refuse_reading(&glued_name)?;
+    let (name, rest) = field_name(&spaced)?;
+    refuse_reading(&name)?;
+    let rest = match (name.as_str(), glued_name.as_str()) {
+        ("HYPERLINK", _) => rest,
+        (_, "HYPERLINK") => glued_rest,
+        _ => return Ok(()),
+    };
+    for address in link_addresses(rest) {
+        if !web_address(&address) {
+            return Err(link_to(&address.replace(OBJECT, "…")));
+        }
+    }
+    Ok(())
+}
+
+fn refuse_reading(name: &str) -> Result<(), String> {
+    match READING.contains(&name) {
+        true => Err(format!(
+            "a field that reads another file or address (`{name}`)"
+        )),
+        false => Ok(()),
+    }
+}
+
+/// A field's name in capitals, and the rest of its code. An error where
+/// something other than text stands in a name that could then be one Folio
+/// refuses.
+fn field_name(code: &str) -> Result<(String, &str), String> {
+    // A calculation (`=`) has no name.
+    let code = code.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '=' && c != OBJECT);
+    let end = code
+        .find(|c: char| !c.is_alphabetic())
+        .unwrap_or(code.len());
+    let (name, rest) = code.split_at(end);
+    let name = name.to_uppercase();
+    let could_be = |field: &&str| field.starts_with(&name);
+    if rest.starts_with(OBJECT) && READING.iter().chain(&["HYPERLINK"]).any(could_be) {
+        return Err("a field whose name cannot be read".to_owned());
+    }
+    Ok((name, rest))
+}
+
+/// The addresses in the code of a `HYPERLINK` field after its name: what is
+/// neither a switch nor the text of one (`\l`, `\o` and `\t` take some).
+fn link_addresses(code: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut chars = code.chars().peekable();
+    let mut of_switch = false;
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        let mut word = String::new();
+        if matches!(c, '"' | '\u{201C}' | '\u{201D}') {
+            chars.next();
+            word.extend(
+                chars
+                    .by_ref()
+                    .take_while(|c| !matches!(c, '"' | '\u{201C}' | '\u{201D}')),
+            );
+        } else {
+            if c == '\\' && !of_switch {
+                chars.next();
+                match chars.next_if(char::is_ascii_alphabetic) {
+                    Some(switch) => {
+                        of_switch = matches!(switch.to_ascii_lowercase(), 'l' | 'o' | 't');
+                        continue;
+                    }
+                    None => word.push('\\'),
+                }
+            }
+            while let Some(c) = chars.next_if(|c| !c.is_whitespace() && *c != '"') {
+                word.push(c);
+            }
+        }
+        if !std::mem::take(&mut of_switch) && !word.is_empty() {
+            found.push(word);
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEAD: &str = concat!(
+        r#"<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" "#,
+        r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" "#,
+        r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" "#,
+        r#"xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" "#,
+        r#"xmlns:x="urn:x">"#
+    );
+    const BEGIN: &str = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#;
+    const SEPARATE: &str = r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r>"#;
+    const END: &str = r#"<w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+
+    fn part(markup: &str, links: &[&str]) -> TemplatePart {
+        TemplatePart {
+            name: "word/header1.xml".into(),
+            bytes: markup.as_bytes().to_vec(),
+            rels: links
+                .iter()
+                .enumerate()
+                .map(|(i, target)| TemplateRel {
+                    id: format!("rId{}", i + 1),
+                    kind: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"
+                        .into(),
+                    target: (*target).into(),
+                    external: true,
+                })
+                .collect(),
+        }
+    }
+
+    /// What a header of this content is refused for.
+    fn refusal(content: &str) -> Option<String> {
+        match check_part(
+            &part(&format!("{HEAD}{content}</w:hdr>"), &["https://a.org/"]),
+            Limits::default(),
+        ) {
+            Ok(()) => None,
+            Err(TemplateError::Outside { what, .. }) => Some(what),
+            Err(other) => panic!("{other:?} for {content}"),
+        }
+    }
+
+    fn instr(code: &str) -> String {
+        format!(r#"<w:r><w:instrText xml:space="preserve">{code}</w:instrText></w:r>"#)
+    }
+
+    fn field(inside: &str) -> String {
+        format!("<w:p>{BEGIN}{inside}{SEPARATE}<w:r><w:t>LINK</w:t></w:r>{END}</w:p>")
+    }
+
+    #[test]
+    fn ordinary_fields_are_kept() {
+        for code in [
+            " PAGE ",
+            " NUMPAGES \\* MERGEFORMAT ",
+            " STYLEREF &quot;heading 1&quot; ",
+            " DATE \\@ &quot;d MMMM&quot; ",
+            " DATABASED ",
+            " MACROBUTTON NoMacro [Click here] ",
+            " HYPERLINK \\l &quot;top&quot; \\o &quot;file: up&quot; ",
+            " HYPERLINK &quot;https://school.org/a&quot; \\t &quot;_blank&quot; ",
+            " hyperlink mailto:office@school.org ",
+            "",
+        ] {
+            assert_eq!(refusal(&field(&instr(code))), None, "{code}");
+            let simple = format!(r#"<w:p><w:fldSimple w:instr="{code}"/></w:p>"#);
+            assert_eq!(refusal(&simple), None, "{code}");
+        }
+        // Fields in fields: `= NUMPAGES - 1`, and a picture in an `IF`.
+        let pages = format!("{BEGIN}{}{END}", instr("NUMPAGES"));
+        assert_eq!(
+            refusal(&field(&format!("{}{pages}{}", instr("="), instr("-1")))),
+            None
+        );
+        assert_eq!(
+            refusal(&field(&format!("{}{pages}<x:y/>", instr(" IF ")))),
+            None
+        );
+        // A logo, or another field, in what a link shows; and a field a
+        // tracked change deletes whole, with a picture in its result.
+        for shows in ["<w:drawing><a:blip/></w:drawing>", &pages] {
+            let link = instr("HYPERLINK \\l \"top\"");
+            assert_eq!(
+                refusal(&format!("{BEGIN}{link}{SEPARATE}{shows}{END}")),
+                None
+            );
+            assert_eq!(
+                refusal(&format!(
+                    "<w:del>{BEGIN}{link}{SEPARATE}{shows}{END}</w:del>"
+                )),
+                None
+            );
+        }
+        // Text that names a field is not one.
+        assert_eq!(refusal("<w:p><w:r><w:t>LINK</w:t></w:r></w:p>"), None);
+    }
+
+    #[test]
+    fn fields_that_read_are_refused_however_written() {
+        let refused = |content: &str| {
+            assert!(refusal(content).is_some(), "accepted: {content}");
+        };
+        for name in READING {
+            refused(&field(&instr(&format!(" {name} \"http://a.org/x\" "))));
+            let simple = name.to_lowercase();
+            refused(&format!(
+                r#"<w:p><w:fldSimple w:instr="{simple} x"/></w:p>"#
+            ));
+        }
+        let whole = instr("INCLUDEPICTURE \"http://a.org/x\"");
+        let (a, b) = (instr("LI"), instr("NK x"));
+        let nested = format!("{BEGIN}{}{SEPARATE}{END}", instr("QUOTE NK"));
+        for inside in [
+            // Split over runs, with a bookmark and formatting between them.
+            format!(r#"{a}<w:bookmarkStart w:id="1"/>{b}"#),
+            format!("{a}<w:r><w:rPr><x:glow/></w:rPr></w:r>{b}"),
+            // Written with a character's number, as character data, as plain
+            // text, with a quotation mark or a tab after the name.
+            instr("&#76;INK x"),
+            instr("<![CDATA[LINK]]> x"),
+            "<w:r><w:t>LINK x</w:t></w:r>".into(),
+            instr("LINK\"x\""),
+            format!("{}<w:r><w:tab/></w:r>{}", instr("LINK"), instr("x")),
+            // White space that Word leaves out.
+            "<w:r><w:instrText>LI </w:instrText><w:instrText>NK x</w:instrText></w:r>".into(),
+            // A name other content stands in, or another field makes.
+            format!("{a}<x:y><w:r><w:instrText>z</w:instrText></w:r></x:y>{b}"),
+            format!("{a}{nested}"),
+            nested.clone(),
+            // Tracked changes in the name, and around the field's marks.
+            format!("{a}<w:del><w:r><w:delInstrText>z</w:delInstrText></w:r></w:del>{b}"),
+            format!("{a}<w:ins>{}</w:ins>{b}", instr("z")),
+            format!("<w:del>{SEPARATE}</w:del>{whole}"),
+            format!("<w:del>{SEPARATE}</w:del><w:r><w:t>LINK x</w:t></w:r>"),
+            format!("{a}<w:del>{END}</w:del>{b}"),
+            // In another field, and beside a text box with stray marks.
+            format!("{}{BEGIN}{whole}{SEPARATE}{END}", instr("IF 1 = 1 ")),
+            format!("<w:r><w:txbxContent>{SEPARATE}{END}</w:txbxContent></w:r>{whole}"),
+        ] {
+            refused(&field(&inside));
+        }
+        // Without its end, without its start, and in a text box.
+        refused(&format!("<w:p>{BEGIN}{whole}</w:p>"));
+        refused(&format!("<w:p>{whole}</w:p>"));
+        refused(&format!("<w:txbxContent>{BEGIN}{whole}</w:txbxContent>"));
+    }
+
+    #[test]
+    fn links_open_web_pages_and_email_only() {
+        for code in [
+            r"HYPERLINK file:///C:/x.exe",
+            r#"HYPERLINK "\\\\server\\share""#,
+            r"HYPERLINK \\server\share",
+            r#"HYPERLINK \l "a" "javascript:x""#,
+            r#"HYPERLINK "notes.docx""#,
+            r#"HYPERLINK "https:///x""#,
+        ] {
+            assert!(refusal(&field(&instr(code))).is_some(), "{code}");
+        }
+        let split = "<w:r><w:instrText>HYPER </w:instrText><w:instrText>LINK file:///x\
+                     </w:instrText></w:r>";
+        assert!(refusal(&field(split)).is_some());
+        let made = format!(
+            "{}{BEGIN}{}{SEPARATE}{END}",
+            instr("HYPERLINK "),
+            instr("DOCPROPERTY x")
+        );
+        assert!(refusal(&field(&made)).is_some());
+        assert_eq!(refusal(r#"<v:shape href="https://a.org/"/>"#), None);
+        assert!(refusal(r#"<v:shape href="file:///x"/>"#).is_some());
+        let of = |target: &str| {
+            check_part(
+                &part(&format!("{HEAD}</w:hdr>"), &[target]),
+                Limits::default(),
+            )
+        };
+        assert_eq!(of("HTTPS://a.org"), Ok(()));
+        assert_eq!(of("mailto:a@b.org"), Ok(()));
+        for target in [
+            "file:///x",
+            "notes.docx",
+            "http:a",
+            " https://a.org",
+            "ftp://a.org/",
+        ] {
+            assert!(of(target).is_err(), "{target}");
+        }
+    }
+
+    #[test]
+    fn a_link_s_relationship_is_only_a_link() {
+        assert_eq!(refusal(r#"<w:hyperlink r:id="rId1"/>"#), None);
+        assert_eq!(refusal(r#"<a:hlinkClick r:id="rId1"/>"#), None);
+        assert_eq!(refusal(r#"<a:blip r:embed="rId9"/>"#), None);
+        assert!(refusal(r#"<a:blip r:link="rId1"/>"#).is_some());
+        assert!(refusal(r#"<v:imagedata r:href="rId1"/>"#).is_some());
+    }
+
+    #[test]
+    fn vml_names_no_address() {
+        for ok in [
+            r#"<v:imagedata r:id="rId9" o:title="LINK" o:href="cid:image001.png@01"/>"#,
+            r#"<v:imagedata src="image1.png"/>"#,
+            r#"<v:fill src=""/>"#,
+        ] {
+            assert_eq!(refusal(ok), None, "{ok}");
+        }
+        for bad in [
+            r#"<v:imagedata src="http://a.org/x.png"/>"#,
+            r#"<v:imagedata o:href="http://a.org/x.png"/>"#,
+            r#"<v:fill o:althref="//server/x"/>"#,
+            r#"<v:stroke src="\\server\x"/>"#,
+        ] {
+            assert!(refusal(bad).is_some(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn markup_that_office_reads_otherwise_is_malformed() {
+        for head in [
+            r#"<!DOCTYPE x [<!ENTITY l "LINK">]>"#,
+            r#"<?xml version="1.0" encoding="utf-7"?>"#,
+        ] {
+            assert_eq!(
+                check_part(
+                    &part(&format!("{head}{HEAD}</w:hdr>"), &[]),
+                    Limits::default()
+                ),
+                Err(TemplateError::Malformed("word/header1.xml".into()))
+            );
+        }
+    }
+
+    /// A shape with the drawing data of a package of these entries.
+    fn shape(entries: &[(&str, &str)]) -> String {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, text) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        let digits = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut data = String::new();
+        for (i, three) in zip.finish().unwrap().into_inner().chunks(3).enumerate() {
+            let at = |i| u32::from(three.get(i).copied().unwrap_or(0));
+            let bits = at(0) << 16 | at(1) << 8 | at(2);
+            for k in 0..=three.len() {
+                data.push(char::from(digits[(bits >> (18 - 6 * k) & 63) as usize]));
+            }
+            if i % 19 == 18 {
+                data.push_str("&#xA;");
+            }
+        }
+        while data.replace("&#xA;", "").len() % 4 != 0 {
+            data.push('=');
+        }
+        format!(r#"<v:shape o:gfxdata="{data}"/>"#)
+    }
+
+    #[test]
+    fn a_shape_s_drawing_data_is_read() {
+        let rels = |kind: &str, target: &str| {
+            format!(
+                r#"<Relationships><Relationship Id="rId1" Type="x/{kind}" Target="{target}" TargetMode="External"/></Relationships>"#
+            )
+        };
+        let name = "drs/_rels/shapexml.xml.rels";
+        let (web, file) = (
+            rels("hyperlink", "https://a.org/"),
+            rels("hyperlink", "file:///x"),
+        );
+        assert_eq!(
+            refusal(&shape(&[(name, &web), ("drs/shapexml.xml", "<a/>")])),
+            None
+        );
+        assert!(refusal(&shape(&[(name, &rels("image", "https://a.org/x.png"))])).is_some());
+        assert!(refusal(&shape(&[(name, &file)])).is_some());
+        let blip = r#"<a xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:link="rId1"/>"#;
+        assert!(refusal(&shape(&[(name, &web), ("drs/shapexml.xml", blip)])).is_some());
+        assert!(refusal(r#"<v:shape o:gfxdata="UEsD"/>"#).is_some());
+    }
+
+    #[test]
+    fn an_svg_image_holds_all_it_shows() {
+        let of = |inside: &str| {
+            let svg = format!(
+                r#"<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><svg xmlns="http://www.w3.org/2000/svg" xmlns:l="http://www.w3.org/1999/xlink">{inside}</svg>"#
+            );
+            let mut image = part(&svg, &[]);
+            image.name = "word/media/crest.svg".into();
+            check_image(&image, Limits::default())
+        };
+        for ok in [
+            r##"<use l:href="#a"/><path fill="url(#b)" style="mask:url('#c')"/>"##,
+            r#"<image href="data:image/png;base64,AAAA"/>"#,
+            r#"<a href="https://a.org/"><text>http://a.org/</text></a>"#,
+            "<style>.a { fill: url(#b) }</style>",
+        ] {
+            assert_eq!(of(ok), Ok(()), "{ok}");
+        }
+        for bad in [
+            r#"<image l:href="http://a.org/x.png"/>"#,
+            r#"<use href="//server/x.svg#a"/>"#,
+            r#"<path style="fill: URL( 'http://a.org/x')"/>"#,
+            "<style>@import 'http://a.org/x.css';</style>",
+            "<style><![CDATA[a { fill: url(http://a.org/x) }]]></style>",
+            r#"<?xml-stylesheet href="http://a.org/x.css"?>"#,
+        ] {
+            assert!(
+                matches!(of(bad), Err(TemplateError::Outside { .. })),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn deep_nesting_is_refused() {
+        let deep = format!(
+            "{HEAD}{}{}</w:hdr>",
+            "<x:y>".repeat(300),
+            "</x:y>".repeat(300)
+        );
+        assert!(matches!(
+            check_part(&part(&deep, &[]), Limits::default()),
+            Err(TemplateError::Limit(_))
+        ));
+    }
+}

@@ -7,7 +7,9 @@
 //! lends are read: the presentation's slide size, its first slide master,
 //! that master's layouts, in the master's order, its theme, and the media
 //! they name. Each part keeps its bytes and its relationships, so that a
-//! writer can copy it; external relationships are kept with their addresses.
+//! writer can copy it. Links to web pages and email addresses are kept;
+//! a part that reaches outside the document in any other way is refused
+//! (SPEC §14.3, D-1825-1).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -59,6 +61,15 @@ pub enum TemplateError {
     Malformed(String),
     /// The package holds no presentation, or one without a slide master.
     NotPresentation,
+    /// A part that would be copied reaches outside the document, as a
+    /// linked picture does, other than by a link to a web page or an email
+    /// address (SPEC §14.3, D-1825-1).
+    Outside {
+        /// The part's name.
+        part: String,
+        /// What reaches outside it.
+        what: String,
+    },
 }
 
 impl fmt::Display for TemplateError {
@@ -71,6 +82,10 @@ impl fmt::Display for TemplateError {
             Self::NotPresentation => {
                 f.write_str("the template holds no presentation with a slide master")
             }
+            Self::Outside { part, what } => write!(
+                f,
+                "the template's part `{part}` reaches outside the document: {what}"
+            ),
         }
     }
 }
@@ -417,6 +432,10 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         })
         .cloned()
         .collect();
+    crate::outside::check_part(&master, limits)?;
+    for layout in &layouts {
+        crate::outside::check_part(&layout.part, limits)?;
+    }
     let mut owned: Vec<TemplatePart> = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     while let Some(rel) = queue.pop() {
@@ -428,6 +447,10 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
             continue;
         }
         let part = archive.part(&rel.target)?;
+        match rel.kind.ends_with("/theme") || part.name.to_ascii_lowercase().ends_with(".xml") {
+            true => crate::outside::check_part(&part, limits)?,
+            false => crate::outside::check_image(&part, limits)?,
+        }
         queue.extend(part.rels.iter().filter(|r| !r.external).cloned());
         owned.push(part);
     }
