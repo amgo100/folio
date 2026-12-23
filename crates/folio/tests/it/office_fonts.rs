@@ -928,7 +928,8 @@ fn a_quantity_alone_in_its_face_embeds_it() {
 
 /// #1897: a quantity in a family's medium weight takes the medium face the
 /// text around it is set in, also where it comes first: the regular face,
-/// which forbids embedding here, is not asked for.
+/// which forbids embedding here, is not asked for. Nor is it for italics,
+/// which the family has no face for.
 #[test]
 fn a_quantity_takes_the_face_of_the_text_around_it() {
     for target in [Target::Docx, Target::Pptx] {
@@ -957,14 +958,20 @@ fn a_quantity_takes_the_face_of_the_text_around_it() {
             )
             .unwrap();
         world
-            .set_source("main.fol", "#qty(5, \"kg\")\n\nA mass.\n")
+            .set_source(
+                "main.fol",
+                "#qty(5, \"kg\")\n\nA mass, _#qty(7, \"N\") up_.\n",
+            )
             .unwrap();
         let (bytes, messages) = compile(&world, target);
         let messages = font_messages(messages);
         assert!(messages.is_empty(), "{target:?}: {messages:?}");
         let faces = embedded_faces(&bytes, target);
         assert_eq!(faces.len(), 1, "{target:?}");
-        assert!("5kgAs".chars().all(|c| faces[0].has_char(c)), "{target:?}");
+        assert!(
+            "5kgAs7Nup".chars().all(|c| faces[0].has_char(c)),
+            "{target:?}"
+        );
     }
 }
 

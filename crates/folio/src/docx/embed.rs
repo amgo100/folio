@@ -517,29 +517,33 @@ impl<'a> Gathered<'a> {
     /// a medium one included, else in the one the family has for it, where
     /// that has any of it: text set by fallback needs none.
     fn written(&mut self, extra: &Extra) {
-        let style = OfficeStyle::of(if extra.bold { 700 } else { 400 }, extra.italic);
+        let variant = office_variant(extra);
         let index = self.family(&extra.family);
         let fonts = self.fonts;
-        let set = self.families[index].faces.iter_mut().find(|(face, ..)| {
-            fonts.faces()[*face].font().is_some_and(|font| {
-                let variant = font.info().variant;
-                let italic = variant.style != folio_fonts::FontStyle::Normal;
-                OfficeStyle::of(variant.weight, italic) == style
-            })
+        let style_of = |face: usize| {
+            let variant = fonts.faces()[face].font()?.info().variant;
+            let italic = variant.style != folio_fonts::FontStyle::Normal;
+            Some(OfficeStyle::of(variant.weight, italic))
+        };
+        let faces = &self.families[index].faces;
+        let used = |style| faces.iter().position(|(f, ..)| style_of(*f) == Some(style));
+        // A family without the look, such as one with no italic, has
+        // another face for it: again the one its text is set in, if any.
+        let found = used(OfficeStyle::of(variant.weight, extra.italic)).or_else(|| {
+            let face = fonts.select(&extra.family, variant)?;
+            used(style_of(face)?)
         });
-        match set {
-            Some((_, set, _)) => set.extend(extra.text.chars()),
-            None => {
-                let variant = office_variant(extra);
-                let face = fonts.select(&extra.family, variant);
-                let has = face.and_then(|f| fonts.faces()[f].font()).is_some_and(|f| {
-                    let mut chars = extra.text.chars().filter(|c| !c.is_whitespace());
-                    chars.any(|c| f.has_char(c))
-                });
-                if has {
-                    self.extra(extra);
-                }
-            }
+        if let Some(at) = found {
+            self.families[index].faces[at].1.extend(extra.text.chars());
+            return;
+        }
+        let face = fonts.select(&extra.family, variant);
+        let has = face.and_then(|f| fonts.faces()[f].font()).is_some_and(|f| {
+            let mut chars = extra.text.chars().filter(|c| !c.is_whitespace());
+            chars.any(|c| f.has_char(c))
+        });
+        if has {
+            self.extra(extra);
         }
     }
 
