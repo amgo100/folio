@@ -1046,7 +1046,8 @@ pub(super) fn note_aside(
 
 /// Indents the paragraphs of the pictures centred by their own centre on
 /// one side, by twice as far as they stand from the middle, so that Word
-/// centres them there.
+/// centres them there. That adds to the paragraph's indent on that side,
+/// its own or its style's, which one of its own takes the place of.
 pub(super) fn set_aside(cx: &mut super::Cx<'_>, drafts: &mut [super::body::Draft]) {
     for (draft, aside) in std::mem::take(&mut cx.aside) {
         let Some(draft) = drafts.get_mut(draft) else {
@@ -1054,11 +1055,12 @@ pub(super) fn set_aside(cx: &mut super::Cx<'_>, drafts: &mut [super::body::Draft
         };
         // Its indents are from the start of its lines, which are the left
         // in text that runs left to right.
-        let side = match aside > 0 {
-            true => &mut draft.format.indent_start,
-            false => &mut draft.format.indent_end,
+        let (start, end) = cx.styles.sides(&draft.style);
+        let (side, styled) = match aside > 0 {
+            true => (&mut draft.format.indent_start, start),
+            false => (&mut draft.format.indent_end, end),
         };
-        *side = Some(side.unwrap_or(0) + 2 * aside.abs());
+        *side = Some(side.unwrap_or(styled) + 2 * aside.abs());
     }
 }
 

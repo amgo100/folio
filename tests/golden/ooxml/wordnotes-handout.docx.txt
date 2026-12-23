@@ -748,7 +748,7 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4882 bytes, sha256 c178f43e075cb13507a6674ec8d2ee71774766040528613bc157411877ea4028
+2445 bytes, sha256 cb18acb739e0d943275f2608ce8250fbde54c9812b91ac496ded95a5b97d42e0
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 6597 bytes, sha256 78a3cea0a7ca21b252303bbc63bc8c3766011d323d87f17eb5295785c6385b8f
 == word/footnotes.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)

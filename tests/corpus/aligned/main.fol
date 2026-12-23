@@ -67,3 +67,14 @@
       met in older books.]
   ]
 ]
+
+#slide[
+  = Rows of a set height
+
+  #grid(class: "tall", header-rows: 1)[
+    | Force | Mass |
+    |---|---|
+    | 10 N | 2 kg |
+    | 12 N | 3 kg |
+  ]
+]

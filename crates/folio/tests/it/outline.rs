@@ -71,8 +71,14 @@ fn a_paper_lists_its_questions_and_their_parts() {
         ]
     );
     assert_eq!(
-        lines.last().unwrap(),
-        "Section section - | Data and formulae"
+        &lines[lines.len() - 5..],
+        [
+            "Section section - | Data and formulae",
+            "  Section section - | Uniformly accelerated motion",
+            "  Section section - | Forces and work",
+            "  Section section - | Electricity",
+            "  Section section - | Waves",
+        ]
     );
     // Each entry names its element among the pages' handles, and where it
     // starts, in document order.

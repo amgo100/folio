@@ -176,6 +176,37 @@ fn a_picture_centred_by_its_own_centre_is_indented_on_one_side() {
     );
 }
 
+/// In a block with padding, the indent adds to the block's own on that
+/// side, which the paragraph's style holds, and leaves the other alone
+/// (#1928).
+#[test]
+fn a_picture_centred_by_its_own_centre_keeps_its_block_s_padding() {
+    let indents = |rules: &str, block: &str, center: &str| {
+        let xml = document(&world(
+            &format!(
+                "doc {{ align: center; }}\n\
+                 .padded {{ padding-start: 30pt; padding-end: 12pt; }}\n{rules}"
+            ),
+            &format!(
+                "#element inset() {{ kind: block\n body: blocks }}\n\n\
+                 {block}[#image(\"a.svg\", alt: \"A box.\", center: ({center}, 50%))]\n"
+            ),
+        ));
+        let at = xml.find("<w:drawing>").unwrap();
+        let paragraph = &xml[xml[..at].rfind("<w:p>").unwrap()..at];
+        (
+            values(paragraph, "w:left=\""),
+            values(paragraph, "w:right=\""),
+        )
+    };
+    // The padding, 600 and 240, and twice the 13.5pt from its middle.
+    let named = "inset { padding-start: 30pt; padding-end: 12pt; export-name: \"Inset\"; }\n";
+    for (rules, block) in [("", "#section(class: \"padded\")"), (named, "#inset")] {
+        assert_eq!(indents(rules, block, "20%"), (vec![1140.0], vec![]));
+        assert_eq!(indents(rules, block, "80%"), (vec![], vec![780.0]));
+    }
+}
+
 /// With words in its line, a picture is centred with them, and nothing is
 /// indented.
 #[test]

@@ -318,6 +318,14 @@ The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (wh
 - **A drawing anchored in the middle of a paragraph** is drawn on the page of the text it is anchored in. An offset of 0 from the margin is the top of the page's body; in a table's cell, the top of the cell's text on that page. Word repeats a cell's top and bottom margins on every page the cell goes on to.
 - **Limits.** Word sets a line a few points lower than Folio and may fit a line or two fewer on a page, so the last slice of a long block can end above its last lines, and an edit that moves lines to another page leaves the slices as they were (§16.2). LibreOffice draws no shape anchored in the part of a paragraph that goes on to a new page.
 
+### Least heights of table rows (§11.2, #1806): confirmed
+
+Folio's own output, in Word 16.0 build 20625, 23 December 2026, exported to PDF: boxes of a header and a body with a `min-height`, and grids with `row-tracks` of 40pt, 50pt and 60pt.
+
+- **Word adds to `w:trHeight` with `atLeast`** the largest top margin of the row's cells, the largest bottom one, also where the cells' differ, and the whole line below the row (0.5pt and 3pt). The table's own lines above its first row and below its last lie outside the rows.
+- **With those taken off**, boxes and rows are within 0.2pt of Folio's.
+- **Known limit**: of a 3pt rule below the first row that the table style gives (`firstRow`, from `header-rule`), Word adds only 1.1pt and draws the rest over the next row, so a first row whose least height decides comes out 1.9pt short. A thinner rule leaves less.
+
 ### Rounded blocks Word breaks across pages (§7.2, #1755): confirmed
 
 Folio's own output, in Word 16.0 build 20527, 22 December 2026, exported to PDF. The first version, a one-cell table of a low row, the text's row and a low row, each low row anchoring its rounded end:
@@ -353,6 +361,26 @@ The second version, with a header's row of three cells, a leading heading in a r
 - **List items.** `marL="0" indent="22pt"`: the bullet stands at 0, the first line's text at 22pt and the lines after at 0, as Folio sets a marker that does not hang. `marL="40pt" indent="-18pt"`: the bullet at 22pt and every line at 40pt. With `indent="0"` the text follows the bullet with no gap, whatever tab stops the paragraph has.
 - **Word** sets the baseline of an exactly spaced line four fifths of the spacing below its top: 36.0pt down a line of 45.0pt (Cambria), and in the discs of `tests/corpus/discs` 8.8pt down one of 11.0pt (Source Serif 4), where the text rectangle of a shape starts its line's width further in.
 - PowerPoint embedded Calibri for Source Serif 4 in the PDF but set the lines by Source Serif 4's own metrics.
+
+### Formulas in the labels of drawings on slides (§9.4, #1912): confirmed, with limits
+
+One formula per text box, starting with an x on the line's baseline, exported as PDF by PowerPoint 16.0 build 20625, December 2026. The baseline below the box's top, in points:
+
+| Size, spacing | Text | x = mg | v with both scripts | F/2 | √(l/g) | k over n | Two lines |
+|---|---|---|---|---|---|---|---|
+| 11pt, 100% | 10.3 | 10.3 | 10.7 | 13.2 | 17.7 | 10.5 | 13.8 |
+| 11pt, 17.6pt | 13.6 | 13.6 | 13.4 | 12.7 | 11.1 | 11.2 | 12.5 |
+| 11pt, 26.4pt | 19.6 | 19.6 | 19.4 | 18.7 | 17.1 | 19.3 | 18.6 |
+| 11pt, 35.2pt | 26.4 | 26.4 | 26.1 | 25.5 | 25.9 | 23.9 | 25.3 |
+| 20pt, 100% | 18.7 | 18.9 | 19.5 | 23.9 | 32.1 | 19.0 | 25.2 |
+| 20pt, 32pt | 24.1 | 24.1 | 23.8 | 22.5 | 19.5 | 19.6 | 22.3 |
+| 20pt, 48pt | 36.1 | 36.1 | 35.9 | 34.5 | 31.5 | 35.7 | 34.3 |
+| 20pt, 64pt | 48.1 | 48.1 | 47.9 | 46.5 | 47.4 | 43.5 | 46.3 |
+
+- **At 100% a formula stands lower in its box the taller it is.** An exact spacing puts text and formulas of letters and scripts three quarters of it below the line's top, and a fraction 0.04 to 0.1 of its size higher than that.
+- A root over a fraction and a limit stand up to a quarter of their size higher, not steadily: the shift jumps between spacings.
+- The numerator's baseline stands 0.59 of the size above the formula's and the denominator's 0.50 below it, where Folio's math font has 0.39 and 0.35: with the baselines level, a denominator touched the arrow under it.
+- PowerPoint cuts nothing off, and text turned by a quarter follows the same rule.
 
 ### Neighbouring frames (§11.2, #1740): confirmed
 

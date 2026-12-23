@@ -1507,6 +1507,6 @@
   </w:p>
 </w:ftr>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-362 bytes, sha256 b2c9d8e0c1baf2f72735bd72e53e775591538633ded209497b809a744d96bda4
+234 bytes, sha256 c4d8a3380000db103e037507a8fbcfaa878c88d0c7724a724c84baac4bb6d9f7
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 311 bytes, sha256 604e65f6ecd270b35f6e795b6fad4973049f4bfdb1a8973f0897a5311dadd816
