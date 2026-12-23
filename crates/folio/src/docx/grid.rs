@@ -51,8 +51,9 @@ pub(super) struct Grid<'a> {
     steps: Vec<(usize, Option<u32>)>,
     /// How the drafts that say so meet the grid, by index.
     snaps: HashMap<usize, Snap>,
-    /// The lines of the last layout pass, read when first needed.
-    lines: Option<Option<&'a Lines>>,
+    /// The lines of the last layout pass in bodies of each width, read when
+    /// first needed ([`lines`]).
+    lines: Vec<(Abs, Option<&'a Lines>)>,
     /// The drafts that start a page: where a section starts.
     starts: Vec<usize>,
 }
@@ -227,17 +228,24 @@ pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
     }
 }
 
-/// The lines of the paragraphs of the last layout pass of the page-number
-/// fixpoint, which lays the build out for measurement and reports nothing
-/// (SPEC §2.3).
+/// The lines of the build's paragraphs, and its grids, as the last layout
+/// pass of the page-number fixpoint sets them, which lays the build out for
+/// measurement and reports nothing (SPEC §2.3): in the body of the master
+/// the blocks written now are on (D-1943-1).
 pub(super) fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
-    if let Some(lines) = cx.grid.lines {
-        return lines;
+    lines_of(cx, cx.drafts.len())
+}
+
+/// [`lines`] in the body of the master the draft at `index` is on.
+pub(super) fn lines_of<'a>(cx: &mut Cx<'a>, index: usize) -> Option<&'a Lines> {
+    let width = super::sections::body_at(cx, index);
+    if let Some((_, lines)) = cx.grid.lines.iter().find(|(w, _)| *w == width) {
+        return *lines;
     }
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
-    let lines = folio_core::layout::lines(cx.db, pass).as_ref();
-    cx.grid.lines = Some(lines);
+    let lines = folio_core::layout::lines_in(cx.db, pass, width);
+    cx.grid.lines.push((width, lines));
     lines
 }
 

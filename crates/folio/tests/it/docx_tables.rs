@@ -104,6 +104,142 @@ fn grids_are_tables_with_layouts_tracks_spans_and_header_rows() {
     assert!(cells.is_sorted(), "{document}");
 }
 
+/// A table's columns are those of layout in the body of the master its page
+/// is on, not in the document's own (D-1943-1, #1943).
+#[test]
+fn a_grid_has_the_columns_of_its_own_pages_body() {
+    let grid = |class: &str, name: &str| {
+        format!(
+            "#grid(class: \"{class}\", column-tracks: (2cm, 1fr, 1fr))[\n\
+             | {name} | Length | Period |\n]\n\n"
+        )
+    };
+    let world = world(
+        "page.landscape { page-size: A4 landscape; margin-inner: 25mm; margin-outer: 25mm; }\n\
+         grid.wide { break-before: page(landscape); }\n",
+        &[
+            grid("own", "First"),
+            grid("wide", "Second"),
+            grid("own", "Third"),
+        ]
+        .concat(),
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found: Vec<Vec<u32>> = tables(&document).into_iter().map(columns).collect();
+    assert_eq!(found.len(), 3, "{document}");
+    // 160 mm between the margins of a portrait page, 247 mm of a landscape
+    // one.
+    for (widths, body) in found.iter().zip([9071_u32, 14003, 9071]) {
+        assert_eq!(widths[0], 1134, "{found:?}");
+        assert!(widths[1].abs_diff(widths[2]) <= 1, "{found:?}");
+        assert!(widths.iter().sum::<u32>().abs_diff(body) <= 2, "{found:?}");
+    }
+}
+
+/// On a page in columns, a table is as wide as its column, a float set
+/// across them as the page's body, and after them as the body again
+/// (D-1943-1, #1943).
+#[test]
+fn a_grid_in_columns_is_as_wide_as_its_column() {
+    let grid = "#grid(column-tracks: (1fr, 1fr))[\n | Length | Period |\n]\n\n";
+    let mut world = world(
+        "page.landscape { page-size: A4 landscape; margin-inner: 25mm; margin-outer: 25mm;\n\
+         columns: 2; column-gap: 7mm; }\n\
+         section.wide { break-before: page(landscape); }\n\
+         section.set { columns: 2; column-gap: 10mm; }\n\
+         figure.across { float-area: page; placement: top; }\n",
+        &format!(
+            "{grid}#section(class: \"wide\")[\n{grid}\n]\n\n#section(class: \"set\")[\n{grid}\n\
+             #figure(class: \"across\")[\n{grid}\n]\n]\n\n{grid}"
+        ),
+    );
+    world
+        .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
+        .unwrap();
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found: Vec<u32> = (tables(&document).into_iter())
+        .map(|table| columns(table).iter().sum())
+        .collect();
+    // Of 160 mm, a column of (247 - 7) / 2 and of (160 - 10) / 2 mm.
+    let wanted = [9071_u32, 6803, 4252, 9071, 9071];
+    assert_eq!(found.len(), wanted.len(), "{found:?}");
+    for (width, wanted) in found.iter().zip(wanted) {
+        assert!(width.abs_diff(wanted) <= 4, "{found:?}");
+    }
+}
+
+/// In the one column of a page whose columns are too short for a set, a
+/// table is as wide as the body; in a set, one that names another page
+/// master stays in its column, as does one in a figure beside its text; and
+/// one in a figure set across a page's columns stays in the cell it is in.
+#[test]
+fn a_grid_beside_columns_keeps_to_its_place() {
+    let widths = |styles: &str, text: &str| {
+        let mut world = world(styles, text);
+        world
+            .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
+            .unwrap();
+        let (document, _, _) = compile(&world);
+        assert_eq!(document.matches("w:orient").count(), 0, "{document}");
+        (tables(&document).into_iter().map(columns)).collect::<Vec<_>>()
+    };
+    let grid = |class: &str| {
+        format!("#grid(class: \"{class}\", column-tracks: (1fr, 1fr))[\n | Length | Period |\n]\n")
+    };
+    let sum = |widths: &[Vec<u32>]| widths[0].iter().sum::<u32>();
+    let short = widths(
+        "page { columns: 2; column-gap: 10mm; column-min-lines: 12; }\n",
+        &grid("own"),
+    );
+    assert!(sum(&short).abs_diff(9071) <= 4, "{short:?}");
+    let set = "section.set { columns: 2; column-gap: 10mm; }\n\
+               page.landscape { page-size: A4 landscape; }\n\
+               grid.wide { break-before: page(landscape); }\n\
+               figure.beside { placement: wrap; float-area: page; width: 100%; }\n\
+               figure.across { placement: top; float-area: page; }\n";
+    let inside = |body: &str| widths(set, &format!("#section(class: \"set\")[\n{body}\n]\n"));
+    // Of 160 mm less the padding: columns of (160 - 20 - 10) / 2 mm.
+    let padded = widths(
+        "section.set { columns: 2; column-gap: 10mm; padding: 0pt 10mm; }\n",
+        &format!("#section(class: \"set\")[\n{}\n]\n", grid("own")),
+    );
+    assert!(padded[0][0].abs_diff(1843) <= 4, "{padded:?}");
+    let named = inside(&grid("wide"));
+    assert!(sum(&named).abs_diff(4252) <= 4, "{named:?}");
+    let beside = inside(&format!(
+        "#figure(class: \"beside\")[\n{}]\n\nText.",
+        grid("own")
+    ));
+    assert!(sum(&beside) <= 4256, "{beside:?}");
+    let cell = inside(&format!(
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[Outer]\n#cell[#figure(class: \"across\")[\n{}]]\n]",
+        grid("own")
+    ));
+    // The outer table's columns come first, then the inner one's.
+    let cell = cell.concat();
+    assert_eq!(cell.len(), 4, "{cell:?}");
+    assert!(cell[2] + cell[3] <= cell[1], "{cell:?}");
+}
+
+/// A grid in another's cell starts no page there, whatever master it names:
+/// it stays as wide as its cell.
+#[test]
+fn a_grid_in_a_cell_keeps_to_the_page_around_it() {
+    let world = world(
+        "page.landscape { page-size: A4 landscape; margin-inner: 25mm; margin-outer: 25mm; }\n\
+         grid.wide { break-before: page(landscape); }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[Outer]\n\
+         #cell[#grid(class: \"wide\", column-tracks: (1fr, 1fr))[\n | Length | Period |\n]]\n]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let widths = columns(&document);
+    assert_eq!(widths.len(), 4, "{document}");
+    assert!(widths[2] + widths[3] <= widths[1], "{widths:?}");
+}
+
 /// The tables of a document.
 fn tables(document: &str) -> Vec<&str> {
     let ends = document.split("</w:tbl>");
