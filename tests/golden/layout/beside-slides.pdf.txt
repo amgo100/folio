@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 720.00 × 405.00, 7 page(s)
+master 720.00 × 405.00, 9 page(s)
 page 1 720.00 × 405.00, 4 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 62.20..285.13
     box (0.00, 30.24) 648.00 × 260.92 main.fol:1:2 baselines 31.96..254.89
@@ -128,3 +128,44 @@ page 7 720.00 × 405.00, 7 line(s)
               box (0.00, 0.00) 621.00 × 30.53 main.fol:66:3 baselines 24.50..24.50
                 text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
                 text (9.68, 24.50) SourceSerif4-Regular 18.00 w 155.74 19 glyph(s) "a longitudinal wave"
+page 8 720.00 × 405.00, 5 line(s)
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..267.25
+    box (0.00, 0.00) 648.00 × 273.28 main.fol:1:2 baselines 26.11..267.25
+      box (0.00, 0.00) 648.00 × 273.28 main.fol:69:2 baselines 26.11..267.25
+        box (0.00, 0.00) 648.00 × 273.28 main.fol:70:1 baselines 26.11..267.25
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:70:1 baselines 26.11..26.11 keep penalty 10000
+            text (0.00, 26.11) SourceSerif4-Bold 25.20 w 352.67 28 glyph(s) "A caption between paragraphs"
+          box (0.00, 53.00) 648.00 × 36.38 main.fol:72:1 baselines 24.50..24.50
+            text (0.00, 24.50) SourceSerif4-Regular 18.00 w 219.22 28 glyph(s) "The wave starts at a trough:"
+          box (0.00, 107.38) 648.00 × 117.37 main.fol:74:2 baselines 62.54..105.49
+            box (0.00, 0.00) 648.00 × 71.99 main.fol:74:10 baselines 62.54..62.54
+              box (267.31, 5.85) 113.39 × 56.69 main.fol:74:10
+                image (0.00, 0.00) 113.39 × 56.69 PNG 5ec2ff3884fea4d9 main.fol:74:10
+            box (0.00, 80.99) 648.00 × 36.38 main.fol:74:2 baselines 24.50..24.50
+              text (233.63, 24.50) SourceSerif4-Regular 18.00 w 180.74 22 glyph(s) "Three halves of a wave"
+          box (0.00, 242.75) 648.00 × 30.53 main.fol:76:1 baselines 24.50..24.50
+            text (0.00, 24.50) SourceSerif4-Regular 18.00 w 134.37 17 glyph(s) "Count the crests."
+page 9 720.00 × 405.00, 6 line(s)
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..260.07
+    box (0.00, 0.00) 648.00 × 266.10 main.fol:1:2 baselines 26.11..260.07
+      box (0.00, 0.00) 648.00 × 266.10 main.fol:79:2 baselines 26.11..260.07
+        box (0.00, 0.00) 648.00 × 266.10 main.fol:80:1 baselines 26.11..260.07
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:80:1 baselines 26.11..26.11 keep penalty 10000
+            text (0.00, 26.11) SourceSerif4-Bold 25.20 w 208.25 19 glyph(s) "Pictures in a table"
+          box (0.00, 58.40) 648.00 × 207.70 main.fol:82:2 baselines 29.80..201.67
+            box (0.00, 0.00) 648.00 × 159.18 main.fol:83:2 baselines 29.80..29.80
+              shape (0.00, 0.00) M(0.00, 0.40) L(648.00, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:83:2
+              shape (0.00, 0.00) M(0.00, 158.78) L(648.00, 158.78) stroke #000000ff 0.80 Butt Miter main.fol:83:2
+              box (0.00, 0.80) 324.00 × 157.58 main.fol:84:2 baselines 29.00..141.20
+                box (9.00, 4.50) 306.00 × 36.38 main.fol:85:1 baselines 24.50..24.50
+                  text (102.11, 24.50) SourceSerif4-Regular 18.00 w 101.79 12 glyph(s) "Along a rope"
+                box (9.00, 49.88) 306.00 × 57.82 main.fol:87:2 baselines 48.37..48.37
+                  box (110.48, 5.85) 85.04 × 42.52 main.fol:87:2
+                    image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:87:2
+                box (9.00, 116.70) 306.00 × 36.38 main.fol:89:1 baselines 24.50..24.50
+                  text (100.10, 24.50) SourceSerif4-Regular 18.00 w 105.80 14 glyph(s) "is transverse."
+              box (324.00, 0.80) 324.00 × 157.58 main.fol:91:2 baselines 29.00..29.00
+                box (9.00, 4.50) 306.00 × 36.38 main.fol:91:7 baselines 24.50..24.50
+                  text (41.85, 24.50) SourceSerif4-Regular 18.00 w 222.30 29 glyph(s) "Sound in air is longitudinal."
+            box (0.00, 177.18) 648.00 × 30.53 main.fol:82:2 baselines 24.50..24.50
+              text (250.71, 24.50) SourceSerif4-Regular 18.00 w 146.57 17 glyph(s) "Two kinds of wave"
