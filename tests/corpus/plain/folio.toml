@@ -1,0 +1,13 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/plain.fsty"]
+
+# A deck that declares no `slide-layout` (SPEC §11.3, #1812): its text, its
+# titles and what layout places start at the same margins in PowerPoint as
+# in the PDF, at Folio's own on one master and at the declared ones on the
+# other.
+[variants.slides]
+targets = ["pdf", "pptx"]

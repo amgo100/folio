@@ -81,8 +81,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="363474"/>
-            <a:ext cx="10509504" cy="1330452"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1387602"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -113,8 +113,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="1831086"/>
-            <a:ext cx="10509504" cy="4354830"/>
+            <a:off x="518160" y="1778508"/>
+            <a:ext cx="11155680" cy="4782312"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -518,8 +518,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="363474"/>
-            <a:ext cx="10509504" cy="1330452"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1387602"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -545,8 +545,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="1831086"/>
-            <a:ext cx="10509504" cy="4354830"/>
+            <a:off x="518160" y="1778508"/>
+            <a:ext cx="11155680" cy="4782312"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -709,8 +709,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="363474"/>
-            <a:ext cx="10509504" cy="645877"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="712171"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -748,8 +748,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="1009351"/>
-            <a:ext cx="10509504" cy="5176565"/>
+            <a:off x="518160" y="1009351"/>
+            <a:ext cx="11155680" cy="5551469"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -770,7 +770,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="33145"/>
+                <a:spcPts val="38184"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -805,7 +805,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1373063"/>
-            <a:ext cx="5716146" cy="3881814"/>
+            <a:ext cx="6658477" cy="4521747"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -826,9 +826,9 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-74677 bytes, sha256 054963157a8dc88bb1ff119ff9869714b4d9810bc8144d4ff97c60fc17ae36db
+71437 bytes, sha256 a14647a10cfb63e5262bcf6a6a652eea6c79707a20ce371298557ea36a9893c0
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-24722 bytes, sha256 690f9d3080f5570986d19e9643c000993850fcf25e119519c783c725df04a516
+24786 bytes, sha256 3122ba58d28b4bb4b73ae363a53468bcd0fbd3f8e5d635141490a020b7f46f05
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

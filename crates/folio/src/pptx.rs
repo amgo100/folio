@@ -502,6 +502,19 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         Some((_, read)) => (crate::pptx_template::layouts(read), HashMap::new()),
         None => layouts(&sheet.layouts, size),
     };
+    // Without a layout, the frames of the title and the body on each
+    // master's slides.
+    let frames = match layouts.is_empty() && sequenced.slides.is_some() {
+        true => margin_frames(
+            db,
+            build,
+            std::iter::once(master_decl.and_then(|m| sheet.named(&m.name)))
+                .chain(others.iter().map(|(name, _)| sheet.named(name))),
+            (size, scale),
+            master_decl.is_some_and(|m| m.placeholder("footer").is_some()),
+        ),
+        false => Vec::new(),
+    };
     let mut matcher = template
         .as_ref()
         .map(|_| crate::pptx_template::Matcher::new(&layouts, &sheet.layouts));
@@ -725,8 +738,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let mut out = DeckSlide::new(layout);
             out.background = slide_background;
             out.master = slide_master.map_or(0, |k| k + 1);
+            let own_frames = frames.get(out.master);
             let body_frame = deck_layout
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
+                .or(own_frames.map(|[_, body]| *body))
                 .unwrap_or_else(|| default_body(size));
             let mut free = Vec::new();
             let mut pictured = Vec::new();
@@ -1110,6 +1125,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 own_title: title,
                 title_frame: moved_title
                     .or_else(|| deck_layout.and_then(|l| l.frame(&PlaceholderKind::Title)))
+                    .or(own_frames.map(|[title, _]| *title))
                     .unwrap_or_else(|| default_frame(size, &PlaceholderKind::Title)),
                 owners,
                 fitting: Fitting::of(
@@ -1193,10 +1209,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             body_frame: layouts
                 .get(layout)
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
+                .or(frames.first().map(|[_, body]| *body))
                 .unwrap_or_else(|| default_body(size)),
             title_in: None,
             own_title: None,
-            title_frame: default_frame(size, &PlaceholderKind::Title),
+            title_frame: frames.first().map_or_else(
+                || default_frame(size, &PlaceholderKind::Title),
+                |[title, _]| *title,
+            ),
             owners: Vec::new(),
             fitting: Fitting::of(props, &styled.root.style, None),
             span: slide.span,
@@ -2416,6 +2436,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             size,
             master,
             layouts,
+            frames,
             slides: deck_slides,
             metadata: {
                 let (title, subject) = crate::pipeline::doc_metadata(db, build);
@@ -4969,6 +4990,62 @@ fn background(master: &SlideMaster) -> Option<Color> {
 /// [`scheme_colors`] turns into a theme slot where one is mapped.
 fn rgb_color(c: folio_component::Color) -> Color {
     Color::Rgb(Rgb(c.r, c.g, c.b))
+}
+
+/// The frames of the title and the body on the slides of each of `masters`,
+/// in a deck that declares no layout: inside the margins of the page Folio
+/// lays such a slide out on, the text of both starting and ending at the
+/// margins across the slide, as its page sets it and what layout places
+/// (#1812). They share the page's body as PowerPoint's own share a slide
+/// with its margins, the body above the footer where the deck has one.
+fn margin_frames(
+    db: &dyn Db,
+    build: Build<'_>,
+    masters: impl Iterator<Item = Option<usize>>,
+    (size, scale): ((i64, i64), (f64, f64)),
+    footer: bool,
+) -> Vec<[Frame; 2]> {
+    let Some(styled) = folio_core::style::styles(db, build).as_ref() else {
+        return Vec::new();
+    };
+    let props = &*styled.properties;
+    let styles = folio_core::style::slide_masters(db, build);
+    // Above PowerPoint's footer placeholders, where the deck has them.
+    let end = match footer {
+        true => size.1 * 37 / 40,
+        false => size.1,
+    };
+    masters
+        .map(|master| {
+            let name = folio_core::pipeline::slides::master_name(master, None, false);
+            let page = styles
+                .iter()
+                .find(|s| s.name.as_ref() == Some(&name) && !s.first && !s.left)
+                .map(|s| folio_core::layout::PageMaster::of(&s.page, props).body);
+            let Some(body) = page else {
+                return [PlaceholderKind::Title, PlaceholderKind::Body]
+                    .map(|kind| default_frame(size, &kind));
+            };
+            let across = |v: Abs| (emu(v) as f64 * scale.0).round() as i64;
+            let down = |v: Abs| (emu(v) as f64 * scale.1).round() as i64;
+            let x = (across(body.origin.x) - INSET_X).max(0);
+            let right = across(body.origin.x + body.size.width) + INSET_X;
+            let top = down(body.origin.y);
+            let height = down(body.size.height);
+            // A stretch of the page's body, in thousandths of it.
+            let part = |from: i64, to: i64| {
+                let y = (top + height * from / 1000 - INSET_Y).max(0);
+                let foot = (top + height * to / 1000 + INSET_Y).min(end);
+                Frame {
+                    x,
+                    y,
+                    width: right.min(size.0) - x,
+                    height: (foot - y).max(1),
+                }
+            };
+            [part(0, 210), part(240, 1000)]
+        })
+        .collect()
 }
 
 /// The body area of a slide whose layout gives none: PowerPoint's.
