@@ -1709,6 +1709,8 @@ fn attributes_and_entities_without_end() {
     entangled(svg(&text, &uses));
     let style = format!("<g id='z' style='/*{}*/'/>", "x".repeat(500_000));
     entangled(svg(&style, &uses));
+    let link = format!("<g id='z'><use href='#{}'/></g>", "x".repeat(500_000));
+    entangled(svg(&link, &uses));
     let name = format!("<g id='z' {}=''/>", "x".repeat(500_000));
     entangled(svg(&name, &uses));
     let references = "<tref href='#none'/>".repeat(20_000);
@@ -1720,6 +1722,8 @@ fn attributes_and_entities_without_end() {
         svg("", &format!("<text>{open}x{close}</text>"))
     };
     entangled(spans(100_000));
+    entangled(spans(200));
+    read_quickly(spans(100));
     // Values inherited from far up, by copies.
     let inherit = "<g fill='inherit' stroke='inherit' opacity='inherit'/>".repeat(1_000);
     let (open, close) = ("<g x='' y=''>".repeat(900), "</g>".repeat(900));
@@ -1757,6 +1761,14 @@ fn many_elements_of_ordinary_attributes() {
     let attributes: String = (0..40).map(|i| format!(" data-a{i}='{i}'")).collect();
     let path = format!("<path d='M0 0h9v9H0z'{attributes}/>");
     read_quickly(svg("", &path.repeat(5_000)));
+
+    // A long text, and empty ones after it.
+    let empty = "<tspan xml:space='default'> </tspan>".repeat(5_000);
+    let spaces = " ".repeat(200_000);
+    read_quickly(svg(
+        "",
+        &format!("<text xml:space='preserve'>{spaces}x {empty}</text>"),
+    ));
 
     // As some drawing programs write them: a namespace in an entity each.
     let entities: String = (0..12)

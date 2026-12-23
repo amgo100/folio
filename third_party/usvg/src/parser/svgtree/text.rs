@@ -45,7 +45,7 @@ fn parse_svg_text_element_impl<'input>(
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     // Folio: within limits, as each level takes stack (#1851).
-    let Some(_inside) = folio_work::inside(1) else {
+    let Some(_inside) = folio_work::inside(folio_work::LINK) else {
         return Ok(());
     };
     for node in parent.children().take_while(|_| folio_work::step(1)) {
@@ -332,7 +332,9 @@ fn trim_text_nodes(text_elem_id: NodeId, xmlspace: XmlSpace, doc: &mut Document)
                 }
             }
 
-            if !doc.get(node1_id).text().trim().is_empty() {
+            // Folio: a text once found not empty stays so, and a long one is not
+            // read again for each empty text after it (#1851).
+            if last_non_empty != Some(node1_id) && !doc.get(node1_id).text().trim().is_empty() {
                 last_non_empty = Some(node1_id);
             }
 

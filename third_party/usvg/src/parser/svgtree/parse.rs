@@ -232,11 +232,11 @@ pub(crate) fn parse_svg_element<'input>(
     let attrs_start_idx = doc.attrs.len();
 
     // Folio: an element's attributes are read again wherever `use` shows it:
-    // many of them, long names and a long `style` count, and past a limit the
-    // drawing is refused (#1851).
+    // many of them, long names, a long `style` and a long link count, and past a
+    // limit the drawing is refused (#1851).
     let many = 4 * xml_node.attributes().len().saturating_sub(64);
     let long = xml_node.attributes().map(|a| match a.name() {
-        "style" => a.value().len() / 16,
+        "style" | "href" => a.value().len() / 16,
         name => name.len() / 16,
     });
     let read = (many + long.sum::<usize>()) as u64;
