@@ -1859,7 +1859,13 @@ impl Dropped {
             // A table's first paragraph follows its mark, where it may
             // start with another.
             let mut at = first;
+            // One whose cells are all empty has none.
+            let inside = |at: usize| {
+                let block = (paragraphs[at].flow.as_ref()).and_then(|f| f.blocks.last());
+                block.is_some_and(|block| at < ends[&block.key].1)
+            };
             while paragraphs[at].table
+                && inside(at)
                 && let Some(next) = paragraphs.get(at + 1).and_then(|used| used.flow.as_ref())
                 && next.story.0 != paragraphs[at].flow.as_ref().map_or(0, |f| f.story.0)
             {

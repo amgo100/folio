@@ -2494,19 +2494,35 @@ impl<'a> Cx<'a> {
 
     /// How far a display formula in a table's cell reaches, `split` where its
     /// lines are paragraphs of their own.
-    fn reach(&mut self, math: &folio_core::text::TextMath, split: bool) -> Option<styles::Reach> {
+    fn reach(
+        &mut self,
+        math: &folio_core::text::TextMath,
+        block: &TextBlock,
+        split: bool,
+    ) -> Option<styles::Reach> {
         if self.cell.1 == 0 {
             return None;
         }
         let at = (self.collected.maths.iter()).position(|m| std::ptr::eq(m, math))?;
-        let laid = &super::grid::lines(self)?.maths.display(at)?.math;
+        // The width of its block's content, in which its numbers stand.
+        let inset = |b: &TextBlock| {
+            let inset = block_box(self.props, b).inset();
+            inset.left + inset.right
+        };
+        let around = self.enclosing.iter().skip(self.cell.0);
+        let around = around.filter(|b| b.location != block.location || b.part != block.part);
+        let width = around.fold(self.width - inset(block), |width, b| width - inset(b));
+        let size = styles::font_size(self.props, &block.style);
+        let display = super::grid::lines(self)?.maths.display(at)?;
+        let (above, below) = display.reach(width, size);
+        let laid = &display.math;
         let (first, last) = (*laid.baselines.first()?, *laid.baselines.last()?);
         let formula = &math.formula;
         let lines = laid.baselines.len();
         let past = folio_ooxml::omml::past(formula);
         Some(styles::Reach {
-            above: first,
-            below: laid.height - last,
+            above,
+            below,
             past: past.unwrap_or_default(),
             array: !split && lines > 1,
             // Only lines of text alone are known to stand as far apart in
@@ -2546,7 +2562,7 @@ impl<'a> Cx<'a> {
         let holds = match fits && !row {
             true => {
                 let split = !aligned && lines.iter().any(Option::is_some);
-                Holds::Formula(self.reach(math, split))
+                Holds::Formula(self.reach(math, block, split))
             }
             false => Holds::Other,
         };

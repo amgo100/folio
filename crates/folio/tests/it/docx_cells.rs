@@ -640,6 +640,25 @@ fn a_card_at_a_cells_edge_holds_no_space_there() {
     }
 }
 
+/// Text below a grid keeps its space where the grid's last cell holds only a
+/// grid of empty cells, with no paragraph of its own (#1941).
+#[test]
+fn text_below_an_empty_grid_in_a_cell_keeps_its_space() {
+    let of = |cell: &str| {
+        let (document, styles) = compile(
+            "paragraph { space-before: 12pt; }\n",
+            &format!("#grid(column-tracks: (1fr,))[\n#cell[Over.]\n#cell[{cell}]\n]\n\nBelow.\n"),
+        );
+        twips(&document, &styles, "Below.", "before")
+    };
+    let plain = of("Text.");
+    assert!(plain > 0);
+    assert_eq!(
+        of("#grid(column-tracks: (1fr, 1fr))[\n#cell[]\n#cell[]\n]"),
+        plain
+    );
+}
+
 /// The pieces of a fill meet whatever stands between or beside them.
 #[test]
 fn a_fills_pieces_stay_whole_and_apart_from_the_next() {
