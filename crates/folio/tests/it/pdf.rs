@@ -313,9 +313,22 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
     // their page, or at the page's end.
     let mut float_map = HashMap::new();
     float_block_map(&text.root, &mut float_map);
+    // So are the figures that stand beside a paragraph, drawn before it
+    // even where they are written in it (SPEC §7.7, D-1778-1).
+    let styled = folio::styles(world, Target::Pdf, variant).unwrap().unwrap();
+    let props = &styled.properties;
+    let wraps: HashSet<Location> = float_map
+        .iter()
+        .filter(|(_, block)| {
+            matches!(block.style.value(props, props.builtin("placement")),
+                Some(folio_component::Value::Keyword(k)) if k.as_str() == "wrap")
+        })
+        .map(|(location, _)| *location)
+        .collect();
     let mut placed = ContainerFloats::default();
     for (i, page) in pages.pages.iter().enumerate() {
-        container_floats(&text, page, i, &floats, &moved, &notes, &maths, &mut placed);
+        let sets = (&floats, &wraps, &moved, &notes, &maths);
+        container_floats(&text, page, i, sets, &mut placed);
     }
     // The notes of a float placed out of the flow are drawn in the body,
     // after its text and before its furniture (D-80-4), and so are blocks
@@ -419,22 +432,28 @@ enum Drawn {
     Float(Location),
 }
 
+/// The floats, those of them that text wraps around, those placed out of
+/// the flow, the notes and the formulas, by location.
+type Sets<'a> = (
+    &'a HashSet<Location>,
+    &'a HashSet<Location>,
+    &'a HashSet<Location>,
+    &'a HashSet<Location>,
+    &'a HashSet<Location>,
+);
+
 /// Adds to `out` the floats page `index` draws inside the blocks of its
-/// body, such as a container's columns, rather than at its top or foot,
-/// each keyed by the first line of the body drawn after it: a run of text
+/// body, such as a container's columns or beside a paragraph, rather than
+/// at its top or foot, each keyed by the first line of the body drawn after it: a run of text
 /// at a new baseline starts a line, found in the text of the paragraphs of
 /// the page's lines (`Page::lines`, in drawing order). A container breaks
 /// its lines at its regions' widths, so a line is known by where its text
 /// starts, not by its number.
-#[allow(clippy::too_many_arguments)]
 fn container_floats(
     text: &Text,
     page: &Page,
     index: usize,
-    floats: &HashSet<Location>,
-    moved: &HashSet<Location>,
-    notes: &HashSet<Location>,
-    maths: &HashSet<Location>,
+    sets: Sets<'_>,
     out: &mut ContainerFloats,
 ) {
     fn walk(
@@ -442,16 +461,11 @@ fn container_floats(
         at: Point,
         depth: usize,
         region: bool,
-        sets: (
-            &HashSet<Location>,
-            &HashSet<Location>,
-            &HashSet<Location>,
-            &HashSet<Location>,
-        ),
+        sets: Sets<'_>,
         last: &mut Option<Abs>,
         drawn: &mut Vec<Drawn>,
     ) {
-        let (floats, moved, notes, maths) = sets;
+        let (floats, wraps, moved, notes, maths) = sets;
         for (pos, item) in fragment.items.iter() {
             let p = Point::new(at.x + pos.x, at.y + pos.y);
             match item {
@@ -462,7 +476,10 @@ fn container_floats(
                     }
                     // A float in a region a container filled: a part the
                     // core laid out for it, a box of no source.
-                    if region && floats.contains(&location) && !moved.contains(&location) {
+                    // Or one beside its paragraph.
+                    if (region && floats.contains(&location) || wraps.contains(&location))
+                        && !moved.contains(&location)
+                    {
                         drawn.push(Drawn::Float(location));
                         // Its own lines, which the page's lines hold too.
                         let mut inner = Vec::new();
@@ -495,15 +512,7 @@ fn container_floats(
         if let FragmentItem::Group(body) = item
             && !body.artifact
         {
-            walk(
-                body,
-                *pos,
-                1,
-                false,
-                (floats, moved, notes, maths),
-                &mut last,
-                &mut drawn,
-            );
+            walk(body, *pos, 1, false, sets, &mut last, &mut drawn);
         }
     }
     if !drawn.iter().any(|d| matches!(d, Drawn::Float(_))) {
