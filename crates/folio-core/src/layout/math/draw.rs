@@ -29,7 +29,7 @@ use self::resolved::{
 use std::sync::Arc;
 
 use super::super::Cache;
-use super::{Images, LaidImage, LaidMath, Maths};
+use super::{Images, LaidImage, LaidMath, Maths, Places};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::fonts;
@@ -130,6 +130,7 @@ pub(super) fn drawings(
     };
     let fonts = fonts(db, build.project(db));
     let mut metrics = FaceMetrics::new(fonts);
+    let places = Places::new(collected);
     let maths = Maths {
         formulas: formulas.clone(),
         images: images.clone(),
@@ -188,7 +189,15 @@ pub(super) fn drawings(
         for problem in problems {
             diag::report(db, problem);
         }
-        out.insert(location, laid);
+        let place =
+            (laid.drawing.as_deref()).and_then(|resolved| places.drawing(location, resolved));
+        out.insert(
+            location,
+            LaidImage {
+                metrics: laid.metrics.placed(place),
+                ..laid
+            },
+        );
     }
     Images(out)
 }
@@ -1207,6 +1216,7 @@ pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     LaidImage {
         metrics,

@@ -113,9 +113,9 @@ mod error;
 mod generate;
 pub use self::generate::is_core_field;
 pub(crate) use self::generate::{
-    DRAWN_FILL, DRAWN_FROM, DRAWN_UNIT, DrawInputs, DrawKey, Drawn, HELD_BACK, SHOWN_IN, Shown,
-    drawing, drawing_at_once, drawn_from, instance_children, is_wrapper, plain, state_drawing,
-    state_names,
+    DRAWN_BASELINE, DRAWN_CENTER, DRAWN_FILL, DRAWN_FROM, DRAWN_UNIT, DrawInputs, DrawKey, Drawn,
+    HELD_BACK, SHOWN_IN, Shown, drawing, drawing_at_once, drawn_from, instance_children,
+    is_wrapper, plain, state_drawing, state_names,
 };
 mod graphic;
 mod grid;
@@ -180,7 +180,7 @@ pub use self::value::{
     Angle, Applied, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, Length, Module,
     NativeFunc, Scope, Value,
 };
-pub(crate) use self::value::{LONG, NODE};
+pub(crate) use self::value::{LONG, NODE, kept_hash, long_hash};
 pub(crate) use self::vm::float_spelling;
 
 use self::error::Stop;

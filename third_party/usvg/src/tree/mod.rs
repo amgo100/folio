@@ -1622,7 +1622,7 @@ impl Tree {
 
     /// Checks if the current tree has any text nodes.
     pub fn has_text_nodes(&self) -> bool {
-        has_text_nodes(&self.root)
+        has_text_nodes(&self.root, &mut Shared::default())
     }
 
     /// Checks if the current tree has any `defs` nodes.
@@ -1672,32 +1672,43 @@ impl Tree {
     }
 
     pub(crate) fn collect_paint_servers(&mut self) {
-        loop_over_paint_servers(&self.root, &mut |paint| match paint {
+        // Folio: each paint server looked up by its address, not in the list
+        // of those found, which took the square of their number (#1814).
+        let mut found = Shared::default();
+        let mut seen = Shared::default();
+        loop_over_paint_servers(&self.root, &mut seen, &mut |paint| match paint {
             Paint::Color(_) => {}
             Paint::LinearGradient(lg) => {
-                if !self
-                    .linear_gradients
-                    .iter()
-                    .any(|other| Arc::ptr_eq(lg, other))
-                {
+                if found.first(Arc::as_ptr(lg)) {
                     self.linear_gradients.push(lg.clone());
                 }
             }
             Paint::RadialGradient(rg) => {
-                if !self
-                    .radial_gradients
-                    .iter()
-                    .any(|other| Arc::ptr_eq(rg, other))
-                {
+                if found.first(Arc::as_ptr(rg)) {
                     self.radial_gradients.push(rg.clone());
                 }
             }
             Paint::Pattern(patt) => {
-                if !self.patterns.iter().any(|other| Arc::ptr_eq(patt, other)) {
+                if found.first(Arc::as_ptr(patt)) {
                     self.patterns.push(patt.clone());
                 }
             }
         });
+    }
+}
+
+/// Folio: what a walk has already met, by address: the masks, patterns, clip
+/// paths and filters that several nodes share are walked once, as they may
+/// use each other so that walking each use has no end (#1814).
+#[derive(Default)]
+pub(crate) struct Shared(std::collections::HashSet<(usize, std::any::TypeId)>);
+
+impl Shared {
+    /// Whether this is the first time the walk meets what is at `address`.
+    fn first<T: 'static>(&mut self, address: *const T) -> bool {
+        // With its type, as a mask may start with its root.
+        self.0
+            .insert((address as usize, std::any::TypeId::of::<T>()))
     }
 }
 
@@ -1717,7 +1728,7 @@ fn node_by_id<'a>(parent: &'a Group, id: &str) -> Option<&'a Node> {
     None
 }
 
-fn has_text_nodes(root: &Group) -> bool {
+fn has_text_nodes(root: &Group, seen: &mut Shared) -> bool {
     for node in &root.children {
         if let Node::Text(_) = node {
             return true;
@@ -1725,15 +1736,12 @@ fn has_text_nodes(root: &Group) -> bool {
 
         let mut has_text = false;
 
-        if let Node::Image(image) = node {
-            if let ImageKind::SVG(tree) = &image.kind {
-                if has_text_nodes(&tree.root) {
-                    has_text = true;
-                }
+        // The root of an image's drawing is among them.
+        node.subroots(|subroot| {
+            if !has_text && seen.first(subroot) {
+                has_text = has_text_nodes(subroot, seen);
             }
-        }
-
-        node.subroots(|subroot| has_text |= has_text_nodes(subroot));
+        });
 
         if has_text {
             return true;
@@ -1743,7 +1751,7 @@ fn has_text_nodes(root: &Group) -> bool {
     false
 }
 
-fn loop_over_paint_servers(parent: &Group, f: &mut dyn FnMut(&Paint)) {
+fn loop_over_paint_servers(parent: &Group, seen: &mut Shared, f: &mut dyn FnMut(&Paint)) {
     fn push(paint: Option<&Paint>, f: &mut dyn FnMut(&Paint)) {
         if let Some(paint) = paint {
             f(paint);
@@ -1752,7 +1760,7 @@ fn loop_over_paint_servers(parent: &Group, f: &mut dyn FnMut(&Paint)) {
 
     for node in &parent.children {
         match node {
-            Node::Group(group) => loop_over_paint_servers(group, f),
+            Node::Group(group) => loop_over_paint_servers(group, seen, f),
             Node::Path(path) => {
                 push(path.fill.as_ref().map(|f| &f.paint), f);
                 push(path.stroke.as_ref().map(|f| &f.paint), f);
@@ -1762,73 +1770,89 @@ fn loop_over_paint_servers(parent: &Group, f: &mut dyn FnMut(&Paint)) {
             Node::Text(_) => {}
         }
 
-        node.subroots(|subroot| loop_over_paint_servers(subroot, f));
+        node.subroots(|subroot| {
+            if seen.first(subroot) {
+                loop_over_paint_servers(subroot, seen, f);
+            }
+        });
     }
 }
 
 impl Group {
-    pub(crate) fn collect_clip_paths(&self, clip_paths: &mut Vec<Arc<ClipPath>>) {
+    pub(crate) fn collect_clip_paths(&self, clip_paths: &mut Vec<Arc<ClipPath>>, seen: &mut Shared) {
         for node in self.children() {
             if let Node::Group(g) = node {
                 if let Some(clip) = &g.clip_path {
-                    if !clip_paths.iter().any(|other| Arc::ptr_eq(clip, other)) {
+                    if seen.first(Arc::as_ptr(clip)) {
                         clip_paths.push(clip.clone());
                     }
 
                     if let Some(sub_clip) = &clip.clip_path {
-                        if !clip_paths.iter().any(|other| Arc::ptr_eq(sub_clip, other)) {
+                        if seen.first(Arc::as_ptr(sub_clip)) {
                             clip_paths.push(sub_clip.clone());
                         }
                     }
                 }
             }
 
-            node.subroots(|subroot| subroot.collect_clip_paths(clip_paths));
+            node.subroots(|subroot| {
+                if seen.first(subroot) {
+                    subroot.collect_clip_paths(clip_paths, seen);
+                }
+            });
 
             if let Node::Group(g) = node {
-                g.collect_clip_paths(clip_paths);
+                g.collect_clip_paths(clip_paths, seen);
             }
         }
     }
 
-    pub(crate) fn collect_masks(&self, masks: &mut Vec<Arc<Mask>>) {
+    pub(crate) fn collect_masks(&self, masks: &mut Vec<Arc<Mask>>, seen: &mut Shared) {
         for node in self.children() {
             if let Node::Group(g) = node {
                 if let Some(mask) = &g.mask {
-                    if !masks.iter().any(|other| Arc::ptr_eq(mask, other)) {
+                    if seen.first(Arc::as_ptr(mask)) {
                         masks.push(mask.clone());
                     }
 
                     if let Some(sub_mask) = &mask.mask {
-                        if !masks.iter().any(|other| Arc::ptr_eq(sub_mask, other)) {
+                        if seen.first(Arc::as_ptr(sub_mask)) {
                             masks.push(sub_mask.clone());
                         }
                     }
                 }
             }
 
-            node.subroots(|subroot| subroot.collect_masks(masks));
+            node.subroots(|subroot| {
+                if seen.first(subroot) {
+                    subroot.collect_masks(masks, seen);
+                }
+            });
 
             if let Node::Group(g) = node {
-                g.collect_masks(masks);
+                g.collect_masks(masks, seen);
             }
         }
     }
 
-    pub(crate) fn collect_filters(&self, filters: &mut Vec<Arc<filter::Filter>>) {
+    pub(crate) fn collect_filters(&self, filters: &mut Vec<Arc<filter::Filter>>, seen: &mut Shared) {
         for node in self.children() {
             if let Node::Group(g) = node {
                 for filter in g.filters() {
-                    if !filters.iter().any(|other| Arc::ptr_eq(filter, other)) {
+                    if seen.first(Arc::as_ptr(filter)) {
                         filters.push(filter.clone());
                     }
                 }
             }
 
-            node.subroots(|subroot| subroot.collect_filters(filters));
+            node.subroots(|subroot| {
+                if seen.first(subroot) {
+                    subroot.collect_filters(filters, seen);
+                }
+            });
 
             if let Node::Group(g) = node {
-                g.collect_filters(filters);
+                g.collect_filters(filters, seen);
             }
         }
     }

@@ -986,6 +986,14 @@ fn text_beside_a_space_in_a_header_keeps_its_place_in_powerpoint() {
         "{between}"
     );
 
+    // Below one that draws nothing, in a box around both.
+    let template = render("header: badge(box(field(law)) \"First\"); body: slot(stem);");
+    let rules = "task box { display: space; space-height: 20mm; }\n\
+                 task badge { background: #ffcccc; }\n";
+    let within = slide(&template, rules, &content);
+    let first = shape(&within, "First");
+    assert!(number(&first, "tIns") >= 18 * 36_000, "{within}");
+
     // Below one in a cell that shows another box above it: not in that box.
     let template = format!(
         "{boxed}task stack {{ background: #ccffcc; padding: 2mm; }}\n{}",
@@ -1062,6 +1070,77 @@ fn text_beside_a_space_in_a_header_keeps_its_place_in_powerpoint() {
     // In EMU, 36,000 to the millimetre, on a slide that may be scaled.
     let height = number(&shape(&whole, "FFCCCC"), "cy");
     assert!(height >= 40 * 36_000, "{height}: {whole}");
+}
+
+/// Text in a header that shows a box stands in PowerPoint in the box or
+/// beside it, as layout sets it, not over it (#1839).
+#[test]
+fn text_beside_a_box_in_a_header_stands_outside_it_in_powerpoint() {
+    let content = on_a_slide();
+    for header in [
+        "\"First\" box(field(law)) field(verdict)",
+        "\"First\" box(field(law)) badge(field(verdict))",
+        "row(\"First\" box(field(law)) field(verdict), \"x\")",
+        "badge(\"First\" box(field(law)) field(verdict))",
+    ] {
+        let template = format!(
+            "task box {{ background: #ffcccc; padding: 4mm; }}\n\
+             task badge {{ background: #ccffcc; padding: 2mm; }}\n{}",
+            render(&format!("header: {header}; body: slot(stem);"))
+        );
+        let world = world_of(&template, "", &content);
+        let slide = office_part(&world, Target::Pptx, "ppt/slides/slide1.xml");
+        let shape = |what: &str| {
+            (slide.split("<p:sp>").skip(1))
+                .find(|shape| shape.contains(what))
+                .unwrap_or_else(|| panic!("{header}: no {what}: {slide}"))
+        };
+        let number = |what: &str, name: &str| -> i64 {
+            let rest = shape(what).split(&format!(" {name}=\"")).nth(1).unwrap();
+            rest.split('"').next().unwrap().parse().unwrap()
+        };
+        let start = |what: &str| number(what, "y") + number(what, "tIns");
+        let top = number("FFCCCC", "y");
+        let foot = top + number("FFCCCC", "cy");
+        assert!(start("First") < top, "{header}: {slide}");
+        // Inside the box's padding of 4 mm, on a slide that may be scaled.
+        assert!(start("SECRETLAW") >= top + 4 * 36_000, "{header}: {slide}");
+        assert!(start("SECRETLAW") < foot, "{header}: {slide}");
+        assert!(start("SECRETVERDICT") >= foot, "{header}: {slide}");
+        for (one, other) in [("First", "SECRETLAW"), ("SECRETLAW", "SECRETVERDICT")] {
+            assert!(!shape(one).contains(other), "{header}: {slide}");
+        }
+    }
+}
+
+/// Text below a box that a later step uncovers stands in its place on
+/// both steps (#1839).
+#[test]
+fn text_below_a_hidden_box_in_a_header_stays_in_place_in_powerpoint() {
+    let content = "#element task() {\n  kind: block\n  body: slots(stem: blocks, head: blocks)\n}\n\n\
+                   #slide[\n#task[\n  #head[\n    First\n\n    \
+                   #uncover(\"2-\")[#section(class: \"b\")[Later]]\n\n    Last\n  ]\n  \
+                   #stem[Stem.]\n]\n]\n";
+    let world = world_of(
+        &format!(
+            ".b {{ background: #ffcccc; padding: 4mm; }}\n{}",
+            render("header: slot(head); body: slot(stem);")
+        ),
+        "",
+        content,
+    );
+    let slide = office_part(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    // The step before and the step after are copies on one slide.
+    let insets: Vec<_> = (slide.split("<p:sp>"))
+        .filter(|shape| shape.contains("<a:t>Last</a:t>"))
+        .filter_map(|shape| shape.split(" tIns=\"").nth(1)?.split('"').next())
+        .collect();
+    let [before, after] = insets[..] else {
+        panic!("{insets:?}: {slide}");
+    };
+    assert_eq!(before, after, "{slide}");
+    assert_ne!(before, "0", "{slide}");
+    assert_eq!(slide.matches("FFCCCC").count(), 1, "{slide}");
 }
 
 /// A content field that a node hides counts where it is written for the

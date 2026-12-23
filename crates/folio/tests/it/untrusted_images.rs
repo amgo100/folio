@@ -1,6 +1,6 @@
-//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809): an image
-//! file that would hang the build, take more memory than the machine has or
-//! overflow the stack is
+//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809, #1814,
+//! #1821, #1846): an image file that would hang the build, take more memory than
+//! the machine has or overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
 //! document, so that PDF figures are converted to vector paths (PDF/UA),
@@ -1206,8 +1206,8 @@ fn layers_inside_a_filter_count() {
 }
 
 /// Masks, patterns and clip paths that each draw the next twice: 21 deep, millions of
-/// shapes from a few kilobytes, refused, and 18 deep, drawn (#377). Much
-/// deeper ones still take `usvg` long to read (#1814).
+/// shapes from a few kilobytes, refused, and 18 deep, drawn (#377), and 40
+/// deep, refused as quickly (#1814).
 #[test]
 fn masks_and_patterns_that_double() {
     let doubled = |part: &str, by: &str, depth: usize| {
@@ -1236,6 +1236,7 @@ fn masks_and_patterns_that_double() {
         ("clipPath", "clip-path"),
     ] {
         overworks(doubled(part, by, 21));
+        overworks(doubled(part, by, 40));
         read(doubled(part, by, 18), "doubled.svg");
     }
     // A long path, drawn by a pattern of many shapes.
@@ -1280,4 +1281,349 @@ fn filters_of_ordinary_drawings_are_drawn() {
         filtered(&r#"<feGaussianBlur stdDeviation="1"/><feOffset dx="0"/>"#.repeat(5)),
         "ten.svg",
     );
+}
+
+/// Asserts that a drawing is refused as its parts use each other too often
+/// or too deeply.
+#[track_caller]
+fn entangled(bytes: Vec<u8>) {
+    let message = error(bytes, "entangled.svg");
+    assert!(
+        message.contains("use each other too often or too deeply"),
+        "{message}"
+    );
+}
+
+/// Masks, patterns, clip paths and filters that are converted again for each
+/// shape that uses them, and markers drawn at each point, as deep or as many
+/// as take no end (#1814).
+#[test]
+fn parts_converted_again_and_again() {
+    const SQUARE: &str = "M0 0h50v50H0z";
+    // Each part uses the next twice.
+    let deep = |part: &dyn Fn(usize, String) -> String, by: &str| {
+        let shapes = |i: usize| {
+            let by = by.replace('#', &format!("#p{i}"));
+            format!(r#"<path d="{SQUARE}" stroke="red" {by}/>"#).repeat(2)
+        };
+        let last = part(40, format!(r#"<path d="{SQUARE}"/>"#));
+        let defs: String = (0..40).map(|i| part(i, shapes(i + 1))).collect();
+        svg(&(defs + &last), &shapes(0))
+    };
+    let clip = |i, inner| {
+        format!(r#"<clipPath id="p{i}" clipPathUnits="objectBoundingBox">{inner}</clipPath>"#)
+    };
+    entangled(deep(&clip, r#"clip-path="url(#)""#));
+    let mask = |i, inner| format!(r#"<mask id="p{i}">{inner}</mask>"#);
+    entangled(deep(&mask, r#"mask="url(#)""#));
+    read_quickly(include_bytes!("../../../folio-core/tests/untrusted/masks-nested.svg").to_vec());
+    let pattern =
+        |i, inner| format!(r#"<pattern id="p{i}" width="1" height="1">{inner}</pattern>"#);
+    entangled(deep(&pattern, r#"fill="url(#)""#));
+    let marker = |i, inner| format!(r#"<marker id="p{i}">{inner}</marker>"#);
+    entangled(deep(&marker, r#"marker-start="url(#)""#));
+    let filter = |i, inner| {
+        format!(r##"<g id="g{i}">{inner}</g><filter id="p{i}"><feImage href="#g{i}"/></filter>"##)
+    };
+    entangled(deep(&filter, r#"filter="url(#)""#));
+
+    // Many shapes that each use one of many.
+    let shapes = format!(r#"<path d="{SQUARE}"/>"#).repeat(5000);
+    for (part, by) in [
+        (format!(r#"<mask id="p">{shapes}</mask>"#), "mask"),
+        (
+            format!(r#"<pattern id="p" width="1" height="1">{shapes}</pattern>"#),
+            "fill",
+        ),
+        (
+            format!(r#"<filter id="p">{}</filter>"#, "<feFlood/>".repeat(5000)),
+            "filter",
+        ),
+    ] {
+        let users = format!(r##"<path d="{SQUARE}" {by}="url(#p)"/>"##).repeat(5000);
+        entangled(svg(&part, &users));
+    }
+
+    // A drawing in a mask counts with the one it is in.
+    let inner = base64(&svg("", &format!(r#"<path d="{SQUARE}"/>"#).repeat(2000)));
+    let mask = format!(
+        r#"<mask id="p"><image width="9" height="9" href="data:image/svg+xml;base64,{inner}"/></mask>"#
+    );
+    let users = format!(r##"<path d="{SQUARE}" mask="url(#p)"/>"##).repeat(5000);
+    entangled(svg(&mask, &users));
+}
+
+/// A pattern of text copied for each shape it fills, which only a build that
+/// sets the text finds too large (#1814).
+#[test]
+fn text_copied_by_patterns() {
+    let spans: String = (0..20)
+        .map(|i| format!(r##"<tspan fill="#0000{i:02}">a</tspan>"##))
+        .collect();
+    let text = format!(r#"<text y="9" font-size="9">{spans}</text>"#).repeat(200);
+    let users = r##"<path d="M0 0h9v9H0z" fill="url(#p)"/>"##.repeat(400);
+    entangled(svg(
+        &format!(r#"<pattern id="p" width="1" height="1">{text}</pattern>"#),
+        &users,
+    ));
+}
+
+/// Parts that use each other in a circle, and chains of them so long that
+/// following them overflowed the stack (#1814).
+#[test]
+fn parts_that_use_each_other_in_a_circle() {
+    entangled(include_bytes!("../../../folio-core/tests/untrusted/patterns-cycle.svg").to_vec());
+    entangled(include_bytes!("../../../folio-core/tests/untrusted/links-cycle.svg").to_vec());
+
+    const SHAPE: &str = "<path d=\"M0 0h50v50H0z\"";
+    for (part, by) in [
+        ("mask", "mask"),
+        ("clipPath", "clip-path"),
+        ("mask", "clip-path"),
+    ] {
+        let user = format!(r##"{SHAPE} {by}="url(#p0)"/>"##);
+        let parts = |count: usize, next: &dyn Fn(usize) -> usize, on_part: bool| -> String {
+            (0..count)
+                .map(|i| {
+                    let link = format!(r##"{by}="url(#p{})""##, next(i));
+                    if on_part {
+                        format!(r#"<{part} id="p{i}" {link}>{SHAPE}/></{part}>"#)
+                    } else {
+                        format!(r#"<{part} id="p{i}">{SHAPE} {link}/></{part}>"#)
+                    }
+                })
+                .collect()
+        };
+        if part == "mask" && by == "clip-path" {
+            // No clip path by that name: the drawing is read.
+            read(svg(&parts(3, &|i| (i + 1) % 3, false), &user), "none.svg");
+            continue;
+        }
+        for on_part in [false, true] {
+            entangled(svg(&parts(3, &|i| (i + 1) % 3, on_part), &user));
+            entangled(svg(&parts(20_000, &|i| i + 1, on_part), &user));
+        }
+    }
+    // A pattern inside a group that it fills.
+    entangled(svg(
+        "",
+        &format!(
+            r##"<g fill="url(#p)"><pattern id="p" width="1" height="1">{SHAPE}/></pattern>{SHAPE}/></g>"##
+        ),
+    ));
+}
+
+/// Drawings that people make: many shapes that share a mask, a pattern and a
+/// gradient sized by each, and parts that use each other a few levels deep.
+#[test]
+fn parts_of_ordinary_drawings_are_read() {
+    let shape = r#"<path d="M0 0h9v9H0z"/>"#;
+    let defs = format!(
+        r##"<mask id="m">{}</mask><pattern id="p" width="1" height="1">{}</pattern><linearGradient id="g"><stop/><stop offset="1" stop-color="red"/></linearGradient>"##,
+        shape.repeat(20),
+        shape.repeat(20)
+    );
+    let users = r##"<path d="M0 0h9v9H0z" mask="url(#m)" fill="url(#p)" stroke="url(#g)"/>"##;
+    read_quickly(svg(&defs, &users.repeat(10_000)));
+
+    let chain: String = (0..40)
+        .map(|i| {
+            format!(
+                r##"<mask id="m{i}" mask="url(#m{})">{shape}</mask>"##,
+                i + 1
+            )
+        })
+        .collect();
+    let user = r##"<path d="M0 0h9v9H0z" mask="url(#m0)"/>"##;
+    read_quickly(svg(
+        &format!(r#"{chain}<mask id="m40">{shape}</mask>"#),
+        user,
+    ));
+}
+
+/// Work that no element converted stands for: children left out, markers
+/// that draw nothing, circles found one by one, long values that each shape
+/// inherits or each search reads again (#1814).
+#[test]
+fn parts_that_draw_nothing_count() {
+    const SHAPE: &str = r#"<path d="M0 0h9v9H0z"/>"#;
+    let left_out = "<stop/>".repeat(60_000);
+    for (part, by) in [
+        (format!(r#"<mask id="p">{left_out}</mask>"#), "mask"),
+        (
+            format!(r#"<clipPath id="p" clipPathUnits="objectBoundingBox">{left_out}</clipPath>"#),
+            "clip-path",
+        ),
+        (
+            format!(
+                r#"<mask id="p"><switch>{}</switch></mask>"#,
+                r#"<g requiredExtensions="a"/>"#.repeat(60_000)
+            ),
+            "mask",
+        ),
+    ] {
+        let users = format!(r##"<path d="M0 0h9v9H0z" {by}="url(#p)"/>"##).repeat(20_000);
+        entangled(svg(&part, &users));
+    }
+
+    let circles: String = (0..5000)
+        .map(|i| format!(r##"<clipPath id="c{i}"><g clip-path="url(#c{i})"/></clipPath>"##))
+        .collect();
+    entangled(svg(&("<g/>".repeat(60_000) + &circles), ""));
+
+    let filter = format!(
+        r#"<filter id="p">{}</filter>"#,
+        r##"<feImage href="#r"/>"##.repeat(5000)
+    );
+    let rect = format!(
+        r#"<rect id="r" width="9" height="9" filter="{}"/>"#,
+        "url(#a) ".repeat(20_000)
+    );
+    entangled(svg(&filter, &rect));
+
+    let dashes = "1 ".repeat(100_000);
+    entangled(svg(
+        "",
+        &format!(
+            r#"<g stroke="red" stroke-dasharray="{dashes}">{}</g>"#,
+            SHAPE.repeat(2000)
+        ),
+    ));
+    let families = "a,".repeat(100_000);
+    entangled(svg(
+        "",
+        &format!(
+            r#"<g font-family="{families}b">{}</g>"#,
+            "<text>a</text>".repeat(2000)
+        ),
+    ));
+}
+
+/// Style sheets whose reading took time that grew with the square of their
+/// length, or memory that did, are read, and rules that take no end to match
+/// are refused (#1846).
+#[test]
+fn style_sheets_of_any_length() {
+    const SHAPE: &str = r#"<path d="M0 0h9v9H0z"/>"#;
+    let styled = |css: &str, body: &str| svg("", &format!("<style>{css}</style>{body}"));
+    read_quickly(include_bytes!("../../../folio-core/tests/untrusted/style-numbers.svg").to_vec());
+    let numbers = "1 ".repeat(500_000);
+    read_quickly(styled(&format!("*{{stroke-dasharray:{numbers}}}"), SHAPE));
+    read_quickly(svg(
+        "",
+        &format!(r#"<path d="M0 0h9" stroke="red" style="stroke-dasharray:{numbers}"/>"#),
+    ));
+    read_quickly(styled(&"a{x:}".repeat(100_000), SHAPE));
+    // Each selector had a copy of the declarations.
+    let (selectors, declarations) = ("a,".repeat(100_000), "x:y;".repeat(100_000));
+    read_quickly(styled(&format!("{selectors}b{{{declarations}}}"), SHAPE));
+
+    // Comments in a selector.
+    let comments = "/**/".repeat(100_000);
+    let spaced = "/**/ ".repeat(100_000);
+    read_quickly(styled(
+        &format!("a{comments}{{x:y}} a>{spaced}b{{x:y}} a {spaced}b{{x:y}}"),
+        SHAPE,
+    ));
+
+    // Declarations for each of many selectors that match.
+    let (selectors, declarations) = ("*,".repeat(10_000), "x:y;".repeat(10_000));
+    entangled(styled(
+        &format!("{selectors}*{{{declarations}}}"),
+        &SHAPE.repeat(10_000),
+    ));
+    // Sheets that sort one long selector again.
+    entangled(svg(
+        "",
+        &format!(
+            "<style>{}{{x:y}} b{{x:y}}</style>{}",
+            "a ".repeat(100_000),
+            "<style>x</style>".repeat(50_000)
+        ),
+    ));
+    // Classes of a long list, and one class of an element tried again.
+    entangled(styled(
+        &format!("{}b{{x:y}}", ".z,".repeat(16_000)),
+        &format!(
+            r#"<path class="{}a" d="M0 0h9v9H0z"/>"#,
+            " ".repeat(1 << 20)
+        ),
+    ));
+    entangled(styled(
+        &format!("*{}{{x:y}}", ":first-child".repeat(20_000)),
+        &"<g><g/></g>".repeat(20_000),
+    ));
+    // More selectors than memory: 5 MB here, any size compressed.
+    entangled(styled(&format!("{}b{{x:y}}", "a,".repeat(5 << 20)), SHAPE));
+    // Each group may be any of the selector's.
+    let groups = format!("{}{SHAPE}{}", "<g>".repeat(900), "</g>".repeat(900));
+    entangled(styled(
+        &format!("x {}path{{fill:red}}", "g ".repeat(12)),
+        &groups,
+    ));
+    // As deep on the stack as there are siblings.
+    entangled(styled(
+        &format!("*{}{{fill:red}}", "+*".repeat(50_000)),
+        &SHAPE.repeat(51_000),
+    ));
+    entangled(styled(&"a b{x:y}".repeat(50_000), &SHAPE.repeat(50_000)));
+}
+
+/// Compressed drawings nested in each other: a few are read, and many are
+/// refused before they overflow the stack (#1814).
+#[test]
+fn drawings_nested_in_each_other() {
+    use std::io::Write as _;
+
+    let nested = |levels: usize| {
+        let mut drawing = svg("", r#"<path d="M0 0h9v9H0z"/>"#);
+        for _ in 0..levels {
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(&drawing).unwrap();
+            let inner = base64(&encoder.finish().unwrap());
+            drawing = svg(
+                "",
+                &format!(
+                    r#"<image width="9" height="9" href="data:image/svg+xml;base64,{inner}"/>"#
+                ),
+            );
+        }
+        drawing
+    };
+    read_quickly(nested(5));
+    read_quickly(nested(18));
+    entangled(nested(300));
+
+    // One that is cut short is left out, and the rest is drawn.
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&svg("", "")).unwrap();
+    let mut cut = encoder.finish().unwrap();
+    cut.truncate(cut.len() - 6);
+    let cut = base64(&cut);
+    read_quickly(svg(
+        "",
+        &format!(
+            r#"<image width="9" height="9" href="data:image/svg+xml;base64,{cut}"/><path d="M0 0h9v9H0z"/>"#
+        ),
+    ));
+}
+
+/// A compressed drawing inside another, of 300 MB decompressed (#1814).
+#[test]
+fn a_compressed_drawing_that_expands() {
+    use std::io::Write as _;
+
+    let mut text = svg("", "");
+    let end = text.len() - "</svg>".len();
+    text.truncate(end);
+    text.resize(end + (300 << 20), b' ');
+    text.extend_from_slice(b"</svg>");
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&text).unwrap();
+    let bomb = base64(&encoder.finish().unwrap());
+    entangled(svg(
+        "",
+        &format!(r#"<image width="9" height="9" href="data:image/svg+xml;base64,{bomb}"/>"#),
+    ));
 }

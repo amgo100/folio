@@ -465,6 +465,9 @@ pub enum TableCell {
         colspan: u32,
         /// The rows it spans, at least 1.
         rowspan: u32,
+        /// How far below its top its text starts, in EMU (`marT`), where
+        /// not as far as PowerPoint's own inset.
+        top: Option<i64>,
     },
     /// A place covered by a cell that starts to its left or above.
     Covered {
@@ -877,8 +880,12 @@ pub struct Deck {
     /// The slide master.
     pub master: Master,
     /// The layouts, in the order the master lists them. A deck without a
-    /// layout gets one, "Title and Content", with the master's frames.
+    /// layout gets one, "Title and Content", with [`Deck::frames`].
     pub layouts: Vec<Layout>,
+    /// Where the title and the body of a deck without a layout are on each
+    /// master's slides, in the order of the masters; PowerPoint's own
+    /// frames where it holds none for a master.
+    pub frames: Vec<[Frame; 2]>,
     /// The slides.
     pub slides: Vec<DeckSlide>,
     /// The title and subject of the core properties (`docProps/core.xml`),
@@ -1004,6 +1011,7 @@ impl Default for Deck {
             size: (12_192_000, 6_858_000),
             master: Master::default(),
             layouts: Vec::new(),
+            frames: Vec::new(),
             slides: Vec::new(),
             metadata: Metadata::default(),
             footer: Vec::new(),
@@ -1946,22 +1954,25 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
 }
 
 impl Deck {
-    /// The layouts the deck writes: its own, or "Title and Content" with
-    /// the default frames.
-    fn written_layouts(&self) -> Vec<Layout> {
+    /// The layouts the deck writes under its `master`th master: its own, or
+    /// "Title and Content" with the master's frames.
+    fn written_layouts(&self, master: usize) -> Vec<Layout> {
         if !self.layouts.is_empty() {
             return self.layouts.clone();
         }
+        let [title, body] = self.frames.get(master).copied().unwrap_or_else(|| {
+            [PlaceholderKind::Title, PlaceholderKind::Body].map(|kind| self.default_frame(&kind))
+        });
         vec![Layout {
             name: "Title and Content".to_owned(),
             placeholders: vec![
                 LayoutPlaceholder {
                     kind: PlaceholderKind::Title,
-                    frame: self.default_frame(&PlaceholderKind::Title),
+                    frame: title,
                 },
                 LayoutPlaceholder {
                     kind: PlaceholderKind::Body,
-                    frame: self.default_frame(&PlaceholderKind::Body),
+                    frame: body,
                 },
             ],
         }]
@@ -1994,7 +2005,7 @@ impl Deck {
 
     /// Writes the presentation.
     pub fn write(&self, options: &ZipOptions) -> Result<Written, Error> {
-        let layouts = self.written_layouts();
+        let layouts = self.written_layouts(0);
         let mut pkg = Package::new();
         let presentation = pkg.add_part(
             "/ppt/presentation.xml",
@@ -2025,6 +2036,7 @@ impl Deck {
                 let mut first_theme = None;
                 let mut layout_number = 0;
                 for (m, master_style) in self.masters().enumerate() {
+                    let layouts = self.written_layouts(m);
                     let master = pkg.add_part(
                         &format!("/ppt/slideMasters/slideMaster{}.xml", m + 1),
                         content_type::PPTX_SLIDE_MASTER,
@@ -3603,12 +3615,14 @@ impl Deck {
                     body: empty.clone(),
                     colspan: 1,
                     rowspan: 1,
+                    top: None,
                 });
                 let (body, attrs) = match &cell {
                     TableCell::Cell {
                         body,
                         colspan,
                         rowspan,
+                        ..
                     } => {
                         let mut attrs = Vec::new();
                         if *colspan > 1 {
@@ -3641,8 +3655,14 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let anchor: Vec<_> = Anchor::attr(body.anchor).into_iter().collect();
-                w.empty("a:tcPr", &anchor);
+                let top = match &cell {
+                    TableCell::Cell { top: Some(top), .. } => Some(top.max(&0).to_string()),
+                    _ => None,
+                };
+                let attrs: Vec<_> = (top.iter().map(|top| ("marT", top.as_str())))
+                    .chain(Anchor::attr(body.anchor))
+                    .collect();
+                w.empty("a:tcPr", &attrs);
                 w.end("a:tc");
             }
             w.end("a:tr");
