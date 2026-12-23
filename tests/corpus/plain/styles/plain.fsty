@@ -1,0 +1,17 @@
+doc { font: "Source Serif 4"; }
+
+slide-master "Wide" {
+  slide-size: 16:9;
+  margin-inner: 144pt;
+  margin-outer: 96pt;
+  margin-top: 54pt;
+  body { font-size: 20pt; }
+}
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title { font-size: 30pt; }
+  body { font-size: 20pt; }
+}
+
+slide.wide { slide-master: "Wide"; }
+heading { slide-role: title; }
