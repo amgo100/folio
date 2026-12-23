@@ -128,9 +128,9 @@ struct Note {
     marker: Option<String>,
     /// The mark Word shows in place of its number, if any.
     custom: Option<String>,
-    /// For a footnote, the paragraph it starts with, as an index into the text
-    /// stage's.
-    first: Option<usize>,
+    /// For a footnote, its first paragraph, as an index into the text
+    /// stage's, and whether it starts with it.
+    first: Option<(usize, bool)>,
     /// Folio's text for its mark.
     text: String,
     /// Whether it is a margin note, which layout sets in the margin.
@@ -1325,7 +1325,7 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
     docx.omitted.append(&mut cx.omitted);
     docx.footnotes = footnotes;
     docx.footnote_numbering = numbering;
-    let firsts: Vec<Option<usize>> = (order.iter())
+    let firsts: Vec<Option<(usize, bool)>> = (order.iter())
         .map(|&(old, _)| pending.get(old)?.first)
         .collect();
     docx.footnote_separator = separator(cx, &firsts, docx);
@@ -1419,13 +1419,14 @@ fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Ma
     }
 }
 
-/// The paragraph `block` starts with, as an index into the text stage's;
-/// `None` where it starts with something else, such as a drawing.
-fn first_paragraph(block: &TextBlock) -> Option<usize> {
-    match block.children.first()? {
-        TextFlow::Paragraph(index) => Some(*index),
-        TextFlow::Block(block) => first_paragraph(block),
-    }
+/// The first paragraph in `block`, as an index into the text stage's, and
+/// whether `block` starts with it, not with a drawing, say.
+fn first_paragraph(block: &TextBlock) -> Option<(usize, bool)> {
+    let mut children = block.children.iter().enumerate();
+    children.find_map(|(at, child)| match child {
+        TextFlow::Paragraph(index) => Some((*index, at == 0)),
+        TextFlow::Block(block) => first_paragraph(block).map(|(i, starts)| (i, starts && at == 0)),
+    })
 }
 
 /// The line above the footnotes where Folio's layout draws it (D-1925-1),
@@ -1434,7 +1435,7 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
 /// goes on from the page before, measured at the first of several lines. As
 /// long as Folio's where every section's text is as wide, but at most the
 /// two inches Word draws, which is also its length elsewhere.
-fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSeparator {
+fn separator(cx: &mut Cx<'_>, notes: &[Option<(usize, bool)>], docx: &Docx) -> NoteSeparator {
     use folio_core::layout::{NOTE_RULE_ABOVE, NOTE_SKIP, note_rule_length};
     let lines = super::grid::lines(cx);
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
@@ -1449,7 +1450,8 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSepar
     // How far the text of line `line` of note `at` reaches above and below
     // its baseline in Folio.
     let text = |at: usize, line: usize| {
-        let (laid, _) = run_ins.laid((*notes.get(at)?)?);
+        let (index, _) = notes.get(at)?.filter(|(_, starts)| *starts)?;
+        let (laid, _) = run_ins.laid(index);
         let line = lines?.paragraphs.get(laid)?.lines.get(line)?;
         Some((line.ascent, line.descent))
     };
@@ -1516,7 +1518,7 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSepar
     // At the side the first note's language starts at, as in layout.
     let first = notes.first().copied().flatten();
     let right = first
-        .and_then(|index| cx.collected.paragraphs.get(index))
+        .and_then(|(index, _)| cx.collected.paragraphs.get(index))
         .and_then(|p| p.paragraph.segments.first()?.lang.as_ref())
         .is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl);
     NoteSeparator {
