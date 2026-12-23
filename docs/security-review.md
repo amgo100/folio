@@ -6,8 +6,9 @@ against the code, with small hostile inputs run on the built compiler, not
 by reading alone. It says what was checked, how, what was found and the
 state of each finding.
 
-**Result:** no finding of high severity. Three of medium severity, two
-fixed and one filed; six low ones, two fixed, two filed and two accepted.
+**Result:** no finding of high severity. Four of medium severity, three
+fixed with this review and one filed; seven low ones, three fixed, two filed
+and two accepted.
 
 ## Who might attack what
 
@@ -26,9 +27,11 @@ application that uses `folio-node` against its own user.
 | Severity | Finding | State |
 | --- | --- | --- |
 | Medium | Folio Studio's save and export followed a link inside a project that leads out of it, so a project made by someone else could have Studio replace a file elsewhere. The command line refused such a path already. | Fixed with this review: `checkInside` in `studio/src/main/project.ts`, for writing, renaming and deleting |
-| Medium | A project's own colour font could make a PDF build run without end: a glyph whose layers name one another multiplies its paints. Text in SVG drawings had a limit since #531; ordinary text had none. The new `font` fuzz target found it. | Fixed with this review: at most 10,000 paints a glyph, in `third_party/krilla` |
+| Medium | Studio's watcher followed such links too: one that appeared while a project was open, as after unpacking an update, had the file it leads to read into the project, where a build could print it. Opening a project left such links out already. | Fixed with this review: `ProjectWatcher.flush` in the same file |
+| Medium | A colour font in a project could make a PDF build run without end, or end the process: a glyph whose layers name one another multiplies its paints, and one that named a missing colour or filled nothing crashed the writer. Text in SVG drawings had a limit since #531; ordinary text had none. The new `font` fuzz target found the first. | Fixed with this review: such a glyph is drawn as its outline, in `third_party/krilla` |
 | Medium | A Word or PowerPoint template's external content (linked pictures and objects, fields that read an address) is copied into every output without a warning, so that opening the output contacts an address the template chose. | #1825 |
-| Low | The development VS Code extension took the program it starts, `folio.path`, from a workspace's settings as well as the user's. VS Code asks before trusting a folder, and nothing more stood in between. | Fixed with this review: the setting is the machine's only |
+| Low | The development VS Code extension took the program it starts, `folio.path`, from a workspace's settings as well as the user's, and on Windows started `folio` in the project's folder, where Windows looks before the `PATH`. VS Code asks before trusting a folder, and nothing more stood in between. | Fixed with this review: the setting is the machine's only, and the program starts in the extension's own folder. The Windows part was read, not run |
+| Low | LaTeX math nested near the limit of 100 levels took up to 3.5 MB of stack in a development build and 335 KB in a release build, more than the 256 KB the evaluator made sure of, so a formula could end the process. | Fixed with this review: each command's reader holds only its own frame, and the evaluator makes sure of 1.5 MB before it reads a formula |
 | Low | A bitmap glyph of a project's font was decoded whatever its size, so a small file could take gigabytes of memory. | Fixed with this review: at most 2,048 × 2,048 pixels, else the outline |
 | Low | Studio's export does not refuse an output path that is a file the build reads, as the command line does. | #1826 |
 | Low | `cargo deny` cannot see advisories against the crates copied into `third_party/`. None applies today. | #1827 |
@@ -86,8 +89,9 @@ are parsed strictly, at most eight, the token is still required, and
 Read: context isolation, the sandbox, the Content-Security-Policy, denied
 permissions and network requests, guarded navigation, Electron's fuses and
 the check of an update's signature are as §14.3 says, and the smoke test
-checks them in a running window. The two findings above came from trying
-its writes with links.
+checks them in a running window. The findings above came from trying its
+reads and writes with links. An export that is refused now says so in the
+export dialog, which listed it as written.
 
 ### `unsafe` code
 
