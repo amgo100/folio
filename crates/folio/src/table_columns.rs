@@ -23,13 +23,16 @@ pub struct Columns {
     pub element: usize,
     /// The page.
     pub page: usize,
-    /// The grid's box on the page, its slices there together.
+    /// The grid's box on the page, its slices in one column of text
+    /// together.
     pub rect: Rect,
     /// The edges of the columns from the page's left: one more than there
     /// are columns, the first the first column's left side.
     pub edges: Vec<Abs>,
-    /// The width of the grid's content box, which shares of it are of:
-    /// its box less the inset of its first column on both sides.
+    /// The right side of each column, before the space between it and the
+    /// next.
+    pub ends: Vec<Abs>,
+    /// The width of the grid's content box, which shares of it are of.
     pub content: Abs,
 }
 
@@ -46,19 +49,74 @@ pub fn columns_at(
     std::iter::once(block)
         .chain(handles.ancestors(block))
         .filter(|&e| handles.name(e) == "grid")
-        .find_map(|e| columns_of(handles, grids, page, e))
+        .find_map(|e| columns_of(handles, grids, page, e, point.x))
         .filter(|c| {
             let r = c.rect;
             r.origin.y <= point.y && point.y <= r.origin.y + r.size.height
         })
 }
 
-/// The columns of the grid `element` on page `page`.
+/// The slices of the grid `element` on page `page` that stand in one column
+/// of text, the one `x` is in or nearest to, as one box, with the boxes of
+/// its cells there.
+fn slice(handles: &Handles, page: usize, element: usize, x: Abs) -> Option<(Rect, Vec<Rect>)> {
+    let on_page = |e: usize| handles.boxes(e).filter(|(p, _)| *p == page).map(|(_, r)| r);
+    let away = |r: &Rect| {
+        let (left, right) = (r.origin.x, r.origin.x + r.size.width);
+        (left - x).max(x - right).max(Abs::zero()).to_pt()
+    };
+    let nearest = on_page(element).min_by(|a, b| away(a).total_cmp(&away(b)))?;
+    let rect = on_page(element)
+        .filter(|r| close(r.origin.x, nearest.origin.x))
+        .reduce(union)?;
+    let within = |r: &Rect| {
+        let middle = r.origin.x + r.size.width / 2.0;
+        rect.origin.x <= middle && middle <= rect.origin.x + rect.size.width
+    };
+    let cells = handles.children(element).iter().copied();
+    Some((rect, cells.flat_map(on_page).filter(within).collect()))
+}
+
+/// How near places on a page count as the same.
+fn close(a: Abs, b: Abs) -> bool {
+    (a - b).to_pt().abs() < 0.5
+}
+
+/// Whether the cells of the grid that `columns` are of stand in them on the
+/// page: not where the page sets the grid at another width than its layout
+/// has, in a block that takes in the page's margin column or on a page
+/// whose body is of another width (SPEC §7.1). Else how many times as wide
+/// as in them the cells there are together.
+pub fn stretch(handles: &Handles, columns: &Columns) -> Option<f64> {
+    let Columns { page, element, .. } = *columns;
+    let x = columns.rect.origin.x + columns.rect.size.width / 2.0;
+    let (_, cells) = slice(handles, page, element, x)?;
+    let at_edge = |x: Abs, columns: &Columns| columns.edges.iter().any(|&e| close(e, x));
+    let end = |r: &Rect| r.origin.x + r.size.width;
+    // Columns may stand apart: an end is an edge only where they do not.
+    let ends: Vec<Abs> = (columns.ends.iter())
+        .chain(&columns.edges)
+        .copied()
+        .collect();
+    let fits = |r: &Rect| at_edge(r.origin.x, columns) && ends.iter().any(|&e| close(e, end(r)));
+    if cells.iter().all(fits) {
+        return None;
+    }
+    let from = cells.iter().map(|r| r.origin.x).reduce(Abs::min)?;
+    let to = cells.iter().map(end).reduce(Abs::max)?;
+    let (first, last) = (columns.edges.first()?, columns.edges.last()?);
+    let laid = (*last - *first).to_pt();
+    (laid > 0.0).then(|| (to - from).to_pt() / laid)
+}
+
+/// The columns of the grid `element` on page `page`, where `x` is on it, in
+/// the slices of the grid there.
 pub fn columns_of(
     handles: &Handles,
     grids: &[GridLayout],
     page: usize,
     element: usize,
+    x: Abs,
 ) -> Option<Columns> {
     let location = handles.location(element);
     let layout = grids.iter().find(|g| g.location == location)?;
@@ -66,25 +124,11 @@ pub fn columns_of(
     if n == 0 {
         return None;
     }
-    let rect = handles
-        .boxes(element)
-        .filter(|(p, _)| *p == page)
-        .map(|(_, r)| r)
-        .reduce(union)?;
+    let (rect, cells) = slice(handles, page, element, x)?;
     // Where the columns start: the left of the grid's content box, as the
     // cells' boxes tell it. Each cell starts at a column, so the start
     // most of them agree on is the grid's.
-    let starts: Vec<Abs> = handles
-        .children(element)
-        .iter()
-        .flat_map(|&c| {
-            handles
-                .boxes(c)
-                .filter(|(p, _)| *p == page)
-                .map(|(_, r)| r.origin.x)
-        })
-        .collect();
-    let close = |a: Abs, b: Abs| (a - b).to_pt().abs() < 0.5;
+    let starts: Vec<Abs> = cells.iter().map(|r| r.origin.x).collect();
     let x0 = starts
         .iter()
         .flat_map(|&s| layout.offsets[..n].iter().map(move |&o| s - o))
@@ -97,17 +141,17 @@ pub fn columns_of(
             (agree, std::cmp::Reverse((candidate.to_pt() * 64.0) as i64))
         })
         .unwrap_or(rect.origin.x);
+    let ends = (layout.offsets[..n].iter()).zip(&layout.columns);
+    let ends: Vec<Abs> = ends.map(|(&o, &w)| x0 + o + w).collect();
     let mut edges: Vec<Abs> = layout.offsets[..n].iter().map(|&o| x0 + o).collect();
-    edges.push(x0 + layout.offsets[n - 1] + layout.columns[n - 1]);
-    // Padding and borders inset the content box on both sides alike.
-    let inset = (x0 - rect.origin.x).max(Abs::zero());
-    let content = (rect.size.width - inset - inset).max(edges[n] - edges[0]);
+    edges.push(ends[n - 1]);
     Some(Columns {
         element,
         page,
         rect,
+        content: layout.width.max(edges[n] - edges[0]),
         edges,
-        content,
+        ends,
     })
 }
 
@@ -180,6 +224,7 @@ mod tests {
                 folio_component::Size::new(Abs::pt(width), Abs::pt(10.0)),
             ),
             edges: edges.iter().map(|&e| Abs::pt(e)).collect(),
+            ends: edges[1..].iter().map(|&e| Abs::pt(e)).collect(),
             content: Abs::pt(width),
         }
     }

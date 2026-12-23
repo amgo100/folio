@@ -394,6 +394,36 @@ fn columns_stand_in_the_body_area() {
     assert_starts(at(&pages, 0, "Minutes"), (280.0, 90.0));
 }
 
+/// A table in the columns of the text's area is reported in its column, one
+/// in another area in that (D-1955-1): the area is 240pt wide, the timer's
+/// 100pt.
+#[test]
+fn a_table_in_the_columns_of_the_body_area_is_reported_there() {
+    let wide = |body: &str, timer: &str| {
+        let grid =
+            |width: &str| format!("#grid(column-tracks: ({width}, {width}))[\n  | a | b |\n]\n");
+        let text = format!(
+            "#slide[\n= Title\n\n{}\n#note(class: \"timer\")[\n{}]\n]\n",
+            grid(body),
+            grid(timer)
+        );
+        let mut world = world(&format!("{DECK}slide {{ columns: 2; }}\n"), &text);
+        world
+            .set_manifest(
+                "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                 lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[components]\nmulticol = {}\n",
+            )
+            .unwrap();
+        let found = folio::check(&world, Target::Pdf, None).unwrap();
+        (found.diagnostics.iter())
+            .filter(|d| d.message.contains("overfull"))
+            .count()
+    };
+    assert_eq!(wide("40pt", "40pt"), 0);
+    assert_eq!(wide("70pt", "40pt"), 1);
+    assert_eq!(wide("40pt", "70pt"), 1);
+}
+
 #[test]
 fn the_box_of_a_slide_spans_its_page() {
     fn tallest(fragment: &Fragment) -> f64 {

@@ -177,6 +177,8 @@ impl<'a> NoteSet<'a> {
             if piece.repeat {
                 return;
             }
+            // At the width the page sets it at.
+            let band = band.variant(band.index_of(&piece.band));
             for cell_line in &piece.lines {
                 // Through the bands of grids nested in the cells.
                 let mut band: &'a super::flow::Band = band;

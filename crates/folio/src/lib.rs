@@ -1210,6 +1210,22 @@ pub fn lines(
     })
 }
 
+/// [`lines`] in a region `width` wide other than the default page master's
+/// body, with each grid as wide as its block is there
+/// (`folio_core::layout::lines_in`).
+pub fn lines_in(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    width: Abs,
+) -> Result<Option<Lines>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        layout::lines_in(db, build, width).cloned()
+    })
+}
+
 /// Lays out a variant of the world's document for a target into pages
 /// (SPEC §7.1): its blocks and lines broken into pages of the default page
 /// master, strictly forward, each page a fragment holding nested
