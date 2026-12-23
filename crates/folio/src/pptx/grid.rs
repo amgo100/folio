@@ -501,6 +501,12 @@ fn settle_table(
     scale: (f64, f64),
     pad: &dyn Fn(Location) -> [i64; 4],
 ) {
+    // A table's rows are as tall as PowerPoint's lines make them, which keep
+    // its own spacing.
+    let measured = Measured {
+        natural: true,
+        ..measured
+    };
     for place in places.iter_mut() {
         place.whole = measured.whole(&place.owners);
     }
@@ -745,12 +751,15 @@ fn settle_text(
             // Clear of what opens its block, such as an image on its
             // line.
             let lower = match opens > inside.y {
-                true => (opens - top).max(0),
+                true => (opens - top - measured.blank(*owner)).max(0),
                 false => 0,
             };
             let (top, foot) = (top + lower, foot + lower);
             blocks.push((i, *owner, top, foot, fits));
         }
+    }
+    for (paragraph, owner) in text.body.paragraphs.iter_mut().zip(&text.owners) {
+        paragraph.line_percent = measured.line_percent(*owner).filter(|p| *p != SINGLE);
     }
     if text.lined {
         // Not where a formula may make a line taller.
@@ -805,7 +814,7 @@ fn settle_text(
         let height = (end - top - within).max(0) as f64;
         let tighter = match text.lined || *fits {
             true => 1.0,
-            false => measured.tighter.get(owner).copied().unwrap_or(1.0),
+            false => measured.tighter(*owner),
         };
         let height = height * tighter;
         reached = Some(reached.map_or(*top, |r: i64| r.max(*top)) + height as i64);

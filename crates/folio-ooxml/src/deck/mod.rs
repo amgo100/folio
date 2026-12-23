@@ -105,6 +105,10 @@ pub struct Master {
     /// The space before each paragraph of its body text, in hundredths of a
     /// point, where it has one ([`Paragraph::own_space`]).
     pub space_before: Option<u32>,
+    /// The distance between the lines of its body text, in thousandths of a
+    /// percent of PowerPoint's single spacing, where it is another
+    /// ([`Paragraph::line_percent`]).
+    pub line_percent: Option<u32>,
 }
 
 impl Default for Master {
@@ -126,6 +130,7 @@ impl Default for Master {
                 ..TextStyle::default()
             },
             space_before: None,
+            line_percent: None,
         }
     }
 }
@@ -267,6 +272,12 @@ pub struct Paragraph {
     /// of a point (`a:lnSpc`), where it sets one: as Folio's layout sets
     /// them, where shapes stand on its lines (SPEC §7.2).
     pub line_spacing: Option<u32>,
+    /// The distance between its lines, in thousandths of a percent of
+    /// PowerPoint's single spacing (`a:lnSpc` with `a:spcPct`), which
+    /// follows the size of its text: written where [`Self::line_spacing`]
+    /// sets none. Its placeholder's master may hold it instead
+    /// ([`Master::line_percent`]).
+    pub line_percent: Option<u32>,
     /// Where its lines start and how far its first line hangs back from
     /// there, in EMU, as `marL` and a negative `indent`, where its marker
     /// hangs in a gutter (SPEC §4.5) rather than at its level's indent.
@@ -304,6 +315,7 @@ impl Paragraph {
             own_space: None,
             inset: (0, 0),
             line_spacing: None,
+            line_percent: None,
             hang: None,
             level_hang: None,
         }
@@ -1836,6 +1848,8 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             w.start("a:lnSpc", &[]);
             w.empty("a:spcPts", &[("val", &spacing.min(158_400).to_string())]);
             w.end("a:lnSpc");
+        } else if let Some(percent) = paragraph.line_percent {
+            write_line_percent(w, percent);
         }
         if let Some(space) = above {
             w.start("a:spcBef", &[]);
@@ -1872,7 +1886,8 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::Inherit
             if !paragraph.tabs.is_empty()
                 || above.is_some()
-                || paragraph.line_spacing.is_some() =>
+                || paragraph.line_spacing.is_some()
+                || paragraph.line_percent.is_some() =>
         {
             w.start("a:pPr", &attrs);
             space(w);
@@ -1938,6 +1953,14 @@ fn write_run(w: &mut XmlWriter, run: &DeckRun, language: &str) {
     }
 }
 
+/// The distance between a paragraph's lines, in thousandths of a percent of
+/// PowerPoint's single spacing, of which PowerPoint takes 0% to 13,200%.
+fn write_line_percent(w: &mut XmlWriter, percent: u32) {
+    w.start("a:lnSpc", &[]);
+    w.empty("a:spcPct", &[("val", &percent.min(13_200_000).to_string())]);
+    w.end("a:lnSpc");
+}
+
 /// The levels of a list of text styles: DrawingML's nine.
 const LEVELS: u8 = 9;
 
@@ -1945,7 +1968,12 @@ const LEVELS: u8 = 9;
 /// the master's text styles: every level, as PowerPoint writes them, so
 /// that a paragraph at any level takes its size and colour from the
 /// master rather than PowerPoint's defaults.
-fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullets: bool) {
+fn write_levels(
+    w: &mut XmlWriter,
+    style: &TextStyle,
+    (lines, space): (Option<u32>, Option<u32>),
+    bullets: bool,
+) {
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
         let (start, gutter) = level_hang(level - 1, style.size.unwrap_or(1800));
@@ -1959,6 +1987,9 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullet
             attrs.push(("indent", "0"));
         }
         w.start(&name, &attrs);
+        if let Some(percent) = lines {
+            write_line_percent(w, percent);
+        }
         if let Some(space) = space {
             w.start("a:spcBef", &[]);
             w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
@@ -2565,7 +2596,7 @@ impl Deck {
         write_levels(
             &mut w,
             &base_style(&master.title, FontRef::Major),
-            None,
+            (None, None),
             false,
         );
         w.end("p:titleStyle");
@@ -2573,7 +2604,7 @@ impl Deck {
         write_levels(
             &mut w,
             &base_style(&master.body, FontRef::Minor),
-            master.space_before,
+            (master.line_percent, master.space_before),
             true,
         );
         w.end("p:bodyStyle");
@@ -2582,7 +2613,7 @@ impl Deck {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, None, false);
+        write_levels(&mut w, &other, (None, None), false);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
@@ -2698,7 +2729,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, None, false);
+        write_levels(&mut w, &notes, (None, None), false);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -3506,7 +3537,12 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
             } else {
                 w.start("a:lstStyle", &[]);
-                write_levels(w, &base_style(&cx.master.body, FontRef::Minor), None, true);
+                write_levels(
+                    w,
+                    &base_style(&cx.master.body, FontRef::Minor),
+                    (None, None),
+                    true,
+                );
                 w.end("a:lstStyle");
             }
             write_paragraphs(w, &panel.body, &self.language, &mut cx.log, own, fallback);

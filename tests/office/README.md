@@ -358,6 +358,9 @@ The second version, with a header's row of three cells, a leading heading in a r
 
 - **An exact spacing puts the baseline three quarters of it below the line's top**, in every font. The exception is 1.2 times the font size, which is also what 100% gives: there the font's ascent and descent share the line.
 - Lines are one spacing apart, and `spcBef` adds to that in full. The small run changes nothing.
+- **A percentage other than 100% puts the baseline three quarters of the line below its top too**, in every font (the 150% column; #1960: at 137.5% and 20pt the first line stood 5.4pt lower than at 100%). A percentage below 100% is not measured yet.
+- **`normAutofit`'s `lnSpcReduction` is taken off the percentage** (#1960): 137.5% less 20% is 117.5%, lines 21.2pt apart at 15pt, not 80% of 137.5%.
+- **A line with a formula grows as a whole with the percentage** (#1960): a fraction's line of 35pt was 48.1pt tall at 137.5%, its baseline 43.5pt below the one above.
 - **List items.** `marL="0" indent="22pt"`: the bullet stands at 0, the first line's text at 22pt and the lines after at 0, as Folio sets a marker that does not hang. `marL="40pt" indent="-18pt"`: the bullet at 22pt and every line at 40pt. With `indent="0"` the text follows the bullet with no gap, whatever tab stops the paragraph has.
 - **Word** sets the baseline of an exactly spaced line four fifths of the spacing below its top: 36.0pt down a line of 45.0pt (Cambria), and in the discs of `tests/corpus/discs` 8.8pt down one of 11.0pt (Source Serif 4), where the text rectangle of a shape starts its line's width further in.
 - PowerPoint embedded Calibri for Source Serif 4 in the PDF but set the lines by Source Serif 4's own metrics.

@@ -1405,12 +1405,15 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="75175" lIns="75175" rIns="75175" rtlCol="0" tIns="453028" wrap="square">
+            <a:bodyPr bIns="75175" lIns="75175" rIns="75175" rtlCol="0" tIns="375708" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle/>
             <a:p>
               <a:pPr indent="0" marL="0">
+                <a:lnSpc>
+                  <a:spcPct val="168400"/>
+                </a:lnSpc>
                 <a:buNone/>
               </a:pPr>
               <a:r>

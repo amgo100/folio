@@ -1967,11 +1967,14 @@ fn column_box(slide: &str) -> Option<(i64, i64, String)> {
 }
 
 /// How tall a text box is, in EMU, that holds `lines` of the body's 20pt
-/// text in PowerPoint's single spacing, each a block: 3.4pt apart, which
-/// layout's lines are taller (#1960).
+/// text, each a block, as far apart as layout's: 114.3% of PowerPoint's
+/// 24pt (D-1960-1).
 fn box_of(lines: i64) -> i64 {
-    (lines * 240 + (lines - 1) * 34) * 1_270 + 2 * 45_720
+    lines * LINE + 2 * 45_720
 }
+
+/// One such line, in EMU.
+const LINE: i64 = 24 * 1_143 * 127 / 10;
 
 const COLS: &str = "#element cols() { kind: block }\n\n";
 
@@ -2181,8 +2184,8 @@ fn larger_words_make_a_box_in_columns_taller() {
         "== Large\n\n#cols[\nA #strong(class: \"big\")[large] word\n\nTwo\n]\n",
     );
     let (_, height, _) = column_box(&slides[0]).expect("a box of its own");
-    // One line of 36pt.
-    assert_eq!(height, box_of(1) + 12 * 12_700);
+    // One line half as tall again.
+    assert!((height - box_of(1) - LINE / 2).abs() <= 1, "{height}");
 }
 
 #[test]
