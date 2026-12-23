@@ -208,6 +208,19 @@ fn a_float_in_a_set_is_as_wide_as_the_area_it_stands_in() {
     check(&pages, ("Gamma", "Delta"), LEFT, BODY);
 }
 
+/// A set too short for columns (`column-min-lines`) is one column, and a
+/// table in it as wide as that.
+#[test]
+fn a_table_in_a_short_set_is_as_wide_as_its_one_column() {
+    let text = format!(
+        "#section(class: \"two\")[\n{}]\n",
+        table("t", "Alpha", "Beta")
+    );
+    let style = "section.two { column-min-lines: 6; column-fill: balance; }\n";
+    let pages = pages(&world(style, &text));
+    check(&pages, ("Alpha", "Beta"), LEFT, BODY);
+}
+
 #[test]
 fn a_table_in_an_extended_block_takes_in_the_margin_column() {
     let block = |a: &str, b: &str| format!("#section(class: \"wide\")[\n{}]\n\n", table("t", a, b));

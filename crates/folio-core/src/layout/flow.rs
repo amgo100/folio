@@ -5984,22 +5984,34 @@ impl Builder<'_> {
         builder.narrower = outer + narrower;
         builder.spanning = Some((index, narrower));
         // The regions of a container in a block that takes in the margin
-        // column are as much wider as the block is.
-        builder.settings = (self.settings.iter())
-            .filter_map(|setting| {
-                let region = setting.placed(&self.stack)?.content().1;
-                let (style, at) = (&block.style, block.location);
-                let column = (self.containers)
-                    .flow_width(index, &trigger, at, style, region)
-                    .unwrap_or(region);
-                Some(Setting {
-                    widen: column - width,
+        // column are as much wider as the block is, and any container may
+        // set its flow across its regions, as a column set does a short one
+        // (`column-min-lines`, SPEC §13.2).
+        let own = Setting {
+            widen: -self.narrower,
+            across: Abs::zero(),
+            reach: Reach::default(),
+            outer: false,
+        };
+        for setting in std::iter::once(&own).chain(&self.settings) {
+            let Some(region) = setting.placed(&self.stack).map(|b| b.content().1) else {
+                continue;
+            };
+            let (style, at) = (&block.style, block.location);
+            let column = (self.containers)
+                .flow_width(index, &trigger, at, style, region)
+                .unwrap_or(region);
+            for widen in [column - width, region - width] {
+                let inside = Setting {
+                    widen,
                     across: region - width,
-                    reach: Reach::default(),
-                    outer: false,
-                })
-            })
-            .collect();
+                    ..own
+                };
+                if !builder.settings.contains(&inside) {
+                    builder.settings.push(inside);
+                }
+            }
+        }
         let content = self
             .shared
             .block(Arc::new(plain_box(block.span, x, width)), self.now);
