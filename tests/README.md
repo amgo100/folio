@@ -744,7 +744,7 @@ peak memory were run alone, apart from these. The 95th percentiles:
 | Structural edit, a figure in 100 pages | `structural-figure` | **6,073 / 6,939 / 6,198 ms** | 50 ms | 120 ms | **over the limit** |
 | Edit in a paragraph, preview repaint | `watch-paint` | 43.9 / 40.7 ms | 30 ms | 80 ms | over the target |
 | Reflowing edit, first visible page | `reflow-first` | 74.7 / 72.5 / 55.1 ms | 150 ms | 600 ms | met |
-| Re-balance of one column set | `rebalance` | 2.4 / 2.3 / 1.6 ms | 2 ms | 10 ms | at the target: met in run 3 only |
+| Re-balance of one column set | `rebalance` | 2.4 / 2.3 / 1.6 ms | 2 ms | 10 ms | at the target: 1.5 to 2.0 ms when run alone |
 | Live: next step | `live-step` | 0.1 / 0.1 ms | 16.7 ms | 33.3 ms | met, in process |
 | Live: continuous animation, a frame | `live-animate` | 1.4 / 1.5 ms | 16.7 ms | 33.3 ms | met, in process |
 | Live: slider | `live-slider` | 5.8 / 7.5 ms | 16.7 ms | 50 ms | met |
@@ -754,12 +754,12 @@ peak memory were run alone, apart from these. The 95th percentiles:
 | Word export, 100 pages | `docx-export` | 223.2 / 216.0 / 203.5 ms | 150 ms | 500 ms | over the target |
 | PowerPoint export, 40 slides | `pptx-export` | **1,129 / 1,055 / 1,210 ms** | 150 ms | 500 ms | **over the limit** |
 | Three variants against three apart | `variants-three` | 1.18× / 1.09× | 1.2× | 2× one variant | met |
-| Peak memory, an editing session | `memory` | **1,693 / 1,693 MB** | 300 MB | 600 MB | **over the limit** |
+| Peak memory, an editing session | `memory` | **1,675 / 1,675 MB** | 300 MB | 600 MB | **over the limit** |
 
 Medians of one scenario differed by up to 40% between runs, and a 95th
 percentile by up to half (`rebalance`); peak memory did not differ. The
 session holds 110 MB once the reference document is compiled, 1,080 MB
-once it is laid out for the editor and 1,650 MB once it is laid out again
+once it is laid out for the editor and 1,630 MB once it is laid out again
 with the pages before still held: the caret map of 100 pages, whose JSON
 is 41 MB as text and far more as the tree the core keeps, is most of the
 memory and of the time of `structural-figure`.

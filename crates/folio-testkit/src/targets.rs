@@ -282,6 +282,12 @@ fn column_set() -> (World, Edit) {
     (world, edit)
 }
 
+/// Lays out a project's pages and nothing after them.
+fn page_stage(world: &World) {
+    let pages = folio::pages(world, Target::Pdf, None).expect("not cancelled");
+    assert!(pages.is_some(), "the project is laid out");
+}
+
 /// The re-balance of one column set: the page stage alone after an edit in
 /// the set, with the edited paragraph already broken into lines. Beside the
 /// balancing it holds the page builder's walk through the project's other,
@@ -293,7 +299,7 @@ pub fn rebalance() -> Timed {
         .expect("a valid edit");
     folio::lines(&world, Target::Pdf, None).expect("not cancelled");
     Box::new(move || {
-        laid_out(&world, None);
+        page_stage(&world);
         Box::new(world)
     })
 }
@@ -306,7 +312,7 @@ pub fn column_edit() -> Timed {
         world
             .edit_source(&edit.path, edit.range, edit.with)
             .expect("a valid edit");
-        laid_out(&world, None);
+        page_stage(&world);
         Box::new(world)
     })
 }
@@ -452,8 +458,8 @@ pub fn editing_session(spec: &Spec, mut after: impl FnMut(&'static str)) {
         // The full layout follows every tenth letter, as after a pause.
         if i % 10 == 9 {
             show(&world, &mut shown);
+            typist.settle(&world).expect("not cancelled");
         }
-        typist.settle(&world).expect("not cancelled");
     }
     after(SESSION[2]);
 
