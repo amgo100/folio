@@ -463,7 +463,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         body: body_master.clone(),
         // Read from its slides once they are made.
         space_before: None,
-        title_raise: 0,
+        title_raises: Vec::new(),
     };
     // The other slide masters the slides are on (SPEC §11.3, #1321), in
     // the order the stylesheets define them, each with the styles the
@@ -516,7 +516,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
                     body: fonts.refer(&slide_base),
                     space_before: None,
-                    title_raise: 0,
+                    title_raises: Vec::new(),
                 },
             ));
         }
@@ -1436,6 +1436,21 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .collect()
         }
     };
+    // Text that starts with another block on another step stands where that
+    // step's pages set it: the build's own layout sets the blocks one below
+    // the other (D-1969-1).
+    if !on_template {
+        let mut starts: HashMap<(usize, Option<usize>), Location> = HashMap::new();
+        for made in &deck_slides {
+            for (area, owners, _) in made.parts() {
+                if let Some(first) = owners.first()
+                    && starts.entry((made.group, area)).or_insert(*first) != first
+                {
+                    changed.insert(made.group);
+                }
+            }
+        }
+    }
     // The slides a step of which changes a drawing on them place their
     // free content from the step's pages as PDF shows them, and write their
     // native drawings as the step's build resolves them (SPEC §10.4,
@@ -1979,7 +1994,14 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             && first.out.title.as_ref().is_some_and(|title| {
                 matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
             });
-        let title_line = title_at.or(first.title).filter(|_| title_starts);
+        let title_line = first.title.filter(|_| title_starts);
+        // The part of an element that a template makes the title takes the
+        // master's title size.
+        let title_size = match (title_at, first.out.master) {
+            (Some(_), _) => None,
+            (None, 0) => master.title.size,
+            (None, n) => others.get(n - 1).and_then(|(_, m)| m.title.size),
+        };
         // Text stands where layout sets it, but in its placeholder on a
         // template and beside the placeholder of a picture, which layout set
         // in the text.
@@ -2065,6 +2087,12 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let cut = of.iter().filter(|r| last_page(r.location()) != whole);
                 cx.lines_cut.extend(cut.map(ruled::Ruled::id));
             }
+            // Text alone that layout sets on a later page than the title's
+            // has no place below it.
+            let below_title = |owners: &[Location]| {
+                let text = owners.iter().filter_map(|o| page(*o)).min();
+                title.and_then(page).is_none_or(|on| text == Some(on))
+            };
             let mut own_lift = None;
             let align = slides
                 .slides
@@ -2126,7 +2154,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     sides: sides.get(&(group, None)).copied(),
                     align,
                     moved: moved_in(None),
-                    alone,
+                    alone: alone && below_title(&owners),
                     least: LEAST_BODY,
                 };
                 own_lift = Some(part.set(body, body_frame, measured, scale));
@@ -2146,7 +2174,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     sides: sides.get(&(group, Some(part.area))).copied(),
                     align,
                     moved: moved_in(Some(part.area)),
-                    alone,
+                    alone: alone && below_title(&part.owners),
                     least: LEAST_AREA,
                 };
                 let lift = seat.set(&mut text.body, text.frame, measured, scale);
@@ -2251,11 +2279,20 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .filter(|f| across(text_across(title_frame), *f) && f.y >= below)
             .map(|f| f.y);
         let highest = shapes.chain(highest).min();
+        // Its lines, the first on layout's baseline.
+        let set_title = title_line.and_then(|title| {
+            let (_, top, foot) = measured.title_lines(title, title_size)?;
+            Some((y(top), y(foot)))
+        });
         // As tall as layout sets it, where it takes several lines.
-        let least = laid_title.map_or(0, |(_, height)| height + 2 * INSET_Y);
-        // PowerPoint sets a title down from the top of its box, clear of what
-        // follows it without a shorter one.
-        let highest = highest.filter(|_| !title_starts);
+        let least = match (laid_title, set_title) {
+            (Some((_, height)), _) => height + 2 * INSET_Y,
+            (None, Some((top, foot))) => foot - top + 2 * INSET_Y,
+            (None, None) => 0,
+        };
+        // A title set by its first line is clear of what follows it, as in
+        // layout, without a shorter box.
+        let highest = highest.filter(|_| set_title.is_none());
         if let Some(title) = highest.and_then(|top| title_above(title_frame, top, least)) {
             for (out, ..) in &mut steps {
                 if out.title.is_some() {
@@ -2372,18 +2409,16 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .or(moved_title);
         // Its first line on layout's baseline, down to its box's foot. A
         // slide that needs no box of its own for that follows its master
-        // ([`common_title`]).
-        let set_title = title_line
-            .and_then(|title| measured.on_first_line(title))
-            .map(|(_, top, _)| {
-                let within = own_title.unwrap_or(title_frame);
-                let y = y(top) - INSET_Y;
-                Frame {
-                    y,
-                    height: (within.y + within.height - y).max(least).max(2 * INSET_Y),
-                    ..within
-                }
-            });
+        // ([`title_raises`]).
+        let set_title = set_title.map(|(top, _)| {
+            let within = own_title.unwrap_or(title_frame);
+            let y = top - INSET_Y;
+            Frame {
+                y,
+                height: (within.y + within.height - y).max(least).max(2 * INSET_Y),
+                ..within
+            }
+        });
         let own_title = set_title.or(own_title);
         if let Some(own_title) = own_title {
             for (out, ..) in &mut steps {
@@ -2403,9 +2438,15 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .and_then(|s| s.areas.as_deref())
                 .zip(shared_title)
                 .is_some_and(|(areas, title)| areas.of(title) == areas.body());
+        // Text with nothing beside it starts as high on each of them.
+        let text_alone = alone
+            && lowest(&lifts).is_some()
+            && step_laid.iter().all(Vec::is_empty)
+            && !step_lined.contains(&true);
+        let keeps_body = body_shared || text_alone;
         let kept = Kept {
             title: own_title,
-            body: body_shared.then_some(frame),
+            body: keeps_body.then_some(frame),
             lines: lines(body_area),
             there: lifts.contains(&Lift::There),
         };
@@ -2466,7 +2507,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let later = fit(
             db,
             steps,
-            [frame, if body_shared { frame } else { first_frame }],
+            [frame, if keeps_body { frame } else { first_frame }],
             kept,
             (fitting, laid_for.get(&group).copied()),
             span,
@@ -2799,7 +2840,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             master.space_before = common_space(&mut deck_slides, &layouts, n);
             if !on_template {
                 let own = frames.get(n).map(|[title, _]| *title);
-                master.title_raise = common_title(&mut deck_slides, &layouts, own, n);
+                master.title_raises = title_raises(&mut deck_slides, &layouts, own, n);
             }
         }
     }
@@ -3362,6 +3403,7 @@ impl Draft {
             .chain(&self.elsewhere)
             .chain(self.areas.iter().flat_map(|part| &part.elsewhere))
             .copied()
+            .chain(self.title)
             .chain(self.own_title)
             .chain(self.free.iter().flat_map(Free::measured))
     }
@@ -4141,6 +4183,25 @@ impl Measured<'_> {
         let top = first.baseline - points(set.raised + drop);
         let foot = first.baseline + points(single - drop + more as f64 * after) + taller;
         Some((first.page, top, foot))
+    }
+
+    /// Where PowerPoint's text of a title starts and ends down layout's page,
+    /// as [`Self::on_first_line`], in the font size `size`, in hundredths of
+    /// a point, where that is not layout's.
+    fn title_lines(&self, title: Location, size: Option<u32>) -> Option<(usize, i64, i64)> {
+        let (page, top, foot) = self.on_first_line(title)?;
+        let Some(size) = size else {
+            return Some((page, top, foot));
+        };
+        let set = self.line_sets.get(&title)?;
+        let text = TextLine {
+            size: f64::from(size) / 100.0,
+            ..set.first
+        };
+        let ((line, drop), (own, own_drop)) = (set.first.single(set.scale), text.single(set.scale));
+        let points = |pt: f64| emu(Abs::pt(pt));
+        let below = (own - own_drop) - (line - drop);
+        Some((page, top - points(own_drop - drop), foot + points(below)))
     }
 
     /// Where a column set starts across a slide and how wide it is, in EMU,
@@ -7158,42 +7219,69 @@ fn inline_parts(
     out
 }
 
-/// How much higher than its layout says the title starts on most slides of
-/// the `master`th master, in EMU, whose slides follow the master then: the
-/// others keep boxes of their own. `own` is where titles stand in a deck
-/// without layouts.
-fn common_title(
+/// How much higher than each layout says titles start on most of its slides
+/// under the `master`th master, in EMU, whose slides follow that layout then:
+/// the others keep boxes of their own. A layout without slides takes what most
+/// of the master's do, where that is about where their layouts say. `own` is
+/// where titles stand in a deck without layouts.
+fn title_raises(
     slides: &mut [DeckSlide],
     layouts: &[Layout],
     own: Option<Frame>,
     master: usize,
-) -> i64 {
+) -> Vec<i64> {
     let foot = |f: Frame| f.y + f.height;
+    let laid = |layout: usize| match layouts.get(layout) {
+        Some(layout) => layout.frame(&PlaceholderKind::Title),
+        None => own,
+    };
     let raise = |slide: &DeckSlide| {
-        let set = slide.title_frame.filter(|_| slide.master == master)?;
-        let laid = match layouts.get(slide.layout) {
-            Some(layout) => layout.frame(&PlaceholderKind::Title)?,
-            None => own?,
-        };
+        let (set, laid) = (slide.title_frame?, laid(slide.layout)?);
         // Not a title in another place, such as another area.
         let alike = (set.x, set.width, foot(set)) == (laid.x, laid.width, foot(laid));
         alike.then_some(laid.y - set.y)
     };
-    let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
-    for raise in slides.iter().filter_map(raise) {
-        *counts.entry(raise).or_default() += 1;
-    }
     // The least of those as common.
-    let common = counts
-        .into_iter()
-        .max_by_key(|(raise, count)| (*count, std::cmp::Reverse(raise.abs())))
-        .map_or(0, |(raise, _)| raise);
-    for slide in slides {
+    let most = |raises: &mut dyn Iterator<Item = i64>| {
+        let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
+        for raise in raises {
+            *counts.entry(raise).or_default() += 1;
+        }
+        let common = counts
+            .into_iter()
+            .max_by_key(|(raise, count)| (*count, std::cmp::Reverse(raise.abs())));
+        common.map(|(raise, _)| raise)
+    };
+    let of_master = |slide: &&DeckSlide| slide.master == master && slide.title.is_some();
+    let near = most(
+        &mut (slides.iter().filter(of_master))
+            .filter_map(raise)
+            .filter(|raise| raise.abs() <= OPENS),
+    );
+    let raises: Vec<i64> = (0..layouts.len().max(1))
+        .map(|n| {
+            let on = || slides.iter().filter(of_master).filter(|s| s.layout == n);
+            match on().next() {
+                Some(_) => most(&mut on().filter_map(raise)),
+                None => near,
+            }
+            .unwrap_or(0)
+        })
+        .collect();
+    for slide in slides.iter_mut().filter(|s| s.master == master) {
+        let common = raises.get(slide.layout).copied().unwrap_or(0);
         if raise(slide).is_some_and(|own| (own - common).abs() <= TEXT_SLACK) {
             slide.title_frame = None;
+        } else if common != 0
+            && slide.title_frame.is_none()
+            && let Some(title) = &slide.title
+            && !matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
+        {
+            // One that PowerPoint aligns stands so in its layout's own area.
+            slide.title_frame = laid(slide.layout);
         }
     }
-    common
+    raises
 }
 
 /// The space above most paragraphs of the body text on the slides of the

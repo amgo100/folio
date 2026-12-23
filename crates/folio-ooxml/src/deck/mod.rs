@@ -105,19 +105,20 @@ pub struct Master {
     /// The space before each paragraph of its body text, in hundredths of a
     /// point, where it has one ([`Paragraph::own_space`]).
     pub space_before: Option<u32>,
-    /// How much higher than its layouts say the boxes of its titles start,
-    /// in EMU, their feet staying where they are: what sets the first line
-    /// of a title, at the top of its box, where the caller wants it
-    /// (D-1969-1).
-    pub title_raise: i64,
+    /// For each layout, how much higher than it says its copy of the title's
+    /// box starts, in EMU, the box's foot staying where it is: what sets the
+    /// first line of a title, at the top of its box, where the caller wants
+    /// it (D-1969-1). None where it is short.
+    pub title_raises: Vec<i64>,
 }
 
 impl Master {
-    /// The box of a title whose layout puts it at `frame`.
-    pub fn title_box(&self, frame: Frame) -> Frame {
+    /// The box of a title that the `layout`th layout puts at `frame`.
+    pub fn title_box(&self, layout: usize, frame: Frame) -> Frame {
+        let raise = self.title_raises.get(layout).copied().unwrap_or(0);
         Frame {
-            y: frame.y - self.title_raise,
-            height: frame.height + self.title_raise,
+            y: frame.y - raise,
+            height: frame.height + raise,
             ..frame
         }
     }
@@ -142,7 +143,7 @@ impl Default for Master {
                 ..TextStyle::default()
             },
             space_before: None,
-            title_raise: 0,
+            title_raises: Vec::new(),
         }
     }
 }
@@ -2125,7 +2126,7 @@ impl Deck {
                             &name,
                             content_type::PPTX_SLIDE_LAYOUT,
                             self.layout_xml(
-                                master_style,
+                                (master_style, l),
                                 layout,
                                 backdrops.map_or(&[], Vec::as_slice),
                                 &mut log,
@@ -2532,7 +2533,11 @@ impl Deck {
             // After the ids of the placeholders below.
             self.write_backdrops(&mut w, &backdrops.master, 6, log);
         }
-        let title = master.title_box(self.master_frame(layouts, &PlaceholderKind::Title));
+        // As on the first layout that has one.
+        let kind = PlaceholderKind::Title;
+        let titled = layouts.iter().position(|l| l.frame(&kind).is_some());
+        let title = self.master_frame(layouts, &kind);
+        let title = titled.map_or(title, |layout| master.title_box(layout, title));
         let body = self.master_frame(layouts, &PlaceholderKind::Body);
         write_placeholder_shape(
             &mut w,
@@ -2613,7 +2618,7 @@ impl Deck {
 
     fn layout_xml(
         &self,
-        master: &Master,
+        (master, index): (&Master, usize),
         layout: &Layout,
         backdrops: &[BackdropShape],
         log: &mut Log<'_>,
@@ -2644,7 +2649,7 @@ impl Deck {
                 &name,
                 &attrs,
                 Some(match placeholder.kind {
-                    PlaceholderKind::Title => master.title_box(placeholder.frame),
+                    PlaceholderKind::Title => master.title_box(index, placeholder.frame),
                     _ => placeholder.frame,
                 }),
                 PlaceholderText::Empty(&self.language),

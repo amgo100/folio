@@ -250,7 +250,7 @@ fn deck() -> Deck {
                 ..TextStyle::default()
             },
             space_before: None,
-            title_raise: 0,
+            title_raises: Vec::new(),
         },
         layouts,
         frames: Vec::new(),
@@ -586,7 +586,7 @@ fn slides_on_several_masters() {
         },
         body: TextStyle::default(),
         space_before: None,
-        title_raise: 12_700,
+        title_raises: vec![12_700],
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -722,7 +722,7 @@ fn each_masters_footer_reads_on_its_background() {
             ..TextStyle::default()
         },
         space_before: None,
-        title_raise: 0,
+        title_raises: Vec::new(),
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
