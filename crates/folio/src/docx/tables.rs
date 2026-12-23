@@ -32,8 +32,9 @@ use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
 use folio_ooxml::docx::{
-    Block, BuiltinStyle, Cell, CellAlign, Inline, ParagraphStyle, Row, RowMerge, Table,
+    Block, BuiltinStyle, Cell, CellAlign, Direct, Inline, ParagraphStyle, Row, RowMerge, Table,
 };
+use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
@@ -85,6 +86,8 @@ impl Tables {
 /// A table before its cells' blocks are made: each cell names the drafts
 /// that hold its content.
 struct TableDraft {
+    /// The element it shows, and where it was met.
+    element: (String, ProvenanceId),
     /// The name of its style.
     name: String,
     /// Its look, which its style gives.
@@ -583,6 +586,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         widen_for_hung(cx, &mut widths, &mut rows_out, look.margins);
     }
     cx.tables.drafts[index] = Some(TableDraft {
+        element: (block.element.to_string(), cx.id(block.span, block.location)),
         name,
         look,
         indent: 0,
@@ -1040,10 +1044,12 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
         },
         styles,
         notes,
+        direct,
         ..
     } = cx;
     for table in tables.iter_mut().flatten() {
         let common = table.look.margins;
+        let mut moved = false;
         for row in &mut table.rows {
             // The top margin each cell needs, and the first paragraph that
             // can take the rest of one above its row's.
@@ -1097,6 +1103,7 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 }
                 if margins != cell.format.margins.unwrap_or(common) {
                     cell.format.margins = Some(margins);
+                    moved = true;
                 }
                 let carrier = start.filter(|p| p.spaced).map(|_| first);
                 tops.push(Some((margins.top, carrier)));
@@ -1115,6 +1122,7 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 let margins = cell.format.margins.unwrap_or(common);
                 if margins.top > top {
                     cell.format.margins = Some(Margins { top, ..margins });
+                    moved = true;
                     if let Some((own, Some(first))) = need {
                         styles.lower(first, own - top);
                     }
@@ -1130,6 +1138,17 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                     left: margins.left,
                 });
             }
+        }
+        // The table's style no longer gives those margins.
+        let (element, at) = &table.element;
+        let reported = |d: &Direct| d.property == "padding" && d.at == *at;
+        if moved && !direct.iter().any(reported) {
+            direct.push(Direct {
+                property: "padding".to_owned(),
+                element: element.clone(),
+                reason: DirectReason::NoStyleEquivalent,
+                at: *at,
+            });
         }
     }
 }
@@ -1936,6 +1955,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         cx.report_direct("padding", block, DirectReason::NoStyleEquivalent, id);
     }
     cx.tables.drafts[index] = Some(TableDraft {
+        element: (block.element.to_string(), cx.id(block.span, block.location)),
         name,
         look,
         indent,

@@ -5,7 +5,7 @@
 
 use std::io::{Cursor, Read};
 
-use folio::{Name, Target, World};
+use folio::{BuildKey, Name, ReportItem, Target, World};
 
 /// Text of 10 pt whose lines are 23.7 pt high, 10.2 pt (204 twentieths)
 /// more than Word's at single spacing, of which `HALF` goes to each side.
@@ -316,6 +316,33 @@ fn a_box_in_a_boxs_cell_does_not_move_the_outer_backdrop() {
     near(top, 160 - HALF);
     assert_eq!(margins(&document, "Inner").unwrap().0, 0);
     assert_eq!(offsets(&document).1, -i64::from(top));
+}
+
+/// A table whose cells' margins move says so in the export report, once:
+/// its style's no longer reach them.
+#[test]
+fn moved_margins_are_reported_as_direct() {
+    let reported = |padding: &str| {
+        let world = world(
+            &format!("cell {{ padding: {padding}; }}\n"),
+            "#grid(column-tracks: (1fr, 1fr))[\n| Left | Right |\n]\n",
+        );
+        let key = BuildKey {
+            variant: Some(Name::new("notes").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let padding = |item: &&ReportItem| {
+            matches!(item, ReportItem::Direct { property, element, .. }
+                if property == "padding" && element == "grid")
+        };
+        (reports[0].items.iter().map(|i| &i.item))
+            .filter(padding)
+            .count()
+    };
+    assert_eq!(reported("8pt"), 1);
+    assert_eq!(reported("0pt"), 0);
 }
 
 /// Kept space has no text in lines, so the space between it and the text

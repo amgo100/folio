@@ -220,8 +220,8 @@ fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
 
 /// How much more room Word leaves above the formula `block` starts with than
 /// Folio, less the space above the formula inside the block, which gives way
-/// first: none where it starts with text, or on a baseline grid, whose lines
-/// are exact.
+/// first: none where it starts with text or a formula written as a picture,
+/// or on a baseline grid, whose lines are exact.
 fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
     let mut space = 0;
     let mut first = edge(cx, block, false);
@@ -229,7 +229,10 @@ fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
         let format = super::styles::paragraph_format(cx.props, &child.style);
         space = space.max(format.space_before.unwrap_or(0));
         if is_display(cx, child) {
-            return match super::grid::gridded(cx) {
+            let written = (cx.collected.maths.iter())
+                .filter(|m| m.display && m.location == child.location)
+                .all(|m| folio_ooxml::omml::fits(&m.formula));
+            return match super::grid::gridded(cx) || !written {
                 true => 0,
                 false => super::styles::above_formula(cx.props, &child.style).saturating_sub(space),
             };
