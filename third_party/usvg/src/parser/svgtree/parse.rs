@@ -661,6 +661,13 @@ fn resolve_css<'a>(
             None => continue,
         };
 
+        // Folio: each selector, part of one and declaration takes up to a
+        // quarter of what an element does, and starts after one of these
+        // (#1846).
+        let starts = text.bytes().filter(|b| b" ,{;.#:[>+\n\t/".contains(b));
+        if !folio_work::take(starts.count() as u64 / 4) {
+            break;
+        }
         // Folio: all the rules are sorted again after each sheet, by what
         // is in their selectors (#1846).
         length += text.len() as u64;
@@ -705,13 +712,21 @@ impl simplecss::Element for XmlNode<'_, '_> {
             return false;
         }
         match self.0.attribute(local_name) {
-            // Folio: within limits (#1846).
-            Some(value) => folio_work::matches(value.len() as u64 / 64) && operator.matches(value),
+            // Folio: within limits (#1846), a long value as it is split into
+            // words.
+            Some(value) => {
+                let long = if value.len() < 64 { 0 } else { value.len() as u64 / 2 };
+                folio_work::matches(long) && operator.matches(value)
+            }
             None => false,
         }
     }
 
     fn pseudo_class_matches(&self, class: simplecss::PseudoClass) -> bool {
+        // Folio: within limits (#1846).
+        if !folio_work::matches(1) {
+            return false;
+        }
         match class {
             simplecss::PseudoClass::FirstChild => self.prev_sibling_element().is_none(),
             // TODO: lang

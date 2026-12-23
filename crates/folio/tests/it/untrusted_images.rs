@@ -1541,6 +1541,20 @@ fn style_sheets_of_any_length() {
             "<style>x</style>".repeat(50_000)
         ),
     ));
+    // Classes of a long list, and one class of an element tried again.
+    entangled(styled(
+        &format!("{}b{{x:y}}", ".z,".repeat(16_000)),
+        &format!(
+            r#"<path class="{}a" d="M0 0h9v9H0z"/>"#,
+            " ".repeat(1 << 20)
+        ),
+    ));
+    entangled(styled(
+        &format!("*{}{{x:y}}", ":first-child".repeat(20_000)),
+        &"<g><g/></g>".repeat(20_000),
+    ));
+    // More selectors than memory: 5 MB here, any size compressed.
+    entangled(styled(&format!("{}b{{x:y}}", "a,".repeat(5 << 20)), SHAPE));
     // Each group may be any of the selector's.
     let groups = format!("{}{SHAPE}{}", "<g>".repeat(900), "</g>".repeat(900));
     entangled(styled(
