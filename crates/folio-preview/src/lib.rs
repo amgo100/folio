@@ -250,9 +250,12 @@ pub struct Options {
     /// off, only [`Preview::changed`] tells the preview what changed.
     pub watch: bool,
     /// How long the file system must be quiet before the changes it
-    /// reported are read: 10 ms by default. A save whose close the file
-    /// watcher reports is read after 1 ms at most.
+    /// reported are read: 10 ms by default.
     pub debounce: Duration,
+    /// The same once the file watcher has reported the close of every file
+    /// that was being written: 1 ms by default, as the save is whole and
+    /// what comes later is a new revision.
+    pub closed_debounce: Duration,
     /// How long the project must be unchanged before outputs are written:
     /// one second by default.
     pub idle: Duration,
@@ -279,6 +282,7 @@ impl Options {
             system_fonts: true,
             watch: true,
             debounce: Duration::from_millis(10),
+            closed_debounce: Duration::from_millis(1),
             idle: Duration::from_secs(1),
             today: None,
             on_outputs: None,
@@ -316,9 +320,10 @@ impl Options {
         self
     }
 
-    /// Sets the debounce interval.
+    /// Sets the debounce interval, after a closed save too.
     pub fn debounce(mut self, debounce: Duration) -> Self {
         self.debounce = debounce;
+        self.closed_debounce = debounce;
         self
     }
 
@@ -358,6 +363,7 @@ impl Debug for Options {
             .field("system_fonts", &self.system_fonts)
             .field("watch", &self.watch)
             .field("debounce", &self.debounce)
+            .field("closed_debounce", &self.closed_debounce)
             .field("idle", &self.idle)
             .field("today", &self.today)
             .field("on_outputs", &self.on_outputs.as_ref().map(|_| ".."))

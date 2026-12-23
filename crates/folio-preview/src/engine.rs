@@ -45,11 +45,6 @@ use tokio::sync::watch;
 
 use crate::{Error, Event, Hook, Options, Outputs, OutputsHook, Update};
 
-/// How long after a save's close, with no file left open for writing, the
-/// events of other files are waited for, instead of the debounce interval:
-/// the save is whole, and what comes later is a new revision.
-const CLOSED_DEBOUNCE: Duration = Duration::from_millis(1);
-
 /// The longest a stream of file-system events postpones reading them.
 const MAX_DEBOUNCE: Duration = Duration::from_millis(100);
 
@@ -464,6 +459,7 @@ struct Settings {
     version: Option<String>,
     system_fonts: bool,
     debounce: Duration,
+    closed_debounce: Duration,
     idle: Duration,
     today: Option<folio::Date>,
     on_outputs: Option<OutputsHook>,
@@ -487,6 +483,7 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
         version: options.version.clone(),
         system_fonts: options.system_fonts,
         debounce: options.debounce,
+        closed_debounce: options.closed_debounce,
         idle: options.idle,
         today: options.today,
         on_outputs: options.on_outputs.clone(),
@@ -752,13 +749,13 @@ impl Engine {
     }
 
     /// Collects the paths of events that follow within the debounce
-    /// interval of each other, or [`CLOSED_DEBOUNCE`] once the last of them
-    /// closed the last file open for writing; `None` to stop.
+    /// interval of each other, or the shorter one for closed saves once the
+    /// last of them closed the last file open for writing; `None` to stop.
     fn debounce(&mut self, mut paths: Vec<PathBuf>, mut change: Change) -> Option<Vec<PathBuf>> {
         let until = Instant::now() + MAX_DEBOUNCE;
         loop {
             let wait = match change == Change::Closed && self.open.is_empty() {
-                true => self.settings.debounce.min(CLOSED_DEBOUNCE),
+                true => self.settings.closed_debounce,
                 false => self.settings.debounce,
             };
             let deadline = (Instant::now() + wait).min(until);

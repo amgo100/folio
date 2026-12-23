@@ -202,6 +202,10 @@ mod deferred {
             Self(f())
         }
 
+        pub fn now(value: T) -> Self {
+            Self(value)
+        }
+
         pub fn wait(&self) -> &T {
             &self.0
         }
@@ -252,7 +256,7 @@ mod deferred {
             F: FnOnce() -> T + Send + Sync + 'static,
         {
             let Some(pool) = POOL.as_ref() else {
-                return Self(Arc::new(OnceLock::from(Ok(f()))));
+                return Self::now(f());
             };
             let inner = Arc::new(OnceLock::new());
             let weak = Arc::downgrade(&inner);
@@ -264,6 +268,11 @@ mod deferred {
                 let _ = cell.set(outcome.map_err(|panic| Mutex::new(Some(panic))));
             });
             Self(inner)
+        }
+
+        /// Creates a value computed at once, on this thread.
+        pub fn now(value: T) -> Self {
+            Self(Arc::new(OnceLock::from(Ok(value))))
         }
 
         /// Waits on the value to be initialized.

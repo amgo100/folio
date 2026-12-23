@@ -101,7 +101,7 @@ lsp-types = "0.97.0"
 # PDF output (SPEC §11.1): tagging, PDF/UA, PDF/A and font subsetting.
 # Without the default `simple-text`, as Folio shapes text itself.
 # `raster-images` decodes PNG, WebP and GIF and passes JPEG through; `pdf`
-# embeds PDF figures as form XObjects; `rayon` encodes pages and images
+# embeds PDF figures as form XObjects; `rayon` compresses pages
 # on threads of their own (third_party/krilla/FOLIO.md).
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images", "pdf", "rayon"] }
 # SVG figures as vector paths in PDF (SPEC §11.1), through `usvg`.
