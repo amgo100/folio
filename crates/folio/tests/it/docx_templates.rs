@@ -768,14 +768,21 @@ fn normal_is_not_framed_by_most_paragraphs() {
 }
 
 /// A template's rule is as wide as the text around it: in padding, beside a
-/// frame's side, and in padding inside that, which moves no side.
+/// frame's side, and in padding inside that, which moves no side. Outside a
+/// frame its paragraph stands in by the 1.5pt Word draws it past (D-1924-1).
 #[test]
 fn a_rule_is_as_wide_as_the_text_around_it() {
-    for style in [
-        "note { padding-start: 40pt; padding-end: 30pt; }",
-        "note { border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt; }",
-        "note { border-left: 1pt solid #000000; padding: 0pt 0pt 0pt 9pt; }\n\
+    for (style, past) in [
+        ("note { padding-start: 40pt; padding-end: 30pt; }", 30),
+        (
+            "note { border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt; }",
+            0,
+        ),
+        (
+            "note { border-left: 1pt solid #000000; padding: 0pt 0pt 0pt 9pt; }\n\
          note > box { padding-start: 30pt; }",
+            0,
+        ),
     ] {
         let (document, styles, _) = compile(&world(
             &format!("{style}\nrender note {{ body: box(slot(a) rule(0.4pt) slot(b)); }}\n"),
@@ -787,7 +794,7 @@ fn a_rule_is_as_wide_as_the_text_around_it() {
             let (left, rest) = rest.split_once('"').unwrap();
             let right = rest.strip_prefix(" w:right=\"");
             let right = right.map_or("0", |rest| rest.split('"').next().unwrap());
-            (left.to_owned(), right.to_owned())
+            (left.parse::<i32>().unwrap(), right.parse::<i32>().unwrap())
         };
         let blocks = top_level(&document);
         let rule = (blocks.iter())
@@ -795,9 +802,10 @@ fn a_rule_is_as_wide_as_the_text_around_it() {
             .unwrap_or_else(|| panic!("no rule: {blocks:#?}"));
         let above = blocks.iter().find(|b| text(b) == "Above.").unwrap();
         let framed = style_of(&styles, paragraph_styles(above)[0]);
+        let (left, right) = indent(framed);
         assert_eq!(
             indent(rule),
-            indent(framed),
+            (left + past, right + past),
             "{style}: {rule}\n{above}\n{framed}"
         );
     }

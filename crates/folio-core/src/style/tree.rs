@@ -1821,7 +1821,8 @@ impl<'a> Walker<'a> {
     /// Whether the gutter that `style` hangs an element's marker in holds
     /// nothing: a template with a body sets no marker, and says itself where
     /// what it shows stands, the number too (SPEC §4.5, §5.3, D-1924-1). So
-    /// it is in a variant that keeps the element's space alone.
+    /// it is in a variant that keeps the element's space alone, but not where
+    /// a placeholder's text takes the element's place, beside its marker.
     fn gutter_void(&self, element: &Element, style: &ComputedStyle) -> bool {
         let cascade = self.cascade;
         let hangs = match style.value(&cascade.properties, builtin_id!("marker-position")) {
@@ -1829,7 +1830,15 @@ impl<'a> Walker<'a> {
             Some(folio_component::Value::Array(_)) => true,
             _ => false,
         };
+        let replaced = matches!(
+            style.value(&cascade.properties, builtin_id!("display")),
+            Some(value) if !matches!(
+                value,
+                folio_component::Value::Auto | folio_component::Value::Keyword(_)
+            )
+        );
         hangs
+            && !replaced
             && self
                 .template_name(style)
                 .and_then(|name| {

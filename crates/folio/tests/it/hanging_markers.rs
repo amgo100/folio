@@ -266,3 +266,16 @@ fn an_element_with_a_template_has_no_gutter() {
     let backdrop = "backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%)));";
     assert!(close(left(backdrop), 20.0));
 }
+
+#[test]
+fn a_placeholder_for_an_element_with_a_template_keeps_the_gutter() {
+    // No template shows it, and its marker is set beside the text (D-1924-1).
+    let w = world(
+        "#element task() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+         #task[Alpha]\n",
+        "task { numbering: \"1\"; marker-position: hanging 20pt;\n\
+               display: placeholder(\"Withheld\"); }\n\
+         render task { body: grid(counter(), slot(), columns: 30pt 1fr); }\n",
+    );
+    assert!(close(at(&runs(&w), "Withheld").0, 20.0));
+}

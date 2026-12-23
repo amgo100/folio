@@ -825,6 +825,10 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
         .unwrap_or_else(|| cx.place.around().text());
     format.indent_start = Some(start).filter(|at| *at != 0);
     format.indent_end = Some(end).filter(|at| *at != 0);
+    // One in a frame Word draws ends at the frame's sides.
+    if format.borders.as_ref().is_none_or(|b| b.behind) {
+        cx.drawn_past.push(cx.drafts.len());
+    }
     cx.drafts.push(Draft {
         style: "Normal".into(),
         format,
