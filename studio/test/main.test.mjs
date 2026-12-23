@@ -10,7 +10,7 @@ import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
-  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, within, writeProjectFile, writeTemplate,
+  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, within, writeOutput, writeProjectFile, writeTemplate,
 } from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
@@ -114,6 +114,45 @@ test("a folder is read, written and watched", async () => {
     assert.ok(paths.includes("main.fol"), `the watcher reports the write (${paths})`);
     assert.ok(paths.every((p) => !p.startsWith(".")), "the temporary file is hidden from it");
     await assert.rejects(writeProjectFile(root, "../outside.fol", new Uint8Array()));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an export never replaces a file a build reads", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-output-"));
+  try {
+    const bytes = new TextEncoder().encode("%PDF-");
+    await mkdir(join(root, "data"));
+    await writeFile(join(root, "main.fol"), "keep");
+    await writeFile(join(root, "data", "marks.csv"), "keep");
+    await symlink(join(root, "data"), join(root, "out"), "junction");
+    const read = [
+      { path: "main.fol", kind: "content" },
+      { path: "data/marks.csv", kind: "data" },
+      { path: "missing.png", kind: "image" },
+    ];
+    const refused = async (path, reads, as, list = read) => assert.rejects(writeOutput(root, path, bytes, list),
+      { message: `cannot write \`${path}\`: a build reads \`${reads}\` as ${as}` });
+    await refused("main.fol", "main.fol", "a content file");
+    // In another case, which some file systems take for the same file.
+    await refused("Data/Marks.CSV", "data/marks.csv", "a data file");
+    // Named by a build, and not there.
+    await refused("missing.png", "missing.png", "an image");
+    // Through a link to its folder.
+    await refused("out/marks.csv", "data/marks.csv", "a data file");
+    // Through a link that a build reads (making one to a file takes a
+    // privilege on Windows).
+    if (process.platform !== "win32") {
+      await symlink(join(root, "data", "marks.csv"), join(root, "alias.csv"));
+      await refused("data/marks.csv", "alias.csv", "a data file", [{ path: "alias.csv", kind: "data" }]);
+    }
+    assert.equal(await readFile(join(root, "main.fol"), "utf8"), "keep");
+    assert.equal(await readFile(join(root, "data", "marks.csv"), "utf8"), "keep");
+    // Anything else is written, its folder made, and written again.
+    await writeOutput(root, "new/main.pdf", bytes, read);
+    await writeOutput(root, "new/main.pdf", bytes, read);
+    assert.equal(await readFile(join(root, "new", "main.pdf"), "utf8"), "%PDF-");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

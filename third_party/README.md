@@ -110,8 +110,12 @@ and a long PostScript name is cut between characters. krilla draws no SVG
 glyphs, as Folio gives it no function that does.
 
 cargo-deny matches RustSec advisories only against registry releases, so
-it does not check the copies: when a crate here gets an advisory, check by
-hand whether it reaches the copy.
+its checks of the workspaces do not see the copies.
+`scripts/third-party-advisories.sh`, part of `scripts/check.sh --only
+format`, checks the releases `crates.txt` names instead (#1827). When it
+reports one, check whether it reaches the copy: fix the copy, move to a
+release without it, or list it in `deny.toml` with the reason it does not
+apply.
 
 PDF figures that Folio converts to SVG (under PDF/A or PDF/UA, or when
 their PDF version is newer than the output's; SPEC §11.1) are read by

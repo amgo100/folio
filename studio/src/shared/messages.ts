@@ -87,7 +87,9 @@ export type CoreMessage =
    */
   | { type: "create"; id: number; path: string; bytes: Uint8Array }
   | { type: "rename"; id: number; from: string; to: string }
-  | { type: "export"; id: number; path: string; bytes: Uint8Array }
+  | { type: "export"; id: number; path: string; bytes: Uint8Array;
+    /** The files builds of the project read, none of which an output replaces (#1826). */
+    read: { path: string; kind: string }[] }
   /** A presentation ended in the core (another project opened, or its session failed): its windows close. */
   | { type: "presentation-ended"; id: number };
 

@@ -82,7 +82,7 @@ failure is reproduced locally by the command in the table:
 
 | Job | Command | Steps |
 | --- | --- | --- |
-| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces |
+| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces, RustSec advisories against the crates of `third_party/` |
 | clippy and rustdoc | `scripts/check.sh --only lint` | clippy, rustdoc |
 | build and test | `scripts/check.sh --only test` | the TypeScript packages and Folio Studio, the build of every target, every test in its per-PR form, Studio in Electron and the browser tests in Chromium among them |
 | WebAssembly | `scripts/check.sh --only wasm` | the wasm32 builds, the module in Chromium against the native digests |
