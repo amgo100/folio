@@ -139,6 +139,14 @@ export class LocalFormatting extends Model {
     return this.value("align");
   }
 
+  /**
+   * What keeps an action to the element the panel shows now: run once it
+   * shows another, the action is refused.
+   */
+  forShown(): (run: () => Promise<boolean>) => Promise<boolean> {
+    return this.editor.forShown();
+  }
+
   /** Whether the element's own override sets a property. */
   hasOverride(property: string): boolean {
     return this.overrides.some((o) => o.property === property);
@@ -182,17 +190,19 @@ export class LocalFormatting extends Model {
    * made, so that its ranges are read from the text that edit left.
    */
   set(property: string, value: string | null): Promise<boolean> {
-    return this.enqueue(() => this.editor.format(property, value));
+    return this.enqueue((at) => this.editor.format(property, value, at));
   }
 
   /**
    * Runs `job` once the edits before it are made, on the element shown when
    * it was asked for: refused where the panel is hidden then, or where the
-   * caret has since moved to another element.
+   * caret has since moved to another element. `job` is given which
+   * refusals its edits may clear.
    */
-  private enqueue(job: () => Promise<boolean>): Promise<boolean> {
+  private enqueue(job: (at: number) => Promise<boolean>): Promise<boolean> {
     const asked = this.shown ? this.editor.element : null;
     const path = this.panels.inspector.place()?.path ?? null;
+    const at = this.editor.askedNow();
     const run = this.queue.then(async () => {
       await this.fresh();
       const now = this.editor.element;
@@ -206,7 +216,7 @@ export class LocalFormatting extends Model {
       if (!now || now.name !== asked.name || now.range.start !== asked.range.start) {
         return this.refuse("The caret moved to another element before the edit was made.");
       }
-      return job();
+      return job(at);
     });
     this.queue = run.catch(() => false);
     return run;
@@ -231,7 +241,7 @@ export class LocalFormatting extends Model {
 
   /** Takes away one of its own overrides. */
   remove(property: string): Promise<boolean> {
-    return this.enqueue(() => this.editor.format(property, null));
+    return this.enqueue((at) => this.editor.format(property, null, at));
   }
 
   /**
@@ -240,7 +250,7 @@ export class LocalFormatting extends Model {
    * caret leaves the element or the core refuses.
    */
   clear(): Promise<boolean> {
-    return this.enqueue(async () => {
+    return this.enqueue(async (at) => {
       const start = this.editor.element?.range.start;
       let made = false;
       const tried = new Set<string>();
@@ -250,7 +260,7 @@ export class LocalFormatting extends Model {
         const next = this.overrides.find((o) => !tried.has(o.property));
         if (!next) return made;
         tried.add(next.property);
-        if (!(await this.editor.format(next.property, null))) return made;
+        if (!(await this.editor.format(next.property, null, at))) return made;
         made = true;
       }
     });
@@ -258,7 +268,7 @@ export class LocalFormatting extends Model {
 
   /** Moves its overrides into an id rule of the overrides sheet, checked to change no output. */
   promote(): Promise<boolean> {
-    return this.enqueue(() => this.editor.promote({ kind: "id" }));
+    return this.enqueue((at) => this.editor.promote({ kind: "id" }, at));
   }
 
   /** Whether the style panel and the style editor answer about the same element, as it is now. */
@@ -296,7 +306,7 @@ export class LocalFormatting extends Model {
    */
   private toggle(property: string, test: (value: string) => boolean, on: () => boolean,
     yes: string, no: string): Promise<boolean> {
-    return this.enqueue(async () => {
+    return this.enqueue(async (at) => {
       const want = !on();
       if (this.beaten(property)) {
         return this.refuse(`A stronger declaration sets ${property}; change it in the style rules.`);
@@ -308,14 +318,14 @@ export class LocalFormatting extends Model {
       if (this.hasOverride(property)) {
         const under = this.underneath(property, test);
         if (under === want || (under === null && !want)) {
-          const made = await this.editor.format(property, null);
+          const made = await this.editor.format(property, null, at);
           if (made && on() !== want) {
             this.refuse(`Without its override the element still takes ${property} from elsewhere; undo it and change the style rules.`);
           }
           return made;
         }
       }
-      const made = await this.editor.format(property, want ? yes : no);
+      const made = await this.editor.format(property, want ? yes : no, at);
       if (made && on() !== want) {
         this.refuse(`A stronger declaration sets ${property}, so the override changes nothing; undo it and change the style rules.`);
       }

@@ -352,6 +352,20 @@ async function setupWithForms() {
   return { session, panels };
 }
 
+test("steps asked for before the caret moved are made one on the other, on their element", async () => {
+  const { session, panels } = await setupWithForms();
+  await session.select("main.fol", 1, 1);
+  await panels.settled();
+  const text = session.text("main.fol");
+  const steps = [panels.inspector.step("marks", 1), panels.inspector.step("marks", 1)];
+  const at = new TextEncoder().encode(text.slice(0, text.indexOf("Find"))).length;
+  await session.select("main.fol", at, at);
+  assert.deepEqual(await Promise.all(steps), [true, true]);
+  await panels.settled();
+  assert.ok(session.text("main.fol").startsWith("#question(marks: 5)["), session.text("main.fol"));
+  assert.equal(panels.inspector.inspection.element.name, "part");
+});
+
 test("the inspector's form: a marks spinner, inputs written as source", async () => {
   const { session, panels } = await setupWithForms();
   await session.select("main.fol", 1, 1);

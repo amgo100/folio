@@ -184,6 +184,9 @@ export function byteOfPlace(text: string, place: { line: number; column: number 
   return byteLength(text.slice(0, i));
 }
 
+/** The element an inspector edit was asked for: its file, its node, its first byte, and whether the inspector still shows it. */
+interface Target { path: string; node: number; start: number; shown: () => boolean }
+
 /** The element inspector: the element at the caret, its fields, classes and the elements around it. */
 export class Inspector extends Model {
   inspection: Inspection | null = null;
@@ -209,6 +212,8 @@ export class Inspector extends Model {
     this.changed();
   }
   private readonly latest = new Latest();
+  /** The last edit asked for, which the next waits for; it never fails. */
+  private queue: Promise<unknown> = Promise.resolve();
   private readonly panels: Panels;
   constructor(panels: Panels) {
     super();
@@ -304,11 +309,38 @@ export class Inspector extends Model {
   field(name: string): FormField | null {
     return this.form?.fields.find((f) => f.name === name) ?? null;
   }
-  private async transact(label: string, op: (node: number) => Op): Promise<boolean> {
-    const found = this.inspection;
-    const node = found?.element.node;
-    if (!found || !this.path || node === null || node === undefined) return false;
-    const event = await this.panels.session.edit(this.path, label, [op(node)]);
+  /**
+   * Runs an edit of the element shown now once those asked for before it
+   * are made and read back, so that a step follows the number typed before
+   * it. The edit stays that element's where the inspector has moved on by
+   * then, as by a click elsewhere on the page.
+   */
+  private enqueue(edit: (target: Target) => Promise<boolean>): Promise<boolean> {
+    const element = this.inspection?.element;
+    const node = element?.node;
+    const path = this.path;
+    if (!element || !path || node === null || node === undefined) return Promise.resolve(false);
+    const target = { path, node, start: element.range.start, shown: shownNow(this) };
+    const made = this.queue.then(() => edit(target));
+    this.queue = made.catch(() => false);
+    return made;
+  }
+  /** A field of an edit's element as it is now, or null. */
+  private async fieldOf(target: Target, name: string): Promise<FormField | null> {
+    if (target.shown()) return this.field(name);
+    const { core, build, lang, session } = this.panels;
+    await session.drained();
+    // Within its first name, which no element inside it holds.
+    const at = target.start + 1;
+    const [found, form] = await Promise.all([
+      core.inspect(build, target.path, at),
+      core.inspectorForm ? core.inspectorForm(build, target.path, at, undefined, lang) : null,
+    ]);
+    if (found?.element.node !== target.node) return null;
+    return (form ?? formOfFields(found.fields)).fields.find((f) => f.name === name) ?? null;
+  }
+  private async transact(target: Target, label: string, op: Op): Promise<boolean> {
+    const event = await this.panels.session.edit(target.path, label, [op]);
     await this.panels.refreshAround();
     return event !== null && event.changes.length > 0;
   }
@@ -318,7 +350,10 @@ export class Inspector extends Model {
    * other arguments; whether the core made the edit.
    */
   setField(name: string, value: string): Promise<boolean> {
-    return this.transact(`Set ${name}`, (node) => ({ op: "setField", node, field: name, value }));
+    return this.enqueue((target) => this.write(target, name, value));
+  }
+  private write(target: Target, name: string, value: string): Promise<boolean> {
+    return this.transact(target, `Set ${name}`, { op: "setField", node: target.node, field: name, value });
   }
   /**
    * Writes what a field's widget holds: a number, a string, a choice,
@@ -327,33 +362,53 @@ export class Inspector extends Model {
    * nothing made, for input that does not fit the widget.
    */
   setInput(name: string, input: string | boolean): Promise<boolean> {
-    const field = this.field(name);
-    if (!field) return Promise.resolve(false);
-    if (input === "") return field.written ? this.removeField(name) : Promise.resolve(false);
-    const value = sourceOf(field, input);
-    if (value === null || value === field.written?.text) return Promise.resolve(false);
-    return this.setField(name, value);
+    return this.enqueue(async (target) => {
+      const field = await this.fieldOf(target, name);
+      if (!field) return false;
+      if (input === "") return field.written !== null && this.remove(target, field);
+      const value = sourceOf(field, input);
+      return value !== null && value !== field.written?.text && this.write(target, name, value);
+    });
   }
   /** Steps a number field by one step of its spinner, up or down, within its range. */
   step(name: string, direction: 1 | -1): Promise<boolean> {
-    const field = this.field(name);
-    const value = field && stepped(field, direction);
-    if (!value || value === field.written?.text) return Promise.resolve(false);
-    return this.setField(name, value);
+    return this.enqueue(async (target) => {
+      const field = await this.fieldOf(target, name);
+      const value = field && stepped(field, direction);
+      return !!value && value !== field.written?.text && this.write(target, name, value);
+    });
   }
   /** Removes a field the call gives by name; one given by position is edited, not removed. */
   removeField(name: string): Promise<boolean> {
-    if (this.byPosition(name)) return Promise.resolve(false);
-    return this.transact(`Remove ${name}`, (node) => ({ op: "removeField", node, field: name }));
+    return this.enqueue(async (target) => this.remove(target, { name, written: null, ...await this.fieldOf(target, name) }));
+  }
+  private async remove(target: Target, field: Pick<FormField, "name" | "written">): Promise<boolean> {
+    if (target.shown() ? this.byPosition(field.name) : field.written?.positional) return false;
+    return this.transact(target, `Remove ${field.name}`, { op: "removeField", node: target.node, field: field.name });
   }
   /** Sets the element's classes. */
   setClasses(classes: string[]): Promise<boolean> {
-    return this.transact("Set classes", (node) => ({ op: "setClass", node, classes }));
+    return this.enqueue((target) => this.transact(target, "Set classes", { op: "setClass", node: target.node, classes }));
   }
   /** Sets a layout hint, or removes it with null. */
   setHint(hint: string, value: string | null): Promise<boolean> {
-    return this.transact(`Set ${hint}`, (node) => ({ op: "setHint", node, hint, value }));
+    return this.enqueue((target) => this.transact(target, `Set ${hint}`, { op: "setHint", node: target.node, hint, value }));
   }
+}
+
+/**
+ * Whether the inspector still shows the element it does now. A control
+ * pressed while the inspector moves on stays until its click (`PressGate`),
+ * and acts only on the element it was drawn for.
+ */
+export function shownNow(model: Inspector): () => boolean {
+  const path = model.path;
+  const { node, name, range } = model.inspection?.element ?? { node: null, name: "", range: { start: 0 } };
+  return () => {
+    const now = model.inspection?.element;
+    return now !== undefined && model.path === path && now.node === node
+      && (node !== null || (now.name === name && now.range.start === range.start));
+  };
 }
 
 /** A group of computed properties, as the style panel shows them. */
@@ -655,6 +710,28 @@ export class StepStrip extends Model {
     if (page < 0) page = shown.findIndex((p) => p.slide === chosen.slide);
     if (page >= 0) this.panels.emit({ kind: "page", index: page });
   }
+}
+
+/**
+ * The page of `now` that shows what page `index` of `drawn` did: the same
+ * step of the same slide, where slides or steps were added or taken away
+ * since `drawn` was shown. Null where it is gone.
+ */
+export function pageNow(drawn: DeckManifest, index: number, now: DeckManifest | null): DeckPage | null {
+  const page = drawn.pages.find((p) => p.index === index);
+  const slide = page && now ? slideNow(drawn, page.slide, now) : null;
+  if (!page || !now || slide === null) return null;
+  const like = (m: DeckManifest, of: number) => m.pages.filter((p) => p.slide === of && p.kind === page.kind
+    && p.step === page.step && (p.part ?? 0) === (page.part ?? 0));
+  return like(now, slide)[like(drawn, page.slide).indexOf(page)] ?? null;
+}
+
+/** The index in `now` of slide `index` of `drawn`, by the element that makes it; null where it is gone. */
+export function slideNow(drawn: DeckManifest, index: number, now: DeckManifest | null): number | null {
+  const node = drawn.slides.find((s) => s.index === index)?.node;
+  if (node === undefined || node === null) return now?.slides.some((s) => s.index === index) ? index : null;
+  const by = (m: DeckManifest) => m.slides.filter((s) => s.node === node).map((s) => s.index);
+  return now ? by(now)[by(drawn).indexOf(index)] ?? null : null;
 }
 
 /** What `Panels` is made with. */

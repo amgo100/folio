@@ -4206,8 +4206,8 @@ impl Cx<'_> {
                 (b.location, [inset.left, inset.right])
             }),
             own: super::sections::set_block(self)
-                .and_then(|b| super::sections::set_columns(self.props, b))
-                .map(|c| (c.count, styles::points(c.space))),
+                .and_then(|b| super::sections::opens(self, b))
+                .map(|(c, _)| (c.count, styles::points(c.space))),
         })
     }
 }

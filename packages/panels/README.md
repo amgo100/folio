@@ -126,6 +126,9 @@ Seven layers:
   `StyleEditor.format`, one undo step. `./formatting-element` draws it as
   `<folio-local-formatting>` (`defineLocalFormatting()`), which hides
   itself where the panel is not shown.
+- `PressGate` (`press.ts`): puts a redraw off while a control of its hosts
+  is pressed, so that the control is still there for its click; every panel
+  element has one, and hosts use it for lists of their own.
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and

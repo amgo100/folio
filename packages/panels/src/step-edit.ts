@@ -19,6 +19,7 @@ import { Connection, serve } from "@folio/client";
 import type { Build, ByteRange, SourcePlace } from "./core.ts";
 import { Latest, makeChange, message, type StyleChange } from "./style.ts";
 import { Model, type Panels } from "./models.ts";
+import { Refusals } from "./press.ts";
 
 /** A step control of a slide (SPEC §10.1). */
 export interface StepControl {
@@ -153,6 +154,7 @@ export class StepEditor extends Model {
   slides: SlideSteps[] = [];
   /** Why the last edit was refused, until the next one. */
   error: string | null = null;
+  private readonly refusals = new Refusals();
   /** The control chosen for editing, found again by where its element starts after each edit. */
   selected: StepControl | null = null;
   /** The samples of the live region the inspector shows, if it shows one. */
@@ -277,7 +279,10 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place || control.first === to) return Promise.resolve(false);
     return this.make(`Move to step ${to}`,
-      () => this.core.moveStep(this.panels.build, place.path, place.range.start, place.range.end, to));
+      async () => {
+        const { path, range } = await this.placeNow(control);
+        return this.core.moveStep(this.panels.build, path, range.start, range.end, to);
+      });
   }
 
   /** Writes a control's steps (`2-`, `1,3-4`); whether it was made. */
@@ -285,7 +290,10 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place) return Promise.resolve(false);
     return this.make(`Steps ${steps}`,
-      () => this.core.setSteps(this.panels.build, place.path, place.range.start, place.range.end, steps));
+      async () => {
+        const { path, range } = await this.placeNow(control);
+        return this.core.setSteps(this.panels.build, path, range.start, range.end, steps);
+      });
   }
 
   /** Sets an effect of a control's element (or takes it away with null); whether it was made. */
@@ -293,7 +301,24 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place) return Promise.resolve(false);
     return this.make(value === null ? `Remove ${property}` : `Set ${property}`,
-      () => this.core.formatElement(this.panels.build, place.path, place.range.start, place.range.end, property, value));
+      async () => {
+        const { path, range } = await this.placeNow(control);
+        return this.core.formatElement(this.panels.build, path, range.start, range.end, property, value);
+      });
+  }
+
+  /**
+   * Where a control is written once the edits before are made: its end may
+   * have moved. Refused where an edit before it moved its
+   * start, by which it is known.
+   */
+  private async placeNow(control: StepControl): Promise<SourcePlace> {
+    const place = control.place!;
+    const slides = await this.core.deckSteps(this.panels.build) ?? [];
+    const now = slides.flatMap((s) => s.controls).find((c) => c.kind === control.kind && c.place?.path === place.path
+      && c.place.range.start === place.range.start)?.place;
+    if (!now) throw new Error("An edit moved the step control: try again.");
+    return now;
   }
 
   /** The samples of the live region written at `place` (bytes of its file). */
@@ -310,12 +335,24 @@ export class StepEditor extends Model {
   /** Writes a live region's samples, or takes them away with `[]`; whether it was made. */
   async setSamples(place: { path: string; offset: number; end?: number }, samples: Sample[]): Promise<boolean> {
     const made = await this.make(samples.length === 0 ? "Remove samples" : "Set samples",
-      () => this.core.setSamples(this.panels.build, place.path, place.offset, place.end, samples));
+      async () => {
+        // The region the edit was asked for, as it stands once the edits
+        // before have been made; the inspector may show another by now, and
+        // counts an element from its `#`, the core a region after it.
+        const build = this.panels.build;
+        const { region } = await this.core.liveSamples(build, place.path, place.offset);
+        const from = region.range.start - place.offset;
+        if (region.path !== place.path || (from !== 0 && from !== 1)) {
+          throw new Error("The live region moved before the edit was made: choose it again.");
+        }
+        return this.core.setSamples(build, place.path, place.offset, region.range.end, samples);
+      });
     if (made) await this.readLive();
     return made;
   }
 
   private fail(error: unknown): void {
+    this.refusals.refused();
     this.error = message(error);
     this.changed();
   }
@@ -326,14 +363,17 @@ export class StepEditor extends Model {
   }
 
   private make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
-    const made = this.edit(label, ask);
+    const asked = this.refusals.asked();
+    // One at a time, each asked once the one before is read back.
+    const made = Promise.allSettled([...this.pending]).then(() => this.edit(label, ask, asked));
     this.pending.add(made);
     void made.finally(() => this.pending.delete(made));
     return made;
   }
 
-  private async edit(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
-    this.error = null;
+  private async edit(label: string, ask: () => Maybe<StyleChange>, asked: number): Promise<boolean> {
+    // Why an edit was refused since this one was asked for stays.
+    if (this.refusals.clears(asked)) this.error = null;
     try {
       await this.panels.session.drained();
       const change = await ask();

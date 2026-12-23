@@ -28,11 +28,13 @@
 //! Components' page furniture (`turn-over()`) is left out with a warning
 //! until components map it.
 
+use std::collections::HashMap;
+
 use ecow::EcoString;
-use folio_component::{Abs, Value};
+use folio_component::{Abs, Location, Value};
 use folio_core::layout::PageMaster;
 use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
-use folio_core::text::TextBlock;
+use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
@@ -93,6 +95,12 @@ pub(super) struct Tracker<'a> {
     styled: &'a Styled,
     /// The named masters of the blocks being written, outermost first.
     stack: Vec<EcoString>,
+    /// Whether layout sets the columns of the page as one column
+    /// (D-1344-3), for the document's own master and then each of `stack`.
+    one: Vec<bool>,
+    /// The blocks of the body whose page is the document's own master's,
+    /// each with whether layout sets the columns there as one ([`begin`]).
+    runs: HashMap<Location, bool>,
     /// The column sets and spanning blocks being written, outermost
     /// first: each the columns of the blocks inside it (`None` for one
     /// column) and the width outside it, which it gives back.
@@ -112,6 +120,8 @@ impl<'a> Tracker<'a> {
         Self {
             styled,
             stack: Vec::new(),
+            one: vec![false],
+            runs: HashMap::new(),
             sets: Vec::new(),
             changes: Vec::new(),
             marks: Vec::new(),
@@ -141,7 +151,7 @@ fn use_master(cx: &mut Cx<'_>) {
     let style = styled.master(name, false, false);
     let master = PageMaster::of(&style.page, &styled.properties);
     cx.page = setup(&master, style, styled);
-    let columns = page_columns(styled, name);
+    let columns = own_columns(cx);
     cx.width = column_width(master.body.size.width, columns);
     super::grid::master(cx, master.grid.map(|g| g.step));
 }
@@ -246,6 +256,86 @@ fn page_columns(styled: &Styled, name: Option<&str>) -> Option<Columns> {
     columns_of(&styled.properties, &styled.master(name, false, false).page)
 }
 
+/// The columns the page of the blocks being written now sets the body in:
+/// one where layout sets them as one (D-1344-3).
+fn own_columns(cx: &Cx<'_>) -> Option<Columns> {
+    match cx.sections.one.last() {
+        Some(true) => None,
+        _ => page_columns(
+            cx.sections.styled,
+            cx.sections.stack.last().map(EcoString::as_str),
+        ),
+    }
+}
+
+/// The columns of the set or spanning block the blocks written now are in,
+/// as a [`Change`] holds them, or the one column of a page whose columns
+/// layout sets as one.
+fn set_now(cx: &Cx<'_>) -> Option<Option<Columns>> {
+    match cx.sections.sets.last() {
+        Some((columns, _)) => Some(*columns),
+        None => (cx.sections.one.last() == Some(&true)).then_some(None),
+    }
+}
+
+/// The master a block that breaks to a named master's page names.
+fn named<'v>(props: &'v folio_core::style::Properties, block: &'v TextBlock) -> Option<&'v str> {
+    match block.style.value(props, props.builtin("break-before")) {
+        Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
+            Some(Value::Keyword(master)) => Some(master.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Finds, before the body is written from its `root`, which of its blocks
+/// stand in columns of the document's own page that layout sets as one
+/// (D-1344-3): layout makes a set of each run of them between two blocks
+/// that start another master's pages.
+pub(super) fn begin(cx: &mut Cx<'_>, root: &TextBlock) {
+    if page_columns(cx.sections.styled, None).is_none() {
+        return;
+    }
+    // The blocks of a document's one section are the body's.
+    let body = match root.children.as_slice() {
+        [TextFlow::Block(b)]
+            if b.element.namespace.is_none() && b.element.name.as_str() == "section" =>
+        {
+            b
+        }
+        _ => root,
+    };
+    let blocks: Vec<&TextBlock> = (body.children.iter())
+        .filter_map(|child| match child {
+            TextFlow::Block(b) => Some(b),
+            TextFlow::Paragraph(_) => None,
+        })
+        .collect();
+    // That section's own columns stand in place of the page's.
+    let whole = column_set(cx.props, &body.style).is_some() && cx.one_column.set(body);
+    for run in blocks.split(|b| named(cx.props, b).is_some()) {
+        let one = whole || run.iter().any(|b| cx.one_column.paged(b.location));
+        cx.sections
+            .runs
+            .extend(run.iter().map(|b| (b.location, one)));
+    }
+    // The boxes around the first run are as wide as its one column too.
+    let first = blocks
+        .first()
+        .and_then(|b| cx.sections.runs.get(&b.location));
+    if first == Some(&true) {
+        cx.sections.one = vec![true];
+        use_master(cx);
+        cx.sections.changes.push(Change {
+            from: cx.drafts.len(),
+            master: None,
+            start: None,
+            set: set_now(cx),
+        });
+    }
+}
+
 /// The width of one of `columns` across `width`.
 fn column_width(width: Abs, columns: Option<Columns>) -> Abs {
     match columns {
@@ -262,26 +352,38 @@ fn column_width(width: Abs, columns: Option<Columns>) -> Abs {
 pub(super) fn current_columns(cx: &Cx<'_>) -> Option<Columns> {
     match cx.sections.sets.last() {
         Some((columns, _)) => *columns,
-        None => page_columns(
-            cx.sections.styled,
-            cx.sections.stack.last().map(EcoString::as_str),
-        ),
+        None => own_columns(cx),
     }
+}
+
+/// The columns `block` opens, with the mapping that sets them: none where
+/// layout sets them as one (D-1344-3).
+pub(super) fn opens<'a>(cx: &Cx<'a>, block: &TextBlock) -> Option<(Columns, &'a ColumnProps)> {
+    column_set(cx.props, &block.style).filter(|_| !cx.one_column.set(block))
+}
+
+/// Whether the innermost column set around `block`, itself left out where it
+/// is already open, is one that layout sets as one column.
+fn in_one(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let own = (cx.enclosing.iter()).position(|b| std::ptr::eq(*b, block));
+    (cx.enclosing[..own.unwrap_or(cx.enclosing.len())]
+        .iter()
+        .rev())
+    .find(|b| column_set(cx.props, &b.style).is_some())
+    .is_some_and(|b| cx.one_column.set(b))
+}
+
+/// Whether `block` spans the columns it stands in: in a set of one column
+/// there are none to span.
+pub(super) fn spans(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    spans_columns(cx.props, &block.style) && !in_one(cx, block)
 }
 
 /// The block that opened the column set the blocks written now are in, or
 /// `None` where a page's columns hold them.
 pub(super) fn set_block<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
     cx.sections.sets.last()?;
-    (cx.enclosing.iter().rev().copied()).find(|b| column_set(cx.props, &b.style).is_some())
-}
-
-/// The columns `block` asks for, where it opens a set.
-pub(super) fn set_columns(
-    props: &folio_core::style::Properties,
-    block: &TextBlock,
-) -> Option<Columns> {
-    column_set(props, &block.style).map(|(columns, _)| columns)
+    (cx.enclosing.iter().rev().copied()).find(|b| opens(cx, b).is_some())
 }
 
 /// What [`enter`] did, for [`leave`].
@@ -317,10 +419,30 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
     let from = cx.drafts.len();
     let mut named = false;
     let mut start = None;
+    let mut turned = false;
+    if let Some(&one) = cx.sections.runs.get(&block.location)
+        && cx.sections.one != [one]
+        && cx.sections.stack.is_empty()
+    {
+        cx.sections.one = vec![one];
+        turned = true;
+        use_master(cx);
+    }
     match block.style.value(props, props.builtin("break-before")) {
-        Some(Value::Call(name, args)) if name.as_str() == "page" => {
-            if let Some(Value::Keyword(master)) = args.first() {
-                cx.sections.stack.push(master.as_str().into());
+        Some(Value::Call(..)) => {
+            if let Some(master) = self::named(props, block) {
+                // In the one column of another master's page, however deep.
+                let depth = cx.sections.stack.len();
+                let paged = cx.sections.one.iter().rev().take(depth).any(|one| *one);
+                cx.sections.stack.push(master.into());
+                // Further inside the body, it stays in the set around it.
+                let within = in_one(cx, block)
+                    || paged
+                    || (cx.enclosing.iter())
+                        .any(|b| cx.sections.runs.get(&b.location) == Some(&true));
+                let one = page_columns(cx.sections.styled, Some(master)).is_some()
+                    && (within || cx.one_column.set(block));
+                cx.sections.one.push(one);
                 named = true;
                 use_master(cx);
             }
@@ -334,9 +456,9 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
         _ => {}
     }
     let set = !cx.note_style && cx.cell.1 == 0 && enter_set(cx, block);
-    if named || start.is_some() || set {
+    if named || turned || start.is_some() || set {
         let master = cx.sections.stack.last().cloned();
-        let columns = cx.sections.sets.last().map(|(c, _)| *c);
+        let columns = set_now(cx);
         cx.sections.changes.push(Change {
             from,
             master,
@@ -362,7 +484,7 @@ pub(super) fn starts_line(cx: &mut Cx<'_>, block: &TextBlock) {
         from: cx.drafts.len(),
         master: cx.sections.stack.last().cloned(),
         start: Some(start),
-        set: cx.sections.sets.last().map(|(c, _)| *c),
+        set: set_now(cx),
     });
 }
 
@@ -371,12 +493,13 @@ pub(super) fn starts_line(cx: &mut Cx<'_>, block: &TextBlock) {
 /// (`column-span: all`), as a continuous section of its own (SPEC §13.2);
 /// whether it opened one. Word nests no sections, so a set in a set
 /// keeps the outer set's columns, and what Word cannot express is listed
-/// in the export report.
+/// in the export report. A set that layout sets as one column opens none
+/// (D-1344-3).
 fn enter_set(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     let props = cx.props;
     let around = current_columns(cx);
-    let own = column_set(props, &block.style);
-    let spans = spans_columns(props, &block.style);
+    let own = opens(cx, block);
+    let spans = spans(cx, block);
     let element = block.element.to_string();
     let at = Some(cx.id(block.span, block.location));
     let omit_at = |cx: &mut Cx<'_>, property: &str| {
@@ -435,11 +558,12 @@ pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered)
     }
     if entered.named {
         cx.sections.stack.pop();
+        cx.sections.one.pop();
         use_master(cx);
     }
     if entered.named || entered.set {
         let master = cx.sections.stack.last().cloned();
-        let set = cx.sections.sets.last().map(|(c, _)| *c);
+        let set = set_now(cx);
         cx.sections.changes.push(Change {
             from: to,
             master,
