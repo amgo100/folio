@@ -216,3 +216,82 @@ export function toyCore(files) {
   };
   return core;
 }
+
+/**
+ * A toy core that sets `perPage` lines on a page. With `parts`, it answers
+ * the caret maps of the pages asked for (`EditorCore.carets`), and its
+ * layouts have none; without, each layout has the whole map.
+ */
+export function pagedCore(files, perPage, parts) {
+  const core = toyCore(files);
+  let whole = null;
+  let token = 0;
+  core.layout = () => {
+    core.calls.push(["layout"]);
+    if (core.fail) throw new Error("the build failed");
+    whole = paged(caretData(core.files), perPage);
+    const count = Math.max(1, ...whole.lines.map((l) => l.page + 1));
+    const lists = Array.from({ length: count }, () => blankList(PAGE.width, PAGE.height));
+    return { lists, token: ++token, ...(parts ? {} : { caret: whole }) };
+  };
+  if (!parts) return core;
+  core.carets = (request, of) => {
+    if (of !== undefined && of !== token) return null;
+    const pages = wanted(whole, request);
+    core.calls.push(["carets", pages]);
+    return only(whole, pages);
+  };
+  return core;
+}
+
+/** The map `data` of one page set `perPage` lines to a page. */
+function paged(data, perPage) {
+  const page = (line) => Math.floor(line / perPage);
+  const lines = data.lines.map((l, i) => {
+    const top = PAGE.top + (i % perPage) * PAGE.line;
+    return { ...l, page: page(i), top, bottom: top + PAGE.line };
+  });
+  return { ...data, lines, stops: data.stops.map((s) => ({ ...s, page: page(s.line) })) };
+}
+
+/** The pages `request` asks for, as `folio::caret::CaretPages` finds them. */
+function wanted(whole, request) {
+  const { stops, lines, segments, paths } = whole;
+  const pages = new Set(request.pages ?? []);
+  const add = (stop) => stop && pages.add(stop.page);
+  const of = (path) => stops.filter((s) => paths[s.file] === path);
+  if (request.at) {
+    const { path, offset } = request.at;
+    const own = of(path);
+    add(own.find((s) => s.offset === offset)
+      ?? own.filter((s) => s.offset > offset).sort((a, b) => a.offset - b.offset)[0]
+      ?? own.filter((s) => s.offset < offset).sort((a, b) => b.offset - a.offset)[0]);
+  }
+  if (request.range) {
+    const { path, start, end } = request.range;
+    for (const s of of(path)) if (s.offset >= start && s.offset <= end) add(s);
+    for (const g of segments) if (paths[g.file] === path && g.start < end && g.end > start) pages.add(lines[g.line].page);
+  }
+  if (request.around !== undefined) {
+    pages.add(request.around);
+    add(stops.findLast((s) => s.page < request.around));
+    add(stops.find((s) => s.page > request.around));
+  }
+  if (request.file !== undefined) add(of(request.file)[0]);
+  if (request.first) add(stops[0]);
+  if (request.last) add(stops.at(-1));
+  return [...pages].filter((p) => !(request.have ?? []).includes(p)).sort((a, b) => a - b);
+}
+
+/** The part of `whole` on `pages`, numbered as a map of its own. */
+function only(whole, pages) {
+  const at = new Map();
+  const lines = whole.lines.filter((l, i) => pages.includes(l.page) && at.set(i, at.size));
+  return {
+    pages,
+    paths: whole.paths,
+    lines,
+    stops: whole.stops.filter((s) => at.has(s.line)).map((s) => ({ ...s, line: at.get(s.line) })),
+    segments: whole.segments.filter((g) => at.has(g.line)).map((g) => ({ ...g, line: at.get(g.line) })),
+  };
+}
