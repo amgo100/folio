@@ -106,7 +106,10 @@ pub use self::span::{
 };
 
 use self::lexer::Lexer;
-use self::parser::{reparse_block, reparse_markup, reparse_style_block, reparse_stylesheet_items};
+use self::parser::{
+    reparse_block, reparse_markup, reparse_paragraphs, reparse_style_block,
+    reparse_stylesheet_items,
+};
 
 /// The syntax mode of a portion of Folio source.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
