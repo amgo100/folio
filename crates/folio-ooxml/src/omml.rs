@@ -198,34 +198,50 @@ pub fn tall(formula: &Formula) -> bool {
 /// How much further a display formula reaches above its first baseline and
 /// below its last in Word than in Folio, as shares of its font size, by the
 /// highest thing in those lines: Word's math font is always its own, and sets
-/// the limits of a sum and the bar of a root further out. `None` where all its
-/// lines are of text's height. Measured in Word (#1941), a stacked fraction's
-/// as the mean of low and high ones; the rest are taken to reach as fractions
-/// do.
+/// the limits of a sum and the bar of a root further out, but its integrals
+/// and the brackets of a matrix less far. `None` where all its lines are of
+/// text's height. Measured in Word (#1941), a stacked fraction's as the mean of
+/// low and high ones, and a matrix's and cases' with two rows of text's height;
+/// the rest are taken to reach as fractions do.
 pub fn past(formula: &Formula) -> Option<(f64, f64)> {
     const LIMITS: (f64, f64) = (0.455, 0.2);
     const FRACTION: (f64, f64) = (0.24, 0.02);
     const ROOT: (f64, f64) = (0.125, 0.075);
+    const TALL_ROOT: (f64, f64) = (0.29, 0.235);
+    const INTEGRAL: (f64, f64) = (0.0, 0.0);
+    const ROWS: (f64, f64) = (-0.15, -0.25);
     /// What makes a line higher than text, from the least that counts.
     #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     enum High {
+        /// A root of what is of text's height.
         Root,
         Stacked,
-        /// A sum, with whether it has a limit above and one below.
-        Sum(bool, bool),
+        /// A matrix or cases, in rows of text's height.
+        Rows,
+        Integral,
+        /// A root of anything higher.
+        TallRoot,
+        /// A sum, with whether it has a limit below.
+        Sum(bool),
     }
     fn of(row: &Row) -> Option<High> {
         row.nodes().iter().filter_map(node).max()
     }
     fn node(node: &Node) -> Option<High> {
         match node {
-            Node::Root(_) => Some(High::Root),
-            Node::Nary(nary) if !folio_math::is_integral(nary.op) => {
-                Some(High::Sum(nary.sup.is_some(), nary.sub.is_some()))
-            }
+            Node::Root(root) => Some(match of(&root.radicand) {
+                None => High::Root,
+                Some(_) => High::TallRoot,
+            }),
+            Node::Nary(nary) if folio_math::is_integral(nary.op) => Some(High::Integral),
+            Node::Nary(nary) => Some(High::Sum(nary.sub.is_some())),
             Node::Frac(frac) if !frac.linear => Some(High::Stacked),
-            Node::Nary(_)
-            | Node::Binom(_)
+            Node::Matrix(_) | Node::Cases(_)
+                if node.rows().into_iter().all(|row| of(row).is_none()) =>
+            {
+                Some(High::Rows)
+            }
+            Node::Binom(_)
             | Node::Matrix(_)
             | Node::Cases(_)
             | Node::Decoration(_)
@@ -255,10 +271,13 @@ pub fn past(formula: &Formula) -> Option<(f64, f64)> {
         None => (0.0, 0.0),
         Some(High::Root) => ROOT,
         Some(High::Stacked) => FRACTION,
-        Some(High::Sum(above, below)) => (
-            if above { LIMITS.0 } else { FRACTION.0 },
-            if below { LIMITS.1 } else { FRACTION.1 },
-        ),
+        Some(High::TallRoot) => TALL_ROOT,
+        Some(High::Rows) => ROWS,
+        Some(High::Integral) => INTEGRAL,
+        Some(High::Sum(true)) => LIMITS,
+        // Its sign alone reaches as far up as with a limit there (measured
+        // with one below).
+        Some(High::Sum(false)) => (LIMITS.0, FRACTION.1),
     };
     Some((share(lines.first()).0, share(lines.last()).1))
 }

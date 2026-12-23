@@ -287,8 +287,22 @@ fn how_far_a_formula_reaches_goes_by_its_first_and_last_line() {
     for text in [r"v = u + a t", r"x^{\frac{a}{b}}", r"a \\ b"] {
         assert_eq!(past(text), None, "{text}");
     }
-    // What has a limit on one side alone reaches further only there.
-    assert_eq!(past(r"\sum_k k"), Some((fraction.0, sum.1)));
+    // The sign of a sum reaches as far up with no limit there, not down.
+    assert_eq!(past(r"\sum_k k"), Some(sum));
+    assert_eq!(past(r"\sum^n k"), Some((sum.0, fraction.1)));
+    // Word's integrals reach as far as Folio's, whatever stands after them.
+    assert_eq!(past(r"\int_0^t \frac{a}{b}"), Some((0.0, 0.0)));
+    // A root of something high reaches further than one of text.
+    let high = past(r"\sqrt{\frac{a}{b}}").unwrap();
+    assert!(high.0 > root.0 && high.1 > root.1);
+    assert_eq!(past(r"\int_0^t \sqrt{\frac{a}{b}}"), Some(high));
+    // Matrices and cases in rows of text reach less far than Folio's.
+    let rows = past(r"\begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}").unwrap();
+    assert!(rows.0 < 0.0 && rows.1 < 0.0);
+    assert_eq!(
+        past(r"\begin{cases} 0 & a \\ 1 & b \end{cases}"),
+        Some(rows)
+    );
     // Nor does a sum in a matrix or in a script count as the line's.
     let matrix = r"\begin{pmatrix} \sum_{k=1}^n k \end{pmatrix}";
     assert_eq!(past(matrix), Some(fraction));

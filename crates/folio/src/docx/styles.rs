@@ -2238,6 +2238,7 @@ fn beside_formulas(
                     }
                     false => {
                         cut[i] = half;
+                        short[i] = half.saturating_sub(space) as i32;
                         space.saturating_sub(half)
                     }
                 }
