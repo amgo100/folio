@@ -164,7 +164,7 @@ class FakeEditor {
     for (const path of changed) {
       if (!FakeEditor.buffers.has(path)) continue;
       const b = store.read(path);
-      if (!b) {
+      if (!b && !this.state(path).modified) {
         FakeEditor.buffers.delete(path);
         buffers.push({ path, change: "removed", event: null });
       } else if (this.state(path).modified) {
@@ -964,6 +964,44 @@ test("while a file is renamed, it is not saved and the watcher's word on it wait
   assert.match(during.save, /being renamed/);
   assert.match(during.remove, /being renamed/);
   assert.deepEqual(core.filePaths(), ["folio.toml", "moved.fol", "paper.fol"]);
+});
+
+test("windows hear of files that come and go, a deleted file the watcher read late among them (#1859)", async () => {
+  const { core, a, b } = opened();
+  let since = core.info().revision;
+  // Whether each window hears that the list changed since the last look, and the list.
+  const look = async () => {
+    const heard = [];
+    for (const w of [a, b]) heard.push((await w.changes(since, 1)).changes.some((c) => c.kind === "files"));
+    since = core.info().revision;
+    return [...heard, core.filePaths().includes("main.fol")];
+  };
+  a.deleteFile("main.fol");
+  assert.deepEqual(await look(), [true, true, false]);
+  // The watcher read the file before it went from the disk; a window that
+  // lists the files now has it again.
+  core.changed([{ path: "main.fol", bytes: bytes("one\ntwo\n") }]);
+  assert.deepEqual(await look(), [true, true, true]);
+  // Then it reports the removal, of a file no buffer holds.
+  core.changed([{ path: "main.fol", bytes: null }]);
+  assert.deepEqual(await look(), [true, true, false]);
+  // Other bytes in a file there already change no list.
+  core.changed([{ path: "paper.fol", bytes: bytes("three\n") }]);
+  assert.deepEqual(await look(), [false, false, false]);
+});
+
+test("a file deleted on disk under its unsaved edits is listed again once saved (#1859)", async () => {
+  const { core, a, b } = opened();
+  a.open("main.fol");
+  a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  const kinds = async (since) => (await b.changes(since, 1)).changes.map((c) => c.kind);
+  let since = core.info().revision;
+  core.changed([{ path: "main.fol", bytes: null }]);
+  assert.ok((await kinds(since)).includes("files"));
+  since = core.info().revision;
+  a.save("main.fol");
+  assert.deepEqual(await kinds(since), ["saved", "files"]);
+  assert.ok(core.filePaths().includes("main.fol"));
 });
 
 test("a new file goes into the project's folder of that name, whatever its case (#1568)", async () => {
