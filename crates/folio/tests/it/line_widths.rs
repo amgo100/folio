@@ -326,6 +326,41 @@ fn a_drawing_too_wide_on_a_slide_of_a_handout_warns() {
     }
 }
 
+/// Nor are those of a step alone lost.
+#[test]
+fn a_drawing_too_wide_on_a_step_warns() {
+    let sheet = format!(
+        "{DECK}draw {{ width: 5%; }}\nlabel {{ font-size: 0.5pt; }}\n\
+         label:step(2) {{ font-size: 10pt; }}\n"
+    );
+    let main = format!("#slide[\n= One\n\n{LABELLED}\n\n#pause\n\nMore\n]\n");
+    for target in [Target::Pdf, Target::Pptx, Target::Live] {
+        assert!(warnings(&world(&sheet, &main), target) > 0, "{target:?}");
+    }
+}
+
+/// A hidden drawing in a block as wide as its content keeps the room it
+/// takes where it shows, on any page master.
+#[test]
+fn a_hidden_drawing_in_a_fitted_block_keeps_its_room() {
+    let card = format!("#box(class: \"card\")[#box(class: \"answer\")[{DRAW}]]");
+    let main = format!("{card}\n\nAfter\n\n{}", narrow(&card));
+    let place = |display: &str| {
+        let sheet =
+            format!("{PAGE}.card {{ width: fit-content; }}\n.answer {{ display: {display}; }}\n");
+        let (_, runs) = seen(&world(&sheet, &main));
+        runs.iter().map(|r| (r.page, r.y)).collect::<Vec<_>>()
+    };
+    let (shown, hidden) = (place("show"), place("hidden"));
+    assert_eq!(shown.len(), hidden.len());
+    for (s, h) in shown.iter().zip(&hidden) {
+        assert!(
+            s.0 == h.0 && (s.1 - h.1).abs() < 0.05,
+            "{shown:?} {hidden:?}"
+        );
+    }
+}
+
 /// Word writes a drawing whose labels keep it wider than its part as the
 /// page has it: its geometry in the room they leave, not as wide as they
 /// are.

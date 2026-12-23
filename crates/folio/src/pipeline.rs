@@ -887,7 +887,6 @@ pub(crate) fn pptx_written(db: &dyn Db, build: Build<'_>) -> Office<Bytes> {
 /// play is in its static state in the next.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
-    folio_core::layout::check_fitted(db, build);
     let mut barred: Vec<Location> = Vec::new();
     let mut still: Vec<Location> = Vec::new();
     loop {

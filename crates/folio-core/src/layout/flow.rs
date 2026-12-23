@@ -1983,6 +1983,7 @@ impl Flow {
             regions_over: None,
             sized: 0,
             unextended: false,
+            beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
             frame: None,
@@ -3368,6 +3369,9 @@ struct Builder<'a> {
     /// cell's or a child flow's, or the content measured for the space,
     /// where `extend` widens no block as over the space ([`Builder::child_box`]).
     unextended: bool,
+    /// Of what is around the root of a builder that measures a block:
+    /// [`BlockBox::beyond`].
+    beyond: Abs,
     /// How much narrower than its content box a layout container sets the
     /// blocks of the child flow being built, such as a column set's columns
     /// (`LayoutContainer::flow_width`): the flow's paragraphs are broken at
@@ -4014,6 +4018,7 @@ impl Builder<'_> {
             regions_over: None,
             sized: 0,
             unextended: false,
+            beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
             frame: None,
@@ -4241,6 +4246,7 @@ impl Builder<'_> {
             regions_over: None,
             sized: 0,
             unextended: false,
+            beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
             frame: None,
@@ -5076,6 +5082,7 @@ impl Builder<'_> {
             regions_over: None,
             sized: 0,
             unextended: false,
+            beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
             frame: None,
@@ -5353,6 +5360,7 @@ impl Builder<'_> {
                 .cloned(),
             sized: self.sized,
             unextended: self.over_space(),
+            beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
             frame: None,
@@ -5609,7 +5617,7 @@ impl Builder<'_> {
                 sized.rules = None;
                 sized.min_height = Abs::zero();
                 if let Some(measure) = &space.measure {
-                    let flow = self.measure(measure, boxed.width, Bare::Keeps);
+                    let flow = self.measure(measure, &boxed, Bare::Keeps);
                     // The page break the content's first block asks for is
                     // made before the space, as at the boundary where the
                     // content and its first block start (#849), and a cell
@@ -5664,7 +5672,7 @@ impl Builder<'_> {
                 sized.space_after = Abs::zero();
                 sized.break_before = BreakBefore::Auto;
                 let height = space.measure.as_ref().map_or(Abs::zero(), |m| {
-                    let (_, height, _) = extent(&self.measure(m, boxed.width, Bare::MinHeight));
+                    let (_, height, _) = extent(&self.measure(m, &boxed, Bare::MinHeight));
                     height
                 });
                 self.spaces.borrow_mut().push(SpaceHeight {
@@ -5806,15 +5814,18 @@ impl Builder<'_> {
         // A drawing takes its part of the lines that fill the width there
         // is, as it does once the block is made as wide as its content
         // ([`InlineObject::beyond`]).
-        let mut filled = HashMap::new();
-        if maths.fitted().next().is_some() {
-            self.filled(block, (Abs::zero(), available), &mut filled);
-        }
+        let fitted = maths.fitted().next().is_some();
+        let filled = RefCell::new(HashMap::new());
+        let fill = |block: &TextBlock| {
+            if fitted {
+                self.filled(block, (Abs::zero(), available), &mut filled.borrow_mut());
+            }
+        };
         let paragraph = |i: usize| {
             let paragraph = &text.paragraphs[i];
             let mut input = input_with(paragraph, self.props, &mut metrics.borrow_mut());
             input.objects = maths.metrics(&paragraph.objects);
-            if let Some(line) = filled.get(&i) {
+            if let Some(line) = filled.borrow().get(&i) {
                 let sizes = input.objects.make_mut().iter_mut();
                 for (size, object) in sizes.zip(&paragraph.objects) {
                     if object.drawing.is_some()
@@ -5850,11 +5861,21 @@ impl Builder<'_> {
             .filter_map(|s| Some(((s.location, s.part.clone()), s.measure.as_ref()?)))
             .collect();
         if spaces.is_empty() {
+            fill(block);
             measurer.block_measures(block, available).max
         } else {
             let shown = super::with_measured(block, &spaces);
+            fill(&shown);
             measurer.block_measures(&shown, available).max
         }
+    }
+
+    /// How much wider than its content that of the innermost open block
+    /// would be, were the blocks as wide as their content to fill the width
+    /// there is ([`BlockBox::beyond`]).
+    fn beyond(&self) -> Abs {
+        let blocks = self.stack.iter();
+        blocks.fold(self.beyond, |around, (b, _)| b.beyond(around))
     }
 
     /// The width of the lines of each paragraph in `block`, outside tables,
@@ -5879,10 +5900,18 @@ impl Builder<'_> {
         }
     }
 
-    /// The flow of `block` as a block `width` wide, built on its own to be
-    /// measured and discarded (SPEC §6.3), with what `bare` leaves out of
+    /// The flow of `block` as a block as wide as `boxed`, its box, built on
+    /// its own to be measured and discarded (SPEC §6.3), with what `bare` leaves out of
     /// the box of `block` itself.
-    fn measure(&self, block: &TextBlock, width: Abs, bare: Bare) -> Flow {
+    fn measure(&self, block: &TextBlock, boxed: &BlockBox, bare: Bare) -> Flow {
+        let width = boxed.width;
+        // Its box is open where its content is measured from inside it.
+        let open = (self.stack.last())
+            .is_some_and(|(b, location)| *location == block.location && b.width == width);
+        let beyond = match open {
+            true => self.beyond(),
+            false => boxed.beyond(self.beyond()),
+        };
         let discarded = RefCell::new(Vec::new());
         let unextended = self.over_space();
         let mut builder = Builder {
@@ -5928,6 +5957,7 @@ impl Builder<'_> {
             regions_over: None,
             sized: self.sized,
             unextended,
+            beyond,
             narrower: self.narrower,
             spanning: self.spanning,
             // Its place across the page changes no height.
@@ -6153,13 +6183,18 @@ impl Builder<'_> {
         let key = (
             block.location,
             block.part.clone(),
-            [boxed.width, self.height, self.open_insets()],
+            [
+                boxed.width,
+                self.height,
+                self.open_insets(),
+                boxed.beyond(self.beyond()),
+            ],
         );
         if let Some(height) = self.heights.borrow().get(&key) {
             return *height;
         }
         let inset = boxed.inset();
-        let (_, height, _) = extent(&self.measure(block, boxed.width, Bare::MinHeight));
+        let (_, height, _) = extent(&self.measure(block, boxed, Bare::MinHeight));
         let height = (height - inset.top - inset.bottom).max(Abs::zero());
         self.heights.borrow_mut().insert(key, height);
         height
@@ -6572,7 +6607,7 @@ impl Builder<'_> {
         // The lines query broke the others with these sizes.
         let resized = follows && (self.in_cell || reslotted || self.sized > 0);
         if follows {
-            let beyond = self.stack.iter().fold(Abs::zero(), |b, (s, _)| s.beyond(b));
+            let beyond = self.beyond();
             for object in objects.make_mut() {
                 if object.drawing && object.fit.is_some() {
                     object.beyond = beyond;
@@ -6846,7 +6881,7 @@ impl Builder<'_> {
 /// What the height of a block's content depends on within a build's flow:
 /// its instance and part; and its width, the body's height and the padding
 /// and borders around it.
-type ContentKey = (Location, Option<Name>, [Abs; 3]);
+type ContentKey = (Location, Option<Name>, [Abs; 4]);
 
 /// Makes the spaces and leading of `parts` after block `opened` starts
 /// solid, so that a page break before the block does not drop them; spaces
@@ -7443,5 +7478,66 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         fit: None,
         in_body: false,
         frames: false,
+    }
+}
+
+/// How wide the lines are that the picture at `picture`, in the `wrap`
+/// float of `text` at `float`, takes a part of (SPEC §7.7, D-1866-2): those
+/// it would have in a body `body` wide, before the float is made as wide as
+/// its pictures. `None` where the float is not a `wrap` one, or the picture
+/// is in a table in it.
+pub fn wrapped_line(
+    text: &Text,
+    props: &Properties,
+    body: Abs,
+    float: Location,
+    picture: Location,
+) -> Option<Abs> {
+    struct Find<'a> {
+        text: &'a Text,
+        props: &'a Properties,
+        body: (Abs, Abs),
+        picture: Location,
+    }
+    impl Find<'_> {
+        fn float<'t>(&self, block: &'t TextBlock, float: Location) -> Option<&'t TextBlock> {
+            if block.float && block.location == float {
+                return Some(block);
+            }
+            block.children.iter().find_map(|child| match child {
+                TextFlow::Block(child) => self.float(child, float),
+                TextFlow::Paragraph(_) => None,
+            })
+        }
+
+        /// In `block`, whose parent's content is `at`.
+        fn line(&self, block: &TextBlock, at: (Abs, Abs)) -> Option<Abs> {
+            if block.table.is_some() {
+                return None;
+            }
+            let pictures = &self.text.pictures;
+            let boxed = child_box(at, self.body, block, self.props, pictures, |_, w| w);
+            block.children.iter().find_map(|child| match child {
+                TextFlow::Block(child) => self.line(child, boxed.content()),
+                TextFlow::Paragraph(i) => {
+                    let mut objects = self.text.paragraphs[*i].objects.iter();
+                    let here = objects.any(|o| o.location == self.picture);
+                    here.then(|| boxed.content().1)
+                }
+            })
+        }
+    }
+    let at = (Abs::zero(), body);
+    let find = Find {
+        text,
+        props,
+        body: at,
+        picture,
+    };
+    let block = find.float(&text.root, float)?;
+    let placement = block.style.value(props, super::builtin(props, "placement"));
+    match placement {
+        Some(Value::Keyword(k)) if k.as_str() == "wrap" => find.line(block, at),
+        _ => None,
     }
 }

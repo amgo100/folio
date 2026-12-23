@@ -190,6 +190,7 @@ fn emu(abs: Abs) -> i64 {
 /// Makes the deck of a build of the PPTX target, or `None` when the
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
+    folio_core::layout::check_fitted(db, build);
     let sequenced = sequence(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
     let collected = collect_text(db, build).as_ref()?;

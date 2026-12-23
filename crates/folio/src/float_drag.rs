@@ -13,8 +13,7 @@
 use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, Location, Point, Rect, Size, Value};
-use folio_core::text::{TextBlock, TextFlow};
+use folio_component::{Abs, Point, Rect, Size};
 
 use crate::PageMaster;
 use crate::diag::Files;
@@ -145,9 +144,9 @@ pub fn object_width(
     Some(eco_format!("{percent}%"))
 }
 
-/// How wide the content of the `wrap` float around `element` is in the body
-/// of a page laid out in `frame`, before the float is made as wide as its
-/// pictures (SPEC §7.7, D-1866-2): `None` outside such a float. `text` is
+/// How wide the lines are that the picture `element` in a `wrap` float
+/// takes a part of, on a page laid out in `frame`: those it would have in
+/// the body (SPEC §7.7, D-1866-2). `None` outside such a float. `text` is
 /// the build's text, in the styles of `styled`.
 pub fn wrapped_line(
     handles: &Handles,
@@ -156,29 +155,15 @@ pub fn wrapped_line(
     text: &folio_core::text::Text,
     styled: &folio_core::style::Styled,
 ) -> Option<Abs> {
-    fn find(block: &TextBlock, location: Location) -> Option<&TextBlock> {
-        if block.location == location && block.float {
-            return Some(block);
-        }
-        block.children.iter().find_map(|child| match child {
-            TextFlow::Block(child) => find(child, location),
-            TextFlow::Paragraph(_) => None,
-        })
-    }
-    let props = &styled.properties;
     let mut around = handles.ancestors(element).into_iter();
     let float = around.find(|&i| handles.is_float(i))?;
-    let block = find(&text.root, handles.location(float))?;
-    let value = |name: &str| block.style.value(props, props.builtin(name));
-    if !matches!(value("placement"), Some(Value::Keyword(k)) if k.as_str() == "wrap") {
-        return None;
-    }
-    let body = frame.body.size.width;
-    Some(match value("width") {
-        Some(Value::Ratio(part)) => body * part.get(),
-        Some(Value::Length(width)) => (*width).min(body),
-        _ => body,
-    })
+    folio_core::layout::wrapped_line(
+        text,
+        &styled.properties,
+        frame.body.size.width,
+        handles.location(float),
+        handles.location(element),
+    )
 }
 
 /// An element's boxes on a page, together.

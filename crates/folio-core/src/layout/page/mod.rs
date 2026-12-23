@@ -1266,6 +1266,9 @@ pub fn slide_step_pages(
     let at = step.clamp(1, of.steps.max(1));
     let stepped = build.base(db).with_step(db, at);
     let pages = pages(db, stepped).as_ref()?;
+    if let Some(lines) = lines(db, stepped) {
+        report_fitted(db, &lines.maths, pages);
+    }
     let tree = step_styled(db, stepped)?;
     let range = slide_ranges(pages, slides).get(slide)?.clone();
     let hides = StepHides::new(db, stepped, of, at, !range.is_empty())?;
@@ -1470,7 +1473,7 @@ fn report_fitted(db: &dyn Db, maths: &super::Maths, pages: &Pages) {
 
 /// The drawings and slide pictures of a build whose size their lines' width
 /// sets, as [`pages()`] set them where that is another size than
-/// [`Maths`] has them in, which is that of the default master's body
+/// `Maths` has them in, which is that of the default master's body
 /// (D-1866-1): empty where there are none, and without those on no page.
 #[salsa::tracked(returns(ref))]
 fn placed_fits(db: &dyn Db, build: Build<'_>) -> Images {
@@ -1514,7 +1517,7 @@ pub fn placed_drawing<'db>(
 }
 
 /// The other sampled states of the animation whose shown state is the
-/// drawing at `location` ([`Maths::drawing_states`]), in the box its page
+/// drawing at `location` (`Maths::drawing_states`), in the box its page
 /// has it in.
 pub fn placed_states<'db>(
     db: &'db dyn Db,
@@ -1528,7 +1531,7 @@ pub fn placed_states<'db>(
     }
 }
 
-/// The picture of a handout's slide ([`Maths::slide`]), at the size its
+/// The picture of a handout's slide (`Maths::slide`), at the size its
 /// page has it in.
 pub fn placed_slide<'db>(
     db: &'db dyn Db,
@@ -1542,7 +1545,7 @@ pub fn placed_slide<'db>(
     }
 }
 
-/// The animations with sampled frames of `build` ([`Maths::frames`]), each
+/// The animations with sampled frames of `build` (`Maths::frames`), each
 /// at the size its page has it in.
 fn placed_frames<'db>(
     db: &'db dyn Db,
@@ -1851,6 +1854,9 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 } else {
                     let stepped = build.base(db).with_step(db, key);
                     let pages = pages(db, stepped).as_ref()?;
+                    if let Some(lines) = lines(db, stepped) {
+                        report_fitted(db, &lines.maths, pages);
+                    }
                     let tree = step_styled(db, stepped)?;
                     entry.insert((pages, slide_ranges(pages, &slides), tree));
                 }
