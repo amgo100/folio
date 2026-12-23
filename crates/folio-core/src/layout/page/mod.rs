@@ -74,7 +74,7 @@ use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
-use super::math::{LaidImage, shown_spans, state_items};
+use super::math::{Images, LaidImage, shown_spans, state_items};
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
 use crate::component::ComponentHost;
@@ -1394,6 +1394,103 @@ pub fn page_backdrop_pieces(
     .page_backdrop_pieces(text, master)
 }
 
+/// The drawings and slide pictures of a build whose size their lines' width
+/// sets, as [`pages()`] set them where that is another size than
+/// [`Maths`] has them in, which is that of the default master's body
+/// (D-1866-1): empty where there are none, and without those on no page.
+#[salsa::tracked(returns(ref))]
+fn placed_fits(db: &dyn Db, build: Build<'_>) -> Images {
+    let Some(lines) = lines(db, build) else {
+        return Images::default();
+    };
+    let mut wanted: HashMap<Location, &LaidImage> = lines.maths.fitted().collect();
+    if wanted.is_empty() {
+        return Images::default();
+    }
+    let Some(pages) = pages(db, build) else {
+        return Images::default();
+    };
+    // A drawing's box is the innermost of its instance, as a block of its
+    // own is one too.
+    fn walk(
+        fragment: &Fragment,
+        wanted: &mut HashMap<Location, &LaidImage>,
+        found: &mut dyn FnMut(Location, &LaidImage, Abs),
+    ) {
+        for (_, item) in &fragment.items {
+            if let FragmentItem::Group(group) = item {
+                walk(group, wanted, found);
+                if let Some(laid) = wanted.remove(&group.location()) {
+                    found(group.location(), laid, group.size.width);
+                }
+            }
+        }
+    }
+    let mut placed = Images::default();
+    for page in &pages.pages {
+        walk(&page.fragment, &mut wanted, &mut |location, laid, width| {
+            if let Some(again) = laid.of_width(width, db.layout_cache()) {
+                placed.insert(location, again);
+            }
+        });
+    }
+    placed
+}
+
+/// The drawing of `build` at `location` resolved (SPEC §9.4), at the size
+/// its page has it in, which its line's width can set.
+pub fn placed_drawing<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    location: Location,
+) -> Option<&'db Arc<super::resolved::ResolvedDrawing>> {
+    let maths = &lines(db, build).as_ref()?.maths;
+    match placed_fits(db, build).get(location) {
+        Some(laid) => laid.drawing.as_ref(),
+        None => maths.drawing(location),
+    }
+}
+
+/// The other sampled states of the animation whose shown state is the
+/// drawing at `location` ([`Maths::drawing_states`]), in the box its page
+/// has it in.
+pub fn placed_states<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    location: Location,
+) -> &'db [Arc<super::resolved::ResolvedDrawing>] {
+    match (placed_fits(db, build).get(location), lines(db, build)) {
+        (Some(laid), _) => &laid.states,
+        (None, Some(lines)) => lines.maths.drawing_states(location),
+        (None, None) => &[],
+    }
+}
+
+/// The picture of a handout's slide ([`Maths::slide`]), at the size its
+/// page has it in.
+pub fn placed_slide<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    location: Location,
+) -> Option<&'db Fragment> {
+    let maths = &lines(db, build).as_ref()?.maths;
+    match placed_fits(db, build).get(location) {
+        Some(laid) => laid.picture(),
+        None => maths.slide(location),
+    }
+}
+
+/// The animations with sampled frames of `build` ([`Maths::frames`]), each
+/// at the size its page has it in.
+fn placed_frames<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+) -> impl Iterator<Item = (Location, &'db LaidImage)> {
+    let frames = lines(db, build).iter().flat_map(|l| l.maths.frames());
+    let placed = placed_fits(db, build);
+    frames.map(|(location, laid)| (location, placed.get(location).unwrap_or(laid)))
+}
+
 /// The pictures of the slides of a handout (SPEC §10.4), by the location
 /// of each `#slide` element: the first page of the slide in the deck of
 /// the handout ([`Build::deck_of_handout`]) at the step a handout shows
@@ -1721,10 +1818,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
             } else {
                 build.base(db).with_step(db, key)
             };
-            lines(db, stepped)
-                .as_ref()
-                .map(|lines| lines.maths.frames().collect())
-                .unwrap_or_default()
+            placed_frames(db, stepped).collect()
         };
         // The plain build's, which show every primitive any step shows.
         let all = framed_at(0);
@@ -1796,28 +1890,21 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 // The primitives each drawing shows on some step (`all`),
                 // which the states of this step leave out where its final
                 // state does.
-                lines(db, stepped)
-                    .as_ref()
-                    .map(|lines| {
-                        lines
-                            .maths
-                            .frames()
-                            .map(|(location, laid)| {
-                                let mut left_out = HashSet::new();
-                                if let (Some(every), Some(here)) = (
-                                    all.get(&location).and_then(|all| all.drawing.as_ref()),
-                                    laid.drawing.as_ref(),
-                                ) {
-                                    shown_spans(every, &mut left_out);
-                                    let mut shown = HashSet::new();
-                                    shown_spans(here, &mut shown);
-                                    left_out.retain(|span| !shown.contains(span));
-                                }
-                                (location, Framed { laid, left_out })
-                            })
-                            .collect()
+                placed_frames(db, stepped)
+                    .map(|(location, laid)| {
+                        let mut left_out = HashSet::new();
+                        if let (Some(every), Some(here)) = (
+                            all.get(&location).and_then(|all| all.drawing.as_ref()),
+                            laid.drawing.as_ref(),
+                        ) {
+                            shown_spans(every, &mut left_out);
+                            let mut shown = HashSet::new();
+                            shown_spans(here, &mut shown);
+                            left_out.retain(|span| !shown.contains(span));
+                        }
+                        (location, Framed { laid, left_out })
                     })
-                    .unwrap_or_default()
+                    .collect()
             } else {
                 HashMap::new()
             };

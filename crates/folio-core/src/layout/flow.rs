@@ -63,7 +63,7 @@ use super::master::{
     AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
     Rules, Sides, length, space_allowance, space_scale, stroke,
 };
-use super::math::{Display, Lead, Maths, display_content, laid_image};
+use super::math::{Display, Lead, LineFit, Maths, display_content, laid_image};
 use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
 use super::page::{Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
@@ -76,8 +76,8 @@ use crate::fonts::Fonts;
 use crate::pipeline::slides::{PlacedArea, SlideAreas};
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{
-    SpaceKind, TableRole, Text, TextBlock, TextFlow, TextImage, TextMath, TextParagraph, TextRunIn,
-    TextSource, TextSpace,
+    SpaceKind, TableRole, Text, TextBlock, TextFlow, TextImage, TextMath, TextObject,
+    TextParagraph, TextRunIn, TextSource, TextSpace,
 };
 
 /// The cost of a break that leaves a widow or an orphan (TeX's
@@ -724,6 +724,37 @@ fn content_width(flow: &Flow, body: Abs) -> Option<Abs> {
     widest
 }
 
+/// Keeps the pictures of a `wrap` float's `flow`, built for a body `body`
+/// wide, that take a part of their lines at the widths they have there, as
+/// the float is as wide as they are, `width` (D-1866-2): only where it is
+/// narrower than they are, for the text beside it, are they made to fit.
+fn hold_widths(flow: &mut Flow, body: Abs, width: Abs, cache: &Cache) {
+    let part = |o: &InlineObject| {
+        o.fit.is_some()
+            || (o.image.as_ref()).is_some_and(|i| {
+                matches!(i.width, Value::Ratio(_)) || crate::style::number(&i.width).is_some()
+            })
+    };
+    for item in &mut flow.items {
+        let Leaf::Paragraph(info) = &mut item.leaf else {
+            continue;
+        };
+        if !info.objects.iter().any(part) {
+            continue;
+        }
+        // The lines left in the float, but in a block that `width` sizes,
+        // which is a part of the float's.
+        let left = info.slot.width + (width - body);
+        let most = if left > Abs::zero() { left } else { width };
+        for object in Arc::make_mut(info).objects.make_mut() {
+            let Some(metrics) = object.metrics.filter(|_| part(object)) else {
+                continue;
+            };
+            object.hold(metrics.width.min(most), cache);
+        }
+    }
+}
+
 /// How text wraps around a `wrap` float (SPEC §7.7).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) struct WrapRules {
@@ -828,7 +859,10 @@ pub(super) struct InlineObject {
     /// For an image whose file does not exist, what draws the box in its
     /// place (SPEC §7.2, #1341).
     pub placeholder: Option<Arc<Placeholder>>,
-    /// Whether it is a drawing (SPEC §9), whose size is its own.
+    /// For a drawing or a slide's picture whose size its lines' width
+    /// sets, what sizes it again as an image is (#1866).
+    pub fit: Option<Arc<LineFit>>,
+    /// Whether it is a drawing (SPEC §9).
     pub drawing: bool,
     /// Whether it is a render template's drawing, which decorates its
     /// element: drawn as an artifact, its tick numbers included (SPEC
@@ -837,15 +871,46 @@ pub(super) struct InlineObject {
 }
 
 impl InlineObject {
+    /// Object `object` of a paragraph, as `maths` sized it before its
+    /// paragraph's line was known ([`Self::resized`]).
+    pub(super) fn of(object: &TextObject, maths: &Maths) -> Self {
+        let laid = maths.object(object);
+        Self {
+            at: object.at,
+            location: object.location,
+            metrics: laid.as_ref().map(|(m, _)| *m),
+            content: laid.map(|(_, items)| items.clone()),
+            image: object.image.clone(),
+            placeholder: maths.placeholder(object),
+            fit: maths.fit(object).cloned(),
+            drawing: object.drawing.is_some(),
+            decorative: object.drawing.as_ref().is_some_and(|d| d.decorative),
+        }
+    }
+
+    /// Whether its size can depend on the width of its lines.
+    fn follows_line(&self) -> bool {
+        self.image.is_some() || self.fit.is_some()
+    }
+
     /// Whether it is a picture or drawing.
     fn is_picture(&self) -> bool {
         self.image.is_some() || self.drawing
     }
 
     /// The object in lines `line` wide, in a paragraph whose first line is
-    /// indented by `indent`: an image is sized again, as its size can
-    /// depend on theirs, and any other object is as it was.
-    fn resized(&self, line: Abs, indent: Abs, cache: &Cache) -> Self {
+    /// indented by `indent`: an image is sized again, and a drawing or a
+    /// slide's picture that takes a part of them, as their size can depend
+    /// on theirs; any other object is as it was.
+    pub(super) fn resized(&self, line: Abs, indent: Abs, cache: &Cache) -> Self {
+        if let Some(fit) = &self.fit {
+            let laid = fit.at(line, indent, cache);
+            return Self {
+                metrics: Some(laid.metrics),
+                content: Some(laid.items),
+                ..self.clone()
+            };
+        }
         let Some(image) = &self.image else {
             return self.clone();
         };
@@ -857,6 +922,22 @@ impl InlineObject {
                 None => laid.items,
             }),
             ..self.clone()
+        }
+    }
+}
+
+impl InlineObject {
+    /// Makes a picture whose width is a part of its lines' `width` wide in
+    /// any lines.
+    fn hold(&mut self, width: Abs, cache: &Cache) {
+        if let Some(image) = &mut self.image {
+            image.width = Value::Length(width);
+        } else if let Some(fit) = self.fit.take()
+            && let Some(line) = fit.line_of(width)
+        {
+            let laid = fit.at(line, Abs::zero(), cache);
+            self.metrics = Some(laid.metrics);
+            self.content = Some(laid.items);
         }
     }
 }
@@ -1019,7 +1100,7 @@ impl ParagraphInfo {
             width: (self.slot.width + (width - body)).max(Abs::zero()),
         };
         // Images are sized again in lines of the new width.
-        let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
+        let objects: EcoVec<InlineObject> = if self.objects.iter().any(InlineObject::follows_line) {
             self.objects
                 .iter()
                 .map(|o| o.resized(slot.width, self.indent, caches.cache))
@@ -1081,7 +1162,7 @@ impl ParagraphInfo {
             .iter()
             .map(|s| s.width)
             .fold(self.slot.width, Abs::min);
-        let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
+        let objects: EcoVec<InlineObject> = if self.objects.iter().any(InlineObject::follows_line) {
             self.objects
                 .iter()
                 .map(|o| o.resized(narrowest, self.indent, caches.cache))
@@ -3358,8 +3439,13 @@ impl SegmentKey {
     }
 }
 
-/// An inline formula or image laid out: its size and what it draws.
-type LaidObject = (ObjectMetrics, EcoVec<(Point, FragmentItem)>);
+/// An inline formula or image laid out: its size, what it draws and what
+/// sizes it in lines of another width.
+type LaidObject = (
+    ObjectMetrics,
+    EcoVec<(Point, FragmentItem)>,
+    Option<Arc<LineFit>>,
+);
 
 /// The parts of the text a block reads, by index (#831).
 #[derive(Default)]
@@ -3643,10 +3729,9 @@ impl Builder<'_> {
                 .iter()
                 .flat_map(|&i| text.paragraphs[i].objects.iter())
                 .map(|o| {
-                    self.sizes
-                        .maths
-                        .object(o)
-                        .map(|(metrics, items)| (metrics, items.clone()))
+                    let maths = self.sizes.maths;
+                    let (metrics, items) = maths.object(o)?;
+                    Some((metrics, items.clone(), maths.fit(o).cloned()))
                 })
                 .collect(),
             maths: reads
@@ -4106,6 +4191,7 @@ impl Builder<'_> {
             let most = (self.width - rules.gap - rules.min_line).max(Abs::zero());
             let content = content_width(&flow, self.width).unwrap_or(self.width * 0.5);
             rules.width = content.min(most);
+            hold_widths(&mut flow, self.width, rules.width, self.cache);
             rules.point = match self.align_point(block, found.get()) {
                 AlignPoint::Auto => AlignPoint::Top,
                 point => point,
@@ -6348,39 +6434,30 @@ impl Builder<'_> {
                 .objects
                 .iter()
                 .map(|o| {
-                    let hook = self.sizes.inline.and_then(|size| size(o));
-                    let math = maths.object(o);
-                    InlineObject {
-                        at: o.at,
-                        location: o.location,
-                        metrics: hook.or(math.as_ref().map(|(m, _)| *m)),
-                        content: if hook.is_some() {
-                            None
-                        } else {
-                            math.map(|(_, items)| items.clone())
+                    let object = InlineObject::of(o, maths);
+                    match self.sizes.inline.and_then(|size| size(o)) {
+                        Some(hook) => InlineObject {
+                            metrics: Some(hook),
+                            content: None,
+                            image: None,
+                            fit: None,
+                            drawing: false,
+                            ..object
                         },
-                        image: if hook.is_some() {
-                            None
-                        } else {
-                            o.image.clone()
-                        },
-                        placeholder: maths.placeholder(o),
-                        drawing: hook.is_none() && o.drawing.is_some(),
-                        decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
+                        None => object,
                     }
                 })
                 .collect();
         }
-        // The images of a cell's paragraph are sized in the cell's width,
-        // which the sizing of images before shaping does not know (SPEC
-        // §7.4).
-        // So are those of a paragraph in a block sized by `width`, which
-        // the sizing of images before breaking sees at its parent's width
-        // (D-1632-1).
-        let resized = (self.in_cell || reslotted || self.sized > 0)
-            && !hooked
-            && objects.iter().any(|o| o.image.is_some());
-        if resized {
+        // Images, and drawings that take a part of their line, are sized in
+        // the width their paragraph is broken at, which their sizing before
+        // paragraphs are shaped does not know: it reads the default
+        // master's body, and neither tracks nor blocks sized by `width`
+        // (SPEC §7.2, D-1866-1).
+        let follows = !hooked && objects.iter().any(InlineObject::follows_line);
+        // The lines query broke the others with these sizes.
+        let resized = follows && (self.in_cell || reslotted || self.sized > 0);
+        if follows {
             let width = slot.width;
             objects = objects
                 .iter()
@@ -6847,19 +6924,7 @@ pub(super) fn set_alone(
         paragraph
             .objects
             .iter()
-            .map(|o| {
-                let math = maths.object(o);
-                InlineObject {
-                    at: o.at,
-                    location: o.location,
-                    metrics: math.as_ref().map(|(m, _)| *m),
-                    content: math.map(|(_, items)| items.clone()),
-                    image: o.image.clone(),
-                    placeholder: maths.placeholder(o),
-                    drawing: o.drawing.is_some(),
-                    decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
-                }
-            })
+            .map(|o| InlineObject::of(o, maths))
             .collect()
     } else {
         EcoVec::new()

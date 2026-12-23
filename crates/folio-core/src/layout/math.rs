@@ -74,6 +74,18 @@ pub struct Maths {
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct Images(HashMap<Location, LaidImage>);
 
+impl Images {
+    /// The one at `location`.
+    pub(super) fn get(&self, location: Location) -> Option<&LaidImage> {
+        self.0.get(&location)
+    }
+
+    /// Adds the one at `location`.
+    pub(super) fn insert(&mut self, location: Location, laid: LaidImage) {
+        self.0.insert(location, laid);
+    }
+}
+
 impl Hash for Images {
     /// Independent of the map's order: the sum of a hash of each entry.
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -107,6 +119,74 @@ pub(super) struct LaidImage {
     /// `from` first, for the writers that show each frame; empty for any
     /// other drawing, and where the states keep boxes of their own.
     pub states: EcoVec<Arc<resolved::ResolvedDrawing>>,
+    /// For a drawing or a slide's picture whose size its lines' width
+    /// sets, what sizes it in lines of another width (#1866).
+    pub fit: Option<Arc<LineFit>>,
+}
+
+impl LaidImage {
+    /// The slide's page that a slide's picture draws.
+    pub(super) fn picture(&self) -> Option<&Fragment> {
+        match self.items.first()? {
+            (_, FragmentItem::Group(group)) => Some(group),
+            _ => None,
+        }
+    }
+
+    /// It laid out for the lines that make its box `width` wide, as a page
+    /// has it, where that is another width than its own.
+    pub(super) fn of_width(&self, width: Abs, cache: &Cache) -> Option<Self> {
+        if (width - self.metrics.width).to_pt().abs() < 0.01 {
+            return None;
+        }
+        let fit = self.fit.as_ref()?;
+        Some(fit.at(fit.line_of(width)?, Abs::zero(), cache))
+    }
+}
+
+/// What sizes a drawing or a slide's picture whose size depends on the
+/// width of its lines, in lines of any width (SPEC §7.2, D-1866-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) enum LineFit {
+    /// A drawing whose `width` is a part of its line's (D-1141-1).
+    Drawing(draw::DrawingFit),
+    /// The picture of a handout's slide (SPEC §10.4).
+    Slide {
+        slide: TextSlide,
+        picture: Option<Fragment>,
+        /// The slide's source and element instance.
+        span: Span,
+        location: Location,
+    },
+}
+
+impl LineFit {
+    /// It in lines `line` wide, the first indented by `indent`.
+    pub(super) fn at(&self, line: Abs, indent: Abs, cache: &Cache) -> LaidImage {
+        match self {
+            Self::Drawing(fit) => fit.at(line, cache).0,
+            Self::Slide {
+                slide,
+                picture,
+                span,
+                location,
+            } => laid_slide(slide, picture.as_ref(), *span, *location, line, indent),
+        }
+    }
+
+    /// The width of the lines that make its box `width` wide: `None` where
+    /// it is as wide as its lines or as no part of them.
+    pub(super) fn line_of(&self, width: Abs) -> Option<Abs> {
+        let part = match self {
+            Self::Drawing(fit) => fit.of_line(),
+            Self::Slide { slide, .. } => match &slide.width {
+                Value::Ratio(ratio) => ratio.get(),
+                Value::Auto => 1.0,
+                value => crate::style::number(value)?,
+            },
+        };
+        (part > 0.0).then(|| width / part)
+    }
 }
 
 /// A formula laid out.
@@ -205,10 +285,27 @@ impl Maths {
     /// (SPEC §10.4): the slide's page, scaled and framed, at the top left
     /// of its box.
     pub fn slide(&self, location: Location) -> Option<&Fragment> {
-        match self.images.0.get(&location)?.items.first()? {
-            (_, FragmentItem::Group(group)) => Some(group),
-            _ => None,
-        }
+        self.images.0.get(&location)?.picture()
+    }
+
+    /// The drawings and slide pictures whose size their lines' width sets,
+    /// by location.
+    pub(super) fn fitted(&self) -> impl Iterator<Item = (Location, &LaidImage)> {
+        (self.drawings.0.iter())
+            .chain(&self.images.0)
+            .filter(|(_, laid)| laid.fit.is_some())
+            .map(|(location, laid)| (*location, laid))
+    }
+
+    /// What sizes a drawing or a slide's picture in lines of another
+    /// width, for one whose size depends on it.
+    pub(super) fn fit(&self, object: &TextObject) -> Option<&Arc<LineFit>> {
+        let of = match (&object.drawing, &object.slide) {
+            (Some(_), _) => &self.drawings,
+            (None, Some(_)) => &self.images,
+            (None, None) => return None,
+        };
+        of.0.get(&object.location)?.fit.as_ref()
     }
 
     /// The sizes of a paragraph's objects as the paragraph builder reads
@@ -451,7 +548,24 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &Collected) -> Option<Images
                 }
                 images.insert(
                     object.location,
-                    laid_slide(slide, picture, object, slot.width, indent),
+                    LaidImage {
+                        fit: (!matches!(slide.width, Value::Length(_))).then(|| {
+                            Arc::new(LineFit::Slide {
+                                slide: slide.clone(),
+                                picture: picture.cloned(),
+                                span: object.span,
+                                location: object.location,
+                            })
+                        }),
+                        ..laid_slide(
+                            slide,
+                            picture,
+                            object.span,
+                            object.location,
+                            slot.width,
+                            indent,
+                        )
+                    },
                 );
                 continue;
             }
@@ -510,6 +624,7 @@ pub(super) fn laid_image(
         placeholder: None,
         drawing: None,
         states: EcoVec::new(),
+        fit: None,
     }
 }
 
@@ -540,21 +655,33 @@ impl Places {
         location: Location,
         resolved: &resolved::ResolvedDrawing,
     ) -> Option<PicturePlace> {
-        let points = *self.0.get(&location)?;
-        // No further off than a picture may be large.
-        let by = |by: Abs| PicturePoint {
-            share: Scalar::ZERO,
-            by: by.clamp(-Abs::pt(MAX_SIDE), Abs::pt(MAX_SIDE)),
-        };
-        let [x, y] = resolved.unit;
-        let up = |v: Scalar| by(Abs::pt(v.get() * y.get()) - resolved.offset.y);
-        let across = |v: Scalar| by(Abs::pt(v.get() * x.get()) + resolved.offset.x);
-        Some(place(
-            points.align,
-            points.center.map(|(x, y)| (across(x), up(y))),
-            points.baseline.map(up),
-        ))
+        Some(drawing_place(*self.0.get(&location)?, resolved))
     }
+
+    /// The points of the picture at `location`, where it has any.
+    pub(super) fn points(&self, location: Location) -> Option<PicturePoints> {
+        self.0.get(&location).copied()
+    }
+}
+
+/// The place of a drawing with its own `points`, laid out as `resolved`.
+pub(super) fn drawing_place(
+    points: PicturePoints,
+    resolved: &resolved::ResolvedDrawing,
+) -> PicturePlace {
+    // No further off than a picture may be large.
+    let by = |by: Abs| PicturePoint {
+        share: Scalar::ZERO,
+        by: by.clamp(-Abs::pt(MAX_SIDE), Abs::pt(MAX_SIDE)),
+    };
+    let [x, y] = resolved.unit;
+    let up = |v: Scalar| by(Abs::pt(v.get() * y.get()) - resolved.offset.y);
+    let across = |v: Scalar| by(Abs::pt(v.get() * x.get()) + resolved.offset.x);
+    place(
+        points.align,
+        points.center.map(|(x, y)| (across(x), up(y))),
+        points.baseline.map(up),
+    )
 }
 
 /// A share of a picture's side.
@@ -596,7 +723,8 @@ fn place(
 pub(super) fn laid_slide(
     slide: &TextSlide,
     picture: Option<&Fragment>,
-    object: &TextObject,
+    span: Span,
+    location: Location,
     line: Abs,
     indent: Abs,
 ) -> LaidImage {
@@ -635,8 +763,8 @@ pub(super) fn laid_slide(
         None => Fragment::new(size),
     };
     group.size = size;
-    group.source = source_ref(object.span);
-    group.instance = object.location.instance;
+    group.source = source_ref(span);
+    group.instance = location.instance;
     // A hairline around the slide, which shows its edge on white paper,
     // inside its box, so that a picture of the box shows all of it.
     let hairline = Abs::pt(0.5);
@@ -661,6 +789,7 @@ pub(super) fn laid_slide(
         placeholder: None,
         drawing: None,
         states: EcoVec::new(),
+        fit: None,
     }
 }
 
