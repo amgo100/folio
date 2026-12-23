@@ -17,9 +17,17 @@ export function redrawFields(root: HTMLElement, redraw: () => void): void {
   }
 }
 
-/** Gives a field made again the text typed in the one before it, and its `change` once it is left. */
-export function restoreTyped(field: Field, value: string): void {
+/**
+ * Gives a field made again the text typed in the one before it, and its
+ * `change` once it is left with text that `written` does not have already.
+ */
+export function restoreTyped(field: Field, value: string, written: () => string | undefined = () => undefined): void {
   field.value = value;
-  // After a change of the browser's own, whose handlers find nothing new.
-  field.addEventListener("blur", () => field.dispatchEvent(new Event("change", { bubbles: true })), { once: true });
+  const left = () => {
+    // The window left, and not the field, which it comes back to.
+    if ((field.getRootNode() as Document | ShadowRoot).activeElement === field) return;
+    field.removeEventListener("blur", left);
+    if (field.value !== written()) field.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  field.addEventListener("blur", left);
 }

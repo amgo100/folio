@@ -83,7 +83,9 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
   /** Puts a redraw off while one of the panel's controls is pressed (#1880). */
   private readonly press = new PressGate(this);
   /** What each field was drawn with, to tell whether it has been typed in. */
-  private drawn = new WeakMap<Element, string>();
+  private readonly drawn = new WeakMap<Element, string>();
+  /** What each field last asked to be written, by Enter or by being left, so that a field made again does not ask twice. */
+  private readonly written = new WeakMap<Element, string>();
 
   constructor(style: string) {
     super();
@@ -93,6 +95,14 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     this.body = el("div", "body");
     this.body.setAttribute("part", "body");
     this.root.append(css, this.body);
+    const asked = (e: Event) => {
+      const field = e.target;
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) this.written.set(field, field.value);
+    };
+    this.body.addEventListener("change", asked);
+    this.body.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !(e.shiftKey && e.target instanceof HTMLTextAreaElement)) asked(e);
+    });
   }
 
   /** The model the panel draws. */
@@ -191,7 +201,11 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
       `input[data-key="${CSS.escape(key)}"], textarea[data-key="${CSS.escape(key)}"]`);
     if (!next) return;
     // One not typed in shows what its element has now.
-    if (kept.edited) restoreTyped(next, kept.value);
+    if (kept.edited) {
+      const written = this.written.get(typed!);
+      if (written !== undefined) this.written.set(next, written);
+      restoreTyped(next, kept.value, () => this.written.get(next));
+    }
     if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
     next.focus();
     try {

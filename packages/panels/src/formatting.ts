@@ -94,6 +94,11 @@ export class LocalFormatting extends Model {
     return this.editor.element?.name ?? null;
   }
 
+  /** What names the element across redraws: its file and first byte. */
+  get key(): string {
+    return `${this.panels.inspector.path}:${this.editor.element?.range.start}`;
+  }
+
   /**
    * The element's own local overrides, in the registry's order: those that
    * set their property, and those a stronger declaration beats or whose

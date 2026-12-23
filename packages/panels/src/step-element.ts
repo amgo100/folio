@@ -205,7 +205,7 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
       const tr = el("tr");
       for (const p of params) {
         const td = el("td");
-        const input = field(`sample:${i}:${p}`, row.get(p) ?? "", fresh ? `${p} in a new sample` : `${p} in sample ${i + 1}`, (v) => {
+        const input = field(`sample:${place.path}:${place.offset}:${i}:${p}`, row.get(p) ?? "", fresh ? `${p} in a new sample` : `${p} in sample ${i + 1}`, (v) => {
           if (v === "") row.delete(p);
           else row.set(p, v);
           if (fresh && !rows.includes(row)) {

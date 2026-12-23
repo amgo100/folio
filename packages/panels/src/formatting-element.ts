@@ -96,7 +96,7 @@ export class FolioLocalFormattingElement extends PanelElement<LocalFormatting> {
     colour.setAttribute("aria-label", "Text colour");
     colour.addEventListener("change", () => void model.setColour(colour.value));
     controls.append(colour,
-      field("size", own("font-size") ? model.size ?? "" : "", "Font size", (v) => void model.setSize(v)));
+      field(`size:${model.key}`, own("font-size") ? model.size ?? "" : "", "Font size", (v) => void model.setSize(v)));
     for (const align of ALIGNMENTS) {
       const label = align === "start" ? "Start" : align === "center" ? "Centre" : "End";
       controls.append(button(`align:${align}`, label, `Align: ${label.toLowerCase()}`,

@@ -84,8 +84,17 @@ function addRow(key: string, names: string[] | null, onAdd: (property: string, v
   return row;
 }
 
+/**
+ * What names a rule's fields across redraws: what it selects and which of
+ * the rules like it in `among` it is, since an edit above it moves its bytes.
+ */
+function ruleKey(rule: SheetRule, among: readonly SheetRule[]): string {
+  const name = (r: SheetRule) => [r.path, ...r.scopes, r.master ?? "", r.selector].join(":");
+  return `${name(rule)}:${among.filter((r) => name(r) === name(rule)).indexOf(rule)}`;
+}
+
 /** A rule's declarations, each editable, and a row to add one. */
-function ruleBlock(rule: SheetRule, title: string, onSet: (property: string, value: string | null) => void,
+function ruleBlock(rule: SheetRule, among: readonly SheetRule[], title: string, onSet: (property: string, value: string | null) => void,
   onReveal: (() => void) | null, names: string[] | null,
   onAdd: (property: string, value: string) => void = (p, v) => onSet(p, v)): HTMLElement {
   const box = el("div", "rule");
@@ -98,7 +107,7 @@ function ruleBlock(rule: SheetRule, title: string, onSet: (property: string, val
   if (onReveal) where.addEventListener("click", onReveal);
   head.append(where);
   box.append(head);
-  const key = `${rule.path}:${rule.range.start}`;
+  const key = `${title}:${ruleKey(rule, among)}`;
   rule.declarations.forEach((d, i) => {
     // A property declared again later in the rule: the later one wins and
     // is the one edited; this one is shown as overridden.
@@ -135,7 +144,7 @@ export class FolioStyleEditorElement extends PanelElement<StyleEditor> {
     body.append(el("div", "heading", "Rules"));
     if (element.rules.length === 0) body.append(el("div", "empty", "No rule of the project's stylesheets styles it."));
     for (const rule of element.rules) {
-      body.append(ruleBlock(rule, rule.selector, (p, v) => void model.setProperty(rule, p, v), () => model.reveal(rule), null));
+      body.append(ruleBlock(rule, element.rules, rule.selector, (p, v) => void model.setProperty(rule, p, v), () => model.reveal(rule), null));
     }
     const fresh = element.suggestions.filter((s): s is Extract<RuleRef, { selector: string }> =>
       "selector" in s && !element.rules.some((r) => r.selector === s.selector && r.scopes.length === 0));
@@ -225,7 +234,7 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
     // master's properties win, its last rule.
     const box = el("div");
     for (const rule of entry.rules) {
-      box.append(ruleBlock(rule, entry.title, (p, v) => void model.setRuleProperty(rule, p, v), null, names,
+      box.append(ruleBlock(rule, entry.rules, entry.title, (p, v) => void model.setRuleProperty(rule, p, v), null, names,
         (p, v) => set(p, v)));
     }
     return box;

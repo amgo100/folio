@@ -250,6 +250,10 @@ test("the panels draw their models, make their edits, and the source pane edits 
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
     await marks.fill("12");
     await tab.evaluate(() => document.getElementById("inspector").draw());
+    // The window left, which fires the field's blur alone, leaves the field as it is.
+    await marks.evaluate((field) => field.dispatchEvent(new FocusEvent("blur")));
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
     await marks.blur();
     s = await settled();
     assert.ok(s.core.startsWith("#question(marks: 12)["), s.core);
