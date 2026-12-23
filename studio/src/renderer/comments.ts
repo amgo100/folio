@@ -9,7 +9,7 @@
 
 import type { EditorSession } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
-import { type CommentChange, type CommentEdit, type DocComment, CommentsPanel } from "@folio/panels";
+import { type CommentChange, type CommentEdit, type DocComment, CommentsPanel, PressGate } from "@folio/panels";
 import type { Mark } from "@folio/viewer";
 
 /** A part of a page that shows a comment's text, in points (`Pages.find`). */
@@ -53,6 +53,7 @@ export class Comments {
   private readonly calls: CommentsCalls;
   private readonly layer: Pick<FolioEditorElement, "setOverlay">;
   private readonly root: HTMLElement;
+  private readonly press: PressGate;
   private readonly reveal: (page: number) => void;
   private readonly onError: (error: unknown) => void;
 
@@ -64,6 +65,7 @@ export class Comments {
     this.calls = calls;
     this.layer = layer;
     this.root = root;
+    this.press = new PressGate(root);
     this.reveal = reveal;
     this.onError = onError;
     let author = "";
@@ -131,6 +133,7 @@ export class Comments {
   /** Stops following the session and takes the panel and the highlights away. */
   close(): void {
     this.closed = true;
+    this.press.cancel();
     for (const stop of this.stops.splice(0)) stop();
     this.panel.dispose();
     for (const page of this.drawn) this.layer.setOverlay(page, null);
@@ -238,6 +241,11 @@ export class Comments {
 
   /** Draws the panel: who writes, a new comment on the selection, and the comments. */
   private render(): void {
+    // Once a control pressed in it has had its click (#1880).
+    this.press.run(() => this.draw());
+  }
+
+  private draw(): void {
     if (this.closed) return;
     if (this.off !== null) {
       this.root.replaceChildren(this.make("p", "none", `Comments are not available: ${this.off}`));
@@ -287,15 +295,7 @@ export class Comments {
 
     // The comments, open first.
     const list = this.make("ol", "list", "");
-    // Each comment known by its author, time, text and quote, which edits
-    // elsewhere leave alone, and by how many such come before it.
-    const seen = new Map<string, number>();
-    for (const c of this.panel.ordered) {
-      const said = JSON.stringify([c.author, c.created, c.text, c.quote]);
-      const n = seen.get(said) ?? 0;
-      seen.set(said, n + 1);
-      list.append(this.item(c, `${said}#${n}`));
-    }
+    for (const { comment, who } of this.named()) list.append(this.item(comment, who));
     const empty = this.panel.ordered.length === 0
       ? [this.make("p", "none", this.panel.path === null ? "No source is open." : "No comments.")] : [];
     this.root.replaceChildren(name, form, ...(empty.length > 0 ? empty : [list]));
@@ -308,6 +308,21 @@ export class Comments {
     }
   }
 
+  /**
+   * The comments, open first, each known by its author, time, text and
+   * quote, which edits elsewhere leave alone, and by how many such come
+   * before it.
+   */
+  private named(): { comment: DocComment; who: string }[] {
+    const seen = new Map<string, number>();
+    return this.panel.ordered.map((comment) => {
+      const said = JSON.stringify([comment.author, comment.created, comment.text, comment.quote]);
+      const n = seen.get(said) ?? 0;
+      seen.set(said, n + 1);
+      return { comment, who: `${said}#${n}` };
+    });
+  }
+
   /** A comment in the list, with its replies and what can be done with it. */
   private item(c: DocComment, who: string): HTMLElement {
     const chosen = this.isChosen(c);
@@ -316,7 +331,14 @@ export class Comments {
     li.dataset["key"] = key;
     li.tabIndex = 0;
     li.setAttribute("aria-current", String(chosen));
-    li.addEventListener("click", () => this.choose(c));
+    // Its ids are bytes, which edits move: the comment as it is listed when
+    // the control is clicked, which may have been drawn before one (#1880).
+    const now = () => {
+      const found = this.named().find((n) => n.who === who);
+      if (!found) throw new Error("The comment is no longer in the source");
+      return found.comment;
+    };
+    li.addEventListener("click", () => this.choose(this.named().find((n) => n.who === who)?.comment ?? c));
     li.addEventListener("keydown", (e) => {
       if (e.target === li && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
@@ -340,7 +362,7 @@ export class Comments {
       li.append(text);
       actions.append(this.button("Send", `${key}:send`, async () => {
         this.replying = null;
-        if (replying.text.trim() !== "") await this.panel.reply(c.id, replying.text);
+        if (replying.text.trim() !== "") await this.panel.reply(now().id, replying.text);
         else this.render();
       }), this.button("Cancel", `${key}:cancel`, () => {
         this.replying = null;
@@ -353,8 +375,8 @@ export class Comments {
       }));
     }
     actions.append(
-      this.button(c.resolved ? "Reopen" : "Resolve", `${key}:resolve`, () => this.panel.resolve(c.id, !c.resolved)),
-      this.button("Remove", `${key}:remove`, () => this.panel.remove(c.id)),
+      this.button(c.resolved ? "Reopen" : "Resolve", `${key}:resolve`, () => this.panel.resolve(now().id, !c.resolved)),
+      this.button("Remove", `${key}:remove`, () => this.panel.remove(now().id)),
     );
     li.append(actions);
     return li;

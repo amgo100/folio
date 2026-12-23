@@ -258,6 +258,18 @@ export class Toolbar extends Model {
     return asked !== null && now !== null && asked.path === now.path && asked.node === now.node && asked.node !== null;
   }
 
+  /**
+   * What keeps an action to the element the toolbar shows now: run once it
+   * shows another, the action is refused.
+   */
+  forShown(): (run: () => Promise<boolean>) => Promise<boolean> {
+    const shown = this.objectNow();
+    return async (run) => {
+      const now = this.objectNow();
+      return shown?.path === now?.path && shown?.node === now?.node ? run() : this.done(false, MOVED);
+    };
+  }
+
   /** Shows the elements to insert, through the host. */
   async insertMenu(): Promise<boolean> {
     if (!this.host.insert) return false;
@@ -280,17 +292,18 @@ export class Toolbar extends Model {
   /**
    * Steps the spinner (a question's marks) up or down by one step, after
    * the steps asked for before it, each from the value the last wrote.
+   * `drawn` is the spinner its button was drawn for: a step is refused once
+   * the toolbar shows another's.
    */
-  step(direction: 1 | -1): Promise<boolean> {
-    const next = this.stepping.then(() => this.stepOnce(direction));
+  step(direction: 1 | -1, drawn: ToolbarSpinner | null = this.spinner): Promise<boolean> {
+    const next = this.stepping.then(() => this.stepOnce(direction, drawn));
     this.stepping = next.catch(() => false);
     return next;
   }
 
-  private async stepOnce(direction: 1 | -1): Promise<boolean> {
+  private async stepOnce(direction: 1 | -1, shown: ToolbarSpinner | null): Promise<boolean> {
     if (!this.panels.inspector.current()) return this.done(false, MOVED);
     // Read again, so that a step after another starts from what it wrote.
-    const shown = this.spinner;
     const spinner = shown && await this.findSpinner();
     if (shown && (spinner?.path !== shown.path || spinner.element.node !== shown.element.node)) {
       return this.done(false, `The ${shown.field.label} shown is not the caret's any more.`);

@@ -16,7 +16,7 @@
 // their order in the manifest, the first two in the canvas's blue and orange.
 
 import type { EditorSession } from "@folio/editor";
-import type { DeckManifest, DeckPage, Panels } from "@folio/panels";
+import { type DeckManifest, type DeckPage, type Panels, PressGate } from "@folio/panels";
 import type { FolioPageElement } from "@folio/viewer/element";
 
 /** The variants' colours by order: the canvas's paper blue and mark-scheme orange first. */
@@ -132,6 +132,7 @@ export class Views {
   private readonly heads: [HTMLElement, HTMLElement];
   private readonly sorter: HTMLElement;
   private readonly stepCards: HTMLElement;
+  private readonly press: PressGate;
   private readonly outlineHost: HTMLElement;
   /** Where the outline lives in the dock, to put it back. */
   private outlineHome: { parent: Node; next: Node | null } | null = null;
@@ -204,6 +205,7 @@ export class Views {
     this.stepCards.setAttribute("role", "group");
     this.stepCards.setAttribute("aria-label", "Steps of the slide");
     this.pages.after(this.stepCards);
+    this.press = new PressGate(this.sorter, this.stepCards);
     // Where the Word outline shows in the centre.
     this.outlineHost = document.createElement("div");
     this.outlineHost.id = "centre-outline";
@@ -331,6 +333,11 @@ export class Views {
 
   /** The slide sorter and the step cards, as the deck and the caret stand. */
   showSlides(): void {
+    // Once a slide or a step pressed has had its click (#1880).
+    this.press.run(() => this.drawSlides());
+  }
+
+  private drawSlides(): void {
     const panels = this.host.panels();
     const manifest = panels?.steps.manifest ?? null;
     const slides = manifest?.slides ?? [];
@@ -535,6 +542,7 @@ export class Views {
   }
 
   private forget(): void {
+    this.press.cancel();
     this.sorter.replaceChildren();
     this.stepCards.replaceChildren();
     this.drawn = "";

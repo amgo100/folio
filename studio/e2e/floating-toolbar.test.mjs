@@ -122,3 +122,33 @@ test("an image is offered its width and its alt text", { skip }, async () => {
   await dialog.locator("input").press("Enter");
   await window.waitForFunction(() => document.getElementById("status")?.textContent?.includes("is not a width"));
 });
+
+test("a tool pressed while the toolbar is drawn and placed again still has its click (#1880)", { skip }, async () => {
+  const { window, until, state } = studio;
+  const start = (await state()).text;
+  await caretInView("Calculate her speed");
+  await key("spin-up").waitFor();
+  await boxes();
+  await window.evaluate(() => window.folioStudio.panels.settled());
+  const box = await key("spin-up").boundingBox();
+  await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await window.mouse.down();
+  // The inspector answers again, which draws the toolbar, and the pages
+  // scroll, which places it, before the button comes up.
+  await window.evaluate(async () => {
+    await window.folioStudio.panels.refreshAround();
+    document.getElementById("semantic").model.changed();
+    document.getElementById("pages").scrollTop += 60;
+    for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  assert.deepEqual(await key("spin-up").boundingBox(), box, "the tool stays under the pointer");
+  await window.mouse.up();
+  await until("the part's marks go up", (s) => s.text.includes("#part(marks: 3)[\n    Calculate her speed") && s.laidOut);
+  // Let go, it follows the line again.
+  const { toolbar, line } = await boxes();
+  assert.ok(!overlap(toolbar, line), "the toolbar clears the line");
+  assert.notEqual((await key("spin-up").boundingBox()).y, box.y);
+  await window.locator("#editor").focus();
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await until("undo takes them back", (s) => s.text === start && s.laidOut);
+});

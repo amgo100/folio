@@ -5,6 +5,8 @@
 // (`folio::manifest_edit`); a change the manifest's rules refuse is shown
 // in the dialog and nothing is written.
 
+import { PressGate } from "@folio/panels";
+
 /** What `Project.settings()` answers. */
 export interface Settings {
   entry: string;
@@ -48,6 +50,7 @@ const items = (text: string) => text.split(",").map((s) => s.trim()).filter((s) 
 export class SettingsDialog {
   private readonly dialog: HTMLDialogElement;
   private readonly body: HTMLElement;
+  private readonly press: PressGate;
   private readonly error: HTMLElement;
   private readonly core: SettingsCore;
   private shown: Settings | null = null;
@@ -58,6 +61,7 @@ export class SettingsDialog {
     this.dialog = dialog;
     this.core = core;
     this.body = dialog.querySelector(".settings-body")!;
+    this.press = new PressGate(this.body);
     this.error = dialog.querySelector(".settings-error")!;
     dialog.querySelector(".settings-close")!.addEventListener("click", () => dialog.close());
   }
@@ -109,6 +113,12 @@ export class SettingsDialog {
   /** Draws `settings`; with `keepTyped`, text typed in a field and not committed stays. */
   private draw(settings: Settings, keepTyped = false): void {
     this.shown = settings;
+    // Leaving a field for a button makes the field's change while the
+    // button is pressed: drawn once the button has had its click (#1880).
+    this.press.run(() => this.redraw(settings, keepTyped));
+  }
+
+  private redraw(settings: Settings, keepTyped: boolean): void {
     const focused = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
     // Text typed and not yet committed stays: a reload while a new
     // variant's name is typed must not take it away.

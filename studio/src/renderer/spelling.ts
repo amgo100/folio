@@ -7,6 +7,7 @@
 
 import type { EditorSession, Op } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
+import { PressGate } from "@folio/panels";
 import { decode } from "@folio/viewer";
 
 /** A word the dictionary of its language lacks, at bytes of a project file. */
@@ -40,6 +41,7 @@ export class Spelling {
   private readonly core: SpellingCore;
   private readonly editor: Pick<FolioEditorElement, "setOverlay">;
   private readonly panel: HTMLElement;
+  private readonly press: PressGate;
   private readonly onError: (error: unknown) => void;
   private asked = 0;
   private closed = false;
@@ -52,6 +54,7 @@ export class Spelling {
     this.core = core;
     this.editor = editor;
     this.panel = panel;
+    this.press = new PressGate(panel);
     this.onError = onError;
     this.stop = session.subscribe((change) => {
       if (change.kind === "layout") void this.check();
@@ -78,6 +81,7 @@ export class Spelling {
   /** Stops following the session and clears the panel. */
   close(): void {
     this.closed = true;
+    this.press.cancel();
     this.stop();
     this.offered = null;
     this.panel.hidden = true;
@@ -169,6 +173,11 @@ export class Spelling {
   }
 
   private show(): void {
+    // Once a suggestion pressed has had its click (#1880).
+    this.press.run(() => this.draw());
+  }
+
+  private draw(): void {
     const offered = this.offered;
     this.panel.hidden = offered === null;
     if (!offered) {
@@ -186,7 +195,11 @@ export class Spelling {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = suggestion;
-      button.addEventListener("click", () => void this.correct(suggestion));
+      button.addEventListener("click", () => {
+        // The word may have been checked again since, or be another by now.
+        const now = this.offered?.misspelling;
+        if (now?.word === offered.misspelling.word && now.lang === offered.misspelling.lang) void this.correct(suggestion);
+      });
       list.append(button);
     }
     if (offered.suggestions === null) list.textContent = "Looking for suggestions…";

@@ -9,7 +9,7 @@
 // window does. A status-bar item shows the last leak check and opens the
 // dialog.
 
-import type { Build } from "@folio/panels";
+import { type Build, PressGate } from "@folio/panels";
 
 import type { Exported, ExportedFile, ExportPlan, ExportReportItem } from "../core/studio-core.ts";
 import type { Frame } from "./frame.ts";
@@ -152,6 +152,7 @@ const versionKey = (version: string) => JSON.stringify(["version", version]);
 /** The export dialog and its status-bar item. */
 export class ExportDialog {
   readonly dialog: HTMLDialogElement;
+  private readonly press: PressGate;
   private readonly core: ExportCore;
   private readonly host: ExportHost;
   private plan: ExportPlan | null = null;
@@ -180,6 +181,7 @@ export class ExportDialog {
     this.core = core;
     this.host = host;
     const dialog = this.dialog = document.createElement("dialog");
+    this.press = new PressGate(dialog);
     dialog.id = "export-dialog";
     dialog.className = "export-dialog";
     dialog.setAttribute("aria-labelledby", "export-title");
@@ -267,6 +269,7 @@ export class ExportDialog {
   reset(): void {
     // An export running belongs to the project before: it stops, and what
     // it still answers is dropped.
+    this.press.cancel();
     this.generation += 1;
     this.running = false;
     this.stopping = false;
@@ -376,6 +379,12 @@ export class ExportDialog {
   }
 
   private draw(): void {
+    // Once a button pressed in it has had its click (#1880): an export
+    // running draws again as each file is done.
+    this.press.run(() => this.redraw());
+  }
+
+  private redraw(): void {
     const plan = this.plan;
     const builds = plan?.builds.map((b) => b.build) ?? [];
     const chosen = this.chosen();

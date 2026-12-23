@@ -405,3 +405,85 @@ test("the source pane shares the session's undo, caret, definitions, renames and
     server.close();
   }
 });
+
+test("a control pressed while its panel is drawn again still has its click (#1880)", { skip: !chromium }, async () => {
+  const server = serveFiles();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    assert.equal(await tab.evaluate(() => window.ready), true);
+    const select = (text) => tab.evaluate(async (at) => {
+      await window.session.select("main.fol", at, at);
+      return window.settled();
+    }, offset(MAIN, text));
+    const marks = async () => /marks: (\d+)/.exec((await tab.evaluate(() => window.settled())).core)[1];
+    await select("question(");
+    const more = tab.locator("#inspector button[aria-label='Increase Marks']");
+    // The inspector's model changes, and two frames pass; whether the
+    // button that was there is still the one shown.
+    const redraw = () => tab.evaluate(async () => {
+      const button = () => document.getElementById("inspector").shadowRoot.querySelector("[aria-label='Increase Marks']");
+      const was = button();
+      window.panels.inspector.changed();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return button() === was;
+    });
+    const press = async () => {
+      const box = await more.boundingBox();
+      await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await tab.mouse.down();
+    };
+    assert.equal(await redraw(), false, "nothing pressed: drawn again at once");
+
+    await press();
+    assert.equal(await redraw(), true, "pressed: the button stays");
+    await tab.mouse.up();
+    assert.equal(await marks(), "4", "the click steps the marks");
+    assert.equal(await tab.locator("#inspector #field-marks").inputValue(), "4", "the redraw put off is made");
+    assert.equal(await redraw(), false);
+
+    // Released outside the panel, and outside the window: no click, and
+    // the panel draws again.
+    for (const [x, y] of [[2, 700], [-20, -20]]) {
+      await press();
+      assert.equal(await redraw(), true);
+      await tab.mouse.move(x, y);
+      await tab.mouse.up();
+      assert.equal(await marks(), "4");
+      assert.equal(await redraw(), false, `released at ${x}, ${y}`);
+    }
+
+    // Cancelled, as by a scroll, a drag or another window.
+    for (const type of ["pointercancel", "blur"]) {
+      await press();
+      assert.equal(await redraw(), true);
+      await tab.evaluate((t) => window.dispatchEvent(new Event(t)), type);
+      assert.equal(await redraw(), false, type);
+      await tab.mouse.up();
+      assert.equal(await marks(), "4");
+    }
+
+    // Space presses a button and clicks it once let go; the pointer moving
+    // meanwhile does not end that.
+    await more.focus();
+    await tab.keyboard.down("Space");
+    await tab.mouse.move(5, 5);
+    assert.equal(await redraw(), true);
+    await tab.keyboard.up("Space");
+    assert.equal(await marks(), "5");
+    assert.equal(await redraw(), false);
+
+    // The inspector shows another element by the release: its marks, or
+    // the question's, are not stepped by a button drawn for the question.
+    await press();
+    await select("Find");
+    await tab.mouse.up();
+    assert.equal(await marks(), "5");
+    assert.equal(await tab.locator("#inspector .crumbs .current").textContent(), "part");
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});

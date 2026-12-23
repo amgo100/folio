@@ -139,6 +139,19 @@ export class LocalFormatting extends Model {
     return this.value("align");
   }
 
+  /**
+   * What keeps an action to the element the panel shows now: run once it
+   * shows another, the action is refused.
+   */
+  forShown(): (run: () => Promise<boolean>) => Promise<boolean> {
+    const at = () => {
+      const element = this.editor.element;
+      return element && `${this.panels.inspector.path}:${element.name}@${element.range.start}`;
+    };
+    const shown = at();
+    return async (run) => (at() === shown ? run() : this.refuse("The caret moved to another element before the edit was made."));
+  }
+
   /** Whether the element's own override sets a property. */
   hasOverride(property: string): boolean {
     return this.overrides.some((o) => o.property === property);

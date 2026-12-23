@@ -37,6 +37,7 @@ import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSour
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
+import { PressGate } from "./press.ts";
 import { openSource, revealBytes } from "./source.ts";
 
 /** The style every panel starts with. */
@@ -77,6 +78,8 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
   private current: M | null = null;
   private stop: (() => void) | null = null;
   private frame = 0;
+  /** Puts a redraw off while one of the panel's controls is pressed (#1880). */
+  private readonly press = new PressGate(this);
 
   constructor(style: string) {
     super();
@@ -109,10 +112,13 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     this.stop = null;
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
+    this.press.cancel();
   }
 
   private listen(): void {
     const model = this.current;
+    // Another model's controls are not the ones pressed.
+    this.press.cancel();
     if (model) this.stop = model.subscribe(() => this.schedule());
     this.draw();
   }
@@ -126,8 +132,16 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     });
   }
 
-  /** Draws now; the tests and hosts that need it drawn call it. */
+  /**
+   * Draws now; the tests and hosts that need it drawn call it. While one
+   * of the panel's controls is pressed it draws once the press has ended,
+   * so that the click still finds the control.
+   */
   draw(): void {
+    this.press.run(() => this.redraw());
+  }
+
+  private redraw(): void {
     // An input or text area being typed in keeps its text, caret and focus.
     const active = this.root.activeElement;
     const typed = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
@@ -261,6 +275,20 @@ export class FolioDiagnosticsElement extends PanelElement<DiagnosticsPanel> {
 }
 
 /**
+ * Whether the inspector still shows the element it does now. A control
+ * pressed while the inspector moves on stays until its click (`PressGate`),
+ * and acts only on the element it was drawn for.
+ */
+function onShown(model: Inspector): (act: () => void) => void {
+  const path = model.path;
+  const { node, name, range } = model.inspection?.element ?? { node: null, name: "", range: { start: 0 } };
+  return (act) => {
+    const now = model.inspection?.element;
+    if (now && model.path === path && now.node === node && (node !== null || (now.name === name && now.range.start === range.start))) act();
+  };
+}
+
+/**
  * The control that edits one field of the inspector's form, by its
  * widget: a number box (with step buttons for a spinner), a slider, a
  * switch, a menu of choices, a text box for a string or markup, a label
@@ -270,6 +298,7 @@ export class FolioDiagnosticsElement extends PanelElement<DiagnosticsPanel> {
  */
 function fieldControl(model: Inspector, f: FormField, id: string, key: string): HTMLElement {
   const wrap = el("div", "control");
+  const shownElement = onShown(model);
   wrap.setAttribute("part", `field field-${f.widget.kind}`);
   const kind = controlKind(f);
   const asWritten = kind === "source" || kind === "expression";
@@ -280,7 +309,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     box.id = id;
     box.dataset.key = key;
     box.checked = (f.written?.text ?? f.default ?? "false").trim() === "true";
-    box.addEventListener("change", () => void model.setInput(f.name, box.checked));
+    box.addEventListener("change", () => shownElement(() => void model.setInput(f.name, box.checked)));
     wrap.append(box);
     return wrap;
   }
@@ -361,7 +390,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       const b = el("button", "step", text);
       b.setAttribute("part", "step");
       b.setAttribute("aria-label", `${name} ${f.label}`);
-      b.addEventListener("click", () => void model.step(f.name, direction));
+      b.addEventListener("click", () => shownElement(() => void model.step(f.name, direction)));
       wrap.append(b);
     }
   }
@@ -668,6 +697,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     const whose = found.element.node !== null
       ? `n${found.element.node}`
       : `${found.element.name}@${found.element.range.start}`;
+    const shownElement = onShown(model);
     const fields = el("div", "fields");
     fields.setAttribute("part", "fields");
     for (const f of model.form?.fields ?? []) {
@@ -682,7 +712,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       remove.setAttribute("aria-label", `Remove ${f.label}`);
       // A value given by position is edited, not removed.
       remove.hidden = !f.written || f.written.positional;
-      remove.addEventListener("click", () => void model.removeField(f.name));
+      remove.addEventListener("click", () => shownElement(() => void model.removeField(f.name)));
       fields.append(label, control, remove);
       if (f.help) {
         const help = el("div", "help muted", f.help);

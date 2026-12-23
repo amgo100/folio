@@ -1,0 +1,99 @@
+// A press on a control outlives a redraw (#1880): a browser sends `click`
+// only where the pointer goes down and comes up on the same element, so a
+// panel that makes its controls again in between loses the click, and a
+// button pressed by Space loses it the same way. `PressGate` puts a redraw
+// off while a control of its hosts is pressed, and makes it once the press
+// has ended, after its click.
+
+/** The controls that Space presses and its release clicks. */
+const KEYED = "button, summary, input[type=checkbox], input[type=radio]";
+
+/** Holds the redraws of some elements while one of their controls is pressed. */
+export class PressGate {
+  /** What ends the press: the window's listeners; null while nothing is pressed. */
+  private press: AbortController | null = null;
+  /** The redraw put off, the last asked for. */
+  private waiting: (() => void) | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Watches `hosts` and what they hold, open shadow roots included. */
+  constructor(...hosts: HTMLElement[]) {
+    for (const host of hosts) {
+      host.addEventListener("pointerdown", (e) => {
+        // Only the main button clicks. A menu's own list takes the release,
+        // so a press on one would not be seen to end.
+        if (e.button === 0 && !matches(e, "select, option")) this.start("pointer");
+      }, { capture: true });
+      host.addEventListener("keydown", (e) => {
+        if (e.key === " " && !e.repeat && matches(e, KEYED)) this.start("key");
+      }, { capture: true });
+    }
+  }
+
+  /** Whether a control is pressed. */
+  get pressed(): boolean {
+    return this.press !== null;
+  }
+
+  /** Runs `redraw` now, or, during a press, once it has ended: the last one asked for alone. */
+  run(redraw: () => void): void {
+    if (this.press) {
+      this.waiting = redraw;
+      return;
+    }
+    this.cancel();
+    redraw();
+  }
+
+  /** Forgets the press and the redraw put off, as when the hosts go away. */
+  cancel(): void {
+    this.press?.abort();
+    this.press = null;
+    this.waiting = null;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private start(by: "pointer" | "key"): void {
+    this.press?.abort();
+    this.press = new AbortController();
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    const options = { capture: true, signal: this.press.signal };
+    // The click follows the release in the same task, so the press ends in
+    // the next one.
+    const released = () => { this.timer ??= setTimeout(() => this.end()); };
+    const ended = () => this.end();
+    if (by === "key") {
+      window.addEventListener("keyup", (e) => { if (e.key === " ") released(); }, options);
+    } else {
+      // Released anywhere, out of the window too while the button is held.
+      window.addEventListener("pointerup", released, options);
+      // A release that was never seen, as one that a system menu took.
+      window.addEventListener("pointermove", (e) => { if (e.buttons === 0) released(); }, options);
+      // Taken over by a scroll, a drag or a menu.
+      window.addEventListener("pointercancel", ended, options);
+      window.addEventListener("contextmenu", ended, options);
+    }
+    // The click itself ends it, so that what its handler draws is drawn at once.
+    window.addEventListener("click", () => {
+      if (this.timer === null) return;
+      this.press?.abort();
+      this.press = null;
+    }, options);
+    // Another window took the pointer and the keys.
+    window.addEventListener("blur", (e) => { if (e.target === window) ended(); }, options);
+  }
+
+  private end(): void {
+    const redraw = this.waiting;
+    this.cancel();
+    redraw?.();
+  }
+}
+
+/** Whether an event starts at or in an element that `selector` matches, inside open shadow roots too. */
+function matches(e: Event, selector: string): boolean {
+  const target = e.composedPath()[0];
+  return target instanceof Element && target.closest(selector) !== null;
+}

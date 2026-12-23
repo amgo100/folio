@@ -60,6 +60,34 @@ test("Alt+Down moves a question past the next, and undo puts it back", { skip },
   await until("undo puts it back", (s) => s.text === before);
 });
 
+test("an entry and a file pressed while their lists are made again still have their click (#1880)", { skip }, async () => {
+  const { window } = studio;
+  /** Presses `item`, has `again` make its list again, and lets go. */
+  const pressed = async (item, again) => {
+    const box = await item.boundingBox();
+    await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await window.mouse.down();
+    await again();
+    await window.mouse.up();
+  };
+  await window.getByRole("tab", { name: "Outline", exact: true }).click();
+  const tree = window.getByRole("tree", { name: "Outline" });
+  await pressed(tree.getByRole("treeitem", { name: /^2 A ball is kicked/u }), () =>
+    window.evaluate(() => window.folioStudio.docOutline.refresh()));
+  await window.waitForFunction(() =>
+    document.querySelector("#doc-outline [aria-current=location]")?.textContent?.includes("A ball is kicked"));
+  await window.getByRole("tab", { name: "Files" }).click();
+  const files = window.getByRole("tree", { name: "Project files" });
+  await window.waitForFunction(() => document.querySelectorAll("#files .files-item").length > 0);
+  const main = files.getByRole("treeitem", { name: /main\.fol/u });
+  const sheet = files.getByRole("treeitem", { name: /\.fsty$/u }).first();
+  const name = await sheet.getAttribute("title");
+  await pressed(sheet, () => window.evaluate(() => window.folioStudio.files.refresh()));
+  await window.waitForFunction((n) => document.getElementById("source-path")?.textContent === n, name);
+  await main.click();
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "main.fol");
+});
+
 test("files are listed by kind, made, renamed and deleted", { skip }, async () => {
   const { window, root } = studio;
   await window.getByRole("tab", { name: "Files" }).click();
