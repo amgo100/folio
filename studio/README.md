@@ -116,7 +116,7 @@ Three processes:
   sends (`Project.open` over a store in memory) and keeps an `Editor` of its
   buffers. It serves each window with `@folio/client`'s `serve`: what
   `@folio/editor` asks of a core (buffers, transactions, undo and redo, the
-  build's pages with their caret map, glyphs), what `@folio/panels` asks
+  build's pages with the caret maps of those in view, glyphs), what `@folio/panels` asks
   (builds, completion, hover, inspection, styles, insertable elements,
   diagnostics, a deck's manifest, and the style editing of `folio-node` 0.2.11:
   rules, declarations, an element's formatting, promote and masters), saves, and a call that waits for the
