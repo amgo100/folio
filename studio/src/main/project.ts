@@ -48,12 +48,13 @@ export function within(folder: string, target: string): boolean {
  * Links are followed where they stay inside the folder, as Folio's loader
  * follows them, except a link to a directory the walk is inside of. The
  * paths of what is left out but there (a file over `MAX_FILE`, a link out
- * of the folder) go into `held`, where one is given. A file or folder that
- * goes while the folder is read is left out (#1859). `root` may be a
+ * of the folder) go into `held`, where one is given. `root` may be a
  * folder inside the project's, which `project` names: links may lead
- * anywhere in that.
+ * anywhere in that. With `watched`, a file or folder that goes while the
+ * folder is read is left out (#1859): the watcher hears of it if it comes
+ * back. Without it, as when a project opens, the read fails.
  */
-export async function readProject(root: string, held?: string[], project = root): Promise<ProjectFile[]> {
+export async function readProject(root: string, held?: string[], project = root, watched = false): Promise<ProjectFile[]> {
   const out: ProjectFile[] = [];
   const real = await realpath(project);
   const inside = (target: string) => within(real, target);
@@ -93,7 +94,7 @@ export async function readProject(root: string, held?: string[], project = root)
           held?.push(path);
         }
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+        if (!watched || (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       }
     }
     walking.delete(target);
@@ -167,7 +168,7 @@ export class ProjectWatcher {
         const info = await stat(file);
         if (info.isDirectory()) {
           // A directory that appeared: its files, as a fresh read finds them.
-          for (const inner of await readProject(file, undefined, this.root)) {
+          for (const inner of await readProject(file, undefined, this.root, true)) {
             files.push({ path: `${path}/${inner.path}`, bytes: inner.bytes });
           }
         } else if (!(await readdir(dirname(file))).some((n) => n.normalize("NFC") === basename(file).normalize("NFC"))) {

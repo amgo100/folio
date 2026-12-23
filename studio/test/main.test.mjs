@@ -202,7 +202,7 @@ test("the watcher does not follow a link out of the folder", async () => {
   }
 });
 
-test("a file deleted while its folder is read is left out, and the others are kept (#1859)", async () => {
+test("a file deleted while its watched folder is read is left out, and the others are kept (#1859)", async () => {
   const root = await mkdtemp(join(tmpdir(), "studio-vanish-"));
   const read = fsPromises.readFile;
   try {
@@ -214,7 +214,11 @@ test("a file deleted while its folder is read is left out, and the others are ke
       return read(file, ...rest);
     };
     syncBuiltinESMExports();
-    assert.deepEqual((await readProject(root)).map((f) => f.path), ["styles/a.fsty", "styles/c.fsty"]);
+    const styles = join(root, "styles");
+    assert.deepEqual((await readProject(styles, undefined, root, true)).map((f) => f.path), ["a.fsty", "c.fsty"]);
+    // A project that opens is not watched yet: it does not open without the file.
+    await writeFile(join(styles, "b.fsty"), "b");
+    await assert.rejects(readProject(root), { code: "ENOENT" });
   } finally {
     fsPromises.readFile = read;
     syncBuiltinESMExports();
