@@ -468,7 +468,9 @@ impl Writer<'_> {
             Node::Cases(cases) => {
                 let rows = cases.cases.iter().map(|case| case.cells());
                 let rows: Vec<Vec<Row>> = rows.collect();
-                let table = self.table(&rows, &[ColumnAlign::Left], alphabet, false);
+                let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+                let align = vec![ColumnAlign::Left; columns];
+                let table = self.table(&rows, &align, alphabet, false);
                 fenced(Some('{'), vec![table], None, cases.span)
             }
             Node::Accent(accent) => {
@@ -629,9 +631,8 @@ impl Writer<'_> {
             .with("displaystyle", "true")
     }
 
-    /// Rows of cells as a table, its columns aligned as `align` says, the
-    /// last of which goes for those after it; `by_column` as
-    /// [`Element::by_column`].
+    /// Rows of cells as a table, its columns aligned as `align` says, and
+    /// those past its end centred; `by_column` as [`Element::by_column`].
     fn table(
         &mut self,
         rows: &[Vec<Row>],
@@ -667,7 +668,8 @@ impl Writer<'_> {
             return table;
         }
         let names: Vec<&str> = (0..columns)
-            .filter_map(|i| align.get(i).or(align.last()))
+            // A column past the end is centred, as layout centres it.
+            .map(|i| align.get(i).copied().unwrap_or(ColumnAlign::Center))
             .map(|align| match align {
                 ColumnAlign::Left => "left",
                 ColumnAlign::Center => "center",
@@ -1014,6 +1016,19 @@ mod tests {
         );
         assert_eq!(spaced("  a  b c "), "\u{A0}\u{A0}a \u{A0}b c\u{A0}");
         assert_eq!(spaced("  "), "\u{A0}\u{A0}");
+    }
+
+    /// The LaTeX reader leaves out the centred columns at the end, and layout
+    /// centres a column that has no alignment.
+    #[test]
+    fn columns_past_the_alignments_are_centred() {
+        for (columns, align) in [("lc", "left center"), ("rcc", "right center center")] {
+            let row = vec!["1"; columns.len()].join(" & ");
+            let xml = mathml(&format!(
+                "\\begin{{array}}{{{columns}}} {row} \\end{{array}}"
+            ));
+            assert!(xml.contains(&format!("columnalign=\"{align}\"")), "{xml}");
+        }
     }
 
     /// What a phantom holds is not seen, and reaches no output.
