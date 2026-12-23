@@ -604,6 +604,9 @@ struct Style {
 struct RunProps {
     sty: Option<Sty>,
     scr: Option<&'static str>,
+    /// Literal (`m:lit`): an `&` or a `#` to show, which an `m:eqArr` would
+    /// read as a mark of its own.
+    lit: bool,
     /// Normal text (`m:nor`): quoted text.
     nor: bool,
     /// Whether the math italicises it by default: a letter of a variable.
@@ -657,6 +660,7 @@ struct Writer<'a, 'w> {
     style: Style,
     /// Whether the nodes written now are in a script or a limit.
     script: bool,
+    /// Whether the alignment points written now part a case.
     cases: bool,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
@@ -758,7 +762,7 @@ impl Writer<'_, '_> {
     /// that its spaces and punctuation stay as its pattern writes them.
     fn line_number(&mut self, number: &LineNumber) {
         self.flush();
-        self.atom("#", Kind::Plain);
+        self.atom("#", Kind::Mark);
         self.flush();
         if number.parts.is_empty() {
             // Its bookmark around it: OMML holds bookmarks among its runs
@@ -847,9 +851,6 @@ impl Writer<'_, '_> {
             return;
         }
         self.w.start(name, &[]);
-        if align && self.cases && std::env::var("CASES_LEFT").is_ok() {
-            self.atom("&", Kind::Plain);
-        }
         self.row(nodes, align);
         self.flush();
         self.w.end(name);
@@ -943,10 +944,9 @@ impl Writer<'_, '_> {
             Node::AlignPoint(_) => {
                 if align && self.cases {
                     self.atom(CASES_SPACE, Kind::Text);
-                    let left = std::env::var("CASES_LEFT").is_ok();
-                    self.atom(if left { "&&" } else { "&" }, Kind::Plain);
+                    self.atom("&", Kind::Mark);
                 } else if align {
-                    self.atom("&", Kind::Plain);
+                    self.atom("&", Kind::Mark);
                 }
             }
             Node::Frac(frac) => {
@@ -1046,7 +1046,9 @@ impl Writer<'_, '_> {
                 let body = |this: &mut Self| {
                     this.at(Level::Text, |this| {
                         if aligned {
+                            let saved = std::mem::replace(&mut this.cases, false);
                             this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
+                            this.cases = saved;
                         } else {
                             this.matrix(&matrix.rows, &matrix.align);
                         }
@@ -1068,9 +1070,9 @@ impl Writer<'_, '_> {
                     this.flush();
                     this.w.start("m:e", &[]);
                     this.at(Level::Text, |this| {
-                        this.cases = true;
+                        let saved = std::mem::replace(&mut this.cases, true);
                         this.eq_arr(cases.cases.iter(), true, &[]);
-                        this.cases = false;
+                        this.cases = saved;
                     });
                     this.w.end("m:e");
                 });
@@ -1173,14 +1175,17 @@ impl Writer<'_, '_> {
         if text.is_empty() {
             return;
         }
+        let lit = kind != Kind::Mark && text.contains(['&', '#']);
         let props = match kind {
             Kind::Text => RunProps {
+                lit,
                 sty: None,
                 scr: None,
                 nor: true,
                 letter: false,
             },
             _ => RunProps {
+                lit,
                 sty: self.style.sty.or(match kind {
                     Kind::Upright => Some(Sty::Plain),
                     _ => None,
@@ -1207,8 +1212,11 @@ impl Writer<'_, '_> {
             return;
         };
         self.w.start("m:r", &[]);
-        if props.nor || props.sty.is_some() || props.scr.is_some() {
+        if props.lit || props.nor || props.sty.is_some() || props.scr.is_some() {
             self.w.start("m:rPr", &[]);
+            if props.lit {
+                self.w.empty("m:lit", &[]);
+            }
             if props.nor {
                 self.w.empty("m:nor", &[]);
             } else {
@@ -1519,6 +1527,9 @@ enum Kind {
     Upright,
     /// Quoted text, as normal text.
     Text,
+    /// An `&` or a `#` that an `m:eqArr` reads: an alignment point, or the
+    /// start of a row's number.
+    Mark,
 }
 
 fn script(scr: &'static str) -> Style {
@@ -1732,7 +1743,7 @@ fn operand_run(nodes: &[Node], i: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use folio_math::layout::{VectorStyle, word_spaces};
+    use folio_math::layout::VectorStyle;
     use folio_syntax::Span;
 
     use super::*;
