@@ -395,6 +395,9 @@ export class StudioCore {
   private floor = 0;
   private waiters: { since: number; resolve: () => void }[] = [];
 
+  /** The project's paths as the windows last heard of them, sorted. */
+  private listed: string[] = [];
+
   /** Steps on disk sent to the main process, by id, waiting for its answer. */
   private readonly asked = new Map<number, (error: string | null) => void>();
   private asks = 0;
@@ -433,6 +436,7 @@ export class StudioCore {
     this.asked.clear();
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
+    this.listed = this.store.paths().sort();
     this.name = name;
     this.epoch += 1;
     this.sources += 1;
@@ -479,6 +483,14 @@ export class StudioCore {
     this.bump();
     if (changed.includes("folio.toml")) {
       this.record(0, { revision: this.revision, kind: "settings", path: "folio.toml", event: null });
+    }
+    // Files came or went. The watcher may report a file it read just before
+    // it was deleted here, and that it is gone only after the window listed
+    // it again, so each change of the list is told (#1859).
+    const paths = this.store.paths().sort();
+    if (paths.length !== this.listed.length || paths.some((p, i) => p !== this.listed[i])) {
+      this.listed = paths;
+      this.record(0, { revision: this.revision, kind: "files", path: "", event: null });
     }
     // Open buffers that took the disk's text, kept theirs or closed: every
     // window hears of it.

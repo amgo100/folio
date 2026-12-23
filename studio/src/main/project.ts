@@ -48,7 +48,8 @@ export function within(folder: string, target: string): boolean {
  * Links are followed where they stay inside the folder, as Folio's loader
  * follows them, except a link to a directory the walk is inside of. The
  * paths of what is left out but there (a file over `MAX_FILE`, a link out
- * of the folder) go into `held`, where one is given. `root` may be a
+ * of the folder) go into `held`, where one is given. A file or folder that
+ * goes while the folder is read is left out (#1859). `root` may be a
  * folder inside the project's, which `project` names: links may lead
  * anywhere in that.
  */
@@ -84,11 +85,15 @@ export async function readProject(root: string, held?: string[], project = root)
           continue;
         }
       }
-      if (directory) await walk(file);
-      else if (plain && (await stat(file)).size <= MAX_FILE) {
-        out.push({ path, bytes: new Uint8Array(await readFile(file)) });
-      } else if (plain) {
-        held?.push(path);
+      try {
+        if (directory) await walk(file);
+        else if (plain && (await stat(file)).size <= MAX_FILE) {
+          out.push({ path, bytes: new Uint8Array(await readFile(file)) });
+        } else if (plain) {
+          held?.push(path);
+        }
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       }
     }
     walking.delete(target);

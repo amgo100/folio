@@ -1,7 +1,8 @@
 // The main process's pure parts: the security settings and the app's
 // scheme (`security.ts`), and the project folder (`project.ts`).
 import assert from "node:assert/strict";
-import { link, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import fsPromises, { link, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -198,6 +199,26 @@ test("the watcher does not follow a link out of the folder", async () => {
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });
+  }
+});
+
+test("a file deleted while its folder is read is left out, and the others are kept (#1859)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-vanish-"));
+  const read = fsPromises.readFile;
+  try {
+    await mkdir(join(root, "styles"));
+    for (const name of ["a", "b", "c"]) await writeFile(join(root, "styles", `${name}.fsty`), name);
+    // `b` goes after its folder was listed, just before it is read.
+    fsPromises.readFile = async (file, ...rest) => {
+      if (String(file).endsWith("b.fsty")) await rm(file, { force: true });
+      return read(file, ...rest);
+    };
+    syncBuiltinESMExports();
+    assert.deepEqual((await readProject(root)).map((f) => f.path), ["styles/a.fsty", "styles/c.fsty"]);
+  } finally {
+    fsPromises.readFile = read;
+    syncBuiltinESMExports();
+    await rm(root, { recursive: true, force: true });
   }
 });
 

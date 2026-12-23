@@ -7,6 +7,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { launch, missing } from "./harness.mjs";
@@ -99,6 +100,21 @@ test("files are listed by kind, made, renamed and deleted", { skip }, async () =
   await dialog.getByRole("button", { name: "Delete" }).click();
   await window.waitForFunction(() => document.getElementById("status")?.textContent?.includes("entry file"));
   assert.ok(existsSync(join(root, "main.fol")));
+});
+
+test("files made and deleted outside Studio come into the list and leave it", { skip }, async () => {
+  const { window, root } = studio;
+  await window.getByRole("tab", { name: "Files" }).click();
+  const listed = (there) => window.waitForFunction((want) => want
+    === [...document.querySelectorAll("#files .files-item")].some((i) => i.dataset.path === "outside.csv"), there);
+  await window.locator("#files [data-path='main.fol']").focus();
+  await writeFile(join(root, "outside.csv"), "a,b\n1,2\n");
+  await listed(true);
+  // No buffer holds the file, so nothing else tells the window it went.
+  await rm(join(root, "outside.csv"));
+  await listed(false);
+  // The list was made again twice, and the focus is where it was.
+  assert.equal(await window.evaluate(() => document.activeElement?.dataset.path), "main.fol");
 });
 
 async function waitFor(test, ms = 10_000) {

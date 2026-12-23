@@ -966,6 +966,30 @@ test("while a file is renamed, it is not saved and the watcher's word on it wait
   assert.deepEqual(core.filePaths(), ["folio.toml", "moved.fol", "paper.fol"]);
 });
 
+test("windows hear of files that come and go, a deleted file the watcher read late among them (#1859)", async () => {
+  const { core, a, b } = opened();
+  let since = core.info().revision;
+  // Whether each window hears that the list changed since the last look, and the list.
+  const look = async () => {
+    const heard = [];
+    for (const w of [a, b]) heard.push((await w.changes(since, 1)).changes.some((c) => c.kind === "files"));
+    since = core.info().revision;
+    return [...heard, core.filePaths().includes("main.fol")];
+  };
+  a.deleteFile("main.fol");
+  assert.deepEqual(await look(), [true, true, false]);
+  // The watcher read the file before it went from the disk; a window that
+  // lists the files now has it again.
+  core.changed([{ path: "main.fol", bytes: bytes("one\ntwo\n") }]);
+  assert.deepEqual(await look(), [true, true, true]);
+  // Then it reports the removal, of a file no buffer holds.
+  core.changed([{ path: "main.fol", bytes: null }]);
+  assert.deepEqual(await look(), [true, true, false]);
+  // Other bytes in a file there already change no list.
+  core.changed([{ path: "paper.fol", bytes: bytes("three\n") }]);
+  assert.deepEqual(await look(), [false, false, false]);
+});
+
 test("a new file goes into the project's folder of that name, whatever its case (#1568)", async () => {
   const core = answering([]);
   assert.equal(core.open("paper", [

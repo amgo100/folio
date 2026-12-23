@@ -136,6 +136,8 @@ export class FilesView {
     const groups = GROUPS.map((group) => [group, this.paths.filter((p) => groupOf(p) === group)] as const)
       .filter(([, paths]) => paths.length > 0);
     const focusedPath = this.items()[this.focused]?.dataset.path;
+    // The focus stays in the list when its items are made again.
+    const hadFocus = this.list.contains(document.activeElement);
     const nodes: HTMLElement[] = [];
     for (const [group, paths] of groups) {
       const head = document.createElement("div");
@@ -172,6 +174,7 @@ export class FilesView {
     const kept = focusedPath ? items.findIndex((i) => i.dataset.path === focusedPath) : -1;
     this.focused = kept >= 0 ? kept : Math.min(this.focused, Math.max(0, items.length - 1));
     items.forEach((item, i) => { item.tabIndex = i === this.focused ? 0 : -1; });
+    if (hadFocus) items[this.focused]?.focus();
   }
 
   /** The files' items, in order; the group heads are not focusable. */
