@@ -1527,12 +1527,20 @@ impl<'a> Run<'a> {
 
     /// Starts the leaves read with the line of `mark`, the mark of a
     /// continued footnote (SPEC §7.8): inside the blocks the first leaf
-    /// starts in, a leading above it, and as wide as the page sets it.
+    /// starts in, a leading above it, and where this page sets the note's
+    /// first paragraph.
     pub(in crate::layout) fn prepend(&mut self, mark: &Arc<ParagraphInfo>) {
         let Some(item) = self.leaves.first().map(|first| first.item) else {
             return;
         };
-        let at = self.placing(item, Reach::default());
+        // It stands where the note's first paragraph does, whose slot it has,
+        // whatever block the note goes on in.
+        let first = self
+            .flow
+            .items
+            .iter()
+            .position(|item| matches!(item.leaf, Leaf::Paragraph(_)));
+        let at = self.placing(first.unwrap_or(item), Reach::default());
         let width = self.body + at.dw();
         let mark = mark.at_width(self.body, width, self.page.caches).0;
         let mark = shifted(mark, -at.dx());

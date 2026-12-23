@@ -1147,3 +1147,21 @@ fn a_note_is_whole_when_the_masters_change_more_than_once() {
     assert_eq!(widths[..4], [414.0, 130.0, 414.0, 130.0]);
     assert_eq!(letters(&parts), format!("1{}", plain(&note)));
 }
+
+#[test]
+fn the_mark_of_a_note_continued_in_a_sized_item_stands_at_the_notes_edge() {
+    // The item is placed again on the page; the mark is not in it, but where
+    // the note's first paragraph is.
+    let note = format!("Start.\n- {}", prose(3, 420));
+    let style = "list-item { width: 40%; align: end; }\n";
+    for classes in ROUTES {
+        let world = across(classes, style, &note);
+        let parts = parts(&pages(&world), text(&world).notes[0].location);
+        assert!(parts.len() > 1, "{classes:?}");
+        for part in &parts[1..] {
+            let (x, _, mark) = &part.lines[0];
+            assert_eq!(mark, "(cont.)", "{classes:?}");
+            assert!(x.abs() < 0.01, "{classes:?}: {x}");
+        }
+    }
+}
