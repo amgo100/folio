@@ -79,7 +79,7 @@ use icu_segmenter::GraphemeClusterSegmenter;
 
 use crate::Fonts;
 use crate::diag::Files;
-use crate::span_map::{glyphs, span, text_range};
+use crate::span_map::{NodeMap, glyphs, span};
 
 /// A place where a caret can stand, from [`CaretMap::stop`].
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -165,12 +165,11 @@ pub struct CaretMap {
 }
 
 /// How the text of a node maps to its file, found once per node.
-#[derive(Clone)]
 enum NodeText {
     /// It shows no text written as it is: it gives no stops.
     None,
-    /// Its text is written in this file, whose node spans these bytes.
-    In(FileId, Range<usize>),
+    /// Its text is written in this file, as the map says.
+    In(FileId, NodeMap),
     /// It is written in this file over these bytes, but not as it is
     /// shown, as a formula's symbols or an escape: no place inside it is a
     /// stop, but a selection over all of it covers its glyphs.
@@ -254,10 +253,9 @@ impl CaretMap {
                             entry.insert(source)
                         }
                     };
-                    let text = nodes
+                    let text = &*nodes
                         .entry(node.0)
-                        .or_insert_with(|| node_text(source, id, *node))
-                        .clone();
+                        .or_insert_with(|| node_text(source, id, *node));
                     let spacer = matches!(text, NodeText::Space(..));
                     let (file, bytes, bounds) = match text {
                         NodeText::None => continue,
@@ -265,8 +263,8 @@ impl CaretMap {
                             let advance = g.glyph.x_advance.at(run.size);
                             map.segments.push(Segment {
                                 line,
-                                file,
-                                bytes: whole,
+                                file: *file,
+                                bytes: whole.clone(),
                                 left: g.pos.x.min(g.pos.x + advance),
                                 right: g.pos.x.max(g.pos.x + advance),
                             });
@@ -274,23 +272,22 @@ impl CaretMap {
                         }
                         NodeText::Space(file, whole) => {
                             let n = whole.len();
-                            (file, whole, vec![0, n])
+                            (*file, whole.clone(), vec![0, n])
                         }
-                        NodeText::In(file, whole) => {
+                        NodeText::In(file, node) => {
                             let within = within.start as usize..within.end as usize;
-                            let Some(bytes) = text_range(source, span(*node), within.clone())
-                            else {
-                                continue;
-                            };
+                            let bytes = node.range(source, within.clone());
+                            let whole = node.whole();
                             // A part past the node's text stands for the
                             // whole node, which is no place in its text.
-                            if bytes.is_empty() || (bytes == whole && within.len() != whole.len()) {
+                            if bytes.is_empty() || (bytes == *whole && within.len() != whole.len())
+                            {
                                 continue;
                             }
                             let Some(shown) = source.text().get(bytes.clone()) else {
                                 continue;
                             };
-                            (file, bytes, graphemes.segment_str(shown).collect())
+                            (*file, bytes, graphemes.segment_str(shown).collect())
                         }
                     };
                     let next = rank.len();
@@ -1300,10 +1297,11 @@ fn node_text(source: &Source, file: FileId, node: folio_component::SourceRef) ->
     if found.kind() == SyntaxKind::Space && !whole.is_empty() {
         return NodeText::Space(file, whole);
     }
-    match text_range(source, span(node), 0..0) {
-        Some(first) if first.is_empty() => NodeText::In(file, whole),
-        Some(_) if !whole.is_empty() => NodeText::Atom(file, whole),
-        _ => NodeText::None,
+    let map = NodeMap::new(source, &found);
+    if map.range(source, 0..0).is_empty() {
+        NodeText::In(file, map)
+    } else {
+        NodeText::Atom(file, whole)
     }
 }
 

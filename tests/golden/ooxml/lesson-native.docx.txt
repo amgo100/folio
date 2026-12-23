@@ -253,11 +253,14 @@
       </w:pPr>
       <w:bookmarkStart w:id="1048576" w:name="fig_forces"/>
       <w:r>
+        <w:rPr>
+          <w:position w:val="-1"/>
+        </w:rPr>
         <mc:AlternateContent>
           <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2887620" cy="1245804"/>
+                <wp:extent cx="2887620" cy="1275159"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="A ball moving to the right at the top of its path, with its weight acting straight down." id="1" name="draw"/>
                 <wp:cNvGraphicFramePr/>
@@ -268,9 +271,9 @@
                       <wpg:grpSpPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2887620" cy="1245804"/>
-                          <a:chOff x="0" y="0"/>
-                          <a:chExt cx="2887620" cy="1245804"/>
+                          <a:ext cx="2887620" cy="1275159"/>
+                          <a:chOff x="0" y="-25400"/>
+                          <a:chExt cx="2887620" cy="1275159"/>
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wps:wsp>
@@ -432,8 +435,8 @@
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="1481910" y="970359"/>
-                            <a:ext cx="962547" cy="255270"/>
+                            <a:off x="1481910" y="944959"/>
+                            <a:ext cx="962547" cy="304800"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -447,7 +450,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="450" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -575,8 +578,8 @@
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="2044252" y="0"/>
-                            <a:ext cx="239116" cy="267894"/>
+                            <a:off x="2044252" y="-25400"/>
+                            <a:ext cx="239116" cy="304800"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -590,7 +593,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="450" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -720,11 +723,14 @@
       </w:pPr>
       <w:bookmarkStart w:id="1048577" w:name="fig_components"/>
       <w:r>
+        <w:rPr>
+          <w:position w:val="-4"/>
+        </w:rPr>
         <mc:AlternateContent>
           <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2148237" cy="1664200"/>
+                <wp:extent cx="2148237" cy="1715000"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="A launch velocity u at an angle theta above the horizontal, resolved into a horizontal and a vertical component." id="10" name="draw"/>
                 <wp:cNvGraphicFramePr/>
@@ -735,9 +741,9 @@
                       <wpg:grpSpPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2148237" cy="1664200"/>
-                          <a:chOff x="0" y="0"/>
-                          <a:chExt cx="2148237" cy="1664200"/>
+                          <a:ext cx="2148237" cy="1715000"/>
+                          <a:chOff x="0" y="-25400"/>
+                          <a:chExt cx="2148237" cy="1715000"/>
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wps:wsp>
@@ -822,8 +828,8 @@
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="1371166" y="0"/>
-                            <a:ext cx="145288" cy="254000"/>
+                            <a:off x="1371166" y="-25400"/>
+                            <a:ext cx="145288" cy="304800"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -837,7 +843,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="450" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -949,8 +955,8 @@
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="1097566" y="1410200"/>
-                            <a:ext cx="692489" cy="254000"/>
+                            <a:off x="1097566" y="1384800"/>
+                            <a:ext cx="692489" cy="304800"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -964,7 +970,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="450" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -1103,8 +1109,8 @@
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="1481910" y="330200"/>
-                            <a:ext cx="666327" cy="254000"/>
+                            <a:off x="1481910" y="304800"/>
+                            <a:ext cx="666327" cy="304800"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -1118,7 +1124,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="450" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -1178,8 +1184,8 @@
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="518469" y="1083100"/>
-                            <a:ext cx="122682" cy="254000"/>
+                            <a:off x="518469" y="1057700"/>
+                            <a:ext cx="122682" cy="304800"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -1193,7 +1199,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="450" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4274,7 +4280,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4316,7 +4322,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4358,7 +4364,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4400,7 +4406,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4442,7 +4448,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4484,7 +4490,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4526,7 +4532,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4568,7 +4574,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4610,7 +4616,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4652,7 +4658,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4694,7 +4700,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4736,7 +4742,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
@@ -4934,7 +4940,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -4976,7 +4982,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5018,7 +5024,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5060,7 +5066,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5102,7 +5108,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5144,7 +5150,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5186,7 +5192,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5228,7 +5234,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5270,7 +5276,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5312,7 +5318,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5354,7 +5360,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -5396,7 +5402,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
@@ -6847,7 +6853,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -6889,7 +6895,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -6931,7 +6937,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -6973,7 +6979,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7015,7 +7021,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7057,7 +7063,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7099,7 +7105,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7141,7 +7147,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7183,7 +7189,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7225,7 +7231,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
@@ -7399,7 +7405,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7441,7 +7447,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7483,7 +7489,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7525,7 +7531,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7567,7 +7573,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7609,7 +7615,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7651,7 +7657,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -7693,7 +7699,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
@@ -9434,7 +9440,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9476,7 +9482,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9518,7 +9524,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9560,7 +9566,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9602,7 +9608,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9644,7 +9650,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
@@ -9830,7 +9836,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9872,7 +9878,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9914,7 +9920,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9956,7 +9962,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -9998,7 +10004,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -10040,7 +10046,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -10082,7 +10088,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -10124,7 +10130,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -10166,7 +10172,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -10208,7 +10214,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
@@ -11672,7 +11678,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -11714,7 +11720,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -11756,7 +11762,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -11798,7 +11804,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -11840,7 +11846,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -11882,7 +11888,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
@@ -12044,7 +12050,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -12086,7 +12092,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -12128,7 +12134,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -12170,7 +12176,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -12212,7 +12218,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -12254,7 +12260,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
+                                <w:spacing w:after="0" w:before="0" w:line="233" w:lineRule="exact"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
