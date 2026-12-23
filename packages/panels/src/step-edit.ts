@@ -277,8 +277,8 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place || control.first === to) return Promise.resolve(false);
     return this.make(`Move to step ${to}`,
-      () => {
-        const { path, range } = this.placeNow(control);
+      async () => {
+        const { path, range } = await this.placeNow(control);
         return this.core.moveStep(this.panels.build, path, range.start, range.end, to);
       });
   }
@@ -288,8 +288,8 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place) return Promise.resolve(false);
     return this.make(`Steps ${steps}`,
-      () => {
-        const { path, range } = this.placeNow(control);
+      async () => {
+        const { path, range } = await this.placeNow(control);
         return this.core.setSteps(this.panels.build, path, range.start, range.end, steps);
       });
   }
@@ -299,20 +299,21 @@ export class StepEditor extends Model {
     const place = control.place;
     if (!place) return Promise.resolve(false);
     return this.make(value === null ? `Remove ${property}` : `Set ${property}`,
-      () => {
-        const { path, range } = this.placeNow(control);
+      async () => {
+        const { path, range } = await this.placeNow(control);
         return this.core.formatElement(this.panels.build, path, range.start, range.end, property, value);
       });
   }
 
   /**
-   * Where a control is written once the edits before have been read back:
-   * its end may have moved. Refused where an edit before it moved its
+   * Where a control is written once the edits before are made: its end may
+   * have moved. Refused where an edit before it moved its
    * start, by which it is known.
    */
-  private placeNow(control: StepControl): SourcePlace {
+  private async placeNow(control: StepControl): Promise<SourcePlace> {
     const place = control.place!;
-    const now = this.slides.flatMap((s) => s.controls).find((c) => c.kind === control.kind && c.place?.path === place.path
+    const slides = await this.core.deckSteps(this.panels.build) ?? [];
+    const now = slides.flatMap((s) => s.controls).find((c) => c.kind === control.kind && c.place?.path === place.path
       && c.place.range.start === place.range.start)?.place;
     if (!now) throw new Error("An edit moved the step control: try again.");
     return now;
@@ -332,11 +333,16 @@ export class StepEditor extends Model {
   /** Writes a live region's samples, or takes them away with `[]`; whether it was made. */
   async setSamples(place: { path: string; offset: number; end?: number }, samples: Sample[]): Promise<boolean> {
     const made = await this.make(samples.length === 0 ? "Remove samples" : "Set samples",
-      () => {
+      async () => {
         // Where the region ends once the edits before have been made.
+        const build = this.panels.build;
         const now = this.livePlace();
-        const end = now?.path === place.path && now.offset === place.offset ? now.end : place.end;
-        return this.core.setSamples(this.panels.build, place.path, place.offset, end, samples);
+        const region = now && (await this.core.liveSamples(build, now.path, now.offset, now.end)).region;
+        // The inspector's element starts at its `#`, the core's region after it: either names it.
+        if (region?.path !== place.path || (region.range.start !== place.offset && now?.offset !== place.offset)) {
+          throw new Error("The inspector shows another element: choose the live region again.");
+        }
+        return this.core.setSamples(build, place.path, place.offset, region.range.end, samples);
       });
     if (made) await this.readLive();
     return made;

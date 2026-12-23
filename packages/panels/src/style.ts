@@ -215,6 +215,9 @@ export function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Why an edit asked for one element is not made on another. */
+const MOVED = "The caret moved to another element before the edit was made.";
+
 /**
  * A rule as `rules` has it now, its start moved by the edits since it was
  * read; as given where none or several there are like it, which the core
@@ -318,7 +321,7 @@ export class StyleEditor extends Model {
     const shown = at();
     return async (run) => {
       if (at() === shown) return run();
-      this.error = "The caret moved to another element before the edit was made.";
+      this.error = MOVED;
       this.changed();
       return false;
     };
@@ -340,7 +343,10 @@ export class StyleEditor extends Model {
     const place = this.place();
     if (!place) return Promise.resolve(false);
     return this.make(value === null ? `Remove ${property}` : `Format ${property}`,
-      () => this.core.formatElement(this.panels.build, place.path, place.offset, place.end, property, value));
+      () => {
+        const { path, offset, end } = this.placeNow(place);
+        return this.core.formatElement(this.panels.build, path, offset, end, property, value);
+      });
   }
 
   /**
@@ -360,8 +366,16 @@ export class StyleEditor extends Model {
     const made = await this.make(`Style .${name}`,
       () => this.core.setDeclaration({ path, selector: `${element.name}.${name}` }, property, value));
     if (!made) return false;
-    if (element.classes.includes(name)) return true;
-    return this.panels.inspector.setClasses([...element.classes, name]);
+    // The rule made, the class goes on the element it was asked for, beside
+    // those it has by now.
+    const now = this.element;
+    if (!now || now.name !== element.name || now.range.start !== element.range.start) {
+      this.error = MOVED;
+      this.changed();
+      return false;
+    }
+    if (now.classes.includes(name)) return true;
+    return this.panels.inspector.setClasses([...now.classes, name]);
   }
 
   /** Moves the element's local override into an id rule or a class rule, checked to change no output. */
@@ -369,7 +383,10 @@ export class StyleEditor extends Model {
     const place = this.place();
     if (!place) return Promise.resolve(false);
     return this.make(to.kind === "id" ? "Promote to id rule" : `Promote to .${to.name}`,
-      () => this.core.promote(place.path, place.offset, to));
+      () => {
+        const { path, offset } = this.placeNow(place);
+        return this.core.promote(path, offset, to);
+      });
   }
 
   /** Tells the views to show a rule in its sheet. */
@@ -383,6 +400,13 @@ export class StyleEditor extends Model {
     const path = this.panels.inspector.place()?.path;
     if (!element || !path) return null;
     return { path, offset: element.range.start, end: element.range.end };
+  }
+
+  /** The element's place once the edits before have moved its end; refused where the caret has left it. */
+  private placeNow(asked: { path: string; offset: number; end: number }): { path: string; offset: number; end: number } {
+    const now = this.place();
+    if (now?.path !== asked.path || now.offset !== asked.offset) throw new Error(MOVED);
+    return now;
   }
 
   private fail(error: unknown): void {

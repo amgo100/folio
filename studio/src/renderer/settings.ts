@@ -58,6 +58,8 @@ export class SettingsDialog {
   private queue: Promise<unknown> = Promise.resolve();
   /** How many changes the core has refused. */
   private refused = 0;
+  /** Whether the refusal shown came while a control was pressed, so that its own change must not clear it. */
+  private kept = false;
   /** How many changes have been made since the dialog opened. */
   changes = 0;
 
@@ -73,6 +75,7 @@ export class SettingsDialog {
   /** Shows the dialog with the project's settings. */
   async open(): Promise<void> {
     this.error.textContent = "";
+    this.kept = false;
     this.changes = 0;
     this.draw(await this.core.settings());
     if (!this.dialog.open) this.dialog.showModal();
@@ -111,13 +114,15 @@ export class SettingsDialog {
       if (!asked) return false;
       const settings = await this.core.editSettings(asked);
       // Why a change before it was refused, since it was asked for, stays.
-      if (refused === this.refused) this.error.textContent = "";
+      if (refused === this.refused && !this.kept) this.error.textContent = "";
+      this.kept = false;
       this.changes += 1;
       this.draw(settings);
       return true;
     } catch (e) {
       // The controls go back to what the manifest holds.
       this.refused += 1;
+      this.kept = this.press.pressed;
       if (this.shown) this.draw(this.shown);
       this.error.textContent = e instanceof Error ? e.message.replace(/^Error: /u, "") : String(e);
       return false;
@@ -315,7 +320,7 @@ export class SettingsDialog {
       name.placeholder = "New group";
       add.append(name, button("Add Group", "Add a group of every variant, sharing no counters yet", () => {
         const n = name.value.trim();
-        if (n) void this.change({ op: "setGroup", name: n, variants: (this.shown ?? s).variants.map((v) => v.name), counters: [] });
+        if (n) void this.change((now) => ({ op: "setGroup", name: n, variants: now.variants.map((v) => v.name), counters: [] }));
       }));
       field.append(add);
     }

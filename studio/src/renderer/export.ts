@@ -213,7 +213,8 @@ export class ExportDialog {
     this.cancel = el("button") as HTMLButtonElement;
     this.cancel.type = "button";
     this.cancel.addEventListener("click", () => {
-      if (this.running) this.stop();
+      // What the button says: an export may end while Stop is pressed.
+      if (this.cancel.dataset.action === "stop") this.stop();
       else this.close();
     });
     this.go = el("button", "export-go") as HTMLButtonElement;
@@ -404,6 +405,7 @@ export class ExportDialog {
         : chosen.length === 0 ? "Tick the files to export." : `${chosen.length} file${chosen.length === 1 ? "" : "s"}`;
     }
     this.cancel.textContent = this.running ? (this.stopping ? "Stopping…" : "Stop") : "Close";
+    this.cancel.dataset.action = this.running ? "stop" : "close";
     this.cancel.disabled = this.stopping;
     this.go.textContent = this.running ? "Exporting…"
       : `Export ${chosen.length === 0 ? "" : `${chosen.length} `}file${chosen.length === 1 ? "" : "s"}`;
