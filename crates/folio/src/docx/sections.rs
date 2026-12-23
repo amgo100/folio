@@ -868,6 +868,8 @@ pub(super) fn make(
             title_page,
             grid: master.grid.map(|g| twips(g.step).clamp(20, 31_680)),
             columns: plan.set.unwrap_or_else(|| page_columns(styled, name)),
+            balances: plan.start == SectionStart::Continuous
+                && ends_balanced(cx, styled, &plans, index),
             ..Section::default()
         };
         // The cached result of a page number: an odd page's for odd pages
@@ -972,25 +974,35 @@ pub(super) fn make(
     }
 }
 
+/// Whether a set of columns that Word is to balance ends where the section
+/// at `at` starts. A set filled in order is not, but for its columns above
+/// a block that spans them (SPEC §13.2).
+fn ends_balanced(cx: &Cx<'_>, styled: &Styled, plans: &[Plan], at: usize) -> bool {
+    let Some(before) = at.checked_sub(1).map(|b| &plans[b]) else {
+        return false;
+    };
+    let next = &plans[at];
+    let page = &styled.master(before.master.as_deref(), false, false).page;
+    let (columns, ordered) = match before.set {
+        Some(set) => (set, cx.sections.in_order.contains(&next.from)),
+        None => (
+            columns_of(cx.props, page),
+            in_order(cx.props, page) && next.master != before.master,
+        ),
+    };
+    next.ends_set && columns.is_some() && !ordered
+}
+
 /// Puts an empty continuous section of one column between a set of columns
 /// that ends and a section after it that starts a page, as Word balances
 /// columns only before a continuous section (SPEC §13.2, D-1956-1). A set
 /// filled in order needs none: so Word fills it before a new page.
 fn balance(cx: &Cx<'_>, styled: &Styled, plans: &mut Vec<Plan>) {
     for at in (1..plans.len()).rev() {
-        let (before, next) = (&plans[at - 1], &plans[at]);
-        if next.start == SectionStart::Continuous || !next.ends_set {
-            continue;
-        }
-        let page = &styled.master(before.master.as_deref(), false, false).page;
-        let (columns, ordered) = match before.set {
-            Some(set) => (set, cx.sections.in_order.contains(&next.from)),
-            None => (columns_of(cx.props, page), in_order(cx.props, page)),
-        };
-        if columns.is_some() && !ordered {
+        if plans[at].start != SectionStart::Continuous && ends_balanced(cx, styled, plans, at) {
             let empty = Plan {
-                from: next.from,
-                master: before.master.clone(),
+                from: plans[at].from,
+                master: plans[at - 1].master.clone(),
                 set: Some(None),
                 start: SectionStart::Continuous,
                 ends_set: true,
@@ -1017,6 +1029,8 @@ fn plans(changes: &[Change]) -> Vec<Plan> {
         },
         None,
     )];
+    // The draft where a set last ended.
+    let mut ended = None;
     for change in changes {
         let (last, asked) = plans.last_mut().expect("there is a first section");
         if last.from == change.from {
@@ -1042,7 +1056,12 @@ fn plans(changes: &[Change]) -> Vec<Plan> {
         if n > 1 {
             let before = &plans[n - 2].0;
             let ends = change.master != before.master || change.set != before.set;
-            plans[n - 1].0.ends_set |= ends;
+            let last = &mut plans[n - 1].0;
+            if ends {
+                ended = Some(last.from);
+            }
+            // Also where a set of the same columns started there since.
+            last.ends_set = ended == Some(last.from);
         }
         // A section that only continues the one before it is not one.
         if n > 1

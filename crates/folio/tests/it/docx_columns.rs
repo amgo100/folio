@@ -275,6 +275,77 @@ fn a_set_before_another_masters_page_is_balanced() {
     );
 }
 
+/// How the sections of `text` under `styles` start, each with whether it
+/// has columns.
+fn starts(styles: &str, text: &str) -> Vec<(String, bool)> {
+    let document = document(&world(styles, &format!("{ELEMENT}{text}")));
+    (sections(&document).into_iter().map(kind))
+        .map(|(start, cols)| (start.to_owned(), cols.is_some()))
+        .collect()
+}
+
+#[test]
+fn a_set_before_another_that_starts_on_an_odd_page_is_balanced() {
+    // The second set has the same columns, and its first block asks for
+    // the page.
+    let text = format!(
+        "#notes(class: \"two\")[\n{}\n]\n\n\
+         #notes(class: \"two\")[\n#notes(class: \"odd\")[Odd.]\n\nMore.\n]\n\nAfter.\n",
+        words(80)
+    );
+    let found = starts(
+        ".two { columns: 2; }\n.odd { break-before: odd-page; }\n",
+        &text,
+    );
+    let expected = [
+        ("first", true),
+        ("continuous", false),
+        ("oddPage", true),
+        ("continuous", false),
+    ];
+    assert_eq!(found, expected.map(|(s, c)| (s.to_owned(), c)));
+}
+
+#[test]
+fn a_float_after_a_set_filled_in_order_does_not_balance_it() {
+    // The figure alone is between the set and the new page, and Word gets
+    // it as a drawing anchored elsewhere.
+    let text = format!(
+        "#notes(class: \"two\")[\n{}\n]\n\n#figure[][A sketch.]\n\n\
+         #notes(class: \"wide\")[Wide.]\n",
+        words(80)
+    );
+    let of = |fill: &str| {
+        let styles = format!(
+            ".two {{ columns: 2; column-fill: {fill}; }}\n\
+             figure {{ placement: top; min-height: 10mm; }}\n\
+             .wide {{ break-before: page(wide); }}\npage.wide {{ page-size: A5 landscape; }}\n"
+        );
+        starts(&styles, &text)
+    };
+    let kinds = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+        list.iter().map(|(s, c)| ((*s).to_owned(), *c)).collect()
+    };
+    assert_eq!(of("auto"), kinds(&[("first", true), ("nextPage", false)]));
+    assert_eq!(
+        of("balance"),
+        kinds(&[("first", true), ("continuous", false), ("nextPage", false)])
+    );
+}
+
+#[test]
+fn columns_of_a_page_above_a_spanning_block_on_an_odd_page_are_balanced() {
+    // Whatever `column-fill` says, as in the PDF.
+    let text = format!("{}\n\n#notes(class: \"across\")[Across.]\n", words(80));
+    let found = starts(
+        "page { columns: 2; column-fill: auto; }\n\
+         .across { column-span: all; break-before: odd-page; }\n",
+        &text,
+    );
+    let expected = [("first", true), ("continuous", false), ("oddPage", false)];
+    assert_eq!(found, expected.map(|(s, c)| (s.to_owned(), c)));
+}
+
 #[test]
 fn a_set_that_goes_on_from_an_odd_page_is_not_ended_before_it() {
     let (found, document) = before("", "#notes(class: \"odd\")[Odd.]", "Next.");

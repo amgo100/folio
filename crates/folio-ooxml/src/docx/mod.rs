@@ -459,17 +459,15 @@ impl Docx {
 
     /// The sections that hold blocks: each other section starts at a block
     /// after the one before it starts, one that would hold none giving way
-    /// to the next, unless it is a continuous one between a set of columns
-    /// and a section on a new page: Word balances the set before it (SPEC
-    /// §13.2), and it holds an empty paragraph. One section of [`Docx::page`] where there are none.
+    /// to the next, unless it is there to balance a set of columns before
+    /// a section on a new page ([`Section::balances`]), when it holds an
+    /// empty paragraph. One section of [`Docx::page`] where there are none.
     pub fn kept_sections(&self) -> Vec<Section> {
         let blocks = self.body.len();
         let mut kept: Vec<Section> = Vec::new();
         for section in &self.sections {
             let ends_columns = matches!(kept.as_slice(), [.., set, last]
-                if last.start == SectionStart::Continuous
-                    && last.columns.is_none()
-                    && set.columns.is_some());
+                if last.balances && last.columns.is_none() && set.columns.is_some());
             match kept.last_mut() {
                 None => kept.push(Section {
                     from: 0,
