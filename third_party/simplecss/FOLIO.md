@@ -17,7 +17,8 @@ with `Folio:`.
 - `src/lib.rs`: the rules of a list of selectors share their declarations,
   where the release copied them for each.
 - `src/selector.rs`: matching along siblings and parents is a loop, where the
-  release went deeper on the stack for each.
+  release went deeper on the stack for each, and so are comments in a
+  selector.
 
 The whole change is `third_party/patches/simplecss.patch` in Folio's repository;
 `scripts/patch-third-party.sh` rebuilds this directory from the release and

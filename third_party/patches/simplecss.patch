@@ -1,7 +1,7 @@
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 02:43:38.517249406 +0000
-@@ -0,0 +1,24 @@
++++ b/FOLIO.md	2026-12-23 02:51:03.165382732 +0000
+@@ -0,0 +1,25 @@
 +# simplecss 0.2.2, patched for Folio
 +
 +This is the crates.io release of `simplecss` 0.2.2
@@ -21,14 +21,15 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +- `src/lib.rs`: the rules of a list of selectors share their declarations,
 +  where the release copied them for each.
 +- `src/selector.rs`: matching along siblings and parents is a loop, where the
-+  release went deeper on the stack for each.
++  release went deeper on the stack for each, and so are comments in a
++  selector.
 +
 +The whole change is `third_party/patches/simplecss.patch` in Folio's repository;
 +`scripts/patch-third-party.sh` rebuilds this directory from the release and
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-23 02:43:38.517116986 +0000
++++ b/src/lib.rs	2026-12-23 02:51:03.165202762 +0000
 @@ -56,6 +56,7 @@
  
  extern crate alloc;
@@ -80,21 +81,14 @@ diff -ruN a/src/lib.rs b/src/lib.rs
      s.try_consume_byte(b'}');
 diff -ruN a/src/selector.rs b/src/selector.rs
 --- a/src/selector.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/selector.rs	2026-12-23 02:43:38.517136351 +0000
++++ b/src/selector.rs	2026-12-23 02:51:03.165228087 +0000
 @@ -171,45 +171,40 @@
          self.matches_impl(self.components.len() - 1, element)
      }
  
 -    fn matches_impl<E: Element>(&self, idx: usize, element: &E) -> bool {
 -        let component = &self.components[idx];
-+    // Folio: a loop where there is one element to go on with, as a selector
-+    // can go along as many siblings as there are (#1846).
-+    fn matches_impl<E: Element>(&self, mut idx: usize, element: &E) -> bool {
-+        let mut other: Option<E> = None;
-+        loop {
-+            let element = other.as_ref().unwrap_or(element);
-+            let component = &self.components[idx];
- 
+-
 -        if !match_selector(&component.selector, element) {
 -            return false;
 -        }
@@ -106,12 +100,21 @@ diff -ruN a/src/selector.rs b/src/selector.rs
 -                    if self.matches_impl(idx - 1, &e) {
 -                        return true;
 -                    }
+-
+-                    parent = e.parent_element();
+-                }
++    // Folio: a loop where there is one element to go on with, as a selector
++    // can go along as many siblings as there are (#1846).
++    fn matches_impl<E: Element>(&self, mut idx: usize, element: &E) -> bool {
++        let mut other: Option<E> = None;
++        loop {
++            let element = other.as_ref().unwrap_or(element);
++            let component = &self.components[idx];
++
 +            if !match_selector(&component.selector, element) {
 +                return false;
 +            }
- 
--                    parent = e.parent_element();
--                }
++
 +            let next = match component.combinator {
 +                Combinator::Descendant => {
 +                    let mut parent = element.parent_element();
@@ -154,9 +157,27 @@ diff -ruN a/src/selector.rs b/src/selector.rs
          }
      }
  }
+@@ -613,7 +608,16 @@
+             }
+             b'/' => {
+                 if self.stream.next_byte() == Ok(b'*') {
+-                    try2!(self.stream.skip_comment());
++                    // Folio: all the comments that follow each other, which
++                    // the release went deeper on the stack for (#1846).
++                    while self.stream.curr_byte() == Ok(b'/')
++                        && self.stream.next_byte() == Ok(b'*')
++                    {
++                        try2!(self.stream.skip_comment());
++                        if self.after_combinator {
++                            self.stream.skip_spaces();
++                        }
++                    }
+                 } else {
+                     self.finished = true;
+                 }
 diff -ruN a/src/stream.rs b/src/stream.rs
 --- a/src/stream.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/stream.rs	2026-12-23 02:43:38.517151609 +0000
++++ b/src/stream.rs	2026-12-23 02:51:03.165254177 +0000
 @@ -277,41 +277,17 @@
          Ok(())
      }

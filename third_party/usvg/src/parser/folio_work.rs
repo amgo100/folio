@@ -72,6 +72,9 @@ fn update<T>(change: impl FnOnce(&mut Meter) -> T) -> T {
         let mut meter = cell.get();
         let out = change(&mut meter);
         cell.set(meter);
+        if meter.over {
+            MATCHES.set(0);
+        }
         out
     })
 }
@@ -202,10 +205,10 @@ pub(crate) fn step(steps: u64) -> bool {
 }
 
 /// Counts steps of matching a style sheet's rules, while a drawing is read.
+/// `false` once any limit is reached.
 pub(crate) fn matches(steps: u64) -> bool {
     let left = MATCHES.get();
     if left < steps {
-        MATCHES.set(0);
         update(|meter| meter.over = true);
         return false;
     }

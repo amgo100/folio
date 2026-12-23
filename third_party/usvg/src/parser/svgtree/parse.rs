@@ -391,6 +391,10 @@ pub(crate) fn parse_svg_element<'input>(
                 write_declaration(declaration);
             }
         }
+        // Folio: past a limit, the drawing is refused (#1846).
+        if folio_work::over() {
+            break;
+        }
     }
 
     // Split a `style` attribute.
@@ -637,6 +641,7 @@ fn resolve_css<'a>(
     style_sheet: Option<&'a str>,
 ) -> simplecss::StyleSheet<'a> {
     let mut sheet = simplecss::StyleSheet::new();
+    let mut length = 0;
 
     // Injected style sheets do not override internal ones (we mimic the logic of rsvg-convert),
     // so we need to parse it first.
@@ -656,8 +661,10 @@ fn resolve_css<'a>(
             None => continue,
         };
 
-        // Folio: all the rules are sorted again after each sheet (#1846).
-        if !folio_work::matches(1 + sheet.rules.len() as u64) {
+        // Folio: all the rules are sorted again after each sheet, by what
+        // is in their selectors (#1846).
+        length += text.len() as u64;
+        if !folio_work::matches(1 + length / 2) {
             break;
         }
         sheet.parse_more(text);
@@ -693,9 +700,13 @@ impl simplecss::Element for XmlNode<'_, '_> {
     }
 
     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
+        // Folio: within limits (#1846).
+        if !folio_work::matches(1 + self.0.attributes().len() as u64 / 8) {
+            return false;
+        }
         match self.0.attribute(local_name) {
             // Folio: within limits (#1846).
-            Some(value) => folio_work::matches(1 + value.len() as u64 / 64) && operator.matches(value),
+            Some(value) => folio_work::matches(value.len() as u64 / 64) && operator.matches(value),
             None => false,
         }
     }

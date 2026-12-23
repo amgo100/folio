@@ -1518,6 +1518,29 @@ fn style_sheets_of_any_length() {
     let (selectors, declarations) = ("a,".repeat(100_000), "x:y;".repeat(100_000));
     read_quickly(styled(&format!("{selectors}b{{{declarations}}}"), SHAPE));
 
+    // Comments in a selector.
+    let comments = "/**/".repeat(100_000);
+    let spaced = "/**/ ".repeat(100_000);
+    read_quickly(styled(
+        &format!("a{comments}{{x:y}} a>{spaced}b{{x:y}} a {spaced}b{{x:y}}"),
+        SHAPE,
+    ));
+
+    // Declarations for each of many selectors that match.
+    let (selectors, declarations) = ("*,".repeat(10_000), "x:y;".repeat(10_000));
+    entangled(styled(
+        &format!("{selectors}*{{{declarations}}}"),
+        &SHAPE.repeat(10_000),
+    ));
+    // Sheets that sort one long selector again.
+    entangled(svg(
+        "",
+        &format!(
+            "<style>{}{{x:y}} b{{x:y}}</style>{}",
+            "a ".repeat(100_000),
+            "<style>x</style>".repeat(50_000)
+        ),
+    ));
     // Each group may be any of the selector's.
     let groups = format!("{}{SHAPE}{}", "<g>".repeat(900), "</g>".repeat(900));
     entangled(styled(

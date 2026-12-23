@@ -608,7 +608,16 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
             }
             b'/' => {
                 if self.stream.next_byte() == Ok(b'*') {
-                    try2!(self.stream.skip_comment());
+                    // Folio: all the comments that follow each other, which
+                    // the release went deeper on the stack for (#1846).
+                    while self.stream.curr_byte() == Ok(b'/')
+                        && self.stream.next_byte() == Ok(b'*')
+                    {
+                        try2!(self.stream.skip_comment());
+                        if self.after_combinator {
+                            self.stream.skip_spaces();
+                        }
+                    }
                 } else {
                     self.finished = true;
                 }
