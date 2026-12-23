@@ -1155,3 +1155,22 @@ fn a_label_names_the_slide_a_host_jumps_to_in_a_composed_deck() {
     assert_eq!(at(&world, "empty"), None);
     assert_eq!(at(&world, "act5"), Some(0));
 }
+
+/// Setting page numbers takes further layout passes (SPEC §2.3), which
+/// style and select nothing again.
+#[test]
+fn a_layout_pass_does_not_style_the_document_again() {
+    let plain = document(8);
+    let numbered = format!("{plain}\nSee page #ref(<last>, form: \"page\").\n\n= Last <last>\n");
+    let unnumbered = format!("{plain}\nSee page #ref(<last>).\n\n= Last <last>\n");
+    let counts_of = |main: &str| {
+        let (world, counts) = counted(main);
+        pages(&world);
+        let counts = counts.lock().unwrap();
+        ["styled_block", "match_node", "text"].map(|q| counts.get(q).copied().unwrap_or(0))
+    };
+    let [blocks, nodes, once] = counts_of(&unnumbered);
+    let [again, rematched, passes] = counts_of(&numbered);
+    assert!(passes > once, "{passes} passes");
+    assert_eq!((again, rematched), (blocks, nodes));
+}
