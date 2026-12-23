@@ -1266,9 +1266,6 @@ pub fn slide_step_pages(
     let at = step.clamp(1, of.steps.max(1));
     let stepped = build.base(db).with_step(db, at);
     let pages = pages(db, stepped).as_ref()?;
-    if let Some(lines) = lines(db, stepped) {
-        report_fitted(db, &lines.maths, pages);
-    }
     let tree = step_styled(db, stepped)?;
     let range = slide_ranges(pages, slides).get(slide)?.clone();
     let hides = StepHides::new(db, stepped, of, at, !range.is_empty())?;
@@ -1416,7 +1413,7 @@ fn each_fitted<'m>(
             };
             if let Some(line) = group.line {
                 if let Some(laid) = wanted.remove(&group.location()) {
-                    f(group.location(), laid, line);
+                    f(group.location(), laid, line.sized);
                 }
             } else {
                 walk(group, wanted, f);
@@ -1455,6 +1452,16 @@ pub fn check_fitted(db: &dyn Db, build: Build<'_>) {
         }
     };
     if let (Some(lines), Some(pages)) = (lines(db, read), pages(db, read)) {
+        report_fitted(db, &lines.maths, pages);
+    }
+}
+
+/// Reports the problems of the drawings on the pages of a deck at a step of
+/// its slides ([`slide_step_pages`], which reports none), as
+/// [`check_fitted`] does those of `build`, from inside a query.
+pub fn check_fitted_step(db: &dyn Db, build: Build<'_>, step: u32) {
+    let stepped = build.base(db).with_step(db, step);
+    if let (Some(lines), Some(pages)) = (lines(db, stepped), pages(db, stepped)) {
         report_fitted(db, &lines.maths, pages);
     }
 }

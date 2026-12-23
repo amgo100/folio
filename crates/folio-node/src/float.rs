@@ -68,8 +68,7 @@ impl Host {
 
     /// The change that makes the image or drawing `element` of `pages` as
     /// wide as `width` points on page `page`: its `width` as a whole
-    /// percentage of the box around it, or in a `wrap` float of the width
-    /// there is in the body ([`float_drag::object_width`]), set
+    /// percentage of its lines' width ([`float_drag::object_width`]), set
     /// as [`Host::format_float`] sets a float's properties.
     pub fn resize_object(
         &self,
@@ -85,30 +84,12 @@ impl Host {
         if !width.is_finite() || width <= 0.0 {
             return Err(HostError("a width is positive".into()));
         }
-        let handles = pages.handles();
-        let floats = element < handles.len()
-            && (handles.ancestors(element).into_iter()).any(|i| handles.is_float(i));
-        let wrapped = if floats && pages.revision == self.revision() {
-            let key = pages.key();
-            let (variant, version) = (key.variant.as_ref(), key.version.as_ref());
-            let text = folio::text_versioned(self.world(), key.target, variant, version);
-            let styled = folio::styles(self.world(), key.target, variant);
-            match (text, styled) {
-                (Ok(Some(text)), Ok(Some(styled))) => {
-                    float_drag::wrapped_line(handles, &frame, element, &text, &styled)
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
         let value = float_drag::object_width(
             pages.handles(),
             &frame,
             page,
             element,
             folio_component::Abs::pt(width),
-            wrapped,
         )
         .ok_or_else(|| HostError("only an image or a drawing on the page is resized".into()))?;
         self.format_written(pages, element, &[("width".into(), Some(value.into()))])

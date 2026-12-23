@@ -397,6 +397,10 @@ pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_
             folio_core::layout::slide_step_pages(db, build, i, step);
         }
     }
+    let steps = slides.slides.iter().map(|slide| slide.steps.max(1));
+    for step in 1..=steps.max().unwrap_or(0) {
+        folio_core::layout::check_fitted_step(db, build, step);
+    }
 }
 
 /// Where a presentation stands: a slide, counted from 0, and a step of it,

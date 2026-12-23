@@ -276,6 +276,15 @@ fn in_blocks_as_wide_as_their_content() {
             near(&found, &[380.0 * part, 80.0 * part]),
             "{found:?} for {picture}"
         );
+        // In a float in it, and in a block as wide as the body in it.
+        let float = format!("#box(class: \"card\")[#figure[{picture}]]\n\nAfter\n");
+        let floating = format!("{sheet}figure {{ placement: top; }}\n");
+        let found = widths(&floating, &float);
+        assert!(near(&found, &[380.0 * part]), "{found:?} for {picture}");
+        let inner = format!("#box(class: \"card\")[#box(class: \"body\")[{picture}]]");
+        let within = format!("{sheet}.body {{ align-box: body; }}\n");
+        let found = widths(&within, &inner);
+        assert!(near(&found, &[400.0 * part]), "{found:?} for {picture}");
         let columns = format!("#box(class: \"cols\")[\n{card}\n\nText\n]\n");
         let found = widths(&sheet, &columns);
         assert!(found[0] <= 170.05, "{found:?} for {picture}");
@@ -334,9 +343,12 @@ fn a_drawing_too_wide_on_a_step_warns() {
          label:step(2) {{ font-size: 10pt; }}\n"
     );
     let main = format!("#slide[\n= One\n\n{LABELLED}\n\n#pause\n\nMore\n]\n");
+    let world = world(&sheet, &main);
     for target in [Target::Pdf, Target::Pptx, Target::Live] {
-        assert!(warnings(&world(&sheet, &main), target) > 0, "{target:?}");
+        assert!(warnings(&world, target) > 0, "{target:?}");
     }
+    // A slide shown outside a check says nothing of it.
+    assert!(folio::live::slide(&world, None, 0).unwrap().is_some());
 }
 
 /// A hidden drawing in a block as wide as its content keeps the room it

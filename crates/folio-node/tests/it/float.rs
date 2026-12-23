@@ -158,15 +158,22 @@ fn an_image_is_resized_by_a_share_of_its_box() {
 #[test]
 fn an_image_beside_text_is_resized_by_a_share_of_the_body() {
     let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'><rect width='100' height='50'/></svg>";
-    let main = "Text beside it.\n\n#figure(placement: \"wrap\")[#image(\"a.svg\", width: 50%)]\n\nMore text.\n";
+    let figure = "Text beside it.\n\n#figure(placement: \"wrap\")[#image(\"a.svg\", width: 50%)]\n\nMore text.\n";
+    let main = &format!(
+        "#element box() {{\n  kind: block\n  body: blocks\n}}\n\n#box(class: \"in\")[\n{figure}]\n"
+    );
     // The figure's own width and padding are part of what is there.
     for (sheet, part, less) in [
         ("", 1.0, 0.0),
+        // In columns a `wrap` figure stays in the flow.
+        (".in { columns: 2; column-gap: 20pt; }", 0.5, 10.0),
+        (".in { padding: 0pt 50pt; }", 1.0, 100.0),
         ("figure { width: 1/2; }", 0.5, 0.0),
         ("figure { padding: 0pt 40pt; }", 1.0, 80.0),
     ] {
         let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nstyles = [\"main.fsty\"]\n";
+                        compiler = \"0.0.0\"\nstyles = [\"main.fsty\"]\n\n\
+                        [components]\nmulticol = {}\n";
         let mut host = Host::new(manifest, None).unwrap();
         host.set_source("main.fol", main).unwrap();
         host.set_source("main.fsty", sheet).unwrap();

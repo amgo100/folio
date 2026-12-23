@@ -1364,6 +1364,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let settled = folio_core::pipeline::settle(db, build).clone();
         let pass = build.pass_of(db, settled);
         let plain = folio_core::layout::pages(db, pass).as_ref();
+        let steps = deck_slides.iter().filter(|m| changed.contains(&m.group));
+        let steps: std::collections::BTreeSet<u32> = steps.map(|m| m.step).collect();
+        for &step in steps.iter().filter(|&&step| step != 0) {
+            folio_core::layout::check_fitted_step(db, pass, step);
+        }
         for made in deck_slides
             .iter()
             .filter(|made| made.step != 0 && changed.contains(&made.group))

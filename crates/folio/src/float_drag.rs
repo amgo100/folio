@@ -110,25 +110,23 @@ pub fn resizable(handles: &Handles, element: usize) -> bool {
 
 /// The width a resize grip gives the image or drawing `element` dragged to
 /// `width` on page `page`, as a stylesheet writes it: a whole percentage,
-/// from 5% to 100%, of the width of the box around it there (its line's
-/// block, as `width` takes a ratio of the line), or of the body's where
-/// none shows. In a `wrap` float, whose box is as wide as its pictures are,
-/// `wrapped` gives the width its content has in the body
-/// ([`wrapped_line`]), which it takes its part of (D-1866-2). `None` for an element that does not read `width` or a page
-/// that shows none of it.
+/// from 5% to 100%, of the width of the lines `width` takes a part of there
+/// ([`Handles::picture_line`]), or of the box around it or the body where
+/// the page gives none. `None` for an element that does not read `width` or
+/// a page that shows none of it.
 pub fn object_width(
     handles: &Handles,
     frame: &Frame,
     page: usize,
     element: usize,
     width: Abs,
-    wrapped: Option<Abs>,
 ) -> Option<EcoString> {
     if !resizable(handles, element) {
         return None;
     }
     page_box(handles, page, element)?;
-    let around = wrapped
+    let around = handles
+        .picture_line(page, element)
         .or_else(|| {
             let parent = handles.parent(element)?;
             Some(page_box(handles, page, parent)?.size.width)
@@ -142,28 +140,6 @@ pub fn object_width(
     };
     let percent = (share * 100.0).round().clamp(5.0, 100.0);
     Some(eco_format!("{percent}%"))
-}
-
-/// How wide the lines are that the picture `element` in a `wrap` float
-/// takes a part of, on a page laid out in `frame`: those it would have in
-/// the body (SPEC §7.7, D-1866-2). `None` outside such a float. `text` is
-/// the build's text, in the styles of `styled`.
-pub fn wrapped_line(
-    handles: &Handles,
-    frame: &Frame,
-    element: usize,
-    text: &folio_core::text::Text,
-    styled: &folio_core::style::Styled,
-) -> Option<Abs> {
-    let mut around = handles.ancestors(element).into_iter();
-    let float = around.find(|&i| handles.is_float(i))?;
-    folio_core::layout::wrapped_line(
-        text,
-        &styled.properties,
-        frame.body.size.width,
-        handles.location(float),
-        handles.location(element),
-    )
 }
 
 /// An element's boxes on a page, together.

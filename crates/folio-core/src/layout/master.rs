@@ -1017,6 +1017,8 @@ impl BlockBox {
     /// to fill the width there is; `around` is the same of what is around
     /// it.
     pub(super) fn beyond(&self, around: Abs) -> Abs {
+        // One in the body's box is as wide whatever is around it.
+        let around = if self.in_body { Abs::zero() } else { around };
         match &self.fit {
             None => around,
             Some(fit) => match fit.asked {

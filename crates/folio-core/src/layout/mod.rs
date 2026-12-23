@@ -111,8 +111,8 @@ use folio_component::{Abs, Location, Name, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
+pub use self::flow::in_body;
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
-pub use self::flow::{in_body, wrapped_line};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::inline::draws_box;
 pub(crate) use self::inline::paints_box;
@@ -136,9 +136,9 @@ pub(crate) use self::page::without;
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
     PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
-    SlideFurniture, SlideLabel, SpaceHeight, check_fitted, deck_pages, handout_slides,
-    page_backdrop_pieces, pages, pages_through, paginate, placed_drawing, placed_slide,
-    placed_states, rounded_shapes, slide_furniture, slide_starts, slide_step_pages,
+    SlideFurniture, SlideLabel, SpaceHeight, check_fitted, check_fitted_step, deck_pages,
+    handout_slides, page_backdrop_pieces, pages, pages_through, paginate, placed_drawing,
+    placed_slide, placed_states, rounded_shapes, slide_furniture, slide_starts, slide_step_pages,
 };
 pub use self::page_backdrop::{
     PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion,

@@ -45,8 +45,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, Em, Fragment, FragmentItem, Location, Mark, Name, Paint, Point, Ratio, Size,
-    SourceRef, Stroke, Value,
+    Abs, Color, Em, Fragment, FragmentItem, Location, Mark, Name, Paint, PictureLine, Point, Ratio,
+    Size, SourceRef, Stroke, Value,
 };
 
 // `pub(super)` while `layout::math` still names the hasher through this module.
@@ -903,10 +903,12 @@ pub(super) struct InlineObject {
     /// For a drawing or a slide's picture whose size its lines' width
     /// sets, what sizes it again as an image is (#1866).
     pub fit: Option<Arc<LineFit>>,
-    /// How wide the lines are that `fit` last sized it in
-    /// ([`LineFit::unindented`]); `None` before its paragraph's line is
-    /// known.
-    pub line: Option<Abs>,
+    /// For a picture, the lines it was last sized in, for a `fit` as
+    /// [`LineFit::unindented`] gives them; `None` before its paragraph's
+    /// line is known.
+    pub line: Option<PictureLine>,
+    /// Whether it keeps its size and `line` in any lines ([`Self::hold`]).
+    pub held: bool,
     /// For a drawing in a block as wide as its content (`width:
     /// fit-content`), how much wider than its lines those are that `fit`
     /// takes a part of, which fill the width there is around the block
@@ -934,6 +936,7 @@ impl InlineObject {
             placeholder: maths.placeholder(object),
             fit: maths.fit(object).cloned(),
             line: None,
+            held: false,
             beyond: Abs::zero(),
             drawing: object.drawing.is_some(),
             decorative: object.drawing.as_ref().is_some_and(|d| d.decorative),
@@ -957,7 +960,8 @@ impl InlineObject {
     pub(super) fn resized(&self, line: Abs, indent: Abs, cache: &Cache) -> Self {
         if let Some(fit) = &self.fit {
             let width = line;
-            let mut line = line + self.beyond;
+            let line = line + self.beyond;
+            let mut sized = PictureLine::new(fit.unindented(line, indent));
             let mut laid = fit.at(line, indent, cache);
             // The block is no wider than there is room for.
             if self.beyond > Abs::zero()
@@ -965,13 +969,13 @@ impl InlineObject {
                 && let Some(least) = fit.line_of(width)
                 && least < line
             {
-                line = least;
-                laid = fit.at(line, indent, cache);
+                sized = sized.sized(least);
+                laid = fit.at(least, indent, cache);
             }
             return Self {
                 metrics: Some(laid.metrics),
                 content: Some(laid.items),
-                line: Some(fit.unindented(line, indent)),
+                line: Some(sized),
                 ..self.clone()
             };
         }
@@ -985,6 +989,10 @@ impl InlineObject {
                 Some(placeholder) => placeholder.items(laid.metrics, cache),
                 None => laid.items,
             }),
+            line: match self.held {
+                true => self.line,
+                false => Some(PictureLine::new(line)),
+            },
             ..self.clone()
         }
     }
@@ -997,6 +1005,7 @@ impl InlineObject {
         let Some(width) = self.metrics.map(|m| m.width) else {
             return;
         };
+        self.held = true;
         if let Some(image) = &mut self.image {
             image.width = Value::Length(width.min(most));
         } else if let Some(fit) = self.fit.take()
@@ -1006,7 +1015,7 @@ impl InlineObject {
             let laid = fit.at(line, Abs::zero(), cache);
             self.metrics = Some(laid.metrics);
             self.content = Some(laid.items);
-            self.line = Some(line);
+            self.line = self.line.map(|l| l.sized(line));
         }
     }
 }
@@ -4246,7 +4255,7 @@ impl Builder<'_> {
             regions_over: None,
             sized: 0,
             unextended: false,
-            beyond: Abs::zero(),
+            beyond: self.beyond(),
             narrower: Abs::zero(),
             spanning: None,
             frame: None,
@@ -5893,7 +5902,14 @@ impl Builder<'_> {
                 }
                 TextFlow::Block(child) => {
                     let pictures = &self.text.pictures;
-                    let boxed = child_box(content, content, child, self.props, pictures, |_, w| w);
+                    let boxed = child_box(
+                        content,
+                        self.frame().unwrap_or(content),
+                        child,
+                        self.props,
+                        pictures,
+                        |_, w| w,
+                    );
                     self.filled(child, (boxed.x, boxed.width), out);
                 }
             }
@@ -7478,66 +7494,5 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         fit: None,
         in_body: false,
         frames: false,
-    }
-}
-
-/// How wide the lines are that the picture at `picture`, in the `wrap`
-/// float of `text` at `float`, takes a part of (SPEC §7.7, D-1866-2): those
-/// it would have in a body `body` wide, before the float is made as wide as
-/// its pictures. `None` where the float is not a `wrap` one, or the picture
-/// is in a table in it.
-pub fn wrapped_line(
-    text: &Text,
-    props: &Properties,
-    body: Abs,
-    float: Location,
-    picture: Location,
-) -> Option<Abs> {
-    struct Find<'a> {
-        text: &'a Text,
-        props: &'a Properties,
-        body: (Abs, Abs),
-        picture: Location,
-    }
-    impl Find<'_> {
-        fn float<'t>(&self, block: &'t TextBlock, float: Location) -> Option<&'t TextBlock> {
-            if block.float && block.location == float {
-                return Some(block);
-            }
-            block.children.iter().find_map(|child| match child {
-                TextFlow::Block(child) => self.float(child, float),
-                TextFlow::Paragraph(_) => None,
-            })
-        }
-
-        /// In `block`, whose parent's content is `at`.
-        fn line(&self, block: &TextBlock, at: (Abs, Abs)) -> Option<Abs> {
-            if block.table.is_some() {
-                return None;
-            }
-            let pictures = &self.text.pictures;
-            let boxed = child_box(at, self.body, block, self.props, pictures, |_, w| w);
-            block.children.iter().find_map(|child| match child {
-                TextFlow::Block(child) => self.line(child, boxed.content()),
-                TextFlow::Paragraph(i) => {
-                    let mut objects = self.text.paragraphs[*i].objects.iter();
-                    let here = objects.any(|o| o.location == self.picture);
-                    here.then(|| boxed.content().1)
-                }
-            })
-        }
-    }
-    let at = (Abs::zero(), body);
-    let find = Find {
-        text,
-        props,
-        body: at,
-        picture,
-    };
-    let block = find.float(&text.root, float)?;
-    let placement = block.style.value(props, super::builtin(props, "placement"));
-    match placement {
-        Some(Value::Keyword(k)) if k.as_str() == "wrap" => find.line(block, at),
-        _ => None,
     }
 }
