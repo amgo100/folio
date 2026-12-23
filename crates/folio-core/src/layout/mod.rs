@@ -772,26 +772,40 @@ pub struct PlacedPicture {
     pub aside: Abs,
     /// Whether it is all its paragraph holds.
     pub alone: bool,
-    /// Its size and points, and the heights of its line's text, which
-    /// `raise` comes from.
+    /// Its size and points.
     metrics: ObjectMetrics,
+    /// The heights of its line's text, where it has some.
     heights: Option<(Abs, Abs)>,
+    /// What stands before it on its line, where it is centred by its own
+    /// centre there, and what stands beside it at either side: an indent
+    /// and the edges of inline boxes.
+    beside: Option<(Abs, Abs)>,
 }
 
 impl PlacedPicture {
-    /// Sets it as an image `size` large, where its line is not as wide as
-    /// [`lines()`] sets it: in a column, or on another page master or slide
-    /// layout.
-    pub fn resize(&mut self, size: folio_component::Size) {
-        let from = self.metrics.width;
-        if from > Abs::zero() {
-            self.aside = self.aside * (size.width.to_pt() / from.to_pt());
-        }
+    /// Its [`raise`](Self::raise) as an image `height` tall.
+    pub fn raise_at(&self, height: Abs) -> Abs {
+        let metrics = ObjectMetrics {
+            ascent: height,
+            ..self.metrics
+        };
+        metrics.placed(metrics.place).beside(self.heights).shift
+    }
+
+    /// Sets it as an image `size` large in lines `line` wide, where they are
+    /// not as wide as [`lines()`] sets them: in a column, or on another page
+    /// master.
+    pub fn resize(&mut self, size: folio_component::Size, line: Abs) {
+        self.raise = self.raise_at(size.height);
         self.metrics.width = size.width;
         self.metrics.ascent = size.height;
-        self.raise = (self.metrics.placed(self.metrics.place))
-            .beside(self.heights)
-            .shift;
+        if let Some((center, (before, beside))) = self.metrics.center().zip(self.beside) {
+            // As layout centres a line, as far as it has room.
+            let free = line - size.width - beside;
+            let wanted = line / 2.0 - center - before;
+            let shift = wanted.max(free.min(Abs::zero())).min(free.max(Abs::zero()));
+            self.aside = shift - free / 2.0;
+        }
     }
 }
 
@@ -867,6 +881,18 @@ pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, Place
                     alone: alone && laid.lines.len() == 1,
                     metrics: *metrics,
                     heights: line.heights,
+                    beside: metrics
+                        .center()
+                        .filter(|_| alone_shown && centred)
+                        .map(|center| {
+                            let beside = line.width - metrics.width;
+                            // Where it has no room to be centred, all of it.
+                            let before = match line.off_center == Abs::zero() {
+                                true => slot.width / 2.0 - center - line.x,
+                                false => beside,
+                            };
+                            (before, beside)
+                        }),
                 },
             );
         }

@@ -358,3 +358,33 @@ fn a_picture_sized_by_its_line_is_lowered_by_its_own_size() {
         );
     }
 }
+
+/// A centred picture in a column has the column's room beside it.
+#[test]
+fn a_picture_centred_in_a_column_is_indented_within_it() {
+    let document = |width: &str| {
+        let mut world = world(
+            ".set { columns: 2; column-gap: 20pt; }\nparagraph { align: center; }\n",
+            &format!(
+                "#section(class: \"set\")[Words.\n\n#image(\"a.svg\", width: {width}, \
+                 center: (20%, 50%), alt: \"a\")]\n"
+            ),
+        );
+        let manifest = world.manifest_text().to_owned() + "\n[components]\nmulticol = {}\n";
+        world.set_manifest(&manifest).unwrap();
+        document(&world)
+    };
+    let placed = |xml: &str| {
+        let extent = xml.split("<wp:extent ").nth(1).unwrap();
+        let indent = values(xml, "<w:ind w:left=\"");
+        assert_eq!(indent.len(), 1, "{indent:?}");
+        (values(extent, "cx=\"")[0] / 12_700.0, indent[0] / 20.0)
+    };
+    // Twice the 30% of its width that its centre is from its middle.
+    let (width, indent) = placed(&document("50%"));
+    close(indent, 0.6 * width, 0.2);
+    // One nearly as wide as the column is indented by what room there is.
+    let column = 2.0 * width;
+    let (_, indent) = placed(&document(&format!("{}pt", column - 12.0)));
+    close(indent, 12.0, 0.2);
+}

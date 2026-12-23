@@ -209,7 +209,7 @@ impl ObjectMetrics {
     }
 
     /// Its own centre from its left edge, where it has one.
-    fn center(&self) -> Option<Abs> {
+    pub(super) fn center(&self) -> Option<Abs> {
         Some(self.place?.center?.on(self.width))
     }
 

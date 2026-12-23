@@ -1757,7 +1757,7 @@ impl<'a> Cx<'a> {
                                     if clip.offset.is_some() {
                                         self.report_fitted(provenance);
                                     }
-                                    drawing::resize(self, object.location, size);
+                                    drawing::resize(self, object.location, size, line);
                                     boxed.position = drawing::position(
                                         self,
                                         object.location,

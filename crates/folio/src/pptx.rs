@@ -10215,10 +10215,10 @@ fn raised(db: &dyn Db, build: Build<'_>) -> Raised {
 fn own_line(item: &FragmentItem, top: Abs, raised: &Raised) -> Option<Abs> {
     match item {
         FragmentItem::Image(image) => {
-            let mut placed = raised.get(&image.location)?.clone();
-            // A share of the width of its slide's area.
-            placed.resize(image.size);
-            Some(top + image.size.height + placed.raise)
+            let placed = raised.get(&image.location)?;
+            // It may be a share of the width of its slide's area.
+            let height = image.size.height;
+            Some(top + height + placed.raise_at(height))
         }
         FragmentItem::Group(group) => {
             let placed = raised.get(&group.location())?;
