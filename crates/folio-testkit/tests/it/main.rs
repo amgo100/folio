@@ -22,3 +22,4 @@ mod refdoc;
 mod roundtrip;
 mod shapes;
 mod svg_text;
+mod targets;

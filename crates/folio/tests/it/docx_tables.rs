@@ -145,18 +145,25 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     let margin = |by: u32| format!(r#"<w:right w:w="{by}" w:type="dxa"/>"#);
     let room = tables[0].contains(&margin(4535 + 110)) || tables[0].contains(&margin(4536 + 110));
     assert!(room, "{}", tables[0]);
+    // How many cells have more room at their right than their padding. Their
+    // margins above and below may move by the text's leading (D-1780-1).
+    let wider = |table: &str| {
+        let rights = table.split(r#"<w:right w:w=""#).skip(1);
+        let own = |rest: &str| rest[..rest.find('"').unwrap()].parse::<u32>().unwrap();
+        rights.filter(|rest| own(rest) > 110).count()
+    };
     // A fraction fills the grid.
     assert_eq!(columns(tables[1]), [9071]);
-    assert!(!tables[1].contains("<w:tcMar>"), "{}", tables[1]);
+    assert_eq!(wider(tables[1]), 0, "{}", tables[1]);
     // Borders of the cell's own, and no rules: the table ends at the track.
     assert!(columns(tables[2])[0].abs_diff(4535) <= 1, "{}", tables[2]);
-    assert!(!tables[2].contains("<w:tcMar>"), "{}", tables[2]);
+    assert_eq!(wider(tables[2]), 0, "{}", tables[2]);
     assert_eq!(columns(tables[3]), [2268]);
     // A fill beside the last column does not end the rules at the tracks.
     assert!(columns(tables[5]).iter().sum::<u32>().abs_diff(9071) <= 2);
     // Automatic tracks: the room is the last column's cells' alone.
     assert!(columns(tables[4]).iter().sum::<u32>().abs_diff(9071) <= 2);
-    assert_eq!(tables[4].matches("<w:tcMar>").count(), 2, "{}", tables[4]);
+    assert_eq!(wider(tables[4]), 2, "{}", tables[4]);
 }
 
 /// The left and right margins each cell of a table sets for itself, in
@@ -206,11 +213,14 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
     assert_eq!(tables.len(), 8);
     // Half of 11pt at each side.
     let full = 110;
+    // The other cells say theirs only for the margins above and below, which
+    // share the leading of their text (D-1780-1).
+    let kept = Some((full, full));
     let sides: Vec<_> = tables.iter().map(|t| cell_sides(t)).collect();
     let (left, right) = sides[0][0].expect("the formula's cell gives way");
     assert_eq!(left, full);
     assert!((40..70).contains(&right), "{right}");
-    assert_eq!(sides[0][1..], [None, None]);
+    assert_eq!(sides[0][1..], [kept; 2]);
     // Centred text from both sides alike, text at the end from the start.
     let (left, right) = sides[1][0].unwrap();
     assert!(left == right && (70..95).contains(&left), "{left} {right}");
@@ -219,13 +229,13 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
     // As far as the margin goes.
     assert_eq!(sides[3][0], Some((20, 0)));
     // Not text without a formula, nor a cell with room to spare.
-    assert_eq!(sides[4], [None, None, None]);
-    assert_eq!(sides[5], [None, None]);
+    assert_eq!(sides[4], [kept; 3]);
+    assert_eq!(sides[5], [kept; 2]);
     // Of a column, the cell that is as wide as it.
     // A formula alone in its cell stands where text does (D-1892-1).
     let (left, right) = sides[6][0].unwrap();
     assert!(left == full && right < full, "{left} {right}");
-    assert_eq!(sides[6][2], None);
+    assert_eq!(sides[6][2], kept);
     let (left, right) = sides[7][0].unwrap();
     assert!(left == full && (40..70).contains(&right), "{left} {right}");
     // The columns are those of the same grid without a formula's allowance.

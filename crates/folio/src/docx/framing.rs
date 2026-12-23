@@ -221,6 +221,31 @@ fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
         || top > 0 && top + space > (super::templates::MOST_SPACE - LEADING) * 20
 }
 
+/// How much more room Word leaves above the formula `block` starts with than
+/// Folio, less the space above the formula inside the block, which gives way
+/// first: none where it starts with text or a formula written as a picture,
+/// or on a baseline grid, whose lines are exact.
+fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
+    let mut space = 0;
+    let mut first = edge(cx, block, false);
+    while let Some(TextFlow::Block(child)) = first {
+        let format = super::styles::paragraph_format(cx.props, &child.style);
+        space = space.max(format.space_before.unwrap_or(0));
+        if is_display(cx, child) {
+            let written = (cx.collected.maths.iter())
+                .filter(|m| m.display && m.location == child.location)
+                .all(|m| folio_ooxml::omml::fits(&m.formula));
+            // The row of an item says what it leaves itself.
+            return match super::grid::gridded(cx) || !written || is_item(cx, child) {
+                true => 0,
+                false => super::styles::above_formula(cx.props, &child.style).saturating_sub(space),
+            };
+        }
+        first = edge(cx, child, false);
+    }
+    0
+}
+
 /// Whether `block` is a display formula that is a list's item, which Word
 /// shows in a row of a table ([`super::tables::formula_item`]).
 fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
@@ -253,7 +278,9 @@ fn row_at(cx: &Cx<'_>, block: &TextBlock, last: bool) -> Option<Abs> {
 /// there is none, which the shapes are anchored at, where no line can hold
 /// them ([`propped`]): Word sets a formula on a line of its own only
 /// where its paragraph holds nothing else, and drops the space before a
-/// paragraph at the top of a page.
+/// paragraph at the top of a page. Above a formula it is lower by what Word
+/// itself leaves there, as far as the formula's own space does not make up
+/// for that (D-1780-1).
 pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
     if !propped(cx, block) {
         return;
@@ -265,7 +292,9 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
     });
     let flat = height == 0;
     let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(flat));
-    let height = height.clamp(20, super::body::MAX_LINE);
+    let height = height
+        .saturating_sub(above_formula(cx, block))
+        .clamp(20, super::body::MAX_LINE);
     let sides = cx.place.sides(false);
     let style = cx.styles.exact_paragraph(&cx.defaults, flow, sides);
     // One that stands for no height takes no line of the grid.
@@ -284,6 +313,51 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
         },
         items: Vec::new(),
     });
+}
+
+/// Notes the paragraphs of text in a frame with a line that a formula or a
+/// picture makes higher than its text, before the styles are made: they keep
+/// lines at least as high as Folio's ([`super::styles::Styles::high`]).
+/// `paragraphs` holds the paragraph of the text stage each draft was made
+/// from, whose lines layout sets.
+pub(super) fn high_lines(
+    cx: &mut Cx<'_>,
+    drafts: &[Draft],
+    paragraphs: &std::collections::HashMap<usize, usize>,
+) {
+    for (at, draft) in drafts.iter().enumerate() {
+        let Some(height) = cx.styles.framed_line(&draft.style) else {
+            continue;
+        };
+        if !super::tables::high_line(draft) {
+            continue;
+        }
+        let Some(&index) = paragraphs.get(&at) else {
+            continue;
+        };
+        let laid = super::grid::lines(cx).and_then(|l| l.paragraphs.get(index).cloned());
+        let (Some(laid), Some(text)) = (laid, cx.collected.paragraphs.get(index)) else {
+            continue;
+        };
+        // Where a fraction or the like stands in it.
+        let tall: Vec<usize> = (text.objects.iter())
+            .filter(|object| {
+                let formula = object.math.map(|m| &cx.collected.maths[m.formula].formula);
+                formula.is_some_and(folio_ooxml::omml::tall)
+            })
+            .map(|object| object.at)
+            .collect();
+        // Past what rounding makes of a line of text, for a picture.
+        let high = |line: &folio_core::layout::Line| {
+            twips(line.ascent + line.descent) > height + 1
+                || tall.iter().any(|at| line.range.contains(at))
+        };
+        if let (Some(first), Some(last)) = (laid.lines.first(), laid.lines.last())
+            && laid.lines.iter().any(high)
+        {
+            cx.styles.high(&draft.style, (high(first), high(last)));
+        }
+    }
 }
 
 /// Writes the border and padding at the foot of `block`, whose frame shapes

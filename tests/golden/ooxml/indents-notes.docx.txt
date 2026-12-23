@@ -550,6 +550,7 @@
         <w:bottom w:val="nil"/>
         <w:right w:val="nil"/>
       </w:pBdr>
+      <w:spacing w:line="240" w:lineRule="auto"/>
       <w:ind w:left="140" w:right="140"/>
     </w:pPr>
   </w:style>
