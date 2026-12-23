@@ -447,7 +447,11 @@ fn word_drawing() -> InlineDrawing {
         provenance: drawing.provenance,
         clip: None,
     };
-    InlineDrawing { drawing, fallback }
+    InlineDrawing {
+        drawing,
+        fallback,
+        position: None,
+    }
 }
 
 /// A Word document whose header holds a picture and a drawing in the
@@ -506,7 +510,7 @@ fn headers_docx() -> Docx {
 
 /// A Word document of a paragraph and the sample drawing in the line.
 fn shapes_docx() -> Docx {
-    let InlineDrawing { drawing, fallback } = word_drawing();
+    let drawing = word_drawing();
     Docx {
         theme: theme(),
         ..Docx::of_paragraphs(vec![
@@ -515,10 +519,7 @@ fn shapes_docx() -> Docx {
                 ..Paragraph::new(BuiltinStyle::Title)
             },
             Paragraph {
-                content: vec![Inline::Drawing(Box::new(InlineDrawing {
-                    drawing,
-                    fallback,
-                }))],
+                content: vec![Inline::Drawing(Box::new(drawing))],
                 ..Paragraph::new(BuiltinStyle::Normal)
             },
         ])

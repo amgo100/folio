@@ -107,7 +107,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ecow::{EcoVec, eco_format};
-use folio_component::{Abs, Location, Name, Value};
+use folio_component::{Abs, Location, Name, QualifiedName, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
@@ -530,13 +530,7 @@ pub(super) fn lines_at(
             .objects
             .iter()
             .zip(input.objects.iter())
-            .map(|(object, metrics)| match &object.image {
-                Some(image) => {
-                    math::laid_image(image, object.location, slot.width, indent, metrics.place)
-                        .metrics
-                }
-                None => *metrics,
-            })
+            .map(|(object, metrics)| in_slot(object, metrics, slot.width, indent))
             .collect();
     }
     // The paragraph builder places lines relative to their slots.
@@ -762,6 +756,100 @@ const FALLBACK_HEIGHTS: FaceHeights = FaceHeights {
     cap_height: 0.7,
     x_height: 0.5,
 };
+
+/// Where layout sets a picture in its line by its own points (SPEC §7.1),
+/// for the Office writers, which set it so by settings of their own (§11.2,
+/// §11.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PlacedPicture {
+    /// Its element.
+    pub element: QualifiedName,
+    /// How far its foot is above the line's baseline, or below it where
+    /// negative.
+    pub raise: Abs,
+    /// How far to the right of the middle of its line's slot it stands, or
+    /// to the left where negative, where it is centred by its own centre.
+    pub aside: Abs,
+    /// Whether it is all its paragraph holds.
+    pub alone: bool,
+}
+
+/// The `metrics` of an object, those of an image as it is sized in lines
+/// `width` wide, the first indented by `indent`.
+fn in_slot(object: &TextObject, metrics: &ObjectMetrics, width: Abs, indent: Abs) -> ObjectMetrics {
+    match &object.image {
+        Some(image) => {
+            math::laid_image(image, object.location, width, indent, metrics.place).metrics
+        }
+        None => *metrics,
+    }
+}
+
+/// The pictures of a build with points of their own or an `align-point`, by
+/// the location of their elements, as [`lines()`] sets them.
+pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, PlacedPicture> {
+    let mut out = HashMap::new();
+    // Most documents name no such point.
+    let named: HashSet<Location> = match crate::text::collect_text(db, build) {
+        Some(collected) if !collected.points.is_empty() => {
+            collected.points.iter().map(|(at, _)| *at).collect()
+        }
+        _ => return out,
+    };
+    let (Some(text), Some(lines), Some(styled)) = (
+        text(db, build).as_ref(),
+        lines(db, build).as_ref(),
+        step_styled(db, build),
+    ) else {
+        return out;
+    };
+    for ((paragraph, laid), slot) in
+        (text.paragraphs.iter().zip(&lines.paragraphs)).zip(&lines.slots)
+    {
+        if !paragraph
+            .objects
+            .iter()
+            .any(|o| named.contains(&o.location))
+        {
+            continue;
+        }
+        let style = paragraph_style(paragraph, &styled.properties);
+        let metrics = lines.maths.metrics(&paragraph.objects);
+        for (object, metrics) in paragraph.objects.iter().zip(&metrics) {
+            // An image in a cell is sized in the cell's width.
+            let metrics = &in_slot(object, metrics, slot.width, style.indent);
+            let line = laid
+                .lines
+                .iter()
+                .find(|line| line.range.contains(&object.at));
+            let Some(line) = line.filter(|_| named.contains(&object.location)) else {
+                continue;
+            };
+            let end = object.at + folio_text::OBJECT.len_utf8();
+            let alone = line.range.start == object.at && line.content_end == end;
+            // Marks hung in the margin take no room beside it.
+            let shown_end = (paragraph.hung_from)
+                .filter(|_| paragraph.shaped.level.is_multiple_of(2))
+                .map_or(line.content_end, |from| line.content_end.min(from));
+            let alone_shown = line.range.start == object.at && shown_end == end;
+            let centred =
+                metrics.place.is_some_and(|p| p.center.is_some()) && style.align == Align::Center;
+            out.insert(
+                object.location,
+                PlacedPicture {
+                    element: object.element.clone(),
+                    raise: metrics.beside(line.heights).shift,
+                    aside: match alone_shown && centred {
+                        true => line.x - (slot.width - line.width) / 2.0,
+                        false => Abs::zero(),
+                    },
+                    alone: alone && laid.lines.len() == 1,
+                },
+            );
+        }
+    }
+    out
+}
 
 /// How far past the end of its line the hung text of the paragraph at
 /// `index` of the build's text reaches (`trailer-position: margin`, SPEC

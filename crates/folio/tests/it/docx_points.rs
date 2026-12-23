@@ -1,0 +1,321 @@
+//! Alignment points in Word (SPEC §7.1, §11.2, #965, D-965-4): pictures
+//! lowered in their line by the position of their run, pictures centred by
+//! their own centre with an indent on one side, and margin notes set off
+//! from their line where their paragraph began on an earlier page.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, ReportItem, Target, World};
+
+/// Source Serif 4 at 11pt: its capitals are 0.67em tall, its "x" 0.475em.
+const CAPITALS: f64 = 11.0 * 0.67;
+const X_HEIGHT: f64 = 11.0 * 0.475;
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n\
+                 page {{ margin-outer: 55mm; margin-column: outer, width 40mm, gap 6mm; }}\n\
+                 {styles}"
+            ),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    // 60 by 40 CSS pixels, 45 by 30pt.
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\">\
+               <rect width=\"60\" height=\"40\"/></svg>";
+    world.set_file("a.svg", svg.as_bytes()).unwrap();
+    world
+}
+
+/// `word/document.xml` of the build.
+fn document(world: &World) -> String {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name("word/document.xml").unwrap();
+    let mut xml = String::new();
+    file.read_to_string(&mut xml).unwrap();
+    xml
+}
+
+/// The value after each `start` in `xml`, up to the next `"` or `<`.
+fn values(xml: &str, start: &str) -> Vec<f64> {
+    xml.split(start)
+        .skip(1)
+        .map(|rest| {
+            rest[..rest.find(['"', '<']).unwrap()]
+                .parse()
+                .unwrap_or_else(|_| panic!("a number after {start}"))
+        })
+        .collect()
+}
+
+/// The positions of the runs, in points.
+fn positions(xml: &str) -> Vec<f64> {
+    let half = values(xml, "<w:position w:val=\"");
+    half.into_iter().map(|v| v / 2.0).collect()
+}
+
+/// The properties and elements the export report says Word leaves out.
+fn unsupported(world: &World) -> Vec<(String, String)> {
+    let key = folio::BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    (reports[0].items.iter())
+        .filter_map(|item| match &item.item {
+            ReportItem::Unsupported {
+                property, element, ..
+            } => Some((property.to_string(), element.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn close(a: f64, b: f64, within: f64) {
+    assert!((a - b).abs() <= within, "{a} is not {b}");
+}
+
+#[test]
+fn a_picture_in_a_line_is_lowered_or_raised_by_its_run() {
+    let at = |value: &str, fields: &str| {
+        let world = world(
+            &format!("image {{ align-point: {value}; }}\n"),
+            &format!("Words #image(\"a.svg\", alt: \"A box.\"{fields}) beside.\n"),
+        );
+        assert_eq!(unsupported(&world), []);
+        positions(&document(&world))
+    };
+    // On the line, as Word sets it: nothing to write.
+    assert_eq!(at("auto", ""), [0.0; 0]);
+    assert_eq!(at("bottom", ", baseline: 50%"), [0.0; 0]);
+    let one = |value: &str, fields: &str| {
+        let found = at(value, fields);
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0]
+    };
+    close(one("auto", ", baseline: 80%"), -6.0, 0.25);
+    // Its baseline below its foot: raised.
+    close(one("auto", ", baseline: 120%"), 6.0, 0.25);
+    close(one("top", ""), CAPITALS - 30.0, 0.25);
+    close(one("center", ""), X_HEIGHT / 2.0 - 15.0, 0.25);
+}
+
+#[test]
+fn a_drawing_s_shapes_and_its_picture_are_lowered() {
+    for native in ["", "draw { export-as: native; }\n"] {
+        let document = document(&world(
+            native,
+            "+ #draw(unit: 10pt, alt: \"A box.\", baseline: 1)[\
+             #shape(rect((0, 0), (4, 3)))]\n",
+        ));
+        assert_eq!(document.contains("<wpg:wgp>"), !native.is_empty());
+        let found = positions(&document);
+        // The shapes and their fallback stand alike.
+        assert!(!found.is_empty(), "{document}");
+        for position in found {
+            close(position, -10.0, 1.0);
+        }
+    }
+}
+
+/// Word lowers a picture by its own height at most.
+#[test]
+fn a_picture_lowered_further_than_its_height_is_reported() {
+    let world = world(
+        "",
+        "Words #image(\"a.svg\", alt: \"A box.\", baseline: -50%) beside.\n",
+    );
+    assert_eq!(positions(&document(&world)), [-30.0]);
+    assert_eq!(
+        unsupported(&world),
+        [("align-point".to_owned(), "image".to_owned())]
+    );
+}
+
+#[test]
+fn a_picture_centred_by_its_own_centre_is_indented_on_one_side() {
+    let indent = |text: &str| {
+        let document = document(&world(
+            "doc { align: center; }\nmarginfigure { align: center; }\n",
+            text,
+        ));
+        [
+            values(&document, "<w:ind w:left=\""),
+            values(&document, "<w:ind w:right=\""),
+        ]
+    };
+    let image =
+        |center: &str| format!("Before.\n\n#image(\"a.svg\", alt: \"A box.\"{center})\n\nAfter.\n");
+    assert_eq!(indent(&image("")), [const { Vec::<f64>::new() }; 2]);
+    // 13.5pt from its middle: an indent of 27pt, on either side.
+    assert_eq!(
+        indent(&image(", center: (20%, 50%)")),
+        [vec![540.0], Vec::new()]
+    );
+    assert_eq!(
+        indent(&image(", center: (80%, 50%)")),
+        [Vec::new(), vec![540.0]]
+    );
+    // In a margin note too.
+    assert_eq!(
+        indent(
+            "Words#marginfigure[#image(\"a.svg\", alt: \"A box.\", center: (20%, 50%))] here.\n"
+        ),
+        [vec![540.0], Vec::new()]
+    );
+}
+
+/// With words in its line, a picture is centred with them, and nothing is
+/// indented.
+#[test]
+fn a_picture_with_words_beside_it_is_not_indented() {
+    let document = document(&world(
+        "doc { align: center; }\n",
+        "Words #image(\"a.svg\", alt: \"A box.\", center: (20%, 50%)) beside.\n",
+    ));
+    assert!(!document.contains("<w:ind "), "{document}");
+}
+
+/// In a frame, which its indent would move with it, a picture stands in the
+/// middle by its box, as the report says.
+#[test]
+fn a_centred_picture_in_a_frame_is_reported() {
+    let world = world(
+        "outer { align: center; border: 1pt solid; padding: 4pt; }\n",
+        "#element outer() { kind: block\n body: blocks }\n\n#outer[#image(\"a.svg\", alt: \"A box.\", center: (20%, 50%))]\n",
+    );
+    let left = values(&document(&world), "<w:ind w:left=\"");
+    assert!(left.iter().all(|v| *v < 540.0), "{left:?}");
+    assert_eq!(
+        unsupported(&world),
+        [("center".to_owned(), "image".to_owned())]
+    );
+}
+
+/// An image that is a share of its line has the cell's width to go by.
+#[test]
+fn a_picture_in_a_cell_is_lowered_by_its_height_there() {
+    let grid = |tracks: &str| {
+        let found = positions(&document(&world(
+            "image { width: 20%; }\n",
+            &format!(
+                "#grid(column-tracks: {tracks})[#cell[Words #image(\"a.svg\", alt: \"A box.\", \
+                 baseline: 50%) beside]]\n"
+            ),
+        )));
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0]
+    };
+    let (whole, half) = (grid("(1fr,)"), grid("(50%,)"));
+    close(half, whole / 2.0, 0.6);
+}
+
+/// Marks hung in the margin need the paragraph's own indents and tab.
+#[test]
+fn a_centred_picture_beside_hung_marks_is_reported() {
+    let world = world(
+        "paragraph { align: center; trailer: align-end(\"(2)\"); trailer-position: margin; }\n",
+        "#image(\"a.svg\", alt: \"A box.\", center: (20%, 50%))\n",
+    );
+    document(&world);
+    assert!(
+        unsupported(&world).contains(&("center".to_owned(), "image".to_owned())),
+        "{:?}",
+        unsupported(&world)
+    );
+}
+
+/// A box whose paragraph began on an earlier page is set off from its line,
+/// level by its own point.
+#[test]
+fn a_margin_box_on_a_later_page_stands_by_its_point() {
+    let filler = "Text that fills the page, line after line. ".repeat(110);
+    let place = |point: &str, style: &str| {
+        let document = document(&world(
+            &format!("marginfigure {{ align-point: {point}; }}\n{style}"),
+            &format!(
+                "{filler}The line#marginfigure[#image(\"a.svg\", alt: \"A box.\")] of the \
+                 figure. {filler}\n"
+            ),
+        ));
+        let anchor = &document[document.find("<wp:anchor ").unwrap()..];
+        let vertical = &anchor[anchor.find("<wp:positionV ").unwrap()..];
+        assert!(
+            vertical.starts_with("<wp:positionV relativeFrom=\"line\">"),
+            "{}",
+            &vertical[..60]
+        );
+        let extent = &anchor[anchor.find("<wp:extent ").unwrap()..];
+        (
+            values(vertical, "<wp:posOffset>")[0] / 12_700.0,
+            values(extent, " cy=\"")[0] / 12_700.0,
+        )
+    };
+    let (top, height) = place("top", "paragraph { leading: 0pt; }\n");
+    let (bottom, _) = place("bottom", "paragraph { leading: 0pt; }\n");
+    close(top - bottom, height - CAPITALS, 0.05);
+    // Its top is as far down the line as the top of the capitals.
+    assert!((0.0..10.0).contains(&top), "{top}");
+    // Below half the leading, as Folio's lines start with it.
+    let (loose, _) = place("top", "paragraph { leading: 6pt; }\n");
+    close(loose - top, 3.0, 0.05);
+    // On a baseline grid, whose lines are not as far apart as the text's,
+    // level with the line.
+    let (gridded, _) = place("top", "page { baseline-grid: 16pt; }\n");
+    close(gridded, 0.0, 0.0);
+}
+
+/// An image that `contain` makes smaller than its box is as far down as in
+/// the box, which Word does not keep.
+#[test]
+fn a_fitted_picture_is_lowered_by_its_box() {
+    // 45pt wide and 60pt tall, the image 30pt tall in its middle.
+    let world = world(
+        "image { width: 45pt; height: 60pt; object-fit: contain; align-point: center; }\n",
+        "Words #image(\"a.svg\", alt: \"A box.\") beside.\n",
+    );
+    let found = positions(&document(&world));
+    assert_eq!(found.len(), 1, "{found:?}");
+    close(found[0], X_HEIGHT / 2.0 - 15.0, 0.25);
+}
+
+/// Where Folio's line holds a lowered picture alone, Word's may hold words
+/// too.
+#[test]
+fn a_picture_alone_on_one_of_its_lines_is_lowered() {
+    let document = document(&world(
+        "",
+        "Words before. \\ #image(\"a.svg\", alt: \"A box.\", baseline: 80%) \\ Words after.\n",
+    ));
+    assert_eq!(positions(&document), [-6.0]);
+}
+
+/// Over ruled lines, Word cuts a picture off at a line of exact height.
+#[test]
+fn a_lowered_picture_over_ruled_lines_is_not_cut_off() {
+    let line = |fields: &str| {
+        let document = document(&world(
+            "answer { min-height: 60pt; rule-lines: 3; rule-spacing: 20pt; display: overlay; }\n",
+            &format!(
+                "#element answer() {{ kind: block\n body: blocks }}\n\n\
+                 #answer[Words #image(\"a.svg\", alt: \"A box.\"{fields}) beside.]\n"
+            ),
+        ));
+        let at = document.find("<w:drawing>").unwrap();
+        let start = document[..at].rfind("<w:p>").unwrap();
+        document[start..at].contains("w:lineRule=\"exact\"")
+    };
+    assert_eq!(line(", baseline: 80%"), line(""));
+    assert!(!line(", baseline: 80%"));
+}

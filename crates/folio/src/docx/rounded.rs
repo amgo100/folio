@@ -592,7 +592,11 @@ pub(super) fn cap(
         clip: None,
     };
     Some(Anchored {
-        content: Floated::Drawing(Box::new(InlineDrawing { drawing, fallback })),
+        content: Floated::Drawing(Box::new(InlineDrawing {
+            drawing,
+            fallback,
+            position: None,
+        })),
         width,
         height,
         horizontal: Position::Offset(Relative::Column, -inset),

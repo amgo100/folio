@@ -1428,6 +1428,10 @@ impl<'a> Cx<'a> {
                     .paragraphs
                     .insert(self.drafts.len(), index);
             }
+            // A picture centred by its own centre (SPEC §7.1).
+            for object in &paragraph.objects {
+                drawing::note_aside(self, object.location, framed, provenance);
+            }
             // Its lines over those of its block's space (SPEC §6.3).
             if let Some(pieces) = &pieces {
                 // Word sets the last line of a paragraph as it falls, which
@@ -1744,15 +1748,22 @@ impl<'a> Cx<'a> {
                                 Some(picture) => {
                                     // A picture `contain` makes smaller than its
                                     // box: Word keeps no room around it (#1633).
-                                    let fitted = crate::office_shapes::picture_clip(
-                                        image,
-                                        folio_core::layout::image_size(image, line, first),
-                                    )
-                                    .offset
-                                    .is_some();
-                                    if fitted {
+                                    let size = folio_core::layout::image_size(image, line, first);
+                                    let clip = crate::office_shapes::picture_clip(image, size);
+                                    // How far its foot is above its box's.
+                                    let above = clip.offset.map_or(Abs::zero(), |at| {
+                                        size.height - at.y - clip.size.height
+                                    });
+                                    if clip.offset.is_some() {
                                         self.report_fitted(provenance);
                                     }
+                                    boxed.position = drawing::position(
+                                        self,
+                                        object.location,
+                                        picture.height,
+                                        above,
+                                        provenance,
+                                    );
                                     items.push(Item::Inline(if boxed != RunFormat::default() {
                                         Inline::FormattedPicture(picture, boxed)
                                     } else {
@@ -2770,6 +2781,20 @@ fn in_text_box(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes
     }
 }
 
+/// A picture in the line, raised by `position` ([`RunFormat::position`]).
+fn raised(picture: folio_ooxml::content::Picture, position: Option<i32>) -> Inline {
+    match position {
+        None => Inline::Picture(picture),
+        position => Inline::FormattedPicture(
+            picture,
+            RunFormat {
+                position,
+                ..RunFormat::default()
+            },
+        ),
+    }
+}
+
 /// Shapes in the line with their picture as fallback; their picture alone,
 /// reported, where shapes cannot show it; their description in italics
 /// where there is no picture, or nothing.
@@ -2779,12 +2804,17 @@ fn shapes_or_picture(
     picture: Option<folio_ooxml::content::Picture>,
     alt: String,
     provenance: ProvenanceId,
+    location: Location,
 ) -> Option<Inline> {
+    let position = (picture.as_ref())
+        .map(|p| p.height)
+        .and_then(|height| drawing::position(cx, location, height, Abs::zero(), provenance));
     match (shapes, picture) {
         (Some(Ok(shapes)), Some(picture)) => Some(Inline::Drawing(Box::new(
             folio_ooxml::docx::drawing::InlineDrawing {
                 drawing: shapes,
                 fallback: picture,
+                position,
             },
         ))),
         (shapes, picture) => {
@@ -2792,7 +2822,7 @@ fn shapes_or_picture(
                 cx.pictures.push(fallback);
             }
             match picture {
-                Some(picture) => Some(Inline::Picture(picture)),
+                Some(picture) => Some(raised(picture, position)),
                 None if !alt.is_empty() => Some(Inline::Run(Run {
                     text: alt,
                     format: RunFormat {
@@ -2923,6 +2953,7 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         super::tables::fit_tabs(cx, pages);
     }
+    drawing::set_aside(cx, &mut drafts);
     // The frames that a paragraph set further in, such as the second of a
     // list item, breaks up.
     let sides = (drafts.iter())
@@ -3146,7 +3177,16 @@ pub(super) fn finish(
                         .filter(|f| drawing::shown(f.size))
                         .and_then(|f| cx.render.export(&f, &alt, provenance));
                     match picture {
-                        Some(picture) => paragraph.content.push(Inline::Picture(picture)),
+                        Some(picture) => {
+                            let position = drawing::position(
+                                cx,
+                                location,
+                                picture.height,
+                                Abs::zero(),
+                                provenance,
+                            );
+                            paragraph.content.push(raised(picture, position));
+                        }
                         None if !alt.is_empty() => paragraph.content.push(Inline::Run(Run {
                             text: alt,
                             format: RunFormat {
@@ -3208,7 +3248,7 @@ pub(super) fn finish(
                             crate::office_shapes::native(r, &name, provenance, &ids, &labels)
                         }),
                     };
-                    let inline = shapes_or_picture(cx, shapes, picture, alt, provenance);
+                    let inline = shapes_or_picture(cx, shapes, picture, alt, provenance, location);
                     paragraph.content.extend(inline);
                 }
                 Item::Dynamic(location, dynamic) => {
@@ -3219,7 +3259,8 @@ pub(super) fn finish(
                         true => Some(Err(in_text_box(dynamic.name.clone(), dynamic.id))),
                         false => fragment.map(|f| dynamic.framed(f, &resolved)),
                     };
-                    let inline = shapes_or_picture(cx, shapes, picture, dynamic.alt, dynamic.id);
+                    let inline =
+                        shapes_or_picture(cx, shapes, picture, dynamic.alt, dynamic.id, location);
                     paragraph.content.extend(inline);
                 }
                 Item::Space { location, part } => {

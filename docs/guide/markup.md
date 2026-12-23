@@ -390,7 +390,8 @@ left corner:
 stylesheet, `image { align-point: center; }` sets images level with the
 middle of the small letters instead, and `align-point: top` with the top of
 the capitals. A picture alone on its line keeps its own `baseline`. Word files
-do not take these points yet.
+take these points too, as the picture's position in its line and an indent on
+one side of its paragraph.
 
 A figure stays where it is written, beside the question or the paragraph it
 belongs to. One that does not fit on what is left of the page starts the
