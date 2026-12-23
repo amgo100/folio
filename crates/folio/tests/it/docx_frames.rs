@@ -1761,6 +1761,47 @@ fn a_frame_in_a_table_s_cell_is_drawn_inside_it() {
     sides("Tight.", 0, 50);
 }
 
+/// The distances of the frame of `text`'s style from the text above and
+/// below it, in points.
+fn distances(document: &str, styles: &str, text: &str) -> (u32, u32) {
+    let (_, style) = paragraph(document, styles, text);
+    let of = |side: &str| {
+        let (_, rest) = style.split_once(&format!("<w:{side} w:val=")).unwrap();
+        let (_, rest) = rest.split_once("w:space=\"").unwrap();
+        rest.split('"').next().unwrap().parse().unwrap()
+    };
+    (of("top"), of("bottom"))
+}
+
+/// Layout drops the spaces at the top and foot of a grid's cell inside a
+/// box too, so its frame holds none there (#1891), and holds the others.
+#[test]
+fn a_frame_at_a_cells_edge_holds_no_space_there() {
+    let world = world(
+        "paragraph { space-before: 6pt; space-after: 5pt; }\n\
+         outer { border: 0.5pt solid #112233; padding: 4pt; }\n",
+        "#outer[Outside.]\n\n#grid(column-tracks: (1fr,))[\n\
+         #cell[#outer[Alone.]]\n\
+         #cell[#outer[First.\n\nSecond.]]\n\
+         #cell[Above.\n\n#outer[At the foot.]]\n\
+         #cell[#outer[At the top.]\n\nBelow.]\n\
+         #cell[Over.\n\n#outer[Between.]\n\nUnder.]\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (top, bottom) = distances(&document, &styles, "Outside.");
+    for (text, above, below) in [
+        ("Alone.", 6, 5),
+        ("First.", 6, 5),
+        ("Second.", 6, 5),
+        ("At the foot.", 0, 5),
+        ("At the top.", 6, 0),
+        ("Between.", 0, 0),
+    ] {
+        let found = distances(&document, &styles, text);
+        assert_eq!(found, (top - above, bottom - below), "{text}");
+    }
+}
+
 /// The `w:ind` in `xml`, as its left and right indents.
 fn sides(xml: &str) -> Option<(i32, i32)> {
     let (_, rest) = xml.split_once("<w:ind ")?;

@@ -789,3 +789,39 @@ fn hung_marks_stand_in_words_margin() {
     assert_eq!(reported(Target::Docx), [(true, "paragraph".to_owned())]);
     assert_eq!(reported(Target::Pptx), [(false, "exam.part".to_owned())]);
 }
+
+#[test]
+fn a_mark_scheme_answer_that_ends_its_part_holds_no_space_at_its_foot() {
+    // #1891: on Folio's pages a part is set in a cell of its own, which
+    // drops the space below the last paragraph; in Word it is not, and
+    // every answer takes the one frame of the main style. The padding is
+    // 4.4pt, of which half the leading of a line is above the text.
+    let world = project("acceptance");
+    let built = build(&world, "markscheme");
+    let styles = built.part("word/styles.xml");
+    let answer = style_of(styles, "Answer");
+    let (_, bottom) = answer.split_once("<w:bottom ").unwrap();
+    assert!(bottom.contains("w:space=\"2\""), "{answer}");
+    for id in ["Answer2", "Answer3", "MarkerNote"] {
+        let style = style_of(styles, id);
+        assert!(!style.contains("<w:pBdr>"), "{style}");
+    }
+}
+
+#[test]
+fn a_mark_scheme_answer_that_ends_in_a_list_has_the_same_frame() {
+    // #1891: the list's space goes as a paragraph's does, so that
+    // restyling the main style's borders reaches every answer.
+    let mut world = project("acceptance");
+    let source = "#question[Stem.\n\n\
+                  #part(marks: 1)[One. #answer(lines: 2)[Plain.]]\n\n\
+                  #part(marks: 1)[Two. #answer(lines: 2)[Listed:\n\n- first\n- last]]\n\n\
+                  #part(marks: 1)[Three. #answer(lines: 2)[Text.\n\n#markscheme-note[Note.]]]\n]\n";
+    world.set_source("main.fol", source).unwrap();
+    let built = build(&world, "markscheme");
+    let styles = built.part("word/styles.xml");
+    let framed = styles.split("<w:style ").filter(|s| s.contains("<w:pBdr>"));
+    let framed: Vec<&str> = framed.collect();
+    assert_eq!(framed.len(), 1, "{framed:?}");
+    assert!(framed[0].contains("w:styleId=\"Answer\""), "{framed:?}");
+}
