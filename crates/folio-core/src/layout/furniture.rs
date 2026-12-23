@@ -683,6 +683,7 @@ impl Furnisher<'_, '_> {
             self.caches.cache,
             self.caches.containers,
             width,
+            super::flow::GridRegions::Blocks,
             &mut || {},
         )
         .lines;
@@ -703,6 +704,7 @@ impl Furnisher<'_, '_> {
             },
             &lines.grids,
             &[],
+            EcoVec::new(),
             &mut || {},
         );
         let mut items = Vec::new();

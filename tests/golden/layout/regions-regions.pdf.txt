@@ -1,0 +1,748 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 4 page(s)
+page 1 419.53 × 595.28, 54 line(s)
+  box (45.35, 45.35) 255.12 × 504.57 main.fol:1:2 baselines 16.17..500.28
+    box (0.00, 0.00) 255.12 × 503.30 main.fol:1:2 baselines 16.17..500.28
+      box (0.00, 0.00) 255.12 × 22.24 main.fol:1:2 baselines 16.17..16.17 keep penalty 10000
+        text (0.00, 16.17) SourceSerif4-Bold 14.40 w 112.80 17 glyph(s) "Tables in regions"
+      box (0.00, 36.64) 255.12 × 69.05 main.fol:3:1 baselines 14.30..61.74
+        box (0.00, 0.00) 255.12 × 19.77 main.fol:3:1 baselines 14.30..14.30 keep penalty 10000
+          text (0.00, 14.30) SourceSerif4-Bold 12.60 w 65.96 11 glyph(s) "In the body"
+        box (0.00, 28.77) 255.12 × 40.28 main.fol:5:2 baselines 13.62..32.96
+          shape (0.00, 0.00) M(0.00, 0.40) L(255.12, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:5:2
+          shape (0.00, 0.00) M(0.00, 39.88) L(255.12, 39.88) stroke #000000ff 0.80 Butt Miter main.fol:5:2
+          box (0.00, 0.80) 88.18 × 19.34 main.fol:6:5 baselines 12.82..12.82
+            box (4.50, 2.25) 79.18 × 14.84 main.fol:6:5 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 34.70 8 glyph(s) "Quantity"
+          box (88.18, 0.80) 36.84 × 19.34 main.fol:6:16 baselines 12.82..12.82
+            box (4.50, 2.25) 27.84 × 14.84 main.fol:6:16 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 17.33 4 glyph(s) "Unit"
+          box (125.02, 0.80) 114.15 × 19.34 main.fol:6:23 baselines 12.82..12.82
+            box (4.50, 2.25) 105.15 × 14.84 main.fol:6:23 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 105.15 25 glyph(s) "Reading of the instrument"
+          shape (0.00, 19.94) M(0.00, 0.00) L(255.12, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:5:2
+          box (0.00, 20.14) 88.18 × 19.34 main.fol:8:5 baselines 12.82..12.82
+            box (4.50, 2.25) 79.18 × 14.84 main.fol:8:5 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 79.18 20 glyph(s) "Length of the string"
+          box (88.18, 20.14) 36.84 × 19.34 main.fol:8:28 baselines 12.82..12.82
+            box (4.50, 2.25) 27.84 × 14.84 main.fol:8:28 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 27.84 6 glyph(s) "metres"
+          box (125.02, 20.14) 114.15 × 19.34 main.fol:8:37 baselines 12.82..12.82
+            box (4.50, 2.25) 105.15 × 14.84 main.fol:8:37 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 16.20 4 glyph(s) "1.24"
+      box (0.00, 114.69) 255.12 × 327.90 main.fol:11:2 baselines 14.30..289.17
+        box (0.00, 1.25) 255.12 × 326.65 main.fol:11:2 baselines 13.05..287.92
+          box (0.00, 0.00) 119.06 × 186.68 baselines 13.05..161.52
+            box (0.00, 0.00) 119.06 × 186.68 baselines 13.05..161.52
+              box (0.00, 0.00) 119.06 × 186.68 baselines 13.05..161.52
+                box (0.00, 0.00) 119.06 × 18.52 main.fol:12:1 baselines 13.05..13.05 keep penalty 10000
+                  text (0.00, 13.05) SourceSerif4-Bold 12.60 w 89.41 14 glyph(s) "In two columns"
+                box (0.00, 23.02) 119.06 × 44.52 main.fol:14:1 baselines 10.57..40.25
+                  text (0.00, 10.57) SourceSerif4-Regular 9.00 w 119.06 29 glyph(s) "The table below is as wide as"
+                  text (0.00, 25.41) SourceSerif4-Regular 9.00 w 119.06 30 glyph(s) "its column, and so is the text"
+                  text (0.00, 40.25) SourceSerif4-Regular 9.00 w 42.53 13 glyph(s) "in its cells."
+                box (0.00, 76.54) 119.06 × 110.13 main.fol:16:2 baselines 16.62..84.98
+                  shape (0.00, 0.00) M(1.35, 1.45) C(2.03, 0.80)(2.96, 0.40)(4.00, 0.40) L(115.06, 0.40) C(116.09, 0.40)(117.03, 0.80)(117.71, 1.45) stroke #000000ff 0.80 Butt Miter main.fol:16:2
+                  shape (0.00, 0.00) M(117.71, 1.45) C(118.39, 2.11)(118.81, 3.01)(118.81, 4.00) L(118.81, 106.13) C(118.81, 107.13)(118.39, 108.03)(117.71, 108.68) stroke #7a7a7aff 0.50 Butt Miter main.fol:16:2
+                  shape (0.00, 0.00) M(117.71, 108.68) C(117.03, 109.33)(116.09, 109.73)(115.06, 109.73) L(4.00, 109.73) C(2.96, 109.73)(2.03, 109.33)(1.35, 108.68) stroke #000000ff 0.80 Butt Miter main.fol:16:2
+                  shape (0.00, 0.00) M(1.35, 108.68) C(0.67, 108.03)(0.25, 107.13)(0.25, 106.13) L(0.25, 4.00) C(0.25, 3.01)(0.67, 2.11)(1.35, 1.45) stroke #7a7a7aff 0.50 Butt Miter main.fol:16:2
+                  box (3.50, 3.80) 74.70 × 34.18 main.fol:17:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 65.70 × 14.84 main.fol:17:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 34.70 8 glyph(s) "Quantity"
+                  box (78.20, 3.80) 37.35 × 34.18 main.fol:17:16 baselines 12.82..27.66
+                    box (4.50, 2.25) 28.35 × 29.68 main.fol:17:16 baselines 10.57..25.41
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 19.95 4 glyph(s) "Read"
+                      text (19.95, 10.57) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+                      text (0.00, 25.41) SourceSerif4-Regular 9.00 w 12.80 3 glyph(s) "ing"
+                  shape (3.50, 37.78) M(0.00, 0.00) L(112.06, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:16:2
+                  box (3.50, 37.98) 74.70 × 34.18 main.fol:19:5 baselines 12.82..27.66
+                    box (4.50, 2.25) 65.70 × 29.68 main.fol:19:5 baselines 10.57..25.41
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 65.70 13 glyph(s) "Length of the"
+                      text (0.00, 25.41) SourceSerif4-Regular 9.00 w 23.44 6 glyph(s) "string"
+                  box (78.20, 37.98) 37.35 × 34.18 main.fol:19:28 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.35 × 14.84 main.fol:19:28 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 26.41 6 glyph(s) "1.24 m"
+                  box (3.50, 72.16) 74.70 × 34.18 main.fol:20:5 baselines 12.82..27.66
+                    box (4.50, 2.25) 65.70 × 29.68 main.fol:20:5 baselines 10.57..25.41
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 65.70 11 glyph(s) "Time of ten"
+                      text (0.00, 25.41) SourceSerif4-Regular 9.00 w 27.49 6 glyph(s) "swings"
+                  box (78.20, 72.16) 37.35 × 34.18 main.fol:20:26 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.35 × 14.84 main.fol:20:26 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 22.20 6 glyph(s) "22.3 s"
+          box (136.06, 0.00) 119.06 × 214.68 baselines 13.62..211.66
+            box (0.00, 0.00) 119.06 × 214.68 baselines 13.62..211.66
+              box (0.00, 0.00) 119.06 × 214.68 baselines 13.62..211.66
+                box (23.81, 0.00) 71.43 × 40.28 main.fol:23:2 baselines 13.62..32.96
+                  shape (0.00, 0.00) M(0.00, 0.40) L(71.43, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:23:2
+                  shape (0.00, 0.00) M(0.00, 39.88) L(71.43, 39.88) stroke #000000ff 0.80 Butt Miter main.fol:23:2
+                  box (0.00, 0.80) 32.27 × 19.34 main.fol:24:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 23.27 × 14.84 main.fol:24:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 23.27 5 glyph(s) "Angle"
+                  box (32.27, 0.80) 31.48 × 19.34 main.fol:24:13 baselines 12.82..12.82
+                    box (4.50, 2.25) 22.48 × 14.84 main.fol:24:13 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 22.48 5 glyph(s) "Force"
+                  box (0.00, 20.14) 32.27 × 19.34 main.fol:25:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 23.27 × 14.84 main.fol:25:5 baselines 10.57..10.57
+                      text (5.66, 10.57) SourceSerif4-Regular 9.00 w 11.95 3 glyph(s) "10°"
+                  box (32.27, 20.14) 31.48 × 19.34 main.fol:25:11 baselines 12.82..12.82
+                    box (4.50, 2.25) 22.48 × 14.84 main.fol:25:11 baselines 10.57..10.57
+                      text (1.04, 10.57) SourceSerif4-Regular 9.00 w 20.41 5 glyph(s) "1.7 N"
+                box (0.00, 49.28) 119.06 × 29.68 main.fol:28:1 baselines 10.57..25.41
+                  text (0.00, 10.57) SourceSerif4-Regular 9.00 w 119.06 31 glyph(s) "A table in a list stands in its"
+                  text (0.00, 25.41) SourceSerif4-Regular 9.00 w 21.01 5 glyph(s) "item:"
+                box (0.00, 83.46) 119.06 × 64.12 main.fol:30:1 baselines 10.57..56.80
+                  box (13.50, 0.00) 105.56 × 64.12 main.fol:30:1 baselines 10.57..56.80
+                    box (13.50, 0.00) 92.06 × 14.84 main.fol:30:3 baselines 10.57..10.57
+                      text (-13.50, 10.57) SourceSerif4-Regular 9.00 w 4.84 2 glyph(s) "•\u{a0}"
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 80.48 20 glyph(s) "An item with a table"
+                    box (13.50, 23.84) 92.06 × 40.28 main.fol:32:4 baselines 13.62..32.96
+                      shape (0.00, 0.00) M(0.00, 0.40) L(92.06, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:32:4
+                      shape (0.00, 0.00) M(0.00, 39.88) L(92.06, 39.88) stroke #000000ff 0.80 Butt Miter main.fol:32:4
+                      box (0.00, 0.80) 29.33 × 19.34 main.fol:33:7 baselines 12.82..12.82
+                        box (4.50, 2.25) 20.33 × 14.84 main.fol:33:7 baselines 10.57..10.57
+                          text (0.00, 10.57) SourceSerif4-Regular 9.00 w 20.33 4 glyph(s) "Mass"
+                      box (29.33, 0.80) 37.15 × 19.34 main.fol:33:14 baselines 12.82..12.82
+                        box (4.50, 2.25) 28.15 × 14.84 main.fol:33:14 baselines 10.57..10.57
+                          text (0.00, 10.57) SourceSerif4-Regular 9.00 w 28.15 6 glyph(s) "Weight"
+                      box (0.00, 20.14) 29.33 × 19.34 main.fol:34:7 baselines 12.82..12.82
+                        box (4.50, 2.25) 20.33 × 14.84 main.fol:34:7 baselines 10.57..10.57
+                          text (0.00, 10.57) SourceSerif4-Regular 9.00 w 16.18 4 glyph(s) "1 kg"
+                      box (29.33, 20.14) 37.15 × 19.34 main.fol:34:14 baselines 12.82..12.82
+                        box (4.50, 2.25) 28.15 × 14.84 main.fol:34:14 baselines 10.57..10.57
+                          text (0.00, 10.57) SourceSerif4-Regular 9.00 w 20.41 5 glyph(s) "9.8 N"
+                box (0.00, 156.57) 119.06 × 58.11 main.fol:37:1 baselines 10.57..55.09
+                  text (0.00, 10.57) SourceSerif4-Regular 9.00 w 119.06 30 glyph(s) "More text fills the columns, so"
+                  text (0.00, 25.41) SourceSerif4-Regular 9.00 w 119.06 31 glyph(s) "that the set has two of them on"
+                  text (0.00, 40.25) SourceSerif4-Regular 9.00 w 119.06 32 glyph(s) "its page and the table stands in"
+                  text (0.00, 55.09) SourceSerif4-Regular 9.00 w 33.73 9 glyph(s) "the first."
+          shape (0.00, 0.00) M(127.56, 0.00) L(127.56, 214.68) stroke #7a7a7aff 0.40 Butt Miter main.fol:11:2
+          box (0.00, 214.68) 255.12 × 40.28 baselines 13.62..32.96
+            box (0.00, 0.00) 255.12 × 40.28 baselines 13.62..32.96
+              box (0.00, 0.00) 255.12 × 40.28 baselines 13.62..32.96
+                box (0.00, 0.00) 255.12 × 40.28 main.fol:39:2 baselines 13.62..32.96
+                  shape (0.00, 0.00) M(0.00, 0.40) L(255.12, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:39:2
+                  shape (0.00, 0.00) M(0.00, 39.88) L(255.12, 39.88) stroke #000000ff 0.80 Butt Miter main.fol:39:2
+                  box (0.00, 0.80) 121.62 × 19.34 main.fol:40:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 112.62 × 14.84 main.fol:40:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 34.70 8 glyph(s) "Quantity"
+                  box (121.62, 0.80) 36.84 × 19.34 main.fol:40:16 baselines 12.82..12.82
+                    box (4.50, 2.25) 27.84 × 14.84 main.fol:40:16 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 17.33 4 glyph(s) "Unit"
+                  box (158.45, 0.80) 41.75 × 19.34 main.fol:40:23 baselines 12.82..12.82
+                    box (4.50, 2.25) 32.75 × 14.84 main.fol:40:23 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 32.75 7 glyph(s) "Reading"
+                  shape (0.00, 19.94) M(0.00, 0.00) L(255.12, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:39:2
+                  box (0.00, 20.14) 121.62 × 19.34 main.fol:42:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 112.62 × 14.84 main.fol:42:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 112.62 27 glyph(s) "A table across both columns"
+                  box (121.62, 20.14) 36.84 × 19.34 main.fol:42:35 baselines 12.82..12.82
+                    box (4.50, 2.25) 27.84 × 14.84 main.fol:42:35 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 27.84 6 glyph(s) "metres"
+                  box (158.45, 20.14) 41.75 × 19.34 main.fol:42:44 baselines 12.82..12.82
+                    box (4.50, 2.25) 32.75 × 14.84 main.fol:42:44 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 16.20 4 glyph(s) "1.24"
+          box (0.00, 254.96) 119.06 × 71.70 baselines 9.32..68.68
+            box (0.00, 0.00) 119.06 × 71.70 baselines 9.32..68.68
+              box (0.00, 0.00) 119.06 × 71.70 baselines 9.32..68.68
+                box (0.00, 0.00) 119.06 × 71.70 main.fol:45:1 baselines 9.32..68.68
+                  text (0.00, 9.32) SourceSerif4-Regular 9.00 w 119.06 30 glyph(s) "Text after it stands in columns"
+                  text (0.00, 24.16) SourceSerif4-Regular 9.00 w 119.06 27 glyph(s) "again, on both sides of the"
+                  text (0.00, 39.00) SourceSerif4-Regular 9.00 w 116.25 25 glyph(s) "rule between them, and an"
+                  text (116.25, 39.00) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+                  text (0.00, 53.84) SourceSerif4-Regular 9.00 w 116.25 33 glyph(s) "other table is as wide as its col"
+                  text (116.25, 53.84) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+                  text (0.00, 68.68) SourceSerif4-Regular 9.00 w 21.51 4 glyph(s) "umn."
+          box (136.06, 254.96) 119.06 × 40.28 baselines 13.62..32.96
+            box (0.00, 0.00) 119.06 × 40.28 baselines 13.62..32.96
+              box (0.00, 0.00) 119.06 × 40.28 baselines 13.62..32.96
+                box (0.00, 0.00) 119.06 × 40.28 main.fol:47:2 baselines 13.62..32.96
+                  shape (0.00, 0.00) M(0.00, 0.40) L(119.06, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:47:2
+                  shape (0.00, 0.00) M(0.00, 39.88) L(119.06, 39.88) stroke #000000ff 0.80 Butt Miter main.fol:47:2
+                  box (0.00, 0.80) 33.05 × 19.34 main.fol:48:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 24.05 × 14.84 main.fol:48:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 24.05 5 glyph(s) "Speed"
+                  box (33.05, 0.80) 29.82 × 19.34 main.fol:48:13 baselines 12.82..12.82
+                    box (4.50, 2.25) 20.82 × 14.84 main.fol:48:13 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 20.82 4 glyph(s) "Time"
+                  box (0.00, 20.14) 33.05 × 19.34 main.fol:49:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 24.05 × 14.84 main.fol:49:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 21.39 5 glyph(s) "3 m/s"
+                  box (33.05, 20.14) 29.82 × 19.34 main.fol:49:13 baselines 12.82..12.82
+                    box (4.50, 2.25) 20.82 × 14.84 main.fol:49:13 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 10.50 3 glyph(s) "4 s"
+          shape (0.00, 254.96) M(127.56, 0.00) L(127.56, 71.70) stroke #7a7a7aff 0.40 Butt Miter main.fol:11:2
+      box (0.00, 450.60) 342.99 × 52.70 main.fol:53:2 baselines 14.30..49.69
+        box (0.00, 0.00) 342.99 × 19.77 main.fol:54:1 baselines 14.30..14.30 keep penalty 10000
+          text (0.00, 14.30) SourceSerif4-Bold 12.60 w 152.47 24 glyph(s) "Across the margin column"
+        box (0.00, 24.27) 342.99 × 28.43 main.fol:56:1 baselines 10.57..25.41
+          text (0.00, 10.57) SourceSerif4-Regular 9.00 w 342.99 88 glyph(s) "This block takes in the margin column, and so does the table in it, on a right-hand page"
+          text (0.00, 25.41) SourceSerif4-Regular 9.00 w 92.25 22 glyph(s) "and on a left-hand one."
+page 2 419.53 × 595.28, 58 line(s)
+  box (119.06, 45.35) 255.12 × 504.57 main.fol:1:2 baselines 16.62..334.16
+    box (0.00, 0.00) 255.12 × 340.67 main.fol:1:2 baselines 16.62..334.16
+      box (-87.87, 0.00) 342.99 × 340.67 main.fol:53:2 baselines 16.62..334.16
+        box (0.00, 0.00) 342.99 × 65.62 main.fol:58:2 baselines 16.62..55.30
+          shape (0.00, 0.00) M(1.35, 1.45) C(2.03, 0.80)(2.96, 0.40)(4.00, 0.40) L(338.99, 0.40) C(340.03, 0.40)(340.97, 0.80)(341.64, 1.45) stroke #000000ff 0.80 Butt Miter main.fol:58:2
+          shape (0.00, 0.00) M(341.64, 1.45) C(342.32, 2.11)(342.74, 3.01)(342.74, 4.00) L(342.74, 61.62) C(342.74, 62.61)(342.32, 63.51)(341.64, 64.16) stroke #7a7a7aff 0.50 Butt Miter main.fol:58:2
+          shape (0.00, 0.00) M(341.64, 64.16) C(340.97, 64.81)(340.03, 65.22)(338.99, 65.22) L(4.00, 65.22) C(2.96, 65.22)(2.03, 64.81)(1.35, 64.16) stroke #000000ff 0.80 Butt Miter main.fol:58:2
+          shape (0.00, 0.00) M(1.35, 64.16) C(0.67, 63.51)(0.25, 62.61)(0.25, 61.62) L(0.25, 4.00) C(0.25, 3.01)(0.67, 2.11)(1.35, 1.45) stroke #7a7a7aff 0.50 Butt Miter main.fol:58:2
+          box (3.50, 3.80) 215.71 × 19.34 main.fol:59:5 baselines 12.82..12.82
+            box (4.50, 2.25) 206.71 × 14.84 main.fol:59:5 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 34.70 8 glyph(s) "Quantity"
+          box (219.21, 3.80) 41.29 × 19.34 main.fol:59:16 baselines 12.82..12.82
+            box (4.50, 2.25) 32.29 × 14.84 main.fol:59:16 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 17.33 4 glyph(s) "Unit"
+          box (260.50, 3.80) 41.75 × 19.34 main.fol:59:23 baselines 12.82..12.82
+            box (4.50, 2.25) 32.75 × 14.84 main.fol:59:23 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 32.75 7 glyph(s) "Reading"
+          shape (3.50, 22.94) M(0.00, 0.00) L(335.99, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:58:2
+          box (3.50, 23.14) 215.71 × 19.34 main.fol:61:5 baselines 12.82..12.82
+            box (4.50, 2.25) 206.71 × 14.84 main.fol:61:5 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 206.71 50 glyph(s) "Length of the string between the clamp and the bob"
+          box (219.21, 23.14) 41.29 × 19.34 main.fol:61:58 baselines 12.82..12.82
+            box (4.50, 2.25) 32.29 × 14.84 main.fol:61:58 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 27.84 6 glyph(s) "metres"
+          box (260.50, 23.14) 41.75 × 19.34 main.fol:61:67 baselines 12.82..12.82
+            box (4.50, 2.25) 32.75 × 14.84 main.fol:61:67 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 16.20 4 glyph(s) "1.24"
+          box (3.50, 42.48) 215.71 × 19.34 main.fol:62:5 baselines 12.82..12.82
+            box (4.50, 2.25) 206.71 × 14.84 main.fol:62:5 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 75.69 18 glyph(s) "Time of ten swings"
+          box (219.21, 42.48) 41.29 × 19.34 main.fol:62:26 baselines 12.82..12.82
+            box (4.50, 2.25) 32.29 × 14.84 main.fol:62:26 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 32.29 7 glyph(s) "seconds"
+          box (260.50, 42.48) 41.75 × 19.34 main.fol:62:36 baselines 12.82..12.82
+            box (4.50, 2.25) 32.75 × 14.84 main.fol:62:36 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 16.20 4 glyph(s) "22.3"
+        box (0.00, 74.62) 342.99 × 101.54 main.fol:65:2 baselines 10.57..88.02
+          box (0.00, 1.25) 342.99 × 100.30 main.fol:65:2 baselines 9.32..86.77
+            box (0.00, 0.00) 162.99 × 100.30 baselines 9.32..97.28
+              box (0.00, 0.00) 162.99 × 100.30 baselines 9.32..97.28
+                box (0.00, 0.00) 162.99 × 100.30 baselines 9.32..97.28
+                  box (0.00, 0.00) 162.99 × 28.43 main.fol:66:1 baselines 9.32..24.16
+                    text (0.00, 9.32) SourceSerif4-Regular 9.00 w 162.99 41 glyph(s) "A column set in the block is as wide, and"
+                    text (0.00, 24.16) SourceSerif4-Regular 9.00 w 162.99 43 glyph(s) "a table in its columns as wide as they are."
+                  box (0.00, 37.43) 162.99 × 40.28 main.fol:68:2 baselines 13.62..32.96
+                    shape (0.00, 0.00) M(0.00, 0.40) L(162.99, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:68:2
+                    shape (0.00, 0.00) M(0.00, 39.88) L(162.99, 39.88) stroke #000000ff 0.80 Butt Miter main.fol:68:2
+                    box (0.00, 0.80) 32.27 × 19.34 main.fol:69:5 baselines 12.82..12.82
+                      box (4.50, 2.25) 23.27 × 14.84 main.fol:69:5 baselines 10.57..10.57
+                        text (0.00, 10.57) SourceSerif4-Regular 9.00 w 23.27 5 glyph(s) "Angle"
+                    box (32.27, 0.80) 31.48 × 19.34 main.fol:69:13 baselines 12.82..12.82
+                      box (4.50, 2.25) 22.48 × 14.84 main.fol:69:13 baselines 10.57..10.57
+                        text (0.00, 10.57) SourceSerif4-Regular 9.00 w 22.48 5 glyph(s) "Force"
+                    box (0.00, 20.14) 32.27 × 19.34 main.fol:70:5 baselines 12.82..12.82
+                      box (4.50, 2.25) 23.27 × 14.84 main.fol:70:5 baselines 10.57..10.57
+                        text (0.00, 10.57) SourceSerif4-Regular 9.00 w 11.95 3 glyph(s) "10°"
+                    box (32.27, 20.14) 31.48 × 19.34 main.fol:70:11 baselines 12.82..12.82
+                      box (4.50, 2.25) 22.48 × 14.84 main.fol:70:11 baselines 10.57..10.57
+                        text (0.00, 10.57) SourceSerif4-Regular 9.00 w 20.41 5 glyph(s) "1.7 N"
+                  box (0.00, 86.71) 162.99 × 13.59 main.fol:73:2 baselines 10.57..10.57
+                    box (0.00, 1.25) 162.99 × 12.34 main.fol:73:2 baselines 9.32..9.32
+                      box (0.00, 0.00) 75.83 × 12.34 baselines 9.32..9.32
+                        box (0.00, 0.00) 75.83 × 12.34 baselines 9.32..9.32
+                          box (0.00, 0.00) 75.83 × 12.34 baselines 9.32..9.32
+                            box (0.00, 0.00) 75.83 × 12.34 main.fol:74:1 baselines 9.32..9.32
+                              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 71.85 18 glyph(s) "A set in a column."
+            box (180.00, 0.00) 162.99 × 89.78 baselines 13.62..86.77
+              box (0.00, 0.00) 162.99 × 89.78 baselines 13.62..86.77
+                box (0.00, 0.00) 162.99 × 89.78 baselines 13.62..86.77
+                  box (0.00, 0.00) 162.99 × 42.02 main.fol:73:2 baselines 13.62..39.00
+                    box (0.00, 0.00) 162.99 × 42.02 main.fol:73:2 baselines 13.62..39.00
+                      box (0.00, 0.00) 75.83 × 40.28 baselines 13.62..32.96
+                        box (0.00, 0.00) 75.83 × 40.28 baselines 13.62..32.96
+                          box (0.00, 0.00) 75.83 × 40.28 baselines 13.62..32.96
+                            box (0.00, 0.00) 75.83 × 40.28 main.fol:76:2 baselines 13.62..32.96
+                              shape (0.00, 0.00) M(0.00, 0.40) L(75.83, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:76:2
+                              shape (0.00, 0.00) M(0.00, 39.88) L(75.83, 39.88) stroke #000000ff 0.80 Butt Miter main.fol:76:2
+                              box (0.00, 0.80) 14.98 × 19.34 main.fol:77:5 baselines 12.82..12.82
+                                box (4.50, 2.25) 5.98 × 14.84 main.fol:77:5 baselines 10.57..10.57
+                                  text (0.00, 10.57) SourceSerif4-Regular 9.00 w 5.98 1 glyph(s) "A"
+                              box (14.98, 0.80) 14.66 × 19.34 main.fol:77:9 baselines 12.82..12.82
+                                box (4.50, 2.25) 5.66 × 14.84 main.fol:77:9 baselines 10.57..10.57
+                                  text (0.00, 10.57) SourceSerif4-Regular 9.00 w 5.66 1 glyph(s) "B"
+                              box (0.00, 20.14) 14.98 × 19.34 main.fol:78:5 baselines 12.82..12.82
+                                box (4.50, 2.25) 5.98 × 14.84 main.fol:78:5 baselines 10.57..10.57
+                                  text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "1"
+                              box (14.98, 20.14) 14.66 × 19.34 main.fol:78:9 baselines 12.82..12.82
+                                box (4.50, 2.25) 5.66 × 14.84 main.fol:78:9 baselines 10.57..10.57
+                                  text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "2"
+                      box (87.17, 0.00) 75.83 × 42.02 baselines 9.32..39.00
+                        box (0.00, 0.00) 75.83 × 42.02 baselines 9.32..39.00
+                          box (0.00, 0.00) 75.83 × 42.02 baselines 9.32..39.00
+                            box (0.00, 0.00) 75.83 × 42.02 main.fol:81:1 baselines 9.32..39.00
+                              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 75.83 17 glyph(s) "Its second column"
+                              text (0.00, 24.16) SourceSerif4-Regular 9.00 w 75.83 17 glyph(s) "holds text of its"
+                              text (0.00, 39.00) SourceSerif4-Regular 9.00 w 19.97 4 glyph(s) "own."
+                  box (0.00, 46.52) 162.99 × 43.27 main.fol:84:1 baselines 10.57..40.25
+                    text (0.00, 10.57) SourceSerif4-Regular 9.00 w 162.99 41 glyph(s) "The outer set goes on after the inner one,"
+                    text (0.00, 25.41) SourceSerif4-Regular 9.00 w 162.99 37 glyph(s) "with enough text for two columns that"
+                    text (0.00, 40.25) SourceSerif4-Regular 9.00 w 121.52 31 glyph(s) "stand side by side on the page."
+            shape (0.00, 0.00) M(171.50, 0.00) L(171.50, 100.30) stroke #7a7a7aff 0.40 Butt Miter main.fol:65:2
+        box (0.00, 185.16) 342.99 × 155.51 main.fol:87:2 baselines 13.62..149.00
+          shape (0.00, 0.00) M(0.00, 0.40) L(342.99, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:87:2
+          box (0.00, 0.80) 27.92 × 19.34 main.fol:88:5 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:88:5 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 18.92 5 glyph(s) "Trial"
+          box (27.92, 0.80) 37.40 × 19.34 main.fol:88:13 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:88:13 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 28.40 6 glyph(s) "Length"
+          box (65.32, 0.80) 29.82 × 19.34 main.fol:88:22 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:88:22 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 20.82 4 glyph(s) "Time"
+          box (95.14, 0.80) 96.33 × 19.34 main.fol:88:29 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:88:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 26.24 6 glyph(s) "Period"
+          shape (0.00, 19.94) M(0.00, 0.00) L(342.99, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:87:2
+          box (0.00, 20.14) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "1"
+          box (27.92, 20.14) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "11"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 20.14) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "21"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 20.14) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "1"
+          box (87.87, 189.31) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "1\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "1"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 39.48) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "2"
+          box (27.92, 39.48) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "12"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 39.48) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "22"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 39.48) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "2"
+          box (87.87, 209.14) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "2\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "2"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 58.82) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "3"
+          box (27.92, 58.82) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "13"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 58.82) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "23"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 58.82) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "3"
+          box (87.87, 228.96) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "3\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "3"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 78.16) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "4"
+          box (27.92, 78.16) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "14"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 78.16) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "24"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 78.16) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "4"
+          box (87.87, 248.79) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "4\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "4"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 97.50) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "5"
+          box (27.92, 97.50) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "15"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 97.50) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "25"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 97.50) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "5"
+          box (87.87, 268.61) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "5\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "5"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 116.83) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "6"
+          box (27.92, 116.83) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "16"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 116.83) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "26"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 116.83) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "6"
+          box (87.87, 288.44) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "6\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "6"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 136.17) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "7"
+          box (27.92, 136.17) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "17"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 136.17) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "27"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 136.17) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "7"
+          box (87.87, 308.26) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "7\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "7"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+    shape (0.00, 371.47) M(0.00, 0.00) L(85.04, 0.00) stroke #000000ff 0.50 Butt Miter
+page 3 419.53 × 595.28, 36 line(s)
+  box (45.35, 45.35) 255.12 × 504.57 main.fol:1:2 baselines 12.82..186.88
+    box (0.00, 0.00) 255.12 × 194.19 main.fol:1:2 baselines 12.82..186.88
+      box (0.00, 0.00) 342.99 × 194.19 main.fol:53:2 baselines 12.82..186.88
+        box (0.00, 0.00) 342.99 × 194.19 main.fol:87:2 baselines 12.82..186.88
+          shape (0.00, 0.00) M(0.00, 193.79) L(342.99, 193.79) stroke #000000ff 0.80 Butt Miter main.fol:87:2
+          box (0.00, 0.00) 27.92 × 19.34 main.fol:88:5 baselines 12.82..12.82 artifact
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:88:5 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 18.92 5 glyph(s) "Trial"
+          box (27.92, 0.00) 37.40 × 19.34 main.fol:88:13 baselines 12.82..12.82 artifact
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:88:13 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 28.40 6 glyph(s) "Length"
+          box (65.32, 0.00) 29.82 × 19.34 main.fol:88:22 baselines 12.82..12.82 artifact
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:88:22 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 20.82 4 glyph(s) "Time"
+          box (95.14, 0.00) 96.33 × 19.34 main.fol:88:29 baselines 12.82..12.82 artifact
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:88:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 26.24 6 glyph(s) "Period"
+          shape (0.00, 19.14) M(0.00, 0.00) L(342.99, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:87:2
+          box (0.00, 19.34) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "8"
+          box (27.92, 19.34) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "18"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 19.34) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "28"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 19.34) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "8"
+          box (0.00, 334.83) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "8\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "8"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 38.68) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "9"
+          box (27.92, 38.68) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "19"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 38.68) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "29"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 38.68) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "9"
+          box (0.00, 354.65) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "9\u{a0}"
+              text (4.62, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (21.40, 8.73) SourceSerif4-Regular 7.20 w 3.60 1 glyph(s) "9"
+              text (25.00, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 58.02) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "10"
+          box (27.92, 58.02) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 58.02) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "30"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 58.02) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 6.30 2 glyph(s) "10"
+          box (0.00, 374.47) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 7.77 3 glyph(s) "10\u{a0}"
+              text (7.77, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (24.55, 8.73) SourceSerif4-Regular 7.20 w 7.20 2 glyph(s) "10"
+              text (31.75, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 77.36) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "11"
+          box (27.92, 77.36) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "21"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 77.36) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "31"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 77.36) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 6.30 2 glyph(s) "11"
+          box (0.00, 394.30) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 7.77 3 glyph(s) "11\u{a0}"
+              text (7.77, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (24.55, 8.73) SourceSerif4-Regular 7.20 w 7.20 2 glyph(s) "11"
+              text (31.75, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 96.69) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "12"
+          box (27.92, 96.69) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "22"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 96.69) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "32"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 96.69) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 6.30 2 glyph(s) "12"
+          box (0.00, 414.12) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 7.77 3 glyph(s) "12\u{a0}"
+              text (7.77, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (24.55, 8.73) SourceSerif4-Regular 7.20 w 7.20 2 glyph(s) "12"
+              text (31.75, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 116.03) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "13"
+          box (27.92, 116.03) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "23"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 116.03) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "33"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 116.03) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 6.30 2 glyph(s) "13"
+          box (0.00, 433.95) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 7.77 3 glyph(s) "13\u{a0}"
+              text (7.77, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (24.55, 8.73) SourceSerif4-Regular 7.20 w 7.20 2 glyph(s) "13"
+              text (31.75, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 135.37) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "14"
+          box (27.92, 135.37) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "24"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 135.37) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "34"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 135.37) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 6.30 2 glyph(s) "14"
+          box (0.00, 453.77) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 7.77 3 glyph(s) "14\u{a0}"
+              text (7.77, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (24.55, 8.73) SourceSerif4-Regular 7.20 w 7.20 2 glyph(s) "14"
+              text (31.75, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 154.71) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "15"
+          box (27.92, 154.71) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "25"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 154.71) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "35"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 154.71) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 6.30 2 glyph(s) "15"
+          box (0.00, 473.60) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 7.77 3 glyph(s) "15\u{a0}"
+              text (7.77, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (24.55, 8.73) SourceSerif4-Regular 7.20 w 7.20 2 glyph(s) "15"
+              text (31.75, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+          box (0.00, 174.05) 27.92 × 19.34 main.fol:91:7 baselines 12.82..12.82
+            box (4.50, 2.25) 18.92 × 14.84 main.fol:91:8 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "16"
+          box (27.92, 174.05) 37.40 × 19.34 main.fol:91:12 baselines 12.82..12.82
+            box (4.50, 2.25) 28.40 × 14.84 main.fol:91:12 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 7.20 2 glyph(s) "0."
+              text (7.20, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "26"
+              text (16.20, 10.57) SourceSerif4-Regular 9.00 w 10.21 2 glyph(s) " m"
+          box (65.32, 174.05) 29.82 × 19.34 main.fol:91:28 baselines 12.82..12.82
+            box (4.50, 2.25) 20.82 × 14.84 main.fol:91:29 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "36"
+              text (9.00, 10.57) SourceSerif4-Regular 9.00 w 6.00 2 glyph(s) " s"
+          box (95.14, 174.05) 96.33 × 19.34 main.fol:91:42 baselines 12.82..12.82
+            box (4.50, 2.25) 87.33 × 14.84 main.fol:91:42 baselines 10.57..10.57
+              text (0.00, 10.57) SourceSerif4-Regular 9.00 w 81.03 20 glyph(s) "A period with a note"
+              text (81.03, 8.37) SourceSerif4-Regular 6.30 w 6.30 2 glyph(s) "16"
+          box (0.00, 493.42) 255.12 × 11.14 main.fol:91:63 baselines 8.73..8.73
+            box (0.00, 0.00) 255.12 × 11.14 main.fol:91:72 baselines 8.73..8.73
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 7.77 3 glyph(s) "16\u{a0}"
+              text (7.77, 8.73) SourceSerif4-Regular 7.20 w 16.78 5 glyph(s) "Note "
+              text (24.55, 8.73) SourceSerif4-Regular 7.20 w 7.20 2 glyph(s) "16"
+              text (31.75, 8.73) SourceSerif4-Regular 7.20 w 41.97 15 glyph(s) ", in the table."
+    shape (0.00, 331.83) M(0.00, 0.00) L(85.04, 0.00) stroke #000000ff 0.50 Butt Miter
+page 4 419.53 × 595.28, 15 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 13.05..81.43
+    box (0.00, 0.00) 328.82 × 88.74 main.fol:1:2 baselines 13.05..81.43
+      box (0.00, 0.00) 328.82 × 88.74 main.fol:96:2 baselines 13.05..81.43
+        box (0.00, 0.00) 328.82 × 88.74 main.fol:96:2 baselines 13.05..81.43
+          box (0.00, 0.00) 102.05 × 47.66 baselines 13.05..41.15
+            box (0.00, 0.00) 102.05 × 47.66 baselines 13.05..41.15
+              box (0.00, 0.00) 102.05 × 47.66 baselines 13.05..41.15
+                box (0.00, 0.00) 102.05 × 18.52 main.fol:97:1 baselines 13.05..13.05 keep penalty 10000
+                  text (0.00, 13.05) SourceSerif4-Bold 12.60 w 50.48 8 glyph(s) "Glossary"
+                box (0.00, 27.52) 102.05 × 20.14 main.fol:99:2 baselines 13.62..13.62
+                  shape (0.00, 0.00) M(0.00, 0.40) L(102.05, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:99:2
+                  box (0.00, 0.80) 37.55 × 19.34 main.fol:100:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.55 × 14.84 main.fol:100:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 21.31 4 glyph(s) "Term"
+                  box (37.55, 0.80) 39.24 × 19.34 main.fol:100:12 baselines 12.82..12.82
+                    box (4.50, 2.25) 30.24 × 14.84 main.fol:100:12 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 17.33 4 glyph(s) "Unit"
+          box (113.39, 0.00) 102.05 × 39.48 baselines 12.82..32.16
+            box (0.00, 0.00) 102.05 × 39.48 baselines 12.82..32.16
+              box (0.00, 0.00) 102.05 × 39.48 baselines 12.82..32.16
+                box (0.00, 0.00) 102.05 × 39.48 main.fol:99:2 baselines 12.82..32.16
+                  shape (0.00, 0.00) M(0.00, 39.08) L(102.05, 39.08) stroke #000000ff 0.80 Butt Miter main.fol:99:2
+                  box (0.00, 0.00) 37.55 × 19.34 main.fol:101:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.55 × 14.84 main.fol:101:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 22.48 5 glyph(s) "Force"
+                  box (37.55, 0.00) 39.24 × 19.34 main.fol:101:13 baselines 12.82..12.82
+                    box (4.50, 2.25) 30.24 × 14.84 main.fol:101:13 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 30.24 6 glyph(s) "newton"
+                  box (0.00, 19.34) 37.55 × 19.34 main.fol:102:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.55 × 14.84 main.fol:102:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 28.55 6 glyph(s) "Energy"
+                  box (37.55, 19.34) 39.24 × 19.34 main.fol:102:14 baselines 12.82..12.82
+                    box (4.50, 2.25) 30.24 × 14.84 main.fol:102:14 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 19.86 5 glyph(s) "joule"
+          box (0.00, 47.66) 328.82 × 20.94 baselines 13.62..13.62
+            box (0.00, 0.00) 328.82 × 20.94 baselines 13.62..13.62
+              box (0.00, 0.00) 328.82 × 20.94 baselines 13.62..13.62
+                box (0.00, 0.00) 328.82 × 20.94 main.fol:105:2 baselines 13.62..13.62
+                  shape (0.00, 0.00) M(0.00, 0.40) L(328.82, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:105:2
+                  shape (0.00, 0.00) M(0.00, 20.54) L(328.82, 20.54) stroke #000000ff 0.80 Butt Miter main.fol:105:2
+                  box (0.00, 0.80) 100.51 × 19.34 main.fol:106:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 91.51 × 14.84 main.fol:106:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 91.51 23 glyph(s) "A table across the page"
+                  box (100.51, 0.80) 69.98 × 19.34 main.fol:106:31 baselines 12.82..12.82
+                    box (4.50, 2.25) 60.98 × 14.84 main.fol:106:31 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 60.98 15 glyph(s) "with two tracks"
+          box (0.00, 68.60) 102.05 × 20.14 baselines 13.62..13.62
+            box (0.00, 0.00) 102.05 × 20.14 baselines 13.62..13.62
+              box (0.00, 0.00) 102.05 × 20.14 baselines 13.62..13.62
+                box (0.00, 0.00) 102.05 × 20.14 main.fol:109:2 baselines 13.62..13.62
+                  shape (0.00, 0.00) M(0.00, 0.40) L(102.05, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:109:2
+                  box (0.00, 0.80) 37.50 × 19.34 main.fol:110:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.50 × 14.84 main.fol:110:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 21.31 4 glyph(s) "Term"
+                  box (37.50, 0.80) 44.41 × 19.34 main.fol:110:12 baselines 12.82..12.82
+                    box (4.50, 2.25) 35.41 × 14.84 main.fol:110:12 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 17.33 4 glyph(s) "Unit"
+          box (113.39, 68.60) 102.05 × 19.34 baselines 12.82..12.82
+            box (0.00, 0.00) 102.05 × 19.34 baselines 12.82..12.82
+              box (0.00, 0.00) 102.05 × 19.34 baselines 12.82..12.82
+                box (0.00, 0.00) 102.05 × 19.34 main.fol:109:2 baselines 12.82..12.82
+                  box (0.00, 0.00) 37.50 × 19.34 main.fol:111:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.50 × 14.84 main.fol:111:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 25.16 5 glyph(s) "Power"
+                  box (37.50, 0.00) 44.41 × 19.34 main.fol:111:13 baselines 12.82..12.82
+                    box (4.50, 2.25) 35.41 × 14.84 main.fol:111:13 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 17.24 4 glyph(s) "watt"
+          box (226.77, 68.60) 102.05 × 20.14 baselines 12.82..12.82
+            box (0.00, 0.00) 102.05 × 20.14 baselines 12.82..12.82
+              box (0.00, 0.00) 102.05 × 20.14 baselines 12.82..12.82
+                box (0.00, 0.00) 102.05 × 20.14 main.fol:109:2 baselines 12.82..12.82
+                  shape (0.00, 0.00) M(0.00, 19.74) L(102.05, 19.74) stroke #000000ff 0.80 Butt Miter main.fol:109:2
+                  box (0.00, 0.00) 37.50 × 19.34 main.fol:112:5 baselines 12.82..12.82
+                    box (4.50, 2.25) 28.50 × 14.84 main.fol:112:5 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 28.50 6 glyph(s) "Charge"
+                  box (37.50, 0.00) 44.41 × 19.34 main.fol:112:14 baselines 12.82..12.82
+                    box (4.50, 2.25) 35.41 × 14.84 main.fol:112:14 baselines 10.57..10.57
+                      text (0.00, 10.57) SourceSerif4-Regular 9.00 w 35.41 7 glyph(s) "coulomb"

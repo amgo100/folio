@@ -203,6 +203,13 @@ pub struct GridLayout {
     /// The width of the grid's content box, which its tracks were sized in
     /// and may leave part of.
     pub width: Abs,
+    /// How much further right the grid's content box starts than the flow
+    /// of the body puts it: in a region narrower than its body, such as a
+    /// column of a column set, where the blocks around the grid are placed
+    /// again (D-1955-1); zero elsewhere.
+    pub dx: Abs,
+    /// Whether it is set in such a region.
+    pub narrowed: bool,
     /// The width of each column.
     pub columns: EcoVec<Abs>,
     /// Where each column starts, from the left of the grid's content box.
@@ -491,6 +498,8 @@ impl Measurer<'_> {
             location: grid.location,
             span: grid.span,
             width,
+            dx: Abs::zero(),
+            narrowed: false,
             columns: columns.into_iter().collect(),
             offsets,
             places: places.into_iter().collect(),

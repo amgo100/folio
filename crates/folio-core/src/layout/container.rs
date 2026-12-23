@@ -7,11 +7,12 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Target, Value,
+    Abs, ChildFlow, LayoutContainer, Location, Name, QualifiedName, Registered, Target, Value,
 };
 use folio_syntax::Span;
 
 use super::flow::Flow;
+use super::grid::MeasureCx;
 use super::master::BreakBefore;
 use crate::component::ComponentHost;
 use crate::style::{ComputedStyle, PropId, Properties, Styled};
@@ -23,8 +24,9 @@ pub(crate) struct Containers {
     list: Vec<Host>,
     /// The build's properties, which containers read values of.
     props: Option<Arc<Properties>>,
-    /// The named page masters whose page opens one for the body (#1120).
-    masters: EcoVec<EcoString>,
+    /// The page masters whose page opens one for the body (#1120), the
+    /// default's `None`, each with the container and the page's style.
+    masters: Vec<(Option<EcoString>, usize, Value, ComputedStyle)>,
     /// Whether the build's layout only measures: for Word and PowerPoint,
     /// which set their own pages.
     measures_only: bool,
@@ -66,14 +68,21 @@ impl Containers {
         let mut containers = Self {
             list,
             props: Some(props.clone()),
-            masters: EcoVec::new(),
+            masters: Vec::new(),
             measures_only: matches!(target, Target::Docx | Target::Pptx),
         };
         // A later page's style, on the right, as the page builder reads it.
-        for name in styled.masters.iter().filter_map(|m| m.name.as_ref()) {
-            let page = &styled.master(Some(name), false, false).page;
-            if !containers.masters.contains(name) && containers.find(page, props).is_some() {
-                containers.masters.push(name.clone());
+        let names = styled.masters.iter().filter_map(|m| m.name.as_ref());
+        for name in std::iter::once(None).chain(names.map(Some)) {
+            if containers.masters.iter().any(|(n, ..)| n.as_ref() == name) {
+                continue;
+            }
+            let page = &styled
+                .master(name.map(EcoString::as_str), false, false)
+                .page;
+            if let Some((index, trigger)) = containers.find(page, props) {
+                let master = (name.cloned(), index, trigger, page.clone());
+                containers.masters.push(master);
             }
         }
         containers
@@ -83,7 +92,39 @@ impl Containers {
     /// master whose page opens a container, which the block's content is
     /// then laid out in (#1120).
     pub(super) fn opens_on(&self, before: &BreakBefore) -> bool {
-        matches!(before, BreakBefore::Named(name) if self.masters.contains(name))
+        matches!(before, BreakBefore::Named(name) if self.on_master(Some(name)).is_some())
+    }
+
+    /// The container the page of master `name` opens for the body (`None`
+    /// for the default master), with its trigger's value and the page's
+    /// style (#1120).
+    pub(super) fn on_master(
+        &self,
+        name: Option<&EcoString>,
+    ) -> Option<(usize, &Value, &ComputedStyle)> {
+        self.masters
+            .iter()
+            .find(|(n, ..)| n.as_ref() == name)
+            .map(|(_, index, trigger, style)| (*index, trigger, style))
+    }
+
+    /// The width container `index`, opened by `trigger` on an element at
+    /// `location` of `style`, sets its flow's blocks at in a content box
+    /// `width` wide (`LayoutContainer::flow_width`), where that is
+    /// narrower.
+    pub(super) fn flow_width(
+        &self,
+        index: usize,
+        trigger: &Value,
+        location: Location,
+        style: &ComputedStyle,
+        width: Abs,
+    ) -> Option<Abs> {
+        let cx = MeasureCx::values(self, index, style);
+        let flow = ChildFlow::new(location, trigger.clone(), 0);
+        self.get(index)?
+            .flow_width(&flow, width, &cx)
+            .filter(|w| w.to_pt().is_finite() && *w >= Abs::zero() && *w < width)
     }
 
     /// The container an element with `style` opens, with the computed
