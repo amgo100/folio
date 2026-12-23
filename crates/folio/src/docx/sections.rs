@@ -354,6 +354,7 @@ pub(super) fn begin(cx: &mut Cx<'_>, root: &TextBlock) {
     if first == Some(&true) {
         cx.sections.one = vec![true];
         use_master(cx);
+        note_body(cx, cx.width);
         cx.sections.changes.push(Change {
             from: cx.drafts.len(),
             master: None,
@@ -460,16 +461,17 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
         note_body(cx, cx.width);
     }
     let outer = body_at(cx, from);
-    let floats = |b: &TextBlock| super::drawing::float_kind(cx, b).is_some();
-    let floated = floats(block);
-    // Layout starts no page of another master for what is in a cell, a float
-    // or a note.
-    let paged = !cx.note_style
+    let float = super::drawing::float_kind(cx, block);
+    let in_flow = !cx.note_style
         && cx.cell.1 == 0
         && cx.render.floats.open == 0
-        && !floated
+        && !(cx.enclosing.iter()).any(|b| b.margin || super::drawing::float_kind(cx, b).is_some());
+    // Layout starts no page of another master for what is in a cell, a
+    // float, a note or a column set.
+    let paged = in_flow
+        && float.is_none()
         && !block.margin
-        && !cx.enclosing.iter().any(|b| b.margin || floats(b));
+        && !(cx.enclosing.iter()).any(|b| column_set(props, &b.style).is_some());
     match block.style.value(props, props.builtin("break-before")) {
         Some(Value::Call(..)) if paged => {
             if let Some(master) = self::named(props, block) {
@@ -499,8 +501,23 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
     }
     let set = !cx.note_style && cx.cell.1 == 0 && enter_set(cx, block);
     if set || named {
-        note_body(cx, cx.width);
-    } else if floated
+        // Layout takes the padding of a set, and of the blocks around it,
+        // off before it makes the columns, and off a body once.
+        let shared = match (set, current_columns(cx)) {
+            (true, Some(columns)) => {
+                let inset = |b: &TextBlock| {
+                    let inset = super::body::block_box(props, b).inset();
+                    inset.left + inset.right
+                };
+                let around = cx.enclosing.iter().map(|b| inset(b));
+                let padding = around.fold(inset(block), |sum, inset| sum + inset);
+                padding * (f64::from(columns.count - 1) / f64::from(columns.count))
+            }
+            _ => Abs::zero(),
+        };
+        note_body(cx, cx.width + shared);
+    } else if in_flow
+        && matches!(float, Some(super::drawing::FloatKind::Placed))
         && current_columns(cx).is_some()
         && matches!(
             block.style.value(props, props.builtin("float-area")),

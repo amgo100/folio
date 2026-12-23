@@ -170,6 +170,59 @@ fn a_grid_in_columns_is_as_wide_as_its_column() {
     }
 }
 
+/// In the one column of a page whose columns are too short for a set, a
+/// table is as wide as the body; in a set, one that names another page
+/// master stays in its column, as does one in a figure beside its text; and
+/// one in a figure set across a page's columns stays in the cell it is in.
+#[test]
+fn a_grid_beside_columns_keeps_to_its_place() {
+    let widths = |styles: &str, text: &str| {
+        let mut world = world(styles, text);
+        world
+            .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
+            .unwrap();
+        let (document, _, _) = compile(&world);
+        assert_eq!(document.matches("w:orient").count(), 0, "{document}");
+        (tables(&document).into_iter().map(columns)).collect::<Vec<_>>()
+    };
+    let grid = |class: &str| {
+        format!("#grid(class: \"{class}\", column-tracks: (1fr, 1fr))[\n | Length | Period |\n]\n")
+    };
+    let sum = |widths: &[Vec<u32>]| widths[0].iter().sum::<u32>();
+    let short = widths(
+        "page { columns: 2; column-gap: 10mm; column-min-lines: 12; }\n",
+        &grid("own"),
+    );
+    assert!(sum(&short).abs_diff(9071) <= 4, "{short:?}");
+    let set = "section.set { columns: 2; column-gap: 10mm; }\n\
+               page.landscape { page-size: A4 landscape; }\n\
+               grid.wide { break-before: page(landscape); }\n\
+               figure.beside { placement: wrap; float-area: page; width: 100%; }\n\
+               figure.across { placement: top; float-area: page; }\n";
+    let inside = |body: &str| widths(set, &format!("#section(class: \"set\")[\n{body}\n]\n"));
+    // Of 160 mm less the padding: columns of (160 - 20 - 10) / 2 mm.
+    let padded = widths(
+        "section.set { columns: 2; column-gap: 10mm; padding: 0pt 10mm; }\n",
+        &format!("#section(class: \"set\")[\n{}\n]\n", grid("own")),
+    );
+    assert!(padded[0][0].abs_diff(1843) <= 4, "{padded:?}");
+    let named = inside(&grid("wide"));
+    assert!(sum(&named).abs_diff(4252) <= 4, "{named:?}");
+    let beside = inside(&format!(
+        "#figure(class: \"beside\")[\n{}]\n\nText.",
+        grid("own")
+    ));
+    assert!(sum(&beside) <= 4256, "{beside:?}");
+    let cell = inside(&format!(
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[Outer]\n#cell[#figure(class: \"across\")[\n{}]]\n]",
+        grid("own")
+    ));
+    // The outer table's columns come first, then the inner one's.
+    let cell = cell.concat();
+    assert_eq!(cell.len(), 4, "{cell:?}");
+    assert!(cell[2] + cell[3] <= cell[1], "{cell:?}");
+}
+
 /// A grid in another's cell starts no page there, whatever master it names:
 /// it stays as wide as its cell.
 #[test]
