@@ -531,6 +531,47 @@ fn notes_moved_to_a_page_of_another_master_are_as_a_fresh_cache_sets_them() {
     }
 }
 
+/// A footnote that continues on pages of other masters (SPEC §7.8,
+/// D-1967-1): an edit of its start that moves where it continues gives the
+/// pages a fresh cache does, and one that leaves that alone keeps the pages
+/// after.
+#[test]
+fn notes_continued_on_a_page_of_another_master_are_as_a_fresh_cache_sets_them() {
+    let words = |word: &str, n: usize| format!("{word} ").repeat(n);
+    let main = format!(
+        "#section(class: \"wide\")[\nAnchor#footnote[Long {}] here.\n]\n\n\
+         #section(class: \"plain\")[\nLanding here.\n\n{}\n]\n",
+        words("Some note text.", 230),
+        words("Some body text.", 600),
+    );
+    let sheet = format!(
+        "{SHEET}page.wide {{ page-size: A5 landscape; }}\n\
+         section.wide {{ break-before: page(wide); }}\n\
+         section.plain {{ break-before: page(default); }}\n"
+    );
+    let (mut world, _) = counted(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let cache = folio::layout::PageCache::new();
+    let start = paginate(&world, &cache);
+    assert!(start.pages.len() > 3, "{}", start.pages.len());
+    let at = find(&main, "Long ").end;
+    let more = words("filling", 40);
+    for (from, to, same) in [
+        ("", more.as_str(), false),
+        (more.as_str(), "", true),
+        // A word as wide as the one it takes the place of.
+        ("Some", "Same", true),
+        ("Same", "Some", true),
+    ] {
+        world
+            .edit_source("main.fol", at..at + from.len(), to)
+            .unwrap();
+        let pages = paginate(&world, &cache);
+        assert_eq!(pages, paginate(&world, &folio::layout::PageCache::new()));
+        assert_eq!(pages.hashes[1] == start.hashes[1], same, "{to}");
+    }
+}
+
 /// A heading or list item at a file's top level that uses none of the
 /// file's variables is evaluated by a query of its own (#622): a word
 /// edited in another paragraph re-evaluates the file, but not the items

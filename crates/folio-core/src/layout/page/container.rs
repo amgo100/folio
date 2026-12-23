@@ -1235,6 +1235,7 @@ fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
         item,
         line,
         width,
+        start: 0,
         band,
         container,
         slots: EcoVec::new(),
@@ -1252,6 +1253,7 @@ mod tests {
             item: 2,
             line: 1,
             width: Abs::pt(120.5),
+            start: 0,
             band: EcoVec::new(),
             container: Some(ContainerState::new(
                 EcoVec::from([FlowPosition::new(EcoVec::from([4, 5]))]),
@@ -1264,6 +1266,7 @@ mod tests {
             item: 7,
             line: 0,
             width: Abs::zero(),
+            start: 0,
             band: EcoVec::from([CellAt {
                 state: inner,
                 wait: Abs::pt(3.0),

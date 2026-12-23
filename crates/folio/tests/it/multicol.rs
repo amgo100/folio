@@ -637,6 +637,37 @@ fn a_balanced_set_keeps_its_notes_under_their_columns_without_a_word() {
     assert!(reported.is_empty(), "{reported:?}");
 }
 
+/// A note of a set at the foot of a page goes on, on a page of another
+/// master, with the text that page ended before (SPEC §7.8, D-1967-1).
+#[test]
+fn a_note_of_a_set_continues_whole_on_a_page_of_another_master() {
+    let note: String = (0..600).map(|i| format!("word{i} ")).collect();
+    let main = format!(
+        "{ELEMENT}#section(class: \"wide\")[\n#set(class: \"two\")[\nNoted#footnote[{note}] \
+         here. {}\n]\n]\n\n#section(class: \"plain\")[\nAfter it.\n]\n",
+        prose(1, 60)
+    );
+    let sheet = format!(
+        "{SHEET}page.wide {{ page-size: A5 landscape; }}\n\
+         section.wide {{ break-before: page(wide); }}\n\
+         section.plain {{ break-before: page(default); }}\n"
+    );
+    let shown: Vec<String> = pages(&world_with(&main, &sheet))
+        .pages
+        .iter()
+        .map(page_text)
+        .collect();
+    assert!(shown[1].contains("(cont.)"), "{shown:?}");
+    let plain = |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).collect() };
+    let all = plain(
+        &shown
+            .concat()
+            .replace("(cont.)", "")
+            .replace("After it.", ""),
+    );
+    assert!(all.contains(&plain(&note)), "{shown:?}");
+}
+
 /// `footnote-columns: page`, the initial value, sets a set's notes at the
 /// page's foot, as no declaration does (D-1124-1 = A).
 #[test]

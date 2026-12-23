@@ -80,6 +80,93 @@ fn nodes_map_to_their_elements() {
     assert_eq!(text, "v=u+at");
 }
 
+/// The space around quoted text and the one between the parts of a case,
+/// which layout sets and Word and PowerPoint do not (#1974).
+#[test]
+fn quoted_text_and_cases_keep_their_spaces() {
+    let text = |latex| write(&math(latex)).1;
+    for (latex, shown) in [
+        // Around text, and between two texts.
+        (r"a \text{if} b", "a\u{2004}if\u{2004}b"),
+        (r"\text{a}\text{b}", "a\u{2004}b"),
+        // Before a unit with a script, and after the script.
+        (r"9 \text{m}^2 s", "9\u{2004}m2\u{2004}s"),
+        (r"x_{a \text{if} b}", "xa\u{2004}if\u{2004}b"),
+        // Relations, operators, punctuation and brackets have their own.
+        (r"x = \text{c} + y", "x=c+y"),
+        (r"(\text{c})", "c"),
+        // Beside a separator, in the parts of the brackets.
+        (
+            r"\left( \text{A} \middle| \text{B} \right)",
+            "A\u{2004}\u{2004}B",
+        ),
+        // Thinner ones after punctuation and before a differential.
+        (r"x, \text{where} y", "x,\u{2006}where\u{2004}y"),
+        (r"\int v \dd t", "v\u{2006}dt"),
+        // A case's parts, each a quad from the last and all starting at one
+        // place; not aligned lines.
+        (
+            r"\begin{cases} x & \text{if} y \\ 0 & z \end{cases}",
+            "&x\u{2004}\u{2004}\u{2004}\u{2004}&&if\u{2004}y&0\u{2004}\u{2004}\u{2004}&&z",
+        ),
+        (r"a &= b \\ c &= d", "a&=bc&=d"),
+        // What an odd point aligns starts at it.
+        (
+            r"a & \text{if} b & \text{or} \\ c & d",
+            "a\u{2004}&if\u{2004}b&\u{2004}orc&d",
+        ),
+    ] {
+        assert_eq!(text(latex), shown, "{latex}");
+    }
+    // They are normal text, which keeps its spaces.
+    assert!(
+        omml(r"a \text{if} b").contains(
+            "<m:rPr><m:nor/></m:rPr><m:t xml:space=\"preserve\">\u{2004}if\u{2004}</m:t>"
+        )
+    );
+}
+
+/// Word and PowerPoint set an `m:oMath` of each line on one line (#1973).
+#[test]
+fn a_displays_lines_are_the_rows_of_one_array() {
+    let display = |latex| {
+        let (xml, text) = write(&Math {
+            display: true,
+            paragraph: true,
+            ..math(latex)
+        });
+        assert_eq!(xml.matches("<m:oMath>").count(), 1, "{latex}: {xml}");
+        (xml, text)
+    };
+    let (xml, text) = display(r"a \\ b \\ c");
+    assert_eq!(xml.matches("<m:eqArr>").count(), 1, "{xml}");
+    assert_eq!(xml.matches("<m:e>").count(), 3, "{xml}");
+    // No point aligns them, so Word centres each.
+    assert_eq!(text, "abc");
+    let (xml, text) = display(r"a &= b \\ c &= d");
+    assert_eq!(xml.matches("<m:e>").count(), 2, "{xml}");
+    assert_eq!(text, "a&=bc&=d");
+    assert!(!display("a").0.contains("m:eqArr"));
+    // An array would read an `&` or a `#` that shows as a mark of its own,
+    // so it is in a box; one line has no array.
+    for (latex, shown) in [
+        (r"A \& B \\ C", "&amp;"),
+        (r"A \# B \\ C", "#"),
+        (r"A &= \# B \\ C &= D", "#"),
+        (r"A &= \frac{\#}{B} \\ C &= D", "#"),
+        (r"\begin{cases} \# & B \\ C & D \end{cases}", "#"),
+    ] {
+        let xml = display(latex).0;
+        let run = format!(
+            r#"<m:box><m:e><m:r><m:t xml:space="preserve">{shown}</m:t></m:r></m:e></m:box>"#
+        );
+        assert!(xml.contains(&run), "{latex}: {xml}");
+    }
+    for latex in [r"a &= b \\ c &= d", r"A \& B"] {
+        assert!(!display(latex).0.contains("m:box"), "{latex}");
+    }
+}
+
 #[test]
 fn a_function_takes_a_number_with_a_decimal_comma() {
     use folio_math::{Formula, Node, Operator, Row};

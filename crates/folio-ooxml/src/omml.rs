@@ -3,9 +3,9 @@
 //! A [`Math`] is written element by element from its [`Formula`], as the
 //! table in [`folio_math`]'s documentation maps each node, so that Word's
 //! and PowerPoint's equation editors can edit it: an inline formula as an
-//! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath` per line, or
-//! one `m:eqArr` where its lines align or are numbered, with the equation
-//! numbers of its lines after `#` in their rows ([`write_numbered`],
+//! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath`, its lines,
+//! where it has several, the rows of one `m:eqArr`, with the equation
+//! numbers of its lines after `#` in those rows ([`write_numbered`],
 //! [`write_display_numbered`]), as Word writes numbered equations: Word
 //! sets an `m:oMath` that shares its
 //! paragraph with text inline, so a number outside it would make a
@@ -18,7 +18,7 @@
 //! [`MAX_DEPTH`], as a script can build from shared parts, is not written
 //! ([`fits`]): the caller writes its fallback instead.
 
-use folio_math::layout::VectorStyle;
+use folio_math::layout::{VectorStyle, lost_spaces};
 use folio_math::{
     Attach, CancelStroke, ColumnAlign, DecorationKind, Formula, MathClass, MathVariant, Node,
     NumberFormat, Row,
@@ -33,6 +33,10 @@ pub const NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/20
 /// The most nodes a formula written as OMML has, counting shared rows as
 /// often as they occur ([`Row::size`]).
 pub const MAX_NODES: u64 = 20_000;
+
+/// The space between the parts of a case, an em, as layout sets it: three
+/// of a third, as PowerPoint sets the rows further apart around an em space.
+const CASES_SPACE: &str = "\u{2004}\u{2004}\u{2004}";
 
 /// The deepest a formula written as OMML nests ([`Formula::depth`]).
 pub const MAX_DEPTH: u32 = 128;
@@ -283,7 +287,7 @@ pub fn past(formula: &Formula) -> Option<(f64, f64)> {
 }
 
 /// Whether a formula's lines align: it has several and alignment points
-/// in them, which OMML writes as one `m:eqArr`.
+/// in them, the `&` of an `m:eqArr`'s rows.
 pub fn aligned(formula: &Formula) -> bool {
     let lines = formula.lines();
     lines.len() > 1
@@ -446,6 +450,9 @@ pub fn write_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        script: false,
+        cases: false,
+        array: false,
         pending: None,
         text: String::new(),
     };
@@ -465,13 +472,11 @@ pub fn write_numbered(
                 writer.eq_arr(lines.iter().map(|l| &l.row), aligned, numbers);
                 writer.w.end("m:oMath");
             }
-            None if aligned => writer.lines(lines.iter().map(|l| &l.row), true),
-            None if lines.is_empty() => writer.math(None, false),
-            None => {
-                for line in lines {
-                    writer.math(Some(&line.row), false);
-                }
-            }
+            // Several lines are one array, whose rows are centred where
+            // nothing aligns them: Word and PowerPoint set an `m:oMath` of
+            // each on one line (#1973).
+            None if lines.len() > 1 => writer.lines(lines.iter().map(|l| &l.row), aligned),
+            None => writer.math(one(0), false),
         }
         writer.w.end("m:oMathPara");
     } else {
@@ -519,6 +524,9 @@ pub fn write_display_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        script: false,
+        cases: false,
+        array: true,
         pending: None,
         text: String::new(),
     };
@@ -595,6 +603,9 @@ struct Style {
 struct RunProps {
     sty: Option<Sty>,
     scr: Option<&'static str>,
+    /// In an `m:box`: an `&` or a `#` to show, which an `m:eqArr` would
+    /// read as a mark of its own. Word leaves out a literal one (`m:lit`).
+    boxed: bool,
     /// Normal text (`m:nor`): quoted text.
     nor: bool,
     /// Whether the math italicises it by default: a letter of a variable.
@@ -646,6 +657,15 @@ struct Writer<'a, 'w> {
     enlarge: Option<Enlarge>,
     level: Level,
     style: Style,
+    /// Whether the nodes written now are in a script or a limit.
+    script: bool,
+    /// Whether the rows of an array written now are cases, whose parts each
+    /// start at one place. An array sets what is before an odd `&` flush
+    /// right at it and what follows flush left, so each part starts with one,
+    /// and an even one ends it.
+    cases: bool,
+    /// Whether the nodes written now are in an `m:eqArr`.
+    array: bool,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
     text: String,
@@ -719,6 +739,7 @@ impl Writer<'_, '_> {
         numbers: &[Option<LineNumber>],
     ) {
         self.flush();
+        let saved = std::mem::replace(&mut self.array, true);
         self.w.start("m:eqArr", &[]);
         if numbers.iter().any(Option::is_some) {
             // The distance to the number as Word sets it: the most the
@@ -735,10 +756,19 @@ impl Writer<'_, '_> {
                     self.line_number(number);
                     self.w.end("m:e");
                 }
-                None => self.arg("m:e", row.nodes(), align),
+                None => {
+                    self.w.start("m:e", &[]);
+                    if self.cases {
+                        self.atom("&", Kind::Mark);
+                    }
+                    self.row(row.nodes(), align);
+                    self.flush();
+                    self.w.end("m:e");
+                }
             }
         }
         self.w.end("m:eqArr");
+        self.array = saved;
     }
 
     /// A `#` and an equation number after it, at the end of an
@@ -746,7 +776,7 @@ impl Writer<'_, '_> {
     /// that its spaces and punctuation stay as its pattern writes them.
     fn line_number(&mut self, number: &LineNumber) {
         self.flush();
-        self.atom("#", Kind::Plain);
+        self.atom("#", Kind::Mark);
         self.flush();
         if number.parts.is_empty() {
             // Its bookmark around it: OMML holds bookmarks among its runs
@@ -840,9 +870,33 @@ impl Writer<'_, '_> {
         self.w.end(name);
     }
 
+    /// An argument element holding a row, with the `spaces` before and after
+    /// it, if any.
+    fn arg_between(&mut self, name: &str, nodes: &[Node], spaces: [Option<char>; 2]) {
+        if spaces == [None; 2] {
+            return self.arg(name, nodes, false);
+        }
+        self.flush();
+        self.w.start(name, &[]);
+        self.space(spaces[0]);
+        self.row(nodes, false);
+        self.space(spaces[1]);
+        self.flush();
+        self.w.end(name);
+    }
+
+    /// A space, if any, as normal text, which keeps it.
+    fn space(&mut self, space: Option<char>) {
+        if let Some(space) = space {
+            self.atom(space.encode_utf8(&mut [0; 4]), Kind::Text);
+        }
+    }
+
     /// An argument element of a script or a limit.
     fn script(&mut self, name: &str, nodes: &[Node]) {
+        let saved = std::mem::replace(&mut self.script, true);
         self.at(self.level.script(), |this| this.arg(name, nodes, false));
+        self.script = saved;
     }
 
     /// An argument element of an optional script.
@@ -857,9 +911,21 @@ impl Writer<'_, '_> {
     fn row(&mut self, nodes: &[Node], align: bool) {
         let flat = flat(nodes);
         let nodes = folio_math::number::format_numbers(&flat, &self.number);
+        let mut spaces = lost_spaces(&nodes, self.script);
+        if align {
+            // What an odd point aligns starts at it, so a space before that
+            // goes before the point, as in layout.
+            let points = (0..nodes.len()).filter(|&i| matches!(nodes[i], Node::AlignPoint(_)));
+            for point in points.step_by(2) {
+                if spaces.get(point + 1).is_some_and(Option::is_some) {
+                    spaces.swap(point, point + 1);
+                }
+            }
+        }
         let mut i = 0;
         while i < nodes.len() {
             let node = &nodes[i];
+            self.space(spaces[i]);
             match node {
                 Node::Nary(nary) => {
                     let end = operand_run(&nodes, i + 1);
@@ -901,8 +967,11 @@ impl Writer<'_, '_> {
             Node::Operator(op) => self.atom(&op.name, Kind::Upright),
             Node::Differential(_) => self.atom("d", Kind::Upright),
             Node::AlignPoint(_) => {
-                if align {
-                    self.atom("&", Kind::Plain);
+                if align && self.cases {
+                    self.atom(CASES_SPACE, Kind::Text);
+                    self.atom("&&", Kind::Mark);
+                } else if align {
+                    self.atom("&", Kind::Mark);
                 }
             }
             Node::Frac(frac) => {
@@ -966,7 +1035,8 @@ impl Writer<'_, '_> {
             Node::Delimited(delimited) => {
                 // The body parted at its middle delimiters.
                 let nodes = flat(delimited.body.nodes());
-                let mut parts: Vec<&[Node]> = Vec::new();
+                let spaces = lost_spaces(&nodes, self.script);
+                let mut parts: Vec<std::ops::Range<usize>> = Vec::new();
                 let mut sep = None;
                 let mut start = 0;
                 // An `m:d` has one separator: middle delimiters other than
@@ -975,15 +1045,19 @@ impl Writer<'_, '_> {
                     if let Node::Middle(atom) = node
                         && sep.as_ref().is_none_or(|sep| *sep == atom.text)
                     {
-                        parts.push(&nodes[start..i]);
+                        parts.push(start..i);
                         sep.get_or_insert_with(|| atom.text.clone());
                         start = i + 1;
                     }
                 }
-                parts.push(&nodes[start..]);
+                parts.push(start..nodes.len());
                 self.delimited(delimited.open, delimited.close, sep.as_deref(), |this| {
-                    for part in &parts {
-                        this.arg("m:e", part, false);
+                    for part in parts {
+                        // The spaces beside a separator are its parts'.
+                        let at = |i: usize| spaces.get(i).copied().flatten();
+                        let before = at(part.start).filter(|_| part.start > 0);
+                        let after = at(part.end);
+                        this.arg_between("m:e", &nodes[part], [before, after]);
                     }
                 });
             }
@@ -998,7 +1072,9 @@ impl Writer<'_, '_> {
                 let body = |this: &mut Self| {
                     this.at(Level::Text, |this| {
                         if aligned {
+                            let saved = std::mem::replace(&mut this.cases, false);
                             this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
+                            this.cases = saved;
                         } else {
                             this.matrix(&matrix.rows, &matrix.align);
                         }
@@ -1020,7 +1096,9 @@ impl Writer<'_, '_> {
                     this.flush();
                     this.w.start("m:e", &[]);
                     this.at(Level::Text, |this| {
+                        let saved = std::mem::replace(&mut this.cases, true);
                         this.eq_arr(cases.cases.iter(), true, &[]);
+                        this.cases = saved;
                     });
                     this.w.end("m:e");
                 });
@@ -1123,14 +1201,17 @@ impl Writer<'_, '_> {
         if text.is_empty() {
             return;
         }
+        let boxed = self.array && kind != Kind::Mark && text.contains(['&', '#']);
         let props = match kind {
             Kind::Text => RunProps {
+                boxed,
                 sty: None,
                 scr: None,
                 nor: true,
                 letter: false,
             },
             _ => RunProps {
+                boxed,
                 sty: self.style.sty.or(match kind {
                     Kind::Upright => Some(Sty::Plain),
                     _ => None,
@@ -1156,6 +1237,10 @@ impl Writer<'_, '_> {
         let Some((props, text)) = self.pending.take() else {
             return;
         };
+        if props.boxed {
+            self.w.start("m:box", &[]);
+            self.w.start("m:e", &[]);
+        }
         self.w.start("m:r", &[]);
         if props.nor || props.sty.is_some() || props.scr.is_some() {
             self.w.start("m:rPr", &[]);
@@ -1187,6 +1272,10 @@ impl Writer<'_, '_> {
         self.w
             .text_element("m:t", &[("xml:space", "preserve")], &text);
         self.w.end("m:r");
+        if props.boxed {
+            self.w.end("m:e");
+            self.w.end("m:box");
+        }
         self.text.push_str(&text);
     }
 
@@ -1469,6 +1558,9 @@ enum Kind {
     Upright,
     /// Quoted text, as normal text.
     Text,
+    /// An `&` or a `#` that an `m:eqArr` reads: an alignment point, or the
+    /// start of a row's number.
+    Mark,
 }
 
 fn script(scr: &'static str) -> Style {
