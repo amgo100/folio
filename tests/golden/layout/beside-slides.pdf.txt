@@ -63,10 +63,10 @@ page 4 720.00 × 405.00, 6 line(s)
                 image (0.00, 0.00) 70.87 × 35.43 PNG 5ec2ff3884fea4d9 main.fol:33:2
             box (0.00, 105.11) 648.00 × 36.38 main.fol:35:1 baselines 24.50..24.50
               box (27.00, 0.00) 621.00 × 36.38 main.fol:35:1 baselines 24.50..24.50
-                box (0.00, 0.00) 621.00 × 36.38 main.fol:35:3 baselines 24.50..24.50
-                  text (237.57, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
-                  text (247.26, 24.50) SourceSerif4-Regular 18.00 w 125.68 15 glyph(s) "the wavelength "
-                  box (372.93, 12.01) 10.49 × 12.73 main.fol:35:18
+                box (27.00, 0.00) 594.00 × 36.38 main.fol:35:3 baselines 24.50..24.50
+                  text (201.92, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                  text (228.92, 24.50) SourceSerif4-Regular 18.00 w 125.68 15 glyph(s) "the wavelength "
+                  box (354.59, 12.01) 10.49 × 12.73 main.fol:35:18
                     text (0.00, 12.49) NewCMMath-Regular 18.00 w 10.49 1 glyph(s) "𝜆"
             box (0.00, 159.49) 648.00 × 92.36 main.fol:37:2 baselines 29.80..75.18
               shape (0.00, 0.00) M(0.00, 0.40) L(648.00, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:37:2
@@ -118,16 +118,16 @@ page 7 720.00 × 405.00, 7 line(s)
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 139.27 18 glyph(s) "Its shape repeats."
           box (0.00, 210.57) 648.00 × 131.93 main.fol:62:1 baselines 24.50..125.90
             box (27.00, 0.00) 621.00 × 97.80 main.fol:62:1 baselines 24.50..88.35
-              box (0.00, 0.00) 621.00 × 36.38 main.fol:62:3 baselines 24.50..24.50
-                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
-                text (9.68, 24.50) SourceSerif4-Regular 18.00 w 141.12 17 glyph(s) "a transverse wave"
-              box (0.00, 39.98) 621.00 × 57.82 main.fol:64:4 baselines 48.37..48.37
+              box (27.00, 0.00) 594.00 × 36.38 main.fol:62:3 baselines 24.50..24.50
+                text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 141.12 17 glyph(s) "a transverse wave"
+              box (27.00, 39.98) 594.00 × 57.82 main.fol:64:4 baselines 48.37..48.37
                 box (0.00, 5.85) 85.04 × 42.52 main.fol:64:4
                   image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:64:4
             box (27.00, 101.40) 621.00 × 30.53 main.fol:66:1 baselines 24.50..24.50
-              box (0.00, 0.00) 621.00 × 30.53 main.fol:66:3 baselines 24.50..24.50
-                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
-                text (9.68, 24.50) SourceSerif4-Regular 18.00 w 155.74 19 glyph(s) "a longitudinal wave"
+              box (27.00, 0.00) 594.00 × 30.53 main.fol:66:3 baselines 24.50..24.50
+                text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 155.74 19 glyph(s) "a longitudinal wave"
 page 8 720.00 × 405.00, 5 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..267.25
     box (0.00, 0.00) 648.00 × 273.28 main.fol:1:2 baselines 26.11..267.25

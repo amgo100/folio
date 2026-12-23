@@ -89,6 +89,9 @@ pub struct Selected {
     /// copy in an entry that is printed
     /// ([`Selection::copies`](crate::variants::select::Selection::copies)).
     pub copies: EcoVec<(folio_component::Location, folio_component::Location)>,
+    /// What the entries of the document's lists with a body and of the
+    /// collections printed hold together, which Resolve counts on from.
+    pub(crate) entries: crate::model::listed::EntrySize,
 }
 
 impl Selected {
@@ -193,6 +196,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         db,
         build,
         printed: doc.uses.collected,
+        entries: doc.entries,
     };
     let selection = select(
         root,
@@ -236,6 +240,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         counted: selection.counted,
         numbered: selection.numbered,
         copies: selection.copies,
+        entries: selection.entries.unwrap_or(doc.entries),
     })
 }
 

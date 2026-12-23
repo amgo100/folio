@@ -190,6 +190,41 @@ fn a_note_near_the_foot_rises_within_its_max_raise_or_moves_on() {
     );
 }
 
+/// The marker of a note that was written before a picture and moved on
+/// stands at the picture's top, where the note would have stood.
+#[test]
+fn the_marker_of_a_note_beside_a_picture_stands_at_its_top() {
+    let source = format!(
+        "Anchor#sidenote[{}] here.\n\n#sidenote[Moved note.]\n\n\
+         #draw(unit: 1pt, alt: \"A box.\")[#shape(rect((0, 0), (60, 200)))]\n\n{}\n",
+        prose("Long", 170),
+        prose("After", 400)
+    );
+    let pages = pages_of(&source);
+    assert_eq!(find(&pages, "Moved").0, 1);
+    let (page, marker) = find(&pages, "\u{2192}");
+    let (_, anchor) = find(&pages, "Anchor");
+    assert_eq!(page, 0);
+    assert!(marker.y - anchor.y < Abs::pt(60.0), "{marker:?} {anchor:?}");
+}
+
+/// Where the picture starts its page, its marker starts at the head of the
+/// column, not above it.
+#[test]
+fn a_marker_never_stands_above_the_margin_column() {
+    let source = format!(
+        "#sidenote[{}]\n\n#sidenote[Moved note.]\n\n\
+         #draw(unit: 1pt, alt: \"A box.\")[#shape(rect((0, 0), (60, 200)))]\n\n{}\n",
+        prose("Long", 170),
+        prose("After", 400)
+    );
+    let pages = pages_of(&source);
+    let (page, marker) = find(&pages, "\u{2192}");
+    let (_, long) = find(&pages, "Long");
+    assert_eq!(page, 0);
+    assert!(marker.y >= long.y - Abs::pt(1.0), "{marker:?} {long:?}");
+}
+
 #[test]
 fn without_a_margin_column_wide_enough_a_note_is_an_error() {
     // D-81-1: no fallback to footnotes.
