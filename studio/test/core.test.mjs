@@ -306,6 +306,32 @@ test("a file changed on disk reloads a saved buffer and keeps an unsaved one", a
   assert.equal(core.info().revision, revision, "its own write");
 });
 
+test("what the watcher read before a write is not taken for a change on disk (#1968)", () => {
+  const { core, a, sent } = opened();
+  a.open("main.fol");
+  const save = (text) => {
+    a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text }], 1);
+    a.save("main.fol");
+    return a.open("main.fol").text;
+  };
+  const at = a.open("main.fol").text;
+  const first = save("1");
+  const second = save("2");
+  const writes = sent.filter((m) => m.type === "write");
+  const revision = core.info().revision;
+  // Read before the first write, and between the two.
+  core.changed([{ path: "main.fol", bytes: bytes(at) }]);
+  core.wrote("main.fol", writes[0].id);
+  core.changed([{ path: "main.fol", bytes: bytes(first) }]);
+  core.changed([{ path: "main.fol", bytes: null }]);
+  assert.equal(core.info().revision, revision, "older than its own writes");
+  assert.equal(a.open("main.fol").text, second);
+  // Once the last is on disk, the older text is a change like any other.
+  core.wrote("main.fol", writes[1].id);
+  core.changed([{ path: "main.fol", bytes: bytes(first) }]);
+  assert.equal(a.open("main.fol").text, first);
+});
+
 test("a directory that is gone takes its files with it", () => {
   const { core } = opened();
   core.changed([{ path: "figures/a.svg", bytes: bytes("<svg/>") }, { path: "figures/b/c.svg", bytes: bytes("<svg/>") }]);

@@ -380,7 +380,21 @@ export class Studio {
         this.opened = null;
         break;
       case "write":
-        if (root) this.queue(message.path, () => writeProjectFile(root, message.path, message.bytes));
+        if (root) {
+          const { path, bytes, id } = message;
+          const watcher = this.watcher;
+          this.queue(path, async () => {
+            try {
+              await writeProjectFile(root, path, bytes);
+              // Before the core hears of it, so that nothing read earlier follows.
+              // Not where the write failed: the file's older text would take
+              // the place of what was saved.
+              watcher?.touch(path);
+            } finally {
+              this.send({ type: "wrote", path, id });
+            }
+          });
+        }
         break;
       case "remove":
         if (root) this.queue(message.path, () => removeProjectFile(root, message.path));

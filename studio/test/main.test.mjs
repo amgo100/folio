@@ -121,6 +121,38 @@ test("a folder is read, written and watched", async () => {
   }
 });
 
+test("the watcher reports a file touched while it is read once, as it is then (#1968)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-touch-"));
+  let watcher = null;
+  try {
+    await writeFile(join(root, "main.fol"), "one");
+    const reports = [];
+    const reported = new Promise((resolve) => {
+      watcher = new ProjectWatcher(root, (files) => {
+        reports.push(...files.filter((f) => f.path === "main.fol").map((f) => new TextDecoder().decode(f.bytes)));
+        if (reports.includes("two")) resolve();
+      });
+    });
+    // Touched as the first read of it starts, and written once that ends.
+    const flush = watcher.flush.bind(watcher);
+    let flushes = 0;
+    watcher.flush = async () => {
+      const reading = flush();
+      if (flushes++ > 0) return reading;
+      watcher.touch("main.fol");
+      await reading;
+      await writeProjectFile(root, "main.fol", new TextEncoder().encode("two"));
+      watcher.touch("main.fol");
+    };
+    watcher.touch("main.fol");
+    await reported;
+    assert.deepEqual(reports, ["two"]);
+  } finally {
+    watcher?.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("an export never replaces a file a build reads", async () => {
   const root = await mkdtemp(join(tmpdir(), "studio-output-"));
   try {

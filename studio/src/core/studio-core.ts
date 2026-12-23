@@ -342,10 +342,15 @@ const KEPT = 512;
  * The project's files in memory, as the main process read them. A write
  * (a save) is kept here and sent to the main process, which writes it to
  * the folder; when the watcher reports it back, the editor finds the same
- * bytes and knows it for its own write (SPEC §12.4).
+ * bytes and knows it for its own write (SPEC §12.4). Until the main process
+ * says that it is written, the watcher may still report what stood there
+ * before (#1968).
  */
 export class FileStore implements Store {
   readonly files = new Map<string, Uint8Array>();
+  /** The last write of each file that is not on disk yet, by its id. */
+  private readonly writing = new Map<string, number>();
+  private lastWrite = 0;
   private readonly send: (message: CoreMessage) => void;
 
   constructor(send: (message: CoreMessage) => void) {
@@ -357,12 +362,29 @@ export class FileStore implements Store {
   write(path: string, bytes: Uint8Array): void {
     const copy = new Uint8Array(bytes);
     this.files.set(path, copy);
-    this.send({ type: "write", path, bytes: new Uint8Array(copy) });
+    const id = ++this.lastWrite;
+    this.writing.set(path, id);
+    this.send({ type: "write", path, bytes: new Uint8Array(copy), id });
   }
   remove(path: string): boolean {
     const had = this.files.delete(path);
+    this.writing.delete(path);
     if (had) this.send({ type: "remove", path });
     return had;
+  }
+
+  /** Write `id` of a file is on disk, or failed. */
+  wrote(path: string, id: number): void {
+    if (this.writing.get(path) === id) this.writing.delete(path);
+  }
+
+  /** Whether a write of a file is not on disk yet. */
+  isWriting(path: string): boolean { return this.writing.has(path); }
+
+  /** Forgets every file, as when another project opens. */
+  clear(): void {
+    this.files.clear();
+    this.writing.clear();
   }
 }
 
@@ -436,7 +458,7 @@ export class StudioCore {
     // Steps on disk still waiting were the other project's.
     for (const answer of this.asked.values()) answer("another project opened");
     this.asked.clear();
-    this.store.files.clear();
+    this.store.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.listed = this.store.paths().sort();
     this.name = name;
@@ -461,11 +483,13 @@ export class StudioCore {
   changed(files: { path: string; bytes: Uint8Array | null }[]): void {
     const changed: string[] = [];
     for (const { path, bytes } of files) {
-      if (this.renaming.has(path)) continue;
+      // Read before a write that is on its way: the watcher reads the file
+      // again once that is on disk.
+      if (this.renaming.has(path) || this.store.isWriting(path)) continue;
       const before = this.store.files.get(path);
       if (bytes === null) {
         // A path that is gone may have been a directory: its files go too.
-        const gone = [...this.store.files.keys()].filter((p) => p === path || p.startsWith(`${path}/`));
+        const gone = [...this.store.files.keys()].filter((p) => p === path || (p.startsWith(`${path}/`) && !this.store.isWriting(p)));
         for (const p of gone) this.store.files.delete(p);
         changed.push(...gone);
         continue;
@@ -477,6 +501,9 @@ export class StudioCore {
     if (changed.length === 0 || !this.project || !this.editor) return;
     this.took(changed);
   }
+
+  /** The main process has written a file (`write`), or could not. */
+  wrote(path: string, id: number): void { this.store.wrote(path, id); }
 
   /** Tells the project of files changed in the store, and every window of it. */
   private took(changed: string[]): void {
