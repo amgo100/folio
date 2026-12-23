@@ -18,3 +18,8 @@ targets = ["docx"]
 [variants.answers]
 targets = ["docx"]
 styles = ["styles/answers.fsty"]
+
+# The template with a picture for its bullets and in its theme (#1855).
+[variants.pictures]
+targets = ["docx"]
+styles = ["styles/pictures.fsty"]

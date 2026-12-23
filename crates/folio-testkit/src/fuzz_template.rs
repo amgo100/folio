@@ -77,7 +77,7 @@ fn document() -> Docx {
     }
 }
 
-/// The seed inputs: the corpus's Word template, a PowerPoint deck read as
+/// The seed inputs: the corpus's Word templates, a PowerPoint deck read as
 /// a template, and each read by the other reader.
 pub fn seeds() -> Vec<(String, Vec<u8>)> {
     let root = crate::root();
@@ -88,6 +88,10 @@ pub fn seeds() -> Vec<(String, Vec<u8>)> {
             "school-as-potx.bin".to_owned(),
             [&[0u8][..], &dotx].concat(),
         ));
+    }
+    let pictures = root.join("tests/corpus/wordtemplate/assets/pictures.dotx");
+    if let Ok(dotx) = std::fs::read(pictures) {
+        out.push(("pictures-dotx.bin".to_owned(), [&[1u8][..], &dotx].concat()));
     }
     if let Ok(written) = folio_ooxml::deck::Deck::default().write(&ZipOptions::default()) {
         let deck = written.bytes;
