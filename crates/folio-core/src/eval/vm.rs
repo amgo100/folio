@@ -46,6 +46,10 @@ const CANCEL_BYTES: u64 = 64 * 1024;
 /// included, in a debug build.
 pub(super) const STACK_RED_ZONE: usize = 256 * 1024;
 
+/// How much stack must be left before a LaTeX formula is read: enough for
+/// one nested [`MAX_NESTING`] deep, which takes 1 MB in a debug build.
+pub(super) const TEX_RED_ZONE: usize = 1536 * 1024;
+
 /// The size of a new stack segment.
 pub(super) const STACK_SEGMENT: usize = 4 * 1024 * 1024;
 
