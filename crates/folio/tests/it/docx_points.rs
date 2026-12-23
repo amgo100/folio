@@ -388,3 +388,16 @@ fn a_picture_centred_in_a_column_is_indented_within_it() {
     let (_, indent) = placed(&document(&format!("{}pt", column - 12.0)));
     close(indent, 12.0, 0.2);
 }
+
+/// One in a block narrower than its column has the block's room only.
+#[test]
+fn a_picture_centred_in_a_narrow_block_stays_within_it() {
+    let xml = document(&world(
+        ".narrow { width: 100pt; }\nparagraph { align: center; }\n",
+        "#section(class: \"narrow\")[#image(\"a.svg\", width: 90pt, center: (20%, 50%), \
+         alt: \"a\")]\n",
+    ));
+    let left = values(&xml, "<w:ind w:left=\"");
+    assert_eq!(left.len(), 1, "{left:?}");
+    close(left[0] / 20.0, 10.0, 0.2);
+}

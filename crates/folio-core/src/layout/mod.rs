@@ -772,7 +772,7 @@ pub struct PlacedPicture {
     pub aside: Abs,
     /// Whether it is all its paragraph holds.
     pub alone: bool,
-    /// Its size and points.
+    /// Its size and points as [`lines()`] sets it.
     metrics: ObjectMetrics,
     /// The heights of its line's text, where it has some.
     heights: Option<(Abs, Abs)>,
@@ -780,6 +780,8 @@ pub struct PlacedPicture {
     /// centre there, and what stands beside it at either side: an indent
     /// and the edges of inline boxes.
     beside: Option<(Abs, Abs)>,
+    /// How wide its line's slot is.
+    slot: Abs,
 }
 
 impl PlacedPicture {
@@ -797,9 +799,16 @@ impl PlacedPicture {
     /// master.
     pub fn resize(&mut self, size: folio_component::Size, line: Abs) {
         self.raise = self.raise_at(size.height);
-        self.metrics.width = size.width;
-        self.metrics.ascent = size.height;
-        if let Some((center, (before, beside))) = self.metrics.center().zip(self.beside) {
+        // Its block may be narrower than its column, by what its line's slot
+        // is; one that grew has a wider line.
+        let grown = size.width.to_pt() / self.metrics.width.to_pt().max(f64::MIN_POSITIVE);
+        let line = line.min(self.slot * grown.max(1.0));
+        // `metrics` stay layout's, for one Word is given more than once.
+        let metrics = ObjectMetrics {
+            width: size.width,
+            ..self.metrics
+        };
+        if let Some((center, (before, beside))) = metrics.center().zip(self.beside) {
             // As layout centres a line, as far as it has room.
             let free = line - size.width - beside;
             let wanted = line / 2.0 - center - before;
@@ -881,16 +890,18 @@ pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, Place
                     alone: alone && laid.lines.len() == 1,
                     metrics: *metrics,
                     heights: line.heights,
+                    slot: slot.width,
                     beside: metrics
                         .center()
                         .filter(|_| alone_shown && centred)
                         .map(|center| {
                             let beside = line.width - metrics.width;
-                            // Where it has no room to be centred, all of it.
-                            let before = match line.off_center == Abs::zero() {
-                                true => slot.width / 2.0 - center - line.x,
-                                false => beside,
+                            // Where it would stand with room to be centred.
+                            let wanted = match line.x > (slot.width - line.width) / 2.0 {
+                                true => line.x + line.off_center,
+                                false => line.x - line.off_center,
                             };
+                            let before = slot.width / 2.0 - center - wanted;
                             (before, beside)
                         }),
                 },
