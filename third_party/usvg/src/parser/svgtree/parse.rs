@@ -272,6 +272,12 @@ pub(crate) fn parse_svg_element<'input>(
     }
 
     let mut insert_attribute = |aid, value: &str, important: bool| {
+        // Folio: each looks through the attributes there are (#1851).
+        let there = (doc.attrs.len() - attrs_start_idx) as u64;
+        if !folio_work::step(2 + there / 8) {
+            return;
+        }
+
         // Check that attribute already exists.
         let idx = doc.attrs[attrs_start_idx..]
             .iter_mut()
@@ -335,10 +341,6 @@ pub(crate) fn parse_svg_element<'input>(
             insert_attribute(AId::MarkerMid, val, imp);
             insert_attribute(AId::MarkerEnd, val, imp);
         } else if declaration.name == "font" {
-            // Folio: it sets all of these (#1851).
-            if !folio_work::step(32) {
-                return;
-            }
             if let Ok(shorthand) = FontShorthand::from_str(val) {
                 // First we need to reset all values to their default.
                 insert_attribute(AId::FontStyle, "normal", imp);
