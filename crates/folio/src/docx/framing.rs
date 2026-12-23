@@ -374,7 +374,7 @@ pub(super) fn lines_alone(cx: &Cx<'_>, block: &TextBlock) -> bool {
 /// The sides of the frame of `block` that shapes draw, which hold what it
 /// shows off them.
 pub(super) fn sides(cx: &Cx<'_>, block: &TextBlock) -> ParagraphBorders {
-    let boxed = block_box(cx.props, block);
+    let boxed = super::body::frame_box(cx.props, block);
     let fill = boxed.background.as_ref().map(|paint| {
         let folio_component::Paint::Solid(color) = paint;
         Rgb(color.r, color.g, color.b)

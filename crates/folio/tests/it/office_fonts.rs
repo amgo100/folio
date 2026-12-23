@@ -907,29 +907,30 @@ fn pptx_embeds_the_characters_of_quantities() {
     );
 }
 
-/// #1897: PowerPoint's table style sets a header row in bold, so the bold
-/// face holds its letters, and the regular one those of the other rows. It
-/// holds a space too, which PowerPoint writes at a paragraph's end.
+/// #1890, #1897: a header row is in the weight its text has, not the bold of
+/// PowerPoint's table style, so the bold face holds the letters of a bold one
+/// alone. It holds a space too, which PowerPoint writes at a paragraph's end.
 #[test]
-fn pptx_embeds_the_bold_of_header_rows() {
-    let (pptx, messages) = stix_deck(
-        "",
-        "#slide[\n  #grid[\n    | Quantity | Value |\n    |---|---|\n    \
-         | mass | #qty(-2, \"kg\") |\n  ]\n]\n",
-    );
-    assert!(messages.is_empty(), "{messages:?}");
-    assert!(text(&pptx, "ppt/slides/slide1.xml").contains("firstRow=\"1\""));
-    let faces = embedded_faces(&pptx, Target::Pptx);
-    assert_covers(&faces, "STIX Two Text", true, false, "Quantity Value");
-    assert_covers(
-        &faces,
-        "STIX Two Text",
-        false,
-        false,
-        "mass\u{2212}2\u{202f}kg",
-    );
+fn pptx_embeds_the_weight_of_header_rows() {
+    let deck = |header: &str| {
+        let source = format!(
+            "#slide[\n  #grid[\n    {header}\n    |---|---|\n    \
+             | mass | #qty(-2, \"kg\") |\n  ]\n]\n"
+        );
+        let (pptx, messages) = stix_deck("", &source);
+        assert!(messages.is_empty(), "{messages:?}");
+        assert!(text(&pptx, "ppt/slides/slide1.xml").contains("firstRow=\"1\""));
+        embedded_faces(&pptx, Target::Pptx)
+    };
+    let faces = deck("| *Quantity* | Value |");
+    assert_covers(&faces, "STIX Two Text", true, false, "Quantity");
+    let regular = "Value mass\u{2212}2\u{202f}kg";
+    assert_covers(&faces, "STIX Two Text", false, false, regular);
     let bold = faces.iter().find(|f| f.info().variant.weight == 700);
-    assert!(!bold.unwrap().has_char('m'));
+    assert!(!bold.unwrap().has_char('V'));
+    let faces = deck("| Quantity | Value |");
+    assert_covers(&faces, "STIX Two Text", false, false, "Quantity Value");
+    assert!(faces.iter().all(|f| f.info().variant.weight != 700));
 }
 
 /// #1897: a face that only a quantity is set in is embedded, in Word too.
