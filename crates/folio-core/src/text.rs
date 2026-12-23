@@ -3668,14 +3668,14 @@ impl Collector<'_> {
         Some(self.maths.len() - 1)
     }
 
-    /// Warns, once per Word or PowerPoint build, of an inline formula that
-    /// asks for display style and would look different in it: Office sets
-    /// inline equations in text style (D-1333-3).
+    /// Warns, once per DOCX or PPTX build, of an inline formula in display
+    /// style with limits below and above a sum: Word and PowerPoint set
+    /// them beside it in a line (D-1333-3).
     fn check_display_style(&mut self) {
         let Some(math) = self.maths.last() else {
             return;
         };
-        if self.laid_out || !math.display_style() || !math.formula.differs_in_display_style() {
+        if self.laid_out || !math.display_style() || !math.formula.stacks_limits() {
             return;
         }
         let span = math.span;
@@ -3684,10 +3684,12 @@ impl Collector<'_> {
                 self.db,
                 Diagnostic::warning(
                     span,
-                    "Word and PowerPoint set inline formulas in text style, so this one and any \
-                     others in display style have small fractions and operators there",
+                    "Word and PowerPoint set the limits of a sum or product in a line beside its \
+                     sign, so this formula and any others like it have them there",
                 )
-                .with_hint("write a display formula, `$ .. $`, where its size matters"),
+                .with_hint(
+                    "write a display formula, `$ .. $`, where they must stand above and below",
+                ),
             );
         }
     }

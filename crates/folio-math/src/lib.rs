@@ -63,6 +63,12 @@ pub use self::number::{FormatNumber, Number, NumberFormat, PlainPiece};
 pub use self::symbols::{is_symbol_base, operator, symbol};
 pub use unicode_math_class::MathClass;
 
+/// Whether a large operator is an integral, whose limits go beside it in
+/// a display too.
+pub fn is_integral(c: char) -> bool {
+    matches!(c, '\u{222B}'..='\u{2233}' | '\u{2A0B}'..='\u{2A1C}')
+}
+
 /// A formula: what one equation holds.
 ///
 /// An inline formula has one line. A display formula has a line for each
@@ -121,22 +127,24 @@ impl Formula {
         self.display_style
     }
 
-    /// Whether display style sets the formula visibly larger than text
-    /// style: it has a fraction, a binomial, a large operator, limits, a
-    /// matrix or cases outside its scripts.
-    pub fn differs_in_display_style(&self) -> bool {
+    /// Whether display style sets limits of the formula below and above a
+    /// large operator other than an integral, where text style sets them
+    /// beside it. In the parts of a fraction, in scripts and in the cells
+    /// of a matrix, display style is text style.
+    pub fn stacks_limits(&self) -> bool {
         fn row(row: &Row) -> bool {
             row.nodes().iter().any(node)
         }
         fn node(node: &Node) -> bool {
             match node {
-                Node::Frac(frac) if !frac.linear => true,
-                Node::Binom(_) | Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) => true,
-                Node::Symbol(atom) => atom.class == MathClass::Large,
-                Node::Attach(attach) => match attach.base.single() {
-                    Some(Node::Operator(op)) => op.limits,
-                    _ => row(&attach.base),
-                },
+                Node::Nary(nary) => {
+                    !is_integral(nary.op) && (nary.sub.is_some() || nary.sup.is_some())
+                }
+                Node::Frac(frac) if !frac.linear => false,
+                Node::Binom(_) | Node::Matrix(_) | Node::Cases(_) => false,
+                Node::Attach(attach) => row(&attach.base),
+                Node::Root(root) => row(&root.radicand),
+                Node::Decoration(decoration) => row(&decoration.body),
                 node => node.rows().into_iter().any(row),
             }
         }

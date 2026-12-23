@@ -318,7 +318,7 @@ fn first_formula(style: &str, text: &str, target: Target) -> (f64, Vec<String>) 
     let world = world(style, text);
     let checked = folio::check(&world, target, None).unwrap();
     let messages = checked.diagnostics.iter().map(|d| d.message.to_string());
-    let messages = messages.filter(|m| m.contains("text style")).collect();
+    let messages = messages.filter(|m| m.contains("limits of a sum")).collect();
     let laid = folio::lines(&world, target, None).unwrap().unwrap();
     let height = match &laid.maths.formulas[0] {
         Some(folio::layout::LaidMath::Inline(math)) => math
@@ -361,23 +361,23 @@ fn math_display_and_displaystyle_set_inline_formulas_in_display_style() {
 }
 
 #[test]
-fn office_builds_keep_inline_formulas_in_text_style_and_say_so_once() {
+fn office_builds_measure_display_style_and_warn_once_of_stacked_limits() {
     let display = "math { math-display: display; }\n";
-    let halves = "A half $1/2$ and a third $1/3$ here.\n";
+    let halves = "A half $1/2$ and $integral_0^1 x$ and $lim_(x -> 0) x$ here.\n";
+    let sums = "A sum $sum_(i=1)^n i$ and another $sum_(i=1)^n i$ here.\n";
+    let large = first_formula(display, halves, Target::Pdf).0;
+    let (stacked, none) = first_formula(display, sums, Target::Pdf);
+    assert!(none.is_empty(), "PDF sets them");
     for target in [Target::Docx, Target::Pptx] {
-        let (small, none) = first_formula("", halves, target);
+        let (height, none) = first_formula(display, halves, target);
         assert!(none.is_empty(), "{none:?}");
-        let (kept, told) = first_formula(display, halves, target);
-        assert_eq!(kept, small);
+        assert_eq!(height, large, "layout measures what the file shows");
+        let (height, told) = first_formula(display, sums, target);
         assert_eq!(told.len(), 1, "{told:?}");
-        // Nothing to say of a formula that looks the same in both.
-        let (_, none) = first_formula(display, "So $x + 1$ here.\n", target);
+        assert!(height < stacked, "the limits beside the sign");
+        let (_, none) = first_formula("", sums, target);
         assert!(none.is_empty(), "{none:?}");
     }
-    assert!(
-        first_formula(display, halves, Target::Pdf).1.is_empty(),
-        "PDF sets them"
-    );
 }
 
 #[test]

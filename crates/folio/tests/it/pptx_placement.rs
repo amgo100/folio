@@ -1318,6 +1318,29 @@ fn a_figures_image_between_words_keeps_its_place_or_none() {
     }
 }
 
+/// PowerPoint sets an image that hangs below its line apart from the text,
+/// whose last line is no deeper for it: the room is before what follows.
+#[test]
+fn text_after_a_lowered_image_stands_where_layout_sets_it() {
+    // A formula keeps the lines in PowerPoint's own spacing.
+    let above = |fields: &str| {
+        let text = format!(
+            "  = Title\n\n  Words $x$ here. \\\n  And #image(\"a.svg\", alt: \"A box.\"{fields}) more.\n\n  \
+             #grid[\n  #cell[One]\n  ]\n\n  After\n"
+        );
+        let mut world = world("image { width: 45pt; }\n", &text);
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\">\
+                   <rect width=\"60\" height=\"40\"/></svg>";
+        world.set_file("a.svg", svg.as_bytes()).unwrap();
+        let slide = &slides(&world)[0];
+        let body = shape(slide, "After");
+        f64::from(space_before(body, "After").unwrap()) / 100.0
+    };
+    // It hangs 30pt below the baseline, 26pt further than the text.
+    let more = above(", baseline: 0%") - above("");
+    assert!((26.0..=27.0).contains(&more), "{more}");
+}
+
 /// A paragraph keeps the room of what stands between it and the one before,
 /// however narrow that is, at either side of the text (#1787).
 #[test]

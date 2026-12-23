@@ -163,6 +163,7 @@ pub(super) fn run_format(
         border: None,
         caps,
         tracking: None,
+        position: None,
     }
 }
 
@@ -365,6 +366,14 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
 pub(super) fn font_size(props: &Properties, style: &ComputedStyle) -> Abs {
     match style.value(props, props.builtin("font-size")) {
         Some(Value::Length(size)) => *size,
+        _ => Abs::zero(),
+    }
+}
+
+/// The space layout keeps between the lines of text in a style.
+pub(super) fn leading(props: &Properties, style: &ComputedStyle) -> Abs {
+    match style.value(props, props.builtin("leading")) {
+        Some(Value::Length(leading)) => (*leading).max(Abs::zero()),
         _ => Abs::zero(),
     }
 }
@@ -679,6 +688,7 @@ pub(super) fn run_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
             &Some(base.caps.unwrap_or(false)),
         ),
         tracking: differs(&mine.tracking, &base.tracking),
+        position: None,
     }
 }
 
@@ -701,6 +711,7 @@ fn partial_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
         border: set(&mine.border, &base.border),
         caps: set(&mine.caps, &base.caps),
         tracking: set(&mine.tracking, &base.tracking),
+        position: None,
     }
 }
 
@@ -785,6 +796,7 @@ fn in_styles(para: &RunFormat, character: Option<&RunFormat>) -> RunFormat {
         // `w:caps` toggles as bold does (ECMA-376 §17.7.3).
         caps: toggle(para.caps, character.caps),
         tracking: character.tracking.or(para.tracking),
+        position: None,
     }
 }
 

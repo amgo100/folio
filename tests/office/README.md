@@ -412,6 +412,17 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - **Folio's own files**, nine of them, among them the corpora `answers`, `practical`, `fitted`, `bodybox`, `callouts` and `acceptance`, open without a repair and cut nothing off. Down a page, the baselines of boxes, fills and text keep the PDF's distances to within 1pt; text beside a rule at the left stands 3.5pt higher in its frame, and in a box with 2pt of padding 2pt higher. Only exported PDFs were measured, not Word's screen. A formula on a line of its own takes no notice of its paragraph's indents, so its piece of a box is wider by the padding (known since #1730).
 - **LibreOffice differs:** it leaves the first line's extra of a multiple out of the frame. Judge frames in Word.
 
+### Points of pictures and margin boxes (§7.1, §11.2, #965): confirmed
+
+Measured from PDFs that Word 16.0 build 20527 exported of hand-written files on Windows, December 2026, with a picture 30pt high in lines of 12pt text and one 100pt wide in a column:
+
+- **A picture's run position moves it.** Lowered by 4.5, 12 and 30pt and raised by 12pt, it lands within 0.1pt, in single and in `atLeast` spacing and in the middle of a longer paragraph. The text keeps its line, and the line grows to hold the picture.
+- **A picture is lowered by its own height at most.** Asked for 40pt, it went down 30, and the line still grew by 40.
+- **An exact spacing cuts the picture off at the line,** lowered or not.
+- **An indent on one side centres a picture by any point of it:** twice the distance of the point from the picture's middle, within 0.2pt, in a column and in a margin box where it just fits. A picture too wide for that is not moved all the way.
+- **A box set off from its line** (`relativeFrom="line"` with an offset of 12pt either way) stands within 0.1pt, on the page its paragraph starts on and on the two after it.
+- LibreOffice ignores the position of a picture, so its pages do not show it.
+
 ### Horizontal space (§4.2, #1345): confirmed
 
 One space whose character spacing makes it 2, 6, 18 or 60pt wide, in 12pt and 24pt Arial, measured from PDFs that Word and PowerPoint (16.0.20527, 22 Dec 2026) exported, and through COM; no repair in either.

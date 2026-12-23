@@ -441,12 +441,7 @@ impl Writer<'_> {
                 let base = operator(nary.op, nary.span);
                 let sub = nary.sub.as_ref().map(|row| self.row(row, alphabet));
                 let sup = nary.sup.as_ref().map(|row| self.row(row, alphabet));
-                scripts(
-                    base,
-                    sub,
-                    sup,
-                    !crate::layout::scripts::is_integral(nary.op),
-                )
+                scripts(base, sub, sup, !crate::is_integral(nary.op))
             }
             Node::Root(root) => match &root.index {
                 None => Element::new("msqrt", vec![self.row(&root.radicand, alphabet)])

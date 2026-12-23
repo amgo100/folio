@@ -395,7 +395,10 @@ impl<'a> Cx<'a> {
             Item::Styled { math, .. } => math.is_some(),
             Item::Inline(inline) => matches!(
                 inline,
-                Inline::Math(_) | Inline::Picture(_) | Inline::Drawing(_)
+                Inline::Math(_)
+                    | Inline::Picture(_)
+                    | Inline::FormattedPicture(..)
+                    | Inline::Drawing(_)
             ),
             Item::Laid { .. } | Item::Native(_) | Item::Slide { .. } => true,
             _ => false,

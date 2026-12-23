@@ -1356,7 +1356,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .as_ref()
                 .map(|pages| {
                     note_moves(pages, None);
-                    let (boxes, extents) = boxes(pages, &wanted, &measured, &marks, scale);
+                    let raised = raised(db, pass);
+                    let (boxes, extents) = boxes(pages, &wanted, &measured, &marks, &raised, scale);
                     let inline = match inline_wanted.is_empty() {
                         true => InlineParts::new(),
                         false => inline_parts(pages, &inline_wanted, scale),
@@ -1432,7 +1433,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let wanted_extents: HashSet<Location> = made.measured().collect();
             step_boxes.insert(
                 (made.group, made.step),
-                self::boxes(&on, &wanted, &HashSet::new(), &marks, scale).0,
+                self::boxes(&on, &wanted, &HashSet::new(), &marks, &Raised::new(), scale).0,
             );
             // And the inline boxes on the step's pages, all of them this
             // slide's.
@@ -1450,9 +1451,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 note_moves(laid, Some((made.group, made.step)));
                 let measured: HashSet<Location> =
                     wanted.iter().chain(&wanted_extents).copied().collect();
+                let raised = raised(db, at);
                 step_extents.insert(
                     (made.group, made.step),
-                    self::boxes(laid, &HashSet::new(), &measured, &marks, scale).1,
+                    self::boxes(laid, &HashSet::new(), &measured, &marks, &raised, scale).1,
                 );
             }
             let stepped = build.base(db).with_step(db, made.step);
@@ -1528,6 +1530,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 let mut objects = objects.filter(|o| first.contains(&o.at)).peekable();
                 if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
                     set.raised = 0.0;
+                }
+                // Nor is its last line deeper for one that hangs below it.
+                let last = lines.last()?.range.clone();
+                let objects = collected.paragraphs.get(*index)?.objects.iter();
+                let mut objects = objects.filter(|o| last.contains(&o.at)).peekable();
+                if objects.peek().is_some() && objects.all(|o| o.image.is_some()) {
+                    set.lowered = 0.0;
                 }
                 Some((*owner, set))
             };
@@ -10849,6 +10858,10 @@ fn omml(
         vector: math.settings.vector,
         line,
         display,
+        // An inline formula in display style (SPEC §8.3, D-1333-3).
+        enlarge: math
+            .display_style()
+            .then_some(folio_ooxml::omml::Enlarge::PowerPoint),
         paragraph: false,
         provenance,
     }
@@ -10927,6 +10940,33 @@ struct FirstLine {
     marker: Option<(i64, i64)>,
 }
 
+/// Where layout sets the pictures with points
+/// of their own in their lines (SPEC §7.1), by their elements' locations.
+type Raised = HashMap<Location, folio_core::layout::PlacedPicture>;
+
+/// Those of a build.
+fn raised(db: &dyn Db, build: Build<'_>) -> Raised {
+    folio_core::layout::placed_pictures(db, build)
+}
+
+/// The baseline of the line that `item`, whose top is at `top`, is on,
+/// where it is a picture in `raised`.
+fn own_line(item: &FragmentItem, top: Abs, raised: &Raised) -> Option<Abs> {
+    match item {
+        FragmentItem::Image(image) => {
+            let placed = raised.get(&image.location)?;
+            // It may be a share of the width of its slide's area.
+            let height = image.size.height;
+            Some(top + height + placed.raise_at(height))
+        }
+        FragmentItem::Group(group) => {
+            let placed = raised.get(&group.location())?;
+            Some(top + group.size.height + placed.raise)
+        }
+        _ => None,
+    }
+}
+
 /// The baselines of the lines of a fragment's own text, with the size of
 /// the largest text on each, in points: a run is on the line of another
 /// within half the size of the larger, as a raised or lowered one is.
@@ -10950,10 +10990,11 @@ fn text_lines(fragment: &Fragment) -> Vec<(f64, f64)> {
     lines
 }
 
-/// How many lines a fragment's own text has ([`text_lines`]): an image or a formula is on the line whose baseline its box
-/// holds. A line may hold only images and formulas. A note, which layout
-/// sets past the block's foot, is on none.
-fn line_count(fragment: &Fragment) -> usize {
+/// How many lines a fragment's own text has ([`text_lines`]): an image or a
+/// formula is on the line whose baseline its box holds, or, with a point of
+/// its own, on the one layout sets it by. A line may hold only images and
+/// formulas. A note, which layout sets past the block's foot, is on none.
+fn line_count(fragment: &Fragment, raised: &Raised) -> usize {
     let mut objects: Vec<(f64, f64)> = Vec::new();
     for (at, item) in &fragment.items {
         let height = match item {
@@ -10964,7 +11005,9 @@ fn line_count(fragment: &Fragment) -> usize {
         if at.y >= fragment.size.height {
             continue;
         }
-        objects.push((at.y.to_pt(), (at.y + height).to_pt()));
+        // As far as its line, which a raised or lowered one may not reach.
+        let line = own_line(item, at.y, raised).unwrap_or(at.y);
+        objects.push((at.y.min(line).to_pt(), (at.y + height).max(line).to_pt()));
     }
     let lines = text_lines(fragment);
     // An image stands on the baseline.
@@ -11135,14 +11178,17 @@ fn beside_words(
 /// a picture, a formula or a horizontal space, which starts a line as a
 /// no-break space (SPEC §4.2) and is written in the text. `None` where its
 /// text does not start with it.
-fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
+fn after_marker(fragment: &Fragment, marker: &str, raised: &Raised) -> Option<(Abs, Abs)> {
     let line = fragment.first_baseline;
     let mut items: Vec<_> = fragment
         .items
         .iter()
         .filter(|(at, item)| match item {
             FragmentItem::Text(_) => at.y <= line + Abs::pt(0.01),
-            FragmentItem::Image(_) | FragmentItem::Group(_) => at.y < line,
+            FragmentItem::Image(_) | FragmentItem::Group(_) => match own_line(item, at.y, raised) {
+                Some(own) => (own - line).to_pt().abs() < 0.01,
+                None => at.y < line,
+            },
             _ => false,
         })
         .collect();
@@ -11189,6 +11235,7 @@ fn boxes(
     wanted: &HashSet<Location>,
     measured: &HashSet<Location>,
     marks: &Marks<'_>,
+    raised: &Raised,
     scale: (f64, f64),
 ) -> (Boxes, Extents) {
     let Marks {
@@ -11206,6 +11253,7 @@ fn boxes(
         wanted: &'w HashSet<Location>,
         measured: &'w HashSet<Location>,
         markers: &'w HashMap<Location, EcoString>,
+        raised: &'w Raised,
         out: Boxes,
         on: On,
         first_lines: HashMap<Location, FirstLine>,
@@ -11270,12 +11318,13 @@ fn boxes(
                 }
                 self.first_lines.entry(location).or_insert_with(|| {
                     let marker = self.markers.get(&location);
-                    let marker = marker.and_then(|marker| after_marker(fragment, marker));
+                    let marker =
+                        marker.and_then(|marker| after_marker(fragment, marker, self.raised));
                     FirstLine {
                         page,
                         baseline: emu(origin.y + fragment.first_baseline),
                         reach: emu(fragment.last_baseline - fragment.first_baseline),
-                        lines: line_count(fragment),
+                        lines: line_count(fragment, self.raised),
                         marker: marker.map(|(a, b)| (emu(origin.x + a), emu(origin.x + b))),
                     }
                 });
@@ -11308,6 +11357,7 @@ fn boxes(
         wanted,
         measured,
         markers,
+        raised,
         out: HashMap::new(),
         on: Vec::new(),
         first_lines: HashMap::new(),
