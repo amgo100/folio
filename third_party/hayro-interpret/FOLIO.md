@@ -96,10 +96,12 @@ What shadings and fonts make is bounded too (#1809):
   four times that for all of a page's: the shape is then drawn transparent,
   with a new warning, `ShadingTooLarge`. `src/interpret/path.rs`,
   `src/interpret/text.rs`, `src/x_object.rs` and `src/font/type3.rs` ask it
-  for every fill, stroke, glyph and stencil mask.
+  for every fill, stroke, glyph and stencil mask. A file read without limits
+  keeps its shadings.
 - `src/encode.rs`, `src/shading.rs`: the points that a mesh's triangles
   cover are counted as steps of the file (`Limits::step`) before they are
-  sampled, and their colors take at most 1 GiB; the triangles of patches are
+  sampled, those colored by each four components of a color, and their
+  colors take at most 1 GiB; the triangles of patches are
   made one patch at a time. A shading keeps the limits of its file.
 - `src/font/cid.rs`: a range of a width table is charged for before its
   entries are made. `src/font/true_type.rs`: the characters missing before a

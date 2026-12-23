@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-23 00:02:15.519986047 +0000
++++ b/Cargo.toml	2026-12-23 00:10:08.634589177 +0000
 @@ -51,6 +51,11 @@
  name = "extract_images"
  path = "examples/extract_images.rs"
@@ -28,8 +28,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  version = "0.13.1"
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 00:02:15.520135463 +0000
-@@ -0,0 +1,110 @@
++++ b/FOLIO.md	2026-12-23 00:10:08.634780550 +0000
+@@ -0,0 +1,112 @@
 +# hayro-interpret 0.7.0, patched for Folio
 +
 +This is the crates.io release of `hayro-interpret` 0.7.0
@@ -128,10 +128,12 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  four times that for all of a page's: the shape is then drawn transparent,
 +  with a new warning, `ShadingTooLarge`. `src/interpret/path.rs`,
 +  `src/interpret/text.rs`, `src/x_object.rs` and `src/font/type3.rs` ask it
-+  for every fill, stroke, glyph and stencil mask.
++  for every fill, stroke, glyph and stencil mask. A file read without limits
++  keeps its shadings.
 +- `src/encode.rs`, `src/shading.rs`: the points that a mesh's triangles
 +  cover are counted as steps of the file (`Limits::step`) before they are
-+  sampled, and their colors take at most 1 GiB; the triangles of patches are
++  sampled, those colored by each four components of a color, and their
++  colors take at most 1 GiB; the triangles of patches are
 +  made one patch at a time. A shading keeps the limits of its file.
 +- `src/font/cid.rs`: a range of a width table is charged for before its
 +  entries are made. `src/font/true_type.rs`: the characters missing before a
@@ -142,8 +144,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/cache.rs b/src/cache.rs
 --- a/src/cache.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/cache.rs	2026-12-23 00:02:15.524288869 +0000
-@@ -4,11 +4,125 @@
++++ b/src/cache.rs	2026-12-23 00:10:08.638111532 +0000
+@@ -4,11 +4,126 @@
  use std::any::Any;
  use std::collections::HashMap;
  use std::collections::hash_map::Entry;
@@ -240,8 +242,9 @@ diff -ruN a/src/cache.rs b/src/cache.rs
 +    /// Takes a raster of `width` × `height` pixels, which `hayro-svg` makes
 +    /// of a shading for the area it fills; `false`, taking nothing, when it
 +    /// is larger than an image may be, or all of them together would take
-+    /// more than Folio draws of images. A raster (`key`) is made once,
-+    /// however often it is drawn.
++    /// more than Folio draws of images (it counts the distinct ones again,
++    /// with the images, in the drawing it converts to). A raster (`key`) is
++    /// made once, however often it is drawn.
 +    pub(crate) fn take_shading(
 +        &self,
 +        key: u128,
@@ -270,7 +273,7 @@ diff -ruN a/src/cache.rs b/src/cache.rs
  
  impl Default for Cache {
      fn default() -> Self {
-@@ -18,7 +132,7 @@
+@@ -18,7 +133,7 @@
  
  impl Cache {
      pub(crate) fn new() -> Self {
@@ -281,7 +284,7 @@ diff -ruN a/src/cache.rs b/src/cache.rs
      pub(crate) fn get_or_insert_with<T: Clone + Send + Sync + 'static>(
 diff -ruN a/src/color.rs b/src/color.rs
 --- a/src/color.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/color.rs	2026-12-23 00:02:15.524554377 +0000
++++ b/src/color.rs	2026-12-23 00:10:08.638154828 +0000
 @@ -85,6 +85,9 @@
      x as f32 * (1.0 / 255.0)
  }
@@ -487,7 +490,7 @@ diff -ruN a/src/color.rs b/src/color.rs
          if num_components == 0 {
 diff -ruN a/src/context.rs b/src/context.rs
 --- a/src/context.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/context.rs	2026-12-23 00:02:15.524918928 +0000
++++ b/src/context.rs	2026-12-23 00:10:08.638186701 +0000
 @@ -5,7 +5,7 @@
  use crate::interpret::state::{ClipType, State, TextStateFont};
  use crate::ocg::OcgState;
@@ -565,7 +568,7 @@ diff -ruN a/src/context.rs b/src/context.rs
          true
 diff -ruN a/src/encode.rs b/src/encode.rs
 --- a/src/encode.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/encode.rs	2026-12-23 00:02:15.528457680 +0000
++++ b/src/encode.rs	2026-12-23 00:10:08.638875854 +0000
 @@ -1,9 +1,12 @@
  //! Encoding shading patterns for easy sampling.
  
@@ -643,7 +646,7 @@ diff -ruN a/src/encode.rs b/src/encode.rs
                      function: function.clone(),
                  }
              }
-@@ -185,41 +197,89 @@
+@@ -185,41 +197,94 @@
      )
  }
  
@@ -670,7 +673,8 @@ diff -ruN a/src/encode.rs b/src/encode.rs
 +const MAX_SAMPLE_BYTES: u64 = 1 << 30;
 +
 +/// The steps (`Limits::step`) that drawing a triangle takes, and that each
-+/// point of its bounding box and each point it covers take besides (Folio).
++/// point of its bounding box and each point it covers take besides; the first
++/// and last for each four components of a color (Folio).
 +const TRIANGLE_STEPS: u64 = 64;
 +const POINT_STEPS: u64 = 2;
 +const COLOR_STEPS: u64 = 32;
@@ -699,6 +703,7 @@ diff -ruN a/src/encode.rs b/src/encode.rs
 +            // What a point takes in the map with the room to grow, and the
 +            // components that do not fit in the color itself.
 +            let components = t.p0.colors.len() as u64;
++            let weight = components.div_ceil(4).max(1);
 +            let spilled = if components > 4 {
 +                4 * components + 16
 +            } else {
@@ -726,7 +731,10 @@ diff -ruN a/src/encode.rs b/src/encode.rs
 +            let xs = (bbox.x0.floor() as u16)..(bbox.x1.ceil() as u16);
 +
 +            let points = ys.len() as u64 * xs.len() as u64;
-+            if !self.limits.step(TRIANGLE_STEPS + POINT_STEPS * points) {
++            if !self
++                .limits
++                .step(TRIANGLE_STEPS * weight + POINT_STEPS * points)
++            {
 +                return false;
 +            }
  
@@ -748,7 +756,7 @@ diff -ruN a/src/encode.rs b/src/encode.rs
 +                        covered += 1;
 +                    }
 +                }
-+                if !self.limits.step(COLOR_STEPS * covered) {
++                if !self.limits.step(COLOR_STEPS * weight * covered) {
 +                    return false;
                  }
              }
@@ -763,7 +771,7 @@ diff -ruN a/src/encode.rs b/src/encode.rs
  fn encode_function_shading(domain: &[f32; 4], function: &ShadingFunction) -> EncodedShadingType {
 diff -ruN a/src/font/cid.rs b/src/font/cid.rs
 --- a/src/font/cid.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/font/cid.rs	2026-12-23 00:02:15.525458748 +0000
++++ b/src/font/cid.rs	2026-12-23 00:10:08.638335086 +0000
 @@ -509,6 +509,14 @@
      }
  }
@@ -797,7 +805,7 @@ diff -ruN a/src/font/cid.rs b/src/font/cid.rs
              }
 diff -ruN a/src/font/true_type.rs b/src/font/true_type.rs
 --- a/src/font/true_type.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/font/true_type.rs	2026-12-23 00:02:15.528060307 +0000
++++ b/src/font/true_type.rs	2026-12-23 00:10:08.638821315 +0000
 @@ -401,7 +401,9 @@
      if let (Some(fc), Some(lc), Some(w)) = (first_char, last_char, widths_arr) {
          let iter = w.iter::<f32>().take(lc.checked_sub(fc)?.checked_add(1)?);
@@ -811,7 +819,7 @@ diff -ruN a/src/font/true_type.rs b/src/font/true_type.rs
  
 diff -ruN a/src/font/type3.rs b/src/font/type3.rs
 --- a/src/font/type3.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/font/type3.rs	2026-12-23 00:02:15.528316510 +0000
++++ b/src/font/type3.rs	2026-12-23 00:10:08.638858302 +0000
 @@ -5,6 +5,7 @@
  use crate::font::true_type::{Width, read_encoding, read_widths};
  use crate::font::{Encoding, Glyph, Type3Glyph, UNITS_PER_EM, read_to_unicode};
@@ -910,7 +918,7 @@ diff -ruN a/src/font/type3.rs b/src/font/type3.rs
      }
 diff -ruN a/src/function/mod.rs b/src/function/mod.rs
 --- a/src/function/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/mod.rs	2026-12-23 00:02:15.528650135 +0000
++++ b/src/function/mod.rs	2026-12-23 00:10:08.638918017 +0000
 @@ -12,6 +12,7 @@
  use crate::function::type2::Type2;
  use crate::function::type3::Type3;
@@ -1015,7 +1023,7 @@ diff -ruN a/src/function/mod.rs b/src/function/mod.rs
      }
 diff -ruN a/src/function/type0.rs b/src/function/type0.rs
 --- a/src/function/type0.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type0.rs	2026-12-23 00:02:15.528835061 +0000
++++ b/src/function/type0.rs	2026-12-23 00:10:08.638934143 +0000
 @@ -1,16 +1,15 @@
 -use crate::function::{Clamper, TupleVec, Values, interpolate};
 +use crate::function::{Clamper, TupleVec, Values, interpolate, keeps};
@@ -1280,7 +1288,7 @@ diff -ruN a/src/function/type0.rs b/src/function/type0.rs
  }
 diff -ruN a/src/function/type2.rs b/src/function/type2.rs
 --- a/src/function/type2.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type2.rs	2026-12-23 00:02:15.528958673 +0000
++++ b/src/function/type2.rs	2026-12-23 00:10:08.638950423 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Values};
 +use crate::function::{Clamper, Values, keeps};
@@ -1321,7 +1329,7 @@ diff -ruN a/src/function/type2.rs b/src/function/type2.rs
          self.clamper.clamp_output(&mut out);
 diff -ruN a/src/function/type3.rs b/src/function/type3.rs
 --- a/src/function/type3.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type3.rs	2026-12-23 00:02:15.529075986 +0000
++++ b/src/function/type3.rs	2026-12-23 00:10:08.638972844 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Function, TupleVec, Values, interpolate};
 +use crate::function::{Clamper, Function, TupleVec, Values, interpolate, keeps};
@@ -1361,7 +1369,7 @@ diff -ruN a/src/function/type3.rs b/src/function/type3.rs
              functions,
 diff -ruN a/src/function/type4.rs b/src/function/type4.rs
 --- a/src/function/type4.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type4.rs	2026-12-23 00:02:15.529215021 +0000
++++ b/src/function/type4.rs	2026-12-23 00:10:08.638984809 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Values};
 +use crate::function::{Clamper, MAX_DEPTH, Values};
@@ -1551,7 +1559,7 @@ diff -ruN a/src/function/type4.rs b/src/function/type4.rs
          let res = type4.eval(input).unwrap();
 diff -ruN a/src/interpret/mod.rs b/src/interpret/mod.rs
 --- a/src/interpret/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interpret/mod.rs	2026-12-23 00:02:15.529381314 +0000
++++ b/src/interpret/mod.rs	2026-12-23 00:10:08.639127511 +0000
 @@ -132,6 +132,21 @@
      UnsupportedFont,
      /// An image failed to decode.
@@ -1592,7 +1600,7 @@ diff -ruN a/src/interpret/mod.rs b/src/interpret/mod.rs
              TypedInstruction::StrokeColorDeviceRgb(s) => {
 diff -ruN a/src/interpret/path.rs b/src/interpret/path.rs
 --- a/src/interpret/path.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interpret/path.rs	2026-12-23 00:02:15.529723595 +0000
++++ b/src/interpret/path.rs	2026-12-23 00:10:08.639180632 +0000
 @@ -3,7 +3,7 @@
  use crate::device::Device;
  use crate::util::{BezPathExt, Float32Ext};
@@ -1644,7 +1652,7 @@ diff -ruN a/src/interpret/path.rs b/src/interpret/path.rs
      if let Some(rect) = path_as_rect(path) {
 diff -ruN a/src/interpret/text.rs b/src/interpret/text.rs
 --- a/src/interpret/text.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interpret/text.rs	2026-12-23 00:02:15.529943073 +0000
++++ b/src/interpret/text.rs	2026-12-23 00:10:08.639218393 +0000
 @@ -1,12 +1,12 @@
 -use crate::GlyphDrawMode;
  use crate::context::Context;
@@ -1753,7 +1761,7 @@ diff -ruN a/src/interpret/text.rs b/src/interpret/text.rs
          Glyph::Outline(o) => {
 diff -ruN a/src/pattern.rs b/src/pattern.rs
 --- a/src/pattern.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/pattern.rs	2026-12-23 00:02:15.530407147 +0000
++++ b/src/pattern.rs	2026-12-23 00:10:08.639276688 +0000
 @@ -21,6 +21,7 @@
  use hayro_syntax::page::Resources;
  use hayro_syntax::xref::XRef;
@@ -1762,14 +1770,15 @@ diff -ruN a/src/pattern.rs b/src/pattern.rs
  use std::fmt::{Debug, Formatter};
  use std::sync::Arc;
  
-@@ -123,6 +124,47 @@
+@@ -123,6 +124,52 @@
      }
  }
  
 +/// The paint for a shape with the bounding box `bbox`, stroked `width` wide
 +/// or filled: `paint`, unless it is a shading of which `hayro-svg` would make
 +/// too large a raster for the shape (`Budget::take_shading`), which is then
-+/// left transparent. The raster has a pixel for each unit of the shape's
++/// left transparent; in a file read without limits, always `paint`. The
++/// raster has a pixel for each unit of the shape's
 +/// bounding box on the page, as `hayro-svg` computes it, not cut to the page
 +/// (Folio).
 +pub(crate) fn bounded_paint<'a>(
@@ -1786,6 +1795,10 @@ diff -ruN a/src/pattern.rs b/src/pattern.rs
 +    let Pattern::Shading(shading) = pattern.as_ref() else {
 +        return paint;
 +    };
++    // Reading a file for its text makes no rasters, and must not end early.
++    if !shading.shading.limits.is_limited() {
++        return paint;
++    }
 +    let mut bbox = bbox();
 +    if let Some(width) = width {
 +        bbox = bbox.inflate(f64::from(width), f64::from(width));
@@ -1810,7 +1823,7 @@ diff -ruN a/src/pattern.rs b/src/pattern.rs
  /// A tiling pattern.
  #[derive(Clone)]
  pub struct TilingPattern<'a> {
-@@ -246,7 +288,7 @@
+@@ -246,7 +293,7 @@
              self.stream.dict().get(RESOURCES).unwrap_or_default(),
              self.parent_resources.clone(),
          );
@@ -1821,7 +1834,7 @@ diff -ruN a/src/pattern.rs b/src/pattern.rs
              path: initial_transform * self.bbox.to_path(0.1),
 diff -ruN a/src/shading.rs b/src/shading.rs
 --- a/src/shading.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/shading.rs	2026-12-23 00:02:15.530602388 +0000
++++ b/src/shading.rs	2026-12-23 00:10:08.639305061 +0000
 @@ -118,6 +118,9 @@
      pub clip_path: Option<BezPath>,
      /// The background color of the shading.
@@ -1988,7 +2001,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
      let ([x_min, x_max, y_min, y_max], decode) = split_decode(decode)?;
 diff -ruN a/src/x_object.rs b/src/x_object.rs
 --- a/src/x_object.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/x_object.rs	2026-12-23 00:02:15.531069800 +0000
++++ b/src/x_object.rs	2026-12-23 00:10:08.639378317 +0000
 @@ -114,6 +114,36 @@
          return;
      }

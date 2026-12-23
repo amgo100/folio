@@ -332,7 +332,7 @@ fn pdf_within_limits(pdf: &hayro_syntax::Pdf) -> Result<(), String> {
 /// no form XObject that draws itself, no more work than the reader does,
 /// images that take at most [`MAX_IMAGE_BYTES`] decoded together, no shading
 /// whose raster would take more, or all of them more than
-/// [`MAX_DRAWN_BYTES`], and other streams that decompress to at most as much together, or to
+/// [`MAX_DRAWN_BYTES`] (the distinct ones then count as images), and other streams that decompress to at most as much together, or to
 /// [`hayro_syntax::MAX_READ_BYTES`] counted as often as they are read.
 fn pdf_page_fits(
     pdf: &hayro_syntax::Pdf,

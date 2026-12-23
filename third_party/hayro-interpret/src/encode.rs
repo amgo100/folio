@@ -202,7 +202,8 @@ fn encode_axial_shading(
 const MAX_SAMPLE_BYTES: u64 = 1 << 30;
 
 /// The steps (`Limits::step`) that drawing a triangle takes, and that each
-/// point of its bounding box and each point it covers take besides (Folio).
+/// point of its bounding box and each point it covers take besides; the first
+/// and last for each four components of a color (Folio).
 const TRIANGLE_STEPS: u64 = 64;
 const POINT_STEPS: u64 = 2;
 const COLOR_STEPS: u64 = 32;
@@ -228,6 +229,7 @@ impl<'a> Samples<'a> {
             // What a point takes in the map with the room to grow, and the
             // components that do not fit in the color itself.
             let components = t.p0.colors.len() as u64;
+            let weight = components.div_ceil(4).max(1);
             let spilled = if components > 4 {
                 4 * components + 16
             } else {
@@ -255,7 +257,10 @@ impl<'a> Samples<'a> {
             let xs = (bbox.x0.floor() as u16)..(bbox.x1.ceil() as u16);
 
             let points = ys.len() as u64 * xs.len() as u64;
-            if !self.limits.step(TRIANGLE_STEPS + POINT_STEPS * points) {
+            if !self
+                .limits
+                .step(TRIANGLE_STEPS * weight + POINT_STEPS * points)
+            {
                 return false;
             }
 
@@ -272,7 +277,7 @@ impl<'a> Samples<'a> {
                         covered += 1;
                     }
                 }
-                if !self.limits.step(COLOR_STEPS * covered) {
+                if !self.limits.step(COLOR_STEPS * weight * covered) {
                     return false;
                 }
             }

@@ -96,8 +96,9 @@ impl Budget {
     /// Takes a raster of `width` × `height` pixels, which `hayro-svg` makes
     /// of a shading for the area it fills; `false`, taking nothing, when it
     /// is larger than an image may be, or all of them together would take
-    /// more than Folio draws of images. A raster (`key`) is made once,
-    /// however often it is drawn.
+    /// more than Folio draws of images (it counts the distinct ones again,
+    /// with the images, in the drawing it converts to). A raster (`key`) is
+    /// made once, however often it is drawn.
     pub(crate) fn take_shading(
         &self,
         key: u128,

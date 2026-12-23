@@ -127,7 +127,8 @@ impl CacheKey for ShadingPattern {
 /// The paint for a shape with the bounding box `bbox`, stroked `width` wide
 /// or filled: `paint`, unless it is a shading of which `hayro-svg` would make
 /// too large a raster for the shape (`Budget::take_shading`), which is then
-/// left transparent. The raster has a pixel for each unit of the shape's
+/// left transparent; in a file read without limits, always `paint`. The
+/// raster has a pixel for each unit of the shape's
 /// bounding box on the page, as `hayro-svg` computes it, not cut to the page
 /// (Folio).
 pub(crate) fn bounded_paint<'a>(
@@ -144,6 +145,10 @@ pub(crate) fn bounded_paint<'a>(
     let Pattern::Shading(shading) = pattern.as_ref() else {
         return paint;
     };
+    // Reading a file for its text makes no rasters, and must not end early.
+    if !shading.shading.limits.is_limited() {
+        return paint;
+    }
     let mut bbox = bbox();
     if let Some(width) = width {
         bbox = bbox.inflate(f64::from(width), f64::from(width));

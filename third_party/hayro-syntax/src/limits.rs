@@ -102,6 +102,11 @@ impl Limits {
         Self(Some(Arc::default()))
     }
 
+    /// Whether anything is limited: a file read with `Pdf::new_limited`.
+    pub fn is_limited(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// The first limit reached, if any.
     pub(crate) fn reached(&self) -> Option<Limit> {
         self.0.as_ref()?.get().reached

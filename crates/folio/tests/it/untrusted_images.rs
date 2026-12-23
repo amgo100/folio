@@ -926,6 +926,24 @@ fn meshes_that_cover_too_much() {
     };
     read(mesh(100, 2), "small.pdf");
     wears(mesh(100, 1_000_000), "many.pdf");
+    // Colours of a thousand components take as much longer.
+    let components = "0 1 ".repeat(1_000);
+    let dict = format!(
+        "/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 1 /BitsPerComponent 1 \
+         /VerticesPerRow 2 /Decode [0 100 0 100 {components}] {FLATE}"
+    );
+    // Two rows of two corners of the square, each two bits before its
+    // colours, in bytes of its own.
+    let mut row = vec![0; 126 * 4];
+    for (corner, bits) in [0b0000_0000, 0b1000_0000, 0b0100_0000, 0b1100_0000]
+        .into_iter()
+        .enumerate()
+    {
+        row[126 * corner] = bits;
+    }
+    let data = deflate(&row, row.len() * 5_000);
+    let file = pdf(page, b"/S sh", &[stream(&dict, &data)]);
+    wears(file, "components.pdf");
 }
 
 /// Width tables that name every character there could be (#1809).
