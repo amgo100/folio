@@ -17,7 +17,9 @@ use super::super::flow::{
     ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
-use super::super::master::{AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap};
+use super::super::master::{
+    AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap, PageMaster,
+};
 use super::super::overlay::{SetOver, past_line, whole_lines};
 use super::super::paragraph::{LineSlot, ParagraphLayout};
 use super::assemble::assemble;
@@ -258,6 +260,32 @@ pub(in crate::layout) struct Reach {
 }
 
 impl Reach {
+    /// How far a block that takes in the margin column of `master`'s pages
+    /// reaches past the body: the column's gap and width, on its side;
+    /// nothing where they have none.
+    pub(in crate::layout) fn of(master: &PageMaster) -> Self {
+        let Some(column) = master.margin_column() else {
+            return Self::default();
+        };
+        let body = master.body;
+        let right = column.origin.x > body.origin.x;
+        let gap = match right {
+            true => column.origin.x - (body.origin.x + body.size.width),
+            false => body.origin.x - (column.origin.x + column.size.width),
+        };
+        let by = gap.max(Abs::zero()) + column.size.width;
+        match right {
+            true => Self {
+                left: Abs::zero(),
+                right: by,
+            },
+            false => Self {
+                left: by,
+                right: Abs::zero(),
+            },
+        }
+    }
+
     /// How much wider it makes a block.
     pub(in crate::layout) fn total(self) -> Abs {
         self.left + self.right
@@ -284,9 +312,10 @@ impl Reach {
 /// How far below the top of a page that starts at `state` its first leaf,
 /// `item` of the flow, stands: as far as it is below a line of the space it
 /// lies over, so that the page starts on a line as the space alone does
-/// (`display: overlay`, SPEC §6.3). Below header bands set again, those
+/// (`display: overlay`, SPEC §6.3); `band` is the band it sets for a
+/// grid's. Below header bands set again, those
 /// stand higher by their height.
-fn lead(item: &Item, state: &State) -> Abs {
+fn lead(item: &Item, state: &State, band: Option<&Arc<Band>>) -> Abs {
     let Some((_, step)) = item.over_lines().filter(|_| state.container.is_none()) else {
         return Abs::zero();
     };
@@ -295,10 +324,9 @@ fn lead(item: &Item, state: &State) -> Abs {
         true => item.below_line(),
         false => Abs::zero(),
     };
-    let headers = match &item.leaf {
-        Leaf::Band(band) => (band.headers.iter()).fold(Abs::zero(), |sum, h| sum + h.height),
-        _ => Abs::zero(),
-    };
+    let headers = band.map_or(Abs::zero(), |band| {
+        (band.headers.iter()).fold(Abs::zero(), |sum, h| sum + h.height)
+    });
     past_line(below - headers, step)
 }
 
@@ -735,13 +763,9 @@ impl<'a> Run<'a> {
         state: State,
         main: bool,
     ) -> Self {
-        let lead = match flow.items.get(state.item) {
-            Some(item) if main && state.line == 0 => lead(item, &state),
-            _ => Abs::zero(),
-        };
         let mut run = Self {
             page,
-            lead,
+            lead: Abs::zero(),
             flow,
             main,
             leaves: Vec::new(),
@@ -767,8 +791,15 @@ impl<'a> Run<'a> {
             container_top: Abs::zero(),
             snap_moves: Vec::new(),
         };
+        let band = run.band_at(state.item, &state);
         if let Some(item) = flow.items.get(state.item)
-            && let Leaf::Band(band) = &item.leaf
+            && main
+            && state.line == 0
+        {
+            run.lead = lead(item, &state, band);
+        }
+        if let Some(item) = flow.items.get(state.item)
+            && let Some(band) = band
         {
             let starts = (!state.band.is_empty()).then(|| state.band.clone());
             let mut before = match starts {
@@ -807,6 +838,29 @@ impl<'a> Run<'a> {
             }
         }
         run
+    }
+
+    /// The band that leaf `k` of the flow is, of a grid (SPEC §7.4), at the
+    /// width its grid's block has on the page, or where the page starts
+    /// inside it, `state`, the one that the page before broke (D-851-1).
+    fn band_at(&self, k: usize, state: &State) -> Option<&'a Arc<Band>> {
+        let item = self.flow.items.get(k)?;
+        let Leaf::Band(band) = &item.leaf else {
+            return None;
+        };
+        if band.others.is_empty() {
+            return Some(band);
+        }
+        if !state.band.is_empty() {
+            return Some(band.at_width(state.width));
+        }
+        let stack = || item.stack.iter().map(|(b, _)| b);
+        let reach = match self.main {
+            true => self.page.reach(stack()).0,
+            false => Reach::default(),
+        };
+        let (block, _) = self.placed(k, reach);
+        Some(block.map_or(band, |block| band.at_width(block.content().1)))
     }
 
     /// Adds layout container leaf `k` of the flow (SPEC §3.3), laid out
@@ -1456,6 +1510,16 @@ impl<'a> Run<'a> {
                 } else {
                     piece.at.clone()
                 },
+                // The width of the band, which goes on at it.
+                width: match &self.flow.items[*item].leaf {
+                    Leaf::Band(band)
+                        if !band.others.is_empty()
+                            && !(piece.fresh && piece.from == Abs::zero()) =>
+                    {
+                        piece.band.width
+                    }
+                    _ => Abs::zero(),
+                },
                 ..State::START
             },
             Some(leaf) => {
@@ -1546,10 +1610,15 @@ impl<'a> Run<'a> {
     /// and the margin column, and placed again where `width` sizes it
     /// (#1649).
     fn placing(&self, k: usize, reach: Reach) -> Placing {
+        self.placed(k, reach).1
+    }
+
+    /// [`Self::placing`], with that block as it stands on the page.
+    fn placed(&self, k: usize, reach: Reach) -> (Option<Arc<BlockBox>>, Placing) {
         let page = self.page;
         let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
         let stack = self.flow.items[k].stack.iter().map(|(b, _)| b);
-        Placing::of(stack, page.width - page.body, reach, covers).1
+        Placing::of(stack, page.width - page.body, reach, covers)
     }
 
     /// Adds the leaves of leaf `k` of the flow, from line `from` of its
@@ -1590,6 +1659,7 @@ impl<'a> Run<'a> {
             Leaf::Empty => self.leaves.push(empty(start)),
             Leaf::Band(band) => {
                 let before = start.clone();
+                let band = self.band_at(k, &State::START).unwrap_or(band);
                 self.read_band(k, band, None, before, false);
             }
             Leaf::Container(_) => {
@@ -3520,9 +3590,21 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         if let Some((_, line)) = &leaf.line {
             lines.push((leaf.item - start, *line, None));
         } else if let Some(piece) = &leaf.piece {
+            // The flow's cell origins hold those of the band at each of its
+            // widths, one after another ([`Band::others`]).
+            let skipped = match &page.flow.items[leaf.item].leaf {
+                Leaf::Band(band) => band.index_of(&piece.band) * band.cells.len(),
+                _ => 0,
+            };
             for cell in &piece.lines {
                 if let Some(line) = cell.line {
-                    lines.push((leaf.item - start, line, Some(cell.path.clone())));
+                    let mut path = cell.path.clone();
+                    if skipped > 0
+                        && let Some((c, _)) = path.make_mut().first_mut()
+                    {
+                        *c += skipped;
+                    }
+                    lines.push((leaf.item - start, line, Some(path)));
                 }
             }
         } else if let Some(laid) = &leaf.container {
@@ -3535,6 +3617,18 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             }
         }
     }
+    // The bands of tables in blocks that ask for an extent, at the width
+    // the page sets them at (SPEC §7.1).
+    let extended = placed
+        .iter()
+        .filter_map(|leaf| {
+            let piece = leaf.piece.as_ref()?;
+            let first = piece.fresh && piece.from == Abs::zero() && !piece.repeat;
+            let stack = &page.flow.items[leaf.item].stack;
+            let extends = stack.iter().any(|(b, _)| b.extend != Extend::None);
+            (first && extends).then(|| (leaf.item - start, piece.band.clone()))
+        })
+        .collect();
     let rebroken = placed
         .iter()
         .filter_map(|leaf| match &leaf.line {
@@ -3624,6 +3718,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         next,
         lines,
         rebroken,
+        extended,
         beside: (floats.entries.iter())
             .filter(|e| matches!(e.area, Some(Area::Wrap { .. })))
             .filter_map(|e| e.level.clone())

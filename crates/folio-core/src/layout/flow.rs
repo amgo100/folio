@@ -37,6 +37,7 @@
 //! builder takes the cheapest break and reports the constraints it had to
 //! relax (SPEC §7.2).
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -59,8 +60,9 @@ use folio_text::{Glyph, ItemKind, Shaped};
 
 use super::cache::Cache;
 use super::container::{ContainerLeaf, Containers};
-use super::grid::{GridLayout, MeasureCx, Measurer, Place, bands, total};
+use super::grid::{GridLayout, Measurer, Place, bands, total};
 use super::inline::InlineBox;
+use super::master::PageMaster;
 use super::master::{
     AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
     Rules, Sides, length, space_allowance, space_scale, stroke,
@@ -117,14 +119,31 @@ pub(super) fn slots(
     pictures: &[Location],
     containers: &Containers,
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>) {
+    let regions = GridRegions::Given;
     let (slots, widths, _) = slots_with(
-        root, notes, props, width, count, maths, pictures, containers, None,
+        root, notes, props, width, count, maths, pictures, containers, regions, None,
     );
     (slots, widths)
 }
 
+/// Which regions the grids of a build stand in, narrower than their body
+/// (D-1955-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(crate) enum GridRegions {
+    /// Those of the layout containers that blocks and the pages of masters
+    /// open: the columns of a column set.
+    Pages,
+    /// Those of the containers that blocks open, in content on no page of
+    /// its own.
+    Blocks,
+    /// None: the width given is the region's own.
+    Given,
+}
+
 /// The slots of [`slots`], with grids laid out by `measurer` where it is
-/// given, and the grids laid out. A block that `fit-content` sizes is as
+/// given, and the grids laid out: in the region they are set in, as
+/// `regions` says, where a layout container sets their flow in narrower
+/// ones (SPEC §7.4, D-1955-1). A block that `fit-content` sizes is as
 /// wide as `measurer` measures it, or as wide as it can be without one
 /// (D-1632-1).
 #[allow(clippy::too_many_arguments)]
@@ -137,108 +156,18 @@ pub(super) fn slots_with(
     maths: &[TextMath],
     pictures: &[Location],
     containers: &Containers,
+    regions: GridRegions,
     measurer: Option<&mut Measurer<'_>>,
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>, Vec<GridLayout>) {
-    struct Walk<'a, 'm, 'p> {
-        props: &'a Properties,
-        pictures: &'a [Location],
-        displays: HashMap<Location, usize>,
-        slots: Vec<LineSlot>,
-        widths: Vec<(usize, Abs)>,
-        measurer: Option<&'m mut Measurer<'p>>,
-        grids: Vec<GridLayout>,
-        areas: Option<&'a SlideAreas>,
-        width: Abs,
-        containers: &'a Containers,
-    }
-    // `body` is the box `align-box: body` stands for ([`frames`]), and `paged`
-    // whether a block here that names a page master starts its pages, as one
-    // in a cell, a float, a note or a container does not.
-    fn walk<'a>(
-        block: &'a TextBlock,
-        boxed: &BlockBox,
-        body: (Abs, Abs),
-        paged: bool,
-        w: &mut Walk<'a, '_, '_>,
-    ) {
-        // The blocks of a slide in the areas of its layout, each as wide as
-        // its area (SPEC §11.3, D-1640-1).
-        if let Some(areas) = block.areas.as_deref() {
-            w.areas = Some(areas);
-        }
-        let (offset, width) = boxed.content();
-        if block.part.is_none()
-            && let Some(&i) = w.displays.get(&block.location)
-        {
-            w.widths.push((i, width));
-        }
-        let grid = match (&block.table, w.measurer.as_deref_mut()) {
-            (Some(TableRole::Grid { .. }), Some(measurer)) => Some(measurer.grid(block, boxed)),
-            _ => None,
-        };
-        if let Some(layout) = grid {
-            for (child, place) in block.children.iter().zip(layout.places.iter()) {
-                let (x, width) = layout.cell_box(place, offset);
-                match child {
-                    TextFlow::Paragraph(i) => {
-                        if let Some(slot) = w.slots.get_mut(*i) {
-                            *slot = LineSlot { offset: x, width };
-                        }
-                    }
-                    TextFlow::Block(b) => {
-                        let cell = BlockBox::of(&b.style, w.props, b.span, x, width);
-                        walk(b, &cell, cell.content(), false, w);
-                    }
-                }
-            }
-            w.grids.push(layout);
-            return;
-        }
-        // The box of a block whose own master's page opens a container is
-        // that container's (#1120).
-        let framed = frames(block, w.props, w.containers)
-            || (paged && w.containers.opens_on(&boxed.break_before));
-        let (body, paged) = match framed {
-            true => ((offset, width), false),
-            false => (body, paged),
-        };
-        for child in &block.children {
-            match child {
-                TextFlow::Paragraph(i) => {
-                    if let Some(slot) = w.slots.get_mut(*i) {
-                        *slot = LineSlot { offset, width };
-                    }
-                }
-                // A block in the margin is laid out apart, as wide as the
-                // body until its column's width is known (SPEC §7.6).
-                TextFlow::Block(b) if b.margin => {
-                    let note = BlockBox::of(&b.style, w.props, b.span, Abs::zero(), w.width);
-                    walk(b, &note, note.content(), false, w);
-                }
-                TextFlow::Block(b) => {
-                    let area = w.areas.and_then(|areas| area_of(areas, b));
-                    let area = area.map(|(_, area)| area_box(block.span, area).content());
-                    // An area is the body's box for the blocks in it.
-                    let (parent, body, paged) = match area {
-                        Some(area) => (area, area, false),
-                        None => (boxed.content(), body, paged),
-                    };
-                    let child = child_box(parent, body, b, w.props, w.pictures, |b, available| {
-                        w.measurer
-                            .as_deref_mut()
-                            .map_or(available, |m| m.block_measures(b, available).max)
-                    });
-                    walk(b, &child, body, paged, w);
-                }
-            }
-        }
-    }
-    let mut w = Walk {
+    let mut w = SlotWalk {
         measurer,
         grids: Vec::new(),
         areas: None,
+        text_area: None,
         width,
         containers,
+        regions,
+        top: top_blocks(root),
         props,
         pictures,
         displays: maths
@@ -257,13 +186,343 @@ pub(super) fn slots_with(
         widths: Vec::new(),
     };
     let root_box = BlockBox::of(&root.style, props, root.span, Abs::zero(), width);
-    walk(root, &root_box, root_box.content(), true, &mut w);
+    w.walk(root, &root_box, root_box.content(), true, None);
     // A footnote's block is as wide as the body (SPEC §7.8).
     for note in notes {
         let note_box = BlockBox::of(&note.style, props, note.span, Abs::zero(), width);
-        walk(note, &note_box, note_box.content(), false, &mut w);
+        w.walk(note, &note_box, note_box.content(), false, None);
     }
     (w.slots, w.widths, w.grids)
+}
+
+/// The block whose children are the top-level blocks of the build's flow,
+/// `root`: the root itself, or the only section it holds, such as a
+/// document's of one section (#1120).
+fn top_blocks(root: &TextBlock) -> &TextBlock {
+    match root.children.as_slice() {
+        [TextFlow::Block(b)]
+            if b.element.namespace.is_none() && b.element.name.as_str() == "section" =>
+        {
+            b
+        }
+        _ => root,
+    }
+}
+
+/// The walk of [`slots_with`].
+struct SlotWalk<'a, 'm, 'p> {
+    props: &'a Properties,
+    pictures: &'a [Location],
+    displays: HashMap<Location, usize>,
+    slots: Vec<LineSlot>,
+    widths: Vec<(usize, Abs)>,
+    measurer: Option<&'m mut Measurer<'p>>,
+    grids: Vec<GridLayout>,
+    areas: Option<&'a SlideAreas>,
+    /// The regions of the slide's container in the area `body`, which it
+    /// opens there (D-1640-1), with the area's index.
+    text_area: Option<(usize, RegionContent)>,
+    width: Abs,
+    containers: &'a Containers,
+    regions: GridRegions,
+    top: &'a TextBlock,
+}
+
+/// How a block stands in a region of a layout container that is narrower
+/// than its box in the flow's body: the grids in it are sized there.
+struct InRegion {
+    /// Its box there.
+    boxed: Arc<BlockBox>,
+    /// The box `align-box: body` stands for there ([`frames`]).
+    body: (Abs, Abs),
+    /// The container, with the whole width it sets a block across its
+    /// regions at, for a block that it sees (#1197).
+    sees: Option<(usize, (Abs, Abs))>,
+}
+
+/// The content of a block in the regions of a layout container, for the
+/// blocks in it ([`InRegion`]).
+#[derive(Copy, Clone)]
+struct RegionContent {
+    content: (Abs, Abs),
+    body: (Abs, Abs),
+    sees: Option<(usize, (Abs, Abs))>,
+}
+
+impl<'a> SlotWalk<'a, '_, '_> {
+    /// `body` is the box `align-box: body` stands for ([`frames`]), and
+    /// `paged` whether a block here that names a page master starts its
+    /// pages, as one in a cell, a float, a note or a container does not.
+    /// `region` is how the block stands in a container's narrower region,
+    /// where it is in one.
+    fn walk(
+        &mut self,
+        block: &'a TextBlock,
+        boxed: &BlockBox,
+        body: (Abs, Abs),
+        paged: bool,
+        region: Option<InRegion>,
+    ) {
+        // The blocks of a slide in the areas of its layout, each as wide as
+        // its area (SPEC §11.3, D-1640-1).
+        if let Some(areas) = block.areas.as_deref() {
+            self.areas = Some(areas);
+            self.text_area = self.text_area(block, areas);
+        }
+        let (offset, width) = boxed.content();
+        if block.part.is_none()
+            && let Some(&i) = self.displays.get(&block.location)
+        {
+            self.widths.push((i, width));
+        }
+        // A grid is sized at the width of the region it is set in.
+        let set = region.as_ref().map_or(boxed, |r| &*r.boxed);
+        let grid = match (&block.table, self.measurer.as_deref_mut()) {
+            (Some(TableRole::Grid { .. }), Some(measurer)) => Some(measurer.grid(block, set)),
+            _ => None,
+        };
+        if let Some(mut layout) = grid {
+            let at = set.content().0;
+            layout.dx = at - offset;
+            layout.narrowed = region.is_some();
+            for (child, place) in block.children.iter().zip(layout.places.iter()) {
+                let (x, width) = layout.cell_box(place, at);
+                match child {
+                    TextFlow::Paragraph(i) => {
+                        if let Some(slot) = self.slots.get_mut(*i) {
+                            *slot = LineSlot { offset: x, width };
+                        }
+                    }
+                    TextFlow::Block(b) => {
+                        let cell = BlockBox::of(&b.style, self.props, b.span, x, width);
+                        self.walk(b, &cell, cell.content(), false, None);
+                    }
+                }
+            }
+            self.grids.push(layout);
+            return;
+        }
+        // The box of a block whose own master's page opens a container is
+        // that container's (#1120).
+        let own = self.containers.find(&block.style, self.props);
+        let framed = block.float
+            || own.is_some()
+            || (paged && self.containers.opens_on(&boxed.break_before));
+        let (body, inside) = match framed {
+            true => ((offset, width), false),
+            false => (body, paged),
+        };
+        let (content, run) = self.contents(block, boxed, paged, own, region);
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) => {
+                    if let Some(slot) = self.slots.get_mut(*i) {
+                        *slot = LineSlot { offset, width };
+                    }
+                }
+                // A block in the margin is laid out apart, as wide as the
+                // body until its column's width is known (SPEC §7.6).
+                TextFlow::Block(b) if b.margin => {
+                    let note = BlockBox::of(&b.style, self.props, b.span, Abs::zero(), self.width);
+                    self.walk(b, &note, note.content(), false, None);
+                }
+                TextFlow::Block(b) => {
+                    let area = self.areas.and_then(|areas| area_of(areas, b));
+                    let text = area.and_then(|(at, _)| {
+                        let (index, content) = self.text_area?;
+                        (at == index).then_some(content)
+                    });
+                    let area = area.map(|(_, area)| area_box(block.span, area).content());
+                    // An area is the body's box for the blocks in it.
+                    let (parent, body, paged) = match area {
+                        Some(area) => (area, area, false),
+                        None => (boxed.content(), body, inside),
+                    };
+                    let child = self.child_box(parent, body, b);
+                    // A block of the body that names a master of its own is
+                    // in no run of its page's container.
+                    let content = match run {
+                        _ if area.is_some() => text,
+                        true if matches!(child.break_before, BreakBefore::Named(_)) => None,
+                        _ => content,
+                    };
+                    let content = content.filter(|_| !self.on_page(b));
+                    let region = content.map(|content| self.in_region(block, b, content));
+                    self.walk(b, &child, body, paged && !(run && region.is_some()), region);
+                }
+            }
+        }
+    }
+
+    /// [`child_box`], measured by the walk's measurer.
+    fn child_box(
+        &mut self,
+        parent: (Abs, Abs),
+        body: (Abs, Abs),
+        block: &TextBlock,
+    ) -> Arc<BlockBox> {
+        child_box(
+            parent,
+            body,
+            block,
+            self.props,
+            self.pictures,
+            |b, available| {
+                self.measurer
+                    .as_deref_mut()
+                    .map_or(available, |m| m.block_measures(b, available).max)
+            },
+        )
+    }
+
+    /// Whether `block`, in a layout container's flow, is a float for the
+    /// page's float areas (`float-area: page`, SPEC §7.5), as wide as it is
+    /// in the body.
+    fn on_page(&self, block: &TextBlock) -> bool {
+        let id = super::builtin(self.props, "float-area");
+        block.float
+            && matches!(
+                block.style.value(self.props, id),
+                Some(Value::Keyword(k)) if k.as_str() == "page"
+            )
+    }
+
+    /// The content of `block` in the narrower regions its children are set
+    /// in, where a layout container it opens, `own`, or the page of its
+    /// master, or one around it (`region`) has such regions; and whether
+    /// the children are the top-level blocks of the body, in runs of their
+    /// page's container ([`Builder::body_runs`]).
+    fn contents(
+        &self,
+        block: &TextBlock,
+        boxed: &BlockBox,
+        paged: bool,
+        own: Option<(usize, Value)>,
+        region: Option<InRegion>,
+    ) -> (Option<RegionContent>, bool) {
+        // Without grids to size, nobody asks.
+        if self.measurer.is_none() || self.regions == GridRegions::Given {
+            return (None, false);
+        }
+        let around = region.map(|r| RegionContent {
+            content: r.boxed.content(),
+            body: match block.float || own.is_some() {
+                true => r.boxed.content(),
+                false => r.body,
+            },
+            sees: r.sees,
+        });
+        let named = match &boxed.break_before {
+            BreakBefore::Named(name) => Some(name),
+            _ => None,
+        };
+        let pages = paged && self.regions == GridRegions::Pages;
+        let (opened, location, style, run) = if let Some((index, trigger)) = own {
+            // The slide's area for its text opens the slide's container.
+            if self.text_area.is_some() && block.areas.is_some() {
+                return (around, false);
+            }
+            ((index, trigger), block.location, &block.style, false)
+        } else if let Some((index, trigger, style)) = named
+            .filter(|_| pages)
+            .and_then(|name| self.containers.on_master(Some(name)))
+        {
+            ((index, trigger.clone()), block.location, style, false)
+        } else if pages
+            && std::ptr::eq(block, self.top)
+            && let Some((index, trigger, style)) = self.containers.on_master(named)
+        {
+            ((index, trigger.clone()), Location::DETACHED, style, true)
+        } else {
+            return (around, false);
+        };
+        let whole = around.map_or(boxed.content(), |r| r.content);
+        let inside = self.opened((opened.0, &opened.1), location, style, whole);
+        let around = around.map(|r| RegionContent { sees: None, ..r });
+        (inside.or(around), run)
+    }
+
+    /// The regions that container `index`, opened by `trigger` on an
+    /// element at `location` of `style` whose content is `whole`, sets its
+    /// flow in, where they are narrower.
+    fn opened(
+        &self,
+        (index, trigger): (usize, &Value),
+        location: Location,
+        style: &ComputedStyle,
+        whole: (Abs, Abs),
+    ) -> Option<RegionContent> {
+        let width = self
+            .containers
+            .flow_width(index, trigger, location, style, whole.1)?;
+        Some(RegionContent {
+            content: (whole.0, width),
+            body: (whole.0, width),
+            sees: Some((index, whole)),
+        })
+    }
+
+    /// The regions of the container that slide `block` opens in the area
+    /// `body` of its layout, `areas`, with the area's index.
+    fn text_area(&self, block: &TextBlock, areas: &SlideAreas) -> Option<(usize, RegionContent)> {
+        if self.measurer.is_none() || self.regions == GridRegions::Given {
+            return None;
+        }
+        let at = areas.body()?;
+        let (index, trigger) = self.containers.find(&block.style, self.props)?;
+        let whole = area_box(block.span, &areas.areas[at]).content();
+        let inside = self.opened((index, &trigger), block.location, &block.style, whole)?;
+        Some((at, inside))
+    }
+
+    /// How `child` of `block`, whose content in its region is `content`,
+    /// stands there.
+    fn in_region(
+        &mut self,
+        block: &TextBlock,
+        child: &TextBlock,
+        content: RegionContent,
+    ) -> InRegion {
+        let mut sees = content.sees;
+        let (mut parent, mut body) = (content.content, content.body);
+        if let Some((index, whole)) = sees {
+            if self.containers.spans(index, &child.style) {
+                (parent, body, sees) = (whole, whole, None);
+            } else if !seen_through(self.containers, self.props, index, child, &block.style) {
+                sees = None;
+            }
+        }
+        InRegion {
+            boxed: self.child_box(parent, body, child),
+            body,
+            sees,
+        }
+    }
+}
+
+/// Whether a layout container, `index`, looks through `block`, in a block
+/// of `parent`, at the blocks it holds (#1197): it draws no box of its own,
+/// sets none of the container's component's properties and holds blocks.
+fn seen_through(
+    containers: &Containers,
+    props: &Properties,
+    index: usize,
+    block: &TextBlock,
+    parent: &ComputedStyle,
+) -> bool {
+    draws_no_box(&block.style, props, block.span)
+        && block.table.is_none()
+        // A backdrop draws one box around all its children.
+        && block.backdrop.is_none()
+        && containers.find(&block.style, props).is_none()
+        && !containers.sets_any(index, &block.style, parent)
+        && block.children.iter().any(|c| matches!(c, TextFlow::Block(_)))
+        // Not an element a render template shows, whose pieces are blocks
+        // of its own instance.
+        && !block
+            .children
+            .iter()
+            .any(|c| matches!(c, TextFlow::Block(c) if c.location == block.location))
 }
 
 /// The area among `areas` that `block` stands in, with its index (SPEC
@@ -1372,6 +1631,17 @@ pub(super) struct Band {
     /// its areas: each cell is an area's, its box from the top of the page's
     /// body. The band takes no room in the flow.
     pub areas: Option<(Location, Arc<SlideAreas>)>,
+    /// Where its grid's content starts from the left of the body and how
+    /// wide it is: the width its cells are laid out at.
+    pub x: Abs,
+    pub width: Abs,
+    /// For the first band of a grid, how much wider its columns are than
+    /// that width.
+    pub overflow: Abs,
+    /// The band at the other widths that the pages give its grid's block,
+    /// which takes in a margin column on some (`extend`, SPEC §7.1,
+    /// D-851-1): each with the header bands of its grid at that width.
+    pub others: EcoVec<Arc<Band>>,
     /// A hash of the rest, for the page cache's lookups.
     pub hash: u64,
 }
@@ -1401,6 +1671,98 @@ pub(super) struct BandCell {
     /// grid's box as laid out there, as the grid's own box takes it
     /// ([`grid_cell_radii`]).
     pub corners: [bool; 4],
+}
+
+impl Band {
+    /// The band to set where its grid's block has `width` for it: the one
+    /// laid out at that width, or else the widest that fits, or the
+    /// narrowest.
+    pub(super) fn at_width<'b>(self: &'b Arc<Self>, width: Abs) -> &'b Arc<Self> {
+        if self.others.is_empty() {
+            return self;
+        }
+        let fits = |band: &Self| band.width.to_pt() <= width.to_pt() + SAME_WIDTH;
+        let mut best = self;
+        for band in &self.others {
+            let better = match (fits(band), fits(best)) {
+                (true, true) => band.width > best.width,
+                (false, false) => band.width < best.width,
+                (fits, _) => fits,
+            };
+            if better {
+                best = band;
+            }
+        }
+        best
+    }
+
+    /// Which of the band's widths `band` is it at: zero for its own, then
+    /// those of `others`.
+    pub(super) fn index_of(&self, band: &Arc<Self>) -> usize {
+        let at = self.others.iter().position(|b| Arc::ptr_eq(b, band));
+        at.map_or(0, |i| i + 1)
+    }
+
+    /// The band at width `index`, as [`Self::index_of`] counts them.
+    pub(super) fn variant(&self, index: usize) -> &Self {
+        index
+            .checked_sub(1)
+            .and_then(|i| self.others.get(i))
+            .map_or(self, |band| band)
+    }
+
+    /// The header bands of its grid, set again above it, at the width that
+    /// `header`, one of them, is at.
+    pub(super) fn headers_with(&self, header: &Arc<Self>) -> &EcoVec<Arc<Self>> {
+        let holds = |band: &&Self| band.headers.iter().any(|h| Arc::ptr_eq(h, header));
+        let others = self.others.iter().map(|band| &**band);
+        others
+            .into_iter()
+            .find(holds)
+            .map_or(&self.headers, |b| &b.headers)
+    }
+}
+
+/// How far apart widths that count as one are, in points.
+const SAME_WIDTH: f64 = 0.001;
+
+/// How a page or a container's region sets the blocks of a flow that take
+/// in the page's margin column (`extend`, SPEC §7.1), or that stand in one
+/// that does: the widths its grids are laid out at beside the flow's own
+/// (D-851-1).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) struct Setting {
+    /// How much wider the region is than the flow's body.
+    widen: Abs,
+    /// The same for a block that the container sets across its regions.
+    across: Abs,
+    /// How far a block that takes in the margin column reaches past the
+    /// body.
+    reach: Reach,
+    /// Whether the column stands in the outer margin.
+    outer: bool,
+}
+
+impl Eq for Setting {}
+
+impl Setting {
+    /// The setting of the pages of `master`, where they have a margin
+    /// column.
+    pub(super) fn of(master: &PageMaster) -> Option<Self> {
+        let reach = Reach::of(master);
+        (!reach.is_zero()).then(|| Self {
+            widen: Abs::zero(),
+            across: Abs::zero(),
+            reach,
+            outer: master.margin_column.is_some_and(|c| c.outer),
+        })
+    }
+
+    /// The innermost of the blocks `stack` as it stands in it.
+    fn placed(&self, stack: &[(Arc<BlockBox>, Location)]) -> Option<Arc<BlockBox>> {
+        let covers = |b: &BlockBox| !self.reach.is_zero() && b.extend.covers(self.outer);
+        Placing::of(stack.iter().map(|(b, _)| b), self.widen, self.reach, covers).0
+    }
 }
 
 impl Leaf {
@@ -1916,7 +2278,8 @@ impl Flow {
     /// hold the lines and line slots of each paragraph of `text` in a body
     /// `width` wide, its objects without sizes; `pages` holds the page
     /// style of each master, the default's named `None`, where one may open
-    /// a layout container for the body (#1120); `caches` memoise the
+    /// a layout container for the body (#1120), and `settings` the margin
+    /// columns of its pages ([`Band::others`]); `caches` memoise the
     /// hyphens they need and share what earlier flows built. `height` is
     /// the body's height, which bounds `min-height` with the padding and
     /// borders around it ([`Builder::room`]). `sizes` gives objects
@@ -1936,6 +2299,7 @@ impl Flow {
         sizes: Sizes<'_>,
         grids: &[GridLayout],
         pages: &[(Option<EcoString>, ComputedStyle)],
+        settings: EcoVec<Setting>,
         check: &mut dyn FnMut(),
     ) -> Self {
         let check = RefCell::new(check);
@@ -2018,6 +2382,8 @@ impl Flow {
             beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
+            settings,
+            resized: false,
             frame: None,
             areas: None,
             part: None,
@@ -3123,6 +3489,10 @@ fn blank_band(
         rule: None,
         dropped: EcoVec::new(),
         areas: band.areas.clone(),
+        x: band.x,
+        width: band.width,
+        overflow: Abs::zero(),
+        others: EcoVec::new(),
         hash: 0,
     };
     let mut hasher = Fx::default();
@@ -3441,6 +3811,13 @@ struct Builder<'a> {
     /// narrower than its box its columns are, so that a block it sets
     /// across them is counted at their width ([`Builder::block`]).
     spanning: Option<(usize, Abs)>,
+    /// How the pages and regions the flow is set in give its blocks other
+    /// widths than its body does ([`Band::others`]).
+    settings: EcoVec<Setting>,
+    /// Whether it builds the cells of a grid at another width than the
+    /// lines and slots of their paragraphs are for: they are broken again
+    /// in the boxes the builder gives them.
+    resized: bool,
     /// The box `align-box: body` stands for (D-1646-1) in a float, whose
     /// content box it is, and in the flow of a block measured on its own,
     /// where it is that of the flow around it; else `None`, and it is the
@@ -3453,6 +3830,14 @@ struct Builder<'a> {
     /// names, with the note's element instance, and where to put the leaves
     /// it holds once they are made.
     part: Option<SoughtPart>,
+}
+
+/// A band of a grid laid out ([`Builder::bands_of`]), with where the leaves
+/// of its cells come from and the running marks set in them.
+struct LaidBand {
+    band: Arc<Band>,
+    sources: Vec<CellSource>,
+    marks: Vec<Mark>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -3536,6 +3921,8 @@ struct SegmentKey {
     /// mark's text holds (D-1031-1).
     inline: Vec<(usize, TextMath)>,
     grids: Vec<GridLayout>,
+    /// The other widths they may have; none without grids.
+    settings: EcoVec<Setting>,
     spaces: Vec<(usize, TextSpace)>,
 }
 
@@ -3893,6 +4280,10 @@ impl Builder<'_> {
                 .iter()
                 .filter_map(|l| self.grids.get(l).cloned())
                 .collect(),
+            settings: match reads.grids.is_empty() {
+                true => EcoVec::new(),
+                false => self.settings.clone(),
+            },
             spaces: reads
                 .spaces
                 .iter()
@@ -4080,6 +4471,8 @@ impl Builder<'_> {
             beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
+            settings: EcoVec::new(),
+            resized: self.resized,
             frame: None,
             areas: None,
             part: None,
@@ -4308,6 +4701,8 @@ impl Builder<'_> {
             beyond: self.beyond(),
             narrower: Abs::zero(),
             spanning: None,
+            settings: EcoVec::new(),
+            resized: self.resized,
             frame: None,
             areas: None,
             part: part
@@ -4401,7 +4796,14 @@ impl Builder<'_> {
         {
             self.narrower = (narrower - by).max(Abs::zero());
             self.spanning = None;
+            let across = self.settings.iter().map(|s| Setting {
+                widen: s.across,
+                ..*s
+            });
+            let across = across.collect();
+            let settings = std::mem::replace(&mut self.settings, across);
             self.own_block(block, boxed);
+            self.settings = settings;
             self.spanning = Some((index, by));
         } else {
             self.own_block(block, boxed);
@@ -4882,8 +5284,16 @@ impl Builder<'_> {
     /// its rows, as tall as their tallest cells, the last row of a cell
     /// that spans rows growing until the cell fits. A break inside the
     /// header bands, or directly after them, costs [`KEEP`].
+    ///
+    /// Where the pages give its block other widths, each band holds itself
+    /// laid out at those too ([`Band::others`], D-851-1).
     fn grid(&mut self, block: &TextBlock, boxed: &BlockBox, layout: &GridLayout) {
-        let (x, _) = boxed.content();
+        // Its box in the region it is set in, whose tracks `layout` sizes.
+        let boxed = &BlockBox {
+            x: boxed.x + layout.dx,
+            width: boxed.width + (layout.width - boxed.content().1),
+            ..boxed.clone()
+        };
         // Over the lines of a space, rows of whole lines whose text stands
         // on them (`grid-snap: rows`).
         let over = match (self.reached(), &self.over) {
@@ -4892,20 +5302,149 @@ impl Builder<'_> {
             }
             _ => None,
         };
+        // First those at other widths: a space in a cell counts as last
+        // built ([`Flow::new`]).
+        let others: Vec<Vec<LaidBand>> = self
+            .other_boxes(boxed)
+            .iter()
+            .map(|other| self.grid_at(block, other, over.as_ref()))
+            .collect();
+        let laid = self.bands_of(block, boxed, layout, over.as_ref(), &others);
+        let first = self.items.len();
+        let headers = laid.iter().filter(|l| l.band.header).count();
+        for (n, laid) in laid.into_iter().enumerate() {
+            let LaidBand {
+                band,
+                mut sources,
+                marks,
+            } = laid;
+            let others = others.iter().filter_map(|bands| bands.get(n));
+            sources.extend(others.flat_map(|other| other.sources.iter().cloned()));
+            let at = self.items.len();
+            self.cells.push((at, sources));
+            self.marks.extend(marks.into_iter().map(|m| (at, m)));
+            // A block at the start of a cell that asks for a page break
+            // breaks before the row (#593): a cell's own flow keeps no
+            // break before its first leaf.
+            let mut breaks = None;
+            for request in band.cells.iter().filter_map(|c| breaks_at_start(&c.flow)) {
+                // A request for an odd or even page wins over a plain one.
+                breaks = Some(breaks.flatten().or(request));
+            }
+            // So does one that asks for a column break, in a layout
+            // container's child flow (SPEC §13.2, #1185).
+            let column = self.columns && band.cells.iter().any(|c| column_at_start(&c.flow));
+            self.leaf(Leaf::Band(band), Origin::Empty);
+            if let Some(parity) = breaks
+                && self.items.len() > 1
+                && let Some(item) = self.items.last_mut()
+            {
+                item.before.forced = true;
+                item.before.parity = item.before.parity.or(parity);
+            }
+            if column
+                && self.items.len() > 1
+                && let Some(item) = self.items.last_mut()
+            {
+                item.before.column = true;
+            }
+        }
+        // A break between the header bands, or directly after them, costs
+        // a keep.
+        for k in 1..=headers {
+            if let Some(item) = self.items.get_mut(first + k) {
+                item.before.penalty += KEEP;
+                item.before
+                    .constraints
+                    .push(Constraint::HeaderRows(block.span));
+            }
+        }
+    }
+
+    /// The boxes of the grid whose box is `boxed`, the innermost block
+    /// open, on the pages that give it other widths.
+    fn other_boxes(&self, boxed: &BlockBox) -> Vec<Arc<BlockBox>> {
+        let same = |a: &BlockBox, b: &BlockBox| {
+            (a.content().1 - b.content().1).to_pt().abs() <= SAME_WIDTH
+        };
+        let mut out: Vec<Arc<BlockBox>> = Vec::new();
+        for setting in &self.settings {
+            if let Some(placed) = setting.placed(&self.stack)
+                && !same(&placed, boxed)
+                && !out.iter().any(|b| same(&placed, b))
+            {
+                out.push(placed);
+            }
+        }
+        out
+    }
+
+    /// The bands of grid `block` in `boxed`, a box other than the one the
+    /// lines query sized its tracks and those of the grids in its cells in.
+    fn grid_at(
+        &self,
+        block: &TextBlock,
+        boxed: &Arc<BlockBox>,
+        over: Option<&[Overlay; 2]>,
+    ) -> Vec<LaidBand> {
+        let grids = self.measurer(&|_| None, |measurer| {
+            let mut walk = SlotWalk {
+                props: self.props,
+                pictures: &self.text.pictures,
+                displays: HashMap::new(),
+                slots: Vec::new(),
+                widths: Vec::new(),
+                measurer: Some(measurer),
+                grids: Vec::new(),
+                areas: None,
+                text_area: None,
+                width: self.body,
+                containers: self.containers,
+                regions: GridRegions::Blocks,
+                top: block,
+            };
+            let shown = self.with_measured(block);
+            walk.walk(&shown, boxed, boxed.content(), false, None);
+            walk.grids
+        });
+        let grids: HashMap<Location, GridLayout> =
+            grids.into_iter().map(|g| (g.location, g)).collect();
+        let Some(layout) = grids.get(&block.location) else {
+            return Vec::new();
+        };
+        let mut builder = self.cell_builder();
+        builder.grids = &grids;
+        builder.resized = true;
+        builder.unextended = self.over_space();
+        builder.bands_of(block, boxed, layout, over, &[])
+    }
+
+    /// The bands of grid `block`, whose box is `boxed` and whose tracks are
+    /// `layout`'s, over the lines of a space where `over` gives its first
+    /// row and the others; `others` holds its bands at other widths.
+    fn bands_of(
+        &self,
+        block: &TextBlock,
+        boxed: &BlockBox,
+        layout: &GridLayout,
+        over: Option<&[Overlay; 2]>,
+        others: &[Vec<LaidBand>],
+    ) -> Vec<LaidBand> {
+        let (x, width) = boxed.content();
         let mut nested: Vec<CellOrigins> = Vec::new();
         let cells: Vec<(Place, Flow)> = block
             .children
             .iter()
             .zip(layout.places.iter())
             .map(|(child, place)| {
-                let (cx, width) = layout.cell_box(place, x);
+                let (cell_x, cell_width) = layout.cell_box(place, x);
                 let (flow, cells) = self.cell_flow(
                     child,
-                    cx,
-                    width,
+                    cell_x,
+                    cell_width,
                     block,
                     // Every row but the first starts on a line.
-                    over.as_ref().map(|over| over[place.row.min(1)].clone()),
+                    over.map(|over| over[place.row.min(1)].clone()),
                 );
                 nested.push(cells);
                 (*place, flow)
@@ -4938,8 +5477,8 @@ impl Builder<'_> {
                 .value(self.props, super::builtin(self.props, "row-breakable")),
             Some(Value::Bool(true))
         );
-        let first = self.items.len();
         let mut headers: EcoVec<Arc<Band>> = EcoVec::new();
+        let mut out: Vec<LaidBand> = Vec::new();
         // Each band's rows and members: rows as tall as their cells, a
         // spanning cell's last row growing until the cell fits, fewest rows
         // first.
@@ -4968,7 +5507,7 @@ impl Builder<'_> {
                 (start, end, heights_of, members)
             })
             .collect();
-        if let Some([start, line]) = &over {
+        if let Some([start, line]) = over {
             // Each row ends on a line.
             let mut at = start;
             for height in laid.iter_mut().flat_map(|(_, _, heights, _)| heights) {
@@ -5008,7 +5547,7 @@ impl Builder<'_> {
                     .style
                     .value(self.props, super::builtin(self.props, "header-rule"))
                     .and_then(stroke)
-                    .map(|s| (s, x, boxed.content().1))
+                    .map(|s| (s, x, width))
             } else {
                 None
             };
@@ -5017,7 +5556,7 @@ impl Builder<'_> {
                 height: total(&heights_of),
                 breakable,
                 rows: boxed.grid_snap == GridSnap::Rows && over.is_none(),
-                step: over.as_ref().map(|[_, line]| line.step()),
+                step: over.map(|[_, line]| line.step()),
                 span: block.span,
                 header,
                 headers: if header {
@@ -5028,6 +5567,15 @@ impl Builder<'_> {
                 rule,
                 dropped: EcoVec::new(),
                 areas: None,
+                x,
+                width,
+                overflow: match out.is_empty() {
+                    true => layout.overflow,
+                    false => Abs::zero(),
+                },
+                others: (others.iter())
+                    .filter_map(|bands| Some(bands.get(out.len())?.band.clone()))
+                    .collect(),
                 hash: 0,
             };
             for cell in &band.cells {
@@ -5040,54 +5588,15 @@ impl Builder<'_> {
             if header {
                 headers.push(band.clone());
             }
-            self.cells.push((
-                self.items.len(),
-                members.iter().map(|&i| origins[i].clone()).collect(),
-            ));
-            for &i in &members {
-                let at = self.items.len();
-                self.marks.extend(
-                    std::mem::take(&mut cell_marks[i])
-                        .into_iter()
-                        .map(|m| (at, m)),
-                );
-            }
-            // A block at the start of a cell that asks for a page break
-            // breaks before the row (#593): a cell's own flow keeps no
-            // break before its first leaf.
-            let mut breaks = None;
-            for request in band.cells.iter().filter_map(|c| breaks_at_start(&c.flow)) {
-                // A request for an odd or even page wins over a plain one.
-                breaks = Some(breaks.flatten().or(request));
-            }
-            // So does one that asks for a column break, in a layout
-            // container's child flow (SPEC §13.2, #1185).
-            let column = self.columns && band.cells.iter().any(|c| column_at_start(&c.flow));
-            self.leaf(Leaf::Band(band), Origin::Empty);
-            if let Some(parity) = breaks
-                && self.items.len() > 1
-                && let Some(item) = self.items.last_mut()
-            {
-                item.before.forced = true;
-                item.before.parity = item.before.parity.or(parity);
-            }
-            if column
-                && self.items.len() > 1
-                && let Some(item) = self.items.last_mut()
-            {
-                item.before.column = true;
-            }
+            out.push(LaidBand {
+                band,
+                sources: members.iter().map(|&i| origins[i].clone()).collect(),
+                marks: (members.iter())
+                    .flat_map(|&i| std::mem::take(&mut cell_marks[i]))
+                    .collect(),
+            });
         }
-        // A break between the header bands, or directly after them, costs
-        // a keep.
-        for k in 1..=headers.len() {
-            if let Some(item) = self.items.get_mut(first + k) {
-                item.before.penalty += KEEP;
-                item.before
-                    .constraints
-                    .push(Constraint::HeaderRows(block.span));
-            }
-        }
+        out
     }
 
     /// The flow of a cell of a grid, whose box is `width` wide at `x` from
@@ -5180,11 +5689,13 @@ impl Builder<'_> {
             clears: Vec::new(),
             over: None,
             regions_over: None,
-            sized: 0,
+            sized: usize::from(self.resized),
             unextended: false,
             beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
+            settings: EcoVec::new(),
+            resized: self.resized,
             frame: None,
             areas: None,
             part: None,
@@ -5337,6 +5848,10 @@ impl Builder<'_> {
             rule: None,
             dropped: dropped_breaks,
             areas: Some((block.location, areas.clone())),
+            x: Abs::zero(),
+            width: self.width,
+            overflow: Abs::zero(),
+            others: EcoVec::new(),
             hash: 0,
         };
         let mut hasher = Fx::default();
@@ -5365,19 +5880,7 @@ impl Builder<'_> {
             if (b.float && self.floats) || b.margin {
                 continue;
             }
-            let plain = draws_no_box(&b.style, self.props, b.span)
-                && b.table.is_none()
-                // A backdrop draws one box around all its children.
-                && b.backdrop.is_none()
-                && self.containers.find(&b.style, self.props).is_none()
-                && !self.containers.sets_any(index, &b.style, parent)
-                && b.children.iter().any(|c| matches!(c, TextFlow::Block(_)))
-                // Not an element a render template shows, whose pieces are
-                // blocks of its own instance.
-                && !b
-                    .children
-                    .iter()
-                    .any(|c| matches!(c, TextFlow::Block(c) if c.location == b.location));
+            let plain = seen_through(self.containers, self.props, index, b, parent);
             if plain {
                 self.seen_blocks(index, &b.children, &b.style, out);
             } else {
@@ -5463,6 +5966,8 @@ impl Builder<'_> {
             beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
+            settings: EcoVec::new(),
+            resized: self.resized,
             frame: None,
             areas: self.areas.clone(),
             part: None,
@@ -5473,16 +5978,27 @@ impl Builder<'_> {
         let outer = self.narrower.min(width);
         let narrower = self
             .containers
-            .get(index)
-            .and_then(|container| {
-                let cx = MeasureCx::values(self.containers, index, &block.style);
-                let flow = folio_component::ChildFlow::new(block.location, trigger.clone(), 0);
-                container.flow_width(&flow, width - outer, &cx)
-            })
-            .filter(|w| w.to_pt().is_finite() && *w >= Abs::zero() && *w < width - outer)
+            .flow_width(index, &trigger, block.location, &block.style, width - outer)
             .map_or(Abs::zero(), |w| width - outer - w);
         builder.narrower = outer + narrower;
         builder.spanning = Some((index, narrower));
+        // The regions of a container in a block that takes in the margin
+        // column are as much wider as the block is.
+        builder.settings = (self.settings.iter())
+            .filter_map(|setting| {
+                let region = setting.placed(&self.stack)?.content().1;
+                let (style, at) = (&block.style, block.location);
+                let column = (self.containers)
+                    .flow_width(index, &trigger, at, style, region)
+                    .unwrap_or(region);
+                Some(Setting {
+                    widen: column - width,
+                    across: region - width,
+                    reach: Reach::default(),
+                    outer: false,
+                })
+            })
+            .collect();
         let content = self
             .shared
             .block(Arc::new(plain_box(block.span, x, width)), self.now);
@@ -5914,43 +6430,66 @@ impl Builder<'_> {
     /// ([`slots_with`]), the content that hidden content and space leave
     /// out measured as the variant that shows it does (SPEC §6.3).
     fn max_content(&self, block: &TextBlock, available: Abs) -> Abs {
-        let text = self.text;
-        let maths = self.sizes.maths;
-        let metrics = RefCell::new(FaceMetrics::new(self.fonts));
+        let block = &*self.with_measured(block);
         // A drawing takes its part of the lines that fill the width there
         // is, as it does once the block is made as wide as its content
         // ([`InlineObject::beyond`]).
-        let fitted = maths.fitted().next().is_some();
-        let filled = RefCell::new(HashMap::new());
-        let fill = |block: &TextBlock| {
-            if fitted {
-                self.filled(block, (Abs::zero(), available), &mut filled.borrow_mut());
-            }
-        };
+        let mut filled = HashMap::new();
+        if self.sizes.maths.fitted().next().is_some() {
+            self.filled(block, (Abs::zero(), available), &mut filled);
+        }
+        self.measurer(&|i| filled.get(&i).copied(), |measurer| {
+            measurer.block_measures(block, available).max
+        })
+    }
+
+    /// `block` with the content that its hidden content and spaces leave
+    /// out, by which tables and `fit-content` are sized (SPEC §6.3).
+    fn with_measured<'b>(&self, block: &'b TextBlock) -> Cow<'b, TextBlock> {
+        let spaces: HashMap<(Location, Option<Name>), &TextBlock> = self
+            .text
+            .spaces
+            .iter()
+            .filter_map(|s| Some(((s.location, s.part.clone()), s.measure.as_ref()?)))
+            .collect();
+        match spaces.is_empty() {
+            true => Cow::Borrowed(block),
+            false => Cow::Owned(super::with_measured(block, &spaces)),
+        }
+    }
+
+    /// What `f` measures with a measurer as the lines query's, the drawings
+    /// that take a part of their line sized in the lines whose width `line`
+    /// gives by paragraph.
+    fn measurer<T>(
+        &self,
+        line: &dyn Fn(usize) -> Option<Abs>,
+        f: impl FnOnce(&mut Measurer<'_>) -> T,
+    ) -> T {
+        let text = self.text;
+        let maths = self.sizes.maths;
+        let metrics = RefCell::new(FaceMetrics::new(self.fonts));
         let paragraph = |i: usize| {
             let paragraph = &text.paragraphs[i];
             let mut input = input_with(paragraph, self.props, &mut metrics.borrow_mut());
             input.objects = maths.metrics(&paragraph.objects);
-            if let Some(line) = filled.borrow().get(&i) {
+            if let Some(line) = line(i) {
                 let sizes = input.objects.make_mut().iter_mut();
                 for (size, object) in sizes.zip(&paragraph.objects) {
                     if object.drawing.is_some()
                         && let Some(fit) = maths.fit(object)
                     {
-                        *size = fit.at(*line, Abs::zero(), self.cache).metrics;
+                        *size = fit.at(line, Abs::zero(), self.cache).metrics;
                     }
                 }
             }
             super::paragraph_measures(paragraph, &input, self.cache)
         };
         let display = |location: Location| {
-            let i = text
-                .maths
-                .iter()
-                .position(|m| m.display && m.location == location)?;
+            let i = *self.displays.get(&location)?;
             Some(maths.display(i)?.math.width)
         };
-        let mut measurer = Measurer {
+        f(&mut Measurer {
             props: self.props,
             paragraph: &paragraph,
             display: &display,
@@ -5960,20 +6499,7 @@ impl Builder<'_> {
             measured: HashMap::new(),
             framed: super::paragraph::Measures::default(),
             pictures: &text.pictures,
-        };
-        let spaces: HashMap<(Location, Option<Name>), &TextBlock> = text
-            .spaces
-            .iter()
-            .filter_map(|s| Some(((s.location, s.part.clone()), s.measure.as_ref()?)))
-            .collect();
-        if spaces.is_empty() {
-            fill(block);
-            measurer.block_measures(block, available).max
-        } else {
-            let shown = super::with_measured(block, &spaces);
-            fill(&shown);
-            measurer.block_measures(&shown, available).max
-        }
+        })
     }
 
     /// How much wider than its content that of the innermost open block
@@ -6073,6 +6599,8 @@ impl Builder<'_> {
             beyond,
             narrower: self.narrower,
             spanning: self.spanning,
+            settings: EcoVec::new(),
+            resized: self.resized,
             // Its place across the page changes no height.
             frame: self.frame().map(|(_, width)| (Abs::zero(), width)),
             areas: self.areas.clone(),

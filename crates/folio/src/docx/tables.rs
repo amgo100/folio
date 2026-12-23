@@ -1153,6 +1153,8 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
         location: block.location,
         span: block.span,
         width: inside,
+        dx: Abs::zero(),
+        narrowed: false,
         columns: std::iter::repeat_n(each, columns).collect(),
         offsets: (0..columns).map(|i| each * i as f64).collect(),
         places: places.into_iter().collect(),

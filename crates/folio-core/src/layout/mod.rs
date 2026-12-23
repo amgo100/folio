@@ -166,7 +166,7 @@ use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, fonts};
 use crate::pipeline::step_styled;
 use crate::style::{ComputedStyle, Properties};
-use crate::text::{Text, TextBlock, TextFlow, TextParagraph, TextSource, text};
+use crate::text::{TableRole, Text, TextBlock, TextFlow, TextParagraph, TextSource, text};
 
 /// How long total fit may take for a paragraph on the editor's typing path
 /// before the paragraph is broken greedily instead (SPEC §7.2): pass
@@ -210,34 +210,38 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let styled = step_styled(db, build)?;
     let props = &styled.properties;
     let width = PageMaster::of(&styled.page, props).body.size.width;
-    let broken = broken_at(db, build, width)?;
+    let broken = broken_at(db, build, width, flow::GridRegions::Pages)?;
     // A layout pass of the page-number fixpoint reports nothing: the build
     // reports its own lines (`crate::pipeline::settle`). Where the masters'
     // bodies differ in width, the page builder reports each paragraph,
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
         let margin = margin_note_paragraphs(text);
-        let extended = extended_paragraphs(text, props);
+        let host = component_host(db, build.project(db));
+        let containers = Containers::new(host.as_ref(), styled, build.target(db));
+        let extended = Extended::of(text, props, &containers);
         report_broken(
             db,
             build.project(db),
             props,
             text,
             &broken,
-            &|i| !margin.contains(&i) && !extended.contains(&i),
-            &|_| true,
+            &|i| !margin.contains(&i) && !extended.paragraphs.contains(&i),
+            &|grid| !extended.grids.contains(&grid),
         );
     }
     Some(broken.lines)
 }
 
 /// The paragraphs of a build broken into lines, and its grids laid out, in
-/// a body `width` wide, as the page builder sets them on the pages of a
-/// master with such a body: [`lines()`] where that is the default master's
-/// width. Reports nothing.
+/// a region `width` wide, such as the body of a master or a column of a
+/// column set, each grid outside cells in all of its block's width there:
+/// [`lines()`] where that is the default master's width and no grid stands
+/// in a narrower region. Reports nothing.
 pub fn lines_in<'db>(db: &'db dyn Db, build: Build<'db>, width: Abs) -> Option<&'db Lines> {
     let default = lines(db, build).as_ref()?;
-    if default.width == width {
+    // A grid in a column is laid out there in the column's width already.
+    if default.width == width && !default.grids.iter().any(|g| g.narrowed) {
         return Some(default);
     }
     lines_of_width(db, build, width).as_ref()
@@ -248,11 +252,16 @@ pub fn lines_in<'db>(db: &'db dyn Db, build: Build<'db>, width: Abs) -> Option<&
 /// at that width.
 #[salsa::tracked(returns(ref))]
 fn lines_of_width(db: &dyn Db, build: Build<'_>, width: Abs) -> Option<Lines> {
-    broken_at(db, build, width).map(|broken| broken.lines)
+    broken_at(db, build, width, flow::GridRegions::Given).map(|broken| broken.lines)
 }
 
 /// [`lines_at`] a body `width` wide, for a build.
-fn broken_at(db: &dyn Db, build: Build<'_>, width: Abs) -> Option<Broken> {
+fn broken_at(
+    db: &dyn Db,
+    build: Build<'_>,
+    width: Abs,
+    regions: flow::GridRegions,
+) -> Option<Broken> {
     let text = text(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
     let host = component_host(db, build.project(db));
@@ -265,6 +274,7 @@ fn broken_at(db: &dyn Db, build: Build<'_>, width: Abs) -> Option<Broken> {
         db.layout_cache(),
         &containers,
         width,
+        regions,
         &mut || db.unwind_if_revision_cancelled(),
     ))
 }
@@ -335,12 +345,34 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
     out
 }
 
-/// The paragraphs of the body's blocks that ask for an extent (`extend`,
-/// SPEC §7.1), by index: the page builder breaks them at the width of
-/// their extent on each page, and reports their lines there. Those of
-/// floats and tables keep the body's width, as their blocks do.
-pub(super) fn extended_paragraphs(text: &Text, props: &Properties) -> HashSet<usize> {
-    fn walk(block: &TextBlock, props: &Properties, extended: bool, out: &mut HashSet<usize>) {
+/// What the body's blocks that ask for an extent (`extend`, SPEC §7.1)
+/// hold: the page builder lays it out at the width of their extent on each
+/// page, and reports its lines and grids there. What floats hold keeps the
+/// body's width, as their blocks do.
+#[derive(Default)]
+pub(super) struct Extended {
+    /// The paragraphs, by index, those of tables among them but in the
+    /// flow of a layout container, whose tables are reported in the body.
+    pub paragraphs: HashSet<usize>,
+    /// The grids of those tables.
+    pub grids: HashSet<Location>,
+}
+
+impl Extended {
+    pub(super) fn of(text: &Text, props: &Properties, containers: &Containers) -> Self {
+        let mut out = Self::default();
+        out.add(&text.root, props, containers, false, false);
+        out
+    }
+
+    fn add(
+        &mut self,
+        block: &TextBlock,
+        props: &Properties,
+        containers: &Containers,
+        extended: bool,
+        contained: bool,
+    ) {
         if block.float || block.margin {
             return;
         }
@@ -349,19 +381,25 @@ pub(super) fn extended_paragraphs(text: &Text, props: &Properties) -> HashSet<us
                 block.style.value(props, builtin(props, "extend")),
                 Some(Value::Keyword(_))
             );
+        if block.table.is_some() {
+            if !extended || contained {
+                return;
+            }
+            if matches!(block.table, Some(TableRole::Grid { .. })) {
+                self.grids.insert(block.location);
+            }
+        }
+        let contained = contained || containers.opened_by(&block.style, props);
         for child in &block.children {
             match child {
                 TextFlow::Paragraph(i) if extended => {
-                    out.insert(*i);
+                    self.paragraphs.insert(*i);
                 }
-                TextFlow::Block(b) if b.table.is_none() => walk(b, props, extended, out),
-                _ => {}
+                TextFlow::Paragraph(_) => {}
+                TextFlow::Block(b) => self.add(b, props, containers, extended, contained),
             }
         }
     }
-    let mut out = HashSet::new();
-    walk(&text.root, props, false, &mut out);
-    out
 }
 
 /// Whether the masters of a build's pages have bodies of more than one
@@ -408,21 +446,7 @@ pub(super) fn report_broken(
             && !measured_blocks.contains(&grid.location)
             && block(grid.location)
         {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    grid.span,
-                    eco_format!(
-                        "this grid is overfull: its columns are {:.1}pt wider than its space",
-                        grid.overflow.to_pt()
-                    ),
-                )
-                .with_code(codes::OVERFULL_LINE)
-                .with_hint(
-                    "narrow its fixed `column-tracks`, or let its text break with \
-                     `hyphenate: true`",
-                ),
-            );
+            diag::report(db, overfull_grid(grid.span, grid.overflow));
         }
     }
     // A display wider than its block is an overfull line (SPEC §7.9).
@@ -458,6 +482,20 @@ pub(super) fn report_broken(
     }
 }
 
+/// The warning of the grid at `span`, whose columns are `overflow` wider
+/// than its width.
+fn overfull_grid(span: folio_syntax::Span, overflow: Abs) -> Diagnostic {
+    Diagnostic::warning(
+        span,
+        eco_format!(
+            "this grid is overfull: its columns are {:.1}pt wider than its space",
+            overflow.to_pt()
+        ),
+    )
+    .with_code(codes::OVERFULL_LINE)
+    .with_hint("narrow its fixed `column-tracks`, or let its text break with `hyphenate: true`")
+}
+
 /// The paragraphs of a build's text broken into lines of a body `width`
 /// wide ([`Lines`]), with its grids laid out at that width, and what the
 /// reports of [`lines`] read: each paragraph's objects as it was broken
@@ -472,6 +510,7 @@ pub(super) fn lines_at(
     cache: &Cache,
     containers: &Containers,
     width: Abs,
+    regions: flow::GridRegions,
     check: &mut dyn FnMut(),
 ) -> Broken {
     let mut metrics = FaceMetrics::new(fonts);
@@ -540,6 +579,7 @@ pub(super) fn lines_at(
         &text.maths,
         &text.pictures,
         containers,
+        regions,
         Some(&mut measurer),
     );
     let slots: EcoVec<LineSlot> = slots.into();
