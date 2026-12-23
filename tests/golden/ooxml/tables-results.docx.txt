@@ -285,6 +285,9 @@
             <w:tcW w:type="dxa" w:w="1445"/>
           </w:tcPr>
           <w:p>
+            <w:r>
+              <w:t xml:space="preserve">​</w:t>
+            </w:r>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:sSup>
                 <m:e>

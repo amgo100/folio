@@ -98,6 +98,65 @@ fn inline_formulas_are_equations_and_quantities_text() {
     assert!(!paragraph.contains("<w:i/>"), "{paragraph}");
 }
 
+/// The run beside a formula that is alone on its line, in no format of its
+/// own.
+const BESIDE: &str = "<w:r><w:t xml:space=\"preserve\">\u{200b}</w:t></w:r><m:oMath ";
+
+#[test]
+fn a_formula_alone_on_its_line_has_a_zero_width_space_beside_it() {
+    // Word sets a formula with nothing beside it as a display, at full
+    // size and centred (D-1892-1, #1892).
+    let world = world(
+        "strong { color: #c00000; border: 0.5pt solid #c00000; }\n",
+        "$a = u \\/ w$\n\n\
+         Text \\\n$b$ \\\nand $c$ beside.\n\n\
+         + $d$\n\n\
+         #grid(column-tracks: (auto, 1fr))[\n| $e$ | $f$ is text |\n]\n\n\
+         *$g$*\n\n\
+         $h$ $i$\n\n\
+         #qty(12, \"m\")\n\n\
+         $ j = k $\n",
+    );
+    let (document, _, _) = compile(&world);
+    let with = |letter: &str| {
+        let found = |p: &&str| p.contains(&format!(">{letter}</m:t>"));
+        paragraphs(&document).into_iter().find(found).expect(letter)
+    };
+    for alone in ["a", "b", "d", "e"] {
+        let paragraph = with(alone);
+        assert_eq!(paragraph.matches(BESIDE).count(), 1, "{paragraph}");
+    }
+    // The one of the line between the breaks, not the one beside text.
+    let lines = with("b");
+    let beside = lines.find(BESIDE).unwrap();
+    assert!(beside < lines.find(">b</m:t>").unwrap(), "{lines}");
+    assert!(lines.find("<w:br/>").expect(lines) < beside, "{lines}");
+    // In the colour of the formula's text.
+    let coloured = with("g");
+    let space = &coloured[..coloured.find('\u{200b}').expect(coloured)];
+    let space = &space[space.rfind("<w:r>").unwrap()..];
+    assert!(space.contains("C00000"), "{space}");
+    assert!(!space.contains("w:bdr"), "{space}");
+    // Text beside a formula, if only a space, keeps it inline; a quantity
+    // is text; a display stays one.
+    for other in ["f", "h", "j"] {
+        assert!(!with(other).contains('\u{200b}'), "{}", with(other));
+    }
+    assert_eq!(document.matches('\u{200b}').count(), 5, "{document}");
+}
+
+#[test]
+fn a_drawings_label_that_is_a_formula_has_a_zero_width_space_beside_it() {
+    let world = world(
+        "draw { export-as: native; }\n",
+        "#draw(width: 4cm, alt: \"A force\")[#arrow((0, 0), (3, 0), label: $F$)]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let label = document.find(">F</m:t>").expect(&document);
+    let start = document[..label].rfind("<w:p>").unwrap();
+    assert!(document[start..label].contains('\u{200b}'), "{document}");
+}
+
 #[test]
 fn inline_formulas_take_the_format_of_their_text() {
     // A formula in coloured, larger, bold text has that colour, size and

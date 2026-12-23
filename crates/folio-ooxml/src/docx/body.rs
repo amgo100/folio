@@ -129,7 +129,8 @@ fn write_paragraph(
         Some(section) => (out.ending)(w, paragraph, section),
         None => write_paragraph_props(w, paragraph),
     }
-    for inline in &paragraph.content {
+    let alone = alone_on_lines(&paragraph.content);
+    for (at, inline) in paragraph.content.iter().enumerate() {
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
@@ -180,6 +181,9 @@ fn write_paragraph(
                 );
             }
             Inline::Math(math) => {
+                if alone.contains(&at) {
+                    write_beside(w, math);
+                }
                 if let Some(text) = write_math(w, math) {
                     out.log
                         .record(out.part, index, Emitted::Run(text), math.provenance);
@@ -382,6 +386,63 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         ..math.format.clone()
     };
     crate::omml::write_numbered(w, &math.math, &math.numbers, &|w, _| format.write(w, None))
+}
+
+/// Where in a paragraph's content each line starts that holds inline
+/// formulas and nothing else: the place of its first formula. Word sets
+/// such a formula as a display, at full size and centred, whatever the
+/// paragraph's alignment (measured, #1892). A line here ends at a line
+/// break or with the paragraph; what is anchored at the paragraph,
+/// bookmarks and comments are not on the line.
+pub(crate) fn alone_on_lines(content: &[Inline]) -> Vec<usize> {
+    let mut alone = Vec::new();
+    // The first formula of the line, and whether it holds anything else.
+    let (mut first, mut other) = (None, false);
+    for (at, inline) in content.iter().enumerate() {
+        match inline {
+            Inline::Math(math) if !math.paragraph && !math.display => {
+                first = first.or(Some(at));
+            }
+            Inline::Run(run) => {
+                for (i, line) in run.text.split('\n').enumerate() {
+                    if i > 0 {
+                        alone.extend(first.take().filter(|_| !other));
+                        other = false;
+                    }
+                    other |= !line.is_empty();
+                }
+            }
+            Inline::ClearBreak => {
+                alone.extend(first.take().filter(|_| !other));
+                other = false;
+            }
+            Inline::Field(field) => other |= !field.result.is_empty(),
+            Inline::Mark(_) | Inline::Anchored(_) => {}
+            Inline::Math(_)
+            | Inline::Picture(_)
+            | Inline::FormattedPicture(..)
+            | Inline::Drawing(_)
+            | Inline::Note(_)
+            | Inline::PositionTab(_) => other = true,
+        }
+    }
+    alone.extend(first.filter(|_| !other));
+    alone
+}
+
+/// Writes the zero-width space beside a formula that is alone on its line
+/// ([`alone_on_lines`]): text that shows nothing, which keeps the formula
+/// inline in Word (SPEC §8.3, D-1892-1). It is in the format of the text
+/// the formula stands in, less what would show.
+pub(crate) fn write_beside(w: &mut XmlWriter, math: &MathRun) {
+    let format = RunFormat {
+        shading: None,
+        border: None,
+        tracking: None,
+        vert: None,
+        ..math.format.clone()
+    };
+    write_run(w, "\u{200B}", &format);
 }
 
 /// The font Word sets equations in.
