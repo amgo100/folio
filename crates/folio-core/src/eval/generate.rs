@@ -1190,6 +1190,7 @@ fn measure(
             // The language decides only the case mappings here.
             lang: case.and_then(|(_, lang)| lang.clone()),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let shaped = vm.db.text_cache().shape(&paragraph);

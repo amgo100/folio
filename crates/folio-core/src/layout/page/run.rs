@@ -2600,14 +2600,8 @@ fn clear_floats(run: &mut Run<'_>, k: usize, y: &mut Abs, exclusions: &[Exclusio
     }
 }
 
-/// The line of `info` that holds the anchor at `at` in its text. A float
-/// written straight after a word is on the word's line, though a line may
-/// break between them.
+/// The line of `info` that holds the anchor at `at` in its text.
 fn anchor_line(info: &ParagraphInfo, at: usize) -> Option<usize> {
-    let at = match info.shaped.text()[..at].chars().next_back() {
-        Some(c) if !c.is_whitespace() => at - c.len_utf8(),
-        _ => at,
-    };
     (info.layout.lines.iter()).rposition(|l| l.range.start <= at)
 }
 

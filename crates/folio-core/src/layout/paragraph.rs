@@ -441,7 +441,10 @@ pub fn measure_paragraph(input: &ParagraphInput<'_>) -> Measures {
     let (mut line, mut lines) = (&breakable.start, 0);
     for candidate in &breakable.candidates {
         let divides = match candidate.kind {
-            BreakKind::Hyphenate => text[..candidate.offset].ends_with('\u{ad}'),
+            BreakKind::Hyphenate => {
+                let end = input.shaped.paragraph.before_anchors(candidate.offset);
+                text[..end].ends_with('\u{ad}')
+            }
             _ => true,
         };
         if divides {
@@ -505,13 +508,14 @@ impl Prepared {
                 ItemKind::Missing => {}
             }
         }
-        // Tracking after every character but a forced break.
+        // Tracking after every character but a forced break and an anchor
+        // that draws nothing.
         let mut segment = 0;
         for (i, c) in text.char_indices() {
             while segments[segment].range.end <= i {
                 segment += 1;
             }
-            if c != '\u{2028}' {
+            if c != '\u{2028}' && !segments[segment].is_hidden() {
                 advance[i] += input.segments[segment].tracking.to_pt();
             }
         }
@@ -607,7 +611,9 @@ impl Prepared {
         let mut candidates = Vec::with_capacity(shaped.breaks.len());
         for b in &shaped.breaks {
             let offset = b.offset;
-            let content_end = content_end(text, offset);
+            let content_end = content_end(&shaped.paragraph, offset);
+            // Where the text before the break ends, before its anchors.
+            let text_end = shaped.paragraph.before_anchors(offset);
             let before = text[..content_end].chars().next_back();
             let after_dash = before.is_some_and(is_dash);
             let (penalty, flagged) = match b.kind {
@@ -617,14 +623,17 @@ impl Prepared {
                 BreakKind::Normal => (0.0, false),
             };
             let end_extra = if b.kind == BreakKind::Hyphenate {
-                hyphen_width(offset)
+                hyphen_width(text_end)
             } else {
                 0.0
             };
             let start_extra = if b.kind == BreakKind::RepeatHyphen {
                 // The explicit hyphen before the break, of any length.
-                let hyphen = text[..offset].chars().next_back().map_or(0, char::len_utf8);
-                char_width(offset - hyphen)
+                let hyphen = text[..text_end]
+                    .chars()
+                    .next_back()
+                    .map_or(0, char::len_utf8);
+                char_width(text_end - hyphen)
             } else {
                 0.0
             };
@@ -674,7 +683,7 @@ impl Prepared {
                 c.kind == BreakKind::Mandatory
                     || gaps.binary_search(&c.offset).is_err()
                     || !text[c.offset..].starts_with('\u{a0}')
-                    || text[..c.offset].ends_with(' ')
+                    || text[..shaped.paragraph.before_anchors(c.offset)].ends_with(' ')
             });
         }
 
@@ -685,8 +694,10 @@ impl Prepared {
             if c.kind != BreakKind::Normal || o >= len {
                 return true;
             }
+            // What stands before the break, past its anchors.
+            let end = shaped.paragraph.before_anchors(o);
             let after_object = offsets
-                .binary_search(&(o - len_obj.min(o)))
+                .binary_search(&(end - len_obj.min(end)))
                 .ok()
                 .and_then(|i| input.objects.get(i))
                 .is_some_and(|m| m.binds);
@@ -695,7 +706,7 @@ impl Prepared {
                 .ok()
                 .and_then(|i| input.objects.get(i))
                 .is_some_and(|m| m.binds);
-            let prev = text[..o].chars().next_back();
+            let prev = text[..end].chars().next_back();
             let next = text[o..].chars().next();
             let spaced_after = next.is_some_and(char::is_whitespace);
             let spaced_before = prev.is_some_and(|c| c.is_whitespace() || is_dash(c));
@@ -819,14 +830,18 @@ impl Prepared {
             };
             // A picture alone on its line is centred by its own centre, as
             // far as the slot has room (SPEC §7.1, D-965-3). Text hung in
-            // the margin takes no room beside it.
+            // the margin takes no room beside it, nor do anchors.
+            let paragraph = &input.shaped.paragraph;
+            let shown = paragraph.after_anchors(start.offset);
             let shown_end = (input.style.hung_from)
                 .filter(|_| !self.rtl)
-                .map_or(content_end, |from| content_end.min(from));
+                .map_or(content_end, |from| {
+                    paragraph.before_anchors(content_end.min(from))
+                });
             let own = (align == Align::Center && end.kind != BreakKind::Hyphenate)
-                .then(|| offsets.binary_search(&start.offset).ok())
+                .then(|| offsets.binary_search(&shown).ok())
                 .flatten()
-                .filter(|_| shown_end == start.offset + folio_text::OBJECT.len_utf8())
+                .filter(|_| shown_end == shown + folio_text::OBJECT.len_utf8())
                 .and_then(|i| input.objects.get(i)?.center());
             // What stands before it on the line: the indent, and the start
             // of the boxes around it.
@@ -835,7 +850,7 @@ impl Prepared {
                 (Some(_), false) => {
                     let indent = if index == 0 { params.indent } else { 0.0 };
                     let boxes = (input.boxes.iter())
-                        .filter(|b| b.range.start == start.offset)
+                        .filter(|b| b.range.start == shown)
                         .map(|b| b.start.to_pt());
                     indent + start.start_extra + boxes.sum::<f64>()
                 }
@@ -1011,15 +1026,23 @@ pub(super) fn text_heights(
 }
 
 /// Where the content of a line that ends at a break ends: before a forced
-/// break and the spaces before the break.
-fn content_end(text: &str, offset: usize) -> usize {
-    let mut end = offset;
-    let head = &text[..end];
-    if let Some(stripped) = head.strip_suffix('\u{2028}') {
-        end = stripped.len();
+/// break, and the spaces and the anchors that draw nothing before the
+/// break.
+fn content_end(paragraph: &Paragraph, offset: usize) -> usize {
+    let text = paragraph.text.as_str();
+    let mut end = paragraph.before_anchors(offset);
+    if let Some(stripped) = text[..end].strip_suffix('\u{2028}') {
+        end = paragraph.before_anchors(stripped.len());
     }
-    let trimmed = text[..end].trim_end_matches(|c: char| c.is_whitespace() && !is_fixed_space(c));
-    trimmed.len()
+    loop {
+        let trimmed = text[..end]
+            .trim_end_matches(|c: char| c.is_whitespace() && !is_fixed_space(c))
+            .len();
+        if trimmed == end {
+            return end;
+        }
+        end = paragraph.before_anchors(trimmed);
+    }
 }
 
 /// Whether a character is an interword space, which stretches and shrinks
@@ -1093,6 +1116,7 @@ pub(super) fn hyphen_glyphs(
             },
             lang: segment.lang.clone(),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let shaped = folio_text::shape(&hyphen);
