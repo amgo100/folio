@@ -2249,21 +2249,33 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     })
                 };
                 let below = || {
-                    from.zip(at(location))
-                        .is_some_and(|((page, text), (on, own))| {
-                            across(text, own) && (on, own.y) >= (page, text.y)
-                        })
+                    let area = within.get(location).copied().or(body_area);
+                    area == body_area
+                        && from
+                            .zip(at(location))
+                            .is_some_and(|((page, text), (on, own))| {
+                                across(text, own) && (on, own.y) >= (page, text.y)
+                            })
                 };
-                (cx.around.contains(location) && (holds() || below()))
-                    || ruled
-                        .get(location)
-                        .is_some_and(|area| closed.contains(area))
+                cx.around.contains(location) && (holds() || below())
             };
+            // Whether its ruled lines would stand under other text.
+            let crossed = |location: &Location| {
+                let area = ruled.get(location);
+                area.is_some_and(|area| closed.contains(area))
+            };
+            let mut unlined: Vec<Location> = Vec::new();
             for (slide, placed) in fitted[start..].iter_mut().zip(&mut placements) {
                 let mut kept = Vec::new();
                 let mut at = placed.behind.iter();
-                slide.behind.retain(|_| {
+                slide.behind.retain_mut(|shape| {
                     let at = at.next().copied().flatten();
+                    let crossed = at.filter(|at| crossed(at) && !gone(at));
+                    unlined.extend(crossed);
+                    // The rest of its box stays.
+                    if crossed.is_some() && !ruled::without_lines(shape) {
+                        return false;
+                    }
                     let of = at.filter(gone);
                     left_boxes.extend(of);
                     if of.is_none() {
@@ -2273,6 +2285,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 });
                 placed.behind = kept;
             }
+            let ids = unlined.iter().filter_map(|l| cx.ruled_boxes.get(l));
+            cx.lines_cut.extend(ids.flatten().cloned());
         }
         let source = slides.slides.get(group);
         // The steps PowerPoint can show on one slide are one slide with a

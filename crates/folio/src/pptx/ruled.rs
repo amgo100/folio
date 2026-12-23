@@ -5,6 +5,9 @@
 
 use super::*;
 
+/// How the name of a shape of ruled lines ends, after its element's.
+const NAME: &str = " ruled lines";
+
 /// What tells a ruled block from the others: its location, and the part its
 /// template makes of it.
 pub(super) type RuledId = (Location, Option<crate::Name>);
@@ -235,15 +238,21 @@ pub(super) fn items(
 ) -> Vec<folio_ooxml::shapes::Item> {
     shapes(blocks, laid)
         .into_iter()
-        .filter_map(|(block, shape)| {
-            mark(
-                &shape,
-                format!("{} ruled lines", block.name),
-                block.id,
-                slots,
-            )
-        })
+        .filter_map(|(block, shape)| mark(&shape, format!("{}{NAME}", block.name), block.id, slots))
         .collect()
+}
+
+/// Takes the ruled lines out of a shape behind a slide's text. Gives whether
+/// it draws anything else; a picture, which holds them, is not kept.
+pub(super) fn without_lines(shape: &mut Shape) -> bool {
+    let Shape::Drawing { drawing, .. } = shape else {
+        return false;
+    };
+    drawing.items.retain(|item| match item {
+        folio_ooxml::shapes::Item::Shape(shape) => !shape.name.ends_with(NAME),
+        _ => true,
+    });
+    !drawing.items.is_empty()
 }
 
 /// The ruled lines a grouped element named `name` draws, as a group in its
@@ -260,7 +269,7 @@ pub(super) fn drawing(
         Box::new(folio_ooxml::shapes::Drawing {
             width: emu(laid.size.width),
             height: emu(laid.size.height),
-            name: format!("{name} ruled lines"),
+            name: format!("{name}{NAME}"),
             alt: String::new(),
             items,
             provenance,

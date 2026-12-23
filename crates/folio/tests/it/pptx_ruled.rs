@@ -498,3 +498,32 @@ fn a_full_area_keeps_the_lines_of_another() {
     let slide = slides(&of).remove(0);
     assert_eq!(drawn(&slide).len(), 3, "{:?} {slide}", left_out(&of));
 }
+
+#[test]
+fn a_box_loses_only_its_lines() {
+    // Too full to keep its room.
+    let styles = "answer { rule-spacing: 10pt; rule-lines: 10; background: #eeeeff; }\n";
+    let text = "= Title\n\nQuestion\n\n#answer[SECRET]\n\n".to_owned() + &"word ".repeat(120);
+    let of = world(styles, &text);
+    let slide = slides(&of).remove(0);
+    assert!(drawn(&slide).is_empty(), "{slide}");
+    assert!(slide.contains("EEEEFF"), "{slide}");
+    let lines = left_out(&of);
+    assert!(lines.iter().any(|(_, p)| p == "rule-lines"), "{lines:?}");
+}
+
+#[test]
+fn a_split_body_leaves_the_boxes_of_another_area() {
+    let styles = "slide-layout \"Two\" { body: area(5%, 5%, 90%, 60%); \
+                  foot: area(5%, 70%, 90%, 25%); }\n\
+                  slide { slide-layout: \"Two\"; slide-overflow: split; }\n\
+                  card { slide-area: foot; background: #eeeeff; }\n";
+    let long = format!("{}\n\n", "word ".repeat(90)).repeat(3);
+    let of = world(
+        styles,
+        &format!("{long}#card[\nQuestion\n\n#answer[SECRET]\n]"),
+    );
+    let slides = slides(&of);
+    assert!(slides.len() > 1);
+    assert!(slides[0].contains("EEEEFF"), "{}", slides[0]);
+}
