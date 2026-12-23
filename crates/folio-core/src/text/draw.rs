@@ -531,6 +531,7 @@ impl Collector<'_> {
             return;
         }
         let mut drawing = self.drawing_of(element, node);
+        self.picture_points(element, node);
         // A state that draws nothing keeps its place among the states, as
         // a drawing of no primitives, so that each frame shows the state
         // sampled for it.

@@ -110,9 +110,10 @@ pub(crate) struct DrawKey<'db> {
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(crate) enum Drawn {
     /// The body, its new elements located from the instance's location, and
-    /// the scale it is drawn to where the generator gives one
-    /// ([`DRAWN_UNIT`]).
-    Body(Content, Option<Value>),
+    /// the fields the core keeps what the generator says of the whole
+    /// drawing in: its scale and its own points ([`DRAWN_UNIT`],
+    /// [`DRAWN_CENTER`], [`DRAWN_BASELINE`]).
+    Body(Content, EcoVec<(EcoString, Value)>),
     /// The component draws nothing for the instance.
     Nothing,
     /// A function the generator sampled reads `variant` or `version`: the
@@ -139,7 +140,7 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
         diag::report(db, error.into());
     }
     match outcome {
-        Ok(Some((body, unit))) => Drawn::Body(locate(body, element.location, element.origin), unit),
+        Ok(Some((body, of))) => Drawn::Body(locate(body, element.location, element.origin), of),
         Ok(None) => Drawn::Nothing,
         Err(Stop::NeedsVariant) => Drawn::NeedsVariant,
         Err(Stop::Error(error)) => {
@@ -245,6 +246,13 @@ pub(crate) fn state_names(element: &Element, field: &str) -> EcoVec<EcoString> {
 /// It is the core's own, as [`DRAWN_FROM`] is.
 pub(crate) const DRAWN_UNIT: &str = "drawn-unit";
 
+/// The fields the core gives a generated instance whose drawing has a
+/// centre or a baseline of its own (`Graphic::center`, `Graphic::baseline`,
+/// SPEC §7.1), in the drawing's coordinates. They are the core's own, as
+/// [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_CENTER: &str = "drawn-center";
+pub(crate) const DRAWN_BASELINE: &str = "drawn-baseline";
+
 /// The field the core gives a generated `grid-paper`: that it fills the box
 /// between its corners, so that the paper under a plot covers it all,
 /// rather than being whole squares. It is the core's own, as
@@ -256,7 +264,14 @@ pub(crate) const DRAWN_FILL: &str = "drawn-fill";
 pub fn is_core_field(name: &str) -> bool {
     matches!(
         name,
-        DRAWN_FROM | DRAWN_UNIT | DRAWN_FILL | SHOWN_IN | HELD_BACK | super::dynamic::SUBJECT
+        DRAWN_FROM
+            | DRAWN_UNIT
+            | DRAWN_CENTER
+            | DRAWN_BASELINE
+            | DRAWN_FILL
+            | SHOWN_IN
+            | HELD_BACK
+            | super::dynamic::SUBJECT
     )
 }
 
@@ -282,6 +297,10 @@ pub(crate) fn instance_children(element: &Element) -> Vec<(Element, bool)> {
     }
 }
 
+/// What a component draws in an instance, and the core's fields it gives
+/// the drawing.
+type Made = (Content, EcoVec<(EcoString, Value)>);
+
 impl Vm<'_> {
     /// The body of `element`, an instance of an element a component draws,
     /// with what the component draws for it, for the view `shown` of a
@@ -292,7 +311,7 @@ impl Vm<'_> {
         element: &Element,
         inputs: &DrawInputs,
         shown: Option<&View>,
-    ) -> EvalResult<Option<(Content, Option<Value>)>> {
+    ) -> EvalResult<Option<Made>> {
         let Some(host) = component_host(self.db, self.project) else {
             return Ok(None);
         };
@@ -311,7 +330,7 @@ impl Vm<'_> {
                 _ => None,
             };
             let body = self.dynamic_drawing(element, shown.or(fixed.as_ref()))?;
-            return Ok(body.map(|body| (body, None)));
+            return Ok(body.map(|body| (body, EcoVec::new())));
         }
         let span = element.span;
         let all = children(element, &namespace);
@@ -425,6 +444,7 @@ impl Vm<'_> {
         // Gridlines and axes are drawn first, the children's lines over them.
         let mut drawn = own;
         drawn.extend(out);
+        let mut of = EcoVec::new();
         let unit = graphic
             .unit
             .filter(|(x, y)| {
@@ -440,7 +460,22 @@ impl Vm<'_> {
                         .collect(),
                 )
             });
-        Ok(Some((drawn, unit)))
+        if let Some(unit) = unit {
+            of.push((DRAWN_UNIT.into(), unit));
+        }
+        // A point that is no number gives none. Any other is taken, as a
+        // generator may draw in any units.
+        if let Some((x, y)) = graphic
+            .center
+            .filter(|(x, y)| x.is_finite() && y.is_finite())
+        {
+            let xy = [x, y].map(|v| Value::Float(Scalar::new(v)));
+            of.push((DRAWN_CENTER.into(), Value::Array(xy.into_iter().collect())));
+        }
+        if let Some(y) = graphic.baseline.filter(|y| y.is_finite()) {
+            of.push((DRAWN_BASELINE.into(), Value::Float(Scalar::new(y))));
+        }
+        Ok(Some((drawn, of)))
     }
 
     /// A primitive a generator drew, as a built-in primitive element,

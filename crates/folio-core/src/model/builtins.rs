@@ -161,6 +161,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([
                 FieldDecl::required(name("path"), FieldType::Str),
                 optional("alt", FieldType::Str),
+                // Its own centre and baseline (SPEC §7.1, D-965-3), as
+                // shares of its box, which evaluation checks.
+                optional("center", FieldType::Any),
+                optional("baseline", FieldType::Any),
             ])
             .positional(["path"])
             .build(),
@@ -171,6 +175,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([
                 FieldDecl::required(name("path"), FieldType::Str),
                 optional("alt", FieldType::Str),
+                // Its own centre and baseline (SPEC §7.1, D-965-3), as
+                // shares of its box, which evaluation checks.
+                optional("center", FieldType::Any),
+                optional("baseline", FieldType::Any),
             ])
             .positional(["path"])
             .build(),
@@ -445,6 +453,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 )
                 .with_layout_data(true),
                 optional("alt", FieldType::Str),
+                // Its own centre and baseline, in its coordinates (SPEC
+                // §7.1, D-965-3).
+                optional("center", FieldType::Array(Box::new(FieldType::Number))),
+                optional("baseline", FieldType::Number),
             ])
             .body(content(Blocks))
             .build(),
