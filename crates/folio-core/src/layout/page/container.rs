@@ -1208,6 +1208,7 @@ mod tests {
             location: folio_component::Location::DETACHED,
             span: Span::detached(),
             flow: flow_of(vec![EcoVec::new()]),
+            held: None,
             place: super::super::super::flow::FloatPlace::Auto,
             class: name.into(),
             max_defer: 0,

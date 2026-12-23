@@ -153,6 +153,23 @@ fn an_image_is_resized_by_a_share_of_its_box() {
     );
 }
 
+/// In a `wrap` figure, which is as wide as its picture, the share is of the
+/// body, as layout takes it (D-1866-2).
+#[test]
+fn an_image_beside_text_is_resized_by_a_share_of_the_body() {
+    let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'><rect width='100' height='50'/></svg>";
+    let main = "Text beside it.\n\n#figure(placement: \"wrap\")[#image(\"a.svg\", width: 50%)]\n\nMore text.\n";
+    let mut host = host(main);
+    host.set_file("a.svg", svg.to_vec()).unwrap();
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let image = elements.iter().position(|e| e.name == "image").unwrap();
+    let figure = elements.iter().position(|e| e.name == "figure").unwrap();
+    let body = pages.float_targets(0, figure)[0]["width"].as_f64().unwrap();
+    let change = host.resize_object(&pages, image, 0, body / 4.0).unwrap();
+    assert_eq!(apply(main, &change), main.replace("50%", "25%"));
+}
+
 #[test]
 fn in_strict_mode_a_resize_writes_the_calls_own_width() {
     // A sizing hint stays the call's own in strict mode (§5.5).

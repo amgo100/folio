@@ -244,6 +244,44 @@ fn in_floats() {
     }
 }
 
+/// A `wrap` figure that finds no room beside its text and moves to the top
+/// of the next page takes the whole body there.
+#[test]
+fn a_float_moved_to_the_next_page_takes_its_whole_width() {
+    let sheet = format!(
+        "{PAGE}figure {{ placement: wrap; }}\nimage, draw {{ width: 100%; }}\n\
+         .tall {{ min-height: 560pt; }}\n"
+    );
+    for (picture, _) in KINDS {
+        let main =
+            format!("#box(class: \"tall\")[Tall]\n\n#figure[{picture}]\n\nText beside it.\n");
+        let (found, _) = seen(&world(&sheet, &main));
+        assert_eq!(found[0].page, 1, "{found:?} for {picture}");
+        assert!(
+            (found[0].width - 400.0).abs() < 0.05,
+            "{found:?} for {picture}"
+        );
+    }
+}
+
+/// A block as wide as its content is as wide as a drawing in it, which
+/// takes its part of the width there is around the block, not of the block.
+#[test]
+fn in_blocks_as_wide_as_their_content() {
+    let sheet = format!("{PAGE}.card {{ width: fit-content; padding: 0pt 10pt; }}\n");
+    for (picture, part) in &KINDS[1..] {
+        let card = format!("#box(class: \"card\")[{picture}]");
+        let found = widths(&sheet, &format!("{card}\n\n{}", narrow(&card)));
+        assert!(
+            near(&found, &[380.0 * part, 80.0 * part]),
+            "{found:?} for {picture}"
+        );
+        let columns = format!("#box(class: \"cols\")[\n{card}\n\nText\n]\n");
+        let found = widths(&sheet, &columns);
+        assert!(found[0] <= 170.05, "{found:?} for {picture}");
+    }
+}
+
 /// A drawing whose label leaves it no room in a narrow line.
 const LABELLED: &str = "#draw(alt: \"a\")[\n#shape(rect((0, 0), (2, 1)))\n\
      #label((1, 2))[a label of some length]\n]";
@@ -278,6 +316,16 @@ fn a_drawing_too_wide_warns_at_its_own_line() {
     assert_eq!(warnings(&world(&sheet, &narrow(LABELLED)), Target::Pdf), 0);
 }
 
+/// The warnings of the slides of a handout are the handout's.
+#[test]
+fn a_drawing_too_wide_on_a_slide_of_a_handout_warns() {
+    let sheet = format!("{DECK}doc {{ presentation: handout; }}\ndraw {{ width: 5%; }}\n");
+    let main = format!("#slide[\n= One\n\n{LABELLED}\n]\n");
+    for target in [Target::Pdf, Target::Docx] {
+        assert_eq!(warnings(&world(&sheet, &main), target), 1, "{target:?}");
+    }
+}
+
 /// Word writes a drawing whose labels keep it wider than its part as the
 /// page has it: its geometry in the room they leave, not as wide as they
 /// are.
@@ -298,6 +346,15 @@ fn a_drawing_too_wide_is_the_same_in_word() {
     {
         assert!((found - expected).abs() < 200.0, "{extent:?} {pictures:?}");
     }
+    // As tall and wide on both pages, with another rectangle.
+    let sheet = format!("{PAGE}draw {{ width: 15%; height: 60pt; export-as: native; }}\n");
+    let both = self::world(&sheet, &format!("{LABELLED}\n\n{}", narrow(LABELLED)));
+    let xml = package(&both, Target::Docx, "word/document.xml");
+    let mut shapes: Vec<&str> = (xml.split("<a:ext cx=\"").skip(1))
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    let half = shapes.split_off(shapes.len() / 2);
+    assert_ne!(shapes, half, "{xml}");
 }
 
 /// Slides whose layout `side` has a body 200pt wide, half that of the

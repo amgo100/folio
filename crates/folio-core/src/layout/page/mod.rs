@@ -1452,14 +1452,20 @@ pub fn check_fitted(db: &dyn Db, build: Build<'_>) {
         }
     };
     if let (Some(lines), Some(pages)) = (lines(db, read), pages(db, read)) {
-        each_fitted(pages, &lines.maths, |_, laid, line| {
-            if let Some(fit) = &laid.fit {
-                for problem in fit.checked(line, Abs::zero(), db.layout_cache()).1 {
-                    diag::report(db, problem);
-                }
-            }
-        });
+        report_fitted(db, &lines.maths, pages);
     }
+}
+
+/// Reports the problems of the drawings of `maths` that their lines size,
+/// at the sizes `pages` have them in.
+fn report_fitted(db: &dyn Db, maths: &super::Maths, pages: &Pages) {
+    each_fitted(pages, maths, |_, laid, line| {
+        if let Some(fit) = &laid.fit {
+            for problem in fit.checked(line, Abs::zero(), db.layout_cache()).1 {
+                diag::report(db, problem);
+            }
+        }
+    });
 }
 
 /// The drawings and slide pictures of a build whose size their lines' width
@@ -1481,7 +1487,11 @@ fn placed_fits(db: &dyn Db, build: Build<'_>) -> Images {
     each_fitted(pages, &lines.maths, |location, laid, line| {
         if let Some(fit) = &laid.fit {
             let again = fit.at(line, Abs::zero(), db.layout_cache());
-            if again.metrics != laid.metrics {
+            if again.items != laid.items
+                || again.metrics != laid.metrics
+                || again.drawing != laid.drawing
+                || again.states != laid.states
+            {
                 placed.insert(location, again);
             }
         }
@@ -1562,6 +1572,9 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
     let numbers = slide_page_numbers(db, build, &sequenced.styled, slides);
     let stepped = deck.handout_deck_step(db, numbers, crate::db::HANDOUT);
     let pages = pages(db, stepped).as_ref()?;
+    if let Some(lines) = lines(db, stepped) {
+        report_fitted(db, &lines.maths, pages);
+    }
     let tree = step_styled(db, stepped)?;
     let ranges = slide_ranges(pages, slides);
     let mut pause_index = None;
@@ -2113,6 +2126,9 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 None => sampled,
             };
             let pages = pages(db, stepped).as_ref()?;
+            if let Some(lines) = lines(db, stepped) {
+                report_fitted(db, &lines.maths, pages);
+            }
             let tree = step_styled(db, stepped)?;
             let (hidden, after_pause) = match sample.step {
                 Some(step) => (

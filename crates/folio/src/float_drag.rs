@@ -13,7 +13,8 @@
 use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, Point, Rect, Size};
+use folio_component::{Abs, Location, Point, Rect, Size, Value};
+use folio_core::text::{TextBlock, TextFlow};
 
 use crate::PageMaster;
 use crate::diag::Files;
@@ -112,7 +113,9 @@ pub fn resizable(handles: &Handles, element: usize) -> bool {
 /// `width` on page `page`, as a stylesheet writes it: a whole percentage,
 /// from 5% to 100%, of the width of the box around it there (its line's
 /// block, as `width` takes a ratio of the line), or of the body's where
-/// none shows. `None` for an element that does not read `width` or a page
+/// none shows. In a `wrap` float, whose box is as wide as its pictures are,
+/// `wrapped` gives the width its content has in the body
+/// ([`wrapped_line`]), which it takes its part of (D-1866-2). `None` for an element that does not read `width` or a page
 /// that shows none of it.
 pub fn object_width(
     handles: &Handles,
@@ -120,15 +123,18 @@ pub fn object_width(
     page: usize,
     element: usize,
     width: Abs,
+    wrapped: Option<Abs>,
 ) -> Option<EcoString> {
     if !resizable(handles, element) {
         return None;
     }
     page_box(handles, page, element)?;
-    let around = handles
-        .parent(element)
-        .and_then(|parent| page_box(handles, page, parent))
-        .map_or(frame.body.size.width, |r| r.size.width)
+    let around = wrapped
+        .or_else(|| {
+            let parent = handles.parent(element)?;
+            Some(page_box(handles, page, parent)?.size.width)
+        })
+        .unwrap_or(frame.body.size.width)
         .to_pt();
     let share = if around > 0.0 {
         width.to_pt() / around
@@ -137,6 +143,42 @@ pub fn object_width(
     };
     let percent = (share * 100.0).round().clamp(5.0, 100.0);
     Some(eco_format!("{percent}%"))
+}
+
+/// How wide the content of the `wrap` float around `element` is in the body
+/// of a page laid out in `frame`, before the float is made as wide as its
+/// pictures (SPEC §7.7, D-1866-2): `None` outside such a float. `text` is
+/// the build's text, in the styles of `styled`.
+pub fn wrapped_line(
+    handles: &Handles,
+    frame: &Frame,
+    element: usize,
+    text: &folio_core::text::Text,
+    styled: &folio_core::style::Styled,
+) -> Option<Abs> {
+    fn find(block: &TextBlock, location: Location) -> Option<&TextBlock> {
+        if block.location == location && block.float {
+            return Some(block);
+        }
+        block.children.iter().find_map(|child| match child {
+            TextFlow::Block(child) => find(child, location),
+            TextFlow::Paragraph(_) => None,
+        })
+    }
+    let props = &styled.properties;
+    let mut around = handles.ancestors(element).into_iter();
+    let float = around.find(|&i| handles.is_float(i))?;
+    let block = find(&text.root, handles.location(float))?;
+    let value = |name: &str| block.style.value(props, props.builtin(name));
+    if !matches!(value("placement"), Some(Value::Keyword(k)) if k.as_str() == "wrap") {
+        return None;
+    }
+    let body = frame.body.size.width;
+    Some(match value("width") {
+        Some(Value::Ratio(part)) => body * part.get(),
+        Some(Value::Length(width)) => (*width).min(body),
+        _ => body,
+    })
 }
 
 /// An element's boxes on a page, together.

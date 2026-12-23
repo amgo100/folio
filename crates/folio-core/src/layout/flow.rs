@@ -728,14 +728,22 @@ fn content_width(flow: &Flow, body: Abs) -> Option<Abs> {
 /// body `body` wide, that take a part of the width around them at the
 /// widths they have there, as the float is as wide as its pictures are,
 /// `width` (D-1866-2): only where it is narrower than they are, for the
-/// text beside it, are they made to fit.
-fn hold_widths(flow: &mut Flow, body: Abs, width: Abs, cache: &Cache) {
+/// text beside it, are they made to fit. `None` where it has none.
+fn held_widths(flow: &Flow, body: Abs, width: Abs, cache: &Cache) -> Option<Flow> {
     let part = |o: &InlineObject| {
         o.fit.is_some()
             || (o.image.as_ref()).is_some_and(|i| {
                 matches!(i.width, Value::Ratio(_)) || crate::style::number(&i.width).is_some()
             })
     };
+    let holds = |item: &Item| {
+        item.stack.iter().any(|(b, _)| b.takes_part())
+            || matches!(&item.leaf, Leaf::Paragraph(info) if info.objects.iter().any(part))
+    };
+    if !flow.items.iter().any(holds) {
+        return None;
+    }
+    let mut flow = flow.clone();
     // Equal blocks become one again, as the flow shares each.
     let mut held: HashMap<Arc<BlockBox>, Arc<BlockBox>> = HashMap::new();
     let mut hold = |block: &mut Arc<BlockBox>| {
@@ -782,6 +790,7 @@ fn hold_widths(flow: &mut Flow, body: Abs, width: Abs, cache: &Cache) {
             }
         }
     }
+    Some(flow)
 }
 
 /// How text wraps around a `wrap` float (SPEC §7.7).
@@ -840,6 +849,9 @@ pub(super) struct Float {
     /// Its blocks flattened, its own block the outermost, without the
     /// spaces before its box and after it.
     pub flow: Flow,
+    /// For a `wrap` float beside its text, the same flow with the widths
+    /// it holds there ([`held_widths`]), where it holds any.
+    pub held: Option<Arc<Flow>>,
     /// Where it may go.
     pub place: FloatPlace,
     /// Its class, whose floats keep their source order (`float-order`).
@@ -895,6 +907,11 @@ pub(super) struct InlineObject {
     /// ([`LineFit::unindented`]); `None` before its paragraph's line is
     /// known.
     pub line: Option<Abs>,
+    /// For a drawing in a block as wide as its content (`width:
+    /// fit-content`), how much wider than its lines those are that `fit`
+    /// takes a part of, which fill the width there is around the block
+    /// (D-1866-1).
+    pub beyond: Abs,
     /// Whether it is a drawing (SPEC §9).
     pub drawing: bool,
     /// Whether it is a render template's drawing, which decorates its
@@ -917,6 +934,7 @@ impl InlineObject {
             placeholder: maths.placeholder(object),
             fit: maths.fit(object).cloned(),
             line: None,
+            beyond: Abs::zero(),
             drawing: object.drawing.is_some(),
             decorative: object.drawing.as_ref().is_some_and(|d| d.decorative),
         }
@@ -938,7 +956,18 @@ impl InlineObject {
     /// on theirs; any other object is as it was.
     pub(super) fn resized(&self, line: Abs, indent: Abs, cache: &Cache) -> Self {
         if let Some(fit) = &self.fit {
-            let laid = fit.at(line, indent, cache);
+            let width = line;
+            let mut line = line + self.beyond;
+            let mut laid = fit.at(line, indent, cache);
+            // The block is no wider than there is room for.
+            if self.beyond > Abs::zero()
+                && laid.metrics.width > width
+                && let Some(least) = fit.line_of(width)
+                && least < line
+            {
+                line = least;
+                laid = fit.at(line, indent, cache);
+            }
             return Self {
                 metrics: Some(laid.metrics),
                 content: Some(laid.items),
@@ -4231,7 +4260,6 @@ impl Builder<'_> {
             let most = (self.width - rules.gap - rules.min_line).max(Abs::zero());
             let content = content_width(&flow, self.width).unwrap_or(self.width * 0.5);
             rules.width = content.min(most);
-            hold_widths(&mut flow, self.width, rules.width, self.cache);
             rules.point = match self.align_point(block, found.get()) {
                 AlignPoint::Auto => AlignPoint::Top,
                 point => point,
@@ -4273,10 +4301,17 @@ impl Builder<'_> {
             .filter(|p| !matches!(p, Part::Lead(_)))
             .cloned()
             .collect();
+        let held = match &place {
+            FloatPlace::Wrap(rules) => {
+                held_widths(&flow, self.width, rules.width, self.cache).map(Arc::new)
+            }
+            _ => None,
+        };
         Some(Arc::new(Float {
             location: block.location,
             span: block.span,
             flow,
+            held,
             place,
             class,
             max_defer,
@@ -5768,10 +5803,27 @@ impl Builder<'_> {
         let text = self.text;
         let maths = self.sizes.maths;
         let metrics = RefCell::new(FaceMetrics::new(self.fonts));
+        // A drawing takes its part of the lines that fill the width there
+        // is, as it does once the block is made as wide as its content
+        // ([`InlineObject::beyond`]).
+        let mut filled = HashMap::new();
+        if maths.fitted().next().is_some() {
+            self.filled(block, (Abs::zero(), available), &mut filled);
+        }
         let paragraph = |i: usize| {
             let paragraph = &text.paragraphs[i];
             let mut input = input_with(paragraph, self.props, &mut metrics.borrow_mut());
             input.objects = maths.metrics(&paragraph.objects);
+            if let Some(line) = filled.get(&i) {
+                let sizes = input.objects.make_mut().iter_mut();
+                for (size, object) in sizes.zip(&paragraph.objects) {
+                    if object.drawing.is_some()
+                        && let Some(fit) = maths.fit(object)
+                    {
+                        *size = fit.at(*line, Abs::zero(), self.cache).metrics;
+                    }
+                }
+            }
             super::paragraph_measures(paragraph, &input, self.cache)
         };
         let display = |location: Location| {
@@ -5802,6 +5854,28 @@ impl Builder<'_> {
         } else {
             let shown = super::with_measured(block, &spaces);
             measurer.block_measures(&shown, available).max
+        }
+    }
+
+    /// The width of the lines of each paragraph in `block`, outside tables,
+    /// where it fills the width there is, `at` (from the left, and how
+    /// wide), and so do the blocks in it as wide as their content.
+    fn filled(&self, block: &TextBlock, at: (Abs, Abs), out: &mut HashMap<usize, Abs>) {
+        if block.table.is_some() {
+            return;
+        }
+        let content = BlockBox::within(at, &block.style, self.props, block.span).content();
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) => {
+                    out.insert(*i, content.1);
+                }
+                TextFlow::Block(child) => {
+                    let pictures = &self.text.pictures;
+                    let boxed = child_box(content, content, child, self.props, pictures, |_, w| w);
+                    self.filled(child, (boxed.x, boxed.width), out);
+                }
+            }
         }
     }
 
@@ -6498,6 +6572,12 @@ impl Builder<'_> {
         // The lines query broke the others with these sizes.
         let resized = follows && (self.in_cell || reslotted || self.sized > 0);
         if follows {
+            let beyond = self.stack.iter().fold(Abs::zero(), |b, (s, _)| s.beyond(b));
+            for object in objects.make_mut() {
+                if object.drawing && object.fit.is_some() {
+                    object.beyond = beyond;
+                }
+            }
             let width = slot.width;
             objects = objects
                 .iter()

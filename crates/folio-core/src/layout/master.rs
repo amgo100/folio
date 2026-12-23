@@ -1012,6 +1012,21 @@ impl BlockBox {
         })
     }
 
+    /// How much wider than its content the content would be of it and the
+    /// blocks around it as wide as their content (`fit-content`), were they
+    /// to fill the width there is; `around` is the same of what is around
+    /// it.
+    pub(super) fn beyond(&self, around: Abs) -> Abs {
+        match &self.fit {
+            None => around,
+            Some(fit) => match fit.asked {
+                FitWidth::Content(_) => around + (fit.available - self.width),
+                FitWidth::Length(_) => Abs::zero(),
+                FitWidth::Part(bits) => around * f64::from_bits(bits),
+            },
+        }
+    }
+
     /// It on a page where its parent's content starts `dx` further right
     /// and is `dw` wider than in the flow (#1649): a block that `width`
     /// sizes placed again in that content as `Fit::place` places it,
