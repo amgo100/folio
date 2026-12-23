@@ -128,7 +128,8 @@ const page = `<!doctype html>
     transact: (path, label, ops, group) => call("transact", path, label, ops, group),
     undo: (path) => call("undo", path),
     redo: (path) => call("redo", path),
-    layout: () => call("layout"),
+    layout: (options) => call("layout", options),
+    carets: (request) => call("carets", request),
     glyphs: (font, size, glyphs) => call("glyphs", font, size, glyphs),
     typedCaret: () => call("typedCaret"),
   };

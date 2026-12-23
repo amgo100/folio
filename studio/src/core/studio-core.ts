@@ -26,6 +26,8 @@ export interface AddonPages {
   readonly lists: Uint8Array[];
   /** The caret map of the pages, as JSON or as its object. */
   readonly caret: unknown;
+  /** The caret maps of some pages, as JSON text (API 0.2.53, #1906). */
+  caretPages?(request: object): string;
   /** A key of the faces the lists' font ids name. */
   readonly fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
@@ -1148,8 +1150,15 @@ export function windowApi(core: StudioCore, window: number): object {
       byFonts.delete(key);
       byFonts.set(key, pages);
       if (byFonts.size > 4) byFonts.delete(byFonts.keys().next().value!);
+      const lists = pages.lists.map((l) => new Uint8Array(l));
+      // The window asks for the caret maps of the pages it shows (`carets`).
+      if (pages.caretPages) return { lists, token };
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) as unknown : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
+      return { lists, caret, token };
+    },
+    carets: (request: object, of?: number) => {
+      if (!pages?.caretPages || (of !== undefined && of !== token)) return null;
+      return JSON.parse(pages.caretPages(request)) as unknown;
     },
     glyphs: (font: number, size: number, glyphs: string[], of?: number) => {
       if (of === undefined) return pages?.glyphs(font, size, glyphs) ?? null;
