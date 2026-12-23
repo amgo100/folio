@@ -225,6 +225,17 @@ pub struct Display {
     pub whole: Option<Number>,
 }
 
+impl Display {
+    /// How far it reaches above the baseline of its first line and below
+    /// that of its last, with its numbers, in a block whose content is
+    /// `width` wide and whose text is of `size`, as layout sets it there.
+    pub fn reach(&self, width: Abs, size: Abs) -> (Abs, Abs) {
+        let content = display_content(self, width, size, None);
+        let (first, last) = content.baselines;
+        (first, content.size.height - last)
+    }
+}
+
 /// An equation's number, set.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Number {
