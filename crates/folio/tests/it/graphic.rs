@@ -442,4 +442,14 @@ fn a_drawings_own_centre_and_baseline_are_written_by_dragging() {
         });
         assert!(refused.is_err(), "{source}");
     }
+
+    // One that `draw` was given before the call: a second would be an error.
+    let source = "#let draw = draw.with(baseline: 1)\n#draw(unit: 1cm)[#arrow((0, 0), (1, 0))]\n";
+    world.set_source("main.fol", source).unwrap();
+    let at = source.find("draw(unit").unwrap() + 1;
+    let g = graphic(&world, Target::Pdf, None, "main.fol", at)
+        .unwrap()
+        .unwrap();
+    assert!(g.baseline.written && !g.baseline.draggable);
+    assert!(!g.center.written && g.center.draggable);
 }

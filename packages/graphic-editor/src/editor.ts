@@ -33,8 +33,8 @@ export type Drag =
   | { kind: "move"; part: number; from: [number, number]; moved: [number, number] }
   | { kind: "label"; part: number; from: PagePoint; to: PagePoint }
   | { kind: "create" }
-  /** The drawing's own centre or baseline, pressed at `from`; `at` null until one a tool places is written. */
-  | { kind: "own"; own: "center" | "baseline"; from: PagePoint; at: [number, number] | null };
+  /** The drawing's own centre or baseline, pressed at `from`; `at` null until one a tool places is written, `moved` once a drag wrote it. */
+  | { kind: "own"; own: "center" | "baseline"; from: PagePoint; at: [number, number] | null; moved?: boolean };
 
 /** What the editor shows. */
 export interface GraphicEditorState {
@@ -268,7 +268,7 @@ export class GraphicEditor {
       // A baseline moves only up and down.
       const across = drag.own === "center" ? point.x - drag.from.x : 0;
       const still = Math.hypot(across, point.y - drag.from.y) < this.#tolerance;
-      if (still && drag.at === g[drag.own]?.at) return;
+      if (still && drag.at !== null && !drag.moved) return;
       const same = drag.own === "center" ? at[0] === drag.at?.[0] && at[1] === drag.at[1] : at[1] === drag.at?.[1];
       if (same) return;
       // Where the drawing is now, as for a new part.
@@ -276,7 +276,7 @@ export class GraphicEditor {
       await (drag.own === "center"
         ? this.#edit("Move centre", { op: "setCenter", draw, x: at[0], y: at[1] })
         : this.#edit("Move baseline", { op: "setBaseline", draw, y: at[1] }));
-      next = { ...drag, at };
+      next = { ...drag, at, moved: true };
     } else {
       const dx = round(at[0] - drag.from[0] - drag.moved[0]);
       const dy = round(at[1] - drag.from[1] - drag.moved[1]);

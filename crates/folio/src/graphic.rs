@@ -815,7 +815,9 @@ fn own_points(graphic: &mut Graphic, element: &Element, written: OwnPoints) {
         at,
         page: graphic.to_page(at),
         written: given,
-        draggable: graphic.extendable && literal.unwrap_or(true),
+        // One the drawing has and its call does not write comes from
+        // elsewhere (`draw.with(..)`): a second would be an error.
+        draggable: graphic.extendable && literal.unwrap_or(!given),
     };
     let middle = graphic.from_page(Point::new(
         frame.origin.x + frame.size.width / 2.0,

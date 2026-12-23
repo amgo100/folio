@@ -349,6 +349,11 @@ test("the own centre and baseline are dragged, or placed by their tools", async 
   editor.pointerDown(0, { x: frame.x - 5, y: off.y });
   await editor.pointerMove({ x: frame.x - 5, y: off.y + 1 });
   assert.equal(core.calls.length, 0, "a press that hardly moves writes nothing");
+  // Nor where the drawing was read again during the press.
+  core.graphic = () => ({ ...unset, baseline: own([0, 0.25], off, { written: true }) });
+  await editor.refresh();
+  await editor.pointerMove({ x: frame.x - 5, y: off.y + 2 });
+  assert.equal(core.calls.length, 0, "read again, still nothing");
   await editor.pointerMove(toPage(graphic, [-0.2, 0.4]));
   await editor.pointerUp();
   assert.deepEqual(core.calls.map((c) => c.op.y), [0.4]);
