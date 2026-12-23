@@ -191,21 +191,31 @@ fn word_gets_the_parts_of_an_inline_display_fraction_in_larger_type() {
         let xml = enlarged(latex, WORD);
         assert!(xml.contains(&a) && xml.contains(&b), "{latex}: {xml}");
     }
-    // The marks inside a part are in its size; a fraction inside it is as
+    // A script in a part is as small as any, and a fraction inside it as
     // small as in a display.
     let xml = enlarged(r"\frac{x^2 + \frac{a}{b}}{c}", WORD);
-    assert!(
-        xml.contains(r#"<m:sSup><m:sSupPr><m:ctrlPr><size of="28"/></m:ctrlPr></m:sSupPr>"#),
-        "{xml}"
-    );
-    assert!(
-        xml.contains(&part("2")) && xml.contains(&part("c")),
-        "{xml}"
-    );
+    assert!(xml.contains(r#"<m:sup><m:r><size of="25"/>"#), "{xml}");
+    assert!(xml.contains(&part("c")), "{xml}");
     assert!(
         xml.contains("<m:num><m:r><m:t>a</m:t></m:r></m:num>"),
         "{xml}"
     );
+}
+
+#[test]
+fn brackets_in_a_part_are_characters_unless_they_must_grow() {
+    let xml = enlarged(r"\frac{\left(a\right)^2}{\left[b\right]}", WORD);
+    let run = |t: &str| format!(r#"<m:r><size of="28"/><m:t>{t}</m:t></m:r>"#);
+    assert!(!xml.contains("<m:d>"), "{xml}");
+    let base = format!("<m:e>{}{}{}</m:e>", run("("), run("a"), run(")"));
+    assert!(xml.contains(&base), "{xml}");
+    assert!(xml.contains(&run("[")), "{xml}");
+    let tall = r"\frac{\left(\frac{a}{b}\right)}{c}";
+    assert!(enlarged(tall, WORD).contains("<m:d>"));
+    // Elsewhere, and in PowerPoint, they are delimiters.
+    assert!(enlarged(r"\left(a\right)", WORD).contains("<m:d>"));
+    let xml = enlarged(r"\frac{\left(a\right)}{c}", Enlarge::PowerPoint);
+    assert!(xml.contains("<m:d>"), "{xml}");
 }
 
 #[test]
