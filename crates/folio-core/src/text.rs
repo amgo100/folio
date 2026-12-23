@@ -4540,8 +4540,9 @@ impl Builder {
 
     /// Starts a field that a render template places: straight after what the
     /// template drew, a quotation mark is at the start of the field's text.
+    /// One that waits for its form stands between the two.
     fn start_field(&mut self) {
-        if self.drawn == self.text.len() {
+        if self.quote.is_none() && self.drawn == self.text.len() {
             self.fresh = self.drawn;
         }
     }

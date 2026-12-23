@@ -191,12 +191,18 @@ fn quotation_marks_after_what_a_template_draws() {
     let style = format!(
         "{SERIF}render strong {{ body: shape(rect((0, 0), (1, 1))) slot(body) \
          shape(rect((0, 0), (1, 1))); }}\n\
+         render emph {{ body: slot(body); }}\n\
          render example {{ body: shape(rect((0, 0), (1, 1))) field(title); }}\n"
     );
     let text_of = |source: &str| paragraph_texts(&text(&world("en", &style, source)));
     assert_eq!(
         text_of("See \"*\"one\" two*\" now.\n"),
         ["See “\u{FFFC}“one” two\u{FFFC}” now."]
+    );
+    // The mark between two elements with templates is in neither.
+    assert_eq!(
+        text_of("See \"*one*\"_two_.\n"),
+        ["See “\u{FFFC}one\u{FFFC}”two."]
     );
     assert_eq!(
         text_of(

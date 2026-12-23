@@ -215,15 +215,19 @@ fn a_title_never_shows_what_the_build_leaves_out() {
 /// a formula too (D-1853-1).
 #[test]
 fn a_title_quotes_a_formula_as_its_heading_does() {
-    for (lang, title) in [("en", "On “the x” and ‘y’"), ("pl", "On „the x” and ‚y’")]
-    {
+    let source = "On \"the $x$\" and '$y$'";
+    for (lang, source, title) in [
+        ("en", source, "On “the x” and ‘y’"),
+        ("pl", source, "On „the x” and ‚y’"),
+        ("en", "Of $x$ #h(1em) \"law\"", "Of x “law”"),
+    ] {
         let mut world = World::new(&format!(
             "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
              lang = \"{lang}\"\n"
         ))
         .unwrap();
         world
-            .set_source("main.fol", "= On \"the $x$\" and '$y$'\n\nText.\n")
+            .set_source("main.fol", &format!("= {source}\n\nText.\n"))
             .unwrap();
         let (entries, _) = entries(&world, Target::Pdf, None);
         assert_eq!(entries[0].title, title);
