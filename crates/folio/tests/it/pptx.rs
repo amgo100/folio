@@ -2044,6 +2044,14 @@ fn the_steps_of_a_slide_in_columns_share_one_box() {
 }
 
 #[test]
+fn a_set_that_enters_on_a_later_step_has_its_box() {
+    let steps = "== Steps\n\n#only(\"2-\")[#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]]\n";
+    let slides = slides_in_columns("", steps);
+    assert_eq!(slides.len(), 1);
+    assert_eq!(column_box(&slides[0]).map(|b| b.1), Some(box_of(2)));
+}
+
+#[test]
 fn steps_on_slides_of_their_own_have_boxes_of_their_own() {
     // The drawing the second step changes has no native effect of its own,
     // so each step is a slide.
