@@ -775,8 +775,8 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
 
 /// The message of the warning that drawing an image gives, if any, in a
 /// file written for `standard` that claims it (`ua`) or not: what
-/// [`preflight()`] finds for each image. It depends only on these, so a caller that
-/// checks a document again after an edit can keep it
+/// [`preflight()`] finds for each image. It depends only on these, so a
+/// caller that checks a document again after an edit can keep it
 /// ([`preflight_with_images`]).
 pub fn image_warning_message(
     image: &folio_component::Image,

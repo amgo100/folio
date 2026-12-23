@@ -133,7 +133,8 @@ struct Named<'a> {
 #[derive(Default)]
 struct Tokens {
     /// The pieces of each source not drawn yet, in the order math layout
-    /// draws them: the token, or `None` for what shows the structure, and the text its glyph run shows, or `None` for a line.
+    /// draws them: the token, or `None` for what shows the structure, and
+    /// the text its glyph run shows, or `None` for a line.
     waiting: HashMap<SourceRef, Vec<Waiting>>,
     /// The content of each token.
     content: Vec<Vec<Identifier>>,
@@ -1902,7 +1903,7 @@ fn kid_node(
 /// source of the nearest node around it that has one, where what stands
 /// misplaced in a node without a source is reported.
 fn group(
-    out: Out<'_>,
+    mut out: Out<'_>,
     around: Option<SourceRef>,
     nodes: &mut [Option<Out<'_>>],
     misplaced: &mut Vec<SourceRef>,
@@ -1912,7 +1913,20 @@ fn group(
     if parent.0 == Place::Table && !out.shows {
         return None;
     }
-    let cell = parent.0 == Place::Cell;
+    // Nodes nest as deep as content does, on threads with small stacks, so
+    // what is made of each is left to a function that does not recurse, and
+    // the loop is a plain one, which takes no frames of its own.
+    let mut children = Vec::with_capacity(out.kids.len());
+    for kid in std::mem::take(&mut out.kids) {
+        children.extend(kid_node(kid, parent, nodes, misplaced));
+    }
+    tag_group(out, children)
+}
+
+/// The node `out` with what its kids gave, for [`group`].
+#[inline(never)]
+fn tag_group(out: Out<'_>, mut children: Vec<Node>) -> Option<TagGroup> {
+    let cell = place(&out.kind) == Place::Cell;
     let math = match (out.kind, out.tokens) {
         (Kind::Input(tag), Some(tokens)) if out.shows => tag.math.as_ref().zip(Some(tokens)),
         _ => None,
@@ -1973,11 +1987,6 @@ fn group(
     if out.source.is_some() {
         tag.set_location(out.source);
     }
-    let mut children: Vec<Node> = out
-        .kids
-        .into_iter()
-        .filter_map(|kid| kid_node(kid, parent, nodes, misplaced))
-        .collect();
     let mut files = Vec::new();
     if let Some((math, tokens)) = math {
         children.insert(0, math_group(math, &mut tokens.into_iter()).into());

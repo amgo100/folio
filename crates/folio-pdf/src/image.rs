@@ -54,7 +54,8 @@ fn data(image: &Image) -> Data {
 /// that reading its size did not show. A PDF figure is embedded as it is
 /// in a file written for the standard `embed`, and converted to vector
 /// paths where that is `None`. One of a version newer than the file's, as
-/// PDF 2.0 is than the PDF 1.7 of PDF/UA-1, is converted too, with a warning, the second value (SPEC §11.1).
+/// PDF 2.0 is than the PDF 1.7 of PDF/UA-1, is converted too, with
+/// a warning, the second value (SPEC §11.1).
 pub(crate) fn prepare(image: &Image, embed: Option<Standard>, fonts: &SvgFonts) -> Prepared {
     let broken = |why: &dyn std::fmt::Display| -> EcoString {
         eco_format!(
