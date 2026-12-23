@@ -1479,3 +1479,82 @@ fn a_split_slides_picture_stays_on_its_part_on_every_step() {
         assert!(slide.contains("The box"), "{slide}");
     }
 }
+
+/// An image made smaller to fit its slide keeps the alignment of its text,
+/// and those of one line keep their places beside each other (#1842).
+#[test]
+fn an_image_made_smaller_keeps_its_alignment() {
+    // A tall image, whose text is 360pt wide from 20pt on.
+    let image = |width: u32| format!("#image(\"a.svg\", alt: \"A box\", width: {width}pt)");
+    let figure = |align: &str| format!("figure {{ align: {align}; }}\n");
+    let role = "figure { slide-role: picture; }\n";
+    let plain = |images: &str| format!("  = Title\n\n  Above\n\n  {images}\n\n  Below\n");
+    let captioned = plain(&format!("#figure[{}][The box]", image(300)));
+    let two = plain(&format!("{} {}", image(200), image(100)));
+    let align = |align: &str| format!("doc {{ align: {align}; }}\n");
+    // The left edge, middle or right edge of what is drawn.
+    let cases = [
+        (figure("center"), &captioned, 0.5, 200.0),
+        (role.to_owned() + &figure("center"), &captioned, 0.5, 200.0),
+        (figure("end"), &captioned, 1.0, 380.0),
+        (figure("start"), &captioned, 0.0, 20.0),
+        (align("center"), &two, 0.5, 200.0),
+        (align("end"), &two, 1.0, 380.0),
+        (align("start"), &two, 0.0, 20.0),
+    ];
+    for (styles, text, share, at) in cases {
+        let mut world = world(&styles, text);
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="50"><rect width="60" height="50"/></svg>"#;
+        world.set_file("a.svg", svg.as_bytes().to_vec()).unwrap();
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 1, "{styles}{text}");
+        let drawn: Vec<[f64; 4]> = slides[0].split("<p:pic>").skip(1).map(frame).collect();
+        let last = drawn.last().expect("a picture");
+        assert!(drawn[0][2] < 199.0, "{styles}: not made smaller: {drawn:?}");
+        let (left, right) = (drawn[0][0], last[0] + last[2]);
+        let place = left + (right - left) * share;
+        assert!(
+            (place - at).abs() < 0.2,
+            "{styles}{text}: {place} {drawn:?}"
+        );
+        // As far apart as their size makes them.
+        if let [a, b] = drawn[..] {
+            let gap = b[0] - a[0] - a[2];
+            assert!((0.0..4.0).contains(&gap), "{drawn:?}");
+        }
+    }
+}
+
+/// Images of a line that take turns are each aligned as they stand on their
+/// step (#1842).
+#[test]
+fn images_that_take_turns_keep_their_alignment() {
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 120pt)";
+    let text = format!(
+        "  = Title\n\n  #only(\"1\")[{image}] #only(\"2\")[{image}]\n\n  \
+         #draw(width: 100pt)[\n    #shape(rect((0, 0), (10, 10)))\n    \
+         #only(\"2-\")[#shape(rect((2, 2), (6, 6)))]\n  ]\n\n  Below\n"
+    );
+    for (align, share, at) in [
+        ("start", 0.0, 20.0),
+        ("center", 0.5, 200.0),
+        ("end", 1.0, 380.0),
+    ] {
+        let mut world = world(&format!("doc {{ align: {align}; }}\n"), &text);
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="50"><rect width="60" height="50"/></svg>"#;
+        world.set_file("a.svg", svg.as_bytes().to_vec()).unwrap();
+        let slides = slides(&world);
+        let images: Vec<[f64; 4]> = slides
+            .iter()
+            .flat_map(|slide| slide.split("<p:pic>").skip(1).map(frame))
+            .filter(|f| (f[2] / f[3] - 1.2).abs() < 0.02)
+            .collect();
+        assert_eq!(images.len(), 2, "{align}");
+        for [left, _, width, _] in &images {
+            assert!(*width < 119.0, "not made smaller: {images:?}");
+            // The space between them stands beside each.
+            let place = left + width * share;
+            assert!((place - at).abs() < 4.0, "{align}: {images:?}");
+        }
+    }
+}

@@ -1488,21 +1488,23 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         })
     };
     // A slide taller than its page, whose pictures would run past its foot.
+    let shift = |style: &ComputedStyle| match grid::alignment(props, style) {
+        Some(folio_ooxml::deck::Align::Center) => 0.5,
+        Some(folio_ooxml::deck::Align::End) => 1.0,
+        _ => 0.0,
+    };
     let before = |picture: Location| {
         let block = cx.blocks.get(&picture);
-        match block.and_then(|block| grid::alignment(props, &block.style)) {
-            Some(folio_ooxml::deck::Align::Center) => 0.5,
-            Some(folio_ooxml::deck::Align::End) => 1.0,
-            _ => 0.0,
-        }
+        block.map_or(0.0, |block| shift(&block.style))
     };
+    let in_lines = |extents: &Extents| tall::in_lines(&collected.paragraphs, extents, shift);
     let smaller = tall::fit_pictures(
         &deck_slides,
         scale,
         (&mut boxes, &mut extents),
         (&mut step_boxes, &mut step_extents),
         (&cx.in_text, &cx.opened),
-        (before, |text, opens| {
+        (before, in_lines, |text, opens| {
             let block = cx.blocks.get(&text);
             let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
             let half = if opens { 0 } else { leading / 2 };
