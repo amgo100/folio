@@ -379,6 +379,8 @@ impl<'a> Fold<'a> {
                 // Below half its leading, where PowerPoint's first line is,
                 // which layout leaves out at the top of a page but the first.
                 let opens = *page > 0 && ends.get(page).is_some_and(|(top, _)| f.y <= *top);
+                // A one-column set leaves it out too (D-1344-3).
+                let opens = opens || extents.unled.contains(l);
                 Some((*page, f.y, (of.above)(*l, opens)))
             })
             .min()
