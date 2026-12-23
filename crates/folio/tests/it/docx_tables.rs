@@ -145,18 +145,25 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     let margin = |by: u32| format!(r#"<w:right w:w="{by}" w:type="dxa"/>"#);
     let room = tables[0].contains(&margin(4535 + 110)) || tables[0].contains(&margin(4536 + 110));
     assert!(room, "{}", tables[0]);
+    // How many cells have more room at their right than their padding. Their
+    // margins above and below may move by the text's leading (D-1780-1).
+    let wider = |table: &str| {
+        let rights = table.split(r#"<w:right w:w=""#).skip(1);
+        let own = |rest: &str| rest[..rest.find('"').unwrap()].parse::<u32>().unwrap();
+        rights.filter(|rest| own(rest) > 110).count()
+    };
     // A fraction fills the grid.
     assert_eq!(columns(tables[1]), [9071]);
-    assert!(!tables[1].contains("<w:tcMar>"), "{}", tables[1]);
+    assert_eq!(wider(tables[1]), 0, "{}", tables[1]);
     // Borders of the cell's own, and no rules: the table ends at the track.
     assert!(columns(tables[2])[0].abs_diff(4535) <= 1, "{}", tables[2]);
-    assert!(!tables[2].contains("<w:tcMar>"), "{}", tables[2]);
+    assert_eq!(wider(tables[2]), 0, "{}", tables[2]);
     assert_eq!(columns(tables[3]), [2268]);
     // A fill beside the last column does not end the rules at the tracks.
     assert!(columns(tables[5]).iter().sum::<u32>().abs_diff(9071) <= 2);
     // Automatic tracks: the room is the last column's cells' alone.
     assert!(columns(tables[4]).iter().sum::<u32>().abs_diff(9071) <= 2);
-    assert_eq!(tables[4].matches("<w:tcMar>").count(), 2, "{}", tables[4]);
+    assert_eq!(wider(tables[4]), 2, "{}", tables[4]);
 }
 
 #[test]
@@ -307,12 +314,13 @@ fn tables_side_by_side_are_kept_apart() {
     );
     let (document, _, _) = compile(&world);
     // Word joins tables with nothing between them: an empty paragraph
-    // keeps them two, 1pt high so that it adds no line Folio's layout
-    // does not have (#112).
+    // keeps them two, 1pt high and with its space before as tall as the
+    // 11pt Folio's layout has between them (#112).
     let between = &document[document.find("</w:tbl>").unwrap()..document.rfind("<w:tbl>").unwrap()];
     assert!(between.starts_with("</w:tbl><w:p><w:pPr>"), "{document}");
     assert!(
-        between.contains(r#"<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>"#),
+        between
+            .contains(r#"<w:spacing w:before="200" w:after="0" w:line="20" w:lineRule="exact"/>"#),
         "{between}"
     );
     assert!(between.ends_with("</w:p>"), "{between}");

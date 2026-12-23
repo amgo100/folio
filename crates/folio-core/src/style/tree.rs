@@ -489,9 +489,11 @@ fn style_pass(
     db: &dyn Db,
     build: Build<'_>,
 ) -> Option<(Styled, EcoVec<(Location, Span)>, EcoVec<GeneratedDrawing>)> {
-    // A step of a deck is styled as the build is, then step by step.
-    if build.step(db).is_some() {
-        return style_pass(db, build.base(db)).clone();
+    // A layout pass is styled as the build is, and so is a step of a deck,
+    // then step by step.
+    let base = build.base(db);
+    if base != build {
+        return style_pass(db, base).clone();
     }
     // A sample page's build styles the document the defaults do, which
     // holds every rendering of its live regions (SPEC §10.6).
@@ -2736,7 +2738,7 @@ impl<'a> Walker<'a> {
     /// conditions say: `#in-variant` of this variant, `#except-variant` of
     /// another (SPEC §6.2).
     fn kept(&self, element: &Element) -> bool {
-        condition::shows(self.switches(), self.variant.as_ref(), element)
+        condition::shows(|| self.switches(), self.variant.as_ref(), element)
     }
 
     /// The value of each switch in the build's variant.

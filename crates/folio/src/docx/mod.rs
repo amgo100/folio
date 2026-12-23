@@ -91,6 +91,8 @@ use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
 
+use crate::one_column::OneColumn;
+
 use self::styles::{Mask, Styles, ThemeRefs};
 
 /// A document and the element instance each provenance id names.
@@ -214,10 +216,12 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         faces,
         page,
         sections: sections::Tracker::new(styled),
+        one_column: OneColumn::new(db, build),
         omitted: Vec::new(),
         reported_boxes: HashSet::new(),
         furniture_looks: Vec::new(),
         width: sections::body_width(styled),
+        shifts: HashMap::new(),
         direct: Vec::new(),
         place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
@@ -242,7 +246,6 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .filter(|s| s.kind == folio_ooxml::docx::dotx::DotxStyleKind::Paragraph)
             .map(|s| s.name.to_lowercase())
             .collect(),
-        set_in: Vec::new(),
         displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
@@ -262,6 +265,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
+    sections::begin(&mut cx, &collected.root);
     cx.block(&collected.root);
     fields::finish(&mut cx);
 
@@ -304,7 +308,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
     // Paragraphs' own indents in framed styles, inset by the frame.
-    templates::inset_direct_indents(&mut docx);
+    templates::inset_direct_indents(&mut docx, &cx.shifts);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -606,17 +610,22 @@ struct Cx<'a> {
     page: folio_ooxml::docx::PageSetup,
     /// What the walk records for sections.
     sections: sections::Tracker<'a>,
+    /// The column sets that layout sets as one column.
+    one_column: OneColumn<'a>,
     /// What Word cannot express, for the export report.
     omitted: Vec<folio_ooxml::docx::Omitted>,
-    /// The inline boxes whose dropped padding or border is reported.
+    /// The boxes whose dropped padding or border is reported.
     reported_boxes: HashSet<(Span, Location)>,
     /// The looks of headers and footers given a style so far.
     furniture_looks: sections::Looks,
     /// The width between the margins, as layout has it.
     width: folio_component::Abs,
+    /// How much further in from the end than its frame's side each style
+    /// stands that does, by its id ([`styles::Made::shifts`]).
+    shifts: HashMap<String, i32>,
     /// What is formatted directly, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
-    /// Where the blocks being written stand in lists.
+    /// Where the blocks being written stand in what is around them.
     place: numbering::Place,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's
@@ -662,9 +671,6 @@ struct Cx<'a> {
     /// The names of the Word template's paragraph styles, in lower case,
     /// which stand for Folio's of the same name.
     template_styles: HashSet<String>,
-    /// The ruled lines inside a frame that shapes draw, by their drafts, with
-    /// how far it sets them in at the start and the end.
-    set_in: Vec<(usize, (i32, i32))>,
     /// The display formulas, by the first draft each is written in.
     displays: HashMap<usize, Location>,
     /// The paragraphs of the body that backdrops are anchored at, which

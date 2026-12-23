@@ -197,7 +197,7 @@ pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).
-fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
+pub(super) fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
     if let Some(lines) = cx.grid.lines {
         return lines;
     }

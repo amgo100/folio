@@ -722,7 +722,7 @@ fn half_the_leading_stands_above_a_frames_text_and_outside_a_run_of_frames() {
 }
 
 #[test]
-fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
+fn lines_no_higher_than_single_spacing_and_formulas_have_none_to_share() {
     let text = "Before.\n\n#outer[One.\n\n$ a = b $]\n\nAfter.\n";
     let (document, styles) = compile(&world(&format!("doc {{ leading: 0pt; }}\n{BOX}"), text));
     let (_, style) = paragraph(&document, &styles, "One.");
@@ -732,7 +732,8 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
     let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
-    assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
+    assert_eq!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
+    assert_eq!(spacing(formula, "line"), Some("240"), "{formula}");
     // Shapes draw the frame of the block that holds it.
     assert!(
         border(formula, "left").is_none_or(|b| b.contains("nil")),
@@ -752,6 +753,61 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     let text = "#outer[$ a = b $\n\nOne.]\n";
     assert_eq!(after(text, "0pt", "One."), 200 + 140);
     assert!(after(text, "8pt", "One.") < 200 + 140);
+}
+
+/// A multiple would make a line with a fraction higher than Folio's
+/// (D-1780-1): it adds the leading to it. The leading of 10 pt is all beyond
+/// single spacing, 5 pt on each side of a line.
+#[test]
+fn a_framed_paragraph_with_a_fraction_keeps_its_lines() {
+    let rules = format!(
+        "doc {{ leading: 10pt; }}\nparagraph {{ space-before: 8pt; space-after: 8pt; }}\n{BOX}"
+    );
+    let text = "#outer[One $a / b$.\n\nTwo $a / b$.\n\nThree.\n\nFour.]\n";
+    let (document, styles) = compile(&world(&rules, text));
+    let style = |text| paragraph(&document, &styles, text).1;
+    for text in ["One ", "Two "] {
+        assert_ne!(spacing(style(text), "lineRule"), Some("auto"), "{text}");
+    }
+    for text in ["Three.", "Four."] {
+        assert_eq!(spacing(style(text), "lineRule"), Some("auto"), "{text}");
+    }
+    let space = |before: &str, after: &str| {
+        let (own, style) = paragraph(&document, &styles, before);
+        let above = said(own, style, "after");
+        let (own, style) = paragraph(&document, &styles, after);
+        above.max(said(own, style, "before"))
+    };
+    // The frame is as high as Folio's.
+    assert_eq!(space("One ", "Two "), 160);
+    assert_eq!(space("Two ", "Three."), 160);
+    assert_eq!(space("Three.", "Four."), 160);
+
+    // The borders stand as far off as text's, so that a style says them once.
+    for text in ["One ", "Two "] {
+        assert_eq!(inner(style(text)), inner(style("Three.")), "{text}");
+    }
+
+    // A script is no higher than the text.
+    let (document, styles) = compile(&world(&rules, "#outer[One $a^2$.]\n"));
+    let (_, style) = paragraph(&document, &styles, "One ");
+    assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    // Word leaves the leading of a first line of text alone out of the
+    // frame, and that of a last one belongs above the border.
+    for text in ["One \\ two $a / b$.", "One $a / b$ \\ two."] {
+        let (document, styles) = compile(&world(&rules, &format!("#outer[{text}]\n")));
+        let (_, style) = paragraph(&document, &styles, "One");
+        assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    }
+    // Past ruled lines too, which hold no text.
+    let ruled = format!("{rules}outer {{ rule-lines: 2; }}\n");
+    let borders = |text: &str| {
+        let (document, styles) = compile(&world(&ruled, &format!("#outer[{text}]\n")));
+        let (_, style) = paragraph(&document, &styles, "One");
+        let (above, below) = inner(style);
+        (above.to_owned(), below.to_owned())
+    };
+    assert_eq!(borders("One $a / b$ \\ two."), borders("One \\ two."));
 }
 
 #[test]
@@ -888,8 +944,10 @@ fn an_empty_paragraph_holds_the_padding_above_a_formula() {
     let (formula, _) = paragraph(&document, &styles, "<m:oMathPara");
     assert!(!formula.contains("wp:anchor"), "{formula}");
     let (strut, _) = paragraph(&document, &styles, "wp:anchor");
+    // The padding and the border, less the 3pt that Word leaves above the
+    // formula itself (D-1780-1).
     assert!(
-        strut.contains(r#"w:line="140" w:lineRule="exact""#),
+        strut.contains(r#"w:line="80" w:lineRule="exact""#),
         "{strut}"
     );
     assert!(
@@ -1041,13 +1099,19 @@ fn wide_padding_in_shapes_is_all_there() {
 fn ruled_lines_in_shapes_stay_inside_them() {
     let rules = format!("{FILLED}inner {{ rule-lines: 2; rule-spacing: 20pt; }}\n");
     let text = "#outer[One.\n\n$ a = b $\n\n#inner[Write.]\n\nTwo.]\n\n#inner[Write.]\n";
-    let (document, _) = compile(&world(&rules, text));
+    let (document, sheet) = compile(&world(&rules, text));
     let ruled: Vec<&str> = (document.split("<w:p>"))
         .filter(|p| p.contains("<w:pBdr><w:bottom"))
         .collect();
     assert_eq!(ruled.len(), 4, "{ruled:?}");
     for p in &ruled[..2] {
-        assert!(p.contains(r#"<w:ind w:left="140" w:right="140"/>"#), "{p}");
+        let id = p.split_once("<w:pStyle w:val=\"").unwrap().1;
+        let id = id.split('"').next().unwrap();
+        let style = sheet.split_once(&format!("w:styleId=\"{id}\"")).unwrap().1;
+        let style = style.split("</w:style>").next().unwrap();
+        for side in ["left", "right"] {
+            assert_eq!(said(p, style, side), 140, "{p}{style}");
+        }
     }
     for p in &ruled[2..] {
         assert!(!p.contains("<w:ind"), "{p}");
@@ -1389,4 +1453,75 @@ fn a_frame_in_a_table_s_cell_is_drawn_inside_it() {
     sides("Inside.", 3, 110);
     // Padding of less than 2pt has the rest from the indents.
     sides("Tight.", 0, 50);
+}
+
+/// The `w:ind` in `xml`, as its left and right indents.
+fn sides(xml: &str) -> Option<(i32, i32)> {
+    let (_, rest) = xml.split_once("<w:ind ")?;
+    let (tag, _) = rest.split_once("/>")?;
+    let value = |name: &str| {
+        tag.split_once(&format!("{name}=\""))
+            .map_or(0, |(_, v)| v.split('"').next().unwrap().parse().unwrap())
+    };
+    Some((value("w:left"), value("w:right")))
+}
+
+/// The padding of a block without a border or a fill, outside lists, is the
+/// indents of its paragraphs' styles (D-1752-1).
+#[test]
+fn padding_outside_a_frame_is_the_styles_indents() {
+    let world = world(
+        "outer { padding-start: 30pt; padding-end: 20pt; }\ninner { padding-start: 10pt; }\n",
+        "Before.\n\n#outer[\nSet in.\n\n#inner[Further in.]\n\n$ F = m a $\n\n\
+         #grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]\n]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    for (text, wanted) in [
+        (">Before.<", None),
+        (">Set in.<", Some((600, 400))),
+        (">Further in.<", Some((800, 400))),
+        ("<m:t xml:space=\"preserve\">F</m:t>", Some((600, 400))),
+        (">After.<", None),
+    ] {
+        let (paragraph, style) = paragraph(&document, &styles, text);
+        assert_eq!(sides(paragraph), None, "{text}: {paragraph}");
+        assert_eq!(sides(style), wanted, "{text}: {style}");
+    }
+    assert!(
+        document.contains(r#"<w:tblInd w:w="600" w:type="dxa"/>"#),
+        "{document}"
+    );
+}
+
+/// A framed block in a padded one stands in with it, its own border and
+/// padding beyond (D-1752-1).
+#[test]
+fn a_frame_in_padding_stands_in_with_it() {
+    let text = "#outer[#inner[Framed.]]\n\nBetween.\n\n#inner[At the margin.]\n";
+    let world = world(
+        "outer { padding-start: 30pt; padding-end: 20pt; }\n\
+         inner { border: 0.5pt solid #112233; padding: 5pt; }\n",
+        text,
+    );
+    let (document, styles) = compile(&world);
+    let of = |text: &str| sides(paragraph(&document, &styles, text).1).unwrap();
+    let (margin, framed) = (of(">At the margin.<"), of(">Framed.<"));
+    assert_eq!(framed, (margin.0 + 600, margin.1 + 400), "{styles}");
+}
+
+/// Where every paragraph is in a padded block, `Normal` still holds what they
+/// share, and their style only the indents (D-1752-1).
+#[test]
+fn normal_holds_what_padded_paragraphs_share() {
+    let world = world(
+        "outer { padding-start: 30pt; }\nparagraph { space-before: 7pt; }\n",
+        "#outer[\nOne.\n\nTwo.\n\nThree.\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, style) = paragraph(&document, &styles, ">Two.<");
+    assert_eq!(sides(style), Some((600, 0)), "{style}");
+    assert!(!style.contains("<w:spacing "), "{style}");
+    let normal = &styles[styles.find("w:styleId=\"Normal\"").unwrap()..];
+    let normal = &normal[..normal.find("</w:style>").unwrap()];
+    assert!(normal.contains("w:before=\"140\""), "{normal}");
 }

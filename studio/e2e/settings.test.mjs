@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { launch, missing } from "./harness.mjs";
+import { launch, missing, steadyBox } from "./harness.mjs";
 
 const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
@@ -58,6 +58,58 @@ test("settings change folio.toml through a form", { skip }, async () => {
   // Its targets, by their boxes.
   await dialog.getByLabel("notes: docx").check();
   await until("the target is added", (s) => s.settings?.variants.includes("notes: pdf docx"));
+
+  // A group's counters typed, then its box for the variant pressed: leaving
+  // the field writes the counters while the box is down, and the box still
+  // has its click, which keeps them (#1880).
+  const counters = dialog.getByLabel("paper: shared counters");
+  const box = dialog.locator('[data-key="group:paper:notes"]');
+  await counters.fill("question, part, figure");
+  await box.scrollIntoViewIfNeeded();
+  const at = await steadyBox(box);
+  await window.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await window.mouse.down();
+  await until("the counters are written", (s) => s.settings?.groups.includes("paper: exam markscheme / question part figure"));
+  await window.mouse.up();
+  await until("the variant joins the group", (s) => s.settings?.groups.includes("paper: exam markscheme notes / question part figure"));
+
+  // The file's change read again while a tag is typed: half of it is not
+  // written, and the whole is once the field is left.
+  const language = dialog.getByLabel("Language");
+  await language.fill("p");
+  await window.evaluate(() => window.folioStudio.settings.reload());
+  assert.equal(await language.inputValue(), "p", "what is typed stays");
+  await window.evaluate(() => window.folioStudio.settings.change(() => null));
+  s = await state();
+  assert.deepEqual([s.settings.lang, s.settings.error], ["en-GB", ""], "and is not written yet");
+  await language.fill("en-US");
+  await window.evaluate(() => window.folioStudio.settings.reload());
+  await counters.focus();
+  await until("the language is written", (s) => s.settings?.lang === "en-US");
+  await language.fill("en-GB");
+  await language.press("Enter");
+  await until("the language is as it was", (s) => s.settings?.lang === "en-GB");
+
+  // A refusal that came while the box was down stays with the box's own
+  // change, and goes with the next one.
+  const joined = "paper: exam markscheme notes / question part figure";
+  const left = "paper: exam markscheme / question part figure";
+  await dialog.getByLabel("Language").fill("not a tag");
+  await box.scrollIntoViewIfNeeded();
+  const to = await steadyBox(box);
+  await window.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
+  await window.mouse.down();
+  await until("the language is refused", (s) => s.settings?.error !== "");
+  await window.mouse.up();
+  s = await until("the variant leaves the group", (s) => s.settings?.groups.includes(left));
+  assert.notEqual(s.settings.error, "", "the refusal stays");
+  await box.check();
+  s = await until("the variant joins the group again", (s) => s.settings?.groups.includes(joined));
+  assert.equal(s.settings.error, "", "the refusal goes");
+  await box.uncheck();
+  await counters.fill("question, part");
+  await counters.press("Enter");
+  await until("the group is as it was", (s) => s.settings?.groups.includes("paper: exam markscheme / question part"));
 
   // The language.
   // The target's change redraws the form, which may land while "pl" is

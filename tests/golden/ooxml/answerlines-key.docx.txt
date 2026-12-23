@@ -65,12 +65,24 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3517"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p/>
         </w:tc>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="452"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -92,6 +104,12 @@
             <w:tcBorders>
               <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -102,6 +120,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="1020"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -116,7 +140,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -138,12 +162,24 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3512"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p/>
         </w:tc>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="456"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -165,6 +201,12 @@
             <w:tcBorders>
               <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -175,6 +217,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="1020"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -217,9 +265,9 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="113"/>
+              <w:top w:type="dxa" w:w="48"/>
               <w:left w:type="dxa" w:w="113"/>
-              <w:bottom w:type="dxa" w:w="0"/>
+              <w:bottom w:type="dxa" w:w="65"/>
               <w:right w:type="dxa" w:w="113"/>
             </w:tcMar>
           </w:tcPr>
@@ -239,9 +287,9 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
+              <w:top w:type="dxa" w:w="65"/>
               <w:left w:type="dxa" w:w="113"/>
-              <w:bottom w:type="dxa" w:w="113"/>
+              <w:bottom w:type="dxa" w:w="48"/>
               <w:right w:type="dxa" w:w="113"/>
             </w:tcMar>
           </w:tcPr>
@@ -261,7 +309,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -281,6 +329,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3154"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -291,6 +345,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="878"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -305,7 +365,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -325,6 +385,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2212"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -335,6 +401,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="956"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -371,12 +443,24 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3461"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p/>
         </w:tc>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="508"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -398,6 +482,12 @@
             <w:tcBorders>
               <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -408,6 +498,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="1020"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -547,7 +643,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="20"/>
+      <w:spacing w:after="100" w:before="20" w:line="354" w:lineRule="auto"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">

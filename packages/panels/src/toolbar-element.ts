@@ -65,6 +65,9 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
       return g;
     };
     const block = model.block;
+    // A button pressed stays until its click though the toolbar moves on
+    // (`PressGate`): what acts on an element acts on the one it was drawn for.
+    const forShown = model.forShown();
     const host = model.host;
     if (model.context === "text") {
       // Selected text: what it is, a link to it, a reference or a formula.
@@ -78,15 +81,15 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
       const name = model.object?.name.split(".").pop() ?? "object";
       const object = group("object", `The ${name}`);
       if (host.editObject && EDITABLE.includes(model.object?.name ?? "")) {
-        object.append(button("edit", "Edit", `Edit the ${name}`, () => model.editObject()));
+        object.append(button("edit", "Edit", `Edit the ${name}`, () => forShown(() => model.editObject())));
       }
       if (model.width && host.ask) {
         object.append(button("resize", model.width.written ? `Width ${model.width.written}` : "Width",
-          `Set the ${name}'s width`, () => model.resize()));
+          `Set the ${name}'s width`, () => forShown(() => model.resize())));
       }
       if (model.alt && host.ask) {
         object.append(button("alt", model.alt.written ? "Alt text ✓" : "Alt text", model.alt.written
-          ? `Alt text: ${model.alt.written}` : `Describe the ${name} for readers who cannot see it`, () => model.setAlt()));
+          ? `Alt text: ${model.alt.written}` : `Describe the ${name} for readers who cannot see it`, () => forShown(() => model.setAlt())));
       }
     } else if (model.context === "block") {
       const text = group("text", "Text");
@@ -121,9 +124,9 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
       const shown = el("span", "value", `${whose} ${label}: ${value}`);
       shown.setAttribute("aria-live", "polite");
       marks.append(
-        button("spin-down", "−", `Fewer ${label} for the ${owner}`, () => model.step(-1)),
+        button("spin-down", "−", `Fewer ${label} for the ${owner}`, () => model.step(-1, spinner)),
         shown,
-        button("spin-up", "+", `More ${label} for the ${owner}`, () => model.step(1)),
+        button("spin-up", "+", `More ${label} for the ${owner}`, () => model.step(1, spinner)),
       );
     }
     if (model.context === "block") {
@@ -138,7 +141,7 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
     if (model.classes.length > 0 && model.context !== "text") {
       const classes = group("classes", `Classes of ${model.element ?? "the element"}`);
       classes.append(...model.classes.map((c) =>
-        button(`class:${c.name}`, c.name, `Class ${c.name}`, () => model.toggleClass(c.name), c.on, "class")));
+        button(`class:${c.name}`, c.name, `Class ${c.name}`, () => forShown(() => model.toggleClass(c.name)), c.on, "class")));
     }
     // One tab stop: the button last used, else the first.
     const buttons = [...body.querySelectorAll<HTMLButtonElement>("button")];

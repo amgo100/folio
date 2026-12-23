@@ -153,8 +153,10 @@ pub struct StepStyled {
 /// (SPEC §6.2, §6.3; [`crate::variants::select`]).
 #[salsa::tracked(returns(ref))]
 pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
-    if build.step(db).is_some() {
-        return select(db, build.base(db)).clone();
+    // Shared by the layout passes and steps of a build.
+    let base = build.base(db);
+    if base != build {
+        return select(db, base).clone();
     }
     let styled = crate::style::shown_styles(db, build)?;
     let project = build.project(db);
@@ -347,8 +349,10 @@ pub fn counted_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Elem
 /// on ([`slides`]).
 #[salsa::tracked(returns(ref))]
 pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
-    if build.step(db).is_some() {
-        return sequence(db, build.base(db)).clone();
+    // Shared by the layout passes and steps of a build.
+    let base = build.base(db);
+    if base != build {
+        return sequence(db, base).clone();
     }
     let selected = select(db, build).as_ref()?;
     let root = selected_root(db, build)?;

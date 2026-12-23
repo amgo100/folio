@@ -113,6 +113,37 @@ pub fn fits(formula: &Formula) -> bool {
     size <= MAX_NODES && formula.depth() <= MAX_DEPTH
 }
 
+/// Whether a formula is higher than a line of the text around it: it has
+/// parts over one another, such as a stacked fraction, or symbols that
+/// grow, such as a root's or a sum's. Scripts, but for those of a relation,
+/// which stand over and under it, accents and what stands in a row are not.
+pub fn tall(formula: &Formula) -> bool {
+    fn grows(node: &Node) -> bool {
+        match node {
+            Node::Frac(frac) => !frac.linear || node.rows().into_iter().any(high),
+            Node::Binom(_)
+            | Node::Nary(_)
+            | Node::Root(_)
+            | Node::Matrix(_)
+            | Node::Cases(_)
+            | Node::Decoration(_)
+            | Node::Boxed(_)
+            | Node::Limits(_) => true,
+            Node::Attach(attach) if attach.sub.is_some() || attach.sup.is_some() => {
+                let relation =
+                    |n: &Node| matches!(n, Node::Symbol(a) if a.class == MathClass::Relation);
+                attach.base.single().is_some_and(relation) || node.rows().into_iter().any(high)
+            }
+            _ => node.rows().into_iter().any(high),
+        }
+    }
+    fn high(row: &Row) -> bool {
+        row.nodes().iter().any(grows)
+    }
+    let lines = formula.lines();
+    lines.len() > 1 || lines.iter().any(|line| high(&line.row))
+}
+
 /// Whether a formula's lines align: it has several and alignment points
 /// in them, which OMML writes as one `m:eqArr`.
 pub fn aligned(formula: &Formula) -> bool {

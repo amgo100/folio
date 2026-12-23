@@ -207,7 +207,14 @@ pub(crate) fn condition(element: &Element) -> Option<(Condition, bool)> {
 }
 
 /// Whether a variant shows an element, as far as an `#in-variant` or
-/// `#except-variant` says; `true` for every other element.
-pub(crate) fn shows(values: &Values, variant: Option<&Name>, element: &Element) -> bool {
-    condition(element).is_none_or(|(condition, inside)| condition.holds(values, variant) == inside)
+/// `#except-variant` says; `true` for every other element, for which the
+/// variant's `values`, which a query gives, are not asked: styling asks this
+/// of every element.
+pub(crate) fn shows<'a>(
+    values: impl FnOnce() -> &'a Values,
+    variant: Option<&Name>,
+    element: &Element,
+) -> bool {
+    condition(element)
+        .is_none_or(|(condition, inside)| condition.holds(values(), variant) == inside)
 }

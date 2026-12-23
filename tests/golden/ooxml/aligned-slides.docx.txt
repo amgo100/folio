@@ -32,6 +32,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
           <w:pgMar w:bottom="864" w:footer="192" w:gutter="0" w:header="84" w:left="1152" w:right="1152" w:top="648"/>
@@ -50,17 +51,24 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A body keeps its velocity while no resultant force acts.</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Force is the rate of change of momentum.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -73,6 +81,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -93,6 +102,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -113,7 +123,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal3"/>
         <w:keepNext/>
         <w:pBdr>
           <w:top w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
@@ -128,7 +138,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal4"/>
         <w:spacing w:after="0" w:before="0"/>
       </w:pPr>
       <w:r>
@@ -137,7 +147,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal5"/>
         <w:pBdr>
           <w:top w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
           <w:left w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
@@ -151,7 +161,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal6"/>
         <w:keepNext/>
         <w:pBdr>
           <w:top w:color="1F5FA8" w:space="13" w:sz="8" w:val="single"/>
@@ -166,7 +176,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal7"/>
         <w:spacing w:before="0"/>
       </w:pPr>
       <w:r>
@@ -175,13 +185,14 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal8"/>
         <w:keepNext/>
         <w:spacing w:line="205" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal9"/>
         <w:spacing w:after="0" w:before="0"/>
       </w:pPr>
       <w:r>
@@ -190,7 +201,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal10"/>
         <w:spacing w:line="205" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
@@ -212,15 +223,15 @@
             <w:tcW w:type="dxa" w:w="16896"/>
             <w:shd w:color="auto" w:fill="1F5FA8" w:val="clear"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="160"/>
+              <w:top w:type="dxa" w:w="30"/>
               <w:left w:type="dxa" w:w="480"/>
-              <w:bottom w:type="dxa" w:w="40"/>
+              <w:bottom w:type="dxa" w:w="170"/>
               <w:right w:type="dxa" w:w="480"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal11"/>
               <w:keepNext/>
             </w:pPr>
             <w:r>
@@ -241,15 +252,16 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="16896"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
+              <w:top w:type="dxa" w:w="120"/>
               <w:left w:type="dxa" w:w="240"/>
-              <w:bottom w:type="dxa" w:w="120"/>
+              <w:bottom w:type="dxa" w:w="0"/>
               <w:right w:type="dxa" w:w="240"/>
             </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal12"/>
               <w:spacing w:after="0" w:before="0"/>
             </w:pPr>
             <w:r>
@@ -295,12 +307,15 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4224"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
             </w:r>
@@ -309,12 +324,15 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4224"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Unit</w:t>
             </w:r>
@@ -323,12 +341,15 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="8448"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Meaning</w:t>
             </w:r>
@@ -343,12 +364,15 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4224"/>
             <w:vMerge w:val="restart"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Force</w:t>
             </w:r>
@@ -357,12 +381,15 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4224"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">newton</w:t>
             </w:r>
@@ -371,12 +398,15 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="8448"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The force that gives a mass of one kilogram an acceleration of one metre per second squared.</w:t>
             </w:r>
@@ -391,6 +421,12 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4224"/>
             <w:vMerge/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p/>
@@ -398,12 +434,15 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4224"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="bottom"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">dyne</w:t>
             </w:r>
@@ -412,12 +451,15 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="8448"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The same in grams and centimetres, a hundred thousandth of a newton, met in older books.</w:t>
             </w:r>
@@ -468,9 +510,6 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="120" w:before="200"/>
-    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -485,7 +524,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320" w:before="0" w:line="1109" w:lineRule="atLeast"/>
+      <w:spacing w:after="320" w:line="1109" w:lineRule="atLeast"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -510,11 +549,20 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="450"/>
+      <w:spacing w:after="120" w:before="200"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
     <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="450"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -526,17 +574,8 @@
         <w:right w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E9F1FA" w:val="clear"/>
-      <w:spacing w:line="357" w:lineRule="auto"/>
+      <w:spacing w:after="120" w:before="200" w:line="357" w:lineRule="auto"/>
       <w:ind w:left="260" w:right="260"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal4" w:type="paragraph">
-    <w:name w:val="Normal 4"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="160" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -545,11 +584,20 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="160"/>
+      <w:spacing w:after="160"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
     <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="160"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -561,21 +609,9 @@
         <w:right w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E9F1FA" w:val="clear"/>
-      <w:spacing w:after="160" w:line="357" w:lineRule="auto"/>
+      <w:spacing w:after="160" w:before="200" w:line="357" w:lineRule="auto"/>
       <w:ind w:left="260" w:right="260"/>
     </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal7" w:type="paragraph">
-    <w:name w:val="Normal 7"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="160" w:before="0"/>
-    </w:pPr>
-    <w:rPr>
-      <w:color w:val="FFFFFF"/>
-    </w:rPr>
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
     <w:name w:val="Normal 8"/>
@@ -583,7 +619,49 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:before="160"/>
+      <w:ind w:left="240" w:right="240"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="120" w:before="200"/>
+      <w:ind w:left="240" w:right="240"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160"/>
+      <w:ind w:left="240" w:right="240"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal11" w:type="paragraph">
+    <w:name w:val="Normal 11"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160"/>
+    </w:pPr>
+    <w:rPr>
+      <w:color w:val="FFFFFF"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal12" w:type="paragraph">
+    <w:name w:val="Normal 12"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="120" w:before="200" w:line="357" w:lineRule="auto"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">

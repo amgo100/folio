@@ -7,6 +7,7 @@
 // (`Project.dropBlock`), one undo step.
 
 import type { EditorSession } from "@folio/editor";
+import { PressGate } from "@folio/panels";
 
 /** An entry of the outline, as the core answers it. */
 export interface OutlineEntry {
@@ -70,6 +71,7 @@ export function dropTarget(entries: readonly OutlineEntry[], dragged: number, at
 export class OutlineView {
   private readonly list: HTMLElement;
   private readonly empty: HTMLElement;
+  private readonly press: PressGate;
   private outline: Outline | null = null;
   private current: number | null = null;
   private focused = 0;
@@ -107,6 +109,7 @@ export class OutlineView {
     this.empty.textContent = "No sections, slides or questions yet.";
     this.empty.hidden = true;
     container.replaceChildren(this.list, this.empty);
+    this.press = new PressGate(this.list);
     this.list.addEventListener("keydown", (e) => this.key(e));
     this.list.addEventListener("click", (e) => {
       const index = this.indexOf(e.target);
@@ -157,6 +160,7 @@ export class OutlineView {
   dispose(): void {
     this.disposed = true;
     if (this.timer !== null) clearTimeout(this.timer);
+    this.press.cancel();
     for (const stop of this.stops.splice(0)) stop();
   }
 
@@ -180,30 +184,23 @@ export class OutlineView {
       return;
     }
     if (this.disposed) return;
-    if (!outline) {
-      this.stale(null);
-      return;
-    }
-    this.outline = outline;
-    this.list.classList.remove("stale");
-    this.render();
-    this.follow();
+    this.stale(outline);
   }
 
   /**
    * The list is not of the pages shown (being laid out again, or with
    * hidden content shown): dimmed until an outline of them comes, or
-   * shown at once where one has.
+   * shown at once where one has. An entry pressed is chosen from the list
+   * it was pressed in, so both wait for its click (#1880).
    */
   private stale(fresh: Outline | null): void {
-    if (fresh) {
+    this.press.run(() => {
+      this.list.classList.toggle("stale", fresh === null);
+      if (!fresh) return;
       this.outline = fresh;
-      this.list.classList.remove("stale");
       this.render();
       this.follow();
-    } else {
-      this.list.classList.add("stale");
-    }
+    });
   }
 
   private render(): void {

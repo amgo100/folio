@@ -423,6 +423,7 @@ impl Frame<'_> {
 
 /// A glyph of a line, in visual order, with the bytes of the paragraph's
 /// text it shows.
+#[derive(Debug, Eq, PartialEq)]
 struct Placed {
     glyph: folio_text::Glyph,
     /// Where its cluster starts in the paragraph's text.
@@ -446,29 +447,17 @@ fn line_glyphs(
     segment: &Segment,
     range: Range<usize>,
 ) -> Vec<Placed> {
-    let mut clusters: Vec<u32> = glyphs.iter().map(|g| g.cluster).collect();
-    clusters.sort_unstable();
-    clusters.dedup();
-    let starts = |at: usize| {
-        at <= item.range.start
-            || at >= item.range.end
-            || u32::try_from(at).is_ok_and(|at| clusters.binary_search(&at).is_ok())
+    // An item's clusters go one way, up or, right to left, down.
+    let ordered = match item.is_rtl() {
+        false => glyphs.is_sorted_by_key(|g| g.cluster),
+        true => glyphs.is_sorted_by_key(|g| std::cmp::Reverse(g.cluster)),
     };
-    if starts(range.start) && starts(range.end) {
-        let end_of = |c: u32| {
-            let next = clusters.partition_point(|&x| x <= c);
-            clusters.get(next).map_or(item.range.end, |&n| n as usize)
-        };
-        return glyphs
-            .iter()
-            .filter(|g| range.contains(&(g.cluster as usize)))
-            .map(|g| Placed {
-                glyph: *g,
-                cluster: g.cluster as usize,
-                end: end_of(g.cluster),
-                units_per_em,
-            })
-            .collect();
+    let whole = match ordered {
+        true => ordered_glyphs(item, glyphs, units_per_em, &range),
+        false => unordered_glyphs(item, glyphs, units_per_em, &range),
+    };
+    if let Some(placed) = whole {
+        return placed;
     }
 
     let part = Paragraph {
@@ -510,6 +499,110 @@ fn line_glyphs(
         }
     }
     out
+}
+
+/// The glyphs of the part `range` of an item, as [`line_glyphs`] gives
+/// them, or `None` where an edge of the range cuts through a cluster.
+fn unordered_glyphs(
+    item: &Item,
+    glyphs: &[folio_text::Glyph],
+    units_per_em: u16,
+    range: &Range<usize>,
+) -> Option<Vec<Placed>> {
+    let mut clusters: Vec<u32> = glyphs.iter().map(|g| g.cluster).collect();
+    clusters.sort_unstable();
+    clusters.dedup();
+    let starts = |at: usize| {
+        at <= item.range.start
+            || at >= item.range.end
+            || u32::try_from(at).is_ok_and(|at| clusters.binary_search(&at).is_ok())
+    };
+    if !starts(range.start) || !starts(range.end) {
+        return None;
+    }
+    let end_of = |c: u32| {
+        let next = clusters.partition_point(|&x| x <= c);
+        clusters.get(next).map_or(item.range.end, |&n| n as usize)
+    };
+    let placed = glyphs
+        .iter()
+        .filter(|g| range.contains(&(g.cluster as usize)))
+        .map(|g| Placed {
+            glyph: *g,
+            cluster: g.cluster as usize,
+            end: end_of(g.cluster),
+            units_per_em,
+        })
+        .collect();
+    Some(placed)
+}
+
+/// [`unordered_glyphs`] where the item's clusters are in order: the glyphs
+/// of the range stand together, found without going through those of the
+/// paragraph's other lines.
+fn ordered_glyphs(
+    item: &Item,
+    glyphs: &[folio_text::Glyph],
+    units_per_em: u16,
+    range: &Range<usize>,
+) -> Option<Vec<Placed>> {
+    let at = |g: &folio_text::Glyph| g.cluster as usize;
+    let rtl = item.is_rtl();
+    // How many glyphs stand before those from byte `from` of the text on,
+    // or, right to left, how many show the text from there on.
+    let split = |from: usize| match rtl {
+        false => glyphs.partition_point(|g| at(g) < from),
+        true => glyphs.partition_point(|g| at(g) >= from),
+    };
+    let starts = |from: usize| {
+        let i = split(from);
+        let first = if rtl { i.checked_sub(1) } else { Some(i) };
+        from <= item.range.start
+            || from >= item.range.end
+            || first
+                .and_then(|i| glyphs.get(i))
+                .is_some_and(|g| at(g) == from)
+    };
+    if !starts(range.start) || !starts(range.end) {
+        return None;
+    }
+    let (from, to) = match rtl {
+        false => (split(range.start), split(range.end)),
+        true => (split(range.end), split(range.start)),
+    };
+    let place = |glyph: &folio_text::Glyph, end: usize| Placed {
+        glyph: *glyph,
+        cluster: at(glyph),
+        end,
+        units_per_em,
+    };
+    let part = &glyphs[from..to];
+    let mut out = Vec::with_capacity(part.len());
+    if rtl {
+        // A cluster ends where the one set before it starts.
+        let mut before = from.checked_sub(1).map(|i| at(&glyphs[i]));
+        let mut end = before.unwrap_or(item.range.end);
+        for glyph in part {
+            if before != Some(at(glyph)) {
+                end = before.unwrap_or(item.range.end);
+                before = Some(at(glyph));
+            }
+            out.push(place(glyph, end));
+        }
+    } else {
+        // Backwards, so that a cluster ends where the one after it starts.
+        let mut after = glyphs.get(to).map(at);
+        let mut end = after.unwrap_or(item.range.end);
+        for glyph in part.iter().rev() {
+            if after != Some(at(glyph)) {
+                end = after.unwrap_or(item.range.end);
+                after = Some(at(glyph));
+            }
+            out.push(place(glyph, end));
+        }
+        out.reverse();
+    }
+    Some(out)
 }
 
 /// A length at a font size as ems.
@@ -786,4 +879,49 @@ fn instance(sources: &[TextSource], range: Range<usize>) -> Location {
 
 fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordered_glyphs_are_those_found_by_sorting() {
+        // Clusters of one to three bytes, some of several glyphs.
+        let clusters = [4, 5, 5, 6, 9, 10, 10, 10, 12];
+        for level in [0, 1] {
+            let mut glyphs: Vec<folio_text::Glyph> = clusters
+                .iter()
+                .zip(0..)
+                .map(|(&cluster, id)| folio_text::Glyph {
+                    id,
+                    x_advance: 500,
+                    x_offset: 0,
+                    y_offset: 0,
+                    cluster,
+                    safe_to_break: true,
+                })
+                .collect();
+            if level == 1 {
+                glyphs.reverse();
+            }
+            let item = Item {
+                range: 4..13,
+                segment: 0,
+                script: folio_text::Script::Latin,
+                level,
+                kind: ItemKind::Missing,
+            };
+            for start in 4..=13 {
+                for end in start..=13 {
+                    let range = start..end;
+                    assert_eq!(
+                        ordered_glyphs(&item, &glyphs, 1000, &range),
+                        unordered_glyphs(&item, &glyphs, 1000, &range),
+                        "{range:?} at level {level}"
+                    );
+                }
+            }
+        }
+    }
 }

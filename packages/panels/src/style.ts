@@ -14,6 +14,7 @@ import type { EditorSession } from "@folio/editor";
 import { byteLength, utf16At } from "@folio/editor";
 import type { Build, ByteRange } from "./core.ts";
 import { Model } from "./models.ts";
+import { Refusals } from "./press.ts";
 import type { Panels } from "./models.ts";
 
 /** A replacement of a byte range of a file's text. */
@@ -215,6 +216,20 @@ export function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Why an edit asked for one element is not made on another. */
+const MOVED = "The caret moved to another element before the edit was made.";
+
+/**
+ * A rule as its sheet has it now, for an edit made after others: an edit
+ * above it moves its first byte, which names it. Found again by what it
+ * selects; as it was drawn where its sheet has no such rule, or several.
+ */
+export async function ruleNow(core: Pick<StyleCore, "styleRules">, rule: SheetRule): Promise<RuleRef> {
+  const same = (await core.styleRules(rule.path)).filter((r) => r.kind === rule.kind && r.selector === rule.selector
+    && r.master === rule.master && r.scopes.join("\n") === rule.scopes.join("\n"));
+  return ruleRef(same.length === 1 ? same[0]! : rule);
+}
+
 /** The key of a rule: its sheet and first byte. */
 export function ruleRef(rule: SheetRule): RuleRef {
   return { path: rule.path, start: rule.range.start };
@@ -246,7 +261,10 @@ export class StyleEditor extends Model {
   sheets: string[] = [];
   /** Why the last edit was refused, until the next one. */
   error: string | null = null;
+  private readonly refusals = new Refusals();
   private readonly latest = new Latest();
+  /** The last edit asked for, which the next waits for; it never fails. */
+  private queue: Promise<unknown> = Promise.resolve();
   readonly panels: Panels;
   readonly core: StyleCore;
   private readonly stop: () => void;
@@ -296,23 +314,43 @@ export class StyleEditor extends Model {
     this.changed();
   }
 
+  /**
+   * What keeps an action to the element shown now: run once another is
+   * shown, as by a button pressed while the caret moved, it is refused.
+   */
+  forShown(): (run: () => Promise<boolean>) => Promise<boolean> {
+    const at = () => this.element && `${this.panels.inspector.path}:${this.element.name}@${this.element.range.start}`;
+    const shown = at();
+    return async (run) => {
+      if (at() === shown) return run();
+      this.refusals.refused();
+      this.error = MOVED;
+      this.changed();
+      return false;
+    };
+  }
+
   /** Sets a property in a rule (or takes it away with null); whether it was made. */
   setProperty(rule: SheetRule | RuleRef, property: string, value: string | null): Promise<boolean> {
-    const ref = "range" in rule ? ruleRef(rule) : rule;
     const label = value === null ? `Remove ${property}` : `Set ${property}`;
-    return this.make(label, () => this.core.setDeclaration(ref, property, value));
+    return this.make(label, async () =>
+      this.core.setDeclaration("range" in rule ? await ruleNow(this.core, rule) : rule, property, value));
   }
 
   /**
    * Formats the element alone: a tracked override on its call in local
    * mode, its id rule in strict mode. Refused in strict mode without an
-   * overrides sheet: use `addClass` or a rule.
+   * overrides sheet: use `addClass` or a rule. `asked` is `askedNow` when
+   * it was asked for, where it waited in a queue of its own.
    */
-  format(property: string, value: string | null): Promise<boolean> {
+  format(property: string, value: string | null, asked = this.askedNow()): Promise<boolean> {
     const place = this.place();
     if (!place) return Promise.resolve(false);
     return this.make(value === null ? `Remove ${property}` : `Format ${property}`,
-      () => this.core.formatElement(this.panels.build, place.path, place.offset, place.end, property, value));
+      () => {
+        const { path, offset, end } = this.placeNow(place);
+        return this.core.formatElement(this.panels.build, path, offset, end, property, value);
+      }, { asked });
   }
 
   /**
@@ -329,19 +367,34 @@ export class StyleEditor extends Model {
       this.changed();
       return false;
     }
-    const made = await this.make(`Style .${name}`,
-      () => this.core.setDeclaration({ path, selector: `${element.name}.${name}` }, property, value));
-    if (!made) return false;
-    if (element.classes.includes(name)) return true;
-    return this.panels.inspector.setClasses([...element.classes, name]);
+    const file = this.panels.inspector.path;
+    return this.make(`Style .${name}`,
+      () => this.core.setDeclaration({ path, selector: `${element.name}.${name}` }, property, value),
+      { then: () => this.giveClass(name, element, file) });
+  }
+
+  /** Gives `element` of `file` a class, the second half of `addClass`. */
+  private async giveClass(name: string, element: ElementStyle, file: string | null): Promise<boolean> {
+    // The rule made, the class goes on the element it was asked for, beside
+    // those it has by now.
+    const now = this.element;
+    if (!now || this.panels.inspector.path !== file || now.name !== element.name || now.range.start !== element.range.start) {
+      this.fail(new Error(MOVED));
+      return false;
+    }
+    if (now.classes.includes(name)) return true;
+    return this.panels.inspector.setClasses([...now.classes, name]);
   }
 
   /** Moves the element's local override into an id rule or a class rule, checked to change no output. */
-  promote(to: PromoteTo): Promise<boolean> {
+  promote(to: PromoteTo, asked = this.askedNow()): Promise<boolean> {
     const place = this.place();
     if (!place) return Promise.resolve(false);
     return this.make(to.kind === "id" ? "Promote to id rule" : `Promote to .${to.name}`,
-      () => this.core.promote(place.path, place.offset, to));
+      () => {
+        const { path, offset } = this.placeNow(place);
+        return this.core.promote(path, offset, to);
+      }, { asked });
   }
 
   /** Tells the views to show a rule in its sheet. */
@@ -357,14 +410,36 @@ export class StyleEditor extends Model {
     return { path, offset: element.range.start, end: element.range.end };
   }
 
+  /** The element's place once the edits before have moved its end; refused where the caret has left it. */
+  private placeNow(asked: { path: string; offset: number; end: number }): { path: string; offset: number; end: number } {
+    const now = this.place();
+    if (now?.path !== asked.path || now.offset !== asked.offset) throw new Error(MOVED);
+    return now;
+  }
+
   private fail(error: unknown): void {
+    this.refusals.refused();
     this.error = message(error);
     this.changed();
   }
 
-  /** Asks the core for a change and makes it; refusals go to `error`. */
-  private async make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
-    this.error = null;
+  /** Which refusals an edit asked for now may clear, for `format`. */
+  askedNow(): number {
+    return this.refusals.asked();
+  }
+
+  /** Asks the core for a change and makes it, and then what goes with it; refusals go to `error`. */
+  private make(label: string, ask: () => Maybe<StyleChange>,
+    { asked = this.askedNow(), then }: { asked?: number; then?: () => Promise<boolean> } = {}): Promise<boolean> {
+    // One at a time, each asked for on the text the one before left.
+    const made = this.queue.then(async () => await this.edit(label, ask, asked) && (then ? then() : true));
+    this.queue = made.catch(() => false);
+    return made;
+  }
+
+  private async edit(label: string, ask: () => Maybe<StyleChange>, asked: number): Promise<boolean> {
+    // Why an edit was refused since this one was asked for stays.
+    if (this.refusals.clears(asked)) this.error = null;
     try {
       await this.panels.session.drained();
       const change = await ask();
