@@ -235,6 +235,7 @@ fn deck() -> Deck {
             space_before: None,
         },
         layouts,
+        frames: Vec::new(),
         slides: vec![first, second, third],
         metadata: Metadata {
             title: Some("Waves".into()),

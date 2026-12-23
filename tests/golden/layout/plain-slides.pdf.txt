@@ -1,0 +1,63 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 3 page(s)
+page 1 960.00 × 540.00, 4 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 73.58..323.16
+    box (0.00, 36.00) 864.00 × 293.86 main.fol:1:2 baselines 37.58..287.16
+      box (0.00, 0.00) 864.00 × 293.86 main.fol:3:2 baselines 37.58..287.16
+        box (0.00, 0.00) 864.00 × 293.86 main.fol:4:1 baselines 37.58..287.16
+          box (0.00, 0.00) 864.00 × 54.13 main.fol:4:1 baselines 37.58..37.58 keep penalty 10000
+            text (0.00, 37.58) SourceSerif4-Bold 30.00 w 248.76 17 glyph(s) "Text and an image"
+          box (0.00, 69.13) 864.00 × 40.42 main.fol:6:1 baselines 27.22..27.22
+            text (0.00, 27.22) SourceSerif4-Regular 20.00 w 574.98 64 glyph(s) "A progressive wave transfers energy without transferring matter."
+          box (0.00, 119.55) 864.00 × 130.39 main.fol:8:2 baselines 119.89..119.89
+            box (0.00, 6.50) 226.77 × 113.39 main.fol:8:2
+              image (0.00, 0.00) 226.77 × 113.39 PNG 5ec2ff3884fea4d9 main.fol:8:2
+          box (0.00, 259.94) 864.00 × 33.92 main.fol:10:1 baselines 27.22..27.22
+            text (0.00, 27.22) SourceSerif4-Regular 20.00 w 326.48 35 glyph(s) "The graph repeats every wavelength."
+page 2 960.00 × 540.00, 3 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.08..134.27
+    box (0.00, 0.00) 864.00 × 140.97 main.fol:1:2 baselines 31.08..134.27
+      box (0.00, 0.00) 864.00 × 140.97 main.fol:13:2 baselines 31.08..134.27
+        box (0.00, 0.00) 864.00 × 140.97 main.fol:14:1 baselines 31.08..134.27
+          box (0.00, 0.00) 864.00 × 47.63 main.fol:14:1 baselines 31.08..31.08 keep penalty 10000
+            text (0.00, 31.08) SourceSerif4-Bold 30.00 w 142.32 10 glyph(s) "Text alone"
+          box (0.00, 62.63) 864.00 × 78.34 main.fol:16:1 baselines 27.22..71.64
+            box (30.00, 0.00) 834.00 × 40.42 main.fol:16:1 baselines 27.22..27.22
+              box (30.00, 0.00) 804.00 × 40.42 main.fol:16:3 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 548.38 60 glyph(s) "The amplitude is the greatest displacement from equilibrium."
+            box (30.00, 44.42) 834.00 × 33.92 main.fol:17:1 baselines 27.22..27.22
+              box (30.00, 0.00) 804.00 × 33.92 main.fol:17:3 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 10.76 2 glyph(s) "•\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 532.98 59 glyph(s) "The wavelength is the distance between two adjacent crests."
+page 3 960.00 × 540.00, 8 line(s)
+  box (144.00, 54.00) 720.00 × 459.00 main.fol:1:2 baselines 29.01..253.17
+    box (0.00, 0.00) 720.00 × 272.17 main.fol:1:2 baselines 29.01..253.17
+      box (0.00, 0.00) 720.00 × 272.17 main.fol:20:2 baselines 29.01..253.17
+        box (0.00, 0.00) 720.00 × 272.17 main.fol:21:1 baselines 29.01..253.17
+          box (0.00, 0.00) 720.00 × 44.89 main.fol:21:1 baselines 29.01..29.01 keep penalty 10000
+            text (0.00, 29.01) SourceSerif4-Bold 28.00 w 187.21 13 glyph(s) "Other margins"
+          box (0.00, 58.89) 720.00 × 40.42 main.fol:23:1 baselines 27.22..27.22
+            text (0.00, 27.22) SourceSerif4-Regular 20.00 w 320.52 37 glyph(s) "The table starts where the text does."
+          box (0.00, 119.31) 720.00 × 152.86 main.fol:25:2 baselines 33.02..133.86
+            shape (0.00, 0.00) M(0.00, 0.40) L(720.00, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:25:2
+            shape (0.00, 0.00) M(0.00, 152.46) L(720.00, 152.46) stroke #000000ff 0.80 Butt Miter main.fol:25:2
+            box (0.00, 0.80) 124.48 × 50.42 main.fol:26:3 baselines 32.22..32.22
+              box (10.00, 5.00) 104.48 × 40.42 main.fol:26:3 baselines 27.22..27.22
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 77.10 8 glyph(s) "Quantity"
+            box (124.48, 0.80) 595.52 × 50.42 main.fol:26:14 baselines 32.22..32.22
+              box (10.00, 5.00) 575.52 × 40.42 main.fol:26:14 baselines 27.22..27.22
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 38.52 4 glyph(s) "Unit"
+            shape (0.00, 51.02) M(0.00, 0.00) L(720.00, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:25:2
+            box (0.00, 51.22) 124.48 × 50.42 main.fol:28:3 baselines 32.22..32.22
+              box (10.00, 5.00) 104.48 × 40.42 main.fol:28:3 baselines 27.22..27.22
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 104.48 10 glyph(s) "Wavelength"
+            box (124.48, 51.22) 595.52 × 50.42 main.fol:28:16 baselines 32.22..32.22
+              box (10.00, 5.00) 575.52 × 40.42 main.fol:28:16 baselines 27.22..27.22
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 18.02 1 glyph(s) "m"
+            box (0.00, 101.64) 124.48 × 50.42 main.fol:29:3 baselines 32.22..32.22
+              box (10.00, 5.00) 104.48 × 40.42 main.fol:29:3 baselines 27.22..27.22
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 94.54 9 glyph(s) "Frequency"
+            box (124.48, 101.64) 595.52 × 50.42 main.fol:29:15 baselines 32.22..32.22
+              box (10.00, 5.00) 575.52 × 40.42 main.fol:29:15 baselines 27.22..27.22
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 24.88 2 glyph(s) "Hz"
