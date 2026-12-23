@@ -238,7 +238,7 @@ use std::time::{Duration, Instant};
 use folio::diag::{Files, TextFiles};
 use folio::live::{Outline, Position, Presentation};
 use folio::loader::{LoadError, Loader};
-use folio::{BuildMode, Date, Diagnostic, FontCache, Name, Target, World};
+use folio::{BuildMode, Date, Diagnostic, FontCache, FormattingMode, Name, Target, World};
 use folio_render::DisplayList;
 use folio_syntax::DiagSpan;
 use futures_util::{SinkExt, StreamExt};
@@ -603,6 +603,9 @@ impl Presenter {
             let leaks = folio::check_leaks(&world, Target::Live, variant.as_ref(), None)
                 .map_err(|_| StartError::message("the leak check was cancelled"))?;
             diagnostics.extend(leaks.iter().cloned());
+        }
+        if world.manifest().formatting.mode.v == FormattingMode::Strict {
+            crate::engine::refuse_missing_images(&mut diagnostics);
         }
         if diagnostics.iter().any(Diagnostic::is_error) {
             return Err(failed(diagnostics));

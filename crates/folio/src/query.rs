@@ -528,6 +528,14 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
             let shown_root = folio_core::pipeline::selected_root(db, key)?;
             let mut shown = HashMap::new();
             collect_shown(Child::Element(shown_root), &mut shown);
+            let mut copies: HashMap<_, Vec<_>> = HashMap::new();
+            let mut order = HashMap::new();
+            if let Some(selected) = folio_core::pipeline::select(db, key) {
+                for (i, &(written, copy)) in selected.copies.iter().enumerate() {
+                    order.insert(copy, i);
+                    copies.entry(written).or_default().push(copy);
+                }
+            }
             // The columns the style stage placed the build's grid blocks
             // in, which `:nth-col(n)` tests.
             let columns = if query.columns {
@@ -544,6 +552,7 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
                 query,
                 resolution: &resolved.resolution,
                 shown,
+                copies,
                 columns,
                 out: Vec::new(),
                 depths: Vec::new(),
@@ -560,12 +569,20 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
             let root = Child::Element(drawn.as_deref().unwrap_or(&full.root));
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
-            Some((
-                walk.out,
-                walk.depths,
-                walk.instances,
-                walk.too_large.into_inner(),
-            ))
+            let mut found: Vec<_> = walk
+                .out
+                .into_iter()
+                .zip(walk.depths)
+                .zip(walk.instances)
+                .collect();
+            // The elements of a collection come entry by entry.
+            for run in
+                found.chunk_by_mut(|(_, a), (_, b)| order.contains_key(a) && order.contains_key(b))
+            {
+                run.sort_by_key(|(_, instance)| order.get(instance).copied());
+            }
+            let ((out, depths), instances): ((Vec<_>, Vec<_>), Vec<_>) = found.into_iter().unzip();
+            Some((out, depths, instances, walk.too_large.into_inner()))
         });
         let mut depths = Vec::new();
         let mut instances = Vec::new();
@@ -684,6 +701,10 @@ const SCRIPT_NUMBER: &str = "script-number";
 /// the document model gives it for its own use (D-1328-1).
 const LIST_ENTRY: &str = "list-entry";
 
+/// The field that names the collection a cell printed by a `#collected` is
+/// in, for the document model's own use too (D-1335-1).
+const COLLECTED_ROW: &str = "collected-row";
+
 /// The element a date a script shows in markup is (#716).
 const SCRIPT_DATE: &str = "script-date";
 
@@ -696,6 +717,9 @@ struct Walk<'a> {
     resolution: &'a folio_core::resolve::Resolution,
     /// The elements the build shows, after Select, by location.
     shown: HashMap<Location2, &'a Element>,
+    /// The copies printed of each element in the body of a `#collected`,
+    /// one for each entry (SPEC §6.2).
+    copies: HashMap<Location2, Vec<Location2>>,
     /// The column each block of a grid starts in, as the style stage
     /// placed it, by location: what `:nth-col(n)` tests (#644).
     columns: HashMap<Location2, u32>,
@@ -755,23 +779,34 @@ impl Walk<'_> {
         let mut matched = false;
         if let Child::Element(element) = node {
             let views: Vec<&NodeView> = chain.iter().rev().collect();
-            if self.query.matches(&views)
-                && let Some(shown) = self.shown.get(&element.location)
-            {
-                // A component's computed fields are computed from the
-                // documents as written, as templates read them (D-477-1,
-                // D-794-1).
-                let names = self.computed_names(element);
-                let computed = folio_core::aggregate::computed_fields(
-                    self.world.db(),
-                    self.build,
-                    element,
-                    &names,
-                );
-                self.out.push(self.matched(shown, &computed));
-                self.depths.push(self.within);
-                self.instances.push(element.location);
-                matched = true;
+            if self.query.matches(&views) {
+                let own = std::slice::from_ref(&element.location);
+                let printed = match self.copies.get(&element.location) {
+                    Some(copies) if !self.shown.contains_key(&element.location) => &copies[..],
+                    _ => own,
+                };
+                let printed: Vec<_> = printed
+                    .iter()
+                    .filter_map(|&location| Some((location, *self.shown.get(&location)?)))
+                    .collect();
+                if !printed.is_empty() {
+                    // A component's computed fields are computed from the
+                    // documents as written, as templates read them (D-477-1,
+                    // D-794-1).
+                    let names = self.computed_names(element);
+                    let computed = folio_core::aggregate::computed_fields(
+                        self.world.db(),
+                        self.build,
+                        element,
+                        &names,
+                    );
+                    for (location, shown) in printed {
+                        self.out.push(self.matched(shown, &computed));
+                        self.depths.push(self.within);
+                        self.instances.push(location);
+                    }
+                    matched = true;
+                }
             }
         }
         self.within += usize::from(matched);
@@ -883,7 +918,7 @@ impl Walk<'_> {
             .map(|(key, value)| (key.clone(), value))
             .chain(computed)
             .filter(|(key, value)| {
-                !matches!(key.as_str(), "body" | "class" | LIST_ENTRY)
+                !matches!(key.as_str(), "body" | "class" | LIST_ENTRY | COLLECTED_ROW)
                     && !eval::is_core_field(key)
                     && **value != eval::Value::None
             })

@@ -1,4 +1,4 @@
-//! Untrusted figures (SPEC §14.3, #333): an image file that would hang the
+//! Untrusted figures (SPEC §14.3, #333, #376, #382): an image file that would hang the
 //! build, take more memory than the machine has or overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
@@ -12,6 +12,12 @@ use folio::{Diagnostic, Severity, Target, World};
 const FORM_CYCLE: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/form-cycle.pdf");
 const FORM_CYCLE_ONCE: &[u8] =
     include_bytes!("../../../folio-core/tests/untrusted/form-cycle-once.pdf");
+
+const FLATE_BOMB: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/flate-bomb.pdf");
+const DEEP_FUNCTIONS: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/deep-functions.pdf");
+const DEEP_COLOUR_SPACES: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/deep-colour-spaces.pdf");
 
 /// How long one check or build of a hostile figure may take. The cases
 /// take under a second in a debug build, but for the forms that draw each
@@ -61,12 +67,17 @@ fn error(bytes: Vec<u8>, name: &str) -> String {
 /// (2), one page (3) whose content stream is object 4, and `rest`, from
 /// object 5 on.
 fn pdf(page: &str, content: &[u8], rest: &[Vec<u8>]) -> Vec<u8> {
+    pdf_with(page, stream("", content), rest)
+}
+
+/// [`pdf`], with the content stream as an object.
+fn pdf_with(page: &str, content: Vec<u8>, rest: &[Vec<u8>]) -> Vec<u8> {
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R {page} >>")
             .into_bytes(),
-        stream("", content),
+        content,
     ];
     objects.extend_from_slice(rest);
     let mut out = b"%PDF-1.7\n".to_vec();
@@ -423,4 +434,456 @@ fn a_figure_whose_table_is_repaired_is_embedded() {
             && String::from_utf8_lossy(&pdf).contains("/ShadingType 2"),
         "the page as a form XObject, with its shadings"
     );
+}
+
+/// `size` bytes of `block` over and over, compressed as a zlib stream.
+fn deflate(block: &[u8], size: usize) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    for _ in 0..size.div_ceil(block.len()) {
+        out.write_all(block).unwrap();
+    }
+    out.finish().unwrap()
+}
+
+/// The data of a stream of 1 GB of zeros: more than any stream of a figure
+/// may take decompressed.
+fn bomb() -> Vec<u8> {
+    deflate(&[0; 1 << 20], 1 << 30)
+}
+
+/// A figure is not read as its streams take too much decompressed.
+fn bursts(bytes: Vec<u8>, name: &str) {
+    let message = error(bytes, name);
+    cannot_be_read(&message, "PDF");
+    assert!(message.contains("256 MB decompressed"), "{message}");
+}
+
+const FLATE: &str = "/Filter /FlateDecode";
+
+/// 1 GB of zeros as a page's content, as a form XObject's and as an image's
+/// data (#376): read whole before, in gigabytes of memory.
+#[test]
+fn a_flate_bomb() {
+    let bomb = bomb();
+    let form = stream(
+        &format!("/Type /XObject /Subtype /Form /BBox [0 0 100 100] {FLATE}"),
+        &bomb,
+    );
+    let image = stream(
+        &format!(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 {FLATE}"
+        ),
+        &bomb,
+    );
+    let resources = "/Resources << /XObject << /X 5 0 R >> >>";
+    bursts(pdf_with(resources, stream(FLATE, &bomb), &[]), "page.pdf");
+    bursts(pdf(resources, b"/X Do", &[form]), "form.pdf");
+    bursts(pdf(resources, b"/X Do", &[image]), "image.pdf");
+    // Compressed twice, in a file of a few kilobytes.
+    bursts(FLATE_BOMB.to_vec(), "twice.pdf");
+}
+
+/// The other filters that expand their data stop too.
+#[test]
+fn lzw_and_run_length_bombs() {
+    // 128 bytes from each two; and those compressed, as the file would
+    // otherwise be large.
+    let runs = deflate(&[129, 0], (300 << 20) / 64);
+    bursts(
+        pdf_with(
+            "",
+            stream("/Filter [/FlateDecode /RunLengthDecode]", &runs),
+            &[],
+        ),
+        "runs.pdf",
+    );
+    // LZW codes of nine bits that each repeat the longest string so far, up
+    // to the end of the table's nine-bit codes, then clear it: 254 codes for
+    // some 32,000 bytes.
+    let mut bits = Vec::new();
+    let mut code = |code: u16| bits.extend((0..9).rev().map(|i| (code >> i & 1) as u8));
+    for _ in 0..8 {
+        code(256);
+        code(0);
+        (258..510).for_each(&mut code);
+    }
+    let block: Vec<u8> = bits
+        .chunks(8)
+        .map(|bits| bits.iter().fold(0, |byte, bit| byte << 1 | bit))
+        .collect();
+    let codes = deflate(&block, (300 << 20) / 100);
+    bursts(
+        pdf_with("", stream("/Filter [/FlateDecode /LZWDecode]", &codes), &[]),
+        "lzw.pdf",
+    );
+}
+
+/// Streams within the limit count together, and as often as they are read.
+#[test]
+fn streams_count_together() {
+    let form = stream(
+        &format!("/Type /XObject /Subtype /Form /BBox [0 0 100 100] {FLATE}"),
+        &deflate(&[b' '; 1 << 20], 100 << 20),
+    );
+    let resources = "/Resources << /XObject << /X 5 0 R /Y 6 0 R /Z 7 0 R >> >>";
+    let forms = [form.clone(), form.clone(), form];
+    read(pdf(resources, b"/X Do /Y Do /X Do", &forms), "two.pdf");
+    bursts(pdf(resources, b"/X Do /Y Do /Z Do", &forms), "three.pdf");
+    let content = "/X Do ".repeat(100_000);
+    let message = error(pdf(resources, content.as_bytes(), &forms), "often.pdf");
+    cannot_be_read(&message, "PDF");
+    assert!(message.contains("more work"), "{message}");
+    // A page's content streams are joined.
+    let page = format!("/Contents [{}]", "5 0 R ".repeat(100));
+    bursts(
+        pdf(&page, b"", &forms).replace_first(b"/Contents 4 0 R", b""),
+        "parts.pdf",
+    );
+}
+
+/// A shading whose function stitches the next, 10,000 deep, or itself, and
+/// a calculator function of 100,000 nested procedures (#382): the deep ones
+/// overflowed the stack. The figure is drawn without the shading, and so is
+/// one whose functions each name the next twice.
+#[test]
+fn functions_that_nest() {
+    let page = "/Resources << /Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB \
+                /Coords [0 0 100 0] /Function 5 0 R >> >> >>";
+    let stitch = |to: usize, times: usize| {
+        let functions = format!("{to} 0 R ").repeat(times);
+        format!(
+            "<< /FunctionType 3 /Functions [{functions}] /Domain [0 1] /Bounds [0.5] \
+             /Encode [0 1 0 1] >>"
+        )
+        .into_bytes()
+    };
+    read(DEEP_FUNCTIONS.to_vec(), "chain.pdf");
+    read(pdf(page, b"/S sh", &[stitch(5, 1)]), "cycle.pdf");
+    let program = "{".repeat(100_000);
+    let calculator = stream(
+        "/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1]",
+        program.as_bytes(),
+    );
+    read(pdf(page, b"/S sh", &[calculator]), "calculator.pdf");
+    let twice: Vec<_> = (0..40).map(|i| stitch(6 + i, 2)).collect();
+    read(pdf(page, b"/S sh", &twice), "deep-twice.pdf");
+    let mut twice: Vec<_> = (0..30).map(|i| stitch(6 + i, 2)).collect();
+    twice.push(b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>".to_vec());
+    let message = error(pdf(page, b"/S sh", &twice), "twice.pdf");
+    assert!(message.contains("more work"), "{message}");
+}
+
+/// A colour space whose alternate is the next, 10,000 deep, or itself, or
+/// whose base is (#382).
+#[test]
+fn colour_spaces_that_nest() {
+    let page = "/Resources << /ColorSpace << /C 5 0 R >> >>";
+    let content = b"/C cs 0 scn 0 0 50 50 re f";
+    let indexed = |to: usize| format!("[/Indexed {to} 0 R 1 <000000FFFFFF>]").into_bytes();
+    read(DEEP_COLOUR_SPACES.to_vec(), "chain.pdf");
+    let mut chain: Vec<_> = (0..10_000).map(|i| indexed(6 + i)).collect();
+    chain.push(b"[/DeviceGray]".to_vec());
+    read(pdf(page, content, &chain), "indexed.pdf");
+    read(pdf(page, content, &[indexed(5)]), "cycle.pdf");
+}
+
+/// A page tree 10,000 deep, which overflowed the stack, and one whose nodes
+/// each name the next twice, which had no end.
+#[test]
+fn page_trees_that_nest() {
+    let tree = |depth: usize, times: usize| {
+        let nodes: Vec<_> = (0..depth)
+            .map(|i| {
+                let to = if i + 1 < depth { 6 + i } else { 3 };
+                let kids = format!("{to} 0 R ").repeat(times);
+                format!("<< /Type /Pages /Kids [{kids}] /Count 1 >>").into_bytes()
+            })
+            .collect();
+        pdf("", b"0 0 1 1 re f", &nodes).replace_first(b"/Kids [3 0 R]", b"/Kids [5 0 R]")
+    };
+    read(tree(100, 1), "tree.pdf");
+    // Not a figure of the first page that is less deep.
+    wears(tree(300, 1), "deep.pdf");
+    wears(tree(10_000, 1), "deeper.pdf");
+    wears(tree(60, 2), "twice.pdf");
+}
+
+/// A figure is refused as drawing it takes more than Folio does.
+fn wears(bytes: Vec<u8>, name: &str) {
+    let message = error(bytes, name);
+    cannot_be_read(&message, "PDF");
+    assert!(message.contains("more work"), "{message}");
+}
+
+/// Streams that fail, or give nothing, after they were decompressed count
+/// as others do, however often they are read; so do streams of no filter.
+#[test]
+fn streams_that_fail_count() {
+    let resources = "/Resources << /XObject << /X 5 0 R >> >>";
+    let often = "/X Do ".repeat(100_000);
+    let form = |filter: &str, data: &[u8]| {
+        let dict = format!("/Type /XObject /Subtype /Form /BBox [0 0 100 100] {filter}");
+        pdf(resources, often.as_bytes(), &[stream(&dict, data)])
+    };
+    let zeros = deflate(&[0; 1 << 20], 200 << 20);
+    for (name, params) in [
+        ("predictor.pdf", "/Predictor 2 /BitsPerComponent 3"),
+        ("row.pdf", "/Predictor 12 /Columns 2000000000"),
+    ] {
+        let filter = format!("{FLATE} /DecodeParms << {params} >>");
+        wears(form(&filter, &zeros), name);
+    }
+    // Runs without the byte that ends them.
+    let runs = deflate(&[129, 0], (200 << 20) / 64);
+    wears(
+        form("/Filter [/FlateDecode /RunLengthDecode]", &runs),
+        "runs.pdf",
+    );
+    wears(form("", &vec![b' '; 5 << 20]), "plain.pdf");
+    // Four bytes from each `z`, then a byte that is not one of the filter's.
+    let mut z = vec![b'z'; 50 << 20];
+    z.push(b'{');
+    let z = deflate(&z, z.len());
+    wears(
+        form("/Filter [/FlateDecode /ASCII85Decode]", &z),
+        "broken.pdf",
+    );
+    let z = deflate(&[b'z'; 1 << 20], 100 << 20);
+    bursts(form("/Filter [/FlateDecode /ASCII85Decode]", &z), "z.pdf");
+}
+
+/// Functions that keep long lists of numbers, named many times over.
+#[test]
+fn long_functions() {
+    let page = "/Resources << /Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB \
+                /Coords [0 0 100 0] /Function 5 0 R >> >> >>";
+    let functions = "6 0 R ".repeat(100_000);
+    let stitch = format!(
+        "<< /FunctionType 3 /Functions [{functions}] /Domain [0 1] /Bounds [] /Encode [0 1] >>"
+    );
+    let numbers = "0 ".repeat(1_000_000);
+    let long = format!("<< /FunctionType 2 /Domain [0 1] /C0 [{numbers}] /C1 [{numbers}] /N 1 >>");
+    let functions = [stitch.into_bytes(), long.into_bytes()];
+    wears(pdf(page, b"/S sh", &functions), "long.pdf");
+}
+
+/// Colours that functions give, from samples or by a program: 32 inks take four billion steps for each pixel of an image, and ordinary
+/// images in four are drawn.
+#[test]
+fn colours_that_functions_give() {
+    let page = "/Resources << /XObject << /X 5 0 R >> >>";
+    let figure = |inks: usize, side: usize, function: Vec<u8>| {
+        let names: String = (0..inks).map(|i| format!("/Ink{i} ")).collect();
+        let image = stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {side} /Height {side} \
+                 /ColorSpace [/DeviceN [{names}] /DeviceCMYK 6 0 R] /BitsPerComponent 8 {FLATE}"
+            ),
+            &deflate(&[128; 1 << 10], side * side * inks),
+        );
+        pdf(page, b"/X Do", &[image, function])
+    };
+    let head = |inks: usize| {
+        format!(
+            "/BitsPerSample 8 /Range [0 1 0 1 0 1 0 1] /Domain [{}] /Size [{}]",
+            "0 1 ".repeat(inks),
+            "2 ".repeat(inks)
+        )
+    };
+    let samples = |inks: usize| {
+        let dict = format!("/FunctionType 0 {} {FLATE}", head(inks));
+        stream(&dict, &deflate(&[0; 64], 64))
+    };
+    let program = format!("{{{}}}", "dup pop ".repeat(128));
+    let program = stream(&format!("/FunctionType 4 {}", head(4)), program.as_bytes());
+    read(figure(4, 1500, samples(4)), "sampled.pdf");
+    read(figure(4, 1500, program), "program.pdf");
+    wears(figure(32, 1, samples(32)), "inks.pdf");
+}
+
+/// A colour profile of 500 KB chosen 6,000 times: it is decoded once, and
+/// looking it up again reads little.
+#[test]
+fn a_profile_chosen_often() {
+    let page = "/Resources << /ColorSpace << /C [/ICCBased 5 0 R] >> >>";
+    let profile = stream("/N 4 /Alternate /DeviceCMYK", &vec![0; 500_000]);
+    let content = "/C cs 0 0 0 1 scn 0 0 1 1 re f ".repeat(100);
+    read(pdf(page, content.as_bytes(), &[profile]), "profile.pdf");
+    let mark = "/Resources << /Properties << /P 5 0 R >> >>";
+    let content = "/OC /P BDC EMC ".repeat(6_000);
+    let data = stream("", &vec![0; 500_000]);
+    read(pdf(mark, content.as_bytes(), &[data]), "stream.pdf");
+}
+
+/// Harmless figures that are slightly broken: a stream whose length says
+/// far more than it has, drawn 500 times, and a table that is missing from a
+/// file with a long run of zeros.
+#[test]
+fn broken_figures_are_still_read() {
+    let resources = "/Resources << /XObject << /X 5 0 R >> >>";
+    let form = b"<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 5000000 >>\n\
+                 stream\n0 0 1 1 re f\nendstream"
+        .to_vec();
+    let rest = stream("", &vec![b'x'; 6_000_000]);
+    let content = "/X Do ".repeat(500);
+    read(
+        pdf(resources, content.as_bytes(), &[form, rest]),
+        "length.pdf",
+    );
+    let mut file = pdf("", b"0 0 9 9 re f", &[]);
+    let table = file.windows(5).position(|w| w == b"xref\n").unwrap();
+    let trailer = file.windows(7).position(|w| w == b"trailer").unwrap();
+    let trailer = file.split_off(trailer);
+    file.truncate(table);
+    file.extend_from_slice(b"7 ");
+    file.resize(file.len() + 100_000, 0);
+    file.extend_from_slice(&trailer);
+    read(file, "zeros.pdf");
+}
+
+/// An object stream that puts an object past any place in memory.
+#[test]
+fn an_object_out_of_reach() {
+    // The table's types take a byte, as they mostly do, or two.
+    for (width, entry) in [(1, &[2, 6, 0][..]), (2, &[0, 2, 6, 0])] {
+        read(with_table_stream(width, entry), "far.pdf");
+    }
+}
+
+fn with_table_stream(width: usize, entry: &[u8]) -> Vec<u8> {
+    let page = "/Resources << /ExtGState << /G 5 0 R >> >>";
+    let objects = stream("/Type /ObjStm /N 1 /First 9223372036854775807", b"5 1 <<>>");
+    let mut file = pdf(page, b"/G gs 0 0 9 9 re f", &[b"null".to_vec(), objects]);
+    // Object 5 is in the object stream 6: a table of only that, before the
+    // table of the rest.
+    let table = file.windows(5).position(|w| w == b"xref\n").unwrap();
+    let start = file.len();
+    let dict =
+        format!("/Type /XRef /Size 7 /Index [5 1] /W [{width} 1 1] /Root 1 0 R /Prev {table}");
+    file.extend_from_slice(b"7 0 obj\n");
+    file.extend_from_slice(&stream(&dict, entry));
+    file.extend_from_slice(format!("\nendobj\nstartxref\n{start}\n%%EOF\n").as_bytes());
+    file
+}
+
+/// A large object read for every operator, also as something it is not.
+#[test]
+fn objects_read_over_and_over() {
+    let page = "/Resources << /ExtGState << /G 5 0 R >> >>";
+    let content = "/G gs ".repeat(500_000);
+    let space = " ".repeat(10 << 20);
+    for (name, object) in [
+        ("dict.pdf", format!("<<{space}>>")),
+        ("array.pdf", format!("[{space}]")),
+        ("before.pdf", format!("{space}<<>>")),
+    ] {
+        wears(pdf(page, content.as_bytes(), &[object.into_bytes()]), name);
+    }
+    let page = "/Resources << /ColorSpace << /C 5 0 R >> /XObject << /X 5 0 R >> >>";
+    let content = "/C cs ".repeat(500_000);
+    for (name, object) in [
+        ("string.pdf", format!("({space})")),
+        ("after.pdf", format!("<<>>{space}")),
+    ] {
+        wears(pdf(page, content.as_bytes(), &[object.into_bytes()]), name);
+    }
+    let content = "/X Do ".repeat(500_000);
+    let objects = [b"<<>>".to_vec(), space.clone().into_bytes()];
+    wears(pdf(page, content.as_bytes(), &objects), "unended.pdf");
+    let page = format!("/Resources << /Properties << /P 5 {space} >> >>");
+    let content = "/OC /P BDC EMC ".repeat(500_000);
+    wears(pdf(&page, content.as_bytes(), &[]), "mark.pdf");
+}
+
+/// Files without a table, whose repair read the rest of the file at every
+/// object, dictionary or trailer in it.
+#[test]
+fn repairs_that_read_over_and_over() {
+    let space = " ".repeat(10 << 20);
+    let comments: String = (1..200_000).map(|i| format!("{i} 0 obj % ")).collect();
+    let strings: String = (1..200_000).map(|i| format!("{i} 0 obj ( ")).collect();
+    for (name, body) in [
+        ("comments.pdf", comments),
+        ("strings.pdf", strings),
+        ("numbers.pdf", "1 % ".repeat(500_000)),
+        ("types.pdf", "<</Type/X>>\n".repeat(200_000)),
+        ("streams.pdf", "<</Type/ObjStm>>\n".repeat(200_000)),
+        ("probes.pdf", "<< % ".repeat(500_000)),
+    ] {
+        let file = format!("%PDF-1.7\n{body}\n");
+        cannot_be_read(&error(file.into_bytes(), name), "PDF");
+    }
+    let trailers = "<</Root 1 0 R>>\n".repeat(200_000);
+    for (name, root) in [
+        ("roots.pdf", format!("<<{space}>>")),
+        ("not.pdf", format!("{space}[]")),
+    ] {
+        let file = format!("%PDF-1.7\n1 0 obj\n{root}\nendobj\n{trailers}");
+        cannot_be_read(&error(file.into_bytes(), name), "PDF");
+    }
+}
+
+/// Meshes of many colour components, and of rows of no vertices, which had
+/// no end.
+#[test]
+fn meshes_that_expand() {
+    let page = "/Resources << /Shading << /S 5 0 R >> >>";
+    let mesh = |per_row: usize, components: usize, size: usize| {
+        let dict = format!(
+            "/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 1 /BitsPerComponent 1 \
+             /VerticesPerRow {per_row} /Decode [0 1 0 1 {}] {FLATE}",
+            "0 1 ".repeat(components)
+        );
+        pdf(
+            page,
+            b"/S sh",
+            &[stream(&dict, &deflate(&[0; 1 << 10], size))],
+        )
+    };
+    read(mesh(2, 1, 1 << 10), "small.pdf");
+    read(mesh(0, 1, 1 << 10), "endless.pdf");
+    wears(mesh(2, 1000, 200 << 20), "components.pdf");
+}
+
+/// A figure is embedded, in a document that need not be PDF/UA, within the
+/// same limits: the hostile files are not read, or embedded as they are.
+#[test]
+fn hostile_figures_are_embedded_within_limits() {
+    for (bytes, fails) in [
+        (FLATE_BOMB, true),
+        (DEEP_FUNCTIONS, false),
+        (DEEP_COLOUR_SPACES, false),
+    ] {
+        let mut world = world(bytes.to_vec(), "figure.pdf");
+        world
+            .set_source("main.fol", "#image(\"figure.pdf\", alt: \"x\")\n")
+            .unwrap();
+        let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+        let errors = compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error);
+        assert_eq!(errors, fails, "{:#?}", compiled.diagnostics);
+    }
+}
+
+trait ReplaceFirst {
+    fn replace_first(self, from: &[u8], to: &[u8]) -> Self;
+}
+
+impl ReplaceFirst for Vec<u8> {
+    /// Replaces the first `from` with `to`, padded or cut to its length, so
+    /// that the offsets of a cross-reference table stay right.
+    fn replace_first(mut self, from: &[u8], to: &[u8]) -> Self {
+        let at = self
+            .windows(from.len())
+            .position(|window| window == from)
+            .expect("the bytes to replace");
+        let mut to = to.to_vec();
+        to.resize(from.len(), b' ');
+        self[at..at + from.len()].copy_from_slice(&to);
+        self
+    }
 }

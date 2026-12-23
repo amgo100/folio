@@ -617,8 +617,8 @@ fn schema_violations() {
             "error: `override` takes a dictionary of properties, such as `(space-before: 24pt)`",
         ),
         (
-            "#image(\"missing.svg\")",
-            "error: file `missing.svg` not found",
+            "#icon(\"missing.svg\")",
+            "error[missing-image]: file `missing.svg` not found",
         ),
         (
             "#image(\"../x.svg\")",

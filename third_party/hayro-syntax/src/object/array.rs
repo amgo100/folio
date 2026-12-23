@@ -130,23 +130,41 @@ impl<'a> Iterator for ArrayIter<'a> {
     type Item = MaybeRef<Object<'a>>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.reader.skip_white_spaces_and_comments();
-
-        if !self.reader.at_end() {
+        read_item(&mut self.reader, &self.ctx, |reader| {
             // Folio: an item that cannot be read ends the iteration. The
             // array was checked when it was skipped, but an item read on its
             // own can still fail (found by Folio's `image` fuzz target), and
             // unwrapping it panicked.
-            let item = self
-                .reader
-                .read_with_context::<MaybeRef<Object<'_>>>(&self.ctx);
+            let item = reader.read_with_context::<MaybeRef<Object<'_>>>(&self.ctx);
             if item.is_none() {
-                self.reader.jump_to_end();
+                reader.jump_to_end();
             }
-            return item;
+            item
+        })
+    }
+}
+
+// Folio: an array's next item, read with `f`, is charged for as the value of
+// a dictionary is (`Dict::read_value`).
+fn read_item<'a, T>(
+    reader: &mut Reader<'a>,
+    ctx: &ReaderContext<'a>,
+    f: impl FnOnce(&mut Reader<'a>) -> Option<T>,
+) -> Option<T> {
+    let read = |reader: &mut Reader<'a>| {
+        reader.skip_white_spaces_and_comments();
+
+        if reader.at_end() {
+            return None;
         }
 
-        None
+        f(reader)
+    };
+
+    if ctx.in_content_stream() {
+        read(reader)
+    } else {
+        ctx.xref().limits().read(reader, read)
     }
 }
 
@@ -197,16 +215,14 @@ impl<'a> FlexArrayIter<'a> {
     #[allow(clippy::should_implement_trait)]
     /// Try reading the next item as a specific object from the array.
     pub fn next<T: ObjectLike<'a>>(&mut self) -> Option<T> {
-        self.reader.skip_white_spaces_and_comments();
+        let item = read_item(&mut self.reader, &self.ctx, |reader| {
+            reader.read_with_context::<MaybeRef<T>>(&self.ctx)
+        })?;
 
-        if !self.reader.at_end() {
-            return match self.reader.read_with_context::<MaybeRef<T>>(&self.ctx)? {
-                MaybeRef::Ref(r) => self.ctx.xref().get_with::<T>(r.into(), &self.ctx),
-                MaybeRef::NotRef(i) => Some(i),
-            };
+        match item {
+            MaybeRef::Ref(r) => self.ctx.xref().get_with::<T>(r.into(), &self.ctx),
+            MaybeRef::NotRef(i) => Some(i),
         }
-
-        None
     }
 }
 

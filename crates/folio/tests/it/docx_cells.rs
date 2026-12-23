@@ -218,6 +218,27 @@ fn a_formula_in_a_frame_has_folios_spaces() {
     assert_eq!(twips(&document, &styles, "<m:oMathPara", "after"), 80);
 }
 
+/// A frame that starts with a formula has an empty paragraph as tall as its
+/// padding above, and the formula's own space makes up for the room Word
+/// leaves above it.
+#[test]
+fn a_formula_that_starts_a_frame_has_folios_space() {
+    let rules = |space: u32| {
+        format!(
+            "frame {{ border: 0.5pt solid #112233; padding: 8pt; }}\n\
+             math {{ space-before: {space}pt; }}\n"
+        )
+    };
+    let text = "#frame[$ a = b $\n\nBelow.]\n";
+    let (document, styles) = compile(&rules(9), text);
+    near(
+        twips(&document, &styles, "<m:oMathPara", "before"),
+        180 - ABOVE,
+    );
+    let (document, styles) = compile(&rules(1), text);
+    assert_eq!(twips(&document, &styles, "<m:oMathPara", "before"), 0);
+}
+
 /// The greater of the two spaces that meet is what Word sets, so the text's
 /// is cut too.
 #[test]

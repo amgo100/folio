@@ -121,12 +121,14 @@ pub use self::master::{
     AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
     PageMaster, Radius, Region, Rules, Sides, stroke,
 };
+pub(crate) use self::math::aspect_ratio;
 use self::math::maths;
 pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
-    MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
-    background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,
+    MAX_BACKDROP_STACK, Refit, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
+    background_grid, clip_below, drawing_items, grid_slice, refitted, resolve_backdrop, resolved,
+    scaled, trim_grid,
 };
 pub(crate) use self::page::StepHides;
 pub(crate) use self::page::redecorated;
@@ -208,7 +210,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
     let host = component_host(db, build.project(db));
-    let containers = Containers::new(host.as_ref(), styled);
+    let containers = Containers::new(host.as_ref(), styled, build.target(db));
     let broken = lines_at(
         text,
         props,
@@ -799,6 +801,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         font_size: length(style, props, "font-size"),
         hang,
         hung_from: paragraph.hung_from,
+        looser: false,
     }
 }
 

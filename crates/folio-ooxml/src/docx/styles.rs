@@ -350,6 +350,32 @@ pub struct FrameSide {
     pub space: u32,
 }
 
+/// A line below a paragraph, such as an answer line's (SPEC §6.3). Word
+/// draws it between paragraphs that say the same of it too.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct Rule {
+    /// The line.
+    pub border: Border,
+    /// The space between the text and the line, in points (0 to 31), which
+    /// Word adds to the paragraph's height, whatever its line spacing says.
+    pub space: u32,
+    /// The space on both sides of the line between two paragraphs that say
+    /// the same. Two that differ in it alone have each a line of its own,
+    /// with [`Self::space`] above it and none below.
+    pub between: u32,
+}
+
+impl Rule {
+    /// A line right below the text.
+    pub const fn new(border: Border) -> Self {
+        Self {
+            border,
+            space: 0,
+            between: 0,
+        }
+    }
+}
+
 /// The borders around a paragraph, side by side: Word draws one frame
 /// around consecutive paragraphs that have the same (SPEC §5.3). A side
 /// that is `None` has no border, so a frame with no sides says that a
@@ -364,23 +390,72 @@ pub struct ParagraphBorders {
     pub bottom: Option<FrameSide>,
     /// At the end.
     pub right: Option<FrameSide>,
+    /// Whether shapes behind the text draw the frame, whose sides then only
+    /// say how far it stands from the text: they indent the paragraph and
+    /// none is written.
+    pub behind: bool,
+    /// Whether such a frame's top is written after all, as a line its
+    /// colour hides: Word keeps it at the top of a page, where it drops the
+    /// space before a paragraph.
+    pub held_top: bool,
+    /// How far below the top edge of such a frame its first paragraph
+    /// starts, below its space before, in twentieths of a point.
+    pub below_top: u32,
 }
 
 impl ParagraphBorders {
+    /// The most space between a side and the text, in points: what Word
+    /// sets, or any where shapes draw the frame.
+    pub fn most_space(&self) -> u32 {
+        match self.behind {
+            true => 1584,
+            false => 31,
+        }
+    }
+
+    /// How far a side stands out from the text, in twentieths of a point.
+    fn side(&self, side: Option<FrameSide>) -> i32 {
+        side.map_or(0, |s| {
+            let width = s.border.width.clamp(2, 96);
+            // Eighths of a point in twentieths, rounded.
+            (s.space.min(self.most_space()) * 20 + (width * 5).div_ceil(2)) as i32
+        })
+    }
+
+    /// Writes the top of a frame that shapes draw as the thinnest line,
+    /// inside its border ([`Self::held_top`]), and returns how far below the
+    /// frame's edge that is, in twentieths of a point; `None` where Word sets
+    /// no line that far from the text.
+    pub fn hold_top(&mut self) -> Option<u32> {
+        let whole = self.side(self.top) as u32;
+        let most = self.most_space();
+        let top = self.top.as_mut().filter(|_| self.behind)?;
+        // Half a point below the frame's own border, which it would hide.
+        let above = (top.border.width.clamp(2, 96) * 5).div_ceil(2) + 10;
+        let space = (whole.saturating_sub(above + 5) + 10) / 20;
+        if space > most.min(31) {
+            return None;
+        }
+        top.border.width = 2;
+        top.border.style = LineStyle::Single;
+        top.space = space;
+        self.held_top = true;
+        Some(above)
+    }
+
+    /// How far its sides stand out from the text above and below, as
+    /// [`Self::inset`] says of the others.
+    pub fn height(&self) -> (i32, i32) {
+        (self.side(self.top), self.side(self.bottom))
+    }
+
     /// How far its sides stand out from the text at the start and the
     /// end, in twentieths of a point: each side's space and width, as
     /// they are written ([`ParagraphFormat`]'s `w:pBdr`). A framed
     /// paragraph is indented by them, so that its frame stands inside the
     /// column as Folio's box does (#1100).
     pub fn inset(&self) -> (i32, i32) {
-        let side = |side: Option<FrameSide>| {
-            side.map_or(0, |s| {
-                let width = s.border.width.clamp(2, 96);
-                // Eighths of a point in twentieths, rounded.
-                (s.space.min(31) * 20 + (width * 5).div_ceil(2)) as i32
-            })
-        };
-        (side(self.left), side(self.right))
+        (self.side(self.left), self.side(self.right))
     }
 }
 
@@ -448,7 +523,7 @@ pub struct ParagraphFormat {
     pub align: Option<Align>,
     /// A line below, such as an answer line's; a frame's bottom side,
     /// where it has one, is drawn instead.
-    pub border_bottom: Option<Border>,
+    pub border_bottom: Option<Rule>,
     /// Its frame: borders on its sides, which a block's `border` and
     /// `padding` give.
     pub borders: Option<ParagraphBorders>,
@@ -538,19 +613,29 @@ impl ParagraphFormat {
         if let Some(numbering) = self.numbering {
             numbering.write(w);
         }
-        if self.borders.is_some() || self.border_bottom.is_some() {
-            let frame = self.borders.unwrap_or_default();
-            // Without space from the text, as Word adds a border's space to
-            // the height of its paragraph, on both sides of one between
-            // two, whatever the line spacing says (#1730).
-            let rule = self
-                .border_bottom
-                .map(|border| FrameSide { border, space: 0 });
-            let bottom = frame.bottom.or(rule);
+        // The sides written: none of a frame that shapes draw.
+        let written = |borders: &ParagraphBorders| match borders.behind {
+            true => ParagraphBorders {
+                top: borders.top.filter(|_| borders.held_top),
+                ..ParagraphBorders::default()
+            },
+            false => *borders,
+        };
+        let unchanged = match (&self.borders, &self.borders_base) {
+            (Some(borders), Some(base)) => written(borders) == written(base),
+            _ => false,
+        };
+        if self.borders.is_some() && !unchanged || self.border_bottom.is_some() {
+            let frame = self.borders.as_ref().map(written).unwrap_or_default();
+            let rule = self.border_bottom;
+            let bottom = frame.bottom.or(rule.map(|rule| FrameSide {
+                border: rule.border,
+                space: rule.space,
+            }));
             // A frame says each side, a side without a border as none; a
             // rule alone says only its own.
             let framed = self.borders.is_some();
-            let base = self.borders_base.as_ref().filter(|_| framed);
+            let base = self.borders_base.as_deref().filter(|_| framed).map(written);
             w.start("w:pBdr", &[]);
             for (name, side, base) in [
                 ("w:top", frame.top, base.map(|b| b.top)),
@@ -585,7 +670,7 @@ impl ParagraphFormat {
                     &[
                         ("w:val", rule.border.style.val()),
                         ("w:sz", &rule.border.width.clamp(2, 96).to_string()),
-                        ("w:space", &rule.space.min(31).to_string()),
+                        ("w:space", &rule.between.min(31).to_string()),
                         ("w:color", &rule.border.color.hex()),
                     ],
                 );
