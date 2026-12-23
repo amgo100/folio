@@ -718,9 +718,12 @@ pub(super) struct WrapRules {
     /// Whether text takes both sides of it (`wrap-sides: both`), not only
     /// the wider.
     pub both: bool,
-    /// Whether it stands level with its anchor's line rather than the top
-    /// of its anchor's paragraph (`wrap-align: anchor-line`).
+    /// Whether it stands level with its anchor's line rather than the
+    /// first of its paragraph (`wrap-align: anchor-line`).
     pub anchor_line: bool,
+    /// The point of it that is level with that line (`align-point`, SPEC
+    /// §7.1, D-1778-1): `auto` is its top.
+    pub point: AlignPoint,
 }
 
 /// The side a `wrap` float stands against (`side`).
@@ -730,6 +733,17 @@ pub(super) enum WrapSide {
     Right,
     Inner,
     Outer,
+}
+
+/// A `wrap` float that stands beside a paragraph (SPEC §7.7, D-1778-1):
+/// one written in it, or before it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Wrapped {
+    /// The float.
+    pub float: Arc<Float>,
+    /// Where its anchor is in the paragraph's text: at its start for a
+    /// float written before it.
+    pub at: usize,
 }
 
 /// A float that left the flow at its anchor (SPEC §7.5): the flow of its
@@ -769,6 +783,9 @@ pub(super) struct Float {
     /// anchors, which go to the foot of the page it is placed on (D-80-4).
     /// Its flow's paragraphs anchor none.
     pub notes: EcoVec<Arc<Note>>,
+    /// The part its `align-point: baseline(..)` names, where it has none
+    /// of that name.
+    pub no_part: Option<Name>,
 }
 
 /// An object of a paragraph: where it is, the element instance it stands
@@ -1399,6 +1416,10 @@ pub(super) struct Item {
     /// The floats anchored before it, which left the flow there (SPEC
     /// §7.5), in order.
     pub floats: EcoVec<Arc<Float>>,
+    /// For a paragraph, the `wrap` floats that stand beside it, written in
+    /// it or before it (SPEC §7.7), in order: they are on the page it
+    /// starts on.
+    pub wraps: EcoVec<Wrapped>,
     /// The blocks written before it that stand in the margin (SPEC §7.6),
     /// in order, each with the line it is level with.
     pub beside: EcoVec<Beside>,
@@ -1416,6 +1437,37 @@ pub(super) struct Item {
 }
 
 impl Item {
+    /// Has the `wrap` floats anchored before it stand beside it (SPEC
+    /// §7.7): they are its own, not of the boundary before it.
+    fn take_wraps(&mut self) {
+        let wraps = |f: &Arc<Float>| matches!(f.place, FloatPlace::Wrap(_));
+        if !self.floats.iter().any(wraps) {
+            return;
+        }
+        // The marks of the floats left name them by their new places.
+        let mut places = Vec::new();
+        let mut left = EcoVec::new();
+        for float in std::mem::take(&mut self.floats) {
+            if wraps(&float) {
+                places.push(None);
+                self.wraps.push(Wrapped { float, at: 0 });
+            } else {
+                places.push(Some(left.len()));
+                left.push(float);
+            }
+        }
+        self.floats = left;
+        self.before.parts = (self.before.parts.iter())
+            .filter_map(|part| match part {
+                Part::Float(i, height) => {
+                    let place = places.get(*i).copied().flatten()?;
+                    Some(Part::Float(place, *height))
+                }
+                part => Some(part.clone()),
+            })
+            .collect();
+    }
+
     /// Where it starts below the first place a line may be of the space it
     /// lies over (`display: overlay`, SPEC §6.3), the top of that space's
     /// content but for graph paper with padding, and how far apart the
@@ -1693,6 +1745,7 @@ impl Flow {
             masters: &masters,
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -1889,7 +1942,10 @@ impl Flow {
     /// `out`.
     pub(super) fn all_rooms(&self, out: &mut EcoVec<Room>) {
         out.extend(self.rooms.iter().cloned());
-        let floats = self.items.iter().flat_map(|item| &item.floats);
+        let floats = self.items.iter().flat_map(|item| {
+            let wraps = item.wraps.iter().map(|w| &w.float);
+            item.floats.iter().chain(wraps)
+        });
         for float in floats.chain(&self.floats) {
             float.flow.all_rooms(out);
         }
@@ -2825,6 +2881,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 stack: EcoVec::new(),
                 inside: Boundary::default(),
                 floats: EcoVec::new(),
+                wraps: EcoVec::new(),
                 beside: EcoVec::new(),
                 clears: false,
                 blank: None,
@@ -3059,6 +3116,10 @@ struct Builder<'a> {
     /// maths or a layout container with `wrap-clear: block`, `Some(false)`
     /// for one with `wrap-clear: none`, `None` for other blocks.
     clears: Vec<Option<bool>>,
+    /// For the block built next, where its anchor is, when it is written in
+    /// the text of a paragraph that `wrap` floats may stand beside: the
+    /// paragraph's leaf, and the place in its text.
+    holder: Option<(usize, usize)>,
     /// The innermost block open whose content lies over the lines of its
     /// space (`display: overlay`, SPEC §6.3).
     over: Option<Overlay>,
@@ -3708,6 +3769,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -3720,15 +3782,7 @@ impl Builder<'_> {
             part: None,
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
-        // The part whose first baseline `align-point: baseline(..)` takes.
-        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
-        let part = match asked {
-            Some(Value::Call(_, args)) if block.margin => match args.as_slice() {
-                [Value::Keyword(part)] => Some(part.clone()),
-                _ => None,
-            },
-            _ => None,
-        };
+        let part = self.asked_part(block).filter(|_| block.margin);
         let found = Rc::new(Cell::new(None));
         builder.part = part
             .clone()
@@ -3737,19 +3791,11 @@ impl Builder<'_> {
         // A declared note is set as a sidenote is (#1334).
         let figure = block.element.namespace.is_none()
             && matches!(block.element.name.as_str(), "marginfigure" | "figure");
-        let point = match (asked, found.get()) {
-            (_, Some((from, to))) => AlignPoint::Part(from, to),
-            (Some(Value::Keyword(k)), _) => match k.as_str() {
-                "top" => AlignPoint::Top,
-                "center" => AlignPoint::Center,
-                "bottom" => AlignPoint::Bottom,
-                _ => AlignPoint::Baseline,
-            },
-            (Some(Value::Call(..)), _) => AlignPoint::Baseline,
+        let point = match self.align_point(block, found.get()) {
             // A margin figure that starts with a picture stands level by its
             // top, not by the picture's foot (D-965-1).
-            _ if figure && !starts_with_text(&flow) => AlignPoint::Top,
-            _ => AlignPoint::Auto,
+            AlignPoint::Auto if figure && !starts_with_text(&flow) => AlignPoint::Top,
+            point => point,
         };
         let no_part = part.filter(|_| found.get().is_none());
         flow.origins.clear();
@@ -3798,6 +3844,37 @@ impl Builder<'_> {
             no_part,
         })
     }
+
+    /// The part of `block` whose first baseline its `align-point:
+    /// baseline(..)` takes (SPEC §7.1).
+    fn asked_part(&self, block: &TextBlock) -> Option<Name> {
+        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
+        match asked {
+            Some(Value::Call(_, args)) => match args.as_slice() {
+                [Value::Keyword(part)] => Some(part.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The point of `block` that its `align-point` names, where the leaves
+    /// `found` are those of the part it asks for.
+    fn align_point(&self, block: &TextBlock, found: Option<(usize, usize)>) -> AlignPoint {
+        let asked = (block.style).value(self.props, super::builtin(self.props, "align-point"));
+        match (asked, found) {
+            (_, Some((from, to))) => AlignPoint::Part(from, to),
+            (Some(Value::Keyword(k)), _) => match k.as_str() {
+                "top" => AlignPoint::Top,
+                "center" => AlignPoint::Center,
+                "bottom" => AlignPoint::Bottom,
+                _ => AlignPoint::Baseline,
+            },
+            (Some(Value::Call(..)), _) => AlignPoint::Baseline,
+            _ => AlignPoint::Auto,
+        }
+    }
+
     /// `block`, whose box is `boxed`, as a float that leaves the flow
     /// (SPEC §7.5): a block of kind `float` in the build's own flow whose
     /// `placement` the page builder makes other than `here`. A float that
@@ -3846,6 +3923,8 @@ impl Builder<'_> {
                         value("wrap-align"),
                         Some(Value::Keyword(k)) if k.as_str() == "anchor-line"
                     ),
+                    // Known once its flow is built, as its width is.
+                    point: AlignPoint::Top,
                 }),
                 _ => return None,
             },
@@ -3876,6 +3955,10 @@ impl Builder<'_> {
         };
         let page_area =
             matches!(value("float-area"), Some(Value::Keyword(k)) if k.as_str() == "page");
+        let part = self
+            .asked_part(block)
+            .filter(|_| matches!(place, FloatPlace::Wrap(_)));
+        let found = Rc::new(Cell::new(None));
         let builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -3913,6 +3996,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -3922,7 +4006,9 @@ impl Builder<'_> {
             spanning: None,
             frame: None,
             areas: None,
-            part: None,
+            part: part
+                .clone()
+                .map(|name| (block.location, name, found.clone())),
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -3935,6 +4021,10 @@ impl Builder<'_> {
             let most = (self.width - rules.gap - rules.min_line).max(Abs::zero());
             let content = content_width(&flow, self.width).unwrap_or(self.width * 0.5);
             rules.width = content.min(most);
+            rules.point = match self.align_point(block, found.get()) {
+                AlignPoint::Auto => AlignPoint::Top,
+                point => point,
+            };
         }
         let mut notes = EcoVec::new();
         take_notes(&mut flow, &mut notes);
@@ -3985,6 +4075,7 @@ impl Builder<'_> {
             head,
             body: self.width,
             notes,
+            no_part: part.filter(|_| found.get().is_none()),
         }))
     }
 
@@ -4022,6 +4113,7 @@ impl Builder<'_> {
             }
             _ => boxed,
         };
+        let holder = self.holder.take();
         // A block in the margin leaves the flow where it is written. The
         // blocks of a note are the note's own.
         if block.margin && !self.in_note {
@@ -4031,6 +4123,12 @@ impl Builder<'_> {
         }
         let boxed = self.unspaced(boxed);
         if let Some(float) = self.float(block, &boxed) {
+            // A `wrap` float written in a paragraph stands beside it (SPEC
+            // §7.7, D-1778-1).
+            if let (FloatPlace::Wrap(_), Some((item, at))) = (float.place, holder) {
+                self.items[item].wraps.push(Wrapped { float, at });
+                return;
+            }
             self.pending.push(Event::Float(self.anchored.len()));
             self.anchored.push(float);
             return;
@@ -4157,19 +4255,36 @@ impl Builder<'_> {
         // flow of no memoised block.
         let memoises = self.areas.is_none() && self.memoises();
         let mut header = 0;
+        // The last paragraph of the block's own text, in which the blocks
+        // after it may be anchored: its leaf, and which it is.
+        let mut own: Option<(usize, usize)> = None;
         for child in block
             .children
             .iter()
             .filter(|_| grid.is_none() && !opens && !ran)
         {
             match child {
-                TextFlow::Paragraph(i) => self.paragraph(*i),
+                TextFlow::Paragraph(i) => {
+                    let start = self.items.len();
+                    self.paragraph(*i);
+                    own = (self.items.len() > start).then_some((start, *i));
+                }
                 TextFlow::Block(b) if self.leaves_flow(b) => {}
                 TextFlow::Block(b) => {
+                    if b.float
+                        && let Some((item, paragraph)) = own
+                        && self.wrappable(item)
+                    {
+                        let objects = &self.text.paragraphs[paragraph].objects;
+                        let anchor = objects.iter().find(|o| o.location == b.location);
+                        self.holder = anchor.map(|o| (item, o.at));
+                    }
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
                     let start = self.items.len();
-                    if memoises {
+                    // One that joins a paragraph built before it is not a
+                    // block of its own.
+                    if memoises && self.holder.is_none() {
                         self.segment(b, child);
                     } else {
                         self.block(b, child);
@@ -4709,6 +4824,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -4977,6 +5093,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             // One that keeps its own spacing, or snaps as a block, has no
@@ -5513,6 +5630,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
+            holder: None,
             clears: Vec::new(),
             over: None,
             regions_over: None,
@@ -6325,6 +6443,7 @@ impl Builder<'_> {
             stack: self.stack.clone(),
             inside,
             floats: std::mem::take(&mut self.anchored),
+            wraps: EcoVec::new(),
             beside,
             clears,
             blank: None,
@@ -6332,6 +6451,21 @@ impl Builder<'_> {
         });
         self.origins.push(origin);
         self.prev = Some(leaf);
+        let item = self.items.len() - 1;
+        if self.wrappable(item) {
+            self.items[item].take_wraps();
+        }
+    }
+
+    /// Whether `wrap` floats written in or before leaf `item` stand beside
+    /// it (SPEC §7.7, D-1778-1): a paragraph that wraps around the floats
+    /// it meets, not one that clears them, as in a heading or in a block
+    /// that reaches into the margin column.
+    fn wrappable(&self, item: usize) -> bool {
+        let item = &self.items[item];
+        matches!(&item.leaf, Leaf::Paragraph(p) if !p.layout.lines.is_empty())
+            && !item.clears
+            && item.stack.iter().all(|(b, _)| b.extend == Extend::None)
     }
 
     /// The boundary between the last leaf and `next`: what closed and

@@ -11,18 +11,18 @@ use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
 use super::super::container::{ContainerLeaf, ContainerRead};
+use super::super::flow::{AlignPoint, FloatPlace, Level, WrapRules, WrapSide};
 use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
     ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
-use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
 use super::super::master::{AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap};
 use super::super::overlay::{SetOver, past_line, whole_lines};
-use super::super::paragraph::LineSlot;
+use super::super::paragraph::{LineSlot, ParagraphLayout};
 use super::assemble::assemble;
 use super::container::{Laid, lay_alone, lay_container, whole};
-use super::floats::{DEFER, Exclusion, FloatSet, Limits, Waiting};
+use super::floats::{DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
 use super::{Aligned, Aligning, CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
@@ -450,6 +450,7 @@ impl PageRequest<'_> {
 }
 
 /// A leaf of a page: a line of a paragraph, or an empty block.
+#[derive(Clone)]
 pub(in crate::layout) struct Placed {
     /// What lies before it.
     pub(in crate::layout) before: Boundary,
@@ -565,6 +566,9 @@ pub(in crate::layout) struct Run<'a> {
     /// of its child flow, `None` for all of it: the page depends on them
     /// too, so the page cache compares them (#1195).
     pub(super) dropped: Vec<(usize, Option<ContainerRead>)>,
+    /// What earlier attempts at the page read of the flow: the leaf after
+    /// the last, and whether they read past the flow's last leaf.
+    pub(super) before: (usize, bool),
     /// The next leaf of the flow to read.
     next: usize,
     /// How many of the first leaves are the header bands of a grid set
@@ -649,6 +653,7 @@ impl<'a> Run<'a> {
             main,
             leaves: Vec::new(),
             dropped: Vec::new(),
+            before: (0, false),
             next: state.item,
             fixed: 0,
             room: page.region.height,
@@ -1618,7 +1623,16 @@ impl<'a> Run<'a> {
     /// spacing; a leaf that clears them, or a paragraph whose first line
     /// would be narrower than their `wrap-min-line`, moves below them.
     /// Returns how far it moved down.
-    pub(super) fn wrap(&mut self, i: usize, top: Abs, exclusions: &[Exclusion]) -> Abs {
+    ///
+    /// With `again`, for a paragraph that wraps around floats already, once
+    /// more has joined them.
+    pub(super) fn wrap(
+        &mut self,
+        i: usize,
+        top: Abs,
+        exclusions: &[Exclusion],
+        again: bool,
+    ) -> Abs {
         if !self.main || exclusions.is_empty() {
             return Abs::zero();
         }
@@ -1638,7 +1652,7 @@ impl<'a> Run<'a> {
         let clears = self.flow.items[item].clears || reaches;
         let info = match &leaf.line {
             Some((info, 0)) if !clears => {
-                if !info.line_slots.is_empty() {
+                if !again && !info.line_slots.is_empty() {
                     return Abs::zero();
                 }
                 info.clone()
@@ -1657,29 +1671,7 @@ impl<'a> Run<'a> {
                 return self.clear(i, below(exclusions, top, top + height) - top);
             }
         };
-        let extent = |layout: &super::super::paragraph::ParagraphLayout, n: usize| -> (Abs, Abs) {
-            let lines = &layout.lines;
-            let first = lines[0].baseline - lines[0].ascent;
-            match lines.get(n) {
-                Some(line) => (
-                    line.baseline - line.ascent - first,
-                    line.baseline + line.descent - first,
-                ),
-                None => {
-                    let last = &lines[lines.len() - 1];
-                    let pitch = if lines.len() >= 2 {
-                        last.baseline - lines[lines.len() - 2].baseline
-                    } else {
-                        last.ascent + last.descent + info.leading
-                    };
-                    let shift = pitch * (n + 1 - lines.len()) as f64;
-                    (
-                        last.baseline - last.ascent - first + shift,
-                        last.baseline + last.descent - first + shift,
-                    )
-                }
-            }
-        };
+        let extent = |layout: &ParagraphLayout, n: usize| line_extent(layout, info.leading, n);
         if info.layout.lines.is_empty() {
             return Abs::zero();
         }
@@ -1846,6 +1838,7 @@ impl<'a> Run<'a> {
                     min_line: width * 0.25,
                     both: false,
                     anchor_line: false,
+                    point: AlignPoint::Top,
                 },
             };
             self.bleeds.push((i, note.clone(), exclusion));
@@ -2094,6 +2087,30 @@ enum Snapped {
     None,
 }
 
+/// The top and foot of line `n` of a paragraph broken as `layout`, from the
+/// top of its first; lines past its last stand at its last spacing, or
+/// `leading` apart.
+fn line_extent(layout: &ParagraphLayout, leading: Abs, n: usize) -> (Abs, Abs) {
+    let lines = &layout.lines;
+    let first = lines[0].baseline - lines[0].ascent;
+    let last = lines.len() - 1;
+    let line = &lines[n.min(last)];
+    let shift = if n <= last {
+        Abs::zero()
+    } else {
+        let pitch = if last > 0 {
+            line.baseline - lines[last - 1].baseline
+        } else {
+            line.ascent + line.descent + leading
+        };
+        pitch * (n - last) as f64
+    };
+    (
+        line.baseline - line.ascent - first + shift,
+        line.baseline + line.descent - first + shift,
+    )
+}
+
 /// The most lines of a paragraph set beside `wrap` floats.
 const MAX_WRAPPED_LINES: usize = 10_000;
 
@@ -2213,9 +2230,13 @@ pub(super) fn break_page<'a>(
         run.bleed(k, y);
         let mut exclusions = floats.exclusions();
         exclusions.extend(run.bleeding());
-        y += run.wrap(k, y, &exclusions);
+        y += run.wrap(k, y, &exclusions, false);
+        // Then around the floats written in it or before it, which join
+        // the page with it (D-1778-1).
+        let joined = floats.len();
+        y += wrap_own(run, floats, notes, k, y, height - reserved);
         run.regrid(k, y);
-        let movable = exclusions.is_empty() && run.bleeds.is_empty();
+        let movable = exclusions.is_empty() && run.bleeds.is_empty() && floats.len() == joined;
         y += run.snap(k, y, movable);
         y += run.leaves[k].height();
         // A layout container's floats join the page beside the content
@@ -2369,6 +2390,194 @@ pub(super) fn break_page<'a>(
         y += floats.walk(run, k + 1, Walk::Through);
         k += 1;
     }
+}
+
+/// How often a `wrap` float is placed level with its anchor's line at the
+/// most: the lines above that wrap around it move that line, and the float
+/// follows it.
+const MAX_LEVEL_TRIES: usize = 5;
+
+/// Places the `wrap` floats that stand beside the paragraph whose first
+/// line is leaf `k`, the last read, `top` below the top of the body in one
+/// whose content may fill `space` (SPEC §7.7, D-1778-1), and breaks the
+/// paragraph around each in turn: a float is placed among the lines as the
+/// floats before it leave them, and stays there however the lines then
+/// break. Returns how far the paragraph moved down.
+fn wrap_own<'a>(
+    run: &mut Run<'a>,
+    floats: &mut FloatSet<'a>,
+    notes: &mut NoteSet<'a>,
+    k: usize,
+    top: Abs,
+    space: Abs,
+) -> Abs {
+    let flow: &'a Flow = run.flow;
+    let index = run.leaves[k].item;
+    let wraps = &flow.items[index].wraps;
+    if wraps.is_empty() || !run.main {
+        return Abs::zero();
+    }
+    let bleeds: Vec<_> = run.bleeding().collect();
+    let mut y = top;
+    for wrapped in wraps {
+        let float = &wrapped.float;
+        let (FloatPlace::Wrap(rules), Some((_, 0))) = (float.place, &run.leaves[k].line) else {
+            continue;
+        };
+        let left = space - floats.top - floats.bottom;
+        let space = space - notes.place(left - y, false).height;
+        floats.add(float, rules, k);
+        let placed = floats.at_line(float, rules)
+            && level_with_anchor(run, floats, rules, k, wrapped.at, y, space, &bleeds);
+        if !placed {
+            // A first line that finds no room beside the float moves the
+            // paragraph below it.
+            let Some(first) = line_at(run, k, 0, y) else {
+                continue;
+            };
+            if floats
+                .beside(rules, &first, y, space, &bleeds, &|_| true)
+                .is_none()
+            {
+                continue;
+            }
+            y += run.wrap(k, y, &around(floats, &bleeds), true);
+        }
+        notes.beside(&float.notes, k, index, wrapped.at);
+    }
+    y - top
+}
+
+/// Places the float last added to `floats` level with the line of the
+/// paragraph at leaf `k`, whose top is `top` below the top of the body,
+/// that holds its anchor, at `at` in the paragraph's text, and breaks the
+/// paragraph around it. The lines above that become shorter beside the
+/// float push the anchor down, so the float is placed again level with
+/// where it stands then, [`MAX_LEVEL_TRIES`] times at the most, and keeps
+/// the first of the places that left it nearest its anchor's line. Returns
+/// whether it was placed: not where its anchor is in the first line, which
+/// it is level with in any case, or where it does not fit.
+#[allow(clippy::too_many_arguments)]
+fn level_with_anchor<'a>(
+    run: &mut Run<'a>,
+    floats: &mut FloatSet<'a>,
+    rules: WrapRules,
+    k: usize,
+    at: usize,
+    top: Abs,
+    space: Abs,
+    bleeds: &[Exclusion],
+) -> bool {
+    let at = {
+        let Some((info, _)) = &run.leaves[k].line else {
+            return false;
+        };
+        // A float written straight after a word is on the word's line,
+        // though a line may break between them.
+        match info.shaped.text()[..at].chars().next_back() {
+            Some(c) if !c.is_whitespace() => at - c.len_utf8(),
+            _ => at,
+        }
+    };
+    let anchor = |run: &Run<'a>| {
+        let (info, _) = run.leaves[k].line.as_ref()?;
+        let n = (info.layout.lines.iter()).rposition(|l| l.range.start <= at)?;
+        line_at(run, k, n, top)
+    };
+    let Some(first) = anchor(run).filter(|line| line.leaf > k) else {
+        return false;
+    };
+    let item = run.leaves[k].item;
+    let whole: Vec<Placed> = (run.leaves[k..].iter())
+        .take_while(|l| l.item == item)
+        .cloned()
+        .collect();
+    let Some(slot) = whole[0].line.as_ref().map(|(info, _)| info.slot) else {
+        return false;
+    };
+    // Breaks the paragraph around the float level with `line`; returns how
+    // far the float's point is from its anchor's line then, and that line.
+    let mut attempt = |run: &mut Run<'a>, line: &LineAt| {
+        let end = (run.leaves[k..].iter())
+            .position(|l| l.item != item)
+            .map_or(run.leaves.len(), |n| k + n);
+        run.leaves.splice(k..end, whole.iter().cloned());
+        // Text beside the float keeps its narrowest line.
+        let fits = |floats: &[Exclusion]| {
+            let all: Vec<_> = floats.iter().chain(bleeds).copied().collect();
+            free(slot, &all, line.top, line.foot, true).is_some()
+        };
+        let point = floats.beside(rules, line, top, space, bleeds, &fits)?;
+        if run.wrap(k, top, &around(floats, bleeds), true) != Abs::zero() {
+            // The paragraph moved below the float, away from it.
+            run.leaves[k] = whole[0].clone();
+            floats.lift();
+            return None;
+        }
+        let now = anchor(run)?;
+        let off = (now.level.at(rules.point) - point).to_pt().abs();
+        Some((off, now))
+    };
+    let mut line = first;
+    let mut best: Option<(f64, LineAt)> = None;
+    // Whether the last try is the one kept.
+    let mut kept = false;
+    let (mut above, mut below) = (k, usize::MAX);
+    for _ in 0..MAX_LEVEL_TRIES {
+        let Some((off, now)) = attempt(run, &line) else {
+            kept = false;
+            break;
+        };
+        kept = best.is_none_or(|(least, _)| off < least - EPSILON);
+        if kept {
+            best = Some((off, line));
+        }
+        if off <= EPSILON || now.leaf == line.leaf {
+            break;
+        }
+        // Lines between which the float and its anchor meet: the float was
+        // above its anchor's line at `above`, and below it at `below`.
+        if now.leaf > line.leaf {
+            above = above.max(line.leaf);
+        } else {
+            below = below.min(line.leaf);
+        }
+        if below <= above + 1 {
+            break;
+        }
+        let next = if (above + 1..below).contains(&now.leaf) {
+            Some(now)
+        } else {
+            line_at(run, k, usize::midpoint(above, below) - k, top)
+        };
+        let Some(next) = next else { break };
+        line = next;
+    }
+    match best {
+        Some((_, line)) => kept || attempt(run, &line).is_some(),
+        None => false,
+    }
+}
+
+/// Line `n` of the paragraph whose first line is leaf `k` of `run`, `top`
+/// below the top of the body.
+fn line_at(run: &Run<'_>, k: usize, n: usize, top: Abs) -> Option<LineAt> {
+    let (info, _) = run.leaves[k].line.as_ref()?;
+    info.layout.lines.get(n)?;
+    let (from, to) = line_extent(&info.layout, info.leading, n);
+    Some(LineAt {
+        leaf: k + n,
+        top: top + from,
+        foot: top + to,
+        level: Level::line(info, n, top + from),
+    })
+}
+
+/// The spaces `floats` and the margin figures `bleeds` take from the text.
+fn around(floats: &FloatSet<'_>, bleeds: &[Exclusion]) -> Vec<Exclusion> {
+    let mut all = floats.exclusions();
+    all.extend(bleeds);
+    all
 }
 
 /// The floats layout container leaf `k`, the last read, hands back (SPEC
@@ -2855,16 +3064,66 @@ fn align_slide(
     })
 }
 
-/// Breaks and assembles a page; returns it with the run it read, the
-/// leaf of the run after the last whose boundary after it was read, and
-/// whether the page ends at a forced break before that leaf, which starts
-/// an item of the flow the page read nothing else of: the page read only
-/// the boundary before it (#1383).
-pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize, bool) {
-    let first = page.state == State::START
-        && page.queue.is_empty()
-        && page.floats.is_empty()
-        && !page.drops_start;
+/// A page broken, before it is assembled.
+struct Attempt<'a> {
+    run: Run<'a>,
+    notes: NoteSet<'a>,
+    floats: FloatSet<'a>,
+    found: Break,
+    /// Whether it is a page of floats alone.
+    float_page: bool,
+    /// The float that overflows such a page, and how far.
+    float_overflow: Option<(Span, Abs)>,
+    /// A float beside its paragraph level with a line after the page's end
+    /// ([`FloatSet::past`]).
+    past: Option<Location>,
+}
+
+/// What the attempts at a page before its last read of the flow, which the
+/// page depends on too.
+#[derive(Default)]
+struct Read {
+    /// The leaf of the flow after the last read.
+    stop: usize,
+    /// Whether they read what follows the flow's last leaf.
+    end: bool,
+    /// The layout containers they laid out ([`Run::dropped`]).
+    containers: Vec<(usize, Option<ContainerRead>)>,
+}
+
+impl Read {
+    /// Takes in what `run` read, up to its leaf `read`.
+    fn take(&mut self, run: Run<'_>, read: usize) {
+        match run.leaves.get(read) {
+            Some(leaf) => self.stop = self.stop.max(leaf.item + 1),
+            None => {
+                self.stop = run.flow.items.len();
+                self.end = true;
+            }
+        }
+        self.containers.extend(run.dropped);
+        for leaf in &run.leaves {
+            match &leaf.container {
+                Some(laid) => self.containers.push((leaf.item, laid.read)),
+                None => {
+                    if let Some(read) = leaf.blocked {
+                        self.containers.push((leaf.item, Some(read)));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Has `run` have read it too.
+    fn give(self, run: &mut Run<'_>) {
+        run.dropped.extend(self.containers);
+        run.before = (self.stop, self.end);
+    }
+}
+
+/// Breaks a page, the floats of `raised` no lower than the top of their
+/// paragraphs; `first` says whether it is the document's first.
+fn attempt<'a>(page: &'a PageRequest<'a>, raised: &[Location], first: bool) -> Attempt<'a> {
     let mut run = Run::new(page, page.flow, page.state.clone(), true);
     run.first = first;
     if page.note {
@@ -2875,7 +3134,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         run.note_first = Some(None);
     }
     let mut notes = NoteSet::new(page);
-    let mut floats = FloatSet::new(page);
+    let mut floats = FloatSet::new(page, raised);
     let height = page.region.height;
     // The notes of the floats placed as the page starts (D-80-4).
     floats.notes_since(0, &mut notes, 0);
@@ -2944,6 +3203,53 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             }
         }
     };
+    let past = floats.past(found.end);
+    Attempt {
+        run,
+        notes,
+        floats,
+        found,
+        float_page,
+        float_overflow,
+        past,
+    }
+}
+
+/// Breaks and assembles a page; returns it with the run it read, the
+/// leaf of the run after the last whose boundary after it was read, and
+/// whether the page ends at a forced break before that leaf, which starts
+/// an item of the flow the page read nothing else of: the page read only
+/// the boundary before it (#1383).
+pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize, bool) {
+    let first = page.state == State::START
+        && page.queue.is_empty()
+        && page.floats.is_empty()
+        && !page.drops_start;
+    // A float level with a line of its paragraph is placed before the page's
+    // end is known: where the page ends before that line, the page is broken
+    // again with the float at the top of its paragraph (SPEC §7.7,
+    // D-1778-1). Each is raised once, so this ends.
+    let mut raised: Vec<Location> = Vec::new();
+    let mut read = Read::default();
+    let attempt = loop {
+        let attempt = attempt(page, &raised, first);
+        let Some(past) = attempt.past.filter(|l| !raised.contains(l)) else {
+            break attempt;
+        };
+        read.take(attempt.run, attempt.found.read);
+        raised.push(past);
+    };
+    let Attempt {
+        mut run,
+        notes,
+        floats,
+        found,
+        float_page,
+        float_overflow,
+        ..
+    } = attempt;
+    let reread = !raised.is_empty();
+    read.give(&mut run);
     // Space moved above a block for a line the page does not hold goes.
     run.unsnap_after(found.end);
     let aligned = align_slide(&mut run, &found, &floats, first);
@@ -3137,6 +3443,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         slices: slices.into_iter().collect(),
     };
     let at_break = found.forced
+        && !reread
         && !float_page
         && found.end > 0
         && found.end == found.read

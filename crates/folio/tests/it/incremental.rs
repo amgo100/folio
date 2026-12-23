@@ -439,6 +439,58 @@ fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
     }
 }
 
+/// Figures beside their own paragraphs (SPEC §7.7, D-1778-1): the pages
+/// before an edit are reused, and every edit and style gives the pages a
+/// fresh cache does, a figure level with a line after its page's end
+/// included.
+#[test]
+fn figures_beside_their_paragraphs_are_as_a_fresh_cache_lays_them_out() {
+    let figure = "#figure(class: \"wrap\")[#rule()][Caption]";
+    let main = document(4)
+        .replace(
+            "Sentence 0 of paragraph 1 in",
+            &format!("{figure}Opening of"),
+        )
+        .replace("Sentence 7 of", &format!("Sentence{figure} 7 of"));
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    for rules in [
+        "figure.wrap { placement: wrap; }\n",
+        "figure.wrap { placement: wrap; wrap-align: anchor-line; }\n",
+        "figure.wrap { placement: wrap; wrap-align: anchor-line; align-point: center; }\n",
+        "figure.wrap { placement: wrap; wrap-align: anchor-line; align-point: baseline(caption); }\n",
+    ] {
+        world
+            .set_source("main.fsty", &format!("{SHEET}{rules}"))
+            .unwrap();
+        for word in [
+            "Sentence 3 of paragraph 2 in section 3",
+            "Sentence 1 of paragraph 0 in section 0",
+            "says little. Sentence 9",
+        ] {
+            let before = paginate(&world, &cache);
+            let at = find(&main, word).start;
+            for (from, to) in [
+                ("", "Some longer words come first. "),
+                ("Some longer words come first. ", ""),
+            ] {
+                world
+                    .edit_source("main.fol", at..at + from.len(), to)
+                    .unwrap();
+                let pages = paginate(&world, &cache);
+                assert_eq!(
+                    pages,
+                    paginate(&world, &folio::layout::PageCache::new()),
+                    "{rules} {word} {to:?}"
+                );
+                if from.is_empty() && word.ends_with("section 3") {
+                    assert_eq!(pages.hashes[0], before.hashes[0], "{rules}");
+                }
+            }
+        }
+    }
+}
+
 /// A heading or list item at a file's top level that uses none of the
 /// file's variables is evaluated by a query of its own (#622): a word
 /// edited in another paragraph re-evaluates the file, but not the items

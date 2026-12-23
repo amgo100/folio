@@ -1053,6 +1053,7 @@ mod tests {
                     stack: EcoVec::new(),
                     inside: Boundary::default(),
                     floats,
+                    wraps: EcoVec::new(),
                     beside: EcoVec::new(),
                     clears: false,
                     blank: None,
@@ -1084,6 +1085,7 @@ mod tests {
             head: Default::default(),
             body: Abs::zero(),
             notes: EcoVec::new(),
+            no_part: None,
         })
     }
 
