@@ -117,7 +117,17 @@ impl Check {
     /// Checks an XML part that is copied: its relationships and its markup.
     pub(crate) fn part(&self, part: &TemplatePart) -> Result<(), TemplateError> {
         check_rels(part)?;
-        self.markup(part, false)
+        self.xml(part, false)
+    }
+
+    /// Checks a part's markup, and what it names if it is an SVG drawing
+    /// under another name.
+    fn xml(&self, part: &TemplatePart, inner: bool) -> Result<(), TemplateError> {
+        self.markup(part, inner)?;
+        match self.is_svg(part)? {
+            true => self.svg(part),
+            false => Ok(()),
+        }
     }
 
     /// Checks an image that is copied: its relationships, and what it names
@@ -128,6 +138,12 @@ impl Check {
         // Markup, or text that starts with a mark of its encoding, which no
         // picture of pixels does.
         let marks: [&[u8]; 5] = [b"<", b"\xEF\xBB\xBF", b"\xFF\xFE", b"\xFE\xFF", b"\x00<"];
+        // A compressed drawing is not read; compressed metafiles hold no
+        // address.
+        let name = part.name.to_ascii_lowercase();
+        if start.starts_with(b"\x1F\x8B") && !name.ends_with(".emz") && !name.ends_with(".wmz") {
+            return Err(TemplateError::Malformed(part.name.clone()));
+        }
         match marks.iter().any(|mark| start.starts_with(mark)) {
             true => self.svg(part),
             false => Ok(()),
@@ -266,12 +282,7 @@ impl Check {
                             ..inner
                         })?;
                     }
-                    Some("xml") => {
-                        self.markup(&inner, true)?;
-                        if self.is_svg(&inner)? {
-                            self.svg(&inner)?;
-                        }
-                    }
+                    Some("xml") => self.xml(&inner, true)?,
                     Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "emf")
                     | Some("wmf" | "svg") => self.image(&inner)?,
                     _ if name.ends_with('/') => {}
@@ -334,9 +345,20 @@ fn check_encoding(
 /// write. Where the drawing uses one is checked there.
 fn plain_doctype(kind: &str) -> bool {
     let (outer, inner) = kind.split_once('[').unwrap_or((kind, ""));
-    let own = !outer.contains("://") || outer.contains("\"http://www.w3.org/");
-    let named = outer.contains("SYSTEM") || outer.contains("PUBLIC");
-    (own && (!named || outer.contains("\"http://www.w3.org/")))
+    // The last text in quotation marks is the file's address.
+    let mut literals = Vec::new();
+    let mut rest = outer;
+    while let Some(at) = rest.find(['"', '\'']) {
+        let mark = &rest[at..=at];
+        let (literal, after) = rest[at + 1..]
+            .split_once(mark)
+            .unwrap_or((&rest[at + 1..], ""));
+        literals.push(literal);
+        rest = after;
+    }
+    literals
+        .last()
+        .is_none_or(|address| address.starts_with("http://www.w3.org/"))
         && ["<!ATTLIST", "SYSTEM", "PUBLIC", "%"]
             .iter()
             .all(|word| !inner.contains(word))
@@ -391,7 +413,7 @@ fn css_address(style: &str) -> Option<String> {
             .take(ADDRESS)
             .take_while(|c| !matches!(c, ')' | '"' | '\''))
             .collect();
-        leads_out(&address).then_some(address)
+        (leads_out(&address) || holds_drawing(&address)).then_some(address)
     })
 }
 
@@ -618,7 +640,7 @@ impl Open {
         self.within[0] > 0
     }
 
-    /// The readings of the text that hold the place ([`Field::codes`]).
+    /// The readings of the text that hold the place ([`READINGS`]).
     fn readings(&self) -> [bool; READINGS] {
         [true, self.within[1] == 0, self.within[2] == 0]
     }
@@ -660,6 +682,11 @@ impl Cx<'_> {
         let mut mark = None;
         for attribute in start.attributes().with_checks(false) {
             let attribute = attribute.map_err(|_| malformed())?;
+            // A namespace is compared as it is written, so one written with
+            // references would not be known.
+            if attribute.key.as_namespace_binding().is_some() && attribute.value.contains('&') {
+                return Err(malformed());
+            }
             let value = attribute
                 .normalized_value(XmlVersion::Implicit1_0)
                 .map_err(|_| malformed())?;
@@ -725,7 +752,7 @@ impl Cx<'_> {
                 .mark(mark.as_deref().unwrap_or_default(), readings)
                 .map_err(refuse)?;
         } else if element.is(TEXT_BOX) {
-            fields.stories.push(fields.open.len());
+            fields.enter_story();
         } else if element.space == Space::Word {
             match element.name.as_str() {
                 "p" | "tab" | "ptab" | "br" | "cr" => fields.add(' ', readings),
@@ -769,94 +796,112 @@ const READINGS: usize = 3;
 /// A field whose end has not been read.
 #[derive(Default)]
 struct Field {
-    /// Its code, in each reading.
-    codes: [String; READINGS],
-    /// The readings that hold its start; in the others it is no field.
-    starts: [bool; READINGS],
-    /// The readings in which its result has started, whose plain text and
-    /// objects are not its code.
-    result: [bool; READINGS],
+    code: String,
+    /// Whether its result has started, whose plain text and objects are not
+    /// its code.
+    result: bool,
 }
 
-impl Field {
-    /// Checks its code in the readings that hold its start.
-    fn check(&self) -> Result<(), String> {
-        let codes = self.codes.iter().zip(self.starts);
-        codes
-            .filter(|(_, starts)| *starts)
-            .try_for_each(|(code, _)| check_code(code))
-    }
-}
-
-/// The fields being read, outermost first.
+/// The fields of one reading of a part.
 #[derive(Default)]
-struct Fields {
+struct Reading {
+    /// The fields being read, outermost first.
     open: Vec<Field>,
-    /// For each text box being read, how many fields stand open around it.
+    /// For each text box being read, how many fields stand open around it,
+    /// which its own do not touch.
     stories: Vec<usize>,
-    /// The text of the element being read.
-    pending: String,
 }
 
-impl Fields {
-    /// The fields around the text box being read, which its own do not
-    /// touch.
-    fn base(&self) -> usize {
-        self.stories.last().copied().unwrap_or(0)
-    }
-
+impl Reading {
     /// The innermost field open in the text being read.
     fn innermost(&mut self) -> Option<&mut Field> {
-        let base = self.base();
+        let base = self.stories.last().copied().unwrap_or(0);
         self.open[base..].last_mut()
     }
 
     /// Puts a character in the innermost field's code.
-    fn add(&mut self, c: char, readings: [bool; READINGS]) {
-        let Some(field) = self.innermost() else {
-            return;
-        };
-        for (i, code) in field.codes.iter_mut().enumerate() {
-            if readings[i] && !field.result[i] && !code.ends_with(c) {
-                code.push(c);
-            }
+    fn add(&mut self, c: char) {
+        if let Some(field) = self.innermost()
+            && !field.result
+            && !field.code.ends_with(c)
+        {
+            field.code.push(c);
         }
     }
 
     /// Reads a `w:fldChar`.
-    fn mark(&mut self, mark: &str, readings: [bool; READINGS]) -> Result<(), String> {
+    fn mark(&mut self, mark: &str) -> Result<(), String> {
         match mark {
             "begin" => {
-                self.add(OBJECT, readings);
-                self.open.push(Field {
-                    starts: readings,
-                    ..Field::default()
-                });
+                self.add(OBJECT);
+                self.open.push(Field::default());
             }
             "separate" => {
-                if let Some(field) = self.innermost() {
-                    let first = field.result == [false; READINGS];
-                    for (result, holds) in field.result.iter_mut().zip(readings) {
-                        *result |= holds;
-                    }
-                    if first {
-                        field.check()?;
-                    }
+                if let Some(field) = self.innermost()
+                    && !std::mem::replace(&mut field.result, true)
+                {
+                    check_code(&field.code)?;
                 }
             }
             "end" => {
-                // An end that a reading lacks ends no field that starts in
-                // that reading.
-                let ends = |f: &mut Field| (0..READINGS).all(|i| readings[i] || !f.starts[i]);
-                if self.innermost().is_some_and(ends)
+                if self.innermost().is_some()
                     && let Some(field) = self.open.pop()
                 {
-                    field.check()?;
+                    check_code(&field.code)?;
                 }
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// Reads an element's text: `code` where it is one of a field's code,
+    /// else plain text, which is code before a field's result.
+    fn text(&mut self, text: &str, code: bool) {
+        if self.innermost().is_none() && code {
+            // Code whose field's start is missing.
+            self.open.push(Field {
+                result: true,
+                ..Field::default()
+            });
+        }
+        if let Some(field) = self.innermost()
+            && (code || !field.result)
+        {
+            field.code.push_str(text);
+        }
+    }
+
+    /// Ends the text box being read, and the fields left open in it.
+    fn leave_story(&mut self) -> Result<(), String> {
+        let base = self.stories.pop().unwrap_or(0).min(self.open.len());
+        self.open
+            .drain(base..)
+            .try_for_each(|field| check_code(&field.code))
+    }
+}
+
+/// The fields of a part, in each reading of it.
+#[derive(Default)]
+struct Fields {
+    readings: [Reading; READINGS],
+    /// The text of the element being read.
+    pending: String,
+}
+
+impl Fields {
+    /// The readings that `held` says hold a place.
+    fn held(&mut self, held: [bool; READINGS]) -> impl Iterator<Item = &mut Reading> {
+        let readings = self.readings.iter_mut().zip(held);
+        readings.filter_map(|(reading, held)| held.then_some(reading))
+    }
+
+    fn add(&mut self, c: char, held: [bool; READINGS]) {
+        self.held(held).for_each(|reading| reading.add(c));
+    }
+
+    fn mark(&mut self, mark: &str, held: [bool; READINGS]) -> Result<(), String> {
+        self.held(held).try_for_each(|reading| reading.mark(mark))
     }
 
     /// Reads a piece of an element's text.
@@ -866,49 +911,37 @@ impl Fields {
         }
     }
 
-    /// Ends an element of text, which is code where it is an element of a
-    /// field's code, or where plain text stands before the field's result.
+    /// Ends an element of text.
     fn end_text(&mut self, open: &Open, element: &Element) {
         let Some(code) = element.code() else {
             return;
         };
         let text = std::mem::take(&mut self.pending);
-        let mut readings = open.readings();
-        readings[1] &= !element.name.starts_with("del");
-        if self.innermost().is_none() && code {
-            // Code whose field's start is missing.
-            self.open.push(Field {
-                starts: [true; READINGS],
-                result: [true; READINGS],
-                ..Field::default()
-            });
-        }
-        let Some(field) = self.innermost() else {
-            return;
-        };
+        let mut held = open.readings();
+        held[1] &= !element.name.starts_with("del");
         let kept = text.trim();
         let text = match element.preserve || kept.len() == text.len() {
             true => text,
             false => format!("{LOOSE_SPACE}{kept}{LOOSE_SPACE}"),
         };
-        for (i, held) in field.codes.iter_mut().enumerate() {
-            if readings[i] && (code || !field.result[i]) {
-                held.push_str(&text);
-            }
+        self.held(held)
+            .for_each(|reading| reading.text(&text, code));
+    }
+
+    fn enter_story(&mut self) {
+        for reading in &mut self.readings {
+            reading.stories.push(reading.open.len());
         }
     }
 
-    /// Ends the text box being read, and the fields left open in it.
     fn leave_story(&mut self) -> Result<(), String> {
-        let base = self.stories.pop().unwrap_or(0);
-        self.open
-            .drain(base.min(self.open.len())..)
-            .try_for_each(|field| field.check())
+        self.readings.iter_mut().try_for_each(Reading::leave_story)
     }
 
     /// Checks the fields left open at the part's end.
     fn finish(&self) -> Result<(), String> {
-        self.open.iter().try_for_each(Field::check)
+        let mut open = self.readings.iter().flat_map(|reading| &reading.open);
+        open.try_for_each(|field| check_code(&field.code))
     }
 }
 
@@ -1149,6 +1182,12 @@ mod tests {
             format!("<w:del>{SEPARATE}</w:del>{whole}"),
             format!("<w:del>{SEPARATE}</w:del><w:r><w:t>LINK x</w:t></w:r>"),
             format!("{a}<w:del>{END}</w:del>{b}"),
+            format!(
+                "<w:del>{}{BEGIN}{}</w:del>{}<w:del>{END}</w:del>",
+                instr("Q"),
+                instr("Z"),
+                instr("LINK x")
+            ),
             // In another field, and beside a text box with stray marks.
             format!("{}{BEGIN}{whole}{SEPARATE}{END}", instr("IF 1 = 1 ")),
             format!("<w:r><w:txbxContent>{SEPARATE}{END}</w:txbxContent></w:r>{whole}"),
@@ -1234,6 +1273,14 @@ mod tests {
         ] {
             assert!(refusal(bad).is_some(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_namespace_or_a_name_hides_nothing() {
+        let hidden = HEAD.replace("2006/main", "2006/m&#97;in");
+        assert!(check_part(&part(&format!("{hidden}</w:hdr>"), &[]), Limits::default()).is_err());
+        let svg = r#"<svg><image href="http://a.org/x.png"/></svg>"#;
+        assert!(check_part(&part(svg, &[]), Limits::default()).is_err());
     }
 
     #[test]
@@ -1376,6 +1423,7 @@ mod tests {
             r##"<image href="#a"><animate values="#a;http://a.org/x"/></image>"##,
             "<style>a { fill: url&#40;http://a.org/x) }</style>",
             r"<style>a { fill: \75 r\l(http://a.org/x) }</style>",
+            r#"<path style="fill: url(data:image/svg+xml;base64,AAAA)"/>"#,
             "<style>a { fill: image-set('http://a.org/x' 1x) }</style>",
             r#"<g xml:base="http://a.org/"><image href="x.png"/></g>"#,
         ] {
@@ -1394,6 +1442,7 @@ mod tests {
             r#"<?xml version="1.0" encoding="utf-7"?><svg/>"#,
             "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><svg>\u{e9}</svg>",
             r#"<!DOCTYPE svg SYSTEM "http://a.org/x.dtd"><svg/>"#,
+            r#"<!DOCTYPE svg PUBLIC "http://www.w3.org/x" 'http://a.org/x.dtd'><svg/>"#,
             r#"<!DOCTYPE svg [<!ATTLIST image href CDATA "http://a.org/x.png">]><svg/>"#,
             r#"<!DOCTYPE svg [<!ENTITY % p SYSTEM "http://a.org/x">%p;]><svg/>"#,
         ] {
@@ -1402,6 +1451,11 @@ mod tests {
                 Err(TemplateError::Malformed(_))
             ));
         }
+        let mut packed = part("", &[]);
+        packed.bytes = b"\x1F\x8B\x08".to_vec();
+        assert!(Check::new(Limits::default()).image(&packed).is_err());
+        packed.name = "word/media/image1.emz".into();
+        assert_eq!(Check::new(Limits::default()).image(&packed), Ok(()));
         // As Illustrator writes one, and an older program.
         for svg in [
             r#"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [<!ENTITY ai "http://ns.adobe.com/AdobeIllustrator/10.0/">]><svg xmlns:i="&ai;"><foreignObject requiredExtensions="&ai;"/></svg>"#,
