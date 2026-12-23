@@ -2627,7 +2627,7 @@ mod tests {
         assert_eq!(hash_of(&many), hash_of(&pushed));
         // A long string has the same hash inside a value being hashed and
         // on its own.
-        TEXTS.with_borrow(|(running, texts)| assert!(*running == 0 && texts.is_empty()));
+        TEXTS.with_borrow(|texts| assert!(texts.running == 0 && texts.kept.is_empty()));
         assert_eq!(hash_of(&long()), hash_of(&long()));
         assert_ne!(
             hash_of(&long()),
