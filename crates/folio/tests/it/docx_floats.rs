@@ -616,6 +616,37 @@ fn a_wrap_float_is_spaced_in_its_box_as_layout_spaces_it() {
     assert_eq!(twips(caption, "w:after=\""), 60, "{caption}");
 }
 
+/// A label on a figure without a caption is a bookmark around its picture,
+/// which is spaced as one without a label is; a figure with a frame
+/// loses only the space around it.
+#[test]
+fn a_labelled_or_padded_wrap_float_keeps_its_spaces() {
+    let boxed = |figure: &str, style: &str| {
+        let text = format!("Its own text. Here{figure} and on.\n\nSee it.\n");
+        let style = format!("figure {{ placement: wrap; {style} }}\ndoc {{ leading: 6pt; }}\n");
+        let (xml, _) = compile(&world(&style, &text));
+        let from = xml.find("<w:txbxContent>").unwrap();
+        xml[from..xml.find("</w:txbxContent>").unwrap()].to_owned()
+    };
+    let figure = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 30mm)]";
+    let spacing = |xml: &str| {
+        let from = &xml[xml.find("<w:spacing ").expect(xml)..];
+        from[..from.find("/>").unwrap()].to_owned()
+    };
+    let plain = boxed(figure, "");
+    let labelled = boxed(&format!("{figure}<box>"), "");
+    assert!(labelled.contains("<w:bookmarkStart"), "{labelled}");
+    assert!(plain.contains("w:before=\"60\""), "{plain}");
+    assert_eq!(spacing(&labelled), spacing(&plain));
+    // The border's own space is all that stands above and below the picture.
+    let framed = boxed(
+        figure,
+        "border: 0.5pt solid #000000; padding: 10pt; space-before: 12pt; space-after: 12pt;",
+    );
+    assert!(spacing(&framed).contains("w:before=\"0\""), "{framed}");
+    assert!(spacing(&framed).contains("w:after=\"0\""), "{framed}");
+}
+
 /// A paragraph with no room beside its figures stands below them, which stand
 /// at its top: they are not raised from its first line.
 #[test]

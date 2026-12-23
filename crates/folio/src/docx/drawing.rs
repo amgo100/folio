@@ -417,6 +417,9 @@ pub(super) struct Float {
     pub(super) kind: FloatKind,
     /// The space before and after its block, which the text keeps from it.
     pub(super) space: (Abs, Abs),
+    /// Whether it or a block in it has a border, a background or padding
+    /// ([`has_frame`]).
+    pub(super) framed: bool,
     /// The frame of its text box, for a rounded block's (#1630).
     pub(super) look: Option<Box<folio_ooxml::docx::drawing::BoxLook>>,
 }
@@ -595,6 +598,24 @@ pub(super) fn word_line(
     }
 }
 
+/// Whether `block` or a block in it has a border, a background or padding,
+/// which Word draws around its paragraphs or keeps in their spaces.
+pub(super) fn has_frame(
+    props: &folio_core::style::Properties,
+    block: &folio_core::text::TextBlock,
+) -> bool {
+    use folio_core::text::TextFlow;
+    let boxed = folio_core::layout::BlockBox::for_office(&block.style, props, block.span);
+    let sides = [&boxed.border.top, &boxed.border.bottom];
+    boxed.background.is_some()
+        || sides.iter().any(|side| side.is_some())
+        || boxed.padding.top + boxed.padding.bottom > Abs::zero()
+        || block.children.iter().any(|child| match child {
+            TextFlow::Block(inner) => has_frame(props, inner),
+            _ => false,
+        })
+}
+
 /// Where a paragraph of a float's text box stands in Word: its first line's
 /// top and its last line's foot below the top of the float.
 type Stands = (Abs, Abs);
@@ -612,7 +633,8 @@ type Stands = (Abs, Abs);
 /// first line has more above its text in Word than in layout.
 ///
 /// A box with more than its pictures and one paragraph of text loses the
-/// spaces at its ends alone.
+/// spaces at its ends alone. One with a frame loses only the float's own
+/// ([`unspace_framed`]).
 pub(super) fn space_box(
     cx: &super::Cx<'_>,
     pages: &folio_core::layout::Pages,
@@ -654,6 +676,27 @@ pub(super) fn space_box(
     (stands.first()).map_or(Abs::zero(), |(top, _)| (-*top).max(Abs::zero()))
 }
 
+/// Takes the space around `float` from the first and last of `blocks`, its
+/// paragraphs in its text box, and leaves the rest of their spaces, which can
+/// hold the padding of its frame. `spaces` reads a paragraph's spaces before
+/// and after as Word will have them, in twentieths of a point.
+pub(super) fn unspace_framed(
+    float: &Float,
+    blocks: &mut [folio_ooxml::docx::Block],
+    spaces: &dyn Fn(&folio_ooxml::docx::Paragraph) -> (u32, u32),
+) {
+    use folio_ooxml::docx::Block;
+    let twips = super::styles::twips;
+    if let Some(Block::Paragraph(first)) = blocks.first_mut() {
+        let left = spaces(first).0.saturating_sub(twips(float.space.0));
+        first.format.space_before = Some(left);
+    }
+    if let Some(Block::Paragraph(last)) = blocks.last_mut() {
+        let left = spaces(last).1.saturating_sub(twips(float.space.1));
+        last.format.space_after = Some(left);
+    }
+}
+
 /// Where each of `blocks` stands, for [`space_box`]: `None` where layout
 /// does not tell.
 fn stands(
@@ -693,7 +736,7 @@ fn stands(
         })
     }
     // The paragraph of the text stage each block is of, with the ascent and
-    // descent of its first line.
+    // descent of its lines.
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
     let lines = folio_core::layout::lines(cx.db, pass).as_ref()?;
@@ -701,19 +744,28 @@ fn stands(
     for draft in float.drafts.clone() {
         let at = cx.sections.block_of.get(draft)?.checked_sub(start)?;
         let index = floats.inside.get(&draft)?;
-        let first = lines.paragraphs.get(*index)?.lines.first()?;
+        // A caption breaks elsewhere in its float: the lines without what
+        // is taller than its text.
+        let lines = &lines.paragraphs.get(*index)?.lines;
+        let ascent = lines.iter().map(|l| l.ascent).reduce(Abs::min)?;
+        let descent = lines.iter().map(|l| l.descent).reduce(Abs::min)?;
         let location = cx.collected.paragraphs.get(*index)?.location;
         let slot = paragraphs.get_mut(at)?;
         if slot.is_some() {
             return None;
         }
-        *slot = Some((location, first.ascent, first.descent));
+        *slot = Some((location, ascent, descent));
     }
     let picture = |block: &Block| {
-        matches!(block, Block::Paragraph(p) if matches!(
-            p.content.as_slice(),
-            [Inline::Picture(_) | Inline::FormattedPicture(..) | Inline::Drawing(_)]
-        ))
+        let Block::Paragraph(paragraph) = block else {
+            return false;
+        };
+        // A label is a bookmark around it.
+        let mut content = (paragraph.content.iter()).filter(|i| !matches!(i, Inline::Mark(_)));
+        matches!(
+            content.next(),
+            Some(Inline::Picture(_) | Inline::FormattedPicture(..) | Inline::Drawing(_))
+        ) && content.next().is_none()
     };
     let pictures: HashSet<Location> = (blocks.iter().zip(&paragraphs))
         .filter(|(block, _)| picture(block))
@@ -725,12 +777,14 @@ fn stands(
     let boxed = outermost(&pages.pages.get(place.page)?.fragment, float.location)?;
     let mut text = Vec::new();
     baselines(boxed, Abs::zero(), &pictures, &mut text);
-    // Not those of raised and lowered text, which is smaller.
-    let size = text
-        .iter()
-        .map(|(_, size)| *size)
-        .fold(Abs::zero(), Abs::max);
-    text.retain(|(_, s)| *s >= size * 0.9);
+    // Not those of raised and lowered text, beside larger text less than a
+    // line above or below it.
+    let all = text.clone();
+    text.retain(|(y, size)| {
+        !all.iter().any(|(other, larger)| {
+            *larger > *size * 1.1 && (*other - *y).to_pt().abs() < larger.to_pt() * 0.6
+        })
+    });
     let laid = places(pages, &pictures);
     let mut found = Vec::new();
     for (block, paragraph) in blocks.iter().zip(&paragraphs) {

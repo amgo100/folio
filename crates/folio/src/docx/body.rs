@@ -652,6 +652,7 @@ impl<'a> Cx<'a> {
                     drafts: start..end,
                     kind,
                     space,
+                    framed: drawing::has_frame(self.props, block),
                     look: None,
                 });
             }
@@ -3945,6 +3946,16 @@ fn anchor_floats(
         // Its blocks in its text box, and how far above its top that starts.
         let mut content = body[blocks.clone()].to_vec();
         let lifted = match float.kind {
+            FloatKind::Wrap { .. } if float.framed => {
+                let spaces = |paragraph: &Paragraph| {
+                    let read = |get: fn(&ParagraphFormat) -> Option<u32>| {
+                        super::backdrop::in_word(paragraph, styles, template, get).unwrap_or(0)
+                    };
+                    (read(|f| f.space_before), read(|f| f.space_after))
+                };
+                drawing::unspace_framed(float, &mut content, &spaces);
+                Abs::zero()
+            }
             FloatKind::Wrap { .. } => {
                 let float = (float, &place);
                 let start = blocks.start;
@@ -4000,12 +4011,13 @@ fn anchor_floats(
                     (Some((_, _, Some((offset, _)))), ..) => {
                         Position::Offset(Relative::Line, emu(offset - lifted))
                     }
-                    (Some((_, _, None)), ..) => Position::Offset(Relative::Paragraph, 0),
-                    (None, true, _) => {
-                        Position::Offset(Relative::Margin, emu(place.at.y.max(Abs::zero())))
-                    }
-                    (None, false, true) => Position::Offset(Relative::Line, 0),
-                    (None, false, false) => Position::Offset(Relative::Paragraph, 0),
+                    (Some((_, _, None)), ..) => Position::Offset(Relative::Paragraph, emu(-lifted)),
+                    (None, true, _) => Position::Offset(
+                        Relative::Margin,
+                        emu(place.at.y.max(Abs::zero()) - lifted),
+                    ),
+                    (None, false, true) => Position::Offset(Relative::Line, emu(-lifted)),
+                    (None, false, false) => Position::Offset(Relative::Paragraph, emu(-lifted)),
                 };
                 // The lines of its paragraph above it keep the gap too, not
                 // the text above the paragraph.
