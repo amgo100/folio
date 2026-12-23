@@ -769,3 +769,21 @@ fn hung_marks_stand_in_words_margin() {
     assert_eq!(reported(Target::Docx), [(true, "paragraph".to_owned())]);
     assert_eq!(reported(Target::Pptx), [(false, "exam.part".to_owned())]);
 }
+
+#[test]
+fn a_mark_scheme_answer_that_ends_its_part_holds_no_space_at_its_foot() {
+    // #1891: on Folio's pages a part is set in a cell of its own, which
+    // drops the space below the last paragraph; in Word it is not, and
+    // every answer takes the one frame of the main style. The padding is
+    // 4.4pt, of which half the leading of a line is above the text.
+    let world = project("acceptance");
+    let built = build(&world, "markscheme");
+    let styles = built.part("word/styles.xml");
+    let answer = style_of(styles, "Answer");
+    let (_, bottom) = answer.split_once("<w:bottom ").unwrap();
+    assert!(bottom.contains("w:space=\"2\""), "{answer}");
+    for id in ["Answer2", "Answer3", "MarkerNote"] {
+        let style = style_of(styles, id);
+        assert!(!style.contains("<w:pBdr>"), "{style}");
+    }
+}
