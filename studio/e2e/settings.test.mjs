@@ -65,6 +65,7 @@ test("settings change folio.toml through a form", { skip }, async () => {
   const counters = dialog.getByLabel("paper: shared counters");
   const box = dialog.locator('[data-key="group:paper:notes"]');
   await counters.fill("question, part, figure");
+  await box.scrollIntoViewIfNeeded();
   const at = await steadyBox(box);
   await window.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await window.mouse.down();
@@ -94,6 +95,7 @@ test("settings change folio.toml through a form", { skip }, async () => {
   const joined = "paper: exam markscheme notes / question part figure";
   const left = "paper: exam markscheme / question part figure";
   await dialog.getByLabel("Language").fill("not a tag");
+  await box.scrollIntoViewIfNeeded();
   const to = await steadyBox(box);
   await window.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
   await window.mouse.down();

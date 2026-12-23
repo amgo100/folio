@@ -65,15 +65,12 @@ export const bytes = (s) => Buffer.byteLength(s);
 /**
  * Where `locator` stands once it has stopped moving: a panel drawn again
  * between finding an element and measuring it gives no box, and one still
- * being placed gives a box the pointer would then miss. It is scrolled into
- * view each time, as a panel drawn again may take the element that
- * `scrollIntoViewIfNeeded` would then fail on.
+ * being placed gives a box the pointer would then miss.
  */
 export async function steadyBox(locator) {
   let last = null;
   for (const end = Date.now() + 10_000; Date.now() < end;) {
     await locator.waitFor();
-    await locator.evaluate((element) => element.scrollIntoView({ block: "nearest", inline: "nearest" }));
     const box = await locator.boundingBox();
     if (box && JSON.stringify(box) === JSON.stringify(last)) return box;
     last = box;
