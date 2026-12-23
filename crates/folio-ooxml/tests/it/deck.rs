@@ -47,6 +47,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .collect(),
         shrink: None,
         columns: None,
+        grows: false,
         anchor: None,
     }
 }
@@ -225,6 +226,7 @@ fn deck() -> Deck {
                 line_reduction: 10_000,
             }),
             columns: None,
+            grows: false,
             anchor: None,
         },
     });

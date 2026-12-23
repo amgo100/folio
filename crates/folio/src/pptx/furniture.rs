@@ -119,6 +119,7 @@ pub(super) fn apply(
                     }],
                     shrink: None,
                     columns: None,
+                    grows: false,
                     // Centred in its box by the box's own body properties.
                     anchor: None,
                 },
