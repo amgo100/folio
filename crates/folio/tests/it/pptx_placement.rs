@@ -236,8 +236,9 @@ fn paragraphs_keep_the_space_between_them() {
         points.split('"').next()?.parse().ok()
     });
     let common = common.expect("the master's space between paragraphs");
-    // 8pt and the leading of 0.65em, which PowerPoint's lines do not have.
-    assert!((1500..=1530).contains(&common), "{common}");
+    // 8pt and the leading of 0.65em, which PowerPoint's lines do not have,
+    // and the 1.9pt that this font's lines are taller in layout (#1960).
+    assert!((1690..=1710).contains(&common), "{common}");
     let own = space_before(body, "Apart").expect("a space of its own");
     assert!(own >= common + 2000, "{own} against {common}");
 }
@@ -2001,4 +2002,47 @@ fn the_first_slide_is_placed_as_the_slides_after_it() {
             assert_eq!(placed(&slides[0]), placed(&slides[1]), "{styles}: {body}");
         }
     }
+}
+
+/// The space above most paragraphs of the body, the master's, in points.
+fn common_space(world: &World) -> f64 {
+    let master = parts(world, "ppt/slideMasters/slideMaster").remove(0);
+    let styles = master.split("<p:bodyStyle>").nth(1).unwrap();
+    let points = styles.split("<a:spcBef><a:spcPts val=\"").nth(1);
+    let points = points.expect("the master's space between paragraphs");
+    points.split('"').next().unwrap().parse::<f64>().unwrap() / 100.0
+}
+
+#[test]
+fn list_items_stand_as_far_apart_as_in_the_pdf() {
+    // A line of 20pt text takes 24pt in PowerPoint; layout's are 20pt tall in
+    // STIX Two Text and 27.4pt in Source Serif 4. The space above an item is
+    // what is left of layout's distance (#1960), also in a deck without
+    // anything placed beside text.
+    let items = "  = Title\n\n  - One\n  - Two\n  - Three\n";
+    for font in ["STIX Two Text", "Source Serif 4"] {
+        let styles = format!(
+            "doc {{ font: \"{font}\"; }}\nslide-master \"M\" {{ body {{ font-size: 20pt; }} }}\n"
+        );
+        for beside in ["", TABLE] {
+            let world = world(&styles, &format!("{items}\n{beside}"));
+            let apart = baseline(&world, "Three") - baseline(&world, "Two");
+            let space = common_space(&world);
+            assert!((24.0 + space - apart).abs() < 0.1, "{space} for {apart}");
+        }
+    }
+}
+
+#[test]
+fn lines_closer_than_powerpoints_have_no_space_between() {
+    let world = world(
+        "doc { font: \"STIX Two Text\"; }\n\
+         paragraph { leading: 0pt; space-before: 0pt; space-after: 0pt; }\n",
+        "  = Title\n\n  First\n\n  Second\n\n  Third\n",
+    );
+    let slide = slides(&world).remove(0);
+    assert!(!shape(&slide, "Second").contains("spcBef"), "{slide}");
+    let master = parts(&world, "ppt/slideMasters/slideMaster").remove(0);
+    let styles = master.split("<p:bodyStyle>").nth(1).unwrap();
+    assert!(!styles.contains("spcBef"), "{styles}");
 }
