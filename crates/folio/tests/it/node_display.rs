@@ -28,6 +28,11 @@ const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
 /// A paper whose stylesheet adds `rules` to `template`, and the key, which
 /// does not.
 fn world_of(template: &str, rules: &str, content: &str) -> World {
+    world_using("", template, rules, content)
+}
+
+/// [`world_of`], with the tables `more` at the end of its manifest.
+fn world_using(more: &str, template: &str, rules: &str, content: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.paper]\ntargets = [\"pdf\", \"docx\", \"pptx\", \"live\"]\n\
@@ -35,7 +40,8 @@ fn world_of(template: &str, rules: &str, content: &str) -> World {
                     [variants.key]\ntargets = [\"pdf\"]\n\n\
                     [numbering-groups.sheet]\nvariants = [\"paper\", \"key\"]\n\
                     shared-counters = [\"figure\"]\n";
-    let mut world = World::new(manifest).unwrap();
+    let manifest = format!("{manifest}{more}");
+    let mut world = World::new(&manifest).unwrap();
     world
         .set_source("main.fsty", &format!("{PAGE}{template}"))
         .unwrap();
@@ -179,6 +185,114 @@ fn a_hidden_node_keeps_its_room_and_shows_nothing() {
             assert_same_place(&world, word);
         }
         assert!(!pages(&world, "paper").spaces.is_empty(), "{template}");
+    }
+}
+
+/// Templates whose own parts stand around what an element holds, with the
+/// rules that style them.
+const AROUND: [(&str, &str); 11] = [
+    ("body: slot(stem) slot(answer);", ""),
+    (
+        "body: stack(grid(\"SECRET1\", slot(stem) slot(answer), columns: 8mm 1fr)) \
+         box(\"SECRETTOTAL\");",
+        "",
+    ),
+    (
+        "body: box(\"SECRETTOP\") grid(slot(stem), slot(answer), columns: 1fr 1fr);",
+        "",
+    ),
+    ("header: \"SECRETHEAD\"; body: slot(stem) slot(answer);", ""),
+    (
+        "body: slot(stem) row(slot(answer), field(verdict)) rule();",
+        "",
+    ),
+    ("body: slot(stem) field(law) field(verdict);", ""),
+    (
+        "body: box(slot(stem) slot(answer));",
+        "task > box { border: 1pt solid; padding: 6pt; }",
+    ),
+    (
+        "body: slot(stem) slot(answer) box(\"SECRETTOTAL\");",
+        "task > box { space-before: 20pt; padding: 3pt; }",
+    ),
+    (
+        "body: slot(stem) slot(answer);",
+        "task { rule-lines: 2; padding: 4pt; }",
+    ),
+    (
+        "body: slot(stem);",
+        "task { trailer: align-end(\"[SECRET marks]\"); }",
+    ),
+    (
+        "body: slot(answer);",
+        "task { trailer: align-end(\"[SECRET a trailer too long for what is left of its line]\"); }",
+    ),
+];
+
+#[test]
+fn a_hidden_element_is_as_tall_as_its_template_makes_it() {
+    // What the template sets around the content is measured with it
+    // (D-1953-1, #1953), and nothing of it is shown.
+    for (template, style) in AROUND {
+        for hides in ["display: hidden", "visibility: hidden"] {
+            let world = world(
+                &format!("{}{style}\n", render(template)),
+                &format!("task {{ {hides}; }}\n"),
+            );
+            assert_nothing_leaks(&world, template);
+            assert_eq!(diagnostics(&world), [] as [String; 0], "{template}");
+            for word in ["Before", "After"] {
+                assert_same_place(&world, word);
+            }
+        }
+    }
+}
+
+#[test]
+fn answer_space_for_an_element_counts_what_its_template_sets() {
+    let template = "body: slot(stem) slot(answer) box(\"SECRETTOTAL\") box(\"SECRETLAST\");";
+    let space = |template: &str, rules: &str| {
+        let world = world(
+            &render(template),
+            &format!("task {{ display: space; {rules} }}\n"),
+        );
+        assert_nothing_leaks(&world, rules);
+        let pages = pages(&world, "paper");
+        assert_eq!(pages.spaces.len(), 1, "{rules}");
+        pages.spaces[0].height.to_pt()
+    };
+    let own = space(template, "");
+    let bare = space("body: slot(stem) slot(answer);", "");
+    assert!(own > bare + 22.0, "{own} and {bare}");
+    // Both scales take the whole of it, and a height of its own none.
+    for (rules, height) in [
+        ("space-scale: 2;", 2.0 * own),
+        ("space-allowance: 1.5;", 1.5 * own),
+        ("space-scale: 2; space-allowance: 1.5;", 3.0 * own),
+        ("space-height: 50pt;", 50.0),
+        ("space-height: 50pt; space-scale: 2;", 100.0),
+        ("rule-lines: 3; rule-spacing: 20pt;", 60.0),
+    ] {
+        let found = space(template, rules);
+        assert!((found - height).abs() < 0.01, "{rules}: {found}");
+    }
+}
+
+#[test]
+fn a_hidden_question_keeps_the_room_of_its_total() {
+    let content = "Before.\n\n#question(marks: 3)[A ball is kicked.]\n\n\
+                   #question[Describe it. #part(marks: 2)[Its speed.] #part(marks: 1)[Its height.]]\n\n\
+                   After.\n";
+    let world = world_using(
+        "\n[components]\nexam = {}\n",
+        "",
+        "question { display: hidden; }\n",
+        content,
+    );
+    assert!(shown(&pages(&world, "key")).contains("TotalforQuestion2:3marks"));
+    assert!(!shown(&pages(&world, "paper")).contains("Total"));
+    for word in ["Before", "After"] {
+        assert_same_place(&world, word);
     }
 }
 
