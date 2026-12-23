@@ -1966,9 +1966,10 @@ fn column_box(slide: &str) -> Option<(i64, i64, String)> {
 }
 
 /// How tall a text box is, in EMU, that holds `lines` of the body's 20pt
-/// text in PowerPoint's single spacing.
+/// text in PowerPoint's single spacing, each a block: 3.4pt apart, which
+/// layout's lines are taller (#1960).
 fn box_of(lines: i64) -> i64 {
-    lines * 24 * 12_700 + 2 * 45_720
+    (lines * 240 + (lines - 1) * 34) * 1_270 + 2 * 45_720
 }
 
 const COLS: &str = "#element cols() { kind: block }\n\n";
