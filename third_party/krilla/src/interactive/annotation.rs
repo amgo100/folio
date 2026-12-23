@@ -8,7 +8,7 @@
 
 use core::f32;
 
-use pdf_writer::types::AnnotationFlags;
+use pdf_writer::types::{ActionType, AnnotationFlags};
 use pdf_writer::{Finish, Name, Ref, TextStr};
 
 use crate::chunk_container::ChunkContainer;
@@ -274,6 +274,17 @@ impl LinkAnnotation {
         }
 
         match &self.target {
+            // Folio: a destination without a name has no place for its
+            // structure element but a go-to action.
+            Target::Destination(Destination::Xyz(xyz)) if xyz.is_structural(sc) => {
+                let mut action = annotation.action();
+                action
+                    .action_type(ActionType::GoTo)
+                    .pair(Name(b"D"), sc.register_xyz_destination(xyz.clone()));
+                xyz.serialize_structure(sc, &mut action);
+
+                Ok(())
+            }
             Target::Destination(destination) => {
                 destination.serialize(sc, annotation.insert(Name(b"Dest")))
             }

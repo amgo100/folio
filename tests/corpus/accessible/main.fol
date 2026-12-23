@@ -1,0 +1,50 @@
+#doc(title: [Waves for every reader], subject: "A-level Physics, written for PDF/UA-2")
+
+// Every construct whose structure PDF/UA-2 asks for in a form of its own
+// (SPEC §11.1, D-162-1 to D-162-3).
+
+= Progressive waves
+
+A wave of frequency $f$ and wavelength $lambda$ travels at the speed $v = f lambda$. Sound in air moves at about #qty(340, "m s^-1")#footnote[At #qty(15, "degC"); the speed rises with temperature.], and a note of #qty(440, "Hz") has the wavelength
+
+$ lambda = v / f = qty(340, "m s^-1") / qty(440, "Hz") = qty(0.77, "m") $ <eq:wavelength>
+
+which @eq:wavelength gives to two figures. A point of the wave#sidenote[Any point: they all move alike, one after another.] moves up and down as the wave in @fig:margin passes#marginfigure[#image("assets/wave.svg", alt: "A sine wave of two periods")][A wave beside the text.] <fig:margin>, and @fig:wave shows it in the page.
+
+#figure[#image("assets/wave.svg", alt: "A sine wave of two periods, drawn across the page", width: 60%)][The same wave in the text.] <fig:wave>
+
+== Standing waves
+
+A string of length $L$ fixed at both ends carries the harmonics
+
+$ f_n &= n / (2 L) sqrt(T / mu) <eq:harmonics> \
+  lambda_n &= (2 L) / n <eq:lengths> $
+
+where $T$ is the tension and $mu$ the mass per unit length, and @eq:harmonics follows from @eq:lengths.
+
+#grid(column-tracks: (1fr, 1fr), header-rows: 1)[
+  | Harmonic | Wavelength |
+  |---|---|
+  | $n = 1$ | $2 L$ |
+  | $n = 2$ | $L$ |
+]
+
+= Adding waves
+
+Two waves of amplitude $A$ that meet with the phase difference $phi$ have the resultant amplitude
+
+$ A' = abs(2 A cos(phi / 2)) $
+
+and in general, for vectors and sums,
+
+$ vec(E) = sum_(i = 1)^n vec(E)_i, quad overline(E^2) = 1/T integral_0^T E^2 dif t \
+  M = mat(1, 0; 0, -1), quad abs(x) = cases(x & x >= 0, -x & x < 0) $
+
+$:tex \hat{y}(x,t) = \underbrace{A \sin(kx - \omega t)}_{\text{one wave}}, \qquad {}^{14}_{\ 6}\mathrm{C} \to {}^{14}_{\ 7}\mathrm{N} + e^- + \bar{\nu} $
+
+- The waves are in step where $phi = 0$: the amplitude is $2 A$.
+- They cancel where $phi = pi$.
+  + This is destructive interference.
+  + It needs equal amplitudes.
+
+More is in the guide of the #link("https://www.w3.org/WAI/")[Web Accessibility Initiative].

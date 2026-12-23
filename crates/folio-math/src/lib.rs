@@ -32,7 +32,8 @@
 //! | lines with alignment points | `m:eqArr` with `&` in its runs |
 //!
 //! A PDF `Formula` is described by [`Formula::reading`], a linear reading
-//! of the tree in the style of native math (see [`reading`]).
+//! of the tree in the style of native math (see [`reading`]), and holds,
+//! under PDF/UA-2, the tree as presentation MathML (see [`mathml`]).
 //!
 //! Every node keeps the span of the source it came from, so errors,
 //! span maps and the editor can point at it. Rows cache their hash and
@@ -42,6 +43,7 @@
 #![forbid(unsafe_code)]
 
 pub mod layout;
+pub mod mathml;
 pub mod number;
 pub mod reading;
 pub mod speech;

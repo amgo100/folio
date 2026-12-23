@@ -1,9 +1,12 @@
 //! Encoding shading patterns for easy sampling.
 
+// Folio: the points a mesh covers are counted before they are sampled.
+
 use crate::color::{AlphaColor, ColorComponents, ColorSpace};
 use crate::interpret::state::ActiveTransferFunction;
 use crate::pattern::ShadingPattern;
 use crate::shading::{ShadingFunction, ShadingType, Triangle};
+use hayro_syntax::{Limit, Limits};
 use kurbo::{Affine, Point};
 use rustc_hash::FxHashMap;
 use smallvec::{ToSmallVec, smallvec};
@@ -73,44 +76,53 @@ impl ShadingPattern {
                 function,
             } => {
                 let full_transform = self.matrix;
-                let samples = sample_triangles(triangles, full_transform);
+                let mut samples = Samples::new(&self.shading.limits);
+                samples.add(triangles, full_transform);
 
                 base_transform = Affine::IDENTITY;
 
                 EncodedShadingType::Sampled {
-                    samples,
+                    samples: samples.map,
                     function: function.clone(),
                 }
             }
             ShadingType::CoonsPatchMesh { patches, function } => {
+                // Folio: one patch's triangles at a time.
+                let full_transform = self.matrix;
+                let mut samples = Samples::new(&self.shading.limits);
                 let mut triangles = vec![];
                 for patch in patches {
+                    triangles.clear();
                     patch.to_triangles(&mut triangles);
+                    if !samples.add(&triangles, full_transform) {
+                        break;
+                    }
                 }
-
-                let full_transform = self.matrix;
-                let samples = sample_triangles(&triangles, full_transform);
 
                 base_transform = Affine::IDENTITY;
 
                 EncodedShadingType::Sampled {
-                    samples,
+                    samples: samples.map,
                     function: function.clone(),
                 }
             }
             ShadingType::TensorProductPatchMesh { patches, function } => {
+                // Folio: one patch's triangles at a time.
+                let full_transform = self.matrix;
+                let mut samples = Samples::new(&self.shading.limits);
                 let mut triangles = vec![];
                 for patch in patches {
+                    triangles.clear();
                     patch.to_triangles(&mut triangles);
+                    if !samples.add(&triangles, full_transform) {
+                        break;
+                    }
                 }
-
-                let full_transform = self.matrix;
-                let samples = sample_triangles(&triangles, full_transform);
 
                 base_transform = Affine::IDENTITY;
 
                 EncodedShadingType::Sampled {
-                    samples,
+                    samples: samples.map,
                     function: function.clone(),
                 }
             }
@@ -185,41 +197,94 @@ fn encode_axial_shading(
     )
 }
 
-fn sample_triangles(
-    triangles: &[Triangle],
-    transform: Affine,
-) -> FxHashMap<(u16, u16), ColorComponents> {
-    let mut map = FxHashMap::default();
+/// The most the colors of one mesh's points may take, in bytes: some 11
+/// million points of up to four components (Folio).
+const MAX_SAMPLE_BYTES: u64 = 1 << 30;
 
-    for t in triangles {
-        let t = {
-            let p0 = transform * t.p0.point;
-            let p1 = transform * t.p1.point;
-            let p2 = transform * t.p2.point;
+/// The steps (`Limits::step`) that drawing a triangle takes, and that each
+/// point of its bounding box and each point it covers take besides; the first
+/// and last for each four components of a color (Folio).
+const TRIANGLE_STEPS: u64 = 64;
+const POINT_STEPS: u64 = 2;
+const COLOR_STEPS: u64 = 32;
 
-            let mut v0 = t.p0.clone();
-            v0.point = p0;
-            let mut v1 = t.p1.clone();
-            v1.point = p1;
-            let mut v2 = t.p2.clone();
-            v2.point = p2;
+/// The colors of the points that a mesh's triangles cover (Folio).
+struct Samples<'a> {
+    map: FxHashMap<(u16, u16), ColorComponents>,
+    limits: &'a Limits,
+}
 
-            Triangle::new(v0, v1, v2)
-        };
-
-        let bbox = t.bounding_box();
-
-        for y in (bbox.y0.floor() as u16)..(bbox.y1.ceil() as u16) {
-            for x in (bbox.x0.floor() as u16)..(bbox.x1.ceil() as u16) {
-                let point = Point::new(x as f64, y as f64);
-                if t.contains_point(point) {
-                    map.insert((x, y), t.interpolate(point));
-                }
-            }
+impl<'a> Samples<'a> {
+    fn new(limits: &'a Limits) -> Self {
+        Self {
+            map: FxHashMap::default(),
+            limits,
         }
     }
 
-    map
+    /// Adds the points of `triangles`; `false` when the mesh takes more work
+    /// or memory than the file may, which its limits then say.
+    fn add(&mut self, triangles: &[Triangle], transform: Affine) -> bool {
+        for t in triangles {
+            // What a point takes in the map with the room to grow, and the
+            // components that do not fit in the color itself.
+            let components = t.p0.colors.len() as u64;
+            let weight = components.div_ceil(4).max(1);
+            let spilled = if components > 4 {
+                4 * components + 16
+            } else {
+                0
+            };
+            let max_points = (MAX_SAMPLE_BYTES / (96 + spilled)) as usize;
+
+            let t = {
+                let p0 = transform * t.p0.point;
+                let p1 = transform * t.p1.point;
+                let p2 = transform * t.p2.point;
+
+                let mut v0 = t.p0.clone();
+                v0.point = p0;
+                let mut v1 = t.p1.clone();
+                v1.point = p1;
+                let mut v2 = t.p2.clone();
+                v2.point = p2;
+
+                Triangle::new(v0, v1, v2)
+            };
+
+            let bbox = t.bounding_box();
+            let ys = (bbox.y0.floor() as u16)..(bbox.y1.ceil() as u16);
+            let xs = (bbox.x0.floor() as u16)..(bbox.x1.ceil() as u16);
+
+            let points = ys.len() as u64 * xs.len() as u64;
+            if !self
+                .limits
+                .step(TRIANGLE_STEPS * weight + POINT_STEPS * points)
+            {
+                return false;
+            }
+
+            for y in ys {
+                if self.map.len() > max_points {
+                    self.limits.reach(Limit::Read);
+                    return false;
+                }
+                let mut covered = 0;
+                for x in xs.clone() {
+                    let point = Point::new(x as f64, y as f64);
+                    if t.contains_point(point) {
+                        self.map.insert((x, y), t.interpolate(point));
+                        covered += 1;
+                    }
+                }
+                if !self.limits.step(COLOR_STEPS * weight * covered) {
+                    return false;
+                }
+            }
+        }
+
+        true
+    }
 }
 
 fn encode_function_shading(domain: &[f32; 4], function: &ShadingFunction) -> EncodedShadingType {

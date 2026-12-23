@@ -228,7 +228,9 @@ impl PageCache {
         let (out, run, read, at_break) = layout_page(page);
         let out = Arc::new(out);
         let n = flow.items.len();
-        let stop = run.leaves.get(read).map_or(n, |leaf| leaf.item + 1);
+        // With what earlier attempts at the page read.
+        let (before, past) = run.before;
+        let stop = (run.leaves.get(read)).map_or(n, |leaf| before.max(leaf.item + 1));
         let views = container_views(&run.leaves, &run.dropped, state.item, stop);
         let reserves = page.reserve.map(|f| {
             run.leaves[..read]
@@ -259,10 +261,7 @@ impl PageCache {
             at_break: at_break && stop > state.item && breaks_before(&flow.items[stop - 1]),
             items: flow.items[state.item..stop].to_vec(),
             views,
-            end: run
-                .leaves
-                .get(read)
-                .is_none()
+            end: (past || run.leaves.get(read).is_none())
                 .then(|| (flow.end.clone(), flow.floats.clone(), flow.beside.clone())),
             reserves,
             out: out.clone(),
@@ -499,6 +498,7 @@ fn same_within(a: &Item, b: &Item, view: ContainerRead) -> bool {
         && a.stack == b.stack
         && a.inside == b.inside
         && a.floats == b.floats
+        && a.wraps == b.wraps
         && a.beside == b.beside
         && a.clears == b.clears
         && a.blank == b.blank

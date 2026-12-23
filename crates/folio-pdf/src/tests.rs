@@ -153,6 +153,7 @@ fn document<'a>(pages: &'a [Fragment], structure: &'a Tag) -> Document<'a> {
         info: info(Some("Forces and motion")),
         navigation: &NO_NAVIGATION,
         svg_fonts: &NO_SVG_FONTS,
+        standard: Standard::Ua1,
     }
 }
 
@@ -165,7 +166,7 @@ fn tagged(document: &Document<'_>) -> (String, Vec<(u16, String, usize)>) {
         describe(&tree.children, 0, &mut out);
         headings = found
             .iter()
-            .map(|(level, text, page, _)| (*level, text.to_string(), *page))
+            .map(|h| (h.level, h.text.to_string(), h.page))
             .collect();
     });
     assert!(rendered.result.is_ok(), "{:?}", rendered.result.err());
@@ -1949,6 +1950,28 @@ fn the_check_prepares_figures_as_the_writer_draws_them() {
     assert_eq!(written.warnings, checked.warnings);
 }
 
+/// In a document written for PDF/UA-2, which is PDF 2.0, no PDF figure is
+/// of a newer version: one of PDF 2.0 is embedded, with no warning.
+#[test]
+fn a_figure_of_pdf_2_is_embedded_in_pdf_2() {
+    let (pages, root) = figure_page(pdf_figure(b"%PDF-2.0"));
+    let document = Document {
+        standard: Standard::Ua2,
+        ..document(&pages, &root)
+    };
+    let checked = preflight(&document);
+    assert!(!checked.pdf_ua);
+    let newer = |w: &Warning| w.message.contains("newer PDF version");
+    assert!(
+        !checked.warnings.iter().any(newer),
+        "{:?}",
+        checked.warnings
+    );
+    let written = write_checked(&document, &checked).unwrap();
+    assert!(written.bytes.starts_with(b"%PDF-2.0"));
+    assert_eq!(written.warnings, checked.warnings);
+}
+
 /// A PDF 1.x figure of such a document is embedded, as the writer does,
 /// with no warning.
 #[test]
@@ -2059,4 +2082,317 @@ fn an_artifact_region_of_a_page_is_an_artifact() {
     let artifacts = |pdf: &str| pdf.matches("/Artifact<</Type/Layout>>BDC").count();
     let before = text(&write(&document(&plain, &structure)).unwrap().bytes);
     assert_eq!(artifacts(&text(&written.bytes)), artifacts(&before) + 1);
+}
+
+/// `document` for PDF/UA-2.
+fn document_ua_2<'a>(pages: &'a [Fragment], structure: &'a Tag) -> Document<'a> {
+    Document {
+        standard: Standard::Ua2,
+        ..document(pages, structure)
+    }
+}
+
+/// A destination at a box that shows no content, such as one with only a
+/// border, leads to the first content of its page, not of the document.
+#[test]
+fn a_destination_without_content_leads_to_its_page() {
+    let paragraph = |source| tag(Role::Paragraph, source, vec![]);
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![paragraph(3), paragraph(2), paragraph(4)],
+    );
+    let pages = [
+        page(vec![boxed(1, vec![boxed(3, vec![run("First", 3)])])]),
+        page(vec![boxed(
+            1,
+            vec![boxed(2, vec![]), boxed(4, vec![run("After", 4)])],
+        )]),
+    ];
+    let navigation = navigation(vec![]);
+    let document = Document {
+        navigation: &navigation,
+        ..document_ua_2(&pages, &structure)
+    };
+    let written = write(&document).unwrap();
+    assert!(written.pdf_ua, "{:?}", written.warnings);
+    let pdf = text(&written.bytes);
+    // The number of the object that `key` names in the object with `with`.
+    let named = |with: &str, key: &str| -> String {
+        let object = pdf.split("endobj").find(|o| o.contains(with)).unwrap();
+        let (_, rest) = object.split_once(key).unwrap();
+        rest.split(' ').next().unwrap().to_string()
+    };
+    let element = named("/SD[", "/SD[");
+    assert_eq!(
+        named(&format!("\n{element} 0 obj"), "/Pg "),
+        named("/SD[", "/D[")
+    );
+}
+
+/// PDF/UA-2 is PDF 2.0 (D-162-1): the claim names its part and revision,
+/// the structure is in the namespace of PDF 2.0, and a bookmark leads to
+/// its heading's element.
+#[test]
+fn writes_pdf_ua_2() {
+    let pages = [one_page()];
+    let structure = structure();
+    let written = write(&document_ua_2(&pages, &structure)).unwrap();
+    assert!(written.warnings.is_empty(), "{:?}", written.warnings);
+    assert!(written.pdf_ua);
+    let pdf = text(&written.bytes);
+    assert!(pdf.starts_with("%PDF-2.0"));
+    assert!(pdf.contains("<pdfuaid:part>2</pdfuaid:part>"), "{pdf}");
+    assert!(pdf.contains("<pdfuaid:rev>2024</pdfuaid:rev>"), "{pdf}");
+    assert!(pdf.contains("/NS(http://iso.org/pdf2/ssn)"));
+    // Forces and Friction, each at its heading.
+    assert_eq!(pdf.matches("/SD ").count(), 2, "{pdf}");
+    assert!(!pdf.contains("http://www.w3.org/1998/Math/MathML"));
+}
+
+/// A paragraph with the formula `x = 2`, as math layout draws it, and its
+/// MathML.
+fn formula() -> (Vec<Fragment>, Tag) {
+    let atom = |text: &str, source: u64| folio_math::Atom {
+        text: text.into(),
+        class: folio_math::MathClass::Normal,
+        span: folio_syntax::Span::from_raw(source.try_into().unwrap()),
+    };
+    let row = folio_math::Row::new([
+        folio_math::Node::Ident(atom("x", 14)),
+        folio_math::Node::Symbol(folio_math::Atom {
+            class: folio_math::MathClass::Relation,
+            ..atom("=", 15)
+        }),
+        folio_math::Node::Number(atom("2", 16)),
+    ]);
+    let math = folio_math::Formula::row(row, folio_syntax::Span::detached())
+        .mathml(
+            &folio_math::NumberFormat::POINT,
+            folio_math::layout::VectorStyle::BoldUpright,
+            false,
+        )
+        .unwrap();
+    let formula = Tag {
+        text: Some("x = 2".into()),
+        math: Some(Arc::new(math)),
+        ..Tag::new(Role::Formula, at(4))
+    };
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![tag(Role::Paragraph, 3, vec![formula])],
+    );
+    let drawn = boxed(4, vec![run("x", 14), run("=", 15), run("2", 16)]);
+    let pages = vec![page(vec![boxed(
+        1,
+        vec![boxed(3, vec![run("Here", 13), drawn])],
+    )])];
+    (pages, structure)
+}
+
+/// For PDF/UA-2 a formula is its MathML: an element per element of it, a
+/// token with the glyphs drawn for it, and the whole as a file associated
+/// with the `Formula`, which has no alternate description, as readers
+/// would read that instead (D-162-3). For PDF/UA-1 it has the description
+/// alone.
+#[test]
+fn formulas_are_mathml_in_pdf_ua_2() {
+    let (pages, structure) = formula();
+    let document = document_ua_2(&pages, &structure);
+    let mut tree = String::new();
+    let rendered = render_with(&document, true, &mut |found: &TagTree, _| {
+        fn walk(nodes: &[Node], depth: usize, out: &mut String) {
+            for node in nodes {
+                let indent = "  ".repeat(depth);
+                match node {
+                    Node::Leaf(_) => writeln!(out, "{indent}·").unwrap(),
+                    Node::Group(group) => {
+                        writeln!(
+                            out,
+                            "{indent}{} {:?} {:?}",
+                            name(&group.tag),
+                            group.tag.alt_text(),
+                            group.tag.actual_text()
+                        )
+                        .unwrap();
+                        walk(&group.children, depth + 1, out);
+                    }
+                }
+            }
+        }
+        walk(&found.children, 0, &mut tree);
+    });
+    assert!(rendered.result.is_ok(), "{:?}", rendered.result.err());
+    assert_eq!(
+        tree,
+        "P None None\n  \u{b7}\n  Formula None None\n    MathML None None\n      \
+         MathML None Some(\"x\")\n        \u{b7}\n      \
+         MathML None Some(\"=\")\n        \u{b7}\n      \
+         MathML None Some(\"2\")\n        \u{b7}\n"
+    );
+
+    let written = write(&document).unwrap();
+    assert!(written.pdf_ua, "{:?}", written.warnings);
+    let pdf = text(&written.bytes);
+    assert!(pdf.contains("/NS(http://www.w3.org/1998/Math/MathML)"));
+    assert!(pdf.contains("/AFRelationship/Supplement"));
+    assert!(pdf.contains("application#2Fmathml+xml"), "{pdf}");
+    assert!(!pdf.contains("/Alt(x = 2)"));
+    // The leak check reads the MathML as it does the page (SPEC §6.4).
+    let extracted = extract_text(&written.bytes).unwrap();
+    assert!(
+        extracted
+            .strings
+            .iter()
+            .any(|s| s.split_whitespace().eq(["x", "=", "2"])),
+        "{:?}",
+        extracted.strings
+    );
+
+    let ua_1 = text(&write(&tests::document(&pages, &structure)).unwrap().bytes);
+    assert!(ua_1.contains("/Alt(x = 2)"));
+    assert!(!ua_1.contains("MathML") && !ua_1.contains("/AF"));
+}
+
+/// A group with a caption is an element of its own in PDF 2.0, where a
+/// `Div` counts as what it holds and a caption is first or last.
+#[test]
+fn a_captioned_group_is_a_section_of_its_own() {
+    let figure = |role| {
+        tag(
+            Role::Document,
+            1,
+            vec![
+                tag(Role::Paragraph, 2, vec![]),
+                tag(
+                    role,
+                    3,
+                    vec![
+                        tag(Role::Paragraph, 4, vec![]),
+                        tag(Role::Caption, 5, vec![]),
+                    ],
+                ),
+                tag(Role::Paragraph, 6, vec![]),
+            ],
+        )
+    };
+    let pages = [page(vec![boxed(
+        1,
+        vec![
+            boxed(2, vec![run("Before.", 12)]),
+            boxed(
+                3,
+                vec![
+                    boxed(4, vec![run("Drawn.", 14)]),
+                    boxed(5, vec![run("A wave", 15)]),
+                ],
+            ),
+            boxed(6, vec![run("After.", 16)]),
+        ],
+    )])];
+    let captioned = figure(Role::Captioned);
+    let document = document_ua_2(&pages, &captioned);
+    assert_eq!(
+        tagged(&document).0,
+        "P\n  ·\nSection\n  P\n    ·\n  Caption\n    ·\nP\n  ·\n"
+    );
+    assert!(write(&document).unwrap().pdf_ua);
+
+    // In a `Div` the caption stands between the paragraphs around it,
+    // which PDF 2.0 does not allow, and the claim is not made.
+    let group = figure(Role::Group);
+    let written = write(&document_ua_2(&pages, &group)).unwrap();
+    assert!(!written.pdf_ua);
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert_eq!(written.warnings[0].source, SourceRef(5));
+    assert!(written.warnings[0].message.contains("PDF/UA-2"));
+    assert!(!text(&written.bytes).contains("pdfuaid:part"));
+    // PDF 1.7 says nothing of it.
+    assert!(write(&tests::document(&pages, &group)).unwrap().pdf_ua);
+}
+
+/// What PDF/UA-2 asks for beside PDF/UA-1: a language, and no character
+/// of a private use area. A document without one or with one is written
+/// without the claim, with a warning that says why.
+#[test]
+fn falls_back_from_pdf_ua_2_with_a_reason() {
+    let pages = [one_page()];
+    let structure = structure();
+    let refused = |document: &Document<'_>, why: &str| {
+        let written = write(document).unwrap();
+        assert!(!written.pdf_ua);
+        assert_eq!(written.warnings, preflight(document).warnings);
+        assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+        let message = &written.warnings[0].message;
+        assert!(
+            message.contains("PDF/UA-2") && message.contains(why),
+            "{message}"
+        );
+        assert!(!text(&written.bytes).contains("pdfuaid:part"));
+        written.warnings[0].source
+    };
+    let untold = Document {
+        info: Info {
+            lang: None,
+            ..info(Some("Forces and motion"))
+        },
+        ..document_ua_2(&pages, &structure)
+    };
+    refused(&untold, "no language");
+
+    let FragmentItem::Text(mut item) = run("Forces \u{e000}", 1) else {
+        unreachable!()
+    };
+    item.glyphs.make_mut().last_mut().unwrap().id = 5;
+    let item = FragmentItem::Text(item);
+    let private = [page(vec![boxed(1, vec![boxed(1, vec![item])])])];
+    let source = refused(&document_ua_2(&private, &structure), "private use area");
+    assert_eq!(source, SourceRef(1));
+    assert!(write(&document(&private, &structure)).unwrap().pdf_ua);
+}
+
+/// In PDF 2.0 a footnote is an `FENote` with its type.
+#[test]
+fn footnotes_have_a_type_in_pdf_ua_2() {
+    let note = Tag {
+        foot: true,
+        ..tag(Role::Note, 4, vec![tag(Role::Paragraph, 5, vec![])])
+    };
+    let structure = tag(Role::Document, 1, vec![tag(Role::Paragraph, 2, vec![note])]);
+    let pages = [page(vec![boxed(
+        1,
+        vec![boxed(
+            2,
+            vec![
+                run("A ball is kicked.1", 12),
+                boxed(4, vec![boxed(5, vec![run("1 Ignore air.", 15)])]),
+            ],
+        )],
+    )])];
+    let written = write(&document_ua_2(&pages, &structure)).unwrap();
+    assert!(written.pdf_ua, "{:?}", written.warnings);
+    let pdf = text(&written.bytes);
+    assert!(pdf.contains("/S/FENote"));
+    assert!(pdf.contains("/NoteType/Footnote"));
+}
+
+/// PDF/UA-2 requires MathML for mathematics: a formula without any, as one
+/// too large for it has none, keeps the document from claiming it, with a
+/// warning at the formula, which has its alternate description.
+#[test]
+fn a_formula_without_mathml_does_not_claim_pdf_ua_2() {
+    let (pages, mut structure) = formula();
+    structure.children[0].children[0].math = None;
+    let document = document_ua_2(&pages, &structure);
+    let written = write(&document).unwrap();
+    assert!(!written.pdf_ua);
+    assert_eq!(written.warnings, preflight(&document).warnings);
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert_eq!(written.warnings[0].source, SourceRef(4));
+    assert!(written.warnings[0].message.contains("MathML"));
+    let pdf = text(&written.bytes);
+    assert!(!pdf.contains("pdfuaid:part"));
+    assert!(pdf.contains("/Alt(x = 2)"));
+    assert!(write(&tests::document(&pages, &structure)).unwrap().pdf_ua);
 }
