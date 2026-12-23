@@ -517,7 +517,7 @@
         <w:bottom w:val="nil"/>
         <w:right w:val="nil"/>
       </w:pBdr>
-      <w:spacing w:after="0" w:before="0" w:line="366" w:lineRule="auto"/>
+      <w:spacing w:after="0" w:before="0" w:line="358" w:lineRule="atLeast"/>
       <w:ind w:left="190" w:right="1"/>
     </w:pPr>
     <w:rPr>

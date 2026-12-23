@@ -112,6 +112,16 @@ pub(super) struct Draft {
     pub(super) items: Vec<Item>,
 }
 
+/// What the lines of a paragraph hold ([`Cx::style_for`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Text,
+    /// A display formula, as Office Math.
+    Formula,
+    /// Another thing alone, such as a picture.
+    Other,
+}
+
 /// Whether a trailer that hangs in the margin (`trailer-position: margin`,
 /// SPEC §5.1) has room beside what is written now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -412,7 +422,7 @@ impl<'a> Cx<'a> {
     /// Whether Word draws a frame or a fill around the text of `style`
     /// written now.
     pub(super) fn framed_text(&mut self, style: &ComputedStyle) -> bool {
-        let (noted, _) = self.style_for(style, false);
+        let (noted, _) = self.style_for(style, Holds::Other);
         framed(noted.as_ref()).1
     }
 
@@ -650,7 +660,7 @@ impl<'a> Cx<'a> {
             super::numbering::unmarked(self, math);
             self.display_gap(math.location);
             let first = self.drafts.len();
-            self.display_math(math, block);
+            self.display_math(math, block, false);
             self.display_over(math.location, first);
         }
         // A sized block's ruled lines after its content, or the box of one
@@ -1165,13 +1175,13 @@ impl<'a> Cx<'a> {
     /// around that one and, in the body, the blocks around it; and the
     /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
-        self.style_for(&paragraph.style, true)
+        self.style_for(&paragraph.style, Holds::Text)
     }
 
     /// The style of a paragraph in the computed style `style`, written now,
-    /// as [`Self::style_of`] gives a paragraph's; `text` says whether it
-    /// holds lines of text, not a formula or a picture alone.
-    fn style_for(&mut self, style: &ComputedStyle, text: bool) -> (Option<Noted>, Mask) {
+    /// as [`Self::style_of`] gives a paragraph's; `holds` says what its
+    /// lines are of.
+    fn style_for(&mut self, style: &ComputedStyle, holds: Holds) -> (Option<Noted>, Mask) {
         let around = super::run_in::around(&self.enclosing);
         let mut mask = around
             .iter()
@@ -1182,9 +1192,9 @@ impl<'a> Cx<'a> {
         // Its lines at least as high as Folio sets them.
         let height = styles::line_height(props, style, self.faces);
         let line = Some(height.at_least());
-        let first_line = match text {
-            true => styles::first_line(props, style),
-            false => None,
+        let first_line = match holds {
+            Holds::Text => styles::first_line(props, style),
+            Holds::Formula | Holds::Other => None,
         };
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
@@ -1235,9 +1245,17 @@ impl<'a> Cx<'a> {
         // the frame, unless the lines are a multiple of the font's single
         // spacing (D-1763-1). Lines over ruled ones and on a baseline grid
         // are exact.
-        let extra = match text && self.over.is_empty() && !super::grid::gridded(self) {
-            true => height.extra(),
-            false => 0,
+        let free = self.over.is_empty() && !super::grid::gridded(self);
+        let (lines, extra) = match holds {
+            Holds::Text if free => (styles::Lines::Text(height.multiple()), height.extra()),
+            Holds::Formula if free => {
+                // At least as high as Folio's text, Word would leave what
+                // the line has beyond a low formula above it (D-1780-1).
+                format.line = Some(folio_ooxml::docx::LineHeight::Multiple(240));
+                let formula = styles::FormulaLine::new(props, style, height);
+                (styles::Lines::Formula(formula), 0)
+            }
+            _ => (styles::Lines::Other, 0),
         };
         if extra > 0 && frame.is_some() {
             format.line = height.multiple();
@@ -1245,7 +1263,10 @@ impl<'a> Cx<'a> {
             mask = styles::with_frame_lines(mask);
         }
         let Some((source, block, above)) = found else {
-            let flow = self.flow(None, frame).with_lines(text, extra);
+            let flow = self
+                .flow(None, frame)
+                .with_lines(lines, holds == Holds::Text, extra)
+                .with_least(line);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -1272,7 +1293,10 @@ impl<'a> Cx<'a> {
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
-        let flow = self.flow(at, frame).with_lines(text, extra);
+        let flow = self
+            .flow(at, frame)
+            .with_lines(lines, holds == Holds::Text, extra)
+            .with_least(line);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
@@ -1350,7 +1374,7 @@ impl<'a> Cx<'a> {
     /// content that is not the text stage's, such as a picture of an
     /// element (#983).
     pub(super) fn paragraph_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style, false);
+        let (noted, mask) = self.style_for(style, Holds::Other);
         self.note_paragraph(noted, mask)
     }
 
@@ -1367,14 +1391,14 @@ impl<'a> Cx<'a> {
     /// The same for a paragraph with lines of text, such as those of a
     /// component's output.
     pub(super) fn text_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style, true);
+        let (noted, mask) = self.style_for(style, Holds::Text);
         self.note_paragraph(noted, mask)
     }
 
     /// The indent of such a paragraph where it is written now, in twentieths
     /// of a point, from its frame where its style has one.
     pub(super) fn text_indent(&mut self, style: &ComputedStyle) -> i32 {
-        let (noted, _) = self.style_for(style, true);
+        let (noted, _) = self.style_for(style, Holds::Text);
         let (bordered, framed) = framed(noted.as_ref());
         self.place.indent(bordered, framed).unwrap_or(0)
     }
@@ -2329,10 +2353,21 @@ impl<'a> Cx<'a> {
     /// paragraph of its own, or, where its lines align, the lines one
     /// equation array with their numbers after `#`; and one too large for
     /// Word's equations a
-    /// picture of its box with its reading as its description.
-    pub(super) fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
+    /// picture of its box with its reading as its description. In the `row` of
+    /// an item, which sets its lines itself, its style says nothing of them.
+    pub(super) fn display_math(
+        &mut self,
+        math: &'a folio_core::text::TextMath,
+        block: &TextBlock,
+        row: bool,
+    ) {
         let provenance = self.id(math.span, math.location);
-        let (noted, mask) = self.style_for(&block.style, false);
+        let fits = folio_ooxml::omml::fits(&math.formula);
+        let holds = match fits && !row {
+            true => Holds::Formula,
+            false => Holds::Other,
+        };
+        let (noted, mask) = self.style_for(&block.style, holds);
         // Further in than its frame, it starts at the frame's edge as text
         // does (D-1759-1), but without a tab, which would make it inline.
         let mut format = ParagraphFormat::default();
@@ -2345,9 +2380,9 @@ impl<'a> Cx<'a> {
         } else {
             format.indent_start = self.place.display_indent();
         }
-        let style = self.note_paragraph(noted, mask);
         self.displays.insert(self.drafts.len(), math.location);
-        if !folio_ooxml::omml::fits(&math.formula) {
+        if !fits {
+            let style = self.note_paragraph(noted, mask);
             self.warn_once(
                 "math-too-large-display",
                 math.span,
@@ -2463,8 +2498,11 @@ impl<'a> Cx<'a> {
                     )
                 },
             );
+            // Each of its lines in a paragraph of its own has the spaces of
+            // its place.
+            let style = self.note_paragraph(noted.clone(), mask);
             self.drafts.push(Draft {
-                style: style.clone(),
+                style,
                 format: format.clone(),
                 items,
             });
@@ -2953,6 +2991,8 @@ pub(super) fn finish(
 ) {
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
+    super::tables::share_leading(cx, &drafts);
+    super::framing::high_lines(cx, &drafts, &floats.paragraphs);
     let mut made = cx.styles.make(&cx.defaults);
     cx.shifts = std::mem::take(&mut made.shifts);
     // The space inside a frame that Word cannot set there.
@@ -3069,7 +3109,7 @@ pub(super) fn finish(
     }
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {
-        super::backdrop::anchor(cx, &mut drafts, pages, &floats);
+        super::backdrop::anchor(cx, &mut drafts, pages, &floats, &made);
     }
     let mut blocks = Vec::with_capacity(drafts.len());
     // The page break of a space of no height, which is not written: the
@@ -3435,7 +3475,8 @@ pub(super) fn finish(
             }
             if let Some(mut head) = running {
                 // The frame it starts holds the spaces inside it.
-                head.above = head.above.filter(|_| !held.top);
+                let cut = made.cut(&draft_style);
+                head.above = (head.above.filter(|_| !held.top)).map(|a| a.saturating_sub(cut));
                 heads.push((index, head, own.cloned().unwrap_or_default()));
             } else if !heads.is_empty() {
                 super::run_in::join(cx, &mut blocks, &heads, &mut first.format, own);
