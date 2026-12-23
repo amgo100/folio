@@ -18,6 +18,7 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read as _;
 
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
@@ -146,8 +147,7 @@ impl Check {
         let marks: [&[u8]; 5] = [b"<", b"\xEF\xBB\xBF", b"\xFF\xFE", b"\xFE\xFF", b"\x00<"];
         // A compressed drawing is not read; compressed metafiles hold no
         // address.
-        let name = part.name.to_ascii_lowercase();
-        if start.starts_with(b"\x1F\x8B") && !name.ends_with(".emz") && !name.ends_with(".wmz") {
+        if start.starts_with(b"\x1F\x8B") && !packs_metafile(start) {
             return Err(TemplateError::Malformed(part.name.clone()));
         }
         if !marks.iter().any(|mark| start.starts_with(mark)) {
@@ -227,7 +227,11 @@ impl Check {
                                 .split(';')
                                 .any(|value| leads_out(value) || holds_drawing(value)),
                             // What a script does on an event.
-                            _ => name.starts_with("on"),
+                            _ => {
+                                attribute.key.prefix().is_none()
+                                    && name.starts_with("on")
+                                    && name.chars().all(|c| c.is_ascii_alphabetic())
+                            }
                         };
                         if leads {
                             return Err(linked(&value));
@@ -331,6 +335,15 @@ impl Check {
             _ => refused(part, "a shape whose drawing data cannot be read".to_owned()),
         })
     }
+}
+
+/// Whether compressed bytes hold a Windows metafile, by how its header
+/// starts: an enhanced one, a placeable one or a plain one.
+fn packs_metafile(bytes: &[u8]) -> bool {
+    let mut start = [0; 4];
+    let read = flate2::read::GzDecoder::new(bytes).read_exact(&mut start);
+    let headers = [*b"\x01\0\0\0", *b"\xD7\xCD\xC6\x9A", *b"\x01\0\x09\0"];
+    read.is_ok() && headers.contains(&start)
 }
 
 /// How many relationships a part holds that is copied as it is. They must
@@ -458,6 +471,7 @@ const ADDRESS: usize = 2_048;
 /// The address a style names that leads out of the drawing, in `url(..)`,
 /// or what of it may name one in another way.
 fn css_address(style: &str) -> Option<String> {
+    let escaped = style.contains('\\');
     let style = without_comments(style);
     let style = css_text(&style);
     let lower = style.to_ascii_lowercase();
@@ -467,8 +481,10 @@ fn css_address(style: &str) -> Option<String> {
     }
     // The address of a namespace, with its prefix or without, is a name.
     let ident = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    // Escaped, the rule's own name would be a word of another rule.
     let named: BTreeSet<usize> = lower
         .match_indices("@namespace")
+        .filter(|_| !escaped)
         .map(|(at, rule)| {
             let rest = lower[at + rule.len()..].trim_start();
             let after = match rest.starts_with("url(") {
@@ -488,7 +504,12 @@ fn css_address(style: &str) -> Option<String> {
             .take(ADDRESS)
             .take_while(|c| !matches!(c, '(' | ')' | '"' | '\''))
             .collect();
-        (leads_out(&address) || holds_drawing(&address)).then_some(address)
+        // One cut short is not read to its end, but that of data is told by
+        // its start.
+        let data = address.trim_start().get(..5);
+        let cut = address.chars().count() == ADDRESS
+            && !data.is_some_and(|start| start.eq_ignore_ascii_case("data:"));
+        (cut || leads_out(&address) || holds_drawing(&address)).then_some(address)
     })
 }
 
@@ -1087,14 +1108,14 @@ fn check_code(code: &str) -> Result<(), String> {
     refuse_reading(&glued_name)?;
     let (name, rest) = field_name(&spaced)?;
     refuse_reading(&name)?;
-    let rest = match (name.as_str(), glued_name.as_str()) {
-        ("HYPERLINK", _) => rest,
-        (_, "HYPERLINK") => glued_rest,
-        _ => return Ok(()),
-    };
-    for address in link_addresses(rest) {
-        if !link_allowed(&address) {
-            return Err(link_to(&address.replace(OBJECT, "…")));
+    for (name, rest) in [(name, rest), (glued_name, glued_rest)] {
+        if name != "HYPERLINK" {
+            continue;
+        }
+        for address in link_addresses(rest) {
+            if !link_allowed(&address) {
+                return Err(link_to(&address.replace(OBJECT, "…")));
+            }
         }
     }
     Ok(())
@@ -1376,6 +1397,9 @@ mod tests {
         assert_eq!(of("mailto:a@b.org"), Ok(()));
         assert_eq!(of("#top"), Ok(()));
         assert_eq!(refusal(&field(&instr("HYPERLINK \"#top\""))), None);
+        // White space at a run's end, which a reader may leave out.
+        let loose = r"<w:r><w:instrText>HYPERLINK \o a </w:instrText></w:r>";
+        assert!(refusal(&field(&format!("{loose}{}", instr(r"\o file:///C:/x.exe")))).is_some());
         for target in [
             "file:///x",
             "notes.docx",
@@ -1561,6 +1585,7 @@ mod tests {
             r#"<path id="a"><animate attributeName="x" values="0;1" to="2"/></path>"#,
             r#"<a href="https://a.org/"><text>http://a.org/</text></a>"#,
             "<style>.a { fill: url(#b) }</style>",
+            r#"<path only_selected="false"/>"#,
             "<style>@namespace svg url(http://www.w3.org/2000/svg); a { fill: red }</style>",
             "<style>@namespace url(http://www.w3.org/2000/svg);</style>",
             "<style>/* see url(http://a.org) */ a { fill: red }</style>",
@@ -1577,6 +1602,11 @@ mod tests {
             "<style>a { x: url(/*); fill: url(http://a.org/x); y: url(*/) }</style>",
             "<style>a { x: '/*'; fill: url(http://a.org/x); y: '*/' }</style>",
             "<style>/* a */ a { fill: url(http://a.org/x) }</style>",
+            r#"<p style="list-style: \@namespace url(http://a.org/x)"/>"#,
+            &format!(
+                "<style>a {{ x: url('h{}ttp://a.org/x') }}</style>",
+                "\\a ".repeat(3_000)
+            ),
             "<style>@namespace url(a:b); a { fill: url(http://a.org/x) }</style>",
             "<style><![CDATA[a { fill: url(http://a.org/x) }]]></style>",
             r#"<?xml-stylesheet href="http://a.org/x.css"?>"#,
@@ -1625,10 +1655,12 @@ mod tests {
             ));
         }
         let mut packed = part("", &[]);
-        packed.bytes = b"\x1F\x8B\x08".to_vec();
-        assert!(Check::new(Limits::default()).image(&packed).is_err());
-        packed.name = "word/media/image1.emz".into();
-        assert_eq!(Check::new(Limits::default()).image(&packed), Ok(()));
+        for (inner, ok) in [("<svg/>", false), ("\u{1}\0\0\0", true)] {
+            let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            std::io::Write::write_all(&mut zip, inner.as_bytes()).unwrap();
+            packed.bytes = zip.finish().unwrap();
+            assert_eq!(Check::new(Limits::default()).image(&packed).is_ok(), ok);
+        }
         // As Illustrator writes one, and an older program.
         for svg in [
             r#"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [<!ENTITY ai "http://ns.adobe.com/AdobeIllustrator/10.0/">]><svg xmlns:i="&ai;"><foreignObject requiredExtensions="&ai;"/></svg>"#,
