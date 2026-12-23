@@ -153,11 +153,18 @@ fn use_master(cx: &mut Cx<'_>) {
     let styled = cx.sections.styled;
     let name = cx.sections.stack.last().map(EcoString::as_str);
     let style = styled.master(name, false, false);
-    let master = PageMaster::of(&style.page, &styled.properties);
+    let master = page_master(cx);
     cx.page = setup(&master, style, styled);
     let columns = own_columns(cx);
     cx.width = column_width(master.body.size.width, columns);
     super::grid::master(cx, master.grid.map(|g| g.step));
+}
+
+/// The master of the page the blocks being written are on.
+pub(super) fn page_master(cx: &Cx<'_>) -> PageMaster {
+    let styled = cx.sections.styled;
+    let name = cx.sections.stack.last().map(EcoString::as_str);
+    PageMaster::of(&styled.master(name, false, false).page, &styled.properties)
 }
 
 /// Notes that layout sets the blocks written from now on in lines of a body

@@ -723,6 +723,62 @@ fn holder(document: &str, note: &str) -> (String, String) {
     (body[start..end].to_owned(), anchor)
 }
 
+/// On pages of a master of their own, notes stand as they do where that
+/// master is the document's: by its lines, and in its margin column
+/// (#1946).
+#[test]
+fn margin_notes_on_pages_of_a_wider_master_stand_by_its_lines() {
+    let wide = "page-size: A5 landscape; margin-top: 15mm; margin-bottom: 15mm; \
+                margin-inner: 15mm; margin-outer: 60mm; \
+                margin-column: outer, width 48mm, gap 6mm;";
+    let common = "doc { font-size: 10pt; }\nimage.tall { height: 30pt; }\n\
+                  footnote { docx-note: text-box; }\n";
+    let filler = "A wave carries energy from one place to another without carrying matter. ";
+    let (some, more) = (filler.repeat(16), filler.repeat(14));
+    // The picture is on the first line of the wide body, not of the narrow
+    // one; the long paragraph goes on over two pages, and no other starts
+    // on the last.
+    let text = format!(
+        "A picture stands on the first line, which is long enough to hold it: \
+         #image(\"wave.svg\", class: \"tall\", alt: \"A wave\"), level with it.\
+         #sidenote[Level with the picture.]\n\n\
+         #marginfigure[#image(\"wave.svg\", width: 100%, alt: \"A wave\")][As wide as the \
+         column.]{some}Here#sidenote[On a later page.] {more}{more}It ends \
+         here#sidenote[Beside the last line.].\n\nAnother \
+         paragraph.#footnote[In the margin of Word.]\n"
+    );
+    let boxes = |styles: &str, text: &str| {
+        let (parts, messages) = compile(&world(&format!("{common}{styles}"), text));
+        assert!(messages.is_empty(), "{messages:?}");
+        let document = part(&parts, "word/document.xml");
+        let pictures: Vec<String> = document
+            .match_indices("<pic:spPr>")
+            .map(|(at, _)| {
+                let size = &document[at..];
+                attr(&size[size.find("<a:ext ").unwrap()..], "cx")
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        let boxes: Vec<_> = note_boxes(document)
+            .into_iter()
+            .map(|b| (b.horizontal, b.vertical, b.width, b.height))
+            .collect();
+        (boxes, pictures)
+    };
+    let own = boxes(&format!("page {{ {wide} }}\n"), &text);
+    let named = boxes(
+        &format!(
+            "page {{ page-size: A5; margin-inner: 15mm; }}\npage.wide {{ {wide} }}\n\
+             section.wide {{ break-before: page(wide); space-before: 0pt; }}\n"
+        ),
+        &format!("Before it.\n\n#section(class: \"wide\")[{text}]\n\nAfter it.\n"),
+    );
+    assert_eq!(own.0.len(), 5, "{own:?}");
+    assert!(own.0.iter().any(|b| b.1.0 == "line"), "{own:?}");
+    assert_eq!(named, own);
+}
+
 /// Small pages whose margin column holds one of the long notes.
 const SMALL: &str = "page { page-size: 105mm 148mm; margin-top: 10mm; margin-bottom: 10mm; \
                      margin-inner: 10mm; margin-outer: 40mm; margin-column: outer, width 32mm, \
