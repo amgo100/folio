@@ -117,7 +117,7 @@ pub struct ObjectMetrics {
     pub binds: bool,
     /// Where a picture's own points are, where it has some or an
     /// `align-point`: what `shift` was set by ([`ObjectMetrics::placed`]),
-    /// where its line has no text ([`ObjectMetrics::beside`]).
+    /// where its line has no text (`ObjectMetrics::beside`).
     pub place: Option<PicturePlace>,
 }
 
@@ -324,7 +324,7 @@ pub struct Line {
     /// §7.1), or zero.
     pub off_center: Abs,
     /// How tall the capitals and the "x" of its text are, where a picture
-    /// on it stands by them ([`ObjectMetrics::beside`]).
+    /// on it stands by them (`ObjectMetrics::beside`).
     pub heights: Option<(Abs, Abs)>,
 }
 
