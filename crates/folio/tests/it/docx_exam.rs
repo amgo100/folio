@@ -597,6 +597,26 @@ fn a_question_s_stem_keeps_with_its_first_part() {
 }
 
 #[test]
+fn a_heading_keeps_with_the_equations_below_it() {
+    // #1895: "Waves" stays on the page of its first equation, in the PDF by
+    // its layout and in Word by its style.
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let paragraphs = paragraphs(built.document());
+        for heading in ["Uniformly accelerated motion", "Forces and work", "Waves"] {
+            let at = (paragraphs.iter().position(|p| text_of(p) == heading))
+                .unwrap_or_else(|| panic!("no {heading} in {variant}"));
+            let id = value(paragraphs[at], "pStyle").unwrap();
+            assert!(id.starts_with("Heading2"), "{variant}: {id}");
+            assert!(paragraphs[at + 1].contains("<m:oMathPara "), "{variant}");
+        }
+        let style = style_of(built.part("word/styles.xml"), "Heading2");
+        assert!(style.contains("<w:keepNext/>"), "{variant}: {style}");
+    }
+}
+
+#[test]
 fn every_block_of_a_stem_keeps_with_the_first_part() {
     // #1114: a display formula (Q7) or a figure (Q5) standing last before
     // a question's part (a) keeps with it too, in the paper and the mark
