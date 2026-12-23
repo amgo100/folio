@@ -1042,34 +1042,36 @@ fn places(page: &folio::Page) -> Vec<(String, f64, f64)> {
     out
 }
 
+/// What a slide may start with, with the stylesheet for it.
+const STARTS_SHEET: &str = "heading { slide-role: title; }\n\
+     .framed { padding: 6pt; border: 1pt solid black; }\n\
+     .cols { columns: 2; }\n\
+     figure { placement: here; }\n";
+const STARTS: [(&str, &str); 8] = [
+    ("a title", "== Motion\n\nText."),
+    ("a paragraph", "Text.\n\nMore."),
+    ("a list", "- One\n- Two"),
+    (
+        "a table",
+        "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n|---|---|\n| c | d |\n]",
+    ),
+    ("a figure", "#figure[Drawn][A caption.]\n\nText."),
+    ("a formula", "$ x = 1 $\n\nText."),
+    ("a frame", "#styled(class: \"framed\")[\nText.\n]\n\nMore."),
+    (
+        "columns",
+        "#styled(class: \"cols\")[\nText.\n\nMore.\n]\n\nLast.",
+    ),
+];
+
 #[test]
 fn the_first_slide_starts_where_the_others_do() {
     // D-1957-1: whatever a slide starts with, the first drops the space and
     // the half of the leading that the others drop at their page break.
-    let sheet = "heading { slide-role: title; }\n\
-                 .framed { padding: 6pt; border: 1pt solid black; }\n\
-                 .cols { columns: 2; }\n\
-                 figure { placement: here; }";
-    let starts = [
-        ("a title", "== Motion\n\nText."),
-        ("a paragraph", "Text.\n\nMore."),
-        ("a list", "- One\n- Two"),
-        (
-            "a table",
-            "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n|---|---|\n| c | d |\n]",
-        ),
-        ("a figure", "#figure[Drawn][A caption.]\n\nText."),
-        ("a formula", "$ x = 1 $\n\nText."),
-        ("a frame", "#styled(class: \"framed\")[\nText.\n]\n\nMore."),
-        (
-            "columns",
-            "#styled(class: \"cols\")[\nText.\n\nMore.\n]\n\nLast.",
-        ),
-    ];
     for grid in ["", "page { baseline-grid: 14pt; }\n"] {
-        for (what, body) in starts {
+        for (what, body) in STARTS {
             let slide = format!("#slide[\n{body}\n]\n\n");
-            let mut world = world(&format!("{grid}{sheet}"), "", &slide.repeat(3));
+            let mut world = world(&format!("{grid}{STARTS_SHEET}"), "", &slide.repeat(3));
             let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
                             edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\n\
                             styles = [\"styles/main.fsty\"]\n\n\
@@ -1089,6 +1091,45 @@ fn the_first_slide_starts_where_the_others_do() {
             assert!(!first.is_empty(), "{what}");
             assert_eq!(first, second, "{what}, {grid}");
             assert_eq!(second, third, "{what}, {grid}");
+        }
+    }
+}
+
+#[test]
+fn an_area_starts_where_a_slide_without_areas_does() {
+    // D-1977-1: whatever an area starts with, it drops the space and the
+    // half of the leading that a slide's page drops at its top.
+    let layouts = "slide-master \"M\" { slide-size: 16:9; }\n\
+                   slide-layout \"Flow\" { body: area(5%, 5%, 90%, 90%); }\n\
+                   slide-layout \"Areas\" { body: area(5%, 5%, 90%, 90%); \
+                   aside: area(96%, 5%, 3%, 90%); }\n\
+                   slide { slide-layout: \"Flow\"; }\n\
+                   slide.areas { slide-layout: \"Areas\"; }\n";
+    for grid in ["", "page { baseline-grid: 14pt; }\n"] {
+        // A column set in an area does not stand on the grid.
+        let starts = STARTS
+            .iter()
+            .filter(|(what, _)| grid.is_empty() || *what != "columns");
+        for (what, body) in starts {
+            let text = format!("#slide[\n{body}\n]\n\n#slide(class: \"areas\")[\n{body}\n]\n");
+            let mut world = world(&format!("{grid}{layouts}{STARTS_SHEET}"), "", &text);
+            let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
+                            edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\n\
+                            styles = [\"styles/main.fsty\"]\n\n\
+                            [variants.slides]\ntargets = [\"pdf\"]\n";
+            world.set_manifest(manifest).unwrap();
+            let pages = pages(&world, "slides");
+            assert_eq!(pages.pages.len(), 2, "{what}");
+            let [flows, areas] = [0, 1].map(|i| {
+                let mut at = places(&pages.pages[i]);
+                // Captions count on; only where they stand is compared.
+                at.iter_mut().for_each(|(text, ..)| {
+                    *text = text.replace(|c: char| c.is_ascii_digit(), "0");
+                });
+                at
+            });
+            assert!(!flows.is_empty(), "{what}");
+            assert_eq!(areas, flows, "{what} {grid}");
         }
     }
 }

@@ -11,12 +11,14 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml" PartName="/ppt/slideMasters/slideMaster1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml" PartName="/ppt/slideLayouts/slideLayout1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml" PartName="/ppt/slideLayouts/slideLayout2.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml" PartName="/ppt/slideLayouts/slideLayout3.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/ppt/theme/theme1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide2.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide3.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide4.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide5.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide6.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml" PartName="/ppt/tableStyles.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -37,6 +39,7 @@
     <p:sldId id="258" r:id="rId4"/>
     <p:sldId id="259" r:id="rId5"/>
     <p:sldId id="260" r:id="rId6"/>
+    <p:sldId id="261" r:id="rId7"/>
   </p:sldIdLst>
   <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
@@ -50,8 +53,9 @@
   <Relationship Id="rId4" Target="slides/slide3.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
   <Relationship Id="rId5" Target="slides/slide4.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
   <Relationship Id="rId6" Target="slides/slide5.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
-  <Relationship Id="rId7" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId8" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
+  <Relationship Id="rId7" Target="slides/slide6.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId8" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId9" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -180,6 +184,7 @@
   <p:sldLayoutIdLst>
     <p:sldLayoutId id="2147483649" r:id="rId1"/>
     <p:sldLayoutId id="2147483650" r:id="rId2"/>
+    <p:sldLayoutId id="2147483651" r:id="rId3"/>
   </p:sldLayoutIdLst>
   <p:txStyles>
     <p:titleStyle>
@@ -528,7 +533,8 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
   <Relationship Id="rId2" Target="../slideLayouts/slideLayout2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-  <Relationship Id="rId3" Target="../theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId3" Target="../slideLayouts/slideLayout3.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId4" Target="../theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
 </Relationships>
 == ppt/slideLayouts/slideLayout1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -804,6 +810,116 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
 </Relationships>
+== ppt/slideLayouts/slideLayout3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="cust">
+  <p:cSld name="Pair">
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title 1"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="640080" y="777240"/>
+            <a:ext cx="10911840" cy="914400"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content Placeholder 2"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="640080" y="1874520"/>
+            <a:ext cx="5303520" cy="4480560"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="aside 10"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="10" type="body"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="6248400" y="1874520"/>
+            <a:ext cx="5303520" cy="4480560"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sldLayout>
+== ppt/slideLayouts/_rels/slideLayout3.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
+</Relationships>
 == ppt/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Areas">
@@ -939,9 +1055,9 @@
         <p:grpSpPr>
           <a:xfrm>
             <a:off x="8046720" y="1920240"/>
-            <a:ext cx="3413760" cy="1175374"/>
+            <a:ext cx="3413760" cy="1010274"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="3413760" cy="1175374"/>
+            <a:chExt cx="3413760" cy="1010274"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
@@ -953,7 +1069,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="3413760" cy="1175374"/>
+              <a:ext cx="3413760" cy="1010274"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -962,7 +1078,7 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path h="1175374" stroke="0" w="3413760">
+                <a:path h="1010274" stroke="0" w="3413760">
                   <a:moveTo>
                     <a:pt x="0" y="0"/>
                   </a:moveTo>
@@ -970,10 +1086,10 @@
                     <a:pt x="3413760" y="0"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="3413760" y="1175374"/>
+                    <a:pt x="3413760" y="1010274"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="0" y="1175374"/>
+                    <a:pt x="0" y="1010274"/>
                   </a:lnTo>
                   <a:lnTo>
                     <a:pt x="0" y="0"/>
@@ -999,10 +1115,10 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="8778240" y="524096"/>
-            <a:ext cx="2682240" cy="940628"/>
+            <a:off x="8778240" y="606646"/>
+            <a:ext cx="2682240" cy="775528"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="2682240" cy="940628"/>
+            <a:chExt cx="2682240" cy="775528"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
@@ -1014,7 +1130,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="2682240" cy="940628"/>
+              <a:ext cx="2682240" cy="775528"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -1023,7 +1139,7 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path h="940628" stroke="0" w="2682240">
+                <a:path h="775528" stroke="0" w="2682240">
                   <a:moveTo>
                     <a:pt x="0" y="0"/>
                   </a:moveTo>
@@ -1031,10 +1147,10 @@
                     <a:pt x="2682240" y="0"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2682240" y="940628"/>
+                    <a:pt x="2682240" y="775528"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="0" y="940628"/>
+                    <a:pt x="0" y="775528"/>
                   </a:lnTo>
                   <a:lnTo>
                     <a:pt x="0" y="0"/>
@@ -1129,7 +1245,7 @@
         <p:spPr/>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit fontScale="95000"/>
+            <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
@@ -1156,8 +1272,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="8099280" y="1978820"/>
-            <a:ext cx="3308640" cy="3827620"/>
+            <a:off x="8099280" y="1896270"/>
+            <a:ext cx="3308640" cy="3910170"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1364,10 +1480,10 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="8046720" y="3201993"/>
-            <a:ext cx="3413760" cy="1276974"/>
+            <a:off x="8046720" y="3284543"/>
+            <a:ext cx="3413760" cy="1111874"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="3413760" cy="1276974"/>
+            <a:chExt cx="3413760" cy="1111874"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
@@ -1379,7 +1495,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="3413760" cy="1276974"/>
+              <a:ext cx="3413760" cy="1111874"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -1388,7 +1504,7 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path h="1276974" stroke="0" w="3413760">
+                <a:path h="1111874" stroke="0" w="3413760">
                   <a:moveTo>
                     <a:pt x="0" y="0"/>
                   </a:moveTo>
@@ -1396,10 +1512,10 @@
                     <a:pt x="3413760" y="0"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="3413760" y="1276974"/>
+                    <a:pt x="3413760" y="1111874"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="0" y="1276974"/>
+                    <a:pt x="0" y="1111874"/>
                   </a:lnTo>
                   <a:lnTo>
                     <a:pt x="0" y="0"/>
@@ -1425,10 +1541,10 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="8778240" y="524096"/>
-            <a:ext cx="2682240" cy="940628"/>
+            <a:off x="8778240" y="606646"/>
+            <a:ext cx="2682240" cy="775528"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="2682240" cy="940628"/>
+            <a:chExt cx="2682240" cy="775528"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
@@ -1440,7 +1556,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="2682240" cy="940628"/>
+              <a:ext cx="2682240" cy="775528"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -1449,7 +1565,7 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path h="940628" stroke="0" w="2682240">
+                <a:path h="775528" stroke="0" w="2682240">
                   <a:moveTo>
                     <a:pt x="0" y="0"/>
                   </a:moveTo>
@@ -1457,10 +1573,10 @@
                     <a:pt x="2682240" y="0"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2682240" y="940628"/>
+                    <a:pt x="2682240" y="775528"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="0" y="940628"/>
+                    <a:pt x="0" y="775528"/>
                   </a:lnTo>
                   <a:lnTo>
                     <a:pt x="0" y="0"/>
@@ -2176,7 +2292,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="8046720" y="1920240"/>
-            <a:ext cx="3413760" cy="583520"/>
+            <a:ext cx="3413760" cy="418420"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2197,9 +2313,9 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1136 bytes, sha256 967d9912f790e35a75b1f38d5ef96d3ea0aa2013e8283eb98c1c81859035c37c
+1096 bytes, sha256 d9f7b29d0b9d3ca19c71facbdb65252aa689aa17cf6db4aee50519acd8c4f0da
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-426 bytes, sha256 47910b3fbf197e706c000220946eb39005700fd212ac6a82e370be4a44cf296e
+426 bytes, sha256 ef6f7557bf0c85c930ccf411db8229d4e9e8f56abc736af0922f42443af16020
 == ppt/slides/slide5.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -2292,6 +2408,186 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+</Relationships>
+== ppt/slides/slide6.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="2" name="aside backdrop"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="6339840" y="1920240"/>
+            <a:ext cx="5120640" cy="566587"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="5120640" cy="566587"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="3" name="aside background"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="5120640" cy="566587"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path h="566587" stroke="0" w="5120640">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="5120640" y="0"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="5120640" y="566587"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="566587"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="0"/>
+                  </a:lnTo>
+                  <a:close/>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:solidFill>
+              <a:srgbClr val="F4F1EA"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Title"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB"/>
+              <a:t>Two columns side by side</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Its title is level with the one before, on a slide that flows.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="6" name="aside"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="10" type="body"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="6392400" y="1896270"/>
+            <a:ext cx="5015520" cy="4458810"/>
+          </a:xfrm>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="3494"/>
+              </a:lnSpc>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB" sz="1600"/>
+              <a:t>The second column.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB" sz="1600"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sld>
+== ppt/slides/_rels/slide6.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout3.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
 </Relationships>
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

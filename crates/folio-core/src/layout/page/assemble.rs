@@ -1170,12 +1170,18 @@ pub(super) fn draw_band(
             sought: false,
             point: None,
         };
-        let begin = if start.state == State::START {
+        // An area of a slide starts and ends as a page does (D-1977-1).
+        let area = piece.band.areas.is_some();
+        let begin = if start.state == State::START && !area {
             Walk::Start
         } else {
             Walk::Top
         };
-        let finish = if complete { Walk::End } else { Walk::Bottom };
+        let finish = if complete && !area {
+            Walk::End
+        } else {
+            Walk::Bottom
+        };
         let y = lay(
             &cell_run,
             kept,
