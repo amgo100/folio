@@ -1122,6 +1122,23 @@ pub(crate) fn space_width(c: char) -> f64 {
 /// The space around quoted text, in ems.
 const WORD_SPACE: f64 = 1.0 / 3.0;
 
+/// Whether layout sets a word's space before each node of a row, as it does
+/// between quoted text and what stands beside it, in a script or not. The
+/// nodes are those of calls themselves ([`crate::call_nodes`]).
+pub fn word_spaces(nodes: &[Node], script: bool) -> Vec<bool> {
+    let size = match script {
+        true => MathSize::Script,
+        false => MathSize::Text,
+    };
+    let mut spaces = vec![false; nodes.len()];
+    let mut before = false;
+    for item in prepare(nodes, size, false) {
+        spaces[item.index] = item.lspace == WORD_SPACE && (item.spaced || before);
+        before = item.spaced;
+    }
+    spaces
+}
+
 /// The places in a prepared sequence where a line may break: after a
 /// relation that no relation or closing delimiter follows, and after a
 /// binary operator that no closing delimiter follows, each with its cost.

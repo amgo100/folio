@@ -18,7 +18,7 @@
 //! [`MAX_DEPTH`], as a script can build from shared parts, is not written
 //! ([`fits`]): the caller writes its fallback instead.
 
-use folio_math::layout::VectorStyle;
+use folio_math::layout::{VectorStyle, word_spaces};
 use folio_math::{
     Attach, CancelStroke, ColumnAlign, DecorationKind, Formula, MathClass, MathVariant, Node,
     NumberFormat, Row,
@@ -33,6 +33,13 @@ pub const NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/20
 /// The most nodes a formula written as OMML has, counting shared rows as
 /// often as they occur ([`Row::size`]).
 pub const MAX_NODES: u64 = 20_000;
+
+/// The space around quoted text, a third of an em, as layout sets it: Word
+/// and PowerPoint set none.
+const WORD_SPACE: &str = "\u{2004}";
+
+/// The space between the parts of a case, an em, as layout sets it.
+const CASES_SPACE: &str = "\u{2003}";
 
 /// The deepest a formula written as OMML nests ([`Formula::depth`]).
 pub const MAX_DEPTH: u32 = 128;
@@ -446,6 +453,8 @@ pub fn write_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        script: false,
+        cases: false,
         pending: None,
         text: String::new(),
     };
@@ -517,6 +526,8 @@ pub fn write_display_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        script: false,
+        cases: false,
         pending: None,
         text: String::new(),
     };
@@ -644,6 +655,9 @@ struct Writer<'a, 'w> {
     enlarge: Option<Enlarge>,
     level: Level,
     style: Style,
+    /// Whether the nodes written now are in a script or a limit.
+    script: bool,
+    cases: bool,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
     text: String,
@@ -833,14 +847,38 @@ impl Writer<'_, '_> {
             return;
         }
         self.w.start(name, &[]);
+        if align && self.cases && std::env::var("CASES_LEFT").is_ok() {
+            self.atom("&", Kind::Plain);
+        }
         self.row(nodes, align);
+        self.flush();
+        self.w.end(name);
+    }
+
+    /// An argument element holding a row, with a word's space before and
+    /// after it where `spaces` says so.
+    fn arg_between(&mut self, name: &str, nodes: &[Node], spaces: [bool; 2]) {
+        if spaces == [false; 2] {
+            return self.arg(name, nodes, false);
+        }
+        self.flush();
+        self.w.start(name, &[]);
+        if spaces[0] {
+            self.atom(WORD_SPACE, Kind::Text);
+        }
+        self.row(nodes, false);
+        if spaces[1] {
+            self.atom(WORD_SPACE, Kind::Text);
+        }
         self.flush();
         self.w.end(name);
     }
 
     /// An argument element of a script or a limit.
     fn script(&mut self, name: &str, nodes: &[Node]) {
+        let saved = std::mem::replace(&mut self.script, true);
         self.at(self.level.script(), |this| this.arg(name, nodes, false));
+        self.script = saved;
     }
 
     /// An argument element of an optional script.
@@ -855,9 +893,13 @@ impl Writer<'_, '_> {
     fn row(&mut self, nodes: &[Node], align: bool) {
         let flat = flat(nodes);
         let nodes = folio_math::number::format_numbers(&flat, &self.number);
+        let spaces = word_spaces(&nodes, self.script);
         let mut i = 0;
         while i < nodes.len() {
             let node = &nodes[i];
+            if spaces[i] {
+                self.atom(WORD_SPACE, Kind::Text);
+            }
             match node {
                 Node::Nary(nary) => {
                     let end = operand_run(&nodes, i + 1);
@@ -899,7 +941,11 @@ impl Writer<'_, '_> {
             Node::Operator(op) => self.atom(&op.name, Kind::Upright),
             Node::Differential(_) => self.atom("d", Kind::Upright),
             Node::AlignPoint(_) => {
-                if align {
+                if align && self.cases {
+                    self.atom(CASES_SPACE, Kind::Text);
+                    let left = std::env::var("CASES_LEFT").is_ok();
+                    self.atom(if left { "&&" } else { "&" }, Kind::Plain);
+                } else if align {
                     self.atom("&", Kind::Plain);
                 }
             }
@@ -964,7 +1010,8 @@ impl Writer<'_, '_> {
             Node::Delimited(delimited) => {
                 // The body parted at its middle delimiters.
                 let nodes = flat(delimited.body.nodes());
-                let mut parts: Vec<&[Node]> = Vec::new();
+                let spaces = word_spaces(&nodes, self.script);
+                let mut parts: Vec<std::ops::Range<usize>> = Vec::new();
                 let mut sep = None;
                 let mut start = 0;
                 // An `m:d` has one separator: middle delimiters other than
@@ -973,15 +1020,18 @@ impl Writer<'_, '_> {
                     if let Node::Middle(atom) = node
                         && sep.as_ref().is_none_or(|sep| *sep == atom.text)
                     {
-                        parts.push(&nodes[start..i]);
+                        parts.push(start..i);
                         sep.get_or_insert_with(|| atom.text.clone());
                         start = i + 1;
                     }
                 }
-                parts.push(&nodes[start..]);
+                parts.push(start..nodes.len());
                 self.delimited(delimited.open, delimited.close, sep.as_deref(), |this| {
-                    for part in &parts {
-                        this.arg("m:e", part, false);
+                    for part in parts {
+                        // The spaces beside a separator are its parts'.
+                        let before = part.start > 0 && spaces.get(part.start) == Some(&true);
+                        let after = spaces.get(part.end) == Some(&true);
+                        this.arg_between("m:e", &nodes[part], [before, after]);
                     }
                 });
             }
@@ -1018,7 +1068,9 @@ impl Writer<'_, '_> {
                     this.flush();
                     this.w.start("m:e", &[]);
                     this.at(Level::Text, |this| {
+                        this.cases = true;
                         this.eq_arr(cases.cases.iter(), true, &[]);
+                        this.cases = false;
                     });
                     this.w.end("m:e");
                 });
@@ -1680,7 +1732,7 @@ fn operand_run(nodes: &[Node], i: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use folio_math::layout::VectorStyle;
+    use folio_math::layout::{VectorStyle, word_spaces};
     use folio_syntax::Span;
 
     use super::*;
