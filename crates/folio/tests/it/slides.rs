@@ -1106,11 +1106,7 @@ fn an_area_starts_where_a_slide_without_areas_does() {
                    slide { slide-layout: \"Flow\"; }\n\
                    slide.areas { slide-layout: \"Areas\"; }\n";
     for grid in ["", "page { baseline-grid: 14pt; }\n"] {
-        // A column set in an area does not stand on the grid.
-        let starts = STARTS
-            .iter()
-            .filter(|(what, _)| grid.is_empty() || *what != "columns");
-        for (what, body) in starts {
+        for (what, body) in STARTS {
             let text = format!("#slide[\n{body}\n]\n\n#slide(class: \"areas\")[\n{body}\n]\n");
             let mut world = world(&format!("{grid}{layouts}{STARTS_SHEET}"), "", &text);
             let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
