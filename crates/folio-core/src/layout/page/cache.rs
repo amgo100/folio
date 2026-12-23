@@ -24,7 +24,7 @@ use crate::hash::Fx;
 /// where the master places it, so a page whose master is mirrored is found
 /// and only dressed again; SPEC §2.3), the width of the page's region, the
 /// layout part of the flow state coming into the page (whether it is the first page,
-/// whose leading spaces are kept, and where in the flow it starts: at a
+/// whose leading spaces are kept except in a deck, and where in the flow it starts: at a
 /// leaf, or at a line of a paragraph broken at a width), and the leaves
 /// and boundaries its builder read, from its first leaf to the boundary
 /// after the last line it considered, with what those lines reserve at the
@@ -90,6 +90,9 @@ pub(super) struct Entry {
     sided: Option<(bool, bool)>,
     /// Whether it ends its spread ([`PageRequest::ends_spread`]).
     ends_spread: bool,
+    /// Whether it dropped the spaces before the flow's first leaf
+    /// ([`PageRequest::drops_start`]).
+    drops_start: bool,
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
@@ -258,6 +261,7 @@ impl PageCache {
             note_grid: page.note_grid,
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
             ends_spread: page.ends_spread,
+            drops_start: page.drops_start,
             body: page.body,
             align: page.align,
             area_tops: page.area_tops.clone(),
@@ -376,6 +380,7 @@ impl Entry {
             || self.margin_gap != page.margin_gap
             || self.margin_outer != page.margin_outer
             || self.ends_spread != page.ends_spread
+            || self.drops_start != page.drops_start
             || self.grid != page.grid
             || self.align != page.align
             || self.area_tops != page.area_tops

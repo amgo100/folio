@@ -741,8 +741,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="612659"/>
-            <a:ext cx="11155680" cy="5948161"/>
+            <a:off x="518160" y="332560"/>
+            <a:ext cx="11155680" cy="6228260"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -784,7 +784,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1045479"/>
+            <a:off x="609600" y="765381"/>
             <a:ext cx="10972800" cy="2023334"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -814,7 +814,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="551790" y="1807113"/>
+            <a:off x="551790" y="1527015"/>
             <a:ext cx="123240" cy="123240"/>
           </a:xfrm>
           <a:prstGeom prst="rect">

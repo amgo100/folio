@@ -1,13 +1,13 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 21 page(s)
 page 1 960.00 × 540.00, 2 line(s)
-  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 72.50..131.00
-    box (0.00, 36.00) 864.00 × 101.70 main.fol:1:2 baselines 36.50..95.00
-      box (0.00, 0.00) 864.00 × 101.70 main.fol:37:2 baselines 36.50..95.00
-        box (0.00, 0.00) 864.00 × 101.70 main.fol:38:3 baselines 36.50..95.00
-          box (0.00, 0.00) 864.00 × 52.78 main.fol:38:3 baselines 36.50..36.50 keep penalty 10000
-            text (0.00, 36.50) SourceSans3-Bold 30.00 w 228.81 17 glyph(s) fill #1f5fa8ff "Projectile motion"
-          box (0.00, 67.78) 864.00 × 33.92 main.fol:40:3 baselines 27.22..27.22
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 30.00..88.50
+    box (0.00, 0.00) 864.00 × 95.20 main.fol:1:2 baselines 30.00..88.50
+      box (0.00, 0.00) 864.00 × 95.20 main.fol:37:2 baselines 30.00..88.50
+        box (0.00, 0.00) 864.00 × 95.20 main.fol:38:3 baselines 30.00..88.50
+          box (0.00, 0.00) 864.00 × 46.28 main.fol:38:3 baselines 30.00..30.00 keep penalty 10000
+            text (0.00, 30.00) SourceSans3-Bold 30.00 w 228.81 17 glyph(s) fill #1f5fa8ff "Projectile motion"
+          box (0.00, 61.28) 864.00 × 33.92 main.fol:40:3 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 323.30 36 glyph(s) "Year 12 physics: mechanics, lesson 7"
 page 2 960.00 × 540.00, 4 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 30.00..188.30

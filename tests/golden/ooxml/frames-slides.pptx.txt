@@ -739,8 +739,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="612659"/>
-            <a:ext cx="11155680" cy="5948161"/>
+            <a:off x="518160" y="332560"/>
+            <a:ext cx="11155680" cy="6228260"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -818,7 +818,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1473939"/>
+            <a:off x="609600" y="1193841"/>
             <a:ext cx="10972800" cy="2107363"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -848,7 +848,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1473939"/>
+            <a:off x="609600" y="1193841"/>
             <a:ext cx="10972800" cy="2107363"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -878,7 +878,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1473939"/>
+            <a:off x="609600" y="1193841"/>
             <a:ext cx="10972800" cy="2107363"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -908,7 +908,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1473939"/>
+            <a:off x="609600" y="1193841"/>
             <a:ext cx="10972800" cy="2107363"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -938,7 +938,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1473939"/>
+            <a:off x="609600" y="1193841"/>
             <a:ext cx="10972800" cy="2107363"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -968,7 +968,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1473939"/>
+            <a:off x="609600" y="1193841"/>
             <a:ext cx="10972800" cy="2107363"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -998,7 +998,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1473939"/>
+            <a:off x="609600" y="1193841"/>
             <a:ext cx="10972800" cy="2107363"/>
           </a:xfrm>
           <a:prstGeom prst="rect">

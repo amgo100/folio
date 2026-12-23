@@ -1530,9 +1530,10 @@ fn text_starts_on_the_edges_of_a_declared_layouts_areas() {
 /// top edge that must end higher keeps its top (#1903).
 #[test]
 fn a_title_keeps_its_place_above_a_touching_body() {
+    // The space below the title brings the text down to the body's area.
     let title = |area: &str, body: &str, text: &str| {
         let styles = format!(
-            "slide-layout \"D\" {{ title: {area}; body: {body}; }}\nslide {{ slide-layout: \"D\"; }}\n"
+            "heading {{ space-after: 45pt; }}\nslide-layout \"D\" {{ title: {area}; body: {body}; }}\nslide {{ slide-layout: \"D\"; }}\n"
         );
         let text = format!("  = Title\n\n{text}");
         let slides = slides(&world(&styles, &text));
@@ -1554,9 +1555,9 @@ fn a_title_keeps_its_place_above_a_touching_body() {
 fn columns_narrower_than_their_area_are_divided_as_layout_divides_them() {
     let width = |end: &str| {
         // Padded so that PowerPoint's first line, which has layout's
-        // spacing, starts at the top of the area.
+        // spacing, starts at the top of the area, well below the title.
         let styles = format!(
-            "card.two {{ columns: 2; column-gap: 20pt; padding: 5.4pt {end} 0pt 0pt; }}\n\
+            "card.two {{ columns: 2; column-gap: 20pt; padding: 27.4pt {end} 0pt 0pt; }}\n\
              card.box {{ background: #fff4d6; }}\n"
         );
         let text = "  = Title\n\n  #card(class: \"two\")[\n    #card(class: \"box\")[Alpha]\n\n    Another paragraph.\n\n    \
@@ -1716,9 +1717,9 @@ fn a_tall_slides_text_shrinks_with_its_picture() {
 #[test]
 fn a_split_slides_picture_is_with_its_caption() {
     for (styles, above) in [
-        ("", 12),
-        ("slide { slide-overflow: split; }\n", 12),
-        ("", 9),
+        ("", 14),
+        ("slide { slide-overflow: split; }\n", 14),
+        ("", 11),
     ] {
         let slides = slides(&captioned(&format!("{WIDE}{styles}"), &between(above, 6)));
         assert!(slides.len() > 1);
@@ -1806,12 +1807,12 @@ fn a_picture_above_all_the_text_of_a_split_slide_leaves_it_room() {
 fn a_split_slides_picture_stays_on_its_part_on_every_step() {
     let image = "#image(\"a.svg\", alt: \"A box\", width: 60pt)";
     let mut text = String::from("  = Title\n\n");
-    for i in 0..7 {
+    for i in 0..8 {
         text.push_str(&format!("  Above {i}\n\n"));
     }
     text.push_str("  #uncover(on: \"2-\")[Later]\n\n");
     text.push_str(&format!("  #figure[{image}][The box]\n\n"));
-    for i in 0..7 {
+    for i in 0..9 {
         text.push_str(&format!("  Below {i}\n\n"));
     }
     let slides = slides(&captioned(WIDE, &text));
@@ -1953,4 +1954,48 @@ fn a_drawings_formula_label_stands_clear_of_its_arrow() {
     assert!((root(labels[4]) + 10.3).abs() < 0.7, "{}", root(labels[4]));
     let text = baseline(labels[1]);
     assert!(text < arrow - 3.0 && text > arrow - 9.0, "{text} {arrow}");
+}
+
+#[test]
+fn the_first_slide_is_placed_as_the_slides_after_it() {
+    // D-1957-1: the places of a slide's shapes, and the spaces and line
+    // spacings of its text, do not depend on its being the first.
+    fn placed(slide: &str) -> Vec<&str> {
+        slide
+            .split('<')
+            .filter(|tag| {
+                [
+                    "a:off ",
+                    "a:ext cx",
+                    "a:spcPts ",
+                    "a:bodyPr",
+                    "a:normAutofit",
+                ]
+                .iter()
+                .any(|name| tag.starts_with(name))
+            })
+            .collect()
+    }
+    let areas = [
+        "",
+        "heading { space-before: 30pt; leading: 8pt; }",
+        "slide-layout \"L\" { body: area(5%, 5%, 90%, 85%); }",
+    ];
+    for styles in areas {
+        for body in [
+            "== Motion\n\nText.\n\nMore.",
+            "== Motion\n\nText.\n\n#card[Boxed.]\n\nMore.",
+            "== Motion\n\n#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n|---|---|\n| c | d |\n]\n\nText.",
+            "Text.\n\n$ x = 1 $\n\nMore.",
+            "$ x = 1 $\n\nMore.",
+            "#figure[#draw(alt: \"A box\")[#shape(rect((0, 0), (4, 3)))]]\n\nText.",
+        ] {
+            let styles = format!("{styles}\ncard {{ background: #eee; padding: 4pt; }}");
+            let text = format!("{body}\n]\n\n#slide[\n{body}");
+            let slides = slides(&world(&styles, &text));
+            assert_eq!(slides.len(), 2, "{body}");
+            assert!(!placed(&slides[0]).is_empty());
+            assert_eq!(placed(&slides[0]), placed(&slides[1]), "{styles}: {body}");
+        }
+    }
 }

@@ -1771,9 +1771,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         })
         .collect();
     let inner = inner_extents(&extents, &insides);
-    // Where the content of each page but the first starts.
+    // Where the content of each page starts.
     let mut tops: HashMap<usize, i64> = HashMap::new();
-    for (page, f) in extents.values().flatten().filter(|(page, _)| *page > 0) {
+    for (page, f) in extents.values().flatten() {
         let top = tops.entry(*page).or_insert(f.y);
         *top = f.y.min(*top);
     }
@@ -3324,8 +3324,9 @@ struct Measured<'a> {
     /// The leading of each block's lines, half of which layout sets above
     /// its first.
     leadings: &'a HashMap<Location, i64>,
-    /// Where the content of each page but the first starts: layout leaves
-    /// out half the leading above a line there.
+    /// Where the content of each page starts: layout leaves out half the
+    /// leading above a line there, on the deck's first slide too
+    /// (D-1957-1).
     tops: &'a HashMap<usize, i64>,
     /// Whether each of the text's paragraphs has its lines as far apart as
     /// layout has them, their leading with them; empty where none has.

@@ -502,9 +502,9 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-11350 bytes, sha256 34877e7e09862bc198798b620abe2eec683c663dff66df1d71f275be98c9b852
+11343 bytes, sha256 2f29722f04a51e3cc1aa7f0bd28b76c6d3ce78410e6f54f0b23518e0e494d9b1
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-64344 bytes, sha256 c21979a25c32f8865134e4bec320cb71393649fef029e200cac9cb32616ec49b
+64344 bytes, sha256 3578e73d30a3d6ff1389b6629e00616b7445b3ffc615d2d4c4ea4eb5f0fc4d79
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 7171 bytes, sha256 5b1aef325257fdfba93bf7a1ae988dfe0ab4a78b3fd4e22c8d89940cd32b9cf2
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
