@@ -1402,7 +1402,8 @@ impl ParagraphInfo {
     /// images sized by a ratio) is laid out in a flow of that width
     /// instead (SPEC §7.1), or for a table in a block that takes in the
     /// margin column at each width it has ([`Band::others`]), and a row
-    /// that continues keeps the flows of its cells. So this serves a paragraph that continues onto a page of
+    /// that continues keeps the flows of its cells. So this serves a
+    /// paragraph that continues onto a page of
     /// another width, at the width it started at, and the region widths
     /// that the test hooks give.
     pub(super) fn at_width(
@@ -1684,7 +1685,7 @@ impl Band {
     /// The band to set where its grid's block has `width` for it: the one
     /// laid out at that width, or else the widest that fits, or the
     /// narrowest.
-    pub(super) fn at_width<'b>(self: &'b Arc<Self>, width: Abs) -> &'b Arc<Self> {
+    pub(super) fn at_width(self: &Arc<Self>, width: Abs) -> &Arc<Self> {
         if self.others.is_empty() {
             return self;
         }
@@ -1722,11 +1723,8 @@ impl Band {
     /// `header`, one of them, is at.
     pub(super) fn headers_with(&self, header: &Arc<Self>) -> &EcoVec<Arc<Self>> {
         let holds = |band: &&Self| band.headers.iter().any(|h| Arc::ptr_eq(h, header));
-        let others = self.others.iter().map(|band| &**band);
-        others
-            .into_iter()
-            .find(holds)
-            .map_or(&self.headers, |b| &b.headers)
+        let mut others = self.others.iter().map(|band| &**band);
+        others.find(holds).map_or(&self.headers, |b| &b.headers)
     }
 }
 
