@@ -676,6 +676,7 @@ impl Runs<'_> {
             let mut chunk = Fragment::new(Size::new(m.width, m.ascent + m.descent))
                 .with_location(object.location);
             chunk.artifact = object.decorative;
+            chunk.line = object.line;
             chunk.items = items
                 .iter()
                 .map(|(pos, item)| (Point::new(pos.x, m.ascent + pos.y), item.clone()))
