@@ -202,7 +202,7 @@ fn parse_xml_node<'input>(
 
     let node_id = parse_svg_element(node, parent_id, tag_name, style_sheet, ignore_ids, doc)?;
     if tag_name == EId::Text {
-        super::text::parse_svg_text_element(node, node_id, style_sheet, doc)?;
+        super::text::parse_svg_text_element(node, node_id, style_sheet, ignore_ids, doc)?;
     } else if tag_name == EId::Use {
         parse_svg_use_element(node, origin, node_id, style_sheet, depth + 1, doc, id_map)?;
     } else {
@@ -231,10 +231,16 @@ pub(crate) fn parse_svg_element<'input>(
 ) -> Result<NodeId, Error> {
     let attrs_start_idx = doc.attrs.len();
 
-    // Folio: an element's attributes are read again wherever `use` shows it;
-    // past a limit, the drawing is refused (#1851).
-    let long = xml_node.attributes().len().saturating_sub(64);
-    let attributes = folio_work::step(4 * long as u64).then(|| xml_node.attributes());
+    // Folio: an element's attributes are read again wherever `use` shows it:
+    // many of them, long names and a long `style` count, and past a limit the
+    // drawing is refused (#1851).
+    let many = 4 * xml_node.attributes().len().saturating_sub(64);
+    let long = xml_node.attributes().map(|a| match a.name() {
+        "style" => a.value().len() / 16,
+        name => name.len() / 16,
+    });
+    let read = (many + long.sum::<usize>()) as u64;
+    let attributes = folio_work::step(read).then(|| xml_node.attributes());
 
     // Copy presentational attributes first.
     for attr in attributes.into_iter().flatten() {
@@ -404,7 +410,8 @@ pub(crate) fn parse_svg_element<'input>(
     }
 
     // Split a `style` attribute.
-    if let Some(value) = xml_node.attribute("style") {
+    // Folio: within limits (#1851).
+    if let Some(value) = xml_node.attribute("style").filter(|_| !folio_work::over()) {
         for declaration in simplecss::DeclarationTokenizer::from(value) {
             write_declaration(&declaration);
         }

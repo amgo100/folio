@@ -192,11 +192,11 @@ impl crate::Tree {
     pub fn from_xmltree(doc: &roxmltree::Document, opt: &Options) -> Result<Self, Error> {
         // Folio: within limits, which a drawing nested in this one shares.
         let _reading = folio_work::read();
-        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref())
-            .map_err(past_limit)?;
+        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref());
         if folio_work::over() {
             return Err(Error::TooMuchWork);
         }
+        let doc = doc.map_err(past_limit)?;
         folio_work::allow(doc.root());
         let tree = self::converter::convert_doc(&doc, opt);
         if folio_work::over() {

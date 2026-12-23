@@ -1705,6 +1705,12 @@ fn attributes_and_entities_without_end() {
     let text = format!("<text id='z'>{}</text>", "x".repeat(500_000));
     let references = "<tref href='#z'/>".repeat(3_000);
     entangled(svg(&text, &format!("<text>{references}</text>")));
+    let uses = "<use href='#z'/>".repeat(8_000);
+    entangled(svg(&text, &uses));
+    let style = format!("<g id='z' style='/*{}*/'/>", "x".repeat(500_000));
+    entangled(svg(&style, &uses));
+    let name = format!("<g id='z' {}=''/>", "x".repeat(500_000));
+    entangled(svg(&name, &uses));
     let references = "<tref href='#none'/>".repeat(20_000);
     entangled(svg("", &format!("<text>{references}</text>")));
 

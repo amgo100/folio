@@ -14,6 +14,7 @@ pub(crate) fn parse_svg_text_element<'input>(
     parent: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
+    used: bool, // Folio: shown by `use` (#1851).
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     debug_assert_eq!(parent.tag_name().name(), "text");
@@ -32,7 +33,7 @@ pub(crate) fn parse_svg_text_element<'input>(
         }
     };
 
-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, doc)?;
+    parse_svg_text_element_impl(parent, parent_id, style_sheet, used, space, doc)?;
 
     trim_text_nodes(parent_id, space, doc);
     Ok(())
@@ -42,12 +43,18 @@ fn parse_svg_text_element_impl<'input>(
     parent: roxmltree::Node<'_, 'input>,
     parent_id: NodeId,
     style_sheet: &simplecss::StyleSheet,
+    used: bool, // Folio: shown by `use` (#1851).
     space: XmlSpace,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
     for node in parent.children() {
         if node.is_text() {
-            let text = trim_text(node.text().unwrap(), space);
+            let text = node.text().unwrap();
+            // Folio: each `use` copies the text (#1851).
+            if used && !folio_work::take(text.len() as u64 / 4) {
+                break;
+            }
+            let text = trim_text(text, space);
             doc.append(parent_id, NodeKind::Text(text));
             continue;
         }
@@ -94,7 +101,7 @@ fn parse_svg_text_element_impl<'input>(
                 }
             }
         } else {
-            parse_svg_text_element_impl(node, node_id, style_sheet, space, doc)?;
+            parse_svg_text_element_impl(node, node_id, style_sheet, used, space, doc)?;
         }
     }
 
