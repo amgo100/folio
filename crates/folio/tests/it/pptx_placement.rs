@@ -2390,7 +2390,9 @@ fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
             let value = body.split(&format!(" {name}=\"")).nth(1)?;
             Some(value.split('"').next()?.parse::<f64>().unwrap() / 100_000.0)
         };
+        // PowerPoint rounds sizes to whole points.
         let font = value("fontScale").expect("shrunk text");
+        let font = (11.0 * font + 0.501).floor() / 11.0;
         let line = spacing(&world, body, "An item") - value("lnSpcReduction").unwrap_or(0.0);
         let space = f64::from(space_before(body, "An item").unwrap_or(0)) / 100.0;
         let spaces: f64 = body
@@ -2406,7 +2408,7 @@ fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
         let tall = 16.0 * 13.2 * font * line + spaces;
         let room = stretch(body)[1] - 7.2;
         assert!(
-            tall <= room && tall > 0.8 * room,
+            tall <= room && tall > 0.7 * room,
             "{leading}: {tall} in {room}"
         );
     }

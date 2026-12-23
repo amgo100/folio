@@ -1591,10 +1591,15 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 if on_template {
                     set.percent = SINGLE;
                 }
-                set.pieces = folio_core::layout::pieces(&input);
+                // The lines of a block of several paragraphs are not known
+                // by its first.
+                let paragraphs = block.children.iter();
+                let paragraphs = paragraphs.filter(|c| matches!(c, TextFlow::Paragraph(_)));
+                if paragraphs.count() == 1 {
+                    set.pieces = folio_core::layout::pieces(&input);
+                }
                 let gutter = input.style.hang.map_or(0.0, |hang| hang.gutter.to_pt());
-                let indent = input.style.indent.to_pt();
-                set.first_less = if gutter > 0.0 { -gutter } else { indent };
+                set.gutter = gutter;
                 set.slot = laid.slots.get(*index)?.width.to_pt();
                 set.stretches = stretches(&collected.paragraphs.get(*index)?.paragraph.text, lines);
                 // Of all its paragraphs, such as those around a list in it.
@@ -1635,6 +1640,34 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             cx.first_paragraphs.iter().filter_map(set).collect()
         })
     };
+    // PowerPoint sets text in a placeholder across it, but for the padding
+    // of a box drawn behind it: not for what layout leaves beside a block
+    // without one.
+    for made in deck_slides
+        .iter()
+        .filter(|made| !on_template && !made.lined)
+    {
+        let body = made.out.body.iter().map(|body| (body, made.body_frame));
+        let body = body.map(|(body, frame)| (body, frame, &made.owners));
+        let areas = made.out.areas.iter().zip(&made.areas);
+        let areas = areas.filter(|(_, part)| !part.lined);
+        let areas = areas.map(|(area, part)| (&area.body, area.frame, &part.owners));
+        for (text, frame, owners) in body.chain(areas) {
+            if text.columns.is_some() || text.paragraphs.len() != owners.len() {
+                continue;
+            }
+            for (paragraph, owner) in text.paragraphs.iter().zip(owners) {
+                if paragraph.level > 0 || paragraph.hang.is_some() {
+                    continue;
+                }
+                let sides = 2 * INSET_X + paragraph.inset.0 + paragraph.inset.1;
+                let width = (frame.width - sides) as f64 / EMU_PER_PT / scale.0;
+                if let Some(set) = line_sets.get_mut(owner) {
+                    set.slot = set.slot.max(width);
+                }
+            }
+        }
+    }
     // Text that PowerPoint breaks into more lines than layout does keeps its
     // height beside what layout places, which it would run into: on every
     // step alike.
@@ -3946,11 +3979,12 @@ struct LineSet {
     lowered: f64,
     /// The widths of its lines, from one forced break to the next.
     stretches: Vec<Vec<f64>>,
-    /// The words of its text, how wide its lines may be, and how much less
-    /// its first, in points.
+    /// The words of its text, how wide its lines may be, and how much wider
+    /// its first, for the markers that hang before it, in points. A slide's
+    /// paragraphs have no indent of their own.
     pieces: Vec<folio_core::layout::Piece>,
     slot: f64,
-    first_less: f64,
+    gutter: f64,
     /// How many more lines than layout's PowerPoint is thought to need,
     /// where its lines are set closer for them ([`Self::keep_height`]).
     more: usize,
@@ -4099,6 +4133,8 @@ fn most_percent(percents: impl Iterator<Item = u32>) -> u32 {
 /// The widest of the spacings of a text's paragraphs.
 fn percent_of(text: &TextBody) -> u32 {
     let lines = text.paragraphs.iter();
+    // Exact ones do not come closer.
+    let lines = lines.filter(|p| p.line_spacing.is_none());
     most_percent(lines.map(|p| p.line_percent.unwrap_or(SINGLE)))
 }
 
@@ -4147,7 +4183,7 @@ impl LineSet {
             stretches: Vec::new(),
             pieces: Vec::new(),
             slot: 0.0,
-            first_less: 0.0,
+            gutter: 0.0,
             more: 0,
             whole: None,
         })
@@ -4192,9 +4228,10 @@ impl LineSet {
         let mut reached: Option<f64> = None;
         let mut gap = 0.0;
         for piece in &self.pieces {
+            // PowerPoint does not scale text with its slide.
             let slot = match lines <= 1 {
-                true => self.slot - self.first_less,
-                false => self.slot,
+                true => self.slot * self.scale + self.gutter,
+                false => self.slot * self.scale,
             };
             let width = piece.width * font;
             reached = match reached {
@@ -4214,7 +4251,8 @@ impl LineSet {
 
     /// Sets the lines closer where PowerPoint breaks the text into more of
     /// them than layout does, for all of them to be as tall together, down
-    /// to single spacing.
+    /// to just above single spacing, whose lines have their baselines
+    /// elsewhere.
     fn keep_height(&mut self) {
         let (laid, own) = (self.heights.len(), self.breaks(1.0));
         // A line of its own is kept whole ([`Whole`]).
@@ -4223,7 +4261,7 @@ impl LineSet {
         }
         let share = laid as f64 / own as f64;
         let percent = (f64::from(self.percent) * share / 100.0).round() as u32 * 100;
-        let percent = percent.max(SINGLE);
+        let percent = percent.max(SINGLE + 100);
         let share = f64::from(percent) / f64::from(self.percent);
         self.heights.iter_mut().for_each(|h| *h *= share);
         self.percent = percent;
@@ -4234,22 +4272,34 @@ impl LineSet {
     /// layout's width, in points: the tallest of them, as many as the
     /// smaller words need.
     fn shrunk_height(&self, shrunk: Shrink) -> f64 {
-        let count = self.breaks(f64::from(shrunk.font_scale) / 100_000.0);
+        let font = self.shrunk_font(shrunk);
+        let count = self.breaks(font);
         let mut heights = self.heights.clone();
         heights.sort_by(|a, b| b.total_cmp(a));
         let more = count.saturating_sub(heights.len()) as f64;
         let more = more * self.rest.spaced(self.scale, self.percent);
         let lines = heights.iter().take(count).sum::<f64>() + more;
-        lines * tall::height_share(shrunk, self.percent)
+        lines * font * line_share(shrunk.line_reduction, self.percent)
+    }
+
+    /// The share of its size that PowerPoint sets the text at where it is
+    /// shrunk: it rounds the size to whole points (measured,
+    /// `tests/office/README.md`), a half up.
+    fn shrunk_font(&self, shrunk: Shrink) -> f64 {
+        if shrunk.font_scale == 100_000 {
+            return 1.0;
+        }
+        let size = self.size * f64::from(shrunk.font_scale) / 100_000.0;
+        ((size + 0.501).floor() / self.size.max(1.0)).clamp(0.01, 1.0)
     }
 
     /// [`Self::blank`] where PowerPoint shrinks the text.
     fn shrunk_blank(&self, shrunk: Shrink) -> i64 {
+        let font = self.shrunk_font(shrunk);
         let Some((drop, _)) = self.of_lines(1) else {
-            return 0;
+            return (self.blank() as f64 * font) as i64;
         };
-        let font = f64::from(shrunk.font_scale) / 100_000.0;
-        let drop = drop * tall::height_share(shrunk, self.percent);
+        let drop = drop * font * line_share(shrunk.line_reduction, self.percent);
         emu(Abs::pt(drop - (self.first.ascent + self.raised) * font)).max(0)
     }
 
@@ -4268,6 +4318,9 @@ impl LineSet {
         self.baselines.truncate(lines.max(1));
         let share = tall::height_share(shrunk, self.percent);
         self.heights.truncate(lines.max(1));
+        if self.more > 0 {
+            self.more = self.breaks(font).saturating_sub(lines);
+        }
         let sizes = self.baselines.iter_mut().chain(&mut self.heights);
         sizes.for_each(|size| *size *= share);
         for v in [
@@ -4328,6 +4381,12 @@ impl LineSet {
     /// PowerPoint's is, where both have one baseline, in EMU of layout's
     /// page.
     fn deeper(&self) -> i64 {
+        if self.more > 0
+            && let Some((drop, lines)) = self.of_lines(self.heights.len())
+        {
+            let laid = self.baselines.last().copied().unwrap_or(0.0) + self.rest.descent;
+            return emu(Abs::pt(lines - drop - laid - self.lowered));
+        }
         if let Some(last) = self.heights.last().filter(|_| self.percent != SINGLE) {
             let text = match self.baselines.len() {
                 0 | 1 => self.first,
@@ -4483,23 +4542,25 @@ impl Measured<'_> {
 
     /// How tall PowerPoint sets a text of blocks at layout's width, in EMU,
     /// shrunk with others whose lines are at most `percent` of single
-    /// spacing apart: `None` where its lines are not known, or not all as
-    /// layout first broke them.
+    /// spacing apart, with where each paragraph starts: `None` where its
+    /// lines are not known, or not all as layout first broke them.
     fn tall(
         &self,
         text: &TextBody,
         owners: &[Location],
         (shrunk, percent): (Shrink, u32),
-    ) -> Option<i64> {
+    ) -> Option<(Vec<i64>, i64)> {
         if self.natural || text.columns.is_some() || text.paragraphs.len() != owners.len() {
             return None;
         }
         let share = tall::height_share(shrunk, percent);
         let mut total = 0.0;
+        let mut starts = Vec::with_capacity(owners.len());
         for (i, (paragraph, owner)) in text.paragraphs.iter().zip(owners).enumerate() {
             let set = self.line_sets.get(owner)?;
             let first = self.extents.first_lines.get(owner)?;
-            let known = set.count(first) == set.heights.len()
+            let known = !set.pieces.is_empty()
+                && set.count(first) == set.heights.len()
                 && paragraph.math.is_empty()
                 && paragraph.line_spacing.is_none()
                 && !owners[..i].contains(owner);
@@ -4513,9 +4574,10 @@ impl Measured<'_> {
                     None => points(paragraph.own_space) * share,
                 };
             }
-            total += set.shrunk_height(shrunk);
+            starts.push(emu(Abs::pt(total)));
+            total += set.shrunk_height(shrunk) * self.scale;
         }
-        Some(emu(Abs::pt(total)))
+        Some((starts, emu(Abs::pt(total))))
     }
 
     /// How much less room the first line of a text has above it where the
@@ -4526,7 +4588,10 @@ impl Measured<'_> {
         let first = text.paragraphs.first();
         let plain = first.is_some_and(|p| p.line_spacing.is_none());
         match set.filter(|_| plain && !self.natural && text.paragraphs.len() == owners.len()) {
-            Some(set) => (set.blank() - set.shrunk_blank(shrunk)).max(0),
+            Some(set) => {
+                let sinks = (set.blank() - set.shrunk_blank(shrunk)).max(0);
+                (sinks as f64 * self.scale).round() as i64
+            }
             None => 0,
         }
     }
@@ -4549,7 +4614,7 @@ impl Measured<'_> {
                     true => self.sinks(text, owners, shrunk),
                     false => 0,
                 };
-                let tall = self.tall(text, owners, (shrunk, percent))?;
+                let (_, tall) = self.tall(text, owners, (shrunk, percent))?;
                 Some(fits && tall + sinks <= available)
             })
         };
@@ -5627,7 +5692,7 @@ fn fit_area(
         let of = (&part.owners[..], &part.elsewhere[..]);
         let (_, needed) = measure_in(text.frame, text.moved || there, of, measured);
         let known = measured.tall(&text.body, &part.owners, (WHOLE, percent));
-        let needed = needs(known, needed, text.frame);
+        let needed = needs(known.map(|(_, tall)| tall), needed, text.frame);
         // What its paragraphs keep between them for what layout sets there
         // does not shrink.
         let kept: i64 = text
@@ -5772,13 +5837,17 @@ fn fit(
             }
             let lifted = slide.body_frame.is_some() || kept_frames.there;
             let known = measured.tall(body, owners, (WHOLE, percent));
+            let known = known.filter(|_| laid_for.is_none());
             let exact = exact_lines(body);
             let measured = Measured {
                 exact: &exact,
                 ..measured
             };
             let (starts, needed) = measure_in(frame, lifted, (owners, elsewhere), measured);
-            Some((starts, needs(known, needed, frame)))
+            Some(match known {
+                Some((starts, tall)) if needs(Some(tall), needed, frame) == tall => (starts, tall),
+                _ => (starts, needed),
+            })
         })
         .collect();
     if laid_for == Some(tall::LaidFor::Parts) {
@@ -5898,7 +5967,7 @@ fn fit(
             tallest,
             [available, room(rest)],
             kept_frames,
-            None,
+            (measured, None),
             out,
         );
     }
@@ -5941,7 +6010,7 @@ fn split(
     tallest: usize,
     [first_room, rest_room]: [i64; 2],
     kept: Kept,
-    around: Option<Around<'_>>,
+    (measured, around): (Measured<'_>, Option<Around<'_>>),
     out: &mut Vec<DeckSlide>,
 ) -> HashSet<Location> {
     let room = |k: usize| if k == 0 { first_room } else { rest_room };
@@ -6079,7 +6148,13 @@ fn split(
                 });
             }
             if heights[k] > room(k) {
-                shrink(&mut slide, shrink_scale(room(k), heights[k]), percent);
+                let ratio = shrink_scale(room(k), heights[k]);
+                if let Some(body) = slide.body.as_ref().filter(|_| k == 0) {
+                    let owners = owners.get(..body.paragraphs.len()).unwrap_or_default();
+                    let sinks = measured.sinks(body, owners, shrinking(ratio, percent));
+                    slide.body_frame = slide.body_frame.map(|frame| lowered(frame, sinks));
+                }
+                shrink(&mut slide, ratio, percent);
             }
             parts[k].push(slide);
         }
@@ -6110,7 +6185,13 @@ fn split_around(
         let laid = measured.laid(owners, elsewhere);
         let foot = laid.iter().map(|(.., f)| f.y + f.height).max();
         if let (Some((_, last)), Some(foot), Some(start)) = (last, foot, starts.last()) {
-            let blank = owners.last().map_or(0, |owner| measured.blank(*owner));
+            // Which its start leaves out where it is not the first block's.
+            let blank = match owners.split_last() {
+                Some((owner, before)) if !before.is_empty() && !before.contains(owner) => {
+                    measured.blank(*owner)
+                }
+                _ => 0,
+            };
             *total = (*total).max(start + blank + foot - last.y);
         }
     }
@@ -6125,7 +6206,15 @@ fn split_around(
     };
     let room = |f: Frame| room(f, fitting);
     let rooms = [room(frame), room(rest)];
-    split(steps, &measures, tallest, rooms, kept, Some(around), out)
+    split(
+        steps,
+        &measures,
+        tallest,
+        rooms,
+        kept,
+        (measured, Some(around)),
+        out,
+    )
 }
 
 /// Where the pictures between the text of a tall slide stand on the slides

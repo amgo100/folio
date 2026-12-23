@@ -45,13 +45,12 @@ page 3 960.00 × 540.00, 6 line(s)
         box (0.00, 37.80) 576.00 × 39.78 baselines 30.00..30.00
           box (0.00, 0.00) 576.00 × 39.78 main.fol:46:3 baselines 30.00..30.00 keep penalty 10000
             text (0.00, 30.00) SourceSans3-Bold 30.00 w 72.66 5 glyph(s) "Steps"
-        box (0.00, 223.23) 537.60 × 104.34 baselines 20.72..81.14
+        box (0.00, 231.48) 537.60 × 87.84 baselines 20.72..81.14
           box (0.00, 0.00) 537.60 × 33.92 main.fol:48:3 baselines 20.72..20.72
             text (0.00, 20.72) SourceSerif4-Regular 20.00 w 258.28 28 glyph(s) "First, the clockwise moment."
           box (0.00, 43.92) 537.60 × 0.00 main.fol:50:4
-          box (0.00, 53.92) 537.60 × 40.42 main.fol:52:3 baselines 27.22..27.22
+          box (0.00, 53.92) 537.60 × 33.92 main.fol:52:3 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 249.66 27 glyph(s) "Then the anticlockwise one."
-          box (0.00, 104.34) 537.60 × 0.00 main.fol:60:4
         box (576.00, 231.63) 268.80 × 87.55 baselines 27.91..70.85
           box (0.00, 0.00) 268.80 × 87.55 main.fol:54:4 baselines 27.91..70.85
             shape (0.00, 0.00) M(0.00, 0.00) L(268.80, 0.00) L(268.80, 87.55) L(0.00, 87.55) Z fill #f4f1eaff NonZero main.fol:54:4
