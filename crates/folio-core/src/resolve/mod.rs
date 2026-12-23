@@ -2142,17 +2142,7 @@ impl Walk<'_> {
         // that none shows anything (D-1803-1).
         let mut size = crate::pipeline::select(self.db, self.build.base(self.db))
             .as_ref()
-            .and_then(|selected| selected.entries)
-            .or_else(|| {
-                let doc = document(
-                    self.db,
-                    self.build.project(self.db),
-                    self.build.variant(self.db).clone(),
-                    self.build.version(self.db).clone(),
-                );
-                Some(doc.as_ref()?.entries)
-            })
-            .unwrap_or_default();
+            .map_or_else(Default::default, |selected| selected.entries);
         let mut too_long = false;
         // The instances that the entries of lists name, by their numbers in
         // the whole document, as the variant shows them.

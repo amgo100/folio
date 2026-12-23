@@ -28,7 +28,7 @@ use super::{
 };
 use crate::component::{Kind, Reason};
 use crate::db::{Db, Project, component_host, missing_source, source_file};
-use crate::locate::{Frame, Origin, item_key};
+use crate::locate::{Frame, ItemKeys, Origin};
 use crate::project::{Date, ProjectPath};
 use crate::variants::condition;
 
@@ -3491,6 +3491,7 @@ impl<'a> Vm<'a> {
         let body = for_loop.body();
         let span = for_loop.span();
         let outer = self.origin;
+        let mut keys = ItemKeys::default();
         for (index, item) in items.into_iter().enumerate() {
             self.step(span)?;
             // What the iteration makes takes its frame, so that iteration
@@ -3498,7 +3499,7 @@ impl<'a> Vm<'a> {
             self.origin = outer.within(Frame::Iteration {
                 span,
                 index: index as u64,
-                item: item_key(&item),
+                item: keys.key(&item),
             });
             self.enter();
             let result = self

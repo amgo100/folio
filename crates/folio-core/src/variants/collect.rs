@@ -28,7 +28,6 @@ use crate::diag::Diagnostic;
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::{StyledChildren, derived};
 use crate::model::collected::{ENTRY, HEADER, POINT, SLOT, is_collected, is_slot, is_value, row};
-use crate::model::document;
 use crate::model::listed::{self, EntrySize};
 use crate::resolve::{Pattern, ScopeDecl, WithinDecl, scope_decls, within_decls};
 use crate::style::{Child, NodeName, PropId, Properties, StyledNode, builtin_id, styled_children};
@@ -40,6 +39,8 @@ pub(crate) struct Point<'a> {
     pub build: Build<'a>,
     /// Whether the document holds a `#collected`.
     pub printed: bool,
+    /// What the entries of the document's lists with a body hold.
+    pub entries: EntrySize,
 }
 
 /// The numbered element an entry of a collection is of.
@@ -107,15 +108,7 @@ pub(super) fn collect(
     gather.points(&shown, &node, false);
     gather.element(&shown, &node, None);
     gather.report_unprinted();
-    let listed = document(
-        point.db,
-        point.build.project(point.db),
-        point.build.variant(point.db).clone(),
-        point.build.version(point.db).clone(),
-    )
-    .as_ref()
-    .map_or_else(EntrySize::default, |doc| doc.entries);
-    selection.entries = Some(gather.limit(listed));
+    selection.entries = Some(gather.limit(point.entries));
     // What a space measures is not shown, so none of it is printed, and it
     // would not stand there if it were.
     for space in &selection.spaces {

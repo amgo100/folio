@@ -26,11 +26,12 @@
 //! the editor keeps, is another thing: [`folio_syntax::NodeIds`].
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
 
 use folio_component::Name;
 use folio_syntax::Span;
 
-use crate::eval::Element;
+use crate::eval::{Element, LONG, Value};
 use crate::span_map::source_ref;
 use crate::style::{NodeName, StyledNode};
 
@@ -276,29 +277,35 @@ impl Frame {
     }
 }
 
-/// A fingerprint of an item a loop iterates over, for
-/// [`Frame::Iteration`]: its data, not what a variant may make otherwise
-/// while the item stays the same. Content held in the item's data counts
-/// alike, and so does `none` (an answer that is content in the mark scheme
-/// and `none` in the exam), as does an item that is content itself, whose
-/// elements keep the locations they were made with. Functions, arguments
-/// and modules
-/// count by their kind alone, since a closure may capture what a variant
-/// sets. It walks at most a few hundred values of the item, and the start
-/// and the length of a long string, so that a large item costs little, and
-/// is compared within one process, never written out.
-pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
-    use std::hash::{Hash, Hasher};
+/// The fingerprints of the items one loop iterates over, for
+/// [`Frame::Iteration`].
+///
+/// A long string is read once however many items hold it
+/// (`(s,) * 60000`), known by the address of its storage. So one
+/// `ItemKeys` serves one loop alone: its items are all there before the
+/// first is asked for, and none that is still to come has changed or moved.
+#[derive(Default)]
+pub(crate) struct ItemKeys {
+    texts: HashMap<(usize, usize), u64>,
+}
 
-    use crate::eval::Value;
-
-    fn text(text: &str, hasher: &mut impl Hasher) {
-        let start = text.len().min(1024);
-        text.len().hash(hasher);
-        text.as_bytes()[..start].hash(hasher);
+impl ItemKeys {
+    /// The fingerprint of an item: its data, not what a variant may make
+    /// otherwise while the item stays the same. Content held in the item's
+    /// data counts alike, and so does `none` (an answer that is content in
+    /// the mark scheme and `none` in the exam), as does an item that is
+    /// content itself, whose elements keep the locations they were made
+    /// with. Functions, arguments and modules count by their kind alone,
+    /// since a closure may capture what a variant sets. It walks at most a
+    /// few hundred values of the item, so that a large item costs little,
+    /// and is compared within one process, never written out.
+    pub(crate) fn key(&mut self, item: &Value) -> u64 {
+        let mut hasher = crate::hash::keyed();
+        self.walk(item, &mut hasher, &mut 256);
+        hasher.finish()
     }
 
-    fn walk(value: &Value, hasher: &mut impl Hasher, budget: &mut u32) {
+    fn walk(&mut self, value: &Value, hasher: &mut impl Hasher, budget: &mut u32) {
         if *budget == 0 {
             return;
         }
@@ -309,24 +316,25 @@ pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
                 1u8.hash(hasher);
                 items.len().hash(hasher);
                 for item in items.iter() {
-                    walk(item, hasher, budget);
+                    self.walk(item, hasher, budget);
                 }
             }
             Value::Dict(dict) => {
                 2u8.hash(hasher);
                 dict.len().hash(hasher);
                 for (key, item) in dict.iter() {
-                    text(key, hasher);
-                    walk(item, hasher, budget);
+                    self.text(key, hasher);
+                    self.walk(item, hasher, budget);
                 }
             }
             Value::Func(_) | Value::Args(_) | Value::Module(_) => {
                 4u8.hash(hasher);
                 value.type_name().hash(hasher);
             }
-            Value::Str(s) => {
+            Value::Str(text) | Value::Label(text) | Value::Token(text) => {
                 5u8.hash(hasher);
-                text(s, hasher);
+                value.type_name().hash(hasher);
+                self.text(text, hasher);
             }
             other => {
                 3u8.hash(hasher);
@@ -335,9 +343,19 @@ pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
         }
     }
 
-    let mut hasher = crate::hash::keyed();
-    walk(item, &mut hasher, &mut 256);
-    hasher.finish()
+    fn text(&mut self, text: &str, hasher: &mut impl Hasher) {
+        if (text.len() as u64) < LONG {
+            text.hash(hasher);
+            return;
+        }
+        let at = (text.as_ptr() as usize, text.len());
+        let hash = self.texts.entry(at).or_insert_with(|| {
+            let mut hasher = crate::hash::keyed();
+            text.hash(&mut hasher);
+            hasher.finish()
+        });
+        hash.hash(hasher);
+    }
 }
 
 /// A location of something an element's render template makes for it,
