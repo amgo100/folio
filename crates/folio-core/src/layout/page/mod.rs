@@ -1274,6 +1274,7 @@ pub fn slide_step_pages(
 
 /// What a step of a slide leaves out of the slide's pages (SPEC §10.1): what
 /// it hides, and the text after the pauses it has not reached.
+#[derive(Debug)]
 pub(crate) struct StepHides {
     hidden: HashSet<Location>,
     after_pause: AfterPause,
