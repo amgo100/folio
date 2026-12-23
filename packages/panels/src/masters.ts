@@ -9,7 +9,7 @@ import type { Panels } from "./models.ts";
 import { Model } from "./models.ts";
 import { Refusals } from "./press.ts";
 import type { Masters, MasterTarget, SheetRule, StyleChange, StyleCore } from "./style.ts";
-import { Latest, makeChange, message, ruleNow, ruleRef } from "./style.ts";
+import { Latest, makeChange, message, ruleNow } from "./style.ts";
 
 /** A master the editor shows, with the rules that style it. */
 export interface MasterEntry {
@@ -118,8 +118,7 @@ export class MasterEditor extends Model {
   /** Sets a property in one of a master's rules, or takes it away with null. */
   setRuleProperty(rule: SheetRule, property: string, value: string | null): Promise<boolean> {
     const label = value === null ? `Remove ${property}` : `Set ${property}`;
-    return this.make(label, () =>
-      this.core.setDeclaration(ruleRef(ruleNow(rule, this.entries().flatMap((e) => e.rules))), property, value));
+    return this.make(label, async () => this.core.setDeclaration(await ruleNow(this.core, rule), property, value));
   }
 
   /** Makes a named page master (`page.landscape`) with its first property; `break-before: page(name)` starts it. */

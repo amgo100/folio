@@ -33,10 +33,9 @@ test("a refusal stays for an edit asked for before it, and goes with the next", 
   assert.ok(refusals.clears(refusals.asked()));
 });
 
-test("a rule listed under several masters is found again once", () => {
-  const rule = (start) => ({ path: "a.fsty", kind: "page", selector: "page:left, page:right", master: null, scopes: [], range: { start, end: start + 9 } });
-  const moved = rule(30);
-  assert.equal(ruleNow(rule(20), [moved, rule(30)]), moved);
-  const other = rule(20);
-  assert.equal(ruleNow(other, [rule(30), rule(60)]), other, "two rules written alike cannot be told apart");
+test("a rule is found again in its sheet as it is now", async () => {
+  const rule = (start) => ({ path: "a.fsty", kind: "style", selector: "page:left, page:right", master: null, scopes: [], range: { start, end: start + 9 } });
+  const sheet = (...starts) => ({ styleRules: () => starts.map(rule) });
+  assert.deepEqual(await ruleNow(sheet(30), rule(20)), { path: "a.fsty", start: 30 });
+  assert.deepEqual(await ruleNow(sheet(30, 60), rule(20)), { path: "a.fsty", start: 20 }, "two rules written alike cannot be told apart");
 });

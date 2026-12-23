@@ -336,13 +336,14 @@ export class StepEditor extends Model {
   async setSamples(place: { path: string; offset: number; end?: number }, samples: Sample[]): Promise<boolean> {
     const made = await this.make(samples.length === 0 ? "Remove samples" : "Set samples",
       async () => {
-        // Where the region ends once the edits before have been made.
+        // The region the edit was asked for, as it stands once the edits
+        // before have been made; the inspector may show another by now, and
+        // counts an element from its `#`, the core a region after it.
         const build = this.panels.build;
-        const now = this.livePlace();
-        const region = now && (await this.core.liveSamples(build, now.path, now.offset, now.end)).region;
-        // The inspector's element starts at its `#`, the core's region after it: either names it.
-        if (region?.path !== place.path || (region.range.start !== place.offset && now?.offset !== place.offset)) {
-          throw new Error("The inspector shows another element: choose the live region again.");
+        const { region } = await this.core.liveSamples(build, place.path, place.offset);
+        const from = region.range.start - place.offset;
+        if (region.path !== place.path || (from !== 0 && from !== 1)) {
+          throw new Error("The live region moved before the edit was made: choose it again.");
         }
         return this.core.setSamples(build, place.path, place.offset, region.range.end, samples);
       });

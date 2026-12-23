@@ -230,6 +230,16 @@ test("the panels draw their models, make their edits, and the source pane edits 
     s = await settled();
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
 
+    // A number typed, then stepped before the panel has read it back.
+    await marks.fill("16");
+    await tab.locator("#inspector button[aria-label='Increase Marks']").click();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 17)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
+
     // Typing in the source pane reaches the session and the core.
     await tab.locator("#source .cm-content").click();
     await tab.keyboard.press("Control+End");

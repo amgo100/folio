@@ -220,17 +220,14 @@ export function message(error: unknown): string {
 const MOVED = "The caret moved to another element before the edit was made.";
 
 /**
- * A rule as `rules` has it now, its start moved by the edits since it was
- * read; as given where none or several there are like it, which the core
- * refuses where no rule starts at its byte.
+ * A rule as its sheet has it now, for an edit made after others: an edit
+ * above it moves its first byte, which names it. Found again by what it
+ * selects; as it was drawn where its sheet has no such rule, or several.
  */
-export function ruleNow(rule: SheetRule, rules: readonly SheetRule[]): SheetRule {
-  // A rule for several masters is listed under each of them.
-  const starts = new Set<number>();
-  const same = rules.filter((r) => r.path === rule.path && r.kind === rule.kind && r.selector === rule.selector
-    && r.master === rule.master && r.scopes.join("\n") === rule.scopes.join("\n")
-    && !starts.has(r.range.start) && starts.add(r.range.start));
-  return same.length === 1 ? same[0]! : rule;
+export async function ruleNow(core: Pick<StyleCore, "styleRules">, rule: SheetRule): Promise<RuleRef> {
+  const same = (await core.styleRules(rule.path)).filter((r) => r.kind === rule.kind && r.selector === rule.selector
+    && r.master === rule.master && r.scopes.join("\n") === rule.scopes.join("\n"));
+  return ruleRef(same.length === 1 ? same[0]! : rule);
 }
 
 /** The key of a rule: its sheet and first byte. */
@@ -336,23 +333,24 @@ export class StyleEditor extends Model {
   /** Sets a property in a rule (or takes it away with null); whether it was made. */
   setProperty(rule: SheetRule | RuleRef, property: string, value: string | null): Promise<boolean> {
     const label = value === null ? `Remove ${property}` : `Set ${property}`;
-    return this.make(label, () =>
-      this.core.setDeclaration("range" in rule ? ruleRef(ruleNow(rule, this.element?.rules ?? [])) : rule, property, value));
+    return this.make(label, async () =>
+      this.core.setDeclaration("range" in rule ? await ruleNow(this.core, rule) : rule, property, value));
   }
 
   /**
    * Formats the element alone: a tracked override on its call in local
    * mode, its id rule in strict mode. Refused in strict mode without an
-   * overrides sheet: use `addClass` or a rule.
+   * overrides sheet: use `addClass` or a rule. `asked` is `askedNow` when
+   * it was asked for, where it waited in a queue of its own.
    */
-  format(property: string, value: string | null): Promise<boolean> {
+  format(property: string, value: string | null, asked = this.askedNow()): Promise<boolean> {
     const place = this.place();
     if (!place) return Promise.resolve(false);
     return this.make(value === null ? `Remove ${property}` : `Format ${property}`,
       () => {
         const { path, offset, end } = this.placeNow(place);
         return this.core.formatElement(this.panels.build, path, offset, end, property, value);
-      });
+      }, { asked });
   }
 
   /**
@@ -369,15 +367,19 @@ export class StyleEditor extends Model {
       this.changed();
       return false;
     }
-    const made = await this.make(`Style .${name}`,
-      () => this.core.setDeclaration({ path, selector: `${element.name}.${name}` }, property, value));
-    if (!made) return false;
+    const file = this.panels.inspector.path;
+    return this.make(`Style .${name}`,
+      () => this.core.setDeclaration({ path, selector: `${element.name}.${name}` }, property, value),
+      { then: () => this.giveClass(name, element, file) });
+  }
+
+  /** Gives `element` of `file` a class, the second half of `addClass`. */
+  private async giveClass(name: string, element: ElementStyle, file: string | null): Promise<boolean> {
     // The rule made, the class goes on the element it was asked for, beside
     // those it has by now.
     const now = this.element;
-    if (!now || now.name !== element.name || now.range.start !== element.range.start) {
-      this.error = MOVED;
-      this.changed();
+    if (!now || this.panels.inspector.path !== file || now.name !== element.name || now.range.start !== element.range.start) {
+      this.fail(new Error(MOVED));
       return false;
     }
     if (now.classes.includes(name)) return true;
@@ -421,12 +423,17 @@ export class StyleEditor extends Model {
     this.changed();
   }
 
-  /** Asks the core for a change and makes it; refusals go to `error`. */
-  private make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
-    const asked = this.refusals.asked();
+  /** Which refusals an edit asked for now may clear, for `format`. */
+  askedNow(): number {
+    return this.refusals.asked();
+  }
+
+  /** Asks the core for a change and makes it, and then what goes with it; refusals go to `error`. */
+  private make(label: string, ask: () => Maybe<StyleChange>,
+    { asked = this.askedNow(), then }: { asked?: number; then?: () => Promise<boolean> } = {}): Promise<boolean> {
     // One at a time, each asked for on the text the one before left.
-    const made = this.queue.then(() => this.edit(label, ask, asked));
-    this.queue = made;
+    const made = this.queue.then(async () => await this.edit(label, ask, asked) && (then ? then() : true));
+    this.queue = made.catch(() => false);
     return made;
   }
 
