@@ -847,6 +847,17 @@ fn a_part_that_starts_with_a_formula_is_numbered_at_its_marks() {
     assert_eq!(numbered(&parts.document).len(), 2, "{}", parts.document);
 }
 
+/// A number Word's lists cannot show does not go to the line of the marks:
+/// it is text beside the formula.
+#[test]
+fn a_parts_number_word_cannot_show_stays_beside_its_formula() {
+    let text = "#question(marks: 2)[Find it. #part(marks: 2)[\n$ s = u t $\n]]\n";
+    let world = world("part { numbering: \"*\"; }\n", text);
+    let parts = compile(&world, "exam");
+    let (above, _) = parts.document.split_once("<m:oMathPara ").unwrap();
+    assert!(above.contains(">*"), "{}", parts.document);
+}
+
 /// The number and the formula of a row are single-spaced, the number with
 /// the room above it that Word leaves above a formula, so that they stand
 /// level beside a tall formula too, in a row no lower than the formula's

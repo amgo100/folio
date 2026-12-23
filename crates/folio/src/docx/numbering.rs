@@ -669,6 +669,11 @@ fn marked(
     let provenance = cx.id(paragraph.span, location);
     // Word shows the number of the first paragraph on a line alone.
     if cx.run_ins.follows() {
+        // Beside its formula it can still be text.
+        if marks.is_some() {
+            cx.numbers.waiting = waiting;
+            return Start::default();
+        }
         omit(cx, block, provenance);
         return Start::default();
     }
@@ -698,6 +703,10 @@ fn marked(
                 numbered: true,
                 tabbed,
             }
+        }
+        None if marks.is_some() => {
+            cx.numbers.waiting = waiting;
+            Start::default()
         }
         None => {
             omit(cx, block, provenance);
