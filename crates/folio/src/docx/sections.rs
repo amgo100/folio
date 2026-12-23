@@ -362,18 +362,21 @@ pub(super) fn opens<'a>(cx: &Cx<'a>, block: &TextBlock) -> Option<(Columns, &'a 
     column_set(cx.props, &block.style).filter(|_| !cx.one_column.set(block))
 }
 
-/// Whether the innermost column set around the blocks written now is one
-/// that layout sets as one column.
-fn in_one(cx: &Cx<'_>) -> bool {
-    (cx.enclosing.iter().rev())
-        .find(|b| column_set(cx.props, &b.style).is_some())
-        .is_some_and(|b| cx.one_column.set(b))
+/// Whether the innermost column set around `block`, itself left out where it
+/// is already open, is one that layout sets as one column.
+fn in_one(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let own = (cx.enclosing.iter()).position(|b| std::ptr::eq(*b, block));
+    (cx.enclosing[..own.unwrap_or(cx.enclosing.len())]
+        .iter()
+        .rev())
+    .find(|b| column_set(cx.props, &b.style).is_some())
+    .is_some_and(|b| cx.one_column.set(b))
 }
 
 /// Whether `block` spans the columns it stands in: in a set of one column
 /// there are none to span.
 pub(super) fn spans(cx: &Cx<'_>, block: &TextBlock) -> bool {
-    spans_columns(cx.props, &block.style) && !in_one(cx)
+    spans_columns(cx.props, &block.style) && !in_one(cx, block)
 }
 
 /// The block that opened the column set the blocks written now are in, or
@@ -428,11 +431,12 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
     match block.style.value(props, props.builtin("break-before")) {
         Some(Value::Call(..)) => {
             if let Some(master) = self::named(props, block) {
-                // In the one column of another master's page.
-                let paged = !cx.sections.stack.is_empty() && cx.sections.one.last() == Some(&true);
+                // In the one column of another master's page, however deep.
+                let depth = cx.sections.stack.len();
+                let paged = cx.sections.one.iter().rev().take(depth).any(|one| *one);
                 cx.sections.stack.push(master.into());
                 // Further inside the body, it stays in the set around it.
-                let within = in_one(cx)
+                let within = in_one(cx, block)
                     || paged
                     || (cx.enclosing.iter())
                         .any(|b| cx.sections.runs.get(&b.location) == Some(&true));

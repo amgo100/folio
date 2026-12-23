@@ -476,14 +476,18 @@ fn a_page_whose_columns_are_short_is_a_section_of_one_column() {
 fn a_page_named_inside_another_masters_short_page_has_one_column() {
     let styles = "page.appendix { columns: 2; column-min-lines: 12; }\n\
                   page.glossary { columns: 3; }\n\
+                  page.plain { background: #ffffff; }\n\
                   .app { break-before: page(appendix); }\n\
+                  .plain { break-before: page(plain); }\n\
                   .gloss { break-before: page(glossary); }\n";
-    let text = format!(
-        "{ELEMENT}Before.\n\n#notes(class: \"app\")[\nOne.\n\n\
-         #notes(class: \"gloss\")[Gloss.]\n\nTwo.\n]\n"
-    );
-    let (columns, _) = columns_of(styles, &text);
-    assert!(columns.iter().all(Option::is_none), "{columns:?}");
+    let gloss = "#notes(class: \"gloss\")[Gloss.]";
+    let deeper = format!("#notes(class: \"plain\")[\nPlain.\n\n{gloss}\n]");
+    for inner in [gloss, &deeper] {
+        let text =
+            format!("{ELEMENT}Before.\n\n#notes(class: \"app\")[\nOne.\n\n{inner}\n\nTwo.\n]\n");
+        let (columns, _) = columns_of(styles, &text);
+        assert!(columns.iter().all(Option::is_none), "{columns:?}");
+    }
 }
 
 #[test]
@@ -520,6 +524,27 @@ fn a_framed_short_set_with_a_formula_is_framed_as_without_columns() {
     // Shapes behind the text, not Word's paragraph frames (#1767).
     assert_eq!(of(""), (true, false));
     assert_eq!(of("columns: 2; column-min-lines: 12;"), (true, false));
+}
+
+#[test]
+fn a_framed_short_set_across_a_long_set_is_framed_as_other_spanning_blocks() {
+    let filler = "Some words to fill the line and the next. ".repeat(40);
+    let of = |rules: &str| {
+        let styles = format!(
+            ".long {{ columns: 2; }}\n\
+             .two {{ column-span: all; border: 1pt solid; padding: 6pt; {rules} }}\n"
+        );
+        let text = format!(
+            "{ELEMENT}#notes(class: \"long\")[\n{filler}\n\n\
+             #notes(class: \"two\")[\nOne.\n\n$ a = b / c $\n]\n\n{filler}\n]\n"
+        );
+        let document = document(&world(&styles, &text));
+        (
+            document.contains("<wpg:wgp>"),
+            document.contains("<w:pBdr>"),
+        )
+    };
+    assert_eq!(of("columns: 2; column-min-lines: 12;"), of(""));
 }
 
 #[test]
