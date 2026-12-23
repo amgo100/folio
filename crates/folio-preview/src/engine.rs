@@ -45,6 +45,11 @@ use tokio::sync::watch;
 
 use crate::{Error, Event, Hook, Options, Outputs, OutputsHook, Update};
 
+/// How long after a save's close, with no file left open for writing, the
+/// events of other files are waited for, instead of the debounce interval:
+/// the save is whole, and what comes later is a new revision.
+const CLOSED_DEBOUNCE: Duration = Duration::from_millis(1);
+
 /// The longest a stream of file-system events postpones reading them.
 const MAX_DEBOUNCE: Duration = Duration::from_millis(100);
 
@@ -695,7 +700,7 @@ impl Engine {
             match input {
                 Input::Paths(paths, change) => {
                     self.note(&paths, change);
-                    let Some(paths) = self.debounce(paths) else {
+                    let Some(paths) = self.debounce(paths, change) else {
                         return;
                     };
                     if self.lagging_behind() {
@@ -747,13 +752,19 @@ impl Engine {
     }
 
     /// Collects the paths of events that follow within the debounce
-    /// interval of each other; `None` to stop.
-    fn debounce(&mut self, mut paths: Vec<PathBuf>) -> Option<Vec<PathBuf>> {
+    /// interval of each other, or [`CLOSED_DEBOUNCE`] once the last of them
+    /// closed the last file open for writing; `None` to stop.
+    fn debounce(&mut self, mut paths: Vec<PathBuf>, mut change: Change) -> Option<Vec<PathBuf>> {
         let until = Instant::now() + MAX_DEBOUNCE;
         loop {
-            let deadline = (Instant::now() + self.settings.debounce).min(until);
+            let wait = match change == Change::Closed && self.open.is_empty() {
+                true => self.settings.debounce.min(CLOSED_DEBOUNCE),
+                false => self.settings.debounce,
+            };
+            let deadline = (Instant::now() + wait).min(until);
             match self.recv(Some(deadline)) {
-                Ok(Input::Paths(more, change)) => {
+                Ok(Input::Paths(more, next)) => {
+                    change = next;
                     self.note(&more, change);
                     paths.extend(more);
                 }

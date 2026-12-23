@@ -4,10 +4,10 @@
 //! ([`folio::loader`]) into a long-lived [`World`](folio::World) in watch
 //! mode, which may use the fonts installed on the system, watches the
 //! project directory, and serves a preview on `127.0.0.1`. File-system
-//! events are debounced (10 ms by default) and mapped to updates of the
-//! world; each batch that changes it starts a check of the previewed build
-//! ([`folio::check`]) on a thread of its own, and an edit that arrives
-//! meanwhile cancels it through the query database (SPEC §2.3), unless the
+//! events are debounced (10 ms by default, less once a save is closed) and
+//! mapped to updates of the world; each batch that changes it starts a check
+//! of the previewed build ([`folio::check`]) on a thread of its own, and an
+//! edit that arrives meanwhile cancels it through the query database (SPEC §2.3), unless the
 //! pages have lagged behind the world for a quarter of a second, when it
 //! waits for the check's first pages or its end, for a limited time. Where
 //! the watcher reports closes, as on Linux, a file that reads as if caught
@@ -250,7 +250,8 @@ pub struct Options {
     /// off, only [`Preview::changed`] tells the preview what changed.
     pub watch: bool,
     /// How long the file system must be quiet before the changes it
-    /// reported are read: 10 ms by default.
+    /// reported are read: 10 ms by default. A save whose close the file
+    /// watcher reports is read after 1 ms at most.
     pub debounce: Duration,
     /// How long the project must be unchanged before outputs are written:
     /// one second by default.
