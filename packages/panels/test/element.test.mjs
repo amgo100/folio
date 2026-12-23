@@ -262,6 +262,17 @@ test("the panels draw their models, make their edits, and the source pane edits 
     s = await settled();
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
 
+    // A number typed, then stepped by a key: stepped from what was typed, once.
+    await marks.fill("9");
+    await marks.press("ArrowUp");
+    await settled();
+    await marks.blur();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 10)["), s.core);
+    await marks.fill("7");
+    await marks.press("Enter");
+    s = await settled();
+
     // Typing in the source pane reaches the session and the core.
     await tab.locator("#source .cm-content").click();
     await tab.keyboard.press("Control+End");

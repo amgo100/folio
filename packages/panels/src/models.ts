@@ -235,6 +235,11 @@ export class Inspector extends Model {
     if (pin && this.path === focus.path) return { path: focus.path, offset: pin.range.start, end: pin.range.end };
     return { path: focus.path, offset: focus.offset };
   }
+  /** What names the element across redraws: its file and node, or its first byte where it has none. */
+  get key(): string {
+    const element = this.inspection?.element;
+    return `${this.path}:${element?.node ?? `@${element?.range.start}`}`;
+  }
   /** Asks again for the element at its place. */
   async refresh(): Promise<void> {
     const answer = await this.latest.run(async () => {

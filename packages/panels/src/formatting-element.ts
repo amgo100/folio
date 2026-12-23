@@ -91,7 +91,7 @@ export class FolioLocalFormattingElement extends PanelElement<LocalFormatting> {
     const own = (property: string) => model.overrides.some((o) => o.property === property);
     const colour = el("input");
     colour.type = "color";
-    colour.dataset.key = "colour";
+    colour.dataset.key = `colour:${model.key}`;
     colour.value = hexColour(model.colour);
     colour.setAttribute("aria-label", "Text colour");
     colour.addEventListener("change", () => void model.setColour(colour.value));

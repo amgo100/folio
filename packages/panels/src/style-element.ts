@@ -199,13 +199,15 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
       return;
     }
     let group = "";
-    for (const entry of model.entries()) {
+    const entries = model.entries();
+    const all = entries.flatMap((e) => e.rules);
+    for (const entry of entries) {
       const kind = entry.target.kind === "page" ? "Page masters" : entry.target.kind === "slide" ? "Slide masters" : "Slide layouts";
       if (kind !== group) {
         body.append(el("div", "heading", kind));
         group = kind;
       }
-      body.append(this.entry(model, entry, entry.target.kind === "page" ? masters.pageProperties : masters.slideProperties));
+      body.append(this.entry(model, entry, all, entry.target.kind === "page" ? masters.pageProperties : masters.slideProperties));
     }
     body.append(el("div", "heading", "New page master"));
     const row = el("div", "add");
@@ -222,7 +224,7 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
     row.append(name, size, add);
     body.append(row);
   }
-  private entry(model: MasterEditor, entry: MasterEntry, names: string[]): HTMLElement {
+  private entry(model: MasterEditor, entry: MasterEntry, all: readonly SheetRule[], names: string[]): HTMLElement {
     const set = (p: string, v: string | null) => void model.setProperty(entry.target, p, v);
     if (entry.rules.length === 0) {
       const box = el("div", "rule");
@@ -234,7 +236,7 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
     // master's properties win, its last rule.
     const box = el("div");
     for (const rule of entry.rules) {
-      box.append(ruleBlock(rule, entry.rules, entry.title, (p, v) => void model.setRuleProperty(rule, p, v), null, names,
+      box.append(ruleBlock(rule, all, entry.title, (p, v) => void model.setRuleProperty(rule, p, v), null, names,
         (p, v) => set(p, v)));
     }
     return box;

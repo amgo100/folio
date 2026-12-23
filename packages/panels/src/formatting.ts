@@ -94,9 +94,9 @@ export class LocalFormatting extends Model {
     return this.editor.element?.name ?? null;
   }
 
-  /** What names the element across redraws: its file and first byte. */
+  /** What names the element across redraws. */
   get key(): string {
-    return `${this.panels.inspector.path}:${this.editor.element?.range.start}`;
+    return this.panels.inspector.key;
   }
 
   /**

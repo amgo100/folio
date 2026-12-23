@@ -388,6 +388,9 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       input.value = shown;
     } else if (kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
       e.preventDefault();
+      // From the number typed, which is written first and then shown stepped.
+      commit();
+      input.value = shown;
       void model.step(f.name, key === "ArrowUp" ? 1 : -1);
     }
   });
