@@ -52,7 +52,7 @@
                   <wp:posOffset>3204000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>642874</wp:posOffset>
+                  <wp:posOffset>655574</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1368000" cy="672059"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -238,7 +238,7 @@
                   <wp:posOffset>3204000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>386207</wp:posOffset>
+                  <wp:posOffset>398907</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1368000" cy="672059"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -469,7 +469,7 @@
                   <wp:posOffset>3204000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>153441</wp:posOffset>
+                  <wp:posOffset>166141</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1368000" cy="672059"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>

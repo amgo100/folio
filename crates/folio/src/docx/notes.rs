@@ -32,8 +32,8 @@ use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
 };
 use folio_ooxml::docx::{
-    Block, Docx, Inline, LineHeight, NoteFormat, NoteMark, NoteNumbering, Paragraph, Restart, Run,
-    VertAlign,
+    Block, Docx, Inline, LineHeight, NoteFormat, NoteMark, NoteNumbering, Paragraph,
+    ParagraphFormat, Restart, Run, VertAlign,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
@@ -42,6 +42,7 @@ use super::Cx;
 use super::backdrop::in_word;
 use super::body::Item;
 use super::drawing::Place;
+use super::styles::TextLine;
 
 /// The mark of a note Word cannot number: one without a marker.
 const UNMARKED: &str = "*";
@@ -110,6 +111,29 @@ struct Level {
     first: Option<usize>,
     /// How far below the box's top layout sets its first baseline.
     start: Abs,
+    /// Whether layout sets the paragraph it is anchored at at the top of a
+    /// page, where Word leaves out the space before it.
+    page_top: bool,
+}
+
+/// How Word sets the lines of a paragraph.
+#[derive(Debug, Copy, Clone)]
+enum Lines {
+    /// Each this high, in twentieths of a point, as on a baseline grid.
+    Exact(u32),
+    /// At least as high as this.
+    Loose(LineHeight),
+}
+
+impl Lines {
+    /// How far below its top Word sets the baseline of a line of `text`, in
+    /// twentieths of a point: four fifths down an exact one, in every font.
+    fn baseline(self, text: TextLine) -> f64 {
+        match self {
+            Self::Exact(height) => f64::from(height) * 0.8,
+            Self::Loose(line) => text.word_baseline(line),
+        }
+    }
 }
 
 /// What a note becomes.
@@ -780,13 +804,18 @@ pub(super) fn take(
         if let Some((host, place)) = host.filter(|_| placed).zip(place) {
             let at = note.paragraph.map_or(0, |(_, at)| at);
             // A paragraph written line by line has its place by its lines.
-            let host = (!cx.notes.tops.contains_key(&note.provenance)).then_some(host);
+            let by_lines = moved.is_none() && cx.notes.tops.contains_key(&note.provenance);
+            let page_top = starts
+                .get(&host)
+                .is_some_and(|s| s.page > 0 && s.at.y.to_pt() < 0.01);
+            let host = (!by_lines).then_some(host);
             let level = Level {
                 host,
                 at,
                 baseline,
                 first,
                 start: place.baseline,
+                page_top,
             };
             cx.notes.levels.insert(note.provenance, level);
         }
@@ -838,19 +867,33 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
     let lines = folio_core::layout::lines(cx.db, pass).as_ref();
     let template = docx.template.as_ref().map(|t| &*t.dotx);
     let (styles, defaults) = (&docx.styles, &docx.defaults.paragraph);
-    // The height of a paragraph's lines; none where it is exact, as on a
-    // baseline grid.
     let line = |paragraph: &Paragraph| {
         // The nearest that says either says all of it.
         let said = in_word(paragraph, styles, template, |f| {
             (f.line_exact.is_some() || f.line.is_some()).then_some((f.line_exact, f.line))
         });
         match (said, template) {
-            (Some((None, line)), _) => line,
-            (Some(_), _) => None,
-            (None, Some(_)) => Some(LineHeight::Multiple(240)),
-            (None, None) => defaults.line,
+            (Some((Some(exact), _)), _) => Some(Lines::Exact(exact)),
+            (Some((None, line)), _) => line.map(Lines::Loose),
+            (None, Some(_)) => Some(Lines::Loose(LineHeight::Multiple(240))),
+            (None, None) => defaults.line.map(Lines::Loose),
         }
+    };
+    let space_before = |paragraph: &Paragraph| {
+        in_word(paragraph, styles, template, |f| f.space_before)
+            .or(defaults.space_before.filter(|_| template.is_none()))
+            .unwrap_or(0)
+    };
+    let borders = |paragraph: &Paragraph| in_word(paragraph, styles, template, |f| f.borders);
+    // The frame Word draws above the text of a paragraph. One that shapes
+    // draw has its padding in the space before.
+    let frame = |paragraph: &Paragraph| -> f64 {
+        borders(paragraph)
+            .filter(|borders| !borders.behind || borders.held_top)
+            .and_then(|borders| borders.top)
+            .map_or(0.0, |top| {
+                f64::from(top.space) * 20.0 + f64::from(top.border.width) * 2.5
+            })
     };
     // Those that pages break otherwise than the build's lines.
     let otherwise: HashSet<usize> = folio_core::layout::pages(cx.db, pass)
@@ -862,10 +905,14 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         let broken = lines.filter(|_| !otherwise.contains(&index))?;
         (broken.paragraphs.get(index)?.lines.iter()).find(|l| at < l.range.end)
     };
-    // The text of a paragraph, with its line that holds `at`.
+    // The text of a paragraph, with its line that holds `at`: none where
+    // that may hold more than text and is broken otherwise.
     let text = |index: usize, at: usize| {
-        let style = &cx.collected.paragraphs.get(index)?.style;
-        let text = super::styles::line_height(cx.props, style, cx.faces);
+        let paragraph = cx.collected.paragraphs.get(index)?;
+        if otherwise.contains(&index) && !paragraph.objects.is_empty() {
+            return None;
+        }
+        let text = super::styles::line_height(cx.props, &paragraph.style, cx.faces);
         Some(laid(index, at).map_or(text, |l| text.holding(l.ascent, l.descent)))
     };
     // How much lower a box's content starts than its top.
@@ -873,19 +920,11 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         let Some(Block::Paragraph(paragraph)) = blocks.first() else {
             return 0.0;
         };
-        let before = in_word(paragraph, styles, template, |f| f.space_before)
-            .or(defaults.space_before.filter(|_| template.is_none()))
-            .unwrap_or(0);
-        // Its frame stands above its text.
-        let frame = in_word(paragraph, styles, template, |f| f.borders)
-            .and_then(|borders| borders.top)
-            .map_or(0.0, |top| {
-                f64::from(top.space) * 20.0 + f64::from(top.border.width) * 2.5
-            });
         let mut shown = (paragraph.content.iter())
             .filter(|inline| !matches!(inline, Inline::Mark(_) | Inline::Anchored(_)));
         let alone = match (shown.next(), shown.next()) {
             (Some(Inline::Picture(p) | Inline::FormattedPicture(p, _)), None) => Some(p.height),
+            (Some(Inline::Drawing(drawing)), None) => Some(drawing.fallback.height),
             _ => None,
         };
         let ours = level.start.to_pt() * 20.0;
@@ -897,45 +936,127 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                 Some(tall) => {
                     let tall = tall as f64 / EMU_PER_TWIP;
                     let height = match line {
-                        LineHeight::AtLeast(height) => f64::from(height),
-                        LineHeight::Multiple(_) => 0.0,
+                        Lines::Exact(height) | Lines::Loose(LineHeight::AtLeast(height)) => {
+                            f64::from(height)
+                        }
+                        Lines::Loose(LineHeight::Multiple(_)) => 0.0,
                     };
                     // Its top, which a baseline of its own does not move.
                     let up = (level.first.and_then(|first| laid(first, 0)))
                         .map_or(tall, |l| (l.ascent.to_pt() * 20.0).min(tall));
                     (height - tall).max(0.0) - (ours - up)
                 }
-                None => text.word_baseline(line) - ours,
+                None => line.baseline(text) - ours,
             });
-        f64::from(before) + frame + lower
+        f64::from(space_before(paragraph)) + frame(paragraph) + lower
     };
+    // How much lower Word sets the lines the boxes are level with.
+    let mut lower = HashMap::new();
+    let sections: HashSet<usize> = (docx.sections.iter().skip(1))
+        .map(|section| section.from)
+        .collect();
+    each_story(&docx.body, &mut |blocks, body| {
+        for (index, block) in blocks.iter().enumerate() {
+            let Block::Paragraph(paragraph) = block else {
+                continue;
+            };
+            let boxed = paragraph.content.iter().filter_map(|inline| match inline {
+                Inline::Anchored(a) => Some((a.provenance, levels.get(&a.provenance)?)),
+                _ => None,
+            });
+            // What runs in to the paragraph after it stands on its line.
+            let runs_in = |b: &&Block| matches!(b, Block::Paragraph(p) if p.run_in);
+            let set = match blocks[index..].iter().find(|b| !runs_in(b)) {
+                Some(Block::Paragraph(set)) => set,
+                _ => paragraph,
+            };
+            for (provenance, level) in boxed {
+                let at = level.baseline.map_or(level.at, |_| 0);
+                let text = match level.host {
+                    Some(host) => text(host, at),
+                    None => {
+                        lower.insert(provenance, 0.0);
+                        continue;
+                    }
+                };
+                let (Some(text), Some(line)) = (text, line(set)) else {
+                    continue;
+                };
+                let by = match level.baseline {
+                    None => line.baseline(text) - text.baseline(),
+                    Some(ours) => {
+                        let starts_page = index == 0
+                            || body && sections.contains(&index)
+                            || in_word(paragraph, styles, template, |f| f.page_break_before)
+                                == Some(true);
+                        let above = match index.checked_sub(1).and_then(|above| blocks.get(above)) {
+                            Some(Block::Paragraph(above)) if !starts_page => Some(above),
+                            _ => None,
+                        };
+                        // Word measures from below the space after the
+                        // paragraph before, of which and the space before
+                        // it takes the larger (#1730).
+                        let before = match body && level.page_top && !starts_page {
+                            true => 0,
+                            false => space_before(set),
+                        };
+                        let after = above.and_then(|above| {
+                            in_word(above, styles, template, |f| f.space_after)
+                                .or(defaults.space_after.filter(|_| template.is_none()))
+                        });
+                        let space = f64::from(before.saturating_sub(after.unwrap_or(0)));
+                        // One frame goes round neighbours alike.
+                        let sides = |p: &Paragraph| {
+                            let indent = |get: fn(&ParagraphFormat) -> Option<i32>| {
+                                in_word(p, styles, template, get).unwrap_or(0)
+                            };
+                            (
+                                borders(p),
+                                indent(|f| f.indent_start),
+                                indent(|f| f.indent_end),
+                            )
+                        };
+                        let frame = match above.is_some_and(|above| sides(above) == sides(set)) {
+                            true => 0.0,
+                            false => frame(set),
+                        };
+                        space + frame + line.baseline(text) - ours.to_pt() * 20.0
+                    }
+                };
+                lower.insert(provenance, by);
+            }
+        }
+    });
     let mut each = |paragraph: &mut Paragraph, _| {
-        let around = line(paragraph);
         for inline in &mut paragraph.content {
-            let Inline::Anchored(anchored) = inline else {
-                continue;
-            };
-            let Some(level) = levels.get(&anchored.provenance) else {
-                continue;
-            };
-            let Floated::TextBox(blocks) = &anchored.content else {
-                continue;
-            };
-            let Position::Offset(_, offset) = &mut anchored.vertical else {
-                continue;
-            };
-            let at = level.baseline.map_or(level.at, |_| 0);
-            let lower = around
-                .zip(level.host.and_then(|host| text(host, at)))
-                .map_or(0.0, |(line, text)| {
-                    let ours = level.baseline.map(|b| b.to_pt() * 20.0);
-                    text.word_baseline(line) - ours.unwrap_or(text.baseline())
-                });
-            let by = lower - start(blocks, level);
-            *offset += (by * EMU_PER_TWIP).round() as i64;
+            if let Inline::Anchored(anchored) = inline
+                && let Some(level) = levels.get(&anchored.provenance)
+                && let Some(lower) = lower.get(&anchored.provenance)
+                && let Floated::TextBox(blocks) = &anchored.content
+                && let Position::Offset(_, offset) = &mut anchored.vertical
+            {
+                *offset += ((lower - start(blocks, level)) * EMU_PER_TWIP).round() as i64;
+            }
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);
+}
+
+/// Calls `f` on the blocks of the body and of each cell of its tables, with
+/// whether they are the body's.
+fn each_story(body: &[Block], f: &mut dyn FnMut(&[Block], bool)) {
+    fn cells(blocks: &[Block], f: &mut dyn FnMut(&[Block], bool)) {
+        for block in blocks {
+            if let Block::Table(table) = block {
+                for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                    f(&cell.content, false);
+                    cells(&cell.content, f);
+                }
+            }
+        }
+    }
+    f(body, true);
+    cells(body, f);
 }
 
 /// How many English Metric Units a twentieth of a point is.

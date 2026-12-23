@@ -552,3 +552,43 @@ fn a_margin_box_starts_with_its_frame_or_its_picture() {
     let (near, far) = (framed(2.0), framed(8.0));
     close(near, far + 6.0, 1.1);
 }
+
+/// A note stands by its line where Word sets it: below a frame or a wide
+/// space, and on the lines of a baseline grid (#1819).
+#[test]
+fn a_margin_box_stands_by_a_framed_spaced_or_gridded_line() {
+    let offset = |styles: &str, text: &str| {
+        let document = document(&world(
+            &format!("doc {{ font: \"STIX Two Text\"; }}\n{styles}"),
+            text,
+        ));
+        let at = document.find("<wp:anchor ").unwrap();
+        values(&document[at..], "<wp:posOffset>")[1] / 12_700.0
+    };
+    let text = "Words before it.\n\n= Title#sidenote[A note.]\n\nWords.\n";
+    let heading = |more: &str| {
+        offset(
+            &format!("paragraph {{ space-after: 0pt; }}\nheading {{ {more} }}\n"),
+            text,
+        )
+    };
+    let plain = heading("space-before: 0pt;");
+    // Word counts the space from the paragraph before.
+    close(heading("space-before: 20pt;"), plain + 20.0, 0.3);
+    // The frame counts in both, as the title moves down by it in both.
+    close(
+        heading("space-before: 0pt; border: 1pt solid #000000; padding: 8pt;"),
+        plain + 9.0,
+        1.1,
+    );
+    // Its baseline is four fifths down the line of 20pt, the note's own as
+    // before.
+    let grid = |on: &str| {
+        offset(
+            &format!("page {{ {on} }}\nparagraph {{ space-before: 0pt; space-after: 0pt; }}\n"),
+            "Line#sidenote[A note.] of it.\n",
+        )
+    };
+    let (gridded, free) = (grid("baseline-grid: 20pt;"), grid(""));
+    assert!((gridded - free).abs() < 8.0, "{gridded} {free}");
+}
