@@ -582,7 +582,8 @@ fn a_fill_in_a_cell_is_as_wide_and_as_high_with_a_formula() {
 }
 
 /// Word sets the limits of a sum further out than Folio, and lines that
-/// align closer together, which the foot of their fill makes up for (#1941).
+/// align closer together, which the foot of their fill makes up for (#1941);
+/// the first of lines that do not align it sets higher still (#1973).
 #[test]
 fn a_fills_foot_makes_up_for_the_height_of_its_formula() {
     let foot = |formula: &str| {
@@ -598,6 +599,8 @@ fn a_fills_foot_makes_up_for_the_height_of_its_formula() {
         sum < line && line < 25 && lines > line,
         "{sum} {line} {lines}"
     );
+    let apart = foot("$ v = u + a t \\\n s = u t $");
+    assert!(apart > lines, "{apart} {lines}");
 }
 
 /// A border of the element's own stays one frame, which restyling its style

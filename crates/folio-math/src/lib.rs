@@ -29,7 +29,7 @@
 //! | [`Node::Script`] | the nodes of its body, as if they stood in its place |
 //! | [`Node::Call`], [`Node::CallArg`] | the nodes of their bodies, as if they stood in their place |
 //! | atoms and text | `m:r` runs; `m:nor` for text; numbers in the [`NumberFormat`] of their text ([`number::format_numbers`]) |
-//! | lines with alignment points | `m:eqArr` with `&` in its runs |
+//! | several lines | the rows of an `m:eqArr`, with `&` in their runs at alignment points |
 //!
 //! A PDF `Formula` is described by [`Formula::reading`], a linear reading
 //! of the tree in the style of native math (see [`reading`]), and holds,
