@@ -8,13 +8,13 @@ page 1 419.53 × 595.28, 2 line(s)
       box (0.00, 48.88) 334.49 × 193.92 main.fol:3:2 baselines 191.72..191.72
         box (0.00, 3.57) 334.49 × 188.15 main.fol:3:2
           box (0.00, 0.00) 334.49 × 188.15 main.fol:3:2
-            box (16.72, 9.41) 301.04 × 163.69 main.fol:1:2 baselines 27.20..62.34
-              box (0.00, 13.38) 301.04 × 51.29 main.fol:1:2 baselines 13.82..48.96
-                box (0.00, 0.00) 301.04 × 51.29 main.fol:3:2 baselines 13.82..48.96
-                  box (0.00, 0.00) 301.04 × 51.29 main.fol:4:3 baselines 13.82..48.96
-                    box (0.00, 0.00) 301.04 × 19.82 main.fol:4:3 baselines 13.82..13.82 keep penalty 10000
-                      text (0.00, 13.82) SourceSerif4-Bold 11.15 w 90.80 18 glyph(s) "Moving in a circle"
-                    box (0.00, 25.39) 301.04 × 25.90 main.fol:6:3 baselines 9.48..23.57
+            box (16.72, 9.41) 301.04 × 163.69 main.fol:1:2 baselines 11.55..46.69
+              box (0.00, 0.00) 301.04 × 49.03 main.fol:1:2 baselines 11.55..46.69
+                box (0.00, 0.00) 301.04 × 49.03 main.fol:3:2 baselines 11.55..46.69
+                  box (0.00, 0.00) 301.04 × 49.03 main.fol:4:3 baselines 11.55..46.69
+                    box (0.00, 0.00) 301.04 × 17.55 main.fol:4:3 baselines 11.55..11.55 keep penalty 10000
+                      text (0.00, 11.55) SourceSerif4-Bold 11.15 w 90.80 18 glyph(s) "Moving in a circle"
+                    box (0.00, 23.13) 301.04 × 25.90 main.fol:6:3 baselines 9.48..23.57
                       text (0.00, 9.48) SourceSerif4-Regular 6.97 w 301.04 103 glyph(s) "An object moving in a circle at a constant speed is accelerating, because the direction of its velocity"
                       text (0.00, 23.57) SourceSerif4-Regular 6.97 w 27.32 8 glyph(s) "changes."
             shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter

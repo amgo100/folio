@@ -90,7 +90,8 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// Whether the flow's start drops the spaces before its first leaf, as
     /// a page's top does, where the page starts there: the child flow of a
     /// layout container whose leaf starts a page whose top drops the spaces
-    /// before it (SPEC §3.3).
+    /// before it (SPEC §3.3), and the first slide of a deck (§7.2,
+    /// D-1957-1).
     pub(in crate::layout) drops_start: bool,
     /// For a region of a layout container's child flow, the float areas
     /// the container offers in it: the floats they cannot take are handed
@@ -2349,8 +2350,8 @@ pub(super) fn break_page<'a>(
     run.get(0).expect("a page starts at a leaf");
     // The floats that left the flow before the first leaf join the
     // document's first page, or the region of a layout container that
-    // starts its child flow at a page's top; on a later page, the page
-    // before took them.
+    // starts its child flow at a page's top, or a deck's first slide; on a
+    // later page, the page before took them.
     let starts = run.page.drops_start && run.page.state == State::START;
     let mut y = if first || starts {
         let before = floats.len();

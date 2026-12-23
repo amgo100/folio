@@ -1,14 +1,14 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 720.00 × 405.00, 3 page(s)
 page 1 720.00 × 405.00, 3 line(s)
-  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 37.61..113.38
-    box (0.00, 10.00) 648.00 × 109.41 main.fol:1:2 baselines 27.61..103.38
-      box (0.00, 0.00) 648.00 × 109.41 main.fol:87:2 baselines 27.61..103.38
-        box (0.00, 0.00) 648.00 × 109.41 main.fol:88:2 baselines 27.61..103.38
-          box (0.00, 0.00) 648.00 × 109.41 main.fol:89:1 baselines 27.61..103.38
-            box (0.00, 0.00) 648.00 × 37.55 main.fol:89:1 baselines 27.61..27.61 keep penalty 10000
-              text (0.00, 27.61) SourceSerif4-Bold 25.20 w 123.13 11 glyph(s) "A short set"
-            box (0.00, 46.55) 648.00 × 62.86 main.fol:91:2 baselines 20.15..56.83
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..101.88
+    box (0.00, 0.00) 648.00 × 107.91 main.fol:1:2 baselines 26.11..101.88
+      box (0.00, 0.00) 648.00 × 107.91 main.fol:87:2 baselines 26.11..101.88
+        box (0.00, 0.00) 648.00 × 107.91 main.fol:88:2 baselines 26.11..101.88
+          box (0.00, 0.00) 648.00 × 107.91 main.fol:89:1 baselines 26.11..101.88
+            box (0.00, 0.00) 648.00 × 36.05 main.fol:89:1 baselines 26.11..26.11 keep penalty 10000
+              text (0.00, 26.11) SourceSerif4-Bold 25.20 w 123.13 11 glyph(s) "A short set"
+            box (0.00, 45.05) 648.00 × 62.86 main.fol:91:2 baselines 20.15..56.83
               box (0.00, 1.50) 648.00 × 61.36 main.fol:91:2 baselines 18.65..55.33
                 box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33
                   box (0.00, 0.00) 648.00 × 61.36 baselines 18.65..55.33

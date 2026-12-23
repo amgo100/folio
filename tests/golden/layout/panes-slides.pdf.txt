@@ -2,15 +2,15 @@
 master 960.00 × 540.00, 5 page(s)
 page 1 960.00 × 540.00, 7 line(s)
   shape (0.00, 0.00) M(0.00, 0.00) L(960.00, 0.00) L(960.00, 540.00) L(0.00, 540.00) Z fill #f4f1eaff NonZero
-  box (48.00, 27.00) 864.00 × 469.80 main.fol:6:2 baselines 76.25..377.13
-    box (0.00, 38.40) 864.00 × 344.76 main.fol:6:2 baselines 37.85..338.73
-      box (0.00, 0.00) 864.00 × 344.76 main.fol:8:2 baselines 37.85..338.73
-        box (0.00, 0.00) 864.00 × 344.76 main.fol:9:3 baselines 37.85..338.73
-          box (0.00, 0.00) 864.00 × 54.13 main.fol:9:3 baselines 37.85..37.85 keep penalty 10000
-            text (0.00, 37.85) SourceSans3-Bold 32.00 w 204.61 16 glyph(s) fill #1f5fa8ff "A series circuit"
-          box (0.00, 70.13) 864.00 × 36.38 main.fol:11:3 baselines 24.50..24.50
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:6:2 baselines 32.00..332.88
+    box (0.00, 0.00) 864.00 × 338.91 main.fol:6:2 baselines 32.00..332.88
+      box (0.00, 0.00) 864.00 × 338.91 main.fol:8:2 baselines 32.00..332.88
+        box (0.00, 0.00) 864.00 × 338.91 main.fol:9:3 baselines 32.00..332.88
+          box (0.00, 0.00) 864.00 × 48.28 main.fol:9:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 204.61 16 glyph(s) fill #1f5fa8ff "A series circuit"
+          box (0.00, 64.28) 864.00 × 36.38 main.fol:11:3 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 540.61 66 glyph(s) "The components of a series circuit are connected one after another."
-          box (0.00, 124.51) 864.00 × 171.72 main.fol:13:4 baselines 29.00..157.77
+          box (0.00, 118.66) 864.00 × 171.72 main.fol:13:4 baselines 29.00..157.77
             box (0.00, 0.00) 518.40 × 171.72 main.fol:14:6 baselines 29.00..114.35
               box (9.00, 4.50) 500.40 × 36.38 main.fol:15:7 baselines 24.50..24.50
                 text (0.00, 24.50) SourceSerif4-Regular 18.00 w 399.60 50 glyph(s) "The current is the same everywhere in the circuit."
@@ -29,7 +29,7 @@ page 1 960.00 × 540.00, 7 line(s)
               box (9.00, 4.50) 327.60 × 162.72 main.fol:21:8 baselines 153.27..153.27
                 box (0.00, 5.85) 294.84 × 147.42 main.fol:21:8
                   image (0.00, 0.00) 294.84 × 147.42 SVG 9152bac75d928406 main.fol:21:8
-          box (0.00, 314.23) 864.00 × 30.53 main.fol:25:3 baselines 24.50..24.50
+          box (0.00, 308.38) 864.00 × 30.53 main.fol:25:3 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 461.79 55 glyph(s) "What happens to the lamp when the resistance increases?"
 page 2 960.00 × 540.00, 15 line(s)
   shape (0.00, 0.00) M(0.00, 0.00) L(960.00, 0.00) L(960.00, 540.00) L(0.00, 540.00) Z fill #f4f1eaff NonZero
