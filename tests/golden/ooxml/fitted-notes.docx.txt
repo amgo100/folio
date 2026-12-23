@@ -283,7 +283,7 @@
                   </w:tcBorders>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
-                    <w:left w:type="dxa" w:w="68"/>
+                    <w:left w:type="dxa" w:w="0"/>
                     <w:bottom w:type="dxa" w:w="34"/>
                     <w:right w:type="dxa" w:w="68"/>
                   </w:tcMar>
@@ -498,7 +498,7 @@
                   </w:tcBorders>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
-                    <w:left w:type="dxa" w:w="68"/>
+                    <w:left w:type="dxa" w:w="10"/>
                     <w:bottom w:type="dxa" w:w="34"/>
                     <w:right w:type="dxa" w:w="68"/>
                   </w:tcMar>
@@ -942,6 +942,7 @@
         <w:right w:color="1F5FA8" w:space="6" w:sz="2" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="1F5FA8" w:val="clear"/>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="0" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="165" w:right="165"/>
       <w:jc w:val="both"/>
@@ -953,6 +954,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="0" w:line="363" w:lineRule="atLeast"/>
       <w:jc w:val="right"/>
     </w:pPr>

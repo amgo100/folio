@@ -940,8 +940,9 @@ pub(super) struct Flow {
     pub(super) boxed: bool,
     /// Whether the innermost block hyphenates its text, as layout does:
     /// as `hyphenate` says, or for `auto` where `justify` is on (SPEC
-    /// §7.2), whatever its alignment.
-    hyphenate: bool,
+    /// §7.2), whatever its alignment. Not in a grid's cell whose lines end
+    /// inside no word (D-1894-1).
+    pub(super) hyphenate: bool,
     /// The frame it is written in, if any.
     frame: Option<Framed>,
     /// Whether it stands for the top of a frame that shapes draw, without

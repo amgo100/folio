@@ -351,7 +351,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
@@ -2342,7 +2342,7 @@
           </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part2"/>
+              <w:pStyle w:val="Part3"/>
               <w:keepNext/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
@@ -2804,7 +2804,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part3"/>
+              <w:pStyle w:val="Part4"/>
               <w:keepNext/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
@@ -4711,6 +4711,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="330"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -4759,6 +4760,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
@@ -4779,6 +4781,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="66" w:before="80" w:line="240" w:lineRule="auto"/>
     </w:pPr>
   </w:style>
@@ -4788,6 +4791,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="110"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -4807,13 +4811,22 @@
     <w:next w:val="Part2"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="220"/>
+      <w:suppressAutoHyphens w:val="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Part3" w:type="paragraph">
     <w:name w:val="Part 3"/>
     <w:basedOn w:val="Part"/>
     <w:next w:val="Part3"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="220"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Part4" w:type="paragraph">
+    <w:name w:val="Part 4"/>
+    <w:basedOn w:val="Part"/>
+    <w:next w:val="Part4"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="66"/>

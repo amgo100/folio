@@ -635,15 +635,16 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 format.shading = Some(cell_look.fill);
                 direct.push("background");
             }
-            // A line with a formula, which Word sets wider than Folio, takes
-            // the room it lacks from the cell's margins (D-1883-1).
+            // A line that just fits, which Word sets a little wider than
+            // Folio, takes the room it lacks from the cell's margins
+            // (D-1883-1, D-1894-1).
             let within = place.column..(place.column + span).min(layout.columns.len());
             let track = total(&layout.columns[within]);
             let sides = cell_look.margins;
             let content = track - super::styles::points(sides.left + sides.right);
             if let Some((lacking, open)) = laid
                 .filter(|_| place.row == r)
-                .and_then(|lines| formula_room(cx, lines, child, content))
+                .and_then(|lines| cell_room(cx, lines, child, content))
             {
                 let mut margins = format.margins.unwrap_or(sides);
                 let lacking = lacking.saturating_sub(twips(cell_length - track));
@@ -857,15 +858,15 @@ fn total(lengths: &[Abs]) -> Abs {
     lengths.iter().fold(Abs::zero(), |sum, l| sum + *l)
 }
 
-/// The room, in twentieths of a point, that the lines with a formula in a
-/// grid's cell, its content `width` wide, lack to stay whole in Word, whose formula font is wider than
-/// Folio's (#1883), and the sides of the cell its text can take it on
-/// without moving ([`room_sides`]). `None` where they lack none, and for a
-/// cell whose margins cannot give way unseen: one with a line that breaks
-/// at its width, with text on different sides, or with a block that is as
-/// wide as the cell (a frame, a nested table, ruled lines) or has a
-/// `width`, which finds its own room.
-fn formula_room(
+/// The room, in twentieths of a point, that the lines of a grid's cell, its
+/// content `width` wide, lack to stay whole in Word, which sets text a
+/// little wider than Folio and formulas more (#1883, #1894), and the sides
+/// of the cell its text can take it on without moving ([`room_sides`]).
+/// `None` where they lack none, and for a cell whose margins cannot give way
+/// unseen: one with a line that breaks at its width, with text on different
+/// sides, or with a block that is as wide as the cell (a frame, a nested
+/// table, ruled lines) or has a `width`, which finds its own room.
+fn cell_room(
     cx: &Cx<'_>,
     lines: &Lines,
     cell: &TextFlow,
@@ -886,8 +887,10 @@ fn formula_room(
                 .then_some(())
         }
     }
-    fn lacks(width: Abs, slot: Abs) -> u32 {
-        twips(formula_wants(width) + width - slot)
+    /// What a line `width` wide that `wants` as much room beside it lacks
+    /// in its slot.
+    fn lacks(width: Abs, wants: Abs, slot: Abs) -> u32 {
+        twips(wants + width - slot)
     }
     /// What the cell holds: its own block, or one inside it.
     fn walk(
@@ -935,7 +938,8 @@ fn formula_room(
             if display.whole.is_some() || display.lines.iter().any(Option::is_some) {
                 return None;
             }
-            needs.line(lacks(display.math.width, inner), None)?;
+            let width = display.math.width;
+            needs.line(lacks(width, formula_wants(width), inner), None)?;
         }
         block
             .children
@@ -960,14 +964,11 @@ fn formula_room(
             }
             let formula = (paragraph.objects.iter())
                 .any(|object| object.math.is_some() && line.range.contains(&object.at));
-            needs.line(
-                if formula {
-                    lacks(line.width, slot.width)
-                } else {
-                    0
-                },
-                Some(open),
-            )?;
+            let wants = match formula {
+                true => formula_wants(line.width),
+                false => line_wants(line.width),
+            };
+            needs.line(lacks(line.width, wants, slot.width), Some(open))?;
         }
         Some(())
     }
