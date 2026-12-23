@@ -948,8 +948,9 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         Some(text.holding(line.ascent, line.descent))
     };
     let runs_in = |b: &Block| matches!(b, Block::Paragraph(p) if p.run_in);
-    // How much lower a box's content starts than its top.
-    let start = |blocks: &[Block], level: &Level| -> f64 {
+    // How much lower a box's content starts than its top, but for the
+    // height of its line where that of the line beside it is not `known`.
+    let start = |blocks: &[Block], level: &Level, known: bool| -> f64 {
         let Some(Block::Paragraph(paragraph)) = blocks.first() else {
             return 0.0;
         };
@@ -959,6 +960,9 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             Some(Block::Paragraph(set)) => set,
             _ => paragraph,
         };
+        if !known {
+            return f64::from(space_before(set));
+        }
         let mut shown = (paragraph.content.iter())
             .filter(|inline| !matches!(inline, Inline::Mark(_) | Inline::Anchored(_)));
         let alone = match (shown.next(), shown.next()) {
@@ -1013,7 +1017,8 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                 let at = level.baseline.map_or(level.at, |_| 0);
                 let text = level.host.and_then(|host| text(host, at));
                 let (Some(text), Some(line)) = (text, line(set)) else {
-                    // Word's line is not known: it stands as layout sets it.
+                    // Word's line is not known.
+                    lower.insert(provenance, None);
                     continue;
                 };
                 let by = match level.baseline {
@@ -1028,7 +1033,8 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                             }
                             Block::Table(_) => false,
                         };
-                        let breaks = blocks[from..=index].iter().any(breaks);
+                        // In a cell it breaks none.
+                        let breaks = body && blocks[from..=index].iter().any(breaks);
                         let starts_page = from == 0 || body && sections.contains(&from) || breaks;
                         let above = match from.checked_sub(1).and_then(|above| blocks.get(above)) {
                             Some(Block::Paragraph(above)) if !starts_page => Some(above),
@@ -1037,9 +1043,9 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                         // Word measures from below the space after the
                         // paragraph before, of which and the space before
                         // it takes the larger (#1730). A paragraph that
-                        // starts a page has none, whether it breaks the
-                        // page itself or not (#1893), but where a section
-                        // or the document starts.
+                        // breaks the page itself has none (#1893), nor has
+                        // one that starts a page, but where a section or the
+                        // document starts.
                         let before = match breaks || body && level.page_top && !starts_page {
                             true => 0,
                             false => space_before(set),
@@ -1069,7 +1075,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                         space + frame + line.baseline(text) - ours.to_pt() * 20.0
                     }
                 };
-                lower.insert(provenance, by);
+                lower.insert(provenance, Some(by));
             }
         }
     });
@@ -1081,7 +1087,8 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                 && let Floated::TextBox(blocks) = &anchored.content
                 && let Position::Offset(_, offset) = &mut anchored.vertical
             {
-                *offset += ((lower - start(blocks, level)) * EMU_PER_TWIP).round() as i64;
+                let by = lower.unwrap_or(0.0) - start(blocks, level, lower.is_some());
+                *offset += (by * EMU_PER_TWIP).round() as i64;
             }
         }
     };

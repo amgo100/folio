@@ -698,9 +698,21 @@ fn a_margin_box_stands_by_titles_page_breaks_and_floats() {
             &format!("Words.\n\n{line}{figure}{}\n", "More words. ".repeat(40)),
         )
     };
-    close(
-        beside("#figure[#image(\"a.svg\", alt: \"A box.\")]"),
-        beside(""),
-        0.06,
-    );
+    let figure = "#figure[#image(\"a.svg\", alt: \"A box.\")]";
+    close(beside(figure), beside(""), 0.06);
+    // Beside a line that holds more than text, which is not known there, a
+    // note still gives up the space Word keeps before its first paragraph.
+    let unknown = |space: &str| {
+        offset(
+            &format!(
+                "figure {{ placement: wrap; }}\nimage {{ width: 30mm; }}\n\
+                 sidenote {{ space-before: {space}; }}\n"
+            ),
+            &format!(
+                "Words.\n\nThe line#sidenote[A note.] of $x^2$ goes on. {figure}{}\n",
+                "More words. ".repeat(40)
+            ),
+        )
+    };
+    close(unknown("0pt"), unknown("20pt") + 20.0, 0.06);
 }
