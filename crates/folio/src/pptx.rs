@@ -1792,6 +1792,31 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let top = tops.entry(*page).or_insert(f.y);
         *top = f.y.min(*top);
     }
+    // And that of each area of a slide, by the blocks of its text: an area
+    // starts as a page does (D-1977-1).
+    let mut area_tops: HashMap<(Location, usize), i64> = HashMap::new();
+    for made in &deck_slides {
+        let by_areas = slides.slides.get(made.group);
+        if by_areas.is_none_or(|slide| slide.areas.is_none()) {
+            continue;
+        }
+        let body = (&made.owners, &made.elsewhere);
+        let areas = made
+            .areas
+            .iter()
+            .map(|part| (&part.owners, &part.elsewhere));
+        for (owners, elsewhere) in std::iter::once(body).chain(areas) {
+            let mut firsts: HashMap<usize, i64> = HashMap::new();
+            let blocks = owners.iter().chain(elsewhere);
+            for (page, f) in blocks.filter_map(|l| extents.get(l)).flatten() {
+                let top = firsts.entry(*page).or_insert(f.y);
+                *top = f.y.min(*top);
+            }
+            for owner in owners {
+                area_tops.extend(firsts.iter().map(|(page, top)| ((*owner, *page), *top)));
+            }
+        }
+    }
     let step_inner: HashMap<(usize, u32), Extents> = step_extents
         .iter()
         .map(|(at, extents)| (*at, inner_extents(extents, &insides)))
@@ -1885,6 +1910,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         singles: &singles,
         leadings: &leadings,
         tops: &tops,
+        area_tops: &area_tops,
         exact: &[],
         line_sets: &line_sets,
         scale: scale.1,
@@ -3442,6 +3468,9 @@ struct Measured<'a> {
     /// leading above a line there, on the deck's first slide too
     /// (D-1957-1).
     tops: &'a HashMap<usize, i64>,
+    /// Where the content of its area starts on each page, for the blocks of
+    /// a slide set by areas, each of which leaves it out too (D-1977-1).
+    area_tops: &'a HashMap<(Location, usize), i64>,
     /// Whether each of the text's paragraphs has its lines as far apart as
     /// layout has them, their leading with them; empty where none has.
     exact: &'a [bool],
@@ -3961,9 +3990,9 @@ impl Measured<'_> {
     /// The part of a block's leading that layout sets above its first line
     /// and PowerPoint does not, its text starting at `top` on `page`.
     fn half_leading(&self, owner: &Location, page: usize, top: i64) -> i64 {
-        if self.tops.get(&page).is_some_and(|first| top <= *first)
-            || self.extents.unled.contains(owner)
-        {
+        let first = self.area_tops.get(&(*owner, page));
+        let first = first.or_else(|| self.tops.get(&page));
+        if first.is_some_and(|first| top <= *first) || self.extents.unled.contains(owner) {
             return 0;
         }
         self.leadings.get(owner).map_or(0, |leading| leading / 2)
