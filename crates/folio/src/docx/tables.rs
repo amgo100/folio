@@ -1568,6 +1568,8 @@ fn fit_height(table: &mut TableDraft, at: usize) {
         )),
         None => lines(row, |b| b.bottom, look.borders.bottom),
     };
+    // Word adds only part of a thick rule its style gives (measured: 1.1 pt
+    // of 3 pt), so such a row is a little short.
     let rule = match at == 0 && row.header {
         true => thickness(look.header_rule),
         false => 0,
