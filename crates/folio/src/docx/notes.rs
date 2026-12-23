@@ -998,7 +998,8 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         };
         space + frame(set) + lower
     };
-    // How much lower Word sets the lines the boxes are level with.
+    // How much lower Word sets the lines the boxes are level with, and
+    // whether that counts the height of the line.
     let mut lower = HashMap::new();
     let sections: HashSet<usize> = (docx.sections.iter().skip(1))
         .filter(|section| section.start != SectionStart::Continuous)
@@ -1021,13 +1022,10 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             for (provenance, level) in boxed {
                 let at = level.baseline.map_or(level.at, |_| 0);
                 let text = level.host.and_then(|host| text(host, at));
-                let (Some(text), Some(line)) = (text, line(set)) else {
-                    // Word's line is not known.
-                    lower.insert(provenance, None);
-                    continue;
-                };
-                let by = match level.baseline {
-                    None => line.baseline(text) - text.baseline(),
+                // Without them, how Word sets the line is not known.
+                let known = text.zip(line(set));
+                let by = match level.baseline.filter(|_| level.host.is_some()) {
+                    None => known.map_or(0.0, |(text, line)| line.baseline(text) - text.baseline()),
                     Some(ours) => {
                         // Where its line starts, with what runs in to it.
                         let run_in = blocks[..index].iter().rev().take_while(|b| runs_in(b));
@@ -1080,10 +1078,13 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                             true => 0.0,
                             false => frame(set),
                         };
-                        space + frame + line.baseline(text) - ours.to_pt() * 20.0
+                        let line = known.map_or(0.0, |(text, line)| {
+                            line.baseline(text) - ours.to_pt() * 20.0
+                        });
+                        space + frame + line
                     }
                 };
-                lower.insert(provenance, Some(by));
+                lower.insert(provenance, (by, known.is_some()));
             }
         }
     });
@@ -1091,11 +1092,11 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         for inline in &mut paragraph.content {
             if let Inline::Anchored(anchored) = inline
                 && let Some(level) = levels.get(&anchored.provenance)
-                && let Some(lower) = lower.get(&anchored.provenance)
+                && let Some(&(lower, known)) = lower.get(&anchored.provenance)
                 && let Floated::TextBox(blocks) = &anchored.content
                 && let Position::Offset(_, offset) = &mut anchored.vertical
             {
-                let by = lower.unwrap_or(0.0) - start(blocks, level, lower.is_some());
+                let by = lower - start(blocks, level, known);
                 *offset += (by * EMU_PER_TWIP).round() as i64;
             }
         }

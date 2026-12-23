@@ -777,6 +777,22 @@ fn a_margin_box_stands_by_titles_page_breaks_and_floats() {
         large(figure),
         large("")
     );
+    // The space above such a line counts all the same.
+    let spaced = |space: &str| {
+        offset(
+            &format!(
+                "strong {{ font-size: 24pt; }}\nfigure {{ placement: wrap; }}\n\
+                 image {{ width: 30mm; }}\nheading {{ space-after: 0pt; }}\n\
+                 paragraph {{ space-before: {space}; }}\n\
+                 sidenote paragraph, sidenote {{ space-before: 0pt; }}\n"
+            ),
+            &format!(
+                "= Title\n\nThe line#sidenote[A note.] goes on. {figure}{}*Large*.\n",
+                "More words. ".repeat(40)
+            ),
+        )
+    };
+    close(spaced("20pt"), spaced("0pt") + 20.0, 0.3);
     // A frame above a formula that starts a note is as tall in both: the
     // box moves up by it, as in layout, and by no more.
     let formula = |frame: &str| {
