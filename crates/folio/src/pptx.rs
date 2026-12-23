@@ -2047,19 +2047,19 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
-        let (moved_title, shared_title) = first.title_in.unwrap_or_default();
-        let title_at = first.own_title;
-        // A title at the top of its box stands where layout sets it
-        // (D-1969-1); one its area's rule aligns stands where PowerPoint's
-        // anchor puts it, as on a template, whose placeholder is its own.
-        let title_starts = !on_template
-            && first.out.title.as_ref().is_some_and(|title| {
-                matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
-            });
-        let title_line = first.title.filter(|_| title_starts);
+        let group = first.group;
+        let made: Vec<Draft> = std::iter::once(first)
+            .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
+            .collect();
+        let first = &made[0];
+        // Its title's place is read from the first step that has one.
+        let titled = (made.iter()).find(|d| d.out.title.is_some());
+        let titled = titled.unwrap_or(first);
+        let (moved_title, shared_title) = titled.title_in.unwrap_or_default();
+        let title_at = titled.own_title;
         // The part of an element that a template makes the title takes the
         // master's title size.
-        let title_size = match (title_at, first.out.master) {
+        let title_size = match (title_at, titled.out.master) {
             (Some(_), _) => None,
             (None, 0) => master.title.size,
             (None, n) => others.get(n - 1).and_then(|(_, m)| m.title.size),
@@ -2073,12 +2073,31 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 (l.placeholders.iter()).any(|p| p.kind == PlaceholderKind::Picture)
             });
         let alone = !on_template && !beside_picture;
-        let (first_frame, title_frame, fitting, span, group, text) = (
+        // A title at the top of its box stands where layout sets it
+        // (D-1969-1); one its area's rule aligns stands where PowerPoint's
+        // anchor puts it, as on a template, whose placeholder is its own.
+        // One that layout sets below a picture, which leaves for its own
+        // placeholder, stays in its own too.
+        let below_picture = beside_picture
+            && title_at
+                .and_then(|title| extents.get(&title)?.first())
+                .zip(slides.slides.get(group))
+                .is_some_and(|((page, title), slide)| {
+                    let pictures = slide.pictures.iter();
+                    let boxes = pictures.filter_map(|p| extents.get(p)?.first());
+                    boxes.into_iter().any(|(on, f)| (on, f.y) < (page, title.y))
+                });
+        let title_starts = !on_template
+            && !below_picture
+            && titled.out.title.as_ref().is_some_and(|title| {
+                matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
+            });
+        let title_line = titled.title.filter(|_| title_starts);
+        let (first_frame, title_frame, fitting, span, text) = (
             first.body_frame,
-            first.title_frame,
+            titled.title_frame,
             first.fitting,
             first.span,
-            first.group,
             first.text,
         );
         let mut frame = first_frame;
@@ -2105,9 +2124,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let mut step_lined: Vec<bool> = Vec::new();
         let mut step_laid: Vec<Vec<Location>> = Vec::new();
         let mut step_parts: Vec<Vec<Part>> = Vec::new();
-        for made in std::iter::once(first)
-            .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
-        {
+        for made in made {
             let Draft {
                 mut out,
                 title,
@@ -2350,7 +2367,16 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         // Its lines, the first on layout's baseline.
         let set_title = title_line.and_then(|title| {
             let (_, top, foot) = measured.title_lines(title, title_size)?;
-            Some((y(top), y(foot)))
+            let (top, foot) = (y(top), y(foot));
+            if title_at.is_some() {
+                return Some((top, foot));
+            }
+            // One in another size than layout's, and so taller, ends above
+            // what follows it, a text of which starts its inset below its
+            // box, and stays on the slide.
+            let next = highest.map_or(foot, |next| next + INSET_Y);
+            let past = (foot - next).max(0).min(top);
+            Some((top - past, foot - past))
         });
         // As tall as layout sets it, where it takes several lines.
         let least = match (laid_title, set_title) {
@@ -2506,8 +2532,10 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .and_then(|s| s.areas.as_deref())
                 .zip(shared_title)
                 .is_some_and(|(areas, title)| areas.of(title) == areas.body());
-        // Text with nothing beside it starts as high on each of them.
+        // Text with nothing beside it starts as high on each of them,
+        // but where layout aligned them all together.
         let text_alone = alone
+            && !placed_text
             && lowest(&lifts).is_some()
             && step_laid.iter().all(Vec::is_empty)
             && !step_lined.contains(&true);
@@ -2896,6 +2924,11 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             && !range.is_empty()
         {
             first.transition = transition;
+        }
+    }
+    if !on_template {
+        for slide in &mut deck_slides {
+            top_against_layout(slide, &layouts);
         }
     }
     // The space most of a master's paragraphs keep above them is their
@@ -4593,7 +4626,15 @@ impl Measured<'_> {
         };
         let ((line, drop), (own, own_drop)) = (set.first.single(set.scale), text.single(set.scale));
         let points = |pt: f64| emu(Abs::pt(pt));
-        let below = (own - own_drop) - (line - drop);
+        // Every line is as much taller, and larger words may take more.
+        let count = set.count(self.extents.first_lines.get(&title)?).max(1);
+        let lines = match set.first.size > 0.0 && text.size > set.first.size {
+            true => set.breaks(text.size / set.first.size).max(count),
+            false => count,
+        };
+        let below = (own - own_drop) - (line - drop)
+            + (count - 1) as f64 * (own - line)
+            + (lines - count) as f64 * own;
         Some((page, top - points(own_drop - drop), foot + points(below)))
     }
 
@@ -6703,6 +6744,7 @@ fn layouts(sheet: &[SlideLayout], size: (i64, i64)) -> (Vec<Layout>, HashMap<Eco
                         PlaceholderKind::Picture => frame,
                         _ => text_box(frame),
                     },
+                    anchor: area.align.and_then(anchor),
                     kind,
                 }
             })
@@ -7706,6 +7748,29 @@ fn inline_parts(
     out
 }
 
+/// Says that a text stands at the top of its box where the slide's layout
+/// aligns its placeholder's text (D-1969-1), which it would follow.
+fn top_against_layout(slide: &mut DeckSlide, layouts: &[Layout]) {
+    let Some(layout) = layouts.get(slide.layout) else {
+        return;
+    };
+    let aligns = |kind: &PlaceholderKind| {
+        let mut own = layout.placeholders.iter().filter(|p| p.kind == *kind);
+        own.any(|p| p.anchor.is_some())
+    };
+    let areas = slide.areas.iter_mut().map(|area| {
+        let kind = PlaceholderKind::Other(area.name.clone());
+        (kind, &mut area.body)
+    });
+    let title = slide.title.as_mut().map(|t| (PlaceholderKind::Title, t));
+    let body = slide.body.as_mut().map(|b| (PlaceholderKind::Body, b));
+    for (kind, text) in title.into_iter().chain(body).chain(areas) {
+        if text.anchor.is_none() && aligns(&kind) {
+            text.anchor = Some(folio_ooxml::deck::Anchor::Top);
+        }
+    }
+}
+
 /// How much higher than each layout says titles start on most of its slides
 /// under the `master`th master, in EMU, whose slides follow that layout then:
 /// the others keep boxes of their own. A layout without slides takes what most
@@ -7747,6 +7812,14 @@ fn title_raises(
     );
     let raises: Vec<i64> = (0..layouts.len().max(1))
         .map(|n| {
+            // One whose rule aligns titles sets them in its own area.
+            let title = |p: &&LayoutPlaceholder| p.kind == PlaceholderKind::Title;
+            let title = layouts
+                .get(n)
+                .and_then(|l| l.placeholders.iter().find(title));
+            if title.is_some_and(|p| p.anchor.is_some()) {
+                return 0;
+            }
             let on = || slides.iter().filter(of_master).filter(|s| s.layout == n);
             match on().next() {
                 Some(_) => most(&mut on().filter_map(raise)),

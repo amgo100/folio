@@ -709,7 +709,7 @@
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr/>
+          <a:bodyPr anchor="ctr"/>
           <a:lstStyle/>
           <a:p>
             <a:endParaRPr lang="en-GB"/>
@@ -736,7 +736,7 @@
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr/>
+          <a:bodyPr anchor="b"/>
           <a:lstStyle/>
           <a:p>
             <a:endParaRPr lang="en-GB"/>

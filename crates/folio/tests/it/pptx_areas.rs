@@ -274,15 +274,18 @@ fn template(names: &[&str]) -> Vec<u8> {
     };
     let mut placeholders = vec![
         LayoutPlaceholder {
+            anchor: None,
             kind: PlaceholderKind::Title,
             frame: frame(254_000, 190_500, 3_048_000, 571_500),
         },
         LayoutPlaceholder {
+            anchor: None,
             kind: PlaceholderKind::Body,
             frame: frame(254_000, 952_500, 2_794_000, 2_476_500),
         },
     ];
     placeholders.extend(names.iter().enumerate().map(|(n, name)| LayoutPlaceholder {
+        anchor: None,
         kind: PlaceholderKind::Other((*name).to_owned()),
         frame: frame(
             3_302_000,

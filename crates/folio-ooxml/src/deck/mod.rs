@@ -175,6 +175,8 @@ pub struct LayoutPlaceholder {
     pub kind: PlaceholderKind,
     /// Where it is on the slide.
     pub frame: Frame,
+    /// Where its text stands in it; `None` as in the master's.
+    pub anchor: Option<Anchor>,
 }
 
 /// A slide layout: a name, matched by name when a slide asks for it, and
@@ -2067,10 +2069,12 @@ impl Deck {
             name: "Title and Content".to_owned(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Body,
                     frame: body,
                 },
@@ -2683,7 +2687,7 @@ impl Deck {
                     PlaceholderKind::Title => master.title_box(index, placeholder.frame),
                     _ => placeholder.frame,
                 }),
-                PlaceholderText::Empty(&self.language),
+                PlaceholderText::Empty(&self.language, placeholder.anchor),
             );
         }
         // The footer's placeholders, as the master's (#1067), with its
@@ -4108,7 +4112,7 @@ enum PlaceholderText<'a> {
     /// what the placeholder inherits: a layout's placeholders, as
     /// PowerPoint writes them. Without one, PowerPoint sets a slide's text
     /// in its own defaults rather than the master's text styles (#1058).
-    Empty(&'a str),
+    Empty(&'a str, Option<Anchor>),
     /// The prompt PowerPoint shows in an empty placeholder of a master,
     /// one paragraph per level from the first, with the text's anchor
     /// (`ctr`, `t`) and language. A body's prompt names each level of the
@@ -4151,9 +4155,10 @@ fn write_placeholder_shape(
     }
     match text {
         PlaceholderText::None => {}
-        PlaceholderText::Empty(language) => {
+        PlaceholderText::Empty(language, anchor) => {
             w.start("p:txBody", &[]);
-            w.empty("a:bodyPr", &[]);
+            let anchor: Vec<_> = Anchor::attr(anchor).into_iter().collect();
+            w.empty("a:bodyPr", &anchor);
             w.empty("a:lstStyle", &[]);
             w.start("a:p", &[]);
             w.empty("a:endParaRPr", &[("lang", language)]);
