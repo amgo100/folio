@@ -362,6 +362,20 @@ pub(super) fn opens<'a>(cx: &Cx<'a>, block: &TextBlock) -> Option<(Columns, &'a 
     column_set(cx.props, &block.style).filter(|_| !cx.one_column.set(block))
 }
 
+/// Whether the innermost column set around the blocks written now is one
+/// that layout sets as one column.
+fn in_one(cx: &Cx<'_>) -> bool {
+    (cx.enclosing.iter().rev())
+        .find(|b| column_set(cx.props, &b.style).is_some())
+        .is_some_and(|b| cx.one_column.set(b))
+}
+
+/// Whether `block` spans the columns it stands in: in a set of one column
+/// there are none to span.
+pub(super) fn spans(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    spans_columns(cx.props, &block.style) && !in_one(cx)
+}
+
 /// The block that opened the column set the blocks written now are in, or
 /// `None` where a page's columns hold them.
 pub(super) fn set_block<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
@@ -414,12 +428,12 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
     match block.style.value(props, props.builtin("break-before")) {
         Some(Value::Call(..)) => {
             if let Some(master) = self::named(props, block) {
+                // In the one column of another master's page.
+                let paged = !cx.sections.stack.is_empty() && cx.sections.one.last() == Some(&true);
                 cx.sections.stack.push(master.into());
                 // Further inside the body, it stays in the set around it.
-                let set = (cx.enclosing.iter().rev())
-                    .find(|b| column_set(props, &b.style).is_some())
-                    .is_some_and(|b| cx.one_column.set(b));
-                let within = set
+                let within = in_one(cx)
+                    || paged
                     || (cx.enclosing.iter())
                         .any(|b| cx.sections.runs.get(&b.location) == Some(&true));
                 let one = page_columns(cx.sections.styled, Some(master)).is_some()
@@ -481,11 +495,7 @@ fn enter_set(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     let props = cx.props;
     let around = current_columns(cx);
     let own = opens(cx, block);
-    // In a set of one column inside the columns, there are none to span.
-    let whole = (cx.enclosing.iter().rev())
-        .find(|b| column_set(props, &b.style).is_some())
-        .is_some_and(|b| cx.one_column.set(b));
-    let spans = !whole && spans_columns(props, &block.style);
+    let spans = spans(cx, block);
     let element = block.element.to_string();
     let at = Some(cx.id(block.span, block.location));
     let omit_at = |cx: &mut Cx<'_>, property: &str| {

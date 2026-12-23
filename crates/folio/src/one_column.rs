@@ -42,6 +42,10 @@ impl<'a> OneColumn<'a> {
         let Some(inside) = self.found().sets.get(&block.location) else {
             return false;
         };
+        // Only an element's parts need telling apart.
+        if block.part.is_none() {
+            return true;
+        }
         let mut held = HashSet::new();
         elements(block, block.location, &mut held);
         inside.is_empty() || held.is_empty() || !inside.is_disjoint(&held)

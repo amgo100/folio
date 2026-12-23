@@ -3403,7 +3403,7 @@ fn natural_spaces(
             // first, which are one slide here.
             None => match out.last() {
                 Some((_, last)) if topmost.is_some_and(|(first, _)| page > first) => *last,
-                _ => half(owner),
+                _ => above,
             },
         };
         out.push((*owner, space));
@@ -4465,7 +4465,12 @@ fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64,
                     let (page, f) = boxed(i)?.first()?;
                     let line = measured.on_first_line(owners[i]);
                     let line = line.filter(|(p, ..)| p == page);
-                    (*page, line.map_or(f.y + half(i), |(_, top, _)| top))
+                    // Above the box already, at the top of a one-column set.
+                    let above = match measured.extents.unled.contains(&owners[i]) {
+                        true => 0,
+                        false => half(i),
+                    };
+                    (*page, line.map_or(f.y + above, |(_, top, _)| top))
                 }
             };
             let above = on_lines(before).filter(|(p, ..)| *p == page);

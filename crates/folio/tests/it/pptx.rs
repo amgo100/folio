@@ -1979,6 +1979,25 @@ fn a_step_with_a_short_column_set_keeps_the_text_as_wide_as_the_set() {
 }
 
 #[test]
+fn pictures_below_a_short_column_set_are_fitted_as_below_plain_text() {
+    // The leading above the set's first line is not taken off twice.
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let body = format!(
+        "{element}== Tall\n\n#notes(class: \"two\")[One.]\n\n\
+         #draw(unit: 1cm, alt: \"A tall arrow.\")[#arrow((0, 0), (0, 20))]\n"
+    );
+    let height = |rules: &str| {
+        let sheet = format!("{MASTER}\ndoc {{ leading: 20pt; }}\n.two {{ {rules} }}\n");
+        let (parts, _) = compile(&world(&sheet, &body));
+        let slide = part(&parts, "ppt/slides/slide1.xml");
+        let picture = &slide[slide.find("<p:pic>").expect("a picture")..];
+        attr(picture, "<a:ext ", "cy")
+    };
+    let (short, plain) = (height("columns: 2; column-min-lines: 6;"), height(""));
+    assert_eq!(short, plain);
+}
+
+#[test]
 fn columns_in_a_short_column_set_are_as_wide_as_the_set() {
     let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
     let long = "Another paragraph of the set, which goes on. ".repeat(12);

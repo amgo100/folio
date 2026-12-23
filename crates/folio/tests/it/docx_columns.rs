@@ -473,6 +473,56 @@ fn a_page_whose_columns_are_short_is_a_section_of_one_column() {
 }
 
 #[test]
+fn a_page_named_inside_another_masters_short_page_has_one_column() {
+    let styles = "page.appendix { columns: 2; column-min-lines: 12; }\n\
+                  page.glossary { columns: 3; }\n\
+                  .app { break-before: page(appendix); }\n\
+                  .gloss { break-before: page(glossary); }\n";
+    let text = format!(
+        "{ELEMENT}Before.\n\n#notes(class: \"app\")[\nOne.\n\n\
+         #notes(class: \"gloss\")[Gloss.]\n\nTwo.\n]\n"
+    );
+    let (columns, _) = columns_of(styles, &text);
+    assert!(columns.iter().all(Option::is_none), "{columns:?}");
+}
+
+#[test]
+fn a_short_set_with_a_formula_and_a_note_is_one_column() {
+    // Layout sets the note outside the set, and the formula in its line.
+    let styles = "page { margin-outer: 60mm; margin-column: outer width 40mm gap 5mm; }\n\
+                  .two { columns: 2; column-min-lines: 6; }\n";
+    let of = |styles: &str| {
+        let element = "#element line() {\n  kind: block\n  body: inline\n}\n\n";
+        let text = format!(
+            "{element}#line(class: \"two\")[A line of $x^2$ \
+             with a note.#sidenote[Beside it.]]\n\nAfter.\n"
+        );
+        columns_of(styles, &text).0
+    };
+    assert_eq!(of(styles), [None]);
+}
+
+#[test]
+fn a_framed_short_set_with_a_formula_is_framed_as_without_columns() {
+    let of = |rules: &str| {
+        let styles = format!(
+            ".two {{ border: 1pt solid #000000; background: #eeeeff; padding: 6pt; {rules} }}\n"
+        );
+        let text = format!(
+            "{ELEMENT}Before.\n\n#notes(class: \"two\")[\nOne.\n\n$ a = b / c $\n\nTwo.\n]\n\nAfter.\n"
+        );
+        let document = document(&world(&styles, &text));
+        (
+            document.contains("<wpg:wgp>"),
+            document.contains("<w:pBdr>"),
+        )
+    };
+    // Shapes behind the text, not Word's paragraph frames (#1767).
+    assert_eq!(of(""), (true, false));
+    assert_eq!(of("columns: 2; column-min-lines: 12;"), (true, false));
+}
+
+#[test]
 fn a_box_around_a_pages_one_column_is_as_wide_as_the_page() {
     let of = |page: &str| {
         let styles = format!(
