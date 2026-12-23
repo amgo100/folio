@@ -1561,3 +1561,40 @@ fn operand_run(nodes: &[Node], i: usize) -> usize {
         end = next;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use folio_math::layout::VectorStyle;
+    use folio_syntax::Span;
+
+    use super::*;
+
+    #[test]
+    fn small_fractions_are_those_on_the_line() {
+        for (latex, found) in [
+            ("v = \\frac{F}{2}", (true, false)),
+            ("\\left(\\frac{p}{q}\\right)^2", (true, false)),
+            ("\\binom{n}{k}", (true, false)),
+            ("\\sqrt{\\frac{l}{g}}", (false, true)),
+            ("\\frac{F}{2} = \\sqrt{\\frac{l}{g}}", (true, true)),
+            ("x^{\\frac{1}{2}}", (false, false)),
+            ("\\underbrace{x}_{\\frac{1}{2}}", (false, false)),
+            ("\\sqrt{\\sqrt{x}}", (false, false)),
+        ] {
+            let mut math = Math {
+                formula: folio_math::tex::parse(latex, Span::detached(), 256).unwrap(),
+                number: folio_math::NumberFormat::POINT,
+                vector: VectorStyle::BoldUpright,
+                line: None,
+                display: false,
+                enlarge: None,
+                paragraph: false,
+                provenance: ProvenanceId(0),
+            };
+            assert_eq!(math.small_fractions(), found, "{latex}");
+            // A display's are as large as its text.
+            math.display = true;
+            assert_eq!(math.small_fractions(), (false, false), "{latex}");
+        }
+    }
+}

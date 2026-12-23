@@ -507,18 +507,99 @@ fn pictures(paragraph: &Paragraph) -> Option<u32> {
     }
     let (mut above, mut below) = (0, 0);
     for inline in &paragraph.content {
+        let mut room = 0;
         let (picture, raise) = match inline {
             Inline::Picture(picture) => (picture, 0),
             // In half-points.
             Inline::FormattedPicture(picture, format) => {
                 (picture, 10 * i64::from(format.position.unwrap_or(0)))
             }
+            // Shapes, as tall as the picture that is their fallback, and
+            // what their labels need past its edges.
+            Inline::Drawing(shapes) => {
+                room = shapes.word_room().max(0);
+                (
+                    &shapes.fallback,
+                    10 * i64::from(shapes.position.unwrap_or(0)),
+                )
+            }
             // A bookmark around them (#108).
             Inline::Mark(_) => continue,
             _ => return None,
         };
-        above = above.max(picture.height.max(0) / EMU_PER_TWIP + raise);
+        above = above.max((picture.height.max(0) + room) / EMU_PER_TWIP + raise);
         below = below.max(-raise);
     }
     Some(u32::try_from(above + below).unwrap_or(MAX_LINE))
+}
+
+#[cfg(test)]
+mod tests {
+    use folio_ooxml::content::Picture;
+    use folio_ooxml::docx::drawing::InlineDrawing;
+    use folio_ooxml::media::Image;
+    use folio_ooxml::provenance::ProvenanceId;
+    use folio_ooxml::shapes::{Drawing, Item, Label, Look, Piece, TextAlign};
+    use folio_ooxml::theme::Rgb;
+
+    use super::*;
+
+    #[test]
+    fn shapes_alone_are_as_tall_as_word_has_them() {
+        // An 11pt label whose box ends at its baseline, at the foot of a
+        // drawing of 100pt: Word needs 3.3pt more (#1900).
+        let look = Look {
+            font: "Source Serif 4".into(),
+            size: 1100,
+            color: Rgb(0, 0, 0),
+            bold: false,
+            italic: false,
+            caps: false,
+            baseline: 0,
+            spacing: 0,
+            hidden: false,
+        };
+        let label = Label {
+            stands: folio_ooxml::shapes::Stands::Beside,
+            name: "label".into(),
+            at: (0, 1_143_000),
+            width: 300_000,
+            height: 127_000,
+            pieces: vec![Piece::Run {
+                text: "gyp".into(),
+                look,
+                provenance: ProvenanceId(0),
+            }],
+            wraps: false,
+            align: TextAlign::Start,
+            turns: 0,
+            baseline: 127_000,
+            line: 0,
+            provenance: ProvenanceId(0),
+        };
+        let drawing = InlineDrawing {
+            drawing: Drawing {
+                width: 1_270_000,
+                height: 1_270_000,
+                name: "draw".into(),
+                alt: String::new(),
+                items: vec![Item::Label(label)],
+                provenance: ProvenanceId(0),
+            },
+            fallback: Picture {
+                image: Image::Png(Vec::new()),
+                width: 1_270_000,
+                height: 1_270_000,
+                alt: String::new(),
+                provenance: ProvenanceId(0),
+                clip: None,
+            },
+            position: None,
+        };
+        let paragraph = Paragraph {
+            content: vec![Inline::Drawing(Box::new(drawing))],
+            ..Paragraph::default()
+        };
+        assert_eq!(pictures(&paragraph), Some(2066));
+    }
 }

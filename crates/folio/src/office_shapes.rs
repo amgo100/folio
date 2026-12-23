@@ -231,7 +231,7 @@ pub(crate) fn item_shapes(
                     align: shapes::TextAlign::Start,
                     turns: 0,
                     baseline,
-                    pitch,
+                    line: pitch,
                     stands: match label.side {
                         Side::Above | Side::AboveLeft | Side::AboveRight => shapes::Stands::Above,
                         Side::Below | Side::BelowLeft | Side::BelowRight => shapes::Stands::Below,

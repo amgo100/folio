@@ -108,7 +108,7 @@ pub struct InlineDrawing {
 
 impl InlineDrawing {
     /// How much taller than Folio's Word has the drawing, in EMU, as its
-    /// labels need room past its edge ([`shapes::word_reach`]).
+    /// labels need room past its edge (`shapes::word_reach`).
     pub fn word_room(&self) -> i64 {
         let [_, above, _, below] = shapes::word_reach(&self.drawing);
         above + below
@@ -916,9 +916,13 @@ impl shapes::Host for WordHost<'_, '_> {
         // Lines as tall as their text, which its box holds: at the
         // document's own line height, which may be taller, Word would not
         // show them.
-        paragraph.format.line = Some(LineHeight::AtLeast(20));
+        let line = if label.wraps { label.line / 635 } else { 0 };
+        let line = u32::try_from(line).unwrap_or(0).max(20);
+        paragraph.format.line = Some(LineHeight::AtLeast(line));
         paragraph.format.align = match align {
-            shapes::TextAlign::Start => None,
+            // Of a text on several lines, said: the document's own style may
+            // justify them.
+            shapes::TextAlign::Start => label.wraps.then_some(super::styles::Align::Start),
             shapes::TextAlign::Center => Some(super::styles::Align::Center),
             shapes::TextAlign::End => Some(super::styles::Align::End),
         };
