@@ -390,7 +390,7 @@ impl<'a> NoteSet<'a> {
     /// A note of the page from `from`, anchored in leaf `anchor` of the
     /// body's run, with its leaves read and their heights.
     fn run(&self, note: &'a Arc<Note>, from: State, anchor: Option<usize>) -> NoteRun<'a> {
-        let mut run = Run::new(self.page, &note.flow, from.clone(), false);
+        let mut run = Run::of_note(self.page, note, from.clone());
         run.note_grid = self.grid();
         let mut n = 0;
         while run.get(n).is_some() {
