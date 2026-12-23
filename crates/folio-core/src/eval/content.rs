@@ -182,7 +182,7 @@ impl Content {
                         (Node::Element(a), Node::Element(b)) => {
                             a.name == b.name
                                 && a.kind == b.kind
-                                && a.label == b.label
+                                && same_label(a.label.as_deref(), b.label.as_deref())
                                 && a.span == b.span
                                 && a.location == b.location
                                 && dicts_same_but_origins(&a.fields, &b.fields)
@@ -666,6 +666,61 @@ impl Node {
     }
 }
 
+impl PartialEq for Element {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            name,
+            kind,
+            fields,
+            label,
+            span,
+            location,
+            origin,
+        } = self;
+        *name == other.name
+            && *kind == other.kind
+            && *span == other.span
+            && *location == other.location
+            && *origin == other.origin
+            && same_label(label.as_deref(), other.label.as_deref())
+            && *fields == other.fields
+    }
+}
+
+impl Eq for Element {}
+
+impl Hash for Element {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            name,
+            kind,
+            fields,
+            label,
+            span,
+            location,
+            origin,
+        } = self;
+        name.hash(state);
+        kind.hash(state);
+        fields.hash(state);
+        label.is_some().hash(state);
+        if let Some(label) = label {
+            hash_text(label, state);
+        }
+        span.hash(state);
+        location.hash(state);
+        origin.hash(state);
+    }
+}
+
+/// Whether two labels are equal; a script can make a long one (`id: s`).
+fn same_label(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_text(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 impl Element {
     /// What the element holds, which placing it costs beside its node.
     fn held(&self) -> u64 {
@@ -694,7 +749,7 @@ pub struct Slot {
 
 /// An element instance: a name, a kind, typed fields and an optional
 /// label.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Element {
     /// The element: a built-in name such as `heading`, or a component
     /// element, qualified with its component's namespace (`exam.question`).

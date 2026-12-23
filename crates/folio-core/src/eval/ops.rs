@@ -418,9 +418,8 @@ pub(crate) fn equal(lhs: &V, rhs: &V) -> bool {
                     && a.iter()
                         .all(|(key, value)| b.get(key).is_some_and(|other| equal(value, other)))
             };
-            if !a.caches_hash() {
-                return compare();
-            }
+            // Whatever its size: finding a value reads its key, which can
+            // be long.
             compare_once(a.storage(), b.storage(), Equality::Loose, compare)
         }
         // Content compares strictly, but where it was made by a loop or a

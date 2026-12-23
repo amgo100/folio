@@ -1763,6 +1763,7 @@ fn a_call_reads_a_shared_long_string_once() {
         "{ let d = (:); d.insert(s, 1); (d,) * 60000 }",
         "{ let d = (:); for i in range(20000) { d.insert(str(i), s) }; d }",
         "[#s] * 60000",
+        "([#strong(id: s)[a]],) * 60000",
     ] {
         // Made twice, so that the second call compares its arguments with
         // the first's.
