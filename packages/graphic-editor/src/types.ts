@@ -91,9 +91,9 @@ export interface Graphic {
    * taken as true where a core does not say).
    */
   extendable?: boolean;
-  /** Its own centre (API 0.2.53). */
+  /** Its own centre (API 0.2.54). */
   center?: OwnPoint;
-  /** Its own baseline, at the left of its box (API 0.2.53). */
+  /** Its own baseline, at the left of its box (API 0.2.54). */
   baseline?: OwnPoint;
 }
 
@@ -105,7 +105,7 @@ export type NewPrimitive =
   | { kind: "arrow"; from: [number, number]; to: [number, number] }
   | { kind: "label"; at: [number, number]; text: string };
 
-/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.37), or the drawing's own centre or baseline set (API 0.2.53). */
+/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.37), or the drawing's own centre or baseline set (API 0.2.54). */
 export type GraphicOp =
   | { op: "setPoint"; point: ByteRange; x: number; y: number }
   | { op: "move"; call: ByteRange; dx: number; dy: number }

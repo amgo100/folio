@@ -1,8 +1,8 @@
 //! A build's pages for editing (SPEC §12.4): each page's display list in
-//! `folio-render`'s wire format, its span map with it, and the caret map
-//! of the pages as data, so that an editor draws the pages through
-//! `@folio/viewer` and moves the caret on its own side at every key
-//! ([`folio::caret::CaretMap::to_json`]).
+//! `folio-render`'s wire format, its span map with it, and the caret maps
+//! of the pages it asks for as data, so that an editor draws the pages
+//! through `@folio/viewer` and moves the caret on its own side at every key
+//! ([`folio::caret::CaretPages`]).
 //!
 //! The pages are made at the project's revision ([`Host::revision`]): an
 //! editor that sends an edit asks for them again and keeps the answer with
@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use folio::caret::CaretMap;
+use folio::caret::{CaretMap, CaretPages, CaretRequest};
 use folio::handles::Handles;
 use folio::span_map::Index;
 use folio::{BuildKey, Name, Override, Target, World};
@@ -30,8 +30,6 @@ pub struct EditPages {
     pub lists: Vec<Vec<u8>>,
     /// Each page's width and height in points.
     pub sizes: Vec<(f32, f32)>,
-    /// The caret map of the pages, as [`CaretMap::to_json`] writes it.
-    pub caret: serde_json::Value,
     fonts: Arc<FontTable>,
     /// The elements and their boxes, for handles.
     handles: Arc<Handles>,
@@ -44,8 +42,8 @@ pub struct EditPages {
     /// Each page's fragment as laid out, for finding the boxes of dynamic
     /// elements when a click asks (`crate::choose`).
     fragments: Arc<Vec<folio_component::Fragment>>,
-    /// The caret map itself, for anchoring margin notes (`crate::notes`).
-    caret_map: Arc<CaretMap>,
+    /// The caret maps of the pages, each made when it is first asked for.
+    carets: Arc<CaretPages>,
     /// The build they are of.
     key: BuildKey,
 }
@@ -133,9 +131,23 @@ impl EditPages {
         &self.fragments
     }
 
-    /// The caret map of the pages.
-    pub(crate) fn caret_map(&self) -> &CaretMap {
-        &self.caret_map
+    /// The caret map of all the pages, as
+    /// [`folio::caret::CaretMap::to_json`] writes it: made at each call,
+    /// which takes over a second for a hundred pages. An editor asks for
+    /// the pages it shows ([`Self::caret_pages`]).
+    pub fn caret(&self) -> serde_json::Value {
+        self.carets.to_json()
+    }
+
+    /// The caret maps of the pages `request` asks for, as JSON text
+    /// ([`CaretPages::answer`]).
+    pub fn caret_pages(&self, request: &CaretRequest) -> String {
+        self.carets.answer(request)
+    }
+
+    /// The caret map of page `page`.
+    pub(crate) fn caret_map(&self, page: usize) -> Option<&CaretMap> {
+        self.carets.page(page)
     }
 
     pub(crate) fn key(&self) -> &BuildKey {
@@ -314,20 +326,24 @@ pub(crate) fn lay_out(
     let key_of = key.clone();
     let overrides = folio::overrides(world, [key]).map_err(failed)?;
     let fonts = folio::fonts(world).map_err(failed)?;
-    let caret_map = CaretMap::with_fonts(world, &fragments, &fonts);
-    let caret = caret_map.to_json();
     let lists: Vec<DisplayList> = fragments
         .iter()
         .map(|f| DisplayList::from_fragment(f))
         .collect();
+    let index = Arc::new(Index::new(world, &fragments));
+    let kept = Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect());
     Ok(EditPages {
         revision,
         sizes: lists.iter().map(|l| (l.width, l.height)).collect(),
         lists: lists.iter().map(folio_render::wire::encode).collect(),
-        caret,
         fonts: build_fonts(world, target, variant)?,
         handles: Arc::new(handles),
-        index: Arc::new(Index::new(world, &fragments)),
+        carets: Arc::new(CaretPages::new(
+            Arc::clone(&kept),
+            Arc::clone(&index),
+            fonts,
+        )),
+        index,
         overrides: Arc::new(overrides),
         frames: Arc::new(
             pages
@@ -336,8 +352,7 @@ pub(crate) fn lay_out(
                 .map(|p| folio::float_drag::Frame::of(&p.master))
                 .collect(),
         ),
-        fragments: Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect()),
-        caret_map: Arc::new(caret_map),
+        fragments: kept,
         key: key_of,
     })
 }

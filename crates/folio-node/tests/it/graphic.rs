@@ -120,7 +120,7 @@ fn the_free_body_diagram_dragged_through_the_host() {
     assert_eq!(editing.text("main.fol").unwrap(), FBD);
 }
 
-/// The own centre and baseline (API 0.2.53, #965).
+/// The own centre and baseline (API 0.2.54, #965).
 #[test]
 fn the_own_points_set_through_the_host() {
     let mut host = Host::new(MANIFEST, None).unwrap();

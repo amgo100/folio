@@ -84,6 +84,15 @@ export class FolioEditorElement extends HTMLElement {
   // The point the pointer hovers, asked about once a frame.
   private hoverAt: { page: number; x: number; y: number } | null = null;
   private hoverFrame = 0;
+  // Which pages the window shows, whose caret maps the session keeps.
+  private readonly visible = new Set<Element>();
+  private readonly watcher = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) this.visible.add(entry.target);
+      else this.visible.delete(entry.target);
+    }
+    this.showVisible();
+  });
 
   constructor() {
     super();
@@ -158,7 +167,7 @@ export class FolioEditorElement extends HTMLElement {
     this.detach();
     this.current = session;
     // Pages draw with their session's glyphs: a new session makes new ones.
-    for (const p of this.pages.splice(0)) p.wrap.remove();
+    for (const p of this.pages.splice(0)) this.removePage(p.wrap);
     this.overlays.clear();
     this.shown.clear();
     if (this.isConnected) this.attach();
@@ -410,6 +419,19 @@ export class FolioEditorElement extends HTMLElement {
     this.schedule();
   }
 
+  /** Tells the session which pages are in view. */
+  private showVisible(): void {
+    const pages = this.pages.flatMap((p, i) => (this.visible.has(p.wrap) ? [i] : []));
+    void this.current?.showPages(pages);
+  }
+
+  /** Takes a page away. */
+  private removePage(wrap: HTMLElement): void {
+    this.watcher?.unobserve(wrap);
+    this.visible.delete(wrap);
+    wrap.remove();
+  }
+
   /** Shows the session's pages, caret and selection. */
   private render(): void {
     const session = this.current;
@@ -452,6 +474,7 @@ export class FolioEditorElement extends HTMLElement {
     for (const a of view.selection) box(a.page, "selection", a.x, a.y, a.width, a.height);
     for (const a of view.composition) box(a.page, "composition", a.x, a.y, a.width, a.height);
     if (view.caret) box(view.caret.page, "caret", view.caret.x, view.caret.y, 0, view.caret.height);
+    this.showVisible();
   }
 
   /** Page `page`'s overlay: the host's, with the handles' marks over it; the same object while neither changes. */
@@ -465,7 +488,7 @@ export class FolioEditorElement extends HTMLElement {
   }
 
   private ensurePages(n: number, session: EditorSession): void {
-    while (this.pages.length > n) this.pages.pop()!.wrap.remove();
+    while (this.pages.length > n) this.removePage(this.pages.pop()!.wrap);
     for (const page of this.overlays.keys()) if (page >= n) this.overlays.delete(page);
     while (this.pages.length < n) {
       const wrap = document.createElement("div");
@@ -479,6 +502,7 @@ export class FolioEditorElement extends HTMLElement {
       overlay.className = "overlay";
       wrap.append(page, overlay);
       this.pagesEl.append(wrap);
+      this.watcher?.observe(wrap);
       this.pages.push({ page, overlay, wrap });
     }
   }

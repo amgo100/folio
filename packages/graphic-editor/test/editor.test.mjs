@@ -291,7 +291,7 @@ test("a double click draws once; parts and drawings code makes are left alone", 
 });
 
 test("the own centre and baseline are dragged, or placed by their tools", async () => {
-  // As `Project.graphic` gives them from API 0.2.53, unwritten: the middle and the foot of the box.
+  // As `Project.graphic` gives them from API 0.2.54, unwritten: the middle and the foot of the box.
   const { frame } = graphic;
   const own = (at, page, more = {}) => ({ at, page, written: false, draggable: true, ...more });
   const foot = frame.y + frame.height;

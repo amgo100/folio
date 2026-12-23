@@ -60,7 +60,7 @@ pub enum GraphicOp {
         call: Range<usize>,
     },
     /// `{"op": "setCenter", "draw": {start, end}, "x": 1.5, "y": 0}`: the
-    /// drawing's own centre (API 0.2.53).
+    /// drawing's own centre (API 0.2.54).
     SetCenter {
         /// The `#draw` call's bytes.
         draw: Range<usize>,
@@ -70,7 +70,7 @@ pub enum GraphicOp {
         y: f64,
     },
     /// `{"op": "setBaseline", "draw": {start, end}, "y": 0.5}`: the
-    /// drawing's own baseline (API 0.2.53).
+    /// drawing's own baseline (API 0.2.54).
     SetBaseline {
         /// The `#draw` call's bytes.
         draw: Range<usize>,

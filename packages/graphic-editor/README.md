@@ -17,7 +17,7 @@ under the pointer and turns drags into edits of the source:
   label that does not move it only selects its part;
 - the drawing's own centre (a cross) and baseline (a line with a grip at its
   left end) dragged, or placed by the tools `center` and `baseline`, write
-  `center: (x, y)` and `baseline: y` on the `#draw` call (API 0.2.53). A
+  `center: (x, y)` and `baseline: y` on the `#draw` call (API 0.2.54). A
   part under the pointer goes before a centre the call does not give;
 - arrow keys nudge the selected part by one grid step.
 
