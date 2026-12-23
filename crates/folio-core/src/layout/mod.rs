@@ -1078,7 +1078,9 @@ pub(super) fn report_lines(
         });
     for line in &layout.lines {
         if line.off_center > Abs::zero()
-            && let Some(object) = (paragraph.objects.iter()).find(|o| o.at == line.range.start)
+            && let Some(object) = (paragraph.objects.iter())
+                .filter(|o| o.image.is_some() || o.drawing.is_some())
+                .find(|o| line.range.contains(&o.at))
         {
             diag::report(
                 db,

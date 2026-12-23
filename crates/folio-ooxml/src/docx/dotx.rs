@@ -7,7 +7,9 @@
 //! deeply its XML nests. Only the parts a template lends are read: its
 //! styles, theme and numbering, and the page setup, headers and footers of
 //! its last section, with the media those name. The template's own text is
-//! not read.
+//! not read. A part it lends that reaches outside the document, other than
+//! by a link to a web page or an email address, makes the template
+//! unusable (SPEC §14.3, D-1825-1).
 //!
 //! A document on a template ([`DocxTemplate`]) is written so:
 //!
@@ -50,6 +52,7 @@ use super::tables::TableStyle;
 use super::{Block, Docx, Inline, Paragraph};
 use crate::ns;
 use crate::opc::{Error, Package, PartId, RelId};
+use crate::outside::Check;
 use crate::report::{ExportReport, ReportStyleKind, StyleOrigin};
 use crate::template::{
     Archive, Limits, TemplateError, TemplatePart, TemplateRel, attr, local, relationship_id, walk,
@@ -74,6 +77,15 @@ pub enum DotxError {
     /// Its styles part is not a `w:styles` element of WordprocessingML's
     /// transitional namespace, as Word writes it: its name.
     Styles(String),
+    /// A part that would be copied reaches outside the document, as a
+    /// linked picture or an `INCLUDETEXT` field does, other than by a link
+    /// to a web page or an email address (SPEC §14.3, D-1825-1).
+    Outside {
+        /// The part's name.
+        part: String,
+        /// What reaches outside it.
+        what: String,
+    },
 }
 
 impl fmt::Display for DotxError {
@@ -88,6 +100,10 @@ impl fmt::Display for DotxError {
                 f,
                 "the template's styles (`{name}`) are not written as Word writes them"
             ),
+            Self::Outside { part, what } => write!(
+                f,
+                "the template's part `{part}` reaches outside the document: {what}"
+            ),
         }
     }
 }
@@ -101,6 +117,7 @@ impl From<TemplateError> for DotxError {
             TemplateError::Limit(what) => Self::Limit(what),
             TemplateError::Missing(name) => Self::Missing(name),
             TemplateError::Malformed(name) => Self::Malformed(name),
+            TemplateError::Outside { part, what } => Self::Outside { part, what },
             _ => Self::NotDocument,
         }
     }
@@ -337,6 +354,7 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         .target
         .clone();
     let document = archive.part(&main)?;
+    let check = Check::new(limits);
     let mut dotx = Dotx {
         macros: archive.has_macros(),
         ..Dotx::default()
@@ -421,11 +439,12 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
     };
     if let Some(name) = related("styles") {
         let part = archive.part(&name)?;
-        dotx.styles = Some(read_styles(part, limits)?);
+        dotx.styles = Some(read_styles(part, limits, &check)?);
     }
     if let Some(name) = related("theme") {
         let part = archive.part(&name)?;
         dotx.theme_fonts = theme_fonts(&part, limits)?;
+        check.part(&part)?;
         dotx.theme = Some(part);
     }
     if let Some(name) = related("numbering") {
@@ -436,6 +455,7 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         if scan_numbering(&part.bytes).is_none() {
             return Err(TemplateError::Malformed(part.name.clone()).into());
         }
+        check.part(&part)?;
         dotx.numbering = Some(part);
     }
 
@@ -466,13 +486,16 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
         }
         let part = archive.part(&name)?;
         if furniture_parts.contains(&name) {
-            walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
+            check.part(&part)?;
+        } else {
+            check.image(&part)?;
         }
         for rel in &part.rels {
             if rel.external {
                 continue;
             }
-            if lent(rel) {
+            // A header is no picture too: it is read as markup alone.
+            if lent(rel) && !furniture_parts.contains(&rel.target) {
                 queue.push(rel.target.clone());
             } else if !dotx.unsupported.contains(&rel.target) {
                 dotx.unsupported.push(rel.target.clone());
@@ -495,7 +518,7 @@ fn on(start: &BytesStart<'_>) -> bool {
 }
 
 /// Reads a styles part: checks its root and reads its styles.
-fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxError> {
+fn read_styles(part: TemplatePart, limits: Limits, check: &Check) -> Result<DotxStyles, DotxError> {
     let mut root_ok = false;
     let mut first = true;
     let mut styles: Vec<DotxStyle> = Vec::new();
@@ -572,6 +595,7 @@ fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxErr
     if !root_ok {
         return Err(DotxError::Styles(part.name));
     }
+    check.part(&part)?;
     // The ids a writer names, and a name for a style without one.
     styles.retain(|s| !s.id.is_empty());
     for style in &mut styles {

@@ -453,7 +453,10 @@ are. A slide takes the template's layout of the name its `slide-layout`
 gives. The path must stay inside the project. The PDF of the same build
 does not change. The master's own `title`, `body` and `footer` are left
 out of the PowerPoint file, with a warning, since the template's styles
-apply. The full rules are in [SPEC §11.3](../SPEC.md#113-pptx).
+apply. A template that links to a picture, a sound or a file elsewhere is
+refused, since every deck would fetch it: put the picture into the
+template instead. Links to web pages and email addresses are fine.
+The full rules are in [SPEC §11.3](../SPEC.md#113-pptx).
 
 ## The handout
 
