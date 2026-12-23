@@ -3514,6 +3514,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
     }
     // A display at an end of the content stands in a row with one next to
     // the content, as it would be shown.
+    let shown = |item: &&Item| !matches!(item.leaf, Leaf::Empty);
     let end = |item: Option<&Item>| match item.map(|item| &item.leaf) {
         Some(Leaf::Box(object)) => object.in_row,
         _ => (None, None),
@@ -3530,12 +3531,12 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
     if !framed(&mut flow.boundary(0).parts.iter().rev())
         && let Some(first) = out.first_mut()
     {
-        first.in_row.0 = end(flow.items.first()).0;
+        first.in_row.0 = end(flow.items.iter().find(shown)).0;
     }
     if !framed(&mut flow.end.parts.iter())
         && let Some(last) = out.last_mut()
     {
-        last.in_row.1 = end(flow.items.last()).1;
+        last.in_row.1 = end(flow.items.iter().rfind(shown)).1;
     }
     // What lies inside the flow's box above its first leaf and below its
     // last: its padding and borders, the spaces and leading inside them,
@@ -7687,10 +7688,13 @@ impl Builder<'_> {
             Leaf::Empty => None,
             _ => return None,
         };
-        // The first to close and the last to open are the leaves' own.
+        // The first to close and the last to open are the displays' own,
+        // or an empty block's between them.
+        let own = !matches!(self.prev, Some(Leaf::Empty));
+        let opens = !matches!(next, Some(Leaf::Empty));
         let framed = events.iter().enumerate().any(|(i, event)| match event {
-            Event::Close(b) => i > 0 && b.inset().bottom != Abs::zero(),
-            Event::Open(b, _) => i + 1 < events.len() && b.inset().top != Abs::zero(),
+            Event::Close(b) => !(own && i == 0) && b.inset().bottom != Abs::zero(),
+            Event::Open(b, _) => !(opens && i + 1 == events.len()) && b.inset().top != Abs::zero(),
             Event::Parts(_) | Event::Float(_) | Event::RunIn(_) => false,
         });
         if framed || self.over.is_some() {

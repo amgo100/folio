@@ -1034,9 +1034,10 @@ pub(super) struct Flow {
     /// Whether it holds lines of text, exact ones too, not a formula or a
     /// picture alone.
     text: bool,
-    /// For the table of a display that starts a list item, how it stands
-    /// above and below another display (D-1981-1).
-    item: Option<(Beside, Beside)>,
+    /// For the table of a display that starts a list item, and a display
+    /// whose lines are not Word's to set, how it stands above and below
+    /// another display (D-1981-1).
+    display: Option<(Beside, Beside)>,
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
@@ -1563,7 +1564,7 @@ pub(super) fn flow(
         least: None,
         lines: Lines::Other,
         text: false,
-        item: None,
+        display: None,
         story: (cell, None),
     }
 }
@@ -1583,11 +1584,10 @@ impl Flow {
         self
     }
 
-    /// The same for the table of a display that starts a list item, which
-    /// stands so above and below another display.
-    pub(super) fn with_item(mut self, (over, under): (InRow, InRow)) -> Self {
-        // The row is as high as the display in Folio.
-        self.item = Some((Beside::new(over, 0), Beside::new(under, 0)));
+    /// The same for a display as high as in Folio's layout, which stands so
+    /// above and below another.
+    pub(super) fn with_display(mut self, (over, under): (InRow, InRow)) -> Self {
+        self.display = Some((Beside::new(over, 0), Beside::new(under, 0)));
         self
     }
 
@@ -2277,7 +2277,7 @@ fn beside_formulas(
     let block = |at: usize| Some(&paragraphs[at].flow.as_ref()?.blocks.last()?.key);
     let in_row = |at: usize| match lines(at) {
         Lines::Formula(line) => line.in_row,
-        _ => paragraphs[at].flow.as_ref()?.item,
+        _ => paragraphs[at].flow.as_ref()?.display,
     };
     // How much less space each formula has above it than in Folio.
     let mut taken: HashMap<usize, u32> = HashMap::new();
@@ -2286,7 +2286,7 @@ fn beside_formulas(
         let space = after.max(signatures[i].paragraph.space_before.unwrap_or(0));
         // Across a frame's edge the frame takes the text's share.
         let within = frame(before) == frame(i);
-        let row = in_row(before).zip(in_row(i));
+        let row = (in_row(before).zip(in_row(i))).filter(|_| block(before) != block(i));
         let changed = match (lines(before), lines(i)) {
             // The lines of one formula, each a paragraph.
             (Lines::Formula(_), Lines::Formula(line)) if block(before) == block(i) => {

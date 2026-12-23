@@ -1453,14 +1453,9 @@ impl<'a> Cx<'a> {
     /// [`Self::table_mark`] for the table of a display that starts a list
     /// item, in the block `block`.
     pub(super) fn item_mark(&mut self, block: &TextBlock) -> String {
-        let row = (!super::grid::gridded(self)).then(|| {
-            // Its marker reaches as far as its text.
-            self.in_row(block, (Abs::pt(f64::MAX), Abs::pt(f64::MAX)))
-        });
-        let flow = self.body_flow(None).map(|flow| match row {
-            Some(row) => flow.with_item(row),
-            None => flow,
-        });
+        // Its marker reaches as far as its text.
+        let row = self.in_row(block, (Abs::pt(f64::MAX), Abs::pt(f64::MAX)));
+        let flow = self.body_flow(None).map(|flow| flow.with_display(row));
         self.styles.table_mark(&self.defaults, flow)
     }
 
@@ -2580,14 +2575,27 @@ impl<'a> Cx<'a> {
             .map(|i| number(u32::try_from(i).ok()))
             .collect();
         let aligned = folio_ooxml::omml::aligned(&math.formula);
+        let split = fits && !aligned && lines.iter().any(Option::is_some);
+        let reach = match row {
+            true => None,
+            false => self.reach(math, block, split),
+        };
         let holds = match fits && !row {
-            true => {
-                let split = !aligned && lines.iter().any(Option::is_some);
-                Holds::Formula(self.reach(math, block, split))
-            }
+            true => Holds::Formula(reach),
             false => Holds::Other,
         };
-        let (noted, mask) = self.style_for(&block.style, holds);
+        let (mut noted, mask) = self.style_for(&block.style, holds);
+        // Its picture, and its lines on a baseline grid, are as high as
+        // Folio's; whole grid lines hold the leading too.
+        if let Some(reach) = reach
+            && let Some((.., flow @ Some(_))) = &mut noted
+        {
+            let (mut over, mut under) = reach.in_row;
+            if super::grid::gridded(self) {
+                (over.lead, under.lead) = (Abs::zero(), Abs::zero());
+            }
+            *flow = flow.take().map(|flow| flow.with_display((over, under)));
+        }
         // Further in than its frame, it starts at the frame's edge as text
         // does (D-1759-1), but without a tab, which would make it inline.
         let mut format = ParagraphFormat::default();

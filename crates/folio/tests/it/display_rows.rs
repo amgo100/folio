@@ -133,6 +133,12 @@ fn a_boxs_padding_or_border_parts_a_row() {
         apart(style, text, "1", "2"),
         apart(&format!("{style}{none}"), text, "1", "2"),
     );
+    // An empty one does too.
+    let empty = "$ 1 $\n\n#card[]\n\n$ 2 $\n";
+    near(
+        apart(style, empty, "1", "2"),
+        apart(&format!("{style}{none}"), empty, "1", "2"),
+    );
     // One without them does not.
     near(apart("", text, "1", "2"), paragraphs(""));
 }
@@ -206,6 +212,19 @@ fn steps_move_no_display() {
     );
 }
 
+#[test]
+fn hidden_content_that_ends_with_a_pause_keeps_its_room() {
+    let text = "#slide[\n$ 1 $\n\n#uncover(\"2-\")[\n$ 2 $\n\n#pause\n]\n\n$ 3 $\n]\n";
+    let pages = deck(text);
+    let last = pages.pages.len() - 1;
+    assert!(last > 0);
+    near(baseline(&pages, last, "3") - baseline(&pages, last, "1"), {
+        let shown = deck(&text.replace("#uncover(\"2-\")", "#uncover(\"1-\")"));
+        let last = shown.pages.len() - 1;
+        baseline(&shown, last, "3") - baseline(&shown, last, "1")
+    });
+}
+
 /// The document and styles parts of the Word file of `text`.
 fn word(style: &str, text: &str) -> (String, String) {
     let variant = Name::new("notes").unwrap();
@@ -245,4 +264,17 @@ fn word_sets_displays_in_a_row_as_far_apart() {
     // 0.222em below (measured, #1941).
     let apart = space_after(&document, &styles) + 10.0 * (0.95 + 0.222);
     assert!((apart - paragraphs("")).abs() < 0.1, "{apart}");
+}
+
+#[test]
+fn word_keeps_the_space_between_displays_on_a_baseline_grid() {
+    let (document, styles) = word("page { baseline-grid: 14pt; }", ROW);
+    let second = document.split("<m:oMathPara").nth(1).unwrap();
+    let style = second.split_once("<w:pStyle w:val=\"").unwrap().1;
+    let style = &style[..style.find('"').unwrap()];
+    let rule = styles
+        .split_once(&format!("w:styleId=\"{style}\""))
+        .unwrap();
+    let rule = rule.1.split("</w:style>").next().unwrap();
+    assert!(rule.contains("w:before=\"100\""), "{rule}");
 }
