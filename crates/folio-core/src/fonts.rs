@@ -322,6 +322,11 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 fn runs_in(fonts: &[Option<Font>], text: &str) -> Vec<(Range<usize>, Option<usize>)> {
     use folio_text::Script;
     let has = |k: usize, c: char| fonts[k].as_ref().is_some_and(|f| f.has_char(c));
+    // Most text is set in the first font alone, which every cluster is
+    // looked for in first and which gaps take from those around them.
+    if !text.is_empty() && !fonts.is_empty() && text.chars().all(|c| has(0, c) || ignorable(c)) {
+        return vec![(0..text.len(), Some(0))];
+    }
     // The clusters, and the stretches of ignorable characters between
     // them, whose font is chosen from the clusters around them.
     let mut units: Vec<(Range<usize>, Unit)> = Vec::new();
