@@ -128,7 +128,7 @@ page 2 595.28 × 841.89, 11 line(s)
                 text (0.00, 10.88) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "3"
               box (10.38, 24.37) 5.25 × 14.40 main.fol:43:4 baselines 10.88..10.88
                 text (0.00, 10.88) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "4"
-              box (0.00, 0.00) 38.26 × 14.40 main.fol:43:4 baselines 10.88..7.07
+              box (0.00, 0.00) 38.26 × 14.40 main.fol:43:4 baselines 10.88..10.88
                 box (0.00, 6.24) 5.21 × 4.76 main.fol:43:56
                   text (0.00, 4.64) NewCMMath-Regular 10.50 w 5.21 1 glyph(s) "𝑣"
                 text (5.21, 10.88) SourceSerif4-Regular 10.50 w 8.36 3 glyph(s) " / "
@@ -181,7 +181,7 @@ page 2 595.28 × 841.89, 11 line(s)
                 text (0.00, 10.88) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "2"
               box (10.38, 24.37) 5.25 × 14.40 main.fol:54:4 baselines 10.88..10.88
                 text (0.00, 10.88) SourceSerif4-Regular 10.50 w 5.25 1 glyph(s) "3"
-              box (0.00, 0.00) 38.26 × 14.40 main.fol:54:4 baselines 10.88..7.07
+              box (0.00, 0.00) 38.26 × 14.40 main.fol:54:4 baselines 10.88..10.88
                 box (0.00, 6.24) 5.21 × 4.76 main.fol:54:44
                   text (0.00, 4.64) NewCMMath-Regular 10.50 w 5.21 1 glyph(s) "𝑣"
                 text (5.21, 10.88) SourceSerif4-Regular 10.50 w 8.36 3 glyph(s) " / "

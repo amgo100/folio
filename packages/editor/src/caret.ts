@@ -54,25 +54,58 @@ export interface CaretData {
   cells?: { page: number; box: [number, number, number, number] }[];
 }
 
+/**
+ * The pages whose caret maps a session asks a core for
+ * (`folio::caret::CaretRequest`): each field adds pages.
+ */
+export interface CaretRequest {
+  /** These pages. */
+  pages?: number[];
+  /** The page of the stop at a byte offset of a file, or else of the nearest, as `CaretMap.near` finds it. */
+  at?: { path: string; offset: number };
+  /** Every page that shows text between two bytes of a file. */
+  range?: { path: string; start: number; end: number };
+  /** This page and the nearest page with a stop on each side of it. */
+  around?: number;
+  /** The page of the first stop of the file at this path. */
+  file?: string;
+  /** The first page with a stop. */
+  first?: boolean;
+  /** The last page with a stop. */
+  last?: boolean;
+  /** Pages to leave out, as the session has their maps. */
+  have?: number[];
+}
+
+/** The caret map of some pages, those without a stop among them. */
+export interface CaretPages extends CaretData { pages: number[] }
+
 /** Where a caret is drawn: its page, the top of it and its height, in points. */
 export interface CaretBox { page: number; x: number; y: number; height: number }
 
 /** A rectangle of a selection on a page, in points. */
 export interface Area { page: number; x: number; y: number; width: number; height: number }
 
-/** The caret stops, lines and glyph segments of laid-out pages. */
+/**
+ * The caret stops, lines and glyph segments of laid-out pages: of all of
+ * them, or of those a session asked the core for (`pages`), when a move
+ * from one page to the next holds only while the pages between are there.
+ */
 export class CaretMap {
   readonly paths: readonly string[];
   readonly lines: readonly CaretLine[];
   readonly stops: readonly CaretStop[];
   readonly segments: readonly CaretSegment[];
+  /** The pages it is of, in order, or null for all the pages laid out. */
+  readonly pages: readonly number[] | null;
   /** The boxes of table cells that hold text, by page. */
   readonly cells: readonly { page: number; box: [number, number, number, number] }[];
   /** Each line's stops in reading order. */
   private readonly lineStops: number[][];
   private readonly fileOf = new Map<string, number>();
 
-  constructor(data: CaretData) {
+  constructor(data: CaretData & { pages?: readonly number[] | null }) {
+    this.pages = data.pages ?? null;
     this.paths = data.paths;
     this.lines = data.lines;
     this.stops = data.stops;
@@ -86,6 +119,59 @@ export class CaretMap {
   /** A map of no stops, as of pages that show no text. */
   static empty(): CaretMap {
     return new CaretMap({ paths: [], lines: [], stops: [], segments: [] });
+  }
+
+  /**
+   * This map with the pages of `fresh` in place of its own of the same
+   * numbers, or beside them. Only the pages `fresh` is of are taken from
+   * it.
+   */
+  with(fresh: CaretPages): CaretMap {
+    const taken = new Set(fresh.pages);
+    const pages = this.pages ? [...new Set([...this.pages, ...taken])].sort((a, b) => a - b) : null;
+    const paths = this.paths.slice();
+    const files = fresh.paths.map((path) => {
+      const i = paths.indexOf(path);
+      return i < 0 ? paths.push(path) - 1 : i;
+    });
+    // Lines, stops and segments are in page order: each run of the new
+    // ones of a page goes where the page's old ones were.
+    const lines: CaretLine[] = [];
+    const place = (from: readonly CaretLine[], keep: (page: number) => boolean) => from
+      .map((line, i) => ({ line, i }))
+      .filter(({ line }) => keep(line.page));
+    const kept = place(this.lines, (page) => !taken.has(page));
+    const added = place(fresh.lines, (page) => taken.has(page));
+    const oldLine = new Map<number, number>();
+    const newLine = new Map<number, number>();
+    merge(kept, added, (l) => l.line.page, (l, fromFresh) => {
+      (fromFresh ? newLine : oldLine).set(l.i, lines.push(l.line) - 1);
+    });
+    const stops: CaretStop[] = [];
+    merge(this.stops.filter((s) => !taken.has(s.page)), fresh.stops.filter((s) => taken.has(s.page)), (s) => s.page, (s, fromFresh) => {
+      stops.push(fromFresh
+        ? { ...s, line: newLine.get(s.line)!, file: files[s.file]! }
+        : { ...s, line: oldLine.get(s.line)! });
+    });
+    const segments: CaretSegment[] = [];
+    merge(
+      this.segments.filter((g) => oldLine.has(g.line)),
+      fresh.segments.filter((g) => newLine.has(g.line)),
+      (g, fromFresh) => (fromFresh ? fresh.lines : this.lines)[g.line]!.page,
+      (g, fromFresh) => {
+        segments.push(fromFresh
+          ? { ...g, line: newLine.get(g.line)!, file: files[g.file]! }
+          : { ...g, line: oldLine.get(g.line)! });
+      },
+    );
+    const cells = this.cells.filter((c) => !taken.has(c.page))
+      .concat((fresh.cells ?? []).filter((c) => taken.has(c.page)));
+    return new CaretMap({ paths, lines, stops, segments, cells, pages });
+  }
+
+  /** Whether it holds page `page`. */
+  has(page: number): boolean {
+    return this.pages === null || this.pages.includes(page);
   }
 
   /** How many stops there are. */
@@ -401,6 +487,33 @@ export class CaretMap {
     }
     return out;
   }
+}
+
+/** A caret map's data with the offsets in each file moved by `move`. */
+export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" | "segments" | "cells" | "pages"> | CaretPages>(
+  map: T,
+  move: (path: string, offset: number) => number,
+): CaretData & Pick<T, "pages"> {
+  const at = (file: number, offset: number) => move(map.paths[file]!, offset);
+  return {
+    pages: map.pages,
+    paths: map.paths.slice(),
+    lines: map.lines.slice(),
+    cells: (map.cells ?? []).slice(),
+    stops: map.stops.map((s) => ({ ...s, offset: at(s.file, s.offset) })),
+    segments: map.segments.map((g) => ({ ...g, start: at(g.file, g.start), end: at(g.file, g.end) })),
+  };
+}
+
+/** Visits two lists in page order as one, in page order. */
+function merge<T>(old: readonly T[], fresh: readonly T[], page: (item: T, fresh: boolean) => number, visit: (item: T, fresh: boolean) => void): void {
+  let i = 0;
+  for (const item of fresh) {
+    const at = page(item, true);
+    while (i < old.length && page(old[i]!, false) < at) visit(old[i++]!, false);
+    visit(item, true);
+  }
+  while (i < old.length) visit(old[i++]!, false);
 }
 
 const decoder = new TextDecoder();
