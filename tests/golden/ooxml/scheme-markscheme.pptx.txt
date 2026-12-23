@@ -290,7 +290,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -308,7 +308,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -326,7 +326,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -344,7 +344,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -362,7 +362,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -380,7 +380,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -398,7 +398,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -416,7 +416,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -434,7 +434,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="480"/>
+          <a:spcPts val="490"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -807,7 +807,7 @@
             <p:spPr/>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit fontScale="90000" lnSpcReduction="20000"/>
+                <a:normAutofit fontScale="87500" lnSpcReduction="10000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
@@ -874,9 +874,6 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
-                  <a:spcBef>
-                    <a:spcPts val="470"/>
-                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -985,6 +982,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="500"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1310,7 +1310,7 @@
             <p:spPr/>
             <p:txBody>
               <a:bodyPr>
-                <a:normAutofit fontScale="90000" lnSpcReduction="20000"/>
+                <a:normAutofit fontScale="87500" lnSpcReduction="10000"/>
               </a:bodyPr>
               <a:lstStyle/>
               <a:p>
@@ -1377,9 +1377,6 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
-                  <a:spcBef>
-                    <a:spcPts val="470"/>
-                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1418,6 +1415,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="500"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>

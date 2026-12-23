@@ -2144,8 +2144,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="365760" y="855294"/>
-            <a:ext cx="8412480" cy="3922446"/>
+            <a:off x="365760" y="861385"/>
+            <a:ext cx="8412480" cy="3916355"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>

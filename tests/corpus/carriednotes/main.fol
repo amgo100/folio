@@ -1,0 +1,25 @@
+#doc(title: [Carried notes], subject: "A footnote that continues on pages of other sizes")
+
+#section(class: "wide")[= On a landscape page
+
+A long note is anchored here.#footnote[This note starts on a landscape page. In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength. In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength.
+
+A second paragraph follows, and a list:
+- Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength.
+- In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two.
+
+$ v = f lambda $
+
+In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength. The speed is the product of the two. Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength. The note ends here.]
+]
+
+#section(class: "narrow")[
+#grid(column-tracks: (auto, auto))[
+| *Wave* | *Medium* |
+]
+]
+
+#section(class: "wide")[= On a landscape page again
+
+In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two.
+]

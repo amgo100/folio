@@ -1026,6 +1026,20 @@
                         </m:r>
                         <m:r>
                           <m:rPr>
+                            <m:nor/>
+                          </m:rPr>
+                          <a:rPr i="0" lang="en-GB" sz="1000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="Cambria Math"/>
+                            <a:ea typeface="Cambria Math"/>
+                            <a:cs typeface="Cambria Math"/>
+                          </a:rPr>
+                          <m:t xml:space="preserve"> </m:t>
+                        </m:r>
+                        <m:r>
+                          <m:rPr>
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <a:rPr i="0" lang="en-GB" sz="1000">
