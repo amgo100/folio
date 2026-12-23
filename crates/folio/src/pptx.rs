@@ -192,6 +192,12 @@ fn emu(abs: Abs) -> i64 {
 /// Makes the deck of a build of the PPTX target, or `None` when the
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
+    deck_of(db, build, &|_| true)
+}
+
+/// The deck of a build with only those of its slides that `wanted_slide`
+/// names by their index.
+fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) -> Option<Made> {
     folio_core::layout::check_fitted(db, build);
     let sequenced = sequence(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
@@ -261,6 +267,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         around: HashSet::new(),
         behind: 0,
         boxed_in: HashMap::new(),
+        list_insets: HashMap::new(),
         fitted: HashSet::new(),
         boxes_left_out: HashSet::new(),
         lines_left_out: HashSet::new(),
@@ -589,6 +596,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The last slide that held nothing but notes, for a slide of their own
     // where no slide takes them.
     let mut notes_from: Option<(usize, &Slide)> = None;
+    // Whether the last slide is not wanted.
+    let mut left_out = false;
     for (index, slide) in slides.slides.iter().enumerate() {
         // A slide that holds nothing, such as an empty `#slide` or one of
         // speaker notes alone, is no slide, as it is no page of the PDF
@@ -599,6 +608,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 notes_from = Some((index, slide));
             }
             carried.extend(slide.notes.iter().copied());
+            continue;
+        }
+        // The notes it would take are left out with it.
+        left_out = !wanted_slide(index);
+        if left_out {
+            carried.clear();
             continue;
         }
         let layout = layout_of(slide.layout.as_ref());
@@ -1268,6 +1283,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             changed.insert(index);
         }
     }
+    if left_out {
+        carried.clear();
+    }
     // Notes after the last slide go with it: with each slide its steps
     // split into. Where no slide holds anything, they go on a slide of
     // their own, blank but for them, rather than nowhere (#921).
@@ -1795,6 +1813,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             }
         }
     }
+    // How far in from its list the text of each block with hanging markers
+    // stands: as its box does, and what `inner` leaves out of that.
+    let list_insets: HashMap<Location, i64> = cx
+        .list_insets
+        .iter()
+        .filter_map(|(owner, inset)| {
+            let left = |extents: &Extents| Some(extents.get(owner)?.first()?.1.x);
+            Some((*owner, inset + left(&inner)? - left(&extents)?))
+        })
+        .collect();
     let mut spaces: HashMap<Location, i64> = HashMap::new();
     let mut sides: HashMap<(usize, Option<usize>), (i64, i64)> = HashMap::new();
     for (at, [owners, elsewhere]) in &whole {
@@ -1813,7 +1841,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 true => size.0,
                 false => x(f.x + f.width),
             };
-            Some((x(f.x), right))
+            // A text that is only a list starts where the list does, so that
+            // its markers are inside the frame and its items as far in as
+            // the slide master's levels (#1896).
+            let list = list_insets.get(owner).zip(inner.get(owner)?.first());
+            let left = list.map_or(f.x, |(inset, (_, own))| f.x.min(own.x - inset));
+            Some((x(left), right))
         });
         if let Some(of) = across.reduce(|(a, b), (c, d)| (a.min(c), b.max(d))) {
             sides.insert(*at, of);
@@ -1840,6 +1873,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         spaces: (!on_template).then_some(&spaces),
         vacated: &vacated,
         boxed_in: &cx.boxed_in,
+        list_insets: &list_insets,
         fitted: &cx.fitted,
     };
     // The slides whose text PowerPoint's own anchor would not set where
@@ -3388,6 +3422,9 @@ struct Measured<'a> {
     /// which of them are as wide as their text.
     boxed_in: &'a HashMap<Location, Location>,
     fitted: &'a HashSet<Location>,
+    /// How far in from the start of its list, in its column, the text of
+    /// each block with hanging markers stands, in EMU.
+    list_insets: &'a HashMap<Location, i64>,
 }
 
 /// Where a block's text stands in its box ([`inner_extents`]).
@@ -3921,7 +3958,6 @@ impl Measured<'_> {
         let first = *boxes.iter().min_by_key(|(l, r)| (*l, -*r))?;
         let next = boxes.iter().filter(|(l, _)| *l >= first.1);
         let next = next.min_by_key(|(l, r)| (*l, -*r));
-        let widest = *boxes.iter().max_by_key(|(l, r)| (r - l, -*l))?;
         let (left, width) = match next {
             // Boxes alike in both columns, such as a list's items: they are
             // as far apart as the columns are, and end where those do.
@@ -3930,11 +3966,20 @@ impl Measured<'_> {
                 (first.1 - width, width)
             }
             // Else the widest is as wide as its column.
+            // An item's list is, its gutters with it (#1896).
             _ => {
+                let lists = owners.iter().filter_map(|o| {
+                    let (_, f) = self.extents.get(o)?.first()?;
+                    let inset = self.list_insets.get(o).copied().unwrap_or(0);
+                    Some((x(f.x - inset), x(f.x + f.width)))
+                });
+                let lists: Vec<(i64, i64)> = lists.collect();
+                let first = lists.iter().map(|(l, _)| *l).min()?;
+                let widest = *lists.iter().max_by_key(|(l, r)| (r - l, -*l))?;
                 let width = widest.1 - widest.0;
                 let step = (width + columns.space).max(1);
                 // To the nearest column, past any indent.
-                let at = (widest.0 - first.0 + step / 2) / step;
+                let at = (widest.0 - first + step / 2) / step;
                 (widest.0 - at * step, width)
             }
         };
@@ -6124,6 +6169,9 @@ struct Cx<'a> {
     behind: usize,
     /// The innermost of them around each block of a slide's text.
     boxed_in: HashMap<Location, Location>,
+    /// How far in from the start of the outermost list around it, in its
+    /// column, the box of each block with hanging markers starts, in EMU.
+    list_insets: HashMap<Location, i64>,
     /// Those whose box is as wide as their text.
     fitted: HashSet<Location>,
     /// The elements noted for the export report as having a box that is
@@ -8424,7 +8472,15 @@ impl<'a> Cx<'a> {
                     // The margin notes anchored in it, each a shape of its
                     // own.
                     self.margin_notes(paragraph, base, fonts, body, free);
-                    let hang = paragraph.hang.map(|h| h.gutter);
+                    let hang = paragraph.hang.map(|h| {
+                        let blocks = self.enclosing_blocks.iter().copied();
+                        let start = crate::docx::hanging_start(self.props, blocks);
+                        (emu(start.max(h.gutter)), emu(h.gutter))
+                    });
+                    if hang.is_some() {
+                        let inset = self.list_inset(block.location);
+                        self.list_insets.entry(block.location).or_insert(inset);
+                    }
                     // A marker that stays text hangs with the tab that
                     // takes its text to where the lines after it start,
                     // in place of the no-break space that ends it.
@@ -8463,13 +8519,7 @@ impl<'a> Cx<'a> {
                             // A hanging marker (SPEC §4.5): the text where
                             // Folio starts it in its list, the first line
                             // its gutter before.
-                            hang: hang.map(|gutter| {
-                                let start = crate::docx::hanging_start(
-                                    self.props,
-                                    self.enclosing_blocks.iter().copied(),
-                                );
-                                (emu(start.max(gutter)), emu(gutter))
-                            }),
+                            hang,
                         };
                         self.push(body, paragraph, block.location);
                     }
@@ -9898,6 +9948,25 @@ impl<'a> Cx<'a> {
         let own = grid::alignment(self.props, &self.enclosing_blocks.last()?.style);
         let document = || grid::alignment(self.props, &self.styled_root.style);
         own.filter(|_| !self.on_template || own != document())
+    }
+
+    /// How far in the box of the element at `location`, the innermost being
+    /// written, starts from the outermost list around it in its column, in
+    /// EMU: a list that is a column set has its own padding outside its
+    /// columns.
+    fn list_inset(&self, location: Location) -> i64 {
+        let blocks = &self.enclosing_blocks;
+        let set = |b: &&TextBlock| crate::docx::columns_of(self.props, &b.style).is_some();
+        let within = &blocks[blocks.iter().rposition(set).map_or(0, |at| at + 1)..];
+        let start = crate::docx::hanging_start(self.props, within.iter().copied());
+        // The element's own box holds its padding, and that of its
+        // template's parts, which share its location.
+        let own = within
+            .iter()
+            .filter(|b| b.location == location && b.run_in.is_none())
+            .map(|b| crate::docx::content_start(self.props, b))
+            .fold(Abs::zero(), |a, b| a + b);
+        emu((start - own).max(Abs::zero()))
     }
 
     /// The columns of a slide's body (SPEC §13.2): those of the column set
@@ -12520,35 +12589,81 @@ pub(crate) fn export_box(
             .map(|id| (id, face(id)))
             .collect(),
     };
+    let faces = key.faces.clone();
     let exported = db.layout_cache().export(key, read, || {
         #[cfg(test)]
         EXPORTS.with(|n| n.set(n.get() + 1));
         // The export reads the fonts of text in SVG images it is keyed by
         // and no others, so that a hit and a miss read the same queries.
         let fonts = Keyed {
-            fonts,
+            faces,
             svg: svg.flatten(),
         };
-        folio_render::export(fragment, alt, &fonts, outlines, &options)
-            .ok()
-            .map(|exported| Arc::new((exported.svg, exported.png)))
+        let (svg, fallback) =
+            folio_render::export_svg(fragment, alt, &fonts, outlines, &options).ok()?;
+        let ahead = rayon::current_num_threads() > 1
+            && fallback.pixels() <= MAX_AHEAD
+            && !fallback.shows_image();
+        let png: folio_core::layout::LaterBytes = if ahead {
+            make_ahead(move || {
+                fallback
+                    .png(&fonts, &mut folio_render::Outlines::default())
+                    .expect("a fallback of a size checked is written")
+            })
+        } else {
+            let png = fallback.png(&fonts, outlines).ok()?;
+            Arc::new(std::sync::LazyLock::new(Box::new(move || Ok(png))))
+        };
+        Some(Arc::new((svg, png)))
     });
     exported.map(|exported| Image::Svg {
         svg: exported.0.clone(),
-        fallback: exported.1.clone(),
+        fallback: exported.1.clone().into(),
     })
 }
 
-/// A writer's fonts with the fonts of text in SVG images that an export
-/// is keyed by ([`export_box`]).
-struct Keyed<'a> {
-    fonts: &'a dyn folio_render::Fonts,
+/// The most pixels of a fallback made ahead, a little more than an A4 page
+/// has at 300 dpi: larger ones are made at once by the writer itself, so
+/// that their pixels are never in memory together. So is one that shows an
+/// image, which may be decoded to far more pixels than its own: the writer
+/// keeps the images it decoded, so one shown twice is decoded once. With one
+/// thread every fallback is, which also keeps the work on the thread that
+/// the instruction-count benchmarks measure.
+const MAX_AHEAD: u64 = 10_000_000;
+
+/// Bytes made on another thread of the caller's `rayon` pool while the
+/// caller goes on (D-1907-2). `make` must be pure and wait for nothing, so
+/// that whoever reads the bytes waits for work that goes on; a panic of its
+/// is for them, with its message.
+fn make_ahead(make: impl FnOnce() -> Vec<u8> + Send + 'static) -> folio_core::layout::LaterBytes {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::{Arc, LazyLock};
+    let later: folio_core::layout::LaterBytes = Arc::new(LazyLock::new(Box::new(move || {
+        catch_unwind(AssertUnwindSafe(make))
+            .map_err(|payload| crate::panic_message(&*payload).into())
+    })));
+    let ahead = later.clone();
+    rayon::spawn(move || {
+        LazyLock::force(&ahead);
+    });
+    later
+}
+
+/// The faces and the fonts of text in SVG images that an export is keyed
+/// by ([`export_box`]).
+struct Keyed {
+    faces: Vec<(folio_component::FontId, Option<folio_fonts::Font>)>,
     svg: Option<std::sync::Arc<folio_render::fontdb::Database>>,
 }
 
-impl folio_render::Fonts for Keyed<'_> {
+impl folio_render::Fonts for Keyed {
     fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        self.fonts.font(id)
+        let at = self.faces.binary_search_by_key(&id, |(id, _)| *id).ok()?;
+        let font = self.faces[at].1.as_ref()?;
+        Some(folio_render::FontBytes {
+            data: font.data(),
+            index: font.index(),
+        })
     }
 
     fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
@@ -12647,9 +12762,13 @@ mod samples {
             let start = out.len();
             out.extend(fitted[range].iter_mut().filter_map(Option::take));
             for page in pages.get(group).into_iter().flatten() {
-                let made = decks
-                    .entry(page.sample)
-                    .or_insert_with(|| super::deck(db, build.with_sample(db, page.sample)));
+                let made = decks.entry(page.sample).or_insert_with(|| {
+                    let sampled = |slide: usize| {
+                        let mut own = pages.get(slide).into_iter().flatten();
+                        own.any(|own| own.sample == page.sample)
+                    };
+                    super::deck_of(db, build.with_sample(db, page.sample), &sampled)
+                });
                 let Some(made) = made else {
                     continue;
                 };
