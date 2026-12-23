@@ -758,6 +758,312 @@ fn assert_no_leak_found(world: &World) {
     }
 }
 
+/// A part of the paper written for an Office target, as text.
+fn office_part(world: &World, target: Target, part: &str) -> String {
+    let compiled = folio::compile(world, target, Some(&name("paper"))).unwrap();
+    let bytes = compiled.output.unwrap().to_vec();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut text = String::new();
+    (archive.by_name(part).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+/// A cell shown as a space, or empty with a least height, has its border in
+/// Word once, on the cell: the empty paragraph in it draws none (#1813).
+#[test]
+fn a_space_cell_draws_its_border_once_in_word() {
+    let template = format!(
+        "task cell:nth-col(2) {{ border: 1pt solid #aa0000; background: #ffeeee; \
+         padding: 2mm; }}\n{}",
+        render("body: grid(slot(stem), slot(answer), columns: 1fr 1fr);")
+    );
+    let answer = CONTENT.find("SECRETANSWER").unwrap();
+    let empty = format!("{}]\n]\n\nAfter.\n", &CONTENT[..answer]);
+    for (rules, content) in [
+        ("task cell:nth-col(2) { display: space; }\n", CONTENT),
+        (
+            "task cell:nth-col(2) { display: space; space-height: 20mm; }\n",
+            CONTENT,
+        ),
+        ("task cell:nth-col(2) { min-height: 20mm; }\n", &empty),
+    ] {
+        let world = world_of(&template, rules, content);
+        let document = office_part(&world, Target::Docx, "word/document.xml");
+        let styles = office_part(&world, Target::Docx, "word/styles.xml");
+        assert!(!document.contains("SECRETANSWER"), "{rules}");
+        assert!(
+            document.contains("w:lineRule=\"exact\""),
+            "{rules}: {document}"
+        );
+        assert!(!document.contains("<w:pBdr>"), "{rules}: {document}");
+        assert!(!styles.contains("<w:pBdr>"), "{rules}: {styles}");
+        // The cell's own, there or in the table's style.
+        assert!(
+            document.contains("AA0000") || styles.contains("AA0000"),
+            "{rules}: {document}"
+        );
+    }
+    // One that stands in no table has no other border, also in an element
+    // that Word gets as a table.
+    for (template, content) in [
+        ("", "Before.\n\n#cell[SECRETANSWER]\n\nAfter.\n"),
+        (
+            "task { background: #eeeeee; }\n\
+             render task { header: field(verdict); body: slot(answer); }\n",
+            "#element task(verdict: str = \"\") {\n  kind: block\n  body: slots(answer: blocks)\n}\n\n\
+             #task(verdict: \"Head\")[\n  #answer[#cell[SECRETANSWER]]\n]\n",
+        ),
+    ] {
+        let world = world_of(
+            &format!("cell {{ border: 1pt solid #aa0000; }}\n{template}"),
+            "cell { display: space; space-height: 20mm; }\n",
+            content,
+        );
+        let document = office_part(&world, Target::Docx, "word/document.xml");
+        let styles = office_part(&world, Target::Docx, "word/styles.xml");
+        assert!(
+            document.contains("AA0000") || styles.contains("AA0000"),
+            "{document}"
+        );
+    }
+}
+
+/// A header, or a box in one, shown as a space has its fill and borders in
+/// PowerPoint, as a shown one does, and the export report names the ruled
+/// lines the slide leaves out (#1813).
+#[test]
+fn a_space_header_keeps_its_box_in_powerpoint() {
+    let content = on_a_slide();
+    let boxed = "background: #ffcccc; border: 1pt solid #aa0000; padding: 2mm;";
+    let header = format!(
+        "task header {{ {boxed} }}\n{}",
+        render("header: field(law); body: slot(stem);")
+    );
+    let inside = format!(
+        "task header {{ background: #ccddff; }}\ntask header box {{ {boxed} }}\n{}",
+        render("header: box(field(law)); body: slot(stem);")
+    );
+    // How many shapes have the box's fill, and the header's.
+    let fills = |template: &str, rules: &str| {
+        let world = world_of(template, rules, &content);
+        let slide = office_part(&world, Target::Pptx, "ppt/slides/slide1.xml");
+        assert_eq!(
+            slide.contains("SECRETLAW"),
+            rules.is_empty(),
+            "{rules}: {slide}"
+        );
+        let key = folio::BuildKey {
+            variant: Some(name("paper")),
+            version: None,
+            target: Target::Pptx,
+        };
+        let left_out = folio::export_report(&world, [key])
+            .unwrap()
+            .iter()
+            .flat_map(|report| report.items.iter())
+            .filter(|item| {
+                matches!(&item.item, folio::ReportItem::Unsupported { property, .. }
+                    if property == "rule-lines")
+            })
+            .count();
+        (
+            slide.matches("FFCCCC").count(),
+            slide.matches("AA0000").count(),
+            slide.matches("CCDDFF").count(),
+            left_out,
+        )
+    };
+    let shown = fills(&header, "");
+    assert!(shown.0 > 0 && shown.1 > 0, "{shown:?}");
+    assert_eq!(fills(&header, "task header { display: space; }\n"), shown);
+    assert_eq!(
+        fills(&header, "task header { display: space; rule-lines: 3; }\n"),
+        (shown.0, shown.1, shown.2, 1)
+    );
+    // `hidden` draws nothing of it.
+    assert_eq!(
+        fills(&header, "task header { display: hidden; rule-lines: 3; }\n"),
+        (0, 0, 0, 0)
+    );
+    let shown = fills(&inside, "");
+    assert!(shown.0 > 0 && shown.2 > 0, "{shown:?}");
+    assert_eq!(
+        fills(&inside, "task header box { display: space; }\n"),
+        shown
+    );
+    // The header around a hidden box keeps its own.
+    assert_eq!(
+        fills(&inside, "task header box { display: hidden; }\n"),
+        (0, 0, shown.2, 0)
+    );
+}
+
+/// [`CONTENT`] on a slide, without its formula, whose fallback would draw
+/// the boxes around it twice.
+fn on_a_slide() -> String {
+    let (element, blocks) = CONTENT.split_at(CONTENT.find("Before.").unwrap());
+    format!("{element}#slide[\n{blocks}]\n").replace(" $x$", "")
+}
+
+/// Text beside a space in a header stands in PowerPoint where layout sets
+/// it, not in the space, and a space that is all of its element keeps its
+/// height (#1813).
+#[test]
+fn text_beside_a_space_in_a_header_keeps_its_place_in_powerpoint() {
+    // The shape that holds `what`, and the number after `name` in it.
+    let shape = |slide: &str, what: &str| {
+        (slide.split("<p:sp>").skip(1))
+            .find(|shape| shape.contains(what))
+            .unwrap_or_else(|| panic!("no {what}: {slide}"))
+            .to_owned()
+    };
+    let number = |shape: &str, name: &str| -> i64 {
+        let rest = shape.split(&format!(" {name}=\"")).nth(1).unwrap();
+        rest.split('"').next().unwrap().parse().unwrap()
+    };
+    let slide = |template: &str, rules: &str, content: &str| {
+        let world = world_of(template, rules, content);
+        office_part(&world, Target::Pptx, "ppt/slides/slide1.xml")
+    };
+    let content = on_a_slide();
+    let boxed = "task box { background: #ffcccc; padding: 4mm; }\n";
+    let blank = "task box { display: space; space-height: 20mm; }\n";
+
+    // Below a blank box.
+    let template = format!(
+        "{boxed}{}",
+        render("header: box(field(law)) field(verdict); body: slot(stem);")
+    );
+    let below = slide(&template, blank, &content);
+    let height = number(&shape(&below, "FFCCCC"), "cy");
+    let inset = number(&shape(&below, "SECRETVERDICT"), "tIns");
+    assert!(inset >= height, "{inset} in {height}: {below}");
+
+    // Above one, in a cell of a row: in the cell, not in the box.
+    let template = format!(
+        "{boxed}{}",
+        render("header: row(field(verdict) box(field(law)), \"x\"); body: slot(stem);")
+    );
+    let above = slide(&template, blank, &content);
+    let text = shape(&above, "SECRETVERDICT");
+    assert!(
+        number(&text, "y") < number(&shape(&above, "FFCCCC"), "y"),
+        "{above}"
+    );
+
+    // Below one, in a cell, and beside a box that shows its text.
+    for header in [
+        "row(box(field(law)) field(verdict), \"x\")",
+        "box(field(law)) badge(field(verdict))",
+        "\"First\" box(field(law)) field(verdict)",
+    ] {
+        let template = format!(
+            "{boxed}task badge {{ background: #ccffcc; }}\n{}",
+            render(&format!("header: {header}; body: slot(stem);"))
+        );
+        let below = slide(&template, blank, &content);
+        let text = shape(&below, "SECRETVERDICT");
+        let blank = shape(&below, "FFCCCC");
+        assert!(
+            number(&text, "y") + number(&text, "tIns")
+                >= number(&blank, "y") + number(&blank, "cy"),
+            "{header}: {below}"
+        );
+    }
+
+    // Below one that draws nothing, above one that draws its box.
+    let template = render("header: box(field(law)) \"First\" stack(\"x\"); body: slot(stem);");
+    let rules = "task box { display: space; space-height: 20mm; }\n\
+                 task stack { background: #ffcccc; display: space; space-height: 10mm; }\n";
+    let between = slide(&template, rules, &content);
+    let first = shape(&between, "First");
+    let start = number(&first, "y") + number(&first, "tIns");
+    assert!(
+        start >= number(&first, "y") + 18 * 36_000
+            && start < number(&shape(&between, "FFCCCC"), "y"),
+        "{between}"
+    );
+
+    // Below one in a cell that shows another box above it: not in that box.
+    let template = format!(
+        "{boxed}task stack {{ background: #ccffcc; padding: 2mm; }}\n{}",
+        render(
+            "header: row(stack(field(verdict)) box(field(law)) \"Last\", \"x\"); \
+             body: slot(stem);"
+        )
+    );
+    let below = slide(&template, blank, &content);
+    let (other, last) = (shape(&below, "CCFFCC"), shape(&below, "Last"));
+    let blank_box = shape(&below, "FFCCCC");
+    assert_eq!(
+        number(&shape(&below, "SECRETVERDICT"), "y"),
+        number(&other, "y"),
+        "{below}"
+    );
+    assert!(
+        number(&last, "y") + number(&last, "tIns")
+            >= number(&blank_box, "y") + number(&blank_box, "cy"),
+        "{below}"
+    );
+
+    // Below each of two slots that are blank.
+    let template = render("header: slot(answer) \"First\" slot(note) \"Last\"; body: slot(stem);");
+    let rules = "task answer { background: #ffcccc; display: space; space-height: 20mm; }\n\
+                 task note { background: #ccffcc; display: space; space-height: 20mm; }\n";
+    let three = (content.replace("answer: blocks)", "answer: blocks, note: blocks)"))
+        .replace("#answer[", "#note[Note.]\n  #answer[");
+    let both = slide(&template, rules, &three);
+    let [one, first, two, last] =
+        ["FFCCCC", "First", "CCFFCC", "Last"].map(|what| shape(&both, what));
+    let start = |shape: &str| number(shape, "y") + number(shape, "tIns");
+    let foot = |shape: &str| number(shape, "y") + number(shape, "cy");
+    assert!(start(&first) >= foot(&one), "{both}");
+    assert!(number(&two, "y") > start(&first), "{both}");
+    assert!(start(&last) >= foot(&two), "{both}");
+
+    // Above a table with a blank box in a cell.
+    let template = render("header: \"First\" slot(answer) \"Last\"; body: slot(stem);");
+    let rules = ".blank { background: #ffcccc; display: space; space-height: 20mm; }\n";
+    let answer = content.find("#answer[").unwrap() + "#answer[".len();
+    let table = format!(
+        "{}#grid(column-tracks: (1fr, 1fr))[#cell[One] #cell[#section(class: \"blank\")[Two]]]{}",
+        &content[..answer],
+        &content[answer + content[answer..].find(']').unwrap()..],
+    );
+    let above = slide(&template, rules, &table);
+    let first = shape(&above, "First");
+    assert!(
+        number(&first, "y") + number(&first, "tIns") < number(&shape(&above, "FFCCCC"), "y"),
+        "{above}"
+    );
+
+    let world = world_of(&template, rules, &table);
+    let key = folio::BuildKey {
+        variant: Some(name("paper")),
+        version: None,
+        target: Target::Pptx,
+    };
+    let report = format!("{:?}", folio::export_report(&world, [key]).unwrap());
+    assert!(!report.contains("\"background\""), "{report}");
+
+    // A header that is all of its element.
+    let template = format!(
+        "task header {{ background: #ffcccc; }}\n{}",
+        render("header: field(law); body: slot(stem);")
+    );
+    let content = content.replace("#stem[Stem.]", "#stem[]");
+    let whole = slide(
+        &template,
+        "task header { display: space; space-height: 40mm; }\n",
+        &content,
+    );
+    // In EMU, 36,000 to the millimetre, on a slide that may be scaled.
+    let height = number(&shape(&whole, "FFCCCC"), "cy");
+    assert!(height >= 40 * 36_000, "{height}: {whole}");
+}
+
 /// A content field that a node hides counts where it is written for the
 /// numbering group, whichever variant hides it.
 #[test]

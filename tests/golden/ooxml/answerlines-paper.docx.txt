@@ -96,14 +96,7 @@
           <w:p>
             <w:pPr>
               <w:keepLines/>
-              <w:pBdr>
-                <w:top w:val="nil"/>
-                <w:left w:val="nil"/>
-                <w:bottom w:color="000000" w:space="3" w:sz="4" w:val="single"/>
-                <w:right w:val="nil"/>
-              </w:pBdr>
               <w:spacing w:line="404" w:lineRule="exact"/>
-              <w:ind w:left="0" w:right="0"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -177,14 +170,7 @@
           <w:p>
             <w:pPr>
               <w:keepLines/>
-              <w:pBdr>
-                <w:top w:val="nil"/>
-                <w:left w:val="nil"/>
-                <w:bottom w:color="000000" w:space="3" w:sz="4" w:val="single"/>
-                <w:right w:val="nil"/>
-              </w:pBdr>
               <w:spacing w:line="404" w:lineRule="exact"/>
-              <w:ind w:left="0" w:right="0"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -429,14 +415,7 @@
           <w:p>
             <w:pPr>
               <w:keepLines/>
-              <w:pBdr>
-                <w:top w:val="nil"/>
-                <w:left w:val="nil"/>
-                <w:bottom w:color="000000" w:space="3" w:sz="4" w:val="single"/>
-                <w:right w:val="nil"/>
-              </w:pBdr>
               <w:spacing w:line="404" w:lineRule="exact"/>
-              <w:ind w:left="0" w:right="0"/>
             </w:pPr>
           </w:p>
         </w:tc>

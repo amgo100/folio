@@ -1397,7 +1397,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="618350" y="3955829"/>
-              <a:ext cx="4091300" cy="0"/>
+              <a:ext cx="4091300" cy="256667"/>
             </a:xfrm>
             <a:prstGeom prst="rect">
               <a:avLst/>
