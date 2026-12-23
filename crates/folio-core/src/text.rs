@@ -78,8 +78,8 @@ use crate::pipeline::steps::ControlKind;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, UNRESOLVED};
 use crate::style::{
-    BlockKind, Child, ComputedStyle, Expansion, HEADER_PART, Piece as TemplatePiece, Properties,
-    StyledNode, TemplateBlock, content_elements, styled_children,
+    BlockKind, Child, ComputedStyle, Expansion, Piece as TemplatePiece, Properties, StyledNode,
+    TemplateBlock, content_elements, styled_children,
 };
 use crate::variants::select::{Measure, Space};
 
@@ -507,6 +507,20 @@ pub struct TextObject {
     /// For a slide of a handout, the picture of the slide that layout
     /// sizes (SPEC §10.4).
     pub slide: Option<TextSlide>,
+    /// For an image whose file does not exist, the box drawn in its place
+    /// (SPEC §7.2, #1341): `image` is then a blank one that sizes it.
+    pub placeholder: Option<TextPlaceholder>,
+}
+
+/// The box that stands for an image whose file does not exist (SPEC §7.2,
+/// #1341).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextPlaceholder {
+    /// The paragraph of its text, by index into the build's: in no block,
+    /// as a drawing's label is.
+    pub paragraph: usize,
+    /// The style of its box: the image's part `placeholder`.
+    pub style: ComputedStyle,
 }
 
 /// A slide of a handout as an object of a paragraph (SPEC §10.4): a
@@ -801,6 +815,7 @@ fn collector<'a>(
             .collect(),
         handout_slides: 0,
         pending: Vec::new(),
+        apart: HashSet::new(),
         trailers_set: Vec::new(),
         blocks: Vec::new(),
         root: None,
@@ -951,6 +966,9 @@ struct Collector<'a> {
     /// The slides of a handout collected so far.
     handout_slides: usize,
     pending: Vec<CollectedParagraph>,
+    /// The paragraphs in `pending` that [`Self::detached`] collected: of a
+    /// drawing's labels and of the boxes of missing images.
+    apart: HashSet<usize>,
     /// The element instances whose block trailer is set (SPEC §5.1).
     trailers_set: Vec<Location>,
     /// The blocks being collected, innermost last.
@@ -1517,6 +1535,19 @@ impl Collector<'_> {
                     self.owner = owner;
                     self.close();
                 }
+                // As the template places it where it is shown (D-880-1).
+                Measure::Node(measured) => {
+                    let placed = std::mem::take(&mut self.placed);
+                    let owner = self.own(element);
+                    self.template_block_at(
+                        &measured.element,
+                        &measured.node,
+                        &measured.block,
+                        space.location,
+                    );
+                    self.owner = owner;
+                    self.placed = placed;
+                }
             }
             let measured = self.root.take();
             self.root = root;
@@ -1548,25 +1579,7 @@ impl Collector<'_> {
 
     fn templated_content(&mut self, element: &Element, node: &StyledNode, expansion: &Expansion) {
         if let Some(header) = &expansion.header {
-            let backdrop = self.background_grid(element, &header.style);
-            self.blocks.push(TextBlock {
-                style: header.style.clone(),
-                span: element.span,
-                location: element.location,
-                element: element.name.clone(),
-                part: Name::new(HEADER_PART),
-                children: EcoVec::new(),
-                table: None,
-                number: None,
-                float: false,
-                margin: false,
-                note: false,
-                backdrop,
-                areas: None,
-                run_in: None,
-            });
-            self.pieces(element, node, &header.items, &header.style);
-            self.close();
+            self.template_block(element, node, &header.block());
         }
         match &expansion.body {
             Some(body) => {
@@ -1882,16 +1895,29 @@ impl Collector<'_> {
     /// Collects a block of a template: a row or grid as a grid of cells
     /// (SPEC §7.4), the others as blocks of their part.
     fn template_block(&mut self, element: &Element, node: &StyledNode, block: &TemplateBlock) {
-        let table = match block.kind {
-            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid { header_rows: 0 }),
-            BlockKind::Cell => Some(TableRole::Cell(CellSpec {
-                colspan: 1,
-                rowspan: 1,
-                column: None,
-                row: None,
-            })),
-            _ => None,
-        };
+        // One whose space `hidden` or `space` keeps is found by a location
+        // of its own; Select left it empty (SPEC §6.3, D-880-1).
+        if let Some(space) = block.space {
+            let location = space.location(element.location);
+            self.template_block_at(element, node, block, location);
+            // An emptied grid lays out no cells; the grid it measures does.
+            if let Some(parent) = self.blocks.last_mut()
+                && let Some(TextFlow::Block(kept)) = parent.children.make_mut().last_mut()
+            {
+                if matches!(kept.table, Some(TableRole::Grid { .. })) {
+                    kept.table = None;
+                }
+                // A hidden block draws nothing, by `visibility` too.
+                if space.kind == SpaceKind::Hidden {
+                    kept.backdrop = None;
+                }
+            }
+            let key = (location, Name::new(block.kind.part()));
+            if let Some(space) = self.spaces.get(&key).copied() {
+                self.space(space, element);
+            }
+            return;
+        }
         // Layout lays a grid out by its location, so each grid of an
         // instance has one of its own, made from the instance's; so does
         // each cell, so that PDF's structure tells the cells' boxes apart
@@ -1905,6 +1931,27 @@ impl Collector<'_> {
             }
         } else {
             element.location
+        };
+        self.template_block_at(element, node, block, location);
+    }
+
+    /// [`Self::template_block`], for the block at `location`.
+    fn template_block_at(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        block: &TemplateBlock,
+        location: Location,
+    ) {
+        let table = match block.kind {
+            BlockKind::Row | BlockKind::Grid => Some(TableRole::Grid { header_rows: 0 }),
+            BlockKind::Cell => Some(TableRole::Cell(CellSpec {
+                colspan: 1,
+                rowspan: 1,
+                column: None,
+                row: None,
+            })),
+            _ => None,
         };
         let backdrop = self.background_grid(element, &block.style);
         self.blocks.push(TextBlock {
@@ -2089,13 +2136,17 @@ impl Collector<'_> {
             // An image where blocks stand is a paragraph of its own.
             if is_image(&element.name) {
                 let mut builder = self.builder();
-                let image = self.image(element, node);
-                builder.object_with(&node.style, element, node.location, None, image);
+                self.image_object(&node.style, element, node, &mut builder);
                 self.finish(builder, &node.style, element);
                 return;
             }
             if is_builtin(&element.name, "math") {
                 self.not_laid_out(element);
+                return;
+            }
+            // The place of what is collected, in an entry that nothing is
+            // printed in, which a space may measure (SPEC §6.2).
+            if crate::model::collected::is_slot(element) {
                 return;
             }
             // An empty grid or cell is laid out as such (SPEC §7.4).
@@ -2492,7 +2543,7 @@ impl Collector<'_> {
         } else if next.is_some_and(|(e, n)| {
             is_builtin(&e.name, "paragraph")
                 && n.template.is_none()
-                && self.one_line(e)
+                && self.one_line(e, n)
                 && layout_role(e, &n.style, self.props) == LayoutRole::Flow
         }) {
             // A slide's title or picture is taken out of its text (SPEC
@@ -2536,7 +2587,7 @@ impl Collector<'_> {
         let mut content = fields.filter(|(key, v)| {
             *key != BODY && matches!(v, eval::Value::Content(_)) && node.template.is_none()
         });
-        if !self.one_line(element) || content.next().is_some() {
+        if !self.one_line(element, node) || content.next().is_some() {
             return Some(
                 "only a heading or another block whose content is text in one paragraph can run in",
             );
@@ -2636,13 +2687,24 @@ impl Collector<'_> {
         )
     }
 
-    /// Whether an element is a block whose body is one paragraph's text.
-    fn one_line(&self, element: &Element) -> bool {
+    /// Whether an element is a block whose body is one paragraph's text, or
+    /// whose template sets no block and shows none of the body, as where a
+    /// placeholder replaces it in its line.
+    fn one_line(&self, element: &Element, node: &StyledNode) -> bool {
+        let of_template = |expansion: &Expansion| {
+            let header = expansion.header.iter().flat_map(|h| h.items.iter());
+            let body = expansion.body.iter().flatten();
+            expansion.body.is_some()
+                && header.chain(body).all(|piece| {
+                    !matches!(piece, TemplatePiece::Block(_) | TemplatePiece::Slot { .. })
+                })
+        };
         element.kind == ElementKind::Block
             && !is_builtin(&element.name, "raw")
             && !self.is_generated(&element.name)
             && !self.spaces.keys().any(|(at, _)| *at == element.location)
-            && matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+            && (matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+                || node.template.as_deref().is_some_and(of_template))
     }
 
     /// Collects the block of a run-in element, which holds nothing: its
@@ -3138,8 +3200,7 @@ impl Collector<'_> {
         }
         // An image: an object layout will size.
         if is_image(&element.name) {
-            let image = self.image(element, node);
-            out.object_with(style, element, node.location, None, image);
+            self.image_object(style, element, node, out);
             return;
         }
         // A pause shows nothing: it marks where its slide's next step
@@ -3309,6 +3370,59 @@ impl Collector<'_> {
         let mut builder = self.builder();
         builder.slide_object(&node.style, element, node.location, slide);
         self.finish(builder, &node.style, element);
+    }
+
+    /// Appends the object of an `image` or `icon` element: its image, or
+    /// the box that stands for one whose file does not exist (SPEC §7.2,
+    /// #1341) where Folio lays the build out. Word and PowerPoint files
+    /// leave such an image out, as does a stylesheet that hides the box.
+    fn image_object(
+        &mut self,
+        style: &ComputedStyle,
+        element: &Element,
+        node: &StyledNode,
+        out: &mut Builder,
+    ) {
+        let missing = self.laid_out && element.field(eval::MISSING).is_some();
+        let Some(part) = node.part(crate::style::PLACEHOLDER_PART).filter(|part| {
+            let display = part.style.value(self.props, builtin_id!("display"));
+            missing && element.field("path").is_some() && !matches!(display, Some(Value::None))
+        }) else {
+            let image = self.image(element, node);
+            out.object_with(style, element, node.location, None, image);
+            return;
+        };
+        let aspect = part
+            .style
+            .value(self.props, builtin_id!("aspect-ratio"))
+            .and_then(crate::layout::aspect_ratio)
+            .unwrap_or(BLANK_ASPECT);
+        let image = self.text_image(&blank_image(aspect), element, node);
+        let placeholder = self.placeholder(element, part);
+        out.object_with(style, element, node.location, None, Some(image));
+        if let Some(object) = out.objects.last_mut() {
+            object.placeholder = placeholder;
+        }
+    }
+
+    /// The box that stands for an image whose file does not exist, in the
+    /// style of the image's part `part`: its text is the image's `alt`, or
+    /// its path where it has none.
+    fn placeholder(&mut self, element: &Element, part: &StyledNode) -> Option<TextPlaceholder> {
+        let given = |field: &str| match element.field(field) {
+            Some(eval::Value::Str(text)) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        };
+        let text = given("alt").or_else(|| given("path"))?;
+        let mut builder = Builder::default();
+        builder.push_part(&text, &part.style, element.span, TextSource::WHOLE, false);
+        let paragraph = self.detached(&part.style, element, None, |this| {
+            this.finish_as(builder, &part.style, element.span, part.location);
+        })?;
+        Some(TextPlaceholder {
+            paragraph,
+            style: part.style.clone(),
+        })
     }
 
     /// The image of an `image` element, read, with the `width` and `alt`
@@ -3591,6 +3705,7 @@ impl Collector<'_> {
             drawing: None,
             spacer: Some(Spacer { width, height }),
             slide: None,
+            placeholder: None,
         });
         out.extend(
             at..out.text.len(),
@@ -4265,6 +4380,7 @@ impl Builder {
             drawing: None,
             spacer: None,
             slide: None,
+            placeholder: None,
         });
         let kind = math.map_or(PieceKind::Object, |m| PieceKind::Formula(m.formula));
         self.extend(start..self.text.len(), style, kind, element.span);
@@ -4354,13 +4470,36 @@ fn raw_text(element: &Element) -> Option<&str> {
     Some(text.trim_end_matches('\n'))
 }
 
-/// Whether an element is the built-in element of a name.
+/// The width over the height of a box that stands for an image whose file
+/// does not exist, where no style gives one: a photograph's.
+const BLANK_ASPECT: f64 = 1.5;
+
+/// The natural width of such a box, as nothing tells the image's: about
+/// what a figure takes of a page, narrowed to its lines as an image is.
+const BLANK_WIDTH: Abs = Abs::cm(12.0);
+
+/// A blank image of a shape, which sizes the box that stands for an image
+/// whose file does not exist (SPEC §7.2, #1341). It is never drawn.
+fn blank_image(aspect: f64) -> LoadedImage {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    LoadedImage {
+        image: folio_component::Image::new(
+            Arc::from(svg.as_bytes()),
+            folio_component::ImageFormat::Svg,
+        ),
+        size: folio_component::Size::new(BLANK_WIDTH, BLANK_WIDTH / aspect),
+        text: false,
+        current_color: false,
+    }
+}
+
 /// Whether an element shows an image file: an `image`, or an `icon`
 /// (SPEC §7.2, #1642).
 fn is_image(name: &QualifiedName) -> bool {
     is_builtin(name, "image") || is_builtin(name, "icon")
 }
 
+/// Whether an element is the built-in element of a name.
 fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }
@@ -4475,7 +4614,7 @@ pub fn is_margin_note(element: &Element) -> bool {
 
 /// Whether the template an element is shown with places the instances of
 /// `element` with `slot(s, element)` itself: those inside it are its.
-fn takes(node: &StyledNode, element: &QualifiedName) -> bool {
+pub(crate) fn takes(node: &StyledNode, element: &QualifiedName) -> bool {
     fn walk(pieces: &[TemplatePiece], element: &QualifiedName) -> bool {
         pieces.iter().any(|piece| match piece {
             TemplatePiece::Slot { only: Some(e), .. } => e == element,

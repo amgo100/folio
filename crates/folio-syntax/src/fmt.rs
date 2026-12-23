@@ -1483,6 +1483,10 @@ mod tests {
             "@variant a {\n  q {\n    b: c;\n  }\n}\n",
         );
         style(
+            "@variant[a=b][c=none],[d=e] {\nq {\nb: c;\n}\n}\n",
+            "@variant[a=b][c=none], [d=e] {\n  q {\n    b: c;\n  }\n}\n",
+        );
+        style(
             "question\nanswer {\nx: 1;\n}\n",
             "question\n  answer {\n  x: 1;\n}\n",
         );

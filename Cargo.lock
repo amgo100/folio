@@ -680,6 +680,7 @@ dependencies = [
  "codespan-reporting",
  "ecow",
  "ed25519-dalek",
+ "flate2",
  "folio-component",
  "folio-component-citations",
  "folio-component-inputs",
@@ -836,6 +837,7 @@ dependencies = [
  "libm",
  "png",
  "proptest",
+ "resvg",
  "roxmltree 0.21.2",
  "salsa",
  "saphyr-parser",
@@ -954,6 +956,7 @@ dependencies = [
  "krilla-svg",
  "kurbo",
  "libm",
+ "resvg",
  "usvg",
 ]
 

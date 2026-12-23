@@ -24,7 +24,9 @@ const JOIN: i64 = 152_400;
 /// Sets the slides that overflow their page, and have pictures, on one page
 /// each, a smaller picture keeping its alignment: `before` gives the share of
 /// the width it loses that is before it, and `above` how far below a block's
-/// top its first line starts in PowerPoint, at the top of a page or not. Gives the pictures it made smaller, with their slides.
+/// top its first line starts in PowerPoint, at the top of a page or not. Gives
+/// the pictures it made smaller, with their slides and the share of their size
+/// they keep.
 pub(super) fn fit_pictures(
     drafts: &[Draft],
     scale: (f64, f64),
@@ -35,7 +37,7 @@ pub(super) fn fit_pictures(
         &HashMap<Location, [Option<Location>; 2]>,
     ),
     (before, above): (impl Fn(Location) -> f64, impl Fn(Location, bool) -> i64),
-) -> Vec<(Location, usize)> {
+) -> Vec<(Location, usize, f64)> {
     let mut out = Vec::new();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
         // Text on the lines of which shapes stand is where its lines are, and
@@ -139,7 +141,7 @@ pub(super) fn fit_pictures(
                 made.push(free.location);
             }
         }
-        out.extend(made.into_iter().map(|l| (l, first.group)));
+        out.extend(made.into_iter().map(|l| (l, first.group, share)));
     }
     out
 }
@@ -319,6 +321,20 @@ impl<'a> Fold<'a> {
             };
             let smaller = self.pictures.contains(location);
             let beside = (of.before)(*location);
+            // The box of a part of a broken block that holds its first line,
+            // as a figure's caption does under all else the figure holds.
+            let line = extents.first_lines.get(location).copied();
+            let part = own.iter().enumerate().skip(1).position(|(i, (page, f))| {
+                let holds = |y: i64| f.y <= y && y <= f.y + f.height;
+                let inside = |(on, o): &(usize, Frame)| {
+                    on == page && o.y <= f.y && f.y + f.height <= o.y + o.height
+                };
+                own[..i].iter().any(inside)
+                    && line.is_some_and(|l| {
+                        l.page == *page && holds(l.baseline) && holds(l.baseline + l.reach)
+                    })
+            });
+            let part = part.map(|at| at + 1);
             for (page, f) in own.iter_mut() {
                 let bottom = self.down(*page, f.y + f.height);
                 f.y = self.down(*page, f.y);
@@ -332,8 +348,10 @@ impl<'a> Fold<'a> {
                 *page = one;
             }
             // One that layout broke is whole now: its box holds all its parts,
-            // and its first line says no more where the last is.
+            // and its first line says no more where the last is, but for a
+            // part that is whole.
             if broken {
+                let part = part.map(|at| own[at]);
                 let whole = own.drain(..).reduce(|(page, a), (_, b)| {
                     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
                     let width = (a.x + a.width).max(b.x + b.width) - x;
@@ -347,7 +365,10 @@ impl<'a> Fold<'a> {
                     (page, joined)
                 });
                 own.extend(whole);
-                extents.first_lines.remove(location);
+                own.extend(part);
+                if part.is_none() {
+                    extents.first_lines.remove(location);
+                }
             }
             let after = own[0].1;
             if let Some(line) = extents.first_lines.get_mut(location) {

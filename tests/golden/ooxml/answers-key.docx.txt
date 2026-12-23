@@ -440,10 +440,10 @@
         <w:pStyle w:val="Normal6"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:after="0" w:line="444" w:lineRule="atLeast"/>
+        <w:spacing w:after="0" w:line="424" w:lineRule="atLeast"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Average speed is distance over time: </w:t>
@@ -1249,10 +1249,10 @@
         <w:pStyle w:val="Normal8"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:after="0" w:before="0" w:line="444" w:lineRule="atLeast"/>
+        <w:spacing w:after="0" w:before="0" w:line="424" w:lineRule="atLeast"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>

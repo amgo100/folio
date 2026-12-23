@@ -56,6 +56,14 @@ figure[caption] { keep-together: true; }
 // An icon stands beside words as tall as their font (SPEC §7.2, #1642).
 icon { height: 1em; }
 
+// What stands for an image whose file does not exist yet (SPEC §7.2,
+// #1341): a dashed box in the image's place, with its `alt` text.
+image > placeholder {
+  border: 0.75pt dashed; border-color: #6b6b6b; padding: 0.6em; aspect-ratio: 3 / 2;
+  color: #4d4d4d; font-size: 0.85em; font-weight: normal; font-style: normal; align: center;
+  justify: false; leading: 0.5em; indent: 0pt; baseline-shift: 0pt;
+}
+
 // Tables (SPEC §7.4, decision D-62-2): light rules, as books set them:
 // small padding in the cells, a rule above and below the grid and one
 // under its header rows, and no vertical lines.
@@ -68,6 +76,11 @@ cell { padding: 0.25em 0.5em; }
 header { space-after: 0.4em; }
 badge { font-size: 0.85em; padding: 0.1em 0.4em; border: 0.5pt solid; }
 rule { border-top: 0.5pt solid; space-before: 0.5em; space-after: 0.5em; }
+
+// Content collected at a named point (SPEC §6.2, D-1335-1): an entry for
+// each question or part it is written in, under a line with its number.
+collected-entry { space-before: 1em; space-after: 1em; }
+collected-entry header { font-weight: bold; keep-with-next: true; space-after: 0.4em; }
 
 // `strong` and `emph` say what text is (SPEC §4.3); this is how it looks.
 strong { font-weight: bold; }

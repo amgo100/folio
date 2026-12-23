@@ -48,8 +48,8 @@
 // The most lines `#answer(lines: n)` sets: more than an A4 page holds.
 #let max-lines = 40
 
-// Whether an instance is a question or a part.
-#let scored(it) = it.element == "question" or it.element == "part"
+// The elements that have marks: a question and a part.
+#let scored = ("question", "part")
 
 // The instances inside an instance's body.
 #let inner(it) = {
@@ -62,14 +62,13 @@
 #let scorable(items) = {
   let out = ()
   for it in items {
-    if scored(it) { out.push(it) } else { out = out + scorable(inner(it)) }
+    if it.element in scored { out.push(it) } else { out = out + scorable(inner(it)) }
   }
   out
 }
 
-// An instance's own marks, if it gives a finite number.
-#let own(it) = {
-  let given = it.at("marks", default: none)
+// Marks as given, if they are a finite number.
+#let finite(given) = {
   if type(given) == "int" { given }
   else if type(given) == "float" and given - given == 0.0 { given }
   else { none }
@@ -99,18 +98,31 @@
   } else { a + b }
 } else { add-floats(float(a), float(b)) }
 
-// An instance's marks: its own, or else its parts'.
-#let marks(it) = {
-  let given = own(it)
-  if given != none {
-    given
-  } else {
-    scorable(inner(it)).fold(none, (sum, part) => add(sum, marks(part)))
+// `sum` with the marks of the questions and parts among `items`, or of the
+// nearest inside the others: each one's own, or else its parts'. It is one
+// function with a loop, as every instance of a paper is counted by it, and
+// takes a turn of a loop rather than several calls for each (#1625).
+#let tally(items, sum) = {
+  for it in items {
+    let counted = it.element in scored
+    let given = if counted { finite(it.at("marks", default: none)) } else { none }
+    if given != none {
+      sum = add(sum, given)
+    } else {
+      let body = it.at("body", default: none)
+      if body != none and body.len() > 0 {
+        sum = if counted { add(sum, tally(body, none)) } else { tally(body, sum) }
+      }
+    }
   }
+  sum
 }
 
-// The marks of an instance's parts, if any has marks.
-#let of-parts(it) = scorable(inner(it)).fold(none, (sum, part) => add(sum, marks(part)))
+// An instance's marks: its own, or else its parts'.
+#let marks(it) = {
+  let given = finite(it.at("marks", default: none))
+  if given != none { given } else { tally(inner(it), none) }
+}
 
 // Marks as a value: an integer where they are whole, else rounded to
 // millionths, so that 0.1 + 0.2 shows as 0.3.
@@ -140,9 +152,9 @@
 // `exam.marks-sum`: a question's or part's own marks must be the sum of its
 // parts', where any of its parts has marks.
 #let check-marks(it) = {
-  let given = own(it)
+  let given = finite(it.at("marks", default: none))
   // Only an instance that gives its own marks has its parts counted.
-  let sum = if given == none { none } else { of-parts(it) }
+  let sum = if given == none { none } else { tally(inner(it), none) }
   if given == none or sum == none or same(given, sum) {
     none
   } else {
@@ -186,7 +198,7 @@
 
 // `#exam.total-marks()`: the marks of the paper, each question's and
 // part's counted once.
-#let total-marks(items) = value(scorable(items).fold(0, (sum, it) => add(sum, marks(it))))
+#let total-marks(items) = value(tally(items, 0))
 
 // A question's total: its own marks, or else its parts'.
 #let question-total(it) = {

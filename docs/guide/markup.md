@@ -51,7 +51,9 @@ Radius: 0.40 m #h(18pt) Mass: 0.15 kg #h(18pt) Period: 1.2 s
 Name #h(6em, breakable: false) Class
 ```
 
-In Word and PowerPoint the gap is an ordinary space for now.
+In Word and PowerPoint the gap is one space, set as wide as you asked, so
+one keystroke deletes it. In a justified line Word stretches or shrinks
+it with the line's other spaces; with `breakable: false` it does not.
 
 `//` starts a comment, which runs to the end of the line and reaches no
 output; `/* … */` comments out several lines.
@@ -340,6 +342,17 @@ figure, is set in the line:
 
 ```fol
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
+```
+
+A picture you have not made yet does not stop you: name its file, and PDF
+and the preview show a dashed box of its `width` with its `alt` text, and a
+warning, until the file is there. Word and PowerPoint files leave it out.
+With `--ci` or `--strict` a missing picture is an error, so a finished
+paper never has such a box. A stylesheet can restyle it, or give it the
+shape most of your pictures have:
+
+```fsty
+image > placeholder { aspect-ratio: 4 / 3; background: #f4f4f4; }
 ```
 
 `#icon("path")` sets a small picture beside words, as tall as their font

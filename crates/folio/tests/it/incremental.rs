@@ -192,15 +192,16 @@ fn the_pages_laid_out_first_are_not_laid_out_again() {
 
 #[test]
 fn an_edit_that_forces_a_full_reparse_reuses_calls_of_unchanged_closures() {
-    // An unbalanced `]` at the top level cannot be reparsed incrementally,
-    // so the whole file is parsed again (#241). The items it leaves alone
+    // A file with a remark on a passage is parsed again in full after every
+    // edit (#241, SPEC §12.5). The items an edit leaves alone, here one that
+    // types an unbalanced `]`,
     // keep their spans, so the calls of `g`, defined in the edited file,
     // and of `f`, from another file, are reused.
     let main = "#import \"lib.fol\": f\n\n\
                 #let g(x) = x + 1\n\n\
                 #g(2) and #f(3).\n\n\
                 Some text here.\n\n\
-                More text after.\n";
+                More text /*{after}? why */.\n";
     let (mut world, counts) = counted(main);
     world.set_source("lib.fol", "#let f(x) = x * 2\n").unwrap();
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();

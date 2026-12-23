@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 
 pub mod effects;
 pub mod flipbook;
+pub mod interactive;
 pub mod motion;
 pub mod plan;
 pub mod timeline;
@@ -724,6 +725,9 @@ pub struct DeckSlide {
     /// The timelines of its dynamic elements (SPEC §10.5), which play in its build
     /// sequence after its flipbooks.
     pub timelines: Vec<timeline::Timeline>,
+    /// What clicks on its dynamic elements play (SPEC §10.5), each apart from
+    /// its build sequence.
+    pub interactive: Vec<interactive::Interactive>,
     /// How long it stays before PowerPoint moves on to the next slide by
     /// itself, in milliseconds (`advTm`), or `None` for a click: a split
     /// slide of a flipbook's frame (SPEC §10.3).
@@ -781,6 +785,7 @@ impl DeckSlide {
             motions: Vec::new(),
             flipbooks: Vec::new(),
             timelines: Vec::new(),
+            interactive: Vec::new(),
             advance: None,
             footer: None,
             furniture: Vec::new(),
@@ -1529,6 +1534,7 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         italic: font.then_some(look.italic),
         caps: (font && look.caps).then_some(true),
         baseline: (look.baseline != 0).then_some(look.baseline),
+        spacing: (font && look.spacing != 0).then_some(look.spacing),
         hidden: look.hidden,
         ..TextStyle::default()
     };
@@ -2899,6 +2905,7 @@ impl Deck {
             &slide.motions[..],
             &slide.flipbooks[..],
             &slide.timelines[..],
+            &slide.interactive[..],
         );
         effects::write_timing(&mut w, &slide.animation, animated_by, &|target| {
             animated

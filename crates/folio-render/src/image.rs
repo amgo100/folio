@@ -234,9 +234,13 @@ fn gif_rgba(bytes: &[u8]) -> Option<Rgba> {
     })
 }
 
+/// An SVG drawing parsed, unless its filters, those on its text among them,
+/// take more work than Folio does (SPEC §14.3), which the PDF writer
+/// reports.
 fn svg_tree(bytes: &[u8], fonts: Option<Arc<usvg::fontdb::Database>>) -> Option<Arc<usvg::Tree>> {
     usvg::Tree::from_data(bytes, &svg_options(fonts))
         .ok()
+        .filter(resvg::TreeFilterWork::fits)
         .map(Arc::new)
 }
 
@@ -249,7 +253,8 @@ pub(crate) fn pdf_svg(image: &Image) -> Option<String> {
             &self.0
         }
     }
-    let pdf = hayro_svg::hayro_syntax::Pdf::new(Arc::new(Shared(image.bytes().clone()))).ok()?;
+    let pdf =
+        hayro_svg::hayro_syntax::Pdf::new_limited(Arc::new(Shared(image.bytes().clone()))).ok()?;
     let page = pdf.pages().first()?;
     Some(hayro_svg::convert(
         page,
@@ -282,6 +287,24 @@ pub(crate) fn draw(
             let sx = width / size.width();
             let sy = height / size.height();
             let transform = sk::Transform::from_row(sx, 0.0, 0.0, sy, x, y);
+            // Filters that would take more work than Folio allows at this
+            // size (SPEC §14.3) are drawn with fewer pixels: all that falls
+            // on the pixmap, on a smaller one that is then scaled up.
+            let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+            let most = resvg::TreeFilterWork::on_canvas(tree, w / sx, h / sy)
+                .total()
+                .scale_within(resvg::MAX_FILTER_WORK) as f32;
+            if sx.max(sy) > most {
+                let fewer = most / sx.max(sy);
+                let pixels = |side: f32| ((side * fewer).floor() as u32).max(1);
+                if let Some(mut small) = sk::Pixmap::new(pixels(w), pixels(h)) {
+                    let (fx, fy) = (small.width() as f32 / w, small.height() as f32 / h);
+                    let transform = transform.post_scale(fx, fy);
+                    resvg::render(tree, transform, &mut small.as_mut());
+                    draw(pixmap, &Decoded::Pixels(small), (0.0, 0.0, w, h));
+                }
+                return;
+            }
             resvg::render(tree, transform, &mut pixmap.as_mut());
         }
     }
@@ -650,6 +673,104 @@ mod tests {
                 "the stored pixel ({x}, {y})"
             );
         }
+    }
+
+    /// A filter whose region is a thousand times as wide as the drawing
+    /// makes no image larger than the canvas needs (#377): the flood, noise
+    /// and merge that draw their whole region took 40 GB.
+    #[test]
+    fn a_region_far_past_the_canvas_is_cut() {
+        for (primitive, painted) in [
+            ("<feFlood flood-color=\"#f00\"/>", true),
+            (
+                "<feTurbulence baseFrequency=\"0.1\"/><feFlood flood-color=\"#f00\"/><feMerge><feMergeNode/></feMerge>",
+                true,
+            ),
+            ("<feOffset dx=\"200\"/>", false),
+            (
+                "<feFlood x=\"-49950\" y=\"-49950\" width=\"20\" height=\"20\"/>",
+                false,
+            ),
+        ] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" filterUnits="userSpaceOnUse" x="-49950" y="-49950" width="100000" height="100000">{primitive}</filter><path d="M0 0h50v50H0z" fill="#f00" filter="url(#f)"/></svg>"##
+            );
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let mut drawn = tiny_skia::Pixmap::new(100, 100).unwrap();
+            super::draw(&mut drawn, &decoded, (0.0, 0.0, 100.0, 100.0));
+            let alpha = drawn.pixel(25, 25).unwrap().alpha();
+            assert_eq!(alpha > 0, painted, "{primitive}: {alpha}");
+        }
+    }
+
+    /// A tile that lies outside the canvas is still repeated over it, and
+    /// two filters of one group with regions of two sizes are drawn, with
+    /// primitives that need images of one size (#377).
+    #[test]
+    fn tiles_and_filters_of_two_sizes_are_drawn() {
+        let drawn = |defs: &str, filters: &str| {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{defs}<path d="M0 0h50v50H0z" fill="#f00" style="filter:{filters}"/></svg>"##
+            );
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let mut drawn = tiny_skia::Pixmap::new(100, 100).unwrap();
+            super::draw(&mut drawn, &decoded, (0.0, 0.0, 100.0, 100.0));
+            drawn.pixel(25, 25).unwrap().alpha()
+        };
+        let filter = |id: &str, region: &str, primitives: &str| {
+            format!(
+                r#"<filter id="{id}" filterUnits="userSpaceOnUse" {region}>{primitives}</filter>"#
+            )
+        };
+        let tile = filter(
+            "t",
+            r#"x="-450" y="-450" width="1000" height="1000""#,
+            r#"<feFlood x="-450" y="-450" width="20" height="20"/><feTile/>"#,
+        );
+        assert_eq!(drawn(&tile, "url(#t)"), 255);
+
+        let large = filter(
+            "a",
+            r#"x="0" y="0" width="100" height="100""#,
+            r#"<feOffset dx="1"/>"#,
+        );
+        for primitives in [
+            r#"<feFlood result="x"/><feComposite operator="arithmetic" in="SourceGraphic" in2="x" k2="1"/>"#,
+            r#"<feFlood result="x"/><feDisplacementMap in="SourceGraphic" in2="x" scale="1"/>"#,
+            r#"<feDiffuseLighting><feDistantLight elevation="60"/></feDiffuseLighting>"#,
+        ] {
+            let small = filter("b", r#"x="0" y="0" width="50" height="50""#, primitives);
+            assert_eq!(
+                drawn(&format!("{large}{small}"), "url(#a) url(#b)"),
+                255,
+                "{primitives}"
+            );
+        }
+    }
+
+    /// A drawing whose filters would take too much work at the size it is
+    /// drawn at is drawn with fewer pixels, over the same box (#377).
+    #[test]
+    fn filters_of_much_work_are_drawn_with_fewer_pixels() {
+        let offsets = r#"<feOffset dx="0.001"/>"#.repeat(60);
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">{offsets}</filter><path d="M0 0h50v100H0z" fill="#f00" filter="url(#f)"/></svg>"##
+        );
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let decoded = decode(&image, None).unwrap();
+        let start = std::time::Instant::now();
+        let mut drawn = tiny_skia::Pixmap::new(3100, 3100).unwrap();
+        super::draw(&mut drawn, &decoded, (100.0, 100.0, 3000.0, 3000.0));
+        assert!(start.elapsed() < std::time::Duration::from_secs(60));
+        let red = |x, y| {
+            let p = drawn.pixel(x, y).unwrap();
+            (p.red(), p.alpha())
+        };
+        assert_eq!(red(50, 1000), (0, 0));
+        assert_eq!(red(500, 1000), (255, 255));
+        assert_eq!(red(2500, 1000), (0, 0));
     }
 
     /// A JPEG an SVG drawing embeds is drawn in page images (#766), turned

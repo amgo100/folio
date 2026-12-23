@@ -55,12 +55,31 @@ pub struct Schedule {
     pub half: View,
 }
 
+impl Schedule {
+    /// A schedule of the moments and the view half way that its fields say.
+    pub fn new(moments: Vec<(Duration, View, Option<View>)>, half: View) -> Self {
+        Self { moments, half }
+    }
+}
+
 /// The schedule of a dynamic element of a package, from the states a build
 /// met as its clock ran; `None` for one that no clock brings to an end: it
 /// has none, or goes round and round.
 pub fn schedule(db: &dyn Db, build: Build<'_>, site: &Site) -> Option<Schedule> {
     let (moments, half) = crate::eval::dynamic::schedule(db, build.project(db), &site.element)?;
     Some(Schedule { moments, half })
+}
+
+/// What a dynamic element of a package shows after each click on it, from its start
+/// (no click) to the last that changes it; `None` for one that clicks bring to no
+/// end, or that something else changes too. A click that starts it is its first.
+pub fn clicks(db: &dyn Db, build: Build<'_>, site: &Site) -> Option<Vec<View>> {
+    match site.start {
+        None | Some(super::StartSite::Click) => {
+            crate::eval::dynamic::clicks(db, build.project(db), &site.element)
+        }
+        _ => None,
+    }
 }
 
 /// What a dynamic element looks like in a view.

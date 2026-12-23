@@ -99,12 +99,14 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locale;
 use crate::locate::StyledChildren;
+use crate::model::collected;
 use crate::model::listed::{self, LIST_VALUE};
 use crate::model::{document, schema};
 use crate::style::{
     Child, ComputedStyle, PropId, Properties, Styled, StyledNode, content_elements, styled_children,
 };
-use crate::variants::select::{Measure, Space};
+use crate::variants::collect::{Link, Numbered};
+use crate::variants::select::{Measure, Space, WithheldTitle};
 
 /// The no-break space between a word and its number, and after a marker,
 /// so that neither is left alone at the end of a line.
@@ -229,14 +231,16 @@ pub struct Resolution {
     /// footnotes are numbered per page, the footnotes. Empty when the build
     /// has neither.
     pub pages: PageNumbers,
-    /// The footnotes, in document order.
+    /// The footnotes, in document order; where content is collected (SPEC
+    /// §6.2), in the order they are printed in.
     pub footnotes: EcoVec<Footnote>,
     /// Whether footnotes are numbered from 1 on every page: `page {
     /// counter-reset: footnote; }`.
     pub footnotes_per_page: bool,
     /// Whether a footnote is anchored in a float, whose note goes to the
-    /// page the float is placed on: footnotes are then numbered in the
-    /// order of their pages (SPEC §7.8, D-80-8).
+    /// page the float is placed on, or in content that is collected:
+    /// footnotes are then numbered in the order of their pages (SPEC §7.8,
+    /// D-80-8).
     pub footnotes_in_floats: bool,
     /// The queries: totals, outlines and figure lists (SPEC §4.5), in
     /// document order.
@@ -618,6 +622,65 @@ impl Resolution {
         self.nested = nested;
     }
 
+    /// Puts the footnotes in the order that `root`, the tree the variant
+    /// prints, holds them in, with the values they have in it, and says
+    /// whether that changed it.
+    fn print_order(&mut self, root: &Element) -> bool {
+        /// Where each footnote is printed, and whether in a collection.
+        fn walk(element: &Element, moved: bool, places: &mut HashMap<Location, (usize, bool)>) {
+            if is_builtin(&element.name, "footnote") {
+                let n = places.len();
+                places.entry(element.location).or_insert((n, moved));
+            }
+            let moved = moved
+                || is_builtin(&element.name, collected::ENTRY)
+                || collected::row(element).is_some();
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for child in content_elements(content) {
+                        walk(child, moved, places);
+                    }
+                }
+            }
+        }
+        let mut places = HashMap::new();
+        walk(root, false, &mut places);
+        // One that a space measures stays after the one before it.
+        let mut last = (0, false);
+        // The stretch between two restarts of the counter each is in.
+        let mut stretch = 0;
+        let mut order = Vec::with_capacity(self.footnotes.len());
+        for (i, footnote) in self.footnotes.iter().enumerate() {
+            last = places.get(&footnote.location).copied().unwrap_or(last);
+            stretch += usize::from(i > 0 && footnote.value == 1);
+            order.push((last.0, i, last.1, stretch));
+        }
+        if order.is_sorted() {
+            return false;
+        }
+        order.sort_unstable();
+        let old = std::mem::take(&mut self.footnotes);
+        // The counter goes on through a collection, and restarts at the
+        // first footnote after each element that restarts it that is
+        // printed where it is written.
+        let (mut value, mut current) = (0, 0);
+        self.footnotes = order
+            .iter()
+            .map(|&(_, i, moved, stretch)| {
+                let restarts = !moved && stretch != current;
+                if !moved {
+                    current = stretch;
+                }
+                value = if restarts { 1 } else { value + 1 };
+                Footnote {
+                    value,
+                    ..old[i].clone()
+                }
+            })
+            .collect();
+        true
+    }
+
     /// Numbers the footnotes by their pages: in the order of their pages,
     /// in document order within a page, so that a note a float moved is
     /// numbered where it is set (D-80-8); and from 1 on each page where
@@ -828,7 +891,7 @@ fn resolve_with(
     styled: &Styled,
     slide_numbers: Option<HashMap<Location, u32>>,
 ) -> Resolution {
-    let Some(root) = crate::pipeline::selected_root(db, build) else {
+    let Some(root) = crate::pipeline::counted_root(db, build) else {
         return Resolution::default();
     };
     let mut walk = Walk::new(db, build, &styled.properties);
@@ -844,6 +907,15 @@ fn resolve_with(
     if walk.out.footnotes_in_floats && shares_footnotes(db, build, &mut walk) {
         walk.out.footnotes_in_floats = false;
     }
+    // Footnotes in what is collected are numbered where they are printed
+    // (SPEC §6.2), as those a float moves are, unless a group shares them.
+    let moved = crate::pipeline::select(db, build.base(db))
+        .as_ref()
+        .is_some_and(crate::pipeline::Selected::collects)
+        && !walk.out.footnotes.is_empty()
+        && !shares_footnotes(db, build, &mut walk)
+        && crate::pipeline::selected_root(db, build).is_some_and(|root| walk.out.print_order(root));
+    walk.out.footnotes_in_floats |= moved;
     // Numbers and labels are looked up as references resolve.
     // Reference text first: a supplement shows a citation's text (#495).
     walk.references_text(&styled.root.style);
@@ -854,6 +926,9 @@ fn resolve_with(
     walk.queries(root, &styled.root);
     let mut out = walk.out;
     out.reindex();
+    if moved {
+        out.number_footnotes(&PageNumbers::default());
+    }
     out
 }
 
@@ -1098,15 +1173,15 @@ struct Counter {
 }
 
 /// A counter declared `within` an element, and its name.
-struct WithinDecl {
-    counter: EcoString,
+pub(crate) struct WithinDecl {
+    pub counter: EcoString,
     within: Within,
 }
 
 /// A counter scoped to an element, and its name.
-struct ScopeDecl {
-    counter: EcoString,
-    scope: QualifiedName,
+pub(crate) struct ScopeDecl {
+    pub counter: EcoString,
+    pub scope: QualifiedName,
 }
 
 /// A reference waiting for every label of the tree.
@@ -1222,7 +1297,7 @@ fn aggregate_elements(db: &dyn Db, build: Build<'_>) -> HashSet<QualifiedName> {
 
 /// The counters that components' elements declare `within` another
 /// element. No built-in element's counter is.
-fn within_decls(db: &dyn Db, build: Build<'_>) -> Vec<WithinDecl> {
+pub(crate) fn within_decls(db: &dyn Db, build: Build<'_>) -> Vec<WithinDecl> {
     let Some(host) = component_host(db, build.project(db)).as_ref() else {
         return Vec::new();
     };
@@ -1263,7 +1338,7 @@ fn own(component: &Registered, name: &QualifiedName) -> QualifiedName {
 /// The counters that components' elements declare scoped to elements. No
 /// built-in element's counter is: an `enum`'s items are counted within it
 /// by the walk itself.
-fn scope_decls(db: &dyn Db, build: Build<'_>) -> Vec<ScopeDecl> {
+pub(crate) fn scope_decls(db: &dyn Db, build: Build<'_>) -> Vec<ScopeDecl> {
     let Some(host) = component_host(db, build.project(db)).as_ref() else {
         return Vec::new();
     };
@@ -1443,7 +1518,15 @@ impl Walk<'_> {
             kept || role == crate::text::LayoutRole::Float || element.kind == ElementKind::Float;
         self.in_float += usize::from(float);
         self.held += usize::from(holds);
+        // What a block of its template measures is counted before the
+        // fields after it (D-880-1).
+        let mut kept = self.kept_nodes(element.location, node);
         for (child, child_node) in styled_children(element, node) {
+            let field = match child {
+                Child::Element(_) => folio_component::BODY,
+                Child::Part(name, _) => name,
+            };
+            self.measured_nodes(&mut kept, Some(field));
             match child {
                 Child::Element(child) => self.element(child, child_node),
                 Child::Part(name, content) => {
@@ -1461,6 +1544,7 @@ impl Walk<'_> {
                 }
             }
         }
+        self.measured_nodes(&mut kept, None);
         self.in_float -= usize::from(float);
         self.held -= usize::from(holds);
         self.measured(element.location, None);
@@ -1470,14 +1554,55 @@ impl Walk<'_> {
         self.close_scopes(scoped);
     }
 
+    /// The blocks of an element's render template that keep a space and
+    /// measure what they place, by the location and part of each.
+    fn kept_nodes(&self, element: Location, node: &StyledNode) -> Vec<(Location, Option<Name>)> {
+        let Some(expansion) = node.template.as_ref().filter(|t| t.withheld.is_some()) else {
+            return Vec::new();
+        };
+        self.kept_blocks(element, &expansion.spaces())
+    }
+
+    fn kept_blocks(
+        &self,
+        element: Location,
+        blocks: &[crate::style::TemplateBlock],
+    ) -> Vec<(Location, Option<Name>)> {
+        let key = |block: &crate::style::TemplateBlock| {
+            let at = block.space?.location(element);
+            Some((at, Name::new(block.kind.part())))
+        };
+        let keys = blocks.iter().filter_map(key);
+        keys.filter(|key| self.spaces.contains_key(key)).collect()
+    }
+
+    /// Resolves what the blocks `kept` measure that comes before the field
+    /// `field` of their element, or all that is left with `None`, and takes
+    /// them off `kept`.
+    fn measured_nodes(&mut self, kept: &mut Vec<(Location, Option<Name>)>, field: Option<&str>) {
+        let due = |key: &(Location, Option<Name>)| {
+            let Some(Measure::Node(node)) = self.spaces.get(key).and_then(|s| s.measure.as_ref())
+            else {
+                return true;
+            };
+            field.is_none_or(|field| node.before.iter().any(|f| f == field))
+        };
+        let (now, later) = std::mem::take(kept).into_iter().partition(due);
+        *kept = later;
+        let now: Vec<_> = now;
+        for (location, part) in now {
+            self.measured(location, part);
+        }
+    }
+
     /// Resolves the content that the space of an element instance, or of
     /// its part, measures (SPEC §6.3), as where it is shown: its counters
     /// go on from those of the space, so that its markers and references
     /// have the text they would have there. The rest of the document does
     /// not count it: the counters, lists and labels are restored after
-    /// it, its footnotes are not numbered and its queries not answered,
-    /// its labels are seen only by references in measured content, and it
-    /// reports nothing.
+    /// it, its footnotes are not numbered and of its queries only those of
+    /// entries answered, its labels are seen only by references in measured
+    /// content, and it reports nothing.
     fn measured(&mut self, location: Location, part: Option<Name>) {
         // A numbering group's common tree holds the content where a
         // variant shows it, so it is counted there already.
@@ -1504,10 +1629,28 @@ impl Walk<'_> {
         let measuring = std::mem::replace(&mut self.measuring, true);
         // The space's own element was counted where it stands; only what
         // it held is walked.
-        let (content, node): (Vec<&Element>, &StyledNode) = match measure {
-            Measure::Element(shown, node) => {
+        let whole = match measure {
+            Measure::Element(shown, node) => Some((shown, node)),
+            Measure::Node(measured) => Some((&measured.element, &measured.node)),
+            Measure::Part(..) => None,
+        };
+        let (content, node): (Vec<&Element>, &StyledNode) = match (measure, whole) {
+            (_, Some((shown, node))) => {
+                let mut kept = match measure {
+                    Measure::Node(measured) => {
+                        let mut inner = Vec::new();
+                        crate::style::spaces_in(&measured.block.children, &mut inner);
+                        self.kept_blocks(shown.location, &inner)
+                    }
+                    _ => self.kept_nodes(shown.location, node),
+                };
                 let children = styled_children(shown, node);
                 for (child, child_node) in children {
+                    let field = match child {
+                        Child::Element(_) => folio_component::BODY,
+                        Child::Part(name, _) => name,
+                    };
+                    self.measured_nodes(&mut kept, Some(field));
                     match child {
                         Child::Element(child) => self.element(child, child_node),
                         Child::Part(name, content) => {
@@ -1521,9 +1664,11 @@ impl Walk<'_> {
                         }
                     }
                 }
+                self.measured_nodes(&mut kept, None);
                 (Vec::new(), node)
             }
-            Measure::Part(content, node) => (content_elements(content).collect(), node),
+            (Measure::Part(content, node), _) => (content_elements(content).collect(), node),
+            _ => return,
         };
         let mut kids = StyledChildren::new(node);
         for child in content {
@@ -1537,8 +1682,17 @@ impl Walk<'_> {
         self.out.labels.truncate(labels);
         self.out.footnotes.truncate(footnotes);
         // Its queries are not answered: their text is left out of what
-        // layout measures.
-        self.pending_queries.truncate(queries);
+        // layout measures. But those of the entry of a list or a collection
+        // are, which read only what the entry is of, as a hidden line
+        // *Question 3(b)* takes the room of its number.
+        let measured = self.pending_queries.split_off(queries);
+        self.pending_queries
+            .extend(measured.into_iter().filter(|q| {
+                matches!(
+                    q.kind,
+                    query::Kind::Value { .. } | query::Kind::FullNumber { .. }
+                )
+            }));
         for r in &mut self.refs[refs..] {
             r.quiet = true;
         }
@@ -1739,6 +1893,10 @@ impl Walk<'_> {
     fn query(&mut self, element: &Element, style: &ComputedStyle) {
         let list = is_builtin(&element.name, "outline") || is_builtin(&element.name, "list-of");
         let total = is_builtin(&element.name, "total");
+        if let Some(word) = collected::full_number(element) {
+            self.full_number_query(element, style, word);
+            return;
+        }
         if is_builtin(&element.name, LIST_VALUE) {
             self.value_query(element, style);
             return;
@@ -1784,6 +1942,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: target.clone(),
             kind,
         });
@@ -1792,8 +1951,16 @@ impl Walk<'_> {
     /// Takes a `counter()`, `term()` or `field(..)` of an entry of a list
     /// (D-1328-1), to resolve once the whole tree is walked.
     fn value_query(&mut self, element: &Element, style: &ComputedStyle) {
-        let Some((target, instance)) = listed::value_instance(element) else {
-            return;
+        let (target, instance) = match listed::value_instance(element) {
+            Some((target, n)) => (target, query::Instance::Number(n)),
+            // Of an entry of a collection, its numbered element.
+            None => match self.numbered(element).and_then(|n| n.links.last()) {
+                Some(link) => (
+                    link.element.to_string().into(),
+                    query::Instance::At(link.location),
+                ),
+                None => return,
+            },
         };
         let Some(name) = QualifiedName::new(&target) else {
             return;
@@ -1812,6 +1979,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target,
             kind: query::Kind::Value {
                 instance,
@@ -1820,6 +1988,66 @@ impl Walk<'_> {
                 lang,
             },
         });
+    }
+
+    /// The numbered element that an element in an entry of a collection
+    /// shows something of.
+    fn numbered(&self, element: &Element) -> Option<&Numbered> {
+        crate::pipeline::select(self.db, self.build.base(self.db))
+            .as_ref()?
+            .numbered
+            .iter()
+            .find(|n| n.location == element.location)
+    }
+
+    /// Takes the full number of an entry of a collection (D-1335-1), after
+    /// its word where `word`, to resolve once the whole tree is walked.
+    fn full_number_query(&mut self, element: &Element, style: &ComputedStyle, word: bool) {
+        let Some(links) = self.numbered(element).map(|n| n.links.clone()) else {
+            return;
+        };
+        let lang = self.lang(style);
+        let word = links.first().filter(|_| word).and_then(|first| {
+            let counted = self.counted(&first.element);
+            self.word(&first.element, &counted, &lang)
+        });
+        self.pending_queries.push(query::Pending {
+            location: element.location,
+            span: element.span,
+            quiet: self.measuring,
+            target: EcoString::new(),
+            kind: query::Kind::FullNumber {
+                word: word.map(|(word, _)| capitalise(&word)),
+                links,
+            },
+        });
+    }
+
+    /// The word and full number of an entry of a collection: the number of
+    /// the outermost element of `links` as a reference shows it, then those
+    /// inside it as they are printed (*Question 3(b)(ii)*).
+    fn full_number(&self, word: Option<&EcoString>, links: &[Link]) -> EcoString {
+        let mut out = EcoString::new();
+        for link in links {
+            let Some(number) = self.out.number(Target::element(link.location)) else {
+                continue;
+            };
+            let own = if out.is_empty() && word.is_some() {
+                shown(Some(&link.pattern), &number.values)
+            } else {
+                link.pattern.format(&number.values)
+            };
+            let own = own.trim().trim_end_matches('.');
+            // `3` and `1` are 3.1, not 31.
+            if out.ends_with(char::is_alphanumeric) && own.starts_with(char::is_alphanumeric) {
+                out.push('.');
+            }
+            out.push_str(own);
+        }
+        match word {
+            Some(word) if !out.is_empty() => eco_format!("{word}{NBSP}{out}"),
+            _ => out,
+        }
     }
 
     /// What an element of an entry of a list shows of the instance the
@@ -1844,6 +2072,23 @@ impl Walk<'_> {
             query::ListValue::Term(word) => return (text_pieces(word.clone()), None),
             query::ListValue::Field(field) => field,
         };
+        // What the nodes of its own template hide (D-880-1).
+        let selected = crate::pipeline::select(self.db, self.build.base(self.db)).as_ref();
+        let withheld = selected.into_iter().flat_map(|s| &s.withheld);
+        for of in withheld.filter(|of| of.location == element.location) {
+            if of.fields.iter().any(|name| name.as_str() == field.as_str()) {
+                return Default::default();
+            }
+            let title = match written.field("caption") {
+                Some(Value::Content(_)) => "caption",
+                _ => folio_component::BODY,
+            };
+            if let WithheldTitle::Replaced(text) = &of.title
+                && field == title
+            {
+                return (text_pieces(text.clone()), None);
+            }
+        }
         let project = self.build.project(self.db);
         let value = match element.field(field) {
             Some(value) => value.clone(),
@@ -1930,6 +2175,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: element.name.to_string().into(),
             kind: query::Kind::Aggregate {
                 namespace: namespace.clone(),
@@ -1966,6 +2212,7 @@ impl Walk<'_> {
         // Only the instances the build styled are shown, so only they are
         // listed.
         let mut shown = HashSet::new();
+        let mut stands: HashMap<Location, EcoString> = HashMap::new();
         if pending
             .iter()
             .any(|q| matches!(q.kind, query::Kind::List { .. }))
@@ -1988,6 +2235,19 @@ impl Walk<'_> {
                     .filter(|s| s.part.as_ref().is_none_or(|p| p.as_str() == "caption"))
                 {
                     shown.remove(&space.location);
+                }
+                // So has one whose title a node of its template withholds,
+                // unless a placeholder's text stands for it (D-880-1).
+                for of in &selected.withheld {
+                    match &of.title {
+                        WithheldTitle::Shown => {}
+                        WithheldTitle::Hidden => {
+                            shown.remove(&of.location);
+                        }
+                        WithheldTitle::Replaced(text) => {
+                            stands.insert(of.location, text.clone());
+                        }
+                    }
                 }
             }
         }
@@ -2019,6 +2279,12 @@ impl Walk<'_> {
         // it: `#list-of(question)[= #term() #counter()]`.
         let mut values: HashMap<Location, EcoVec<TitlePiece>> = HashMap::new();
         for (i, q) in pending.iter().enumerate() {
+            if let query::Kind::FullNumber { word, links } = &q.kind {
+                values.insert(
+                    q.location,
+                    text_pieces(self.full_number(word.as_ref(), links)),
+                );
+            }
             let query::Kind::Value {
                 instance,
                 show,
@@ -2030,10 +2296,15 @@ impl Walk<'_> {
             };
             // An instance the variant does not show has no entry but in
             // content that is only measured.
-            let written = listed.get(&q.target).and_then(|list| list.get(*instance));
+            let written = listed.get(&q.target).and_then(|list| match instance {
+                query::Instance::Number(n) => list.get(*n),
+                query::Instance::At(at) => list.iter().find(|e| e.location == *at),
+            });
             let pieces = match written.and_then(|w| Some((*in_root.get(&w.location)?, *w))) {
                 Some(pair) => {
+                    let measuring = std::mem::replace(&mut self.measuring, q.quiet);
                     let (pieces, paged) = self.list_value(pair, q.span, show, *number, lang);
+                    self.measuring = measuring;
                     self.out
                         .paged_values
                         .extend(paged.map(|source| PagedValue { query: i, source }));
@@ -2043,6 +2314,8 @@ impl Walk<'_> {
             };
             values.insert(q.location, pieces);
         }
+        // An outline lists what is printed, in the order it is printed in.
+        let printed = crate::pipeline::selected_root(self.db, self.build).unwrap_or(root);
         let mut out = Vec::with_capacity(pending.len());
         for q in pending {
             let result = match &q.kind {
@@ -2059,7 +2332,7 @@ impl Walk<'_> {
                         number: *number,
                     };
                     let mut no_alt = Vec::new();
-                    let entries = query::instances(root, &q.target)
+                    let entries = query::instances(printed, &q.target)
                         .into_iter()
                         .filter(|element| shown.contains(&element.location))
                         .filter_map(|element| {
@@ -2073,7 +2346,10 @@ impl Walk<'_> {
                             let query::Title {
                                 pieces: title,
                                 no_alt: images,
-                            } = query::title(element, &reader);
+                            } = match stands.get(&element.location) {
+                                Some(text) => query::Title::of_text(text),
+                                None => query::title(element, &reader),
+                            };
                             let title = if *drop_stop {
                                 query::drop_stop(title)
                             } else {
@@ -2102,7 +2378,7 @@ impl Walk<'_> {
                     }
                     QueryResult::List(entries)
                 }
-                query::Kind::Value { .. } => {
+                query::Kind::Value { .. } | query::Kind::FullNumber { .. } => {
                     QueryResult::Value(values.get(&q.location).cloned().unwrap_or_default())
                 }
                 query::Kind::Aggregate {

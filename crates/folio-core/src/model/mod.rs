@@ -12,6 +12,7 @@
 //! interface settles.
 
 mod builtins;
+pub(crate) mod collected;
 mod link;
 pub(crate) mod listed;
 mod tree;
@@ -22,7 +23,7 @@ use folio_component::{ElementSchema, QualifiedName};
 pub use self::builtins::{Builtin, GRAPHIC_PRIMITIVES, builtin, builtins, is_block, is_speaker};
 pub use self::link::{link_text, reading};
 pub use self::tree::{Document, document, section_sets_mark};
-pub(crate) use self::tree::{is_made_section, visit_origins};
+pub(crate) use self::tree::{is_builtin_named, is_made_section, visit_origins};
 pub use self::usage::{Uses, uses};
 
 use crate::db::{Db, Project, component_host};
@@ -44,4 +45,25 @@ pub fn schema<'a>(
             .ok()
             .map(|resolved| resolved.item),
     }
+}
+
+/// The schema of an element as an editor offers its fields: [`schema`],
+/// with the project's switches as fields of `#in-variant` and
+/// `#except-variant`, each a choice of its values, as a call writes them
+/// (`audience: "teacher"`, SPEC §6.2), beside the field `switches` that
+/// evaluation gathers them in.
+pub fn editing_schema<'a>(
+    db: &'a dyn Db,
+    project: Project,
+    name: &QualifiedName,
+) -> Option<&'a ElementSchema> {
+    let schema = schema(db, project, name)?;
+    if name.namespace.is_none()
+        && let Some(with_switches) = crate::variants::condition::editing_schemas(db, project)
+            .iter()
+            .find(|s| s.name == name.name)
+    {
+        return Some(with_switches);
+    }
+    Some(schema)
 }

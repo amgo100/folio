@@ -96,12 +96,13 @@ pub use self::static_state::shown_styles;
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
-    LabelSource, LabelText, OfficeClass, Piece, Template, UNREAD_LABEL,
+    LabelSource, LabelText, NodeSpace, OfficeClass, Piece, Placement, Template, UNREAD_LABEL,
+    Withheld, placements, spaces_in,
 };
 pub use self::tree::{
     AnimationStates, FurnitureParts, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART,
-    PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns, font_declaration,
-    font_declarations, generated_drawings, pre_pass, slide_masters, styles,
+    PLACEHOLDER_PART, PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns,
+    font_declaration, font_declarations, generated_drawings, pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
     Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,

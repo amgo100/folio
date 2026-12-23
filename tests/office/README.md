@@ -364,6 +364,27 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 - **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
 - **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
 
+### Dashed and dotted paragraph borders (§11.2, #1761): confirmed
+
+Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document of paragraphs ruled below and framed, 0.5 to 6pt wide, exported as PDF and measured. In widths of the line, the same at every width and on every side:
+
+| `w:val` | Dash | Gap | Folio's |
+|---|---|---|---|
+| `dashed` | 3 | 1 | 3 and 2 |
+| `dashSmallGap` | 4 | 1 | |
+| `dotted` | 1, square | 1 | round dots, one every 2 |
+
+### Frames around deeper paragraphs and first-line indents (§11.2, #1759, #1773): confirmed
+
+Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of framed paragraphs at different indents, exported as PDF and measured.
+
+- **Word joins frames by where they start**: at the lesser of a paragraph's first line and its left indent, not at `w:left`. A paragraph at `w:left` 20pt with `w:hanging` 20pt stands in the frame of one at 0.
+- **A tab at the start of a hanging line stops at the left indent**, without a stop of its own and past the default stops, also in justified, right-aligned and centred text; centred text is centred between its indents with the tab. Later tabs and a right stop keep their places. A second tab goes on to a stop past the indent.
+- **A display formula (`m:oMathPara`) hangs without a tab**: it joins the frame, but Word leaves its indents out, so the sides beside it stand further out by their space and width (#1767).
+- **`w:firstLine` keeps the frame whole**, on the paragraph or in its style.
+- LibreOffice agrees on all but the formula, whose frame it does not move.
+- **Folio's own file** (`tests/corpus/indents`), the same day: each box in one frame but for the formula's sides, the later paragraphs of list items at the place Folio's PDF gives them within 0.2pt, and first lines 14pt in, in the text, in a box and in a list item in a box.
+
 ### Line spacing in frames (§11.2, #1763): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of boxes and rules around 9.5pt Arial in lines of 18pt, exported as PDF and measured. In points, beside Folio's PDF:
@@ -381,6 +402,15 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - **Around frames:** with half the leading added above the first frame and taken off below the last, text and boxes stand 13.7 and 20.5 apart (Folio 13.7 and 20.3), and frames one after the other 8.3 and 5.0 (8 and 5).
 - **Folio's own files**, nine of them, among them the corpora `answers`, `practical`, `fitted`, `bodybox`, `callouts` and `acceptance`, open without a repair and cut nothing off. Down a page, the baselines of boxes, fills and text keep the PDF's distances to within 1pt; text beside a rule at the left stands 3.5pt higher in its frame, and in a box with 2pt of padding 2pt higher. Only exported PDFs were measured, not Word's screen. A formula on a line of its own takes no notice of its paragraph's indents, so its piece of a box is wider by the padding (known since #1730).
 - **LibreOffice differs:** it leaves the first line's extra of a multiple out of the frame. Judge frames in Word.
+
+### Horizontal space (§4.2, #1345): confirmed
+
+One space whose character spacing makes it 2, 6, 18 or 60pt wide, in 12pt and 24pt Arial, measured from PDFs that Word and PowerPoint (16.0.20527, 22 Dec 2026) exported, and through COM; no repair in either.
+
+- **Width.** In lines that are not justified both draw it within 0.1pt at 12pt and 0.3pt at 24pt (0.05pt through COM), at a paragraph's start and narrower than a plain space too.
+- **Justified lines.** Word stretches or shrinks a breakable one in proportion to its width, not by as much as the other spaces: 6pt became 7.6 in a loose line, 18pt 17.0 and 60pt 56.1 in lines it shrank. A no-break one keeps its width. PowerPoint keeps both, to within 0.4pt.
+- **Line ends.** One that ends a line takes no room, right-aligned and justified lines included, and with a no-break one the words on both sides go to the next line together.
+- **LibreOffice** draws one narrower than a plain space as a plain space.
 
 ## Notes for the writers
 

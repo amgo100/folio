@@ -190,15 +190,7 @@ pub(super) fn apply(
     if framed.by_drawing.is_empty() {
         return fitted;
     }
-    // The step count of each slide's source slide.
-    let mut count_of = vec![1u32; fitted.len()];
-    for (_, range, count) in groups.iter() {
-        for at in range.clone() {
-            if let Some(slot) = count_of.get_mut(at) {
-                *slot = u32::try_from(*count).unwrap_or(u32::MAX).max(1);
-            }
-        }
-    }
+    let count_of = counts(groups, fitted.len());
     let mut out: Vec<DeckSlide> = Vec::with_capacity(fitted.len());
     // Where each slide of `fitted` starts in `out`.
     let mut starts: Vec<usize> = Vec::with_capacity(fitted.len() + 1);
@@ -221,6 +213,51 @@ pub(super) fn apply(
     out
 }
 
+/// The step count of the source slide of each of `len` slides.
+fn counts(groups: &[(usize, Range<usize>, usize)], len: usize) -> Vec<u32> {
+    let mut count_of = vec![1u32; len];
+    for (_, range, count) in groups {
+        for at in range.clone() {
+            if let Some(slot) = count_of.get_mut(at) {
+                *slot = u32::try_from(*count).unwrap_or(u32::MAX).max(1);
+            }
+        }
+    }
+    count_of
+}
+
+/// The slides of `fitted` that [`apply`] will put split slides before.
+pub(super) fn split(
+    db: &dyn Db,
+    build: Build<'_>,
+    fitted: &[DeckSlide],
+    groups: &[(usize, Range<usize>, usize)],
+    steps: &[RangeInclusive<u32>],
+    log: &[(folio_syntax::Span, Location)],
+) -> HashSet<usize> {
+    let animations = folio_core::motion::animations(db, build);
+    if build.sample(db).is_some() || animations.is_empty() {
+        return HashSet::new();
+    }
+    let Some(lines) = lines(db, build) else {
+        return HashSet::new();
+    };
+    let framed = Framed::of(animations, lines);
+    let slides = fitted.iter().zip(steps).zip(counts(groups, fitted.len()));
+    slides
+        .enumerate()
+        .filter(|(_, ((slide, shown), count))| {
+            let at = Steps {
+                shown,
+                count: *count,
+            };
+            (0..slide.shapes.len())
+                .any(|index| starting_native(slide, index, at, &framed, log).is_some())
+        })
+        .map(|(at, _)| at)
+        .collect()
+}
+
 /// The flipbooks of one slide, which shows the steps `shown` of its source
 /// slide of `count` steps: the split slides that come before it, in order,
 /// where drawings written as shapes start with it.
@@ -234,7 +271,7 @@ fn flip(
 ) -> Vec<DeckSlide> {
     let at = Steps { shown, count };
     let natives: Vec<Starting<'_>> = (0..slide.shapes.len())
-        .filter_map(|index| starting_native(slide, index, at, framed, cx))
+        .filter_map(|index| starting_native(slide, index, at, framed, cx.provenance))
         .collect();
     let split = split_slides(slide, &natives, at, framed, boxes, cx);
     // Pictures that start with the slide play on its split slides where it
@@ -260,15 +297,13 @@ struct Steps<'a> {
 
 /// The drawing's location, where the shape is a drawing's picture or
 /// shapes, by its provenance.
-fn location_of(shape: &Shape, cx: &Cx<'_, '_>) -> Option<Location> {
+fn location_of(shape: &Shape, log: &[(folio_syntax::Span, Location)]) -> Option<Location> {
     let id = match shape {
         Shape::Picture { picture, .. } => picture.provenance,
         Shape::Drawing { drawing, .. } => drawing.provenance,
         _ => return None,
     };
-    cx.provenance
-        .get(id.0 as usize)
-        .map(|&(_, location)| location)
+    log.get(id.0 as usize).map(|&(_, location)| location)
 }
 
 /// The click a drawing comes into view on, if one brings it: 0 where it is
@@ -369,7 +404,7 @@ fn plan<'a>(
     let Shape::Picture { frame, picture } = &slide.shapes[index] else {
         return None;
     };
-    let location = location_of(&slide.shapes[index], cx)?;
+    let location = location_of(&slide.shapes[index], cx.provenance)?;
     let (animation, states, start) = framed.get(location)?;
     // Started on an earlier slide, or on a step its slide does not have,
     // which never comes: the final state, as it is.
@@ -493,12 +528,12 @@ fn starting_native<'a>(
     index: usize,
     Steps { shown, count }: Steps<'_>,
     framed: &Framed<'a>,
-    cx: &Cx<'_, '_>,
+    log: &[(folio_syntax::Span, Location)],
 ) -> Option<Starting<'a>> {
     let Shape::Drawing { drawing, .. } = &slide.shapes[index] else {
         return None;
     };
-    let location = location_of(&slide.shapes[index], cx)?;
+    let location = location_of(&slide.shapes[index], log)?;
     let (animation, states, start) = framed.get(location)?;
     if start != *shown.start() || start > count {
         return None;
@@ -506,7 +541,7 @@ fn starting_native<'a>(
     if entering(slide, index) != 0 || !visible(slide, index, 0) {
         return None;
     }
-    let at = *cx.provenance.get(drawing.provenance.0 as usize)?;
+    let at = *log.get(drawing.provenance.0 as usize)?;
     Some(Starting {
         index,
         animation,
@@ -627,6 +662,15 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
             .entry((timed.target, timed.paragraph))
             .or_insert(timed.effect.class);
     }
+    for animated in slide
+        .interactive
+        .iter()
+        .flat_map(|i| i.clicks.iter().flatten())
+    {
+        first
+            .entry((animated.target, animated.paragraph))
+            .or_insert(animated.effect.class);
+    }
     let later = |target: Target, paragraph: Option<u32>| {
         first.get(&(target, paragraph)) == Some(&Class::Entrance)
     };
@@ -670,6 +714,7 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
     slide.motions = Vec::new();
     slide.flipbooks = Vec::new();
     slide.timelines = Vec::new();
+    slide.interactive = Vec::new();
     slide.advance = Some(advance);
     slide
 }
