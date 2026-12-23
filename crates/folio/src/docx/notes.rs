@@ -88,6 +88,11 @@ impl State {
             .map(|b| b.drafts.clone())
             .collect()
     }
+
+    /// The drafts of the footnotes, where Word has no text boxes.
+    pub(super) fn footnoted(&self) -> Vec<Range<usize>> {
+        self.footnotes.iter().map(|f| f.drafts.clone()).collect()
+    }
 }
 
 /// What a note becomes.

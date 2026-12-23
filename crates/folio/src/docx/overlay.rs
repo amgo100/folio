@@ -400,7 +400,7 @@ impl<'a> Cx<'a> {
                     | Inline::FormattedPicture(..)
                     | Inline::Drawing(_)
             ),
-            Item::Laid { .. } | Item::Native(_) | Item::Slide { .. } => true,
+            Item::Laid { .. } | Item::Native(_) | Item::Missing(..) | Item::Slide { .. } => true,
             _ => false,
         };
         match items.iter().any(tall) {
