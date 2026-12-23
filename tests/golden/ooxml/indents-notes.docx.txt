@@ -65,6 +65,140 @@
         <w:pStyle w:val="Normal3"/>
       </w:pPr>
       <w:r>
+        <mc:AlternateContent>
+          <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>648000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>142875</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4032000" cy="2541143"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="method backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                    <wpg:wgp>
+                      <wpg:cNvGrpSpPr/>
+                      <wpg:grpSpPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4032000" cy="2541143"/>
+                          <a:chOff x="0" y="0"/>
+                          <a:chExt cx="4032000" cy="2541143"/>
+                        </a:xfrm>
+                      </wpg:grpSpPr>
+                      <wps:wsp>
+                        <wps:cNvPr id="2" name="method border"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="6350" y="6350"/>
+                            <a:ext cx="4019300" cy="2528443"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="2528443" w="4019300">
+                                <a:moveTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4019300" y="0"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="4019300" y="2528443"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="2528443"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:lnTo>
+                                <a:close/>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="12700">
+                            <a:solidFill>
+                              <a:srgbClr val="336699"/>
+                            </a:solidFill>
+                            <a:custDash>
+                              <a:ds d="300000" sp="200000"/>
+                            </a:custDash>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                    </wpg:wgp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+          <mc:Fallback>
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>648000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>142875</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4032000" cy="2541143"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="method backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:pic>
+                      <pic:nvPicPr>
+                        <pic:cNvPr descr="" id="1" name="method backdrop"/>
+                        <pic:cNvPicPr/>
+                      </pic:nvPicPr>
+                      <pic:blipFill>
+                        <a:blip r:embed="rId5">
+                          <a:extLst>
+                            <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                              <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
+                            </a:ext>
+                          </a:extLst>
+                        </a:blip>
+                        <a:stretch>
+                          <a:fillRect/>
+                        </a:stretch>
+                      </pic:blipFill>
+                      <pic:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4032000" cy="2541143"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                      </pic:spPr>
+                    </pic:pic>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Fallback>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
         <w:t xml:space="preserve">Follow these steps for each height.</w:t>
       </w:r>
     </w:p>
@@ -75,10 +209,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="300" w:val="left"/>
-        </w:tabs>
-        <w:ind w:hanging="300" w:left="440"/>
+        <w:ind w:left="440"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Set the height of the ball above the beam with a metre rule.</w:t>
@@ -87,17 +218,16 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:ind w:hanging="300" w:left="440"/>
+        <w:ind w:left="440"/>
       </w:pPr>
       <w:r>
-        <w:tab/>
         <w:t xml:space="preserve">Read the scale at eye level, once at the top and once at the bottom, so that the error of the height is known.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:ind w:hanging="300" w:left="440"/>
+        <w:ind w:left="440"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -168,10 +298,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="300" w:val="left"/>
-        </w:tabs>
-        <w:ind w:hanging="300" w:left="440"/>
+        <w:ind w:left="440"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Release the ball.</w:t>
@@ -184,10 +311,7 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="600" w:val="left"/>
-        </w:tabs>
-        <w:ind w:hanging="600" w:left="740"/>
+        <w:ind w:left="740"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Take the time five times.</w:t>
@@ -196,10 +320,9 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal7"/>
-        <w:ind w:hanging="600" w:left="740"/>
+        <w:ind w:left="740"/>
       </w:pPr>
       <w:r>
-        <w:tab/>
         <w:t xml:space="preserve">Leave out a reading that differs from the others by more than a tenth.</w:t>
       </w:r>
     </w:p>
@@ -252,10 +375,6 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal13"/>
-        <w:numPr>
-          <w:ilvl w:val="0"/>
-          <w:numId w:val="1"/>
-        </w:numPr>
         <w:tabs>
           <w:tab w:pos="300" w:val="left"/>
         </w:tabs>
@@ -292,6 +411,8 @@
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
+  <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -376,12 +497,12 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="336699" w:space="9" w:sz="8" w:val="dashed"/>
-        <w:left w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
-        <w:bottom w:color="336699" w:space="8" w:sz="8" w:val="dashed"/>
-        <w:right w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
+        <w:top w:color="FFFFFF" w:space="8" w:sz="2" w:val="single"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
       </w:pBdr>
-      <w:spacing w:before="225" w:line="354" w:lineRule="auto"/>
+      <w:spacing w:before="255" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="140" w:right="140"/>
     </w:pPr>
   </w:style>
@@ -392,10 +513,10 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="336699" w:space="9" w:sz="8" w:val="dashed"/>
-        <w:left w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
-        <w:bottom w:color="336699" w:space="8" w:sz="8" w:val="dashed"/>
-        <w:right w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
       </w:pBdr>
       <w:spacing w:before="100" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="140" w:right="140"/>
@@ -408,10 +529,10 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="336699" w:space="9" w:sz="8" w:val="dashed"/>
-        <w:left w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
-        <w:bottom w:color="336699" w:space="8" w:sz="8" w:val="dashed"/>
-        <w:right w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
       </w:pBdr>
       <w:spacing w:line="354" w:lineRule="auto"/>
       <w:ind w:left="140" w:right="140"/>
@@ -424,10 +545,10 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="336699" w:space="9" w:sz="8" w:val="dashed"/>
-        <w:left w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
-        <w:bottom w:color="336699" w:space="8" w:sz="8" w:val="dashed"/>
-        <w:right w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
       </w:pBdr>
       <w:ind w:left="140" w:right="140"/>
     </w:pPr>
@@ -439,12 +560,12 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="336699" w:space="9" w:sz="8" w:val="dashed"/>
-        <w:left w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
-        <w:bottom w:color="336699" w:space="8" w:sz="8" w:val="dashed"/>
-        <w:right w:color="336699" w:space="6" w:sz="8" w:val="dashed"/>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
       </w:pBdr>
-      <w:spacing w:after="160" w:line="354" w:lineRule="auto"/>
+      <w:spacing w:after="340" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="140" w:right="140"/>
     </w:pPr>
   </w:style>
@@ -541,6 +662,10 @@
     <w:next w:val="Normal13"/>
     <w:qFormat/>
     <w:pPr>
+      <w:numPr>
+        <w:ilvl w:val="0"/>
+        <w:numId w:val="3"/>
+      </w:numPr>
       <w:pBdr>
         <w:top w:color="336699" w:space="9" w:sz="12" w:val="dotted"/>
         <w:left w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
@@ -695,16 +820,16 @@
     <w:name w:val="Bulleted list"/>
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
-      <w:numFmt w:val="decimal"/>
+      <w:numFmt w:val="bullet"/>
       <w:suff w:val="space"/>
-      <w:lvlText w:val="&#9;•"/>
+      <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
     <w:lvl w:ilvl="1">
       <w:start w:val="1"/>
-      <w:numFmt w:val="decimal"/>
+      <w:numFmt w:val="bullet"/>
       <w:suff w:val="space"/>
-      <w:lvlText w:val="&#9;–"/>
+      <w:lvlText w:val="–"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
   </w:abstractNum>
@@ -720,10 +845,29 @@
       <w:lvlJc w:val="left"/>
     </w:lvl>
   </w:abstractNum>
+  <w:abstractNum w:abstractNumId="2">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Bulleted list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:pStyle w:val="Normal13"/>
+      <w:suff w:val="space"/>
+      <w:lvlText w:val="&#9;•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
   <w:num w:numId="1">
     <w:abstractNumId w:val="0"/>
   </w:num>
   <w:num w:numId="2">
     <w:abstractNumId w:val="1"/>
   </w:num>
+  <w:num w:numId="3">
+    <w:abstractNumId w:val="2"/>
+  </w:num>
 </w:numbering>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+9611 bytes, sha256 23d9d981701115d446355f0ceea204894852937b116a09e28d1414608d2beb1b
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+323 bytes, sha256 f972c9e4e41c24ba3003cf2a65c129b2f444a89b057c52fba91ebe6c765bb9b3
