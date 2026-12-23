@@ -338,11 +338,16 @@ impl Check {
 }
 
 /// Whether compressed bytes hold a Windows metafile, by how its header
-/// starts: an enhanced one, a placeable one or a plain one.
+/// starts: an enhanced one, a placeable one or a plain one, of type 1 or 2.
 fn packs_metafile(bytes: &[u8]) -> bool {
     let mut start = [0; 4];
     let read = flate2::read::GzDecoder::new(bytes).read_exact(&mut start);
-    let headers = [*b"\x01\0\0\0", *b"\xD7\xCD\xC6\x9A", *b"\x01\0\x09\0"];
+    let headers = [
+        *b"\x01\0\0\0",
+        *b"\xD7\xCD\xC6\x9A",
+        *b"\x01\0\x09\0",
+        *b"\x02\0\x09\0",
+    ];
     read.is_ok() && headers.contains(&start)
 }
 
@@ -471,9 +476,8 @@ const ADDRESS: usize = 2_048;
 /// The address a style names that leads out of the drawing, in `url(..)`,
 /// or what of it may name one in another way.
 fn css_address(style: &str) -> Option<String> {
-    let escaped = style.contains('\\');
-    let style = without_comments(style);
-    let style = css_text(&style);
+    let raw = without_comments(style);
+    let style = css_text(&raw);
     let lower = style.to_ascii_lowercase();
     let names = ["@import", "image-set(", "src("];
     if let Some(at) = names.iter().find_map(|name| lower.find(name)) {
@@ -481,7 +485,10 @@ fn css_address(style: &str) -> Option<String> {
     }
     // The address of a namespace, with its prefix or without, is a name.
     let ident = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-    // Escaped, the rule's own name would be a word of another rule.
+    // Where reading the escapes made such a rule, it is a word of another.
+    let raw = raw.to_ascii_lowercase();
+    let written = raw.matches("@namespace").count() - raw.matches("\\@namespace").count();
+    let escaped = lower.matches("@namespace").count() != written;
     let named: BTreeSet<usize> = lower
         .match_indices("@namespace")
         .filter(|_| !escaped)
@@ -1588,6 +1595,7 @@ mod tests {
             r#"<path only_selected="false"/>"#,
             "<style>@namespace svg url(http://www.w3.org/2000/svg); a { fill: red }</style>",
             "<style>@namespace url(http://www.w3.org/2000/svg);</style>",
+            r"<style>@namespace url(http://www.w3.org/2000/svg); .a\:b { x: y }</style>",
             "<style>/* see url(http://a.org) */ a { fill: red }</style>",
             r"<text>C:\temp &amp; more, url(http://a.org), &own;</text>",
             "<style>@font-face { src: url(data:font/woff2;base64,AAAA) }</style>",
@@ -1603,6 +1611,7 @@ mod tests {
             "<style>a { x: '/*'; fill: url(http://a.org/x); y: '*/' }</style>",
             "<style>/* a */ a { fill: url(http://a.org/x) }</style>",
             r#"<p style="list-style: \@namespace url(http://a.org/x)"/>"#,
+            r#"<p style="list-style: \40 namespace url(http://a.org/x)"/>"#,
             &format!(
                 "<style>a {{ x: url('h{}ttp://a.org/x') }}</style>",
                 "\\a ".repeat(3_000)
@@ -1655,7 +1664,11 @@ mod tests {
             ));
         }
         let mut packed = part("", &[]);
-        for (inner, ok) in [("<svg/>", false), ("\u{1}\0\0\0", true)] {
+        for (inner, ok) in [
+            ("<svg/>", false),
+            ("\u{1}\0\0\0", true),
+            ("\u{2}\0\t\0", true),
+        ] {
             let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
             std::io::Write::write_all(&mut zip, inner.as_bytes()).unwrap();
             packed.bytes = zip.finish().unwrap();
