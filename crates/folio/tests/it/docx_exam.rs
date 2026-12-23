@@ -524,6 +524,22 @@ fn word_hyphenates_what_folio_hyphenates() {
     );
 }
 
+/// A part's number is in Folio's line for Word, which hangs it, so that
+/// line may end inside a word that the PDF keeps whole: "resul-tant" in
+/// question 1 (c) (#1894).
+#[test]
+fn a_part_whose_number_word_hangs_does_not_hyphenate() {
+    let built = build(&project("acceptance"), "exam");
+    let paragraphs = paragraphs(built.document());
+    let part = (paragraphs.iter())
+        .find(|p| text_of(p).contains("relates the resultant force"))
+        .expect("the part's text");
+    assert_eq!(value(part, "pStyle").as_deref(), Some("Part"), "{part}");
+    let styles = built.part("word/styles.xml");
+    assert!(!style_of(styles, "Part").contains("suppressAutoHyphens"));
+    assert!(style_of(styles, "Question").contains("<w:suppressAutoHyphens/>"));
+}
+
 /// Each part's text keeps with its answer space in Word: the paragraph
 /// before the first ruled line of every answer keeps with the next, so a
 /// page break never falls between a part and its lines (#1072).
