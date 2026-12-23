@@ -102,6 +102,18 @@ pub struct InlineDrawing {
     pub drawing: shapes::Drawing,
     /// Its picture, at its size.
     pub fallback: Picture,
+    /// How far it is raised in its line ([`super::RunFormat::position`]).
+    pub position: Option<i32>,
+}
+
+impl InlineDrawing {
+    /// The format of its run.
+    fn format(&self) -> super::RunFormat {
+        super::RunFormat {
+            position: self.position,
+            ..super::RunFormat::default()
+        }
+    }
 }
 
 /// A position along one axis of the page.
@@ -591,6 +603,7 @@ impl Parts<'_> {
             shapes.height.max(0).to_string(),
         );
         w.start("w:r", &[]);
+        drawing.format().write(w, None);
         w.start("mc:AlternateContent", &[]);
         w.start(
             "mc:Choice",
@@ -786,7 +799,8 @@ fn write_boxed_paragraph(
 ) -> Result<(), Error> {
     w.start("w:p", &[]);
     write_paragraph_props(w, paragraph);
-    for inline in &paragraph.content {
+    let alone = super::body::alone_on_lines(&paragraph.content);
+    for (at, inline) in paragraph.content.iter().enumerate() {
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
@@ -803,13 +817,18 @@ fn write_boxed_paragraph(
             }
             // Word nests no text box in another, and a drawing's labels
             // are text boxes: in a text box, a drawing is its picture.
-            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback, None)?,
+            Inline::Drawing(drawing) => {
+                parts.inline_picture(w, &drawing.fallback, Some(&drawing.format()))?
+            }
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
                 write_run(w, &mark.text, &mark.format);
                 parts.run_logged(mark.text.clone(), mark.provenance);
             }
             Inline::Math(math) => {
+                if alone.contains(&at) {
+                    super::body::write_beside(w, math);
+                }
                 if let Some(text) = super::body::write_math(w, math) {
                     parts.run_logged(text, math.provenance);
                 }
@@ -856,9 +875,12 @@ impl shapes::Host for WordHost<'_, '_> {
         // Lines as tall as their text, which its box holds: at the
         // document's own line height, which may be taller, Word would not
         // show them.
-        paragraph.format.line = Some(LineHeight::AtLeast(20));
+        let line = u32::try_from(label.line / 635).unwrap_or(0).max(20);
+        paragraph.format.line = Some(LineHeight::AtLeast(line));
         paragraph.format.align = match align {
-            shapes::TextAlign::Start => None,
+            // Of a text on several lines, said: the document's own style may
+            // justify them.
+            shapes::TextAlign::Start => label.wraps.then_some(super::styles::Align::Start),
             shapes::TextAlign::Center => Some(super::styles::Align::Center),
             shapes::TextAlign::End => Some(super::styles::Align::End),
         };

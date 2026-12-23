@@ -180,6 +180,7 @@ mod tests {
                 vector: folio_math::layout::VectorStyle::default(),
                 line: None,
                 display: true,
+                enlarge: None,
                 paragraph: false,
                 provenance,
             }

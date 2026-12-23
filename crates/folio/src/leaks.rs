@@ -850,7 +850,12 @@ impl Measured {
                 folio_core::text::TextFlow::Block(child) => self.block(child, collected),
                 folio_core::text::TextFlow::Paragraph(index) => {
                     self.paragraphs.insert(*index);
-                    let anchors = collected.paragraphs.get(*index).map(|p| &p.notes);
+                    let paragraph = collected.paragraphs.get(*index);
+                    // The text of the box of a missing image, in no block.
+                    let boxes = paragraph.into_iter().flat_map(|p| &p.objects);
+                    let boxes = boxes.filter_map(|o| Some(o.placeholder.as_ref()?.paragraph));
+                    self.paragraphs.extend(boxes);
+                    let anchors = paragraph.map(|p| &p.notes);
                     for anchor in anchors.into_iter().flatten() {
                         if self.notes.insert(anchor.note)
                             && let Some(note) = collected.notes.get(anchor.note)
@@ -1060,6 +1065,10 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
         vector: math.settings.vector,
         line: None,
         display,
+        // As the DOCX writer has it: the size does not change the text.
+        enlarge: math
+            .display_style()
+            .then_some(folio_ooxml::omml::Enlarge::Word(20)),
         paragraph: display,
         provenance: folio_ooxml::provenance::ProvenanceId(0),
     };

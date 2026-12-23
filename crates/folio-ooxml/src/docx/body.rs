@@ -11,6 +11,7 @@ use super::styles::{BuiltinStyle, FontRef, ParagraphFormat, RunFormat};
 use super::tables::{RowMerge, Table};
 use crate::content::Picture;
 use crate::media::{Media, write_blip};
+use crate::omml::{Enlarge, RunSize};
 pub use crate::omml::{Math, PositionTab};
 use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceLog};
@@ -129,7 +130,8 @@ fn write_paragraph(
         Some(section) => (out.ending)(w, paragraph, section),
         None => write_paragraph_props(w, paragraph),
     }
-    for inline in &paragraph.content {
+    let alone = alone_on_lines(&paragraph.content);
+    for (at, inline) in paragraph.content.iter().enumerate() {
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
@@ -180,6 +182,9 @@ fn write_paragraph(
                 );
             }
             Inline::Math(math) => {
+                if alone.contains(&at) {
+                    write_beside(w, math);
+                }
                 if let Some(text) = write_math(w, math) {
                     out.log
                         .record(out.part, index, Emitted::Run(text), math.provenance);
@@ -381,7 +386,83 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         vert: None,
         ..math.format.clone()
     };
-    crate::omml::write_numbered(w, &math.math, &math.numbers, &|w, _| format.write(w, None))
+    // The larger parts of an inline formula in display style have a size
+    // of their own, which stays when the text's style changes (D-1333-3).
+    let base = match math.math.enlarge {
+        Some(Enlarge::Word(size)) => format.size.or(Some(size)),
+        _ => None,
+    };
+    crate::omml::write_numbered(
+        w,
+        &math.math,
+        &math.numbers,
+        &|w, look| match (look.size, base) {
+            (RunSize::Text, _) | (_, None) => format.write(w, None),
+            (size, Some(base)) => RunFormat {
+                // The largest type Word has: 1638pt.
+                size: Some(size.of(base).min(3276)),
+                ..format.clone()
+            }
+            .write(w, None),
+        },
+    )
+}
+
+/// Where in a paragraph's content each line starts that holds inline
+/// formulas and nothing else: the place of its first formula. Word sets
+/// such a formula as a display, at full size and centred, whatever the
+/// paragraph's alignment (measured, #1892). A line here ends at a line
+/// break or with the paragraph; what is anchored at the paragraph,
+/// bookmarks and comments are not on the line.
+pub(crate) fn alone_on_lines(content: &[Inline]) -> Vec<usize> {
+    let mut alone = Vec::new();
+    // The first formula of the line, and whether it holds anything else.
+    let (mut first, mut other) = (None, false);
+    for (at, inline) in content.iter().enumerate() {
+        match inline {
+            Inline::Math(math) if !math.paragraph && !math.display => {
+                first = first.or(Some(at));
+            }
+            Inline::Run(run) => {
+                for (i, line) in run.text.split('\n').enumerate() {
+                    if i > 0 {
+                        alone.extend(first.take().filter(|_| !other));
+                        other = false;
+                    }
+                    other |= !line.is_empty();
+                }
+            }
+            Inline::ClearBreak => {
+                alone.extend(first.take().filter(|_| !other));
+                other = false;
+            }
+            Inline::Field(field) => other |= !field.result.is_empty(),
+            Inline::Mark(_) | Inline::Anchored(_) => {}
+            Inline::Math(_)
+            | Inline::Picture(_)
+            | Inline::FormattedPicture(..)
+            | Inline::Drawing(_)
+            | Inline::Note(_)
+            | Inline::PositionTab(_) => other = true,
+        }
+    }
+    alone.extend(first.filter(|_| !other));
+    alone
+}
+
+/// Writes the zero-width space beside a formula that is alone on its line
+/// ([`alone_on_lines`]): text that shows nothing, which keeps the formula
+/// inline in Word (SPEC §8.3, D-1892-1). It is in the format of the text
+/// the formula stands in, less what would show.
+pub(crate) fn write_beside(w: &mut XmlWriter, math: &MathRun) {
+    let format = RunFormat {
+        shading: None,
+        border: None,
+        tracking: None,
+        vert: None,
+        ..math.format.clone()
+    };
+    write_run(w, "\u{200B}", &format);
 }
 
 /// The font Word sets equations in.

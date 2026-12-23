@@ -515,6 +515,7 @@ fn frame_of(
             behind,
             held_top: false,
             below_top: 0,
+            drawn_in: false,
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;

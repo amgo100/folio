@@ -26,6 +26,7 @@ fn options(font: MathFont) -> MathOptions {
         vector: folio_math::layout::VectorStyle::default(),
         number: folio_math::NumberFormat::POINT,
         display_style: false,
+        limits_beside: false,
     }
 }
 
@@ -55,6 +56,7 @@ fn inline_formulas_in_display_style_are_set_as_displays_and_break_alike() {
     let text = options(font("NewCMMath-Regular.otf"));
     let display = MathOptions {
         display_style: true,
+        limits_beside: false,
         ..text.clone()
     };
     let f = formula(r"x = \frac{a}{b} + \sum_{i=1}^n x_i");
