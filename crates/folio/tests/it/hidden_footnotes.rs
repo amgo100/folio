@@ -171,6 +171,33 @@ fn a_long_hidden_footnote_splits_as_the_shown_one_does() {
 }
 
 #[test]
+fn a_hidden_footnote_continued_on_another_master_splits_as_the_shown_one_does() {
+    // The space it keeps is that of its lines at each page's width (#1967).
+    let masters = "page.wide { page-size: A5 landscape; }\n\
+                   section.wide { break-before: page(wide); }\n\
+                   section.plain { break-before: page(default); }\n";
+    for words in [350, 420, 500] {
+        let text = format!(
+            "#section(class: \"wide\")[\nQno1 {}\n\n#figure(class: \"answer\")[ANSWERSECRET \
+             #footnote[NOTESECRET {}]]\n]\n\n#section(class: \"plain\")[\n{}]\n",
+            prose(20),
+            prose(words),
+            (2..40)
+                .map(|i| format!("Qno{i} {}\n\n", prose(14)))
+                .collect::<String>(),
+        );
+        let mut world = world(&text);
+        world
+            .set_source("styles/main.fsty", &format!("{PAGE}{masters}{STYLE}"))
+            .unwrap();
+        let exam = questions(&pages(&world, "exam"));
+        assert_eq!(exam, questions(&pages(&world, "markscheme")));
+        // The note leaves the second page less room than the third.
+        assert!(exam[1].len() < exam[2].len(), "{words}: {exam:?}");
+    }
+}
+
+#[test]
 fn the_leak_check_finds_nothing_in_the_paper() {
     let world = world(&paper(20, |_| true));
     let variant = Name::new("exam").unwrap();

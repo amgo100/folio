@@ -3,9 +3,9 @@
 //! A [`Math`] is written element by element from its [`Formula`], as the
 //! table in [`folio_math`]'s documentation maps each node, so that Word's
 //! and PowerPoint's equation editors can edit it: an inline formula as an
-//! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath` per line, or
-//! one `m:eqArr` where its lines align or are numbered, with the equation
-//! numbers of its lines after `#` in their rows ([`write_numbered`],
+//! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath`, its lines,
+//! where it has several, the rows of one `m:eqArr`, with the equation
+//! numbers of its lines after `#` in those rows ([`write_numbered`],
 //! [`write_display_numbered`]), as Word writes numbered equations: Word
 //! sets an `m:oMath` that shares its
 //! paragraph with text inline, so a number outside it would make a
@@ -283,7 +283,7 @@ pub fn past(formula: &Formula) -> Option<(f64, f64)> {
 }
 
 /// Whether a formula's lines align: it has several and alignment points
-/// in them, which OMML writes as one `m:eqArr`.
+/// in them, the `&` of an `m:eqArr`'s rows.
 pub fn aligned(formula: &Formula) -> bool {
     let lines = formula.lines();
     lines.len() > 1
@@ -446,6 +446,7 @@ pub fn write_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        array: false,
         pending: None,
         text: String::new(),
     };
@@ -465,13 +466,11 @@ pub fn write_numbered(
                 writer.eq_arr(lines.iter().map(|l| &l.row), aligned, numbers);
                 writer.w.end("m:oMath");
             }
-            None if aligned => writer.lines(lines.iter().map(|l| &l.row), true),
-            None if lines.is_empty() => writer.math(None, false),
-            None => {
-                for line in lines {
-                    writer.math(Some(&line.row), false);
-                }
-            }
+            // Several lines are one array, whose rows are centred where
+            // nothing aligns them: Word and PowerPoint set an `m:oMath` of
+            // each on one line (#1973).
+            None if lines.len() > 1 => writer.lines(lines.iter().map(|l| &l.row), aligned),
+            None => writer.math(one(0), false),
         }
         writer.w.end("m:oMathPara");
     } else {
@@ -519,6 +518,7 @@ pub fn write_display_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        array: true,
         pending: None,
         text: String::new(),
     };
@@ -595,6 +595,9 @@ struct Style {
 struct RunProps {
     sty: Option<Sty>,
     scr: Option<&'static str>,
+    /// In an `m:box`: an `&` or a `#` to show, which an `m:eqArr` would
+    /// read as a mark of its own. Word leaves out a literal one (`m:lit`).
+    boxed: bool,
     /// Normal text (`m:nor`): quoted text.
     nor: bool,
     /// Whether the math italicises it by default: a letter of a variable.
@@ -646,6 +649,8 @@ struct Writer<'a, 'w> {
     enlarge: Option<Enlarge>,
     level: Level,
     style: Style,
+    /// Whether the nodes written now are in an `m:eqArr`.
+    array: bool,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
     text: String,
@@ -719,6 +724,7 @@ impl Writer<'_, '_> {
         numbers: &[Option<LineNumber>],
     ) {
         self.flush();
+        let saved = std::mem::replace(&mut self.array, true);
         self.w.start("m:eqArr", &[]);
         if numbers.iter().any(Option::is_some) {
             // The distance to the number as Word sets it: the most the
@@ -739,6 +745,7 @@ impl Writer<'_, '_> {
             }
         }
         self.w.end("m:eqArr");
+        self.array = saved;
     }
 
     /// A `#` and an equation number after it, at the end of an
@@ -746,7 +753,7 @@ impl Writer<'_, '_> {
     /// that its spaces and punctuation stay as its pattern writes them.
     fn line_number(&mut self, number: &LineNumber) {
         self.flush();
-        self.atom("#", Kind::Plain);
+        self.atom("#", Kind::Mark);
         self.flush();
         if number.parts.is_empty() {
             // Its bookmark around it: OMML holds bookmarks among its runs
@@ -902,7 +909,7 @@ impl Writer<'_, '_> {
             Node::Differential(_) => self.atom("d", Kind::Upright),
             Node::AlignPoint(_) => {
                 if align {
-                    self.atom("&", Kind::Plain);
+                    self.atom("&", Kind::Mark);
                 }
             }
             Node::Frac(frac) => {
@@ -1123,14 +1130,17 @@ impl Writer<'_, '_> {
         if text.is_empty() {
             return;
         }
+        let boxed = self.array && kind != Kind::Mark && text.contains(['&', '#']);
         let props = match kind {
             Kind::Text => RunProps {
+                boxed,
                 sty: None,
                 scr: None,
                 nor: true,
                 letter: false,
             },
             _ => RunProps {
+                boxed,
                 sty: self.style.sty.or(match kind {
                     Kind::Upright => Some(Sty::Plain),
                     _ => None,
@@ -1156,6 +1166,10 @@ impl Writer<'_, '_> {
         let Some((props, text)) = self.pending.take() else {
             return;
         };
+        if props.boxed {
+            self.w.start("m:box", &[]);
+            self.w.start("m:e", &[]);
+        }
         self.w.start("m:r", &[]);
         if props.nor || props.sty.is_some() || props.scr.is_some() {
             self.w.start("m:rPr", &[]);
@@ -1187,6 +1201,10 @@ impl Writer<'_, '_> {
         self.w
             .text_element("m:t", &[("xml:space", "preserve")], &text);
         self.w.end("m:r");
+        if props.boxed {
+            self.w.end("m:e");
+            self.w.end("m:box");
+        }
         self.text.push_str(&text);
     }
 
@@ -1469,6 +1487,9 @@ enum Kind {
     Upright,
     /// Quoted text, as normal text.
     Text,
+    /// An `&` or a `#` that an `m:eqArr` reads: an alignment point, or the
+    /// start of a row's number.
+    Mark,
 }
 
 fn script(scr: &'static str) -> Style {

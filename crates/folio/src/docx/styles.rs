@@ -1127,6 +1127,10 @@ const FORMULA_REACH: (f64, f64) = (0.95, 0.222);
 /// The same of several lines, which Word sets as one array (measured).
 const ARRAY_REACH: (f64, f64) = (0.83, 0.0);
 
+/// The same of several lines that nothing aligns: without a mark in it, the
+/// first reaches less far (measured, #1973).
+const UNALIGNED_REACH: (f64, f64) = (0.75, 0.0);
+
 /// How far a display formula reaches.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Reach {
@@ -1137,6 +1141,8 @@ pub(super) struct Reach {
     pub(super) past: (f64, f64),
     /// Whether Word sets its lines as one array.
     pub(super) array: bool,
+    /// Whether they align.
+    pub(super) aligned: bool,
     /// From its first baseline to its last in Folio's layout, with how many
     /// lines come after the first, where they are of text's height.
     pub(super) span: Option<(Abs, usize)>,
@@ -1160,9 +1166,10 @@ impl FormulaLine {
         let above = above_formula(props, style);
         let signed = |length: Abs| (length.to_pt() * 20.0).round() as i32;
         let past = reach.map(|reach| {
-            let least = match reach.array {
-                true => ARRAY_REACH,
-                false => FORMULA_REACH,
+            let least = match (reach.array, reach.aligned) {
+                (true, true) => ARRAY_REACH,
+                (true, false) => UNALIGNED_REACH,
+                (false, _) => FORMULA_REACH,
             };
             // What Word's text needs, or as much further than Folio's as its
             // kind reaches.

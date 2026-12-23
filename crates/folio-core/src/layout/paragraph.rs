@@ -39,6 +39,11 @@ pub struct ParagraphStyle {
     /// asked for by the layout of a container's region, never by a style
     /// (SPEC §13.2, D-1344-2).
     pub looser: bool,
+    /// Where in its text its lines start, for the rest of a footnote's
+    /// paragraph broken again on a page of another width: at the break that
+    /// ended the page before (SPEC §7.8, D-1967-1). Asked for by the page
+    /// builder, never by a style.
+    pub from: Option<usize>,
 }
 
 /// Markers that hang in a gutter before a paragraph's first line (SPEC
@@ -376,7 +381,10 @@ pub fn layout_paragraph(
         input.segments.len() >= input.shaped.paragraph.segments.len(),
         "every segment of a paragraph needs its metrics"
     );
-    let prepared = Prepared::new(input);
+    let mut prepared = Prepared::new(input);
+    if let Some(from) = input.style.from {
+        prepared.start_at(from);
+    }
     let params = Params {
         justify: input.style.justify,
         indent: input.style.indent.to_pt(),
@@ -765,6 +773,17 @@ impl Prepared {
         Self {
             breakable: Breakable { start, candidates },
             rtl: shaped.level % 2 == 1,
+        }
+    }
+
+    /// Leaves out the text before byte `from`, a break of its lines: they
+    /// start there as the line after that break does, with a hyphen it
+    /// repeats.
+    fn start_at(&mut self, from: usize) {
+        let candidates = &mut self.breakable.candidates;
+        let past = candidates.partition_point(|c| c.offset <= from);
+        if let Some(start) = candidates.drain(..past).next_back() {
+            self.breakable.start = start;
         }
     }
 

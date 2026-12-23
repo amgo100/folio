@@ -2543,6 +2543,7 @@ impl<'a> Cx<'a> {
             below,
             past: past.unwrap_or_default(),
             array: !split && lines > 1,
+            aligned: folio_ooxml::omml::aligned(formula),
             // Only lines of text alone are known to stand as far apart in
             // Word as its text's do.
             span: (past.is_none() && !split).then(|| (last - first, lines.saturating_sub(1))),
