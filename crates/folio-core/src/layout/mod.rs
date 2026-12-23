@@ -800,8 +800,9 @@ impl PlacedPicture {
     pub fn resize(&mut self, size: folio_component::Size, mut line: Abs) {
         self.raise = self.raise_at(size.height);
         // A block narrower than the body keeps the width layout gives it, or
-        // grew as the image did: the picture never leaves it, though a wider
-        // page may have had more room for it.
+        // grew as the image did, so that the picture stays in it on a wider
+        // page. A block that is a share of a narrower one counts as wider
+        // than it is.
         let (slot, page) = self.slot;
         if slot < page {
             let grown = size.width.to_pt() / self.metrics.width.to_pt().max(f64::MIN_POSITIVE);
