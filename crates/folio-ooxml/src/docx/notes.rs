@@ -206,6 +206,80 @@ impl NoteNumbering {
     }
 }
 
+/// The line above the footnotes of a page, for the whole document, in
+/// twentieths of a point (D-1925-1). Word draws it on a line of text of its
+/// own, whose paragraph would follow `Normal` in what it does not say.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct NoteSeparator {
+    /// How much room it takes between the text and the notes.
+    pub height: u32,
+    /// How far below the top of that room it stands, as far as the room
+    /// goes.
+    pub rule: u32,
+    /// Whether it starts at the right of the text, not at the left.
+    pub right: bool,
+    /// How much shorter than the text it is, `None` for as long as Word
+    /// draws it: two inches, and across the text above a note that goes on
+    /// from the page before.
+    pub inset: Option<u32>,
+}
+
+impl Default for NoteSeparator {
+    /// Folio's distances, as long as Word draws it.
+    fn default() -> Self {
+        Self {
+            height: 180,
+            rule: 120,
+            right: false,
+            inset: None,
+        }
+    }
+}
+
+impl NoteSeparator {
+    /// The height of the line of text Word draws it on.
+    const LINE: u32 = 20;
+
+    /// Writes the paragraph of `mark`, Word's separator.
+    fn write(&self, w: &mut XmlWriter, mark: &str) {
+        let line = Self::LINE.to_string();
+        let room = self.height.saturating_sub(Self::LINE);
+        let before = self.rule.saturating_sub(Self::LINE).min(room);
+        let after = (room - before).to_string();
+        let before = before.to_string();
+        let inset = self.inset.unwrap_or(0).to_string();
+        let (left, right, side) = match self.right {
+            true => (inset.as_str(), "0", "right"),
+            false => ("0", inset.as_str(), "left"),
+        };
+        w.start("w:p", &[]);
+        w.start("w:pPr", &[]);
+        w.empty(
+            "w:spacing",
+            &[
+                ("w:before", &before),
+                ("w:after", &after),
+                ("w:line", &line),
+                ("w:lineRule", "exact"),
+            ],
+        );
+        w.empty(
+            "w:ind",
+            &[("w:left", left), ("w:right", right), ("w:firstLine", "0")],
+        );
+        w.empty("w:jc", &[("w:val", side)]);
+        w.end("w:pPr");
+        w.start("w:r", &[]);
+        w.start("w:rPr", &[]);
+        w.empty("w:sz", &[("w:val", "2")]);
+        w.empty("w:szCs", &[("w:val", "2")]);
+        w.end("w:rPr");
+        w.empty(mark, &[]);
+        w.end("w:r");
+        w.end("w:p");
+    }
+}
+
 /// Word's footnote reference character style: raised, as Word defines it.
 pub fn reference_style() -> ParagraphStyle {
     let mut style = ParagraphStyle::character(REFERENCE_STYLE, "footnote reference");
@@ -213,13 +287,14 @@ pub fn reference_style() -> ParagraphStyle {
     style
 }
 
-/// Adds the footnotes part and its relationship from the document, its
-/// pictures to `media` and what it holds to the provenance log. Nothing
+/// Adds the footnotes part, with `separator` above the notes of a page, and
+/// its relationship from the document, its pictures to `media` and what it holds to the provenance log. Nothing
 /// where there are no footnotes.
 pub(crate) fn add_part(
     pkg: &mut Package,
     document: PartId,
     footnotes: &[Footnote],
+    separator: &NoteSeparator,
     media: &mut Media,
     drawing_id: &mut u32,
     log: &mut ProvenanceLog,
@@ -247,17 +322,7 @@ pub(crate) fn add_part(
         ("continuationSeparator", "0", "w:continuationSeparator"),
     ] {
         w.start("w:footnote", &[("w:type", kind), ("w:id", id)]);
-        w.start("w:p", &[]);
-        w.start("w:pPr", &[]);
-        w.empty(
-            "w:spacing",
-            &[("w:after", "0"), ("w:line", "240"), ("w:lineRule", "auto")],
-        );
-        w.end("w:pPr");
-        w.start("w:r", &[]);
-        w.empty(mark, &[]);
-        w.end("w:r");
-        w.end("w:p");
+        separator.write(&mut w, mark);
         w.end("w:footnote");
     }
     let mut out = body::Out {

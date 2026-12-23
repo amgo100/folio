@@ -904,3 +904,68 @@ fn a_note_the_project_declares_is_a_text_box_in_the_margin() {
     let boxed = &document[document.find("<w:txbxContent>").unwrap()..];
     assert!(boxed.contains(">In the margin.</w:t>"), "{boxed}");
 }
+
+/// The paragraph properties of the line above the footnotes.
+fn separator(parts: &[(String, String)]) -> &str {
+    let xml = part(parts, "word/footnotes.xml");
+    let start = xml.find(r#"w:type="separator""#).unwrap();
+    let xml = &xml[start..];
+    &xml[xml.find("<w:pPr>").unwrap()..xml.find("</w:pPr>").unwrap()]
+}
+
+/// The value of attribute `name` of a paragraph property.
+fn property<'a>(properties: &'a str, name: &str) -> &'a str {
+    let tags = properties.match_indices('<').map(|(at, _)| at);
+    tags.map(|at| &properties[at..])
+        .find_map(|tag| attr(tag, name))
+        .unwrap()
+}
+
+/// The room a paragraph of one exact line takes, in twentieths of a point.
+fn room(properties: &str) -> i64 {
+    ["w:before", "w:after", "w:line"]
+        .iter()
+        .map(|name| property(properties, name).parse::<i64>().unwrap())
+        .sum()
+}
+
+#[test]
+fn the_line_above_footnotes_stands_where_the_pdf_has_it() {
+    let text = "A period.#footnote[Galileo noticed it.]\n";
+    // Text at the right makes a `Normal` at the right (#1925).
+    let end = "page { page-size: 200mm 200mm; margin-inner: 25mm; margin-outer: 25mm; \
+               margin-column: none; }\n\
+               paragraph { align: end; }\n";
+    let (parts, _) = compile(&world(end, text));
+    let line = separator(&parts);
+    assert!(line.contains(r#"<w:jc w:val="left"/>"#), "{line}");
+    // A third of the 150 mm between the margins.
+    let inset: i64 = property(line, "w:right").parse().unwrap();
+    assert!((inset - 5669).abs() <= 2, "{line}");
+    // 9pt less what Word sets above the note's first line and Folio does
+    // not: the leading, less how far the raised marker reaches above the
+    // text.
+    let height = room(line);
+    assert!((80..180).contains(&height), "{line}");
+    // More leading leaves less room.
+    let loose = format!("{end}footnote paragraph {{ leading: 0.8em; }}\n");
+    let (parts, _) = compile(&world(&loose, text));
+    assert!(room(separator(&parts)) < height);
+
+    // At the side the language of the first note starts at.
+    let arabic = format!("{end}doc {{ lang: \"ar\"; }}\n");
+    let (parts, _) = compile(&world(&arabic, text));
+    let line = separator(&parts);
+    assert!(line.contains(r#"<w:jc w:val="right"/>"#), "{line}");
+    assert_eq!(property(line, "w:left").parse(), Ok(inset), "{line}");
+}
+
+#[test]
+fn the_line_above_footnotes_is_words_own_length_where_widths_differ() {
+    let styles = "page.wide { page-size: 297mm 210mm; }\n\
+                  heading { break-before: page(wide); }\n";
+    let text = "A period.#footnote[Galileo noticed it.]\n\n= Wide\n\nText.\n";
+    let (parts, messages) = compile(&world(styles, text));
+    let line = separator(&parts);
+    assert_eq!(property(line, "w:right"), "0", "{line} {messages:?}");
+}
