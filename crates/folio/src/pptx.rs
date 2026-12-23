@@ -233,7 +233,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         hiding: 0,
         grouping: false,
         row_cells: None,
-        spaces_in: None,
+        marks_in: None,
         draws_inner: false,
         in_cell: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
@@ -5668,9 +5668,9 @@ struct Cx<'a> {
     /// text box of its own, set in its cell (#1689): the cells' locations
     /// and text.
     row_cells: Option<Vec<(Location, HeaderText)>>,
-    /// In a header that draws boxes inside it, the spaces met in the text
-    /// being written ([`HeaderText::spaces`]).
-    spaces_in: Option<Vec<(usize, SpaceId)>>,
+    /// In a header that draws boxes inside it, where the blocks met in the
+    /// text being written start and end ([`HeaderText::marks`]).
+    marks_in: Option<Vec<(usize, Mark)>>,
     /// Whether what is written stands in a header that draws the boxes in
     /// it.
     draws_inner: bool,
@@ -6621,58 +6621,88 @@ impl Backdrop {
 /// it, as the parts of an element share its location.
 type Step = (Location, usize);
 
-/// Names a space (SPEC §6.3): its block's location and part.
-type SpaceId = (Location, Option<crate::Name>);
+/// Tells the blocks of a header apart while it is written: a block's
+/// address, as the nodes of a template can share location and part.
+type BlockId = usize;
 
-/// A box that a block inside a header draws.
+/// Where a block of a header starts or ends in its text.
+#[derive(Debug, Copy, Clone)]
+enum Mark {
+    Start(BlockId),
+    End(BlockId),
+}
+
+/// A box that a block inside a header draws, or, with a bare look, keeps
+/// the space of while the block is hidden.
 struct InnerBox {
     /// The way down to the block from the header ([`nested_box`]).
     path: Vec<Step>,
     look: Look,
-    /// Its name if it is a space, which holds no text.
-    space: Option<SpaceId>,
+    block: BlockId,
 }
 
 /// The text of a header, or of a cell of its row.
 #[derive(Default)]
 struct HeaderText {
     body: TextBody,
-    /// The spaces among its paragraphs (SPEC §6.3), each with how many
+    /// Where its blocks start and end, in order, each with how many
     /// paragraphs stand before it.
-    spaces: Vec<(usize, SpaceId)>,
+    marks: Vec<(usize, Mark)>,
+}
+
+/// A piece of a [`HeaderText`].
+struct TextPiece {
+    text: TextBody,
+    /// The innermost box it stands in, by its number.
+    inside: Option<usize>,
+    /// The box in there that it stands below.
+    below: Option<usize>,
 }
 
 impl HeaderText {
-    /// The text in the pieces its spaces divide it into, each but the first
-    /// with the foot of the space above it, which `foot` gives for those
-    /// drawn as boxes.
-    fn pieces(self, foot: impl Fn(&SpaceId) -> Option<i64>) -> Vec<(TextBody, Option<i64>)> {
-        let empty = TextBody {
-            paragraphs: Vec::new(),
-            ..self.body.clone()
-        };
-        let mut pieces = vec![(self.body, None)];
+    /// The text in the pieces that the boxes in it divide it into; `boxed`
+    /// gives the number of a block's box, if it draws one.
+    fn pieces(self, boxed: impl Fn(BlockId) -> Option<usize>) -> Vec<TextPiece> {
+        let mut text = self.body;
+        let mut pieces = Vec::new();
+        let mut around = Vec::new();
+        let mut below = None;
         let mut before = 0;
-        for (at, space) in self.spaces {
-            let Some(foot) = foot(&space) else {
+        for (at, mark) in self.marks {
+            let (Mark::Start(block) | Mark::End(block)) = mark;
+            let Some(number) = boxed(block) else {
                 continue;
             };
-            let Some((last, _)) = pieces.last_mut() else {
-                break;
-            };
-            let at_last = at.saturating_sub(before).min(last.paragraphs.len());
-            let paragraphs = last.paragraphs.split_off(at_last);
+            let rest =
+                (text.paragraphs).split_off(at.saturating_sub(before).min(text.paragraphs.len()));
             before = at;
-            pieces.push((
-                TextBody {
-                    paragraphs,
-                    ..empty.clone()
-                },
-                Some(foot),
-            ));
+            let rest = TextBody {
+                paragraphs: rest,
+                ..text.clone()
+            };
+            pieces.push(TextPiece {
+                text: std::mem::replace(&mut text, rest),
+                inside: around.last().copied(),
+                below,
+            });
+            below = match mark {
+                Mark::Start(_) => {
+                    around.push(number);
+                    None
+                }
+                Mark::End(_) => {
+                    around.pop();
+                    Some(number)
+                }
+            };
         }
+        pieces.push(TextPiece {
+            text,
+            inside: None,
+            below,
+        });
         if pieces.len() > 1 {
-            pieces.retain(|(text, _)| !text.paragraphs.is_empty());
+            pieces.retain(|piece| !piece.text.paragraphs.is_empty());
         }
         pieces
     }
@@ -6811,6 +6841,20 @@ impl Look {
         let side = Abs::pt(w.min(h).max(0.0));
         let r = self.radius.map(|r| r.resolve(side).to_pt());
         folio_draw::fit_radii(w, h, r)
+    }
+
+    /// Whether it has a fill or a border.
+    fn draws(&self) -> bool {
+        self.fill.is_some() || self.borders.iter().any(Option::is_some)
+    }
+
+    /// The look without its fill and borders.
+    fn bare(&self) -> Self {
+        Self {
+            fill: None,
+            borders: [None; 4],
+            ..self.clone()
+        }
     }
 
     /// A panel of this look at `frame`, with its text, which starts
@@ -7395,6 +7439,27 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
         lists: bool,
     ) {
+        if let Some(marks) = &mut self.marks_in {
+            marks.push((body.paragraphs.len(), Mark::Start(block_id(block))));
+        }
+        self.block_content(block, base, fonts, depth, body, free, lists);
+        if let Some(marks) = &mut self.marks_in {
+            marks.push((body.paragraphs.len(), Mark::End(block_id(block))));
+        }
+    }
+
+    /// [`Self::block`], but for its marks in a header.
+    #[allow(clippy::too_many_arguments)]
+    fn block_content(
+        &mut self,
+        block: &'a TextBlock,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+        depth: u8,
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
+        lists: bool,
+    ) {
         // What the step being written shows of the block (SPEC §10.1):
         // nothing, or its space without its content.
         let hides = block.part.is_none()
@@ -7463,10 +7528,6 @@ impl<'a> Cx<'a> {
         {
             return;
         }
-        if self.spaces_in.is_some() && self.space_of(block) == Some(SpaceKind::Sized) {
-            let at = (body.paragraphs.len(), space_id(block));
-            self.spaces_in.get_or_insert_default().push(at);
-        }
         if self.grouping && is_row(block) && self.row_cells.is_some() {
             // A header's row: each cell's text by itself, set in its cell.
             for child in &block.children {
@@ -7474,12 +7535,12 @@ impl<'a> Cx<'a> {
                     continue;
                 };
                 let mut cell_body = TextBody::default();
-                let outer = self.spaces_in.replace(Vec::new());
+                let outer = self.marks_in.replace(Vec::new());
                 self.block(cell, base, fonts, depth, &mut cell_body, free, lists);
-                let spaces = std::mem::replace(&mut self.spaces_in, outer).unwrap_or_default();
+                let marks = std::mem::replace(&mut self.marks_in, outer).unwrap_or_default();
                 if let Some(cells) = &mut self.row_cells {
                     let body = cell_body;
-                    cells.push((cell.location, HeaderText { body, spaces }));
+                    cells.push((cell.location, HeaderText { body, marks }));
                 }
             }
             return;
@@ -7548,13 +7609,13 @@ impl<'a> Cx<'a> {
         let placed = free.len();
         if !left_out && let Some(TableRole::Grid { header_rows }) = &block.table {
             // Its cells are no text of the header it stands in.
-            let header = (self.spaces_in.take(), self.row_cells.take());
+            let header = (self.marks_in.take(), self.row_cells.take());
             // As shapes, where a table cannot hold it (SPEC §11.3).
             if self.hiding == 0
                 && let Some(holds) = self.as_shapes(block)
             {
                 self.grid_shapes(block, *header_rows, holds, fonts, free);
-                (self.spaces_in, self.row_cells) = header;
+                (self.marks_in, self.row_cells) = header;
                 if in_margin {
                     self.beside
                         .extend(free[placed..].iter().map(|f| f.location));
@@ -7575,7 +7636,7 @@ impl<'a> Cx<'a> {
                     kind: FreeKind::Table(table, cells),
                 });
             }
-            (self.spaces_in, self.row_cells) = header;
+            (self.marks_in, self.row_cells) = header;
             return;
         }
         if left_out {
@@ -8696,6 +8757,7 @@ impl<'a> Cx<'a> {
                 header,
                 &mut vec![(header.location, 0)],
                 header_under,
+                true,
                 &mut inner,
             );
         }
@@ -8731,13 +8793,12 @@ impl<'a> Cx<'a> {
                     let outer =
                         std::mem::replace(&mut self.row_cells, (!inner.is_empty()).then(Vec::new));
                     let around =
-                        std::mem::replace(&mut self.spaces_in, (!inner.is_empty()).then(Vec::new));
+                        std::mem::replace(&mut self.marks_in, (!inner.is_empty()).then(Vec::new));
                     let draws = std::mem::replace(&mut self.draws_inner, !inner.is_empty());
                     let before = self.grouped.as_ref().map_or(0, Vec::len);
                     self.block(b, &base, fonts, 0, &mut head.body, free, true);
                     self.draws_inner = draws;
-                    head.spaces =
-                        std::mem::replace(&mut self.spaces_in, around).unwrap_or_default();
+                    head.marks = std::mem::replace(&mut self.marks_in, around).unwrap_or_default();
                     if let Some(grouped) = &mut self.grouped {
                         head_owner = grouped.get(before).copied();
                         grouped.truncate(before);
@@ -8817,6 +8878,7 @@ impl<'a> Cx<'a> {
         block: &TextBlock,
         path: &mut Vec<Step>,
         under: Rgb,
+        seen: bool,
         out: &mut Vec<InnerBox>,
     ) {
         for (i, child) in block.children.iter().enumerate() {
@@ -8827,26 +8889,36 @@ impl<'a> Cx<'a> {
             // as a picture, which shows its own box. A block that `space`
             // keeps shows its box without its content (#1813).
             let space = self.space_of(b);
-            let away = (b.part.is_none() && !matches!(self.shown(b.location), Shown::Visible(_)))
+            let shown = match b.part {
+                None => self.shown(b.location),
+                Some(_) => Shown::Visible(None),
+            };
+            let away = matches!(shown, Shown::Absent)
                 || (b.part.is_none() && self.skip.contains(&b.location))
-                || space.is_some_and(|kind| kind != SpaceKind::Sized);
+                || space == Some(SpaceKind::Measure);
             if away {
                 continue;
             }
+            // One that is hidden with its space kept divides the text as it
+            // does where it is shown, and draws nothing.
+            let seen = seen && !matches!(shown, Shown::Hidden) && space != Some(SpaceKind::Hidden);
             let look = self.look_of(b, under);
             path.push(self.step(block, i, b));
-            if look.fill.is_some() || look.borders.iter().any(Option::is_some) {
+            if look.draws() {
                 out.push(InnerBox {
                     path: path.clone(),
-                    look: look.clone(),
-                    space: space.is_some().then(|| space_id(b)),
+                    look: match seen {
+                        true => look.clone(),
+                        false => look.bare(),
+                    },
+                    block: block_id(b),
                 });
             }
             let under = match look.fill {
                 Some(Color::Rgb(rgb)) => rgb,
                 _ => under,
             };
-            self.inner_looks(b, path, under, out);
+            self.inner_looks(b, path, under, seen, out);
             path.pop();
         }
     }
@@ -9062,6 +9134,7 @@ impl<'a> Cx<'a> {
                     let pending = self.pending.take();
                     let owners = self.owners.take();
                     let grouped = self.grouped.take();
+                    let header = (self.marks_in.take(), self.row_cells.take());
                     let columns = rows.iter().map(|r| r.len()).max().unwrap_or(0).max(1);
                     let mut table_rows = Vec::with_capacity(rows.len());
                     for row in rows {
@@ -9105,6 +9178,7 @@ impl<'a> Cx<'a> {
                     self.pending = pending;
                     self.owners = owners;
                     self.grouped = grouped;
+                    (self.marks_in, self.row_cells) = header;
                 }
                 ExportBlock::Image { image, alt } => {
                     // Read and checked as a document's own image is.
@@ -11159,11 +11233,6 @@ fn place(
                         .into_iter()
                         .filter_map(|inner| found(&inner.path).map(|at| (inner, at)))
                         .collect();
-                    let bare = |look: &Look| Look {
-                        fill: None,
-                        borders: [None; 4],
-                        ..look.clone()
-                    };
                     if boxed.is_empty() && cells.is_empty() {
                         let above = top.and_then(|top| inside(top, header_frame));
                         panels.push(head_look.panel(header_frame, above, head.body, &mut lines));
@@ -11174,7 +11243,7 @@ fn place(
                             TextBody::default(),
                             &mut lines,
                         ));
-                        for (inner, at) in &boxed {
+                        for (inner, at) in boxed.iter().filter(|(inner, _)| inner.look.draws()) {
                             panels.push(inner.look.panel(
                                 *at,
                                 None,
@@ -11182,65 +11251,47 @@ fn place(
                                 &mut lines,
                             ));
                         }
-                        // Text below a space starts below its box.
-                        let foot = |space: &SpaceId| {
-                            let (_, at) = boxed
-                                .iter()
-                                .find(|(inner, _)| inner.space.as_ref() == Some(space))?;
-                            Some(at.y + at.height)
+                        // The text of a box in it, inside the box's padding;
+                        // text below a box starts at the box's foot.
+                        let number =
+                            |block| boxed.iter().position(|(inner, _)| inner.block == block);
+                        let set = |piece: &TextPiece, own: &(Frame, Look)| {
+                            let (at, look) = match piece.inside.and_then(|i| boxed.get(i)) {
+                                Some((inner, at)) => (*at, inner.look.bare()),
+                                None => own.clone(),
+                            };
+                            let below = piece.below.and_then(|i| boxed.get(i));
+                            (at, look, below.map(|(_, at)| at.y + at.height))
                         };
+                        let own = (header_frame, head_look.bare());
                         // Not that of a row's cell, which stands by itself.
                         let first = top.filter(|_| keeps_space && cells.is_empty());
-                        for (i, (text, foot)) in head.pieces(foot).into_iter().enumerate() {
-                            if text.paragraphs.is_empty() {
+                        for (i, piece) in head.pieces(number).into_iter().enumerate() {
+                            if piece.text.paragraphs.is_empty() {
                                 continue;
                             }
+                            let (at, look, foot) = set(&piece, &own);
                             // The first line where layout sets it.
                             let start = match foot {
                                 Some(foot) => {
                                     Some(top.filter(|top| i == 0 && *top > foot).unwrap_or(foot))
                                 }
-                                None => first,
+                                None => first.filter(|_| i == 0),
                             };
-                            let above = start.and_then(|start| inside(start, header_frame));
-                            panels.push(bare(&head_look).panel(
-                                header_frame,
-                                above,
-                                text,
-                                &mut lines,
-                            ));
+                            let above = start.and_then(|start| inside(start, at));
+                            panels.push(look.panel(at, above, piece.text, &mut lines));
                         }
-                        // Each cell's text in the one box it draws, inside that
-                        // box's padding, else in the cell; where layout has no
-                        // box for the cell, in the header's.
+                        // Each cell's other text in the cell; where layout
+                        // has no box for the cell, in the header's.
                         for (path, text) in cells {
-                            let mut within = boxed.iter().filter(|(inner, _)| {
-                                inner.space.is_none() && inner.path.starts_with(&path)
-                            });
-                            let one = match (within.next(), within.next()) {
-                                (Some(only), None) => Some(only),
-                                _ => None,
-                            };
                             let own = match found(&path) {
                                 Some(at) => (at, Look::default()),
-                                None => (header_frame, bare(&head_look)),
+                                None => own.clone(),
                             };
-                            // Of text that spaces divide, only what stands
-                            // between the same spaces as that box is in it.
-                            let pieces = text.pieces(foot);
-                            let feet: Vec<_> = pieces.iter().map(|(_, foot)| *foot).collect();
-                            for (i, (text, foot)) in pieces.into_iter().enumerate() {
-                                let next = feet.get(i + 1).copied().flatten();
-                                let beside = one.filter(|(_, at)| {
-                                    foot.is_none_or(|foot| at.y + at.height > foot)
-                                        && next.is_none_or(|next| at.y < next)
-                                });
-                                let (at, look) = match beside {
-                                    Some((inner, at)) => (*at, bare(&inner.look)),
-                                    None => own.clone(),
-                                };
+                            for piece in text.pieces(number) {
+                                let (at, look, foot) = set(&piece, &own);
                                 let above = foot.and_then(|foot| inside(foot, at));
-                                panels.push(look.panel(at, above, text, &mut lines));
+                                panels.push(look.panel(at, above, piece.text, &mut lines));
                             }
                         }
                     }
@@ -11317,9 +11368,9 @@ fn is_row(block: &TextBlock) -> bool {
         && block.part.as_ref().is_some_and(|p| p.as_str() == "row")
 }
 
-/// The name of the space that `block` keeps.
-fn space_id(block: &TextBlock) -> SpaceId {
-    (block.location, block.part.clone())
+/// What tells `block` apart from the others of its header.
+fn block_id(block: &TextBlock) -> BlockId {
+    std::ptr::from_ref(block).addr()
 }
 
 /// The box of the block that `path` ends at inside `fragment`, from its

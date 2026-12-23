@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 20:18:47.460944899 +0000
++++ b/Cargo.toml	2026-12-23 02:57:54.508418162 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 20:18:47.457655142 +0000
-@@ -0,0 +1,59 @@
++++ b/FOLIO.md	2026-12-23 02:57:54.508441221 +0000
+@@ -0,0 +1,82 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -71,14 +71,71 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  turns it (#708, D-708-1). `src/writer.rs` writes such a JPEG with its
 +  orientation set to 1, as the group that holds it already turns it, so
 +  that a reader that honours Exif data (a browser) does not turn it again.
++- `src/parser/folio_work.rs` (new), `src/parser/mod.rs`,
++  `src/parser/converter.rs`, `src/parser/mask.rs`, `src/parser/clippath.rs`,
++  `src/parser/paint_server.rs`, `src/parser/filter.rs`,
++  `src/parser/marker.rs`, `src/parser/style.rs`, `src/parser/switch.rs`,
++  `src/parser/text.rs`, `src/parser/units.rs`, `src/parser/svgtree/mod.rs`,
++  `src/parser/svgtree/parse.rs`, `src/text/flatten.rs`: limits on what
++  reading a drawing takes, as its masks, patterns, clip paths, filters and
++  markers can use each other (Folio's SPEC §14.3, D-1814-1). A meter of the
++  thread, shared with the drawings nested in the one read, counts the
++  elements converted again for each shape that uses them, the paint servers
++  copied for each, the steps of the searches for circles and along `href`
++  chains, the children left out, the style rules tried for each element and
++  the elements a selector is tried from (#1846), the lists that shapes and
++  texts inherit, and how deep the parts and nested drawings are inside each
++  other: a circle of three or more overflowed the stack. Past a limit
++  nothing more is converted, and the drawing is `Error::TooMuchWork`. A COLR
++  glyph's drawing has limits of its
++  own and a meter of its own. A compressed drawing decompresses to at most
++  256 MiB.
++- `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
++  collect its paint servers, clip paths, masks and filters) visit what
++  several nodes share once, and look up what they found by address, with the
++  same result (#1814).
 +- `Cargo.toml`: depends on `libm`.
 +
 +The whole change is `third_party/patches/usvg.patch` in Folio's repository;
 +`scripts/patch-third-party.sh` rebuilds this directory from the release and
 +the patch, and `third_party/README.md` says how to move to a new release.
+diff -ruN a/src/parser/clippath.rs b/src/parser/clippath.rs
+--- a/src/parser/clippath.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/clippath.rs	2026-12-23 02:57:54.508726805 +0000
+@@ -4,7 +4,7 @@
+ use std::str::FromStr;
+ use std::sync::Arc;
+ 
+-use super::converter;
++use super::{converter, folio_work};
+ use super::svgtree::{AId, EId, SvgNode};
+ use crate::{ClipPath, Group, NonEmptyString, NonZeroRect, Transform, Units};
+ 
+@@ -38,6 +38,12 @@
+         }
+     }
+ 
++    // Folio: within limits (#1814).
++    let _inside = folio_work::inside(folio_work::LINK)?;
++    if !folio_work::element(&node) {
++        return None;
++    }
++
+     if units == Units::ObjectBoundingBox {
+         let object_bbox = match object_bbox {
+             Some(v) => v,
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-11-30 20:18:47.458531675 +0000
++++ b/src/parser/converter.rs	2026-12-23 02:57:54.508746559 +0000
+@@ -17,7 +17,7 @@
+ 
+ use super::svgtree::{self, AId, EId, FromValue, SvgNode};
+ use super::units::{self, convert_length};
+-use super::{Error, Options, marker};
++use super::{Error, Options, folio_work, marker};
+ #[cfg(feature = "text")]
+ use crate::flatten::BitmapImage;
+ use crate::parser::paint_server::process_paint;
 @@ -52,13 +52,25 @@
      #[cfg(feature = "text")]
      cache_outline: HashMap<(ID, GlyphId), Option<tiny_skia_path::Path>>,
@@ -239,10 +296,116 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
  
      for node in svg_doc.descendants() {
          if let Some(tag) = node.tag_name() {
+@@ -448,9 +557,9 @@
+         &mut cache,
+     );
+     tree.collect_paint_servers();
+-    tree.root.collect_clip_paths(&mut tree.clip_paths);
+-    tree.root.collect_masks(&mut tree.masks);
+-    tree.root.collect_filters(&mut tree.filters);
++    tree.root.collect_clip_paths(&mut tree.clip_paths, &mut Default::default());
++    tree.root.collect_masks(&mut tree.masks, &mut Default::default());
++    tree.root.collect_filters(&mut tree.filters, &mut Default::default());
+     tree.root.calculate_bounding_boxes();
+ 
+     // The fontdb might have been mutated and we want to apply these changes to
+@@ -575,6 +684,11 @@
+ 
+ #[inline(never)]
+ pub(crate) fn convert_element(node: SvgNode, state: &State, cache: &mut Cache, parent: &mut Group) {
++    // Folio: a child that is left out takes time too (#1814).
++    if !folio_work::step(1) {
++        return;
++    }
++
+     let tag_name = match node.tag_name() {
+         Some(v) => v,
+         None => return,
+@@ -588,6 +702,17 @@
+         return;
+     }
+ 
++    // Folio: within limits (#1814); a text with all that is in it, as its
++    // spans are not converted as elements.
++    let counted = if tag_name == EId::Text {
++        folio_work::whole(&node)
++    } else {
++        folio_work::element(&node)
++    };
++    let Some(_inside) = counted.then(|| folio_work::inside(1)).flatten() else {
++        return;
++    };
++
+     if tag_name == EId::Use {
+         super::use_node::convert(node, state, cache, parent);
+         return;
+@@ -661,6 +786,11 @@
+     parent: &mut Group,
+ ) {
+     for node in clip_node.children() {
++        // Folio: a child that is left out takes time too (#1814).
++        if !folio_work::step(1) {
++            return;
++        }
++
+         let tag_name = match node.tag_name() {
+             Some(v) => v,
+             None => continue,
+@@ -674,6 +804,16 @@
+             continue;
+         }
+ 
++        // Folio: within limits (#1814).
++        let counted = if tag_name == EId::Text {
++            folio_work::whole(&node)
++        } else {
++            folio_work::element(&node)
++        };
++        let Some(_inside) = counted.then(|| folio_work::inside(1)).flatten() else {
++            return;
++        };
++
+         if tag_name == EId::Use {
+             super::use_node::convert(node, state, cache, parent);
+             continue;
 diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
 --- a/src/parser/filter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/filter.rs	2026-11-30 20:18:47.459009233 +0000
-@@ -858,7 +858,8 @@
++++ b/src/parser/filter.rs	2026-12-23 02:57:54.508776228 +0000
+@@ -16,7 +16,7 @@
+     filter::{self, *},
+ };
+ 
+-use super::OptionLog;
++use super::{OptionLog, folio_work};
+ use super::converter::{self, SvgColorExt};
+ use super::paint_server::{convert_units, resolve_number};
+ use super::svgtree::{AId, EId, FromValue, SvgNode};
+@@ -235,6 +235,11 @@
+         Some(v) => v,
+         None => return Err(()),
+     };
++    // Folio: within limits (#1814), with all that is in it.
++    let _inside = folio_work::inside(folio_work::LINK).ok_or(())?;
++    if !folio_work::whole(&node_with_primitives) {
++        return Err(());
++    }
+     let primitives = collect_children(
+         &node_with_primitives,
+         primitive_units,
+@@ -321,6 +326,12 @@
+             None => continue,
+         };
+ 
++        // Folio: within limits, as its inputs are looked for in all before
++        // it (#1814).
++        if !folio_work::step(primitives.len() as u64) {
++            break;
++        }
++
+         let filter_subregion = match resolve_primitive_region(
+             child,
+             tag_name,
+@@ -858,7 +869,8 @@
          log::warn!("The 'feImage' element lacks the 'xlink:href' attribute. Skipped.");
      })?;
      let img_data = super::image::get_href_data(href, state)?;
@@ -254,7 +417,7 @@ diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
  
 diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 --- a/src/parser/folio_exif.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_exif.rs	2026-11-30 20:18:47.458603304 +0000
++++ b/src/parser/folio_exif.rs	2026-12-23 02:57:54.508805578 +0000
 @@ -0,0 +1,150 @@
 +// Folio: the Exif orientation of a JPEG image, so that an image an SVG
 +// drawing embeds is shown turned as browsers show it (Folio's SPEC §11.1,
@@ -406,9 +569,256 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +            .flatten()
 +    })
 +}
+diff -ruN a/src/parser/folio_work.rs b/src/parser/folio_work.rs
+--- a/src/parser/folio_work.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/parser/folio_work.rs	2026-12-23 02:57:54.508856868 +0000
+@@ -0,0 +1,243 @@
++// Folio: this file is Folio's own (Folio's SPEC §14.3, #1814).
++
++//! Limits on what reading a drawing takes, as a drawing is a file Folio does
++//! not trust: its masks, patterns, clip paths, filters and markers can use
++//! each other, so that a short file asks for a tree that has no end.
++//!
++//! The meter is of the thread that reads: a drawing nested in another's
++//! `data:` URL is read on the same thread, and counts with it. Once a limit
++//! is reached, nothing more is converted and the outermost drawing is an
++//! error (`Error::TooMuchWork`).
++
++use std::cell::Cell;
++
++use super::svgtree::{AId, NodeKind, SvgNode};
++
++/// What converting may take beyond converting each element of the outermost
++/// drawing once, in elements ([`cost`]): its masks, patterns, clip paths and
++/// filters converted again for each shape that uses them, its markers drawn
++/// at each point, and the drawings nested in it. An element takes about a
++/// kilobyte.
++const MAX_AGAIN: u64 = 1 << 20;
++
++/// The steps of the searches whose time grows with the square of the file:
++/// for links that go in a circle, along chains of `href`, and for the result
++/// that a filter primitive reads.
++const MAX_STEPS: u64 = 1 << 27;
++
++/// The steps of matching the rules of style sheets with elements: about
++/// three seconds, or a thousand rules for each of 170,000 elements.
++const MAX_MATCHES: u64 = 1 << 28;
++
++/// How deep elements may be converted inside each other, where a mask,
++/// pattern, clip path, filter or marker used by an element is inside it and
++/// counts for [`LINK`]. The parser allows 1,024 elements.
++const MAX_DEPTH: u32 = 1280;
++
++/// What a link to a mask, pattern, clip path, filter or marker counts for in
++/// [`MAX_DEPTH`], by the stack it takes.
++pub(crate) const LINK: u32 = 8;
++
++/// What a drawing nested in another's `data:` URL counts for in
++/// [`MAX_DEPTH`], by the stack that reading it takes.
++const NESTED: u32 = 64;
++
++#[derive(Clone, Copy)]
++struct Meter {
++    /// The drawings being read, one inside another.
++    level: u32,
++    left: u64,
++    steps: u64,
++    depth: u32,
++    over: bool,
++}
++
++const FRESH: Meter = Meter {
++    level: 0,
++    left: MAX_AGAIN,
++    steps: MAX_STEPS,
++    depth: 0,
++    over: false,
++};
++
++thread_local! {
++    static METER: Cell<Meter> = const { Cell::new(FRESH) };
++    /// What is left of [`MAX_MATCHES`], apart from the rest as it is counted
++    /// so often.
++    static MATCHES: Cell<u64> = const { Cell::new(MAX_MATCHES) };
++}
++
++fn update<T>(change: impl FnOnce(&mut Meter) -> T) -> T {
++    METER.with(|cell| {
++        let mut meter = cell.get();
++        let out = change(&mut meter);
++        cell.set(meter);
++        if meter.over {
++            MATCHES.set(0);
++        }
++        out
++    })
++}
++
++/// A drawing being read.
++pub(crate) struct Reading {
++    inside: Option<Inside>,
++}
++
++impl Drop for Reading {
++    fn drop(&mut self) {
++        self.inside = None;
++        update(|meter| {
++            meter.level -= 1;
++            if meter.level == 0 {
++                *meter = FRESH;
++                MATCHES.set(MAX_MATCHES);
++            }
++        });
++    }
++}
++
++/// Starts to read a drawing; past a limit, [`over`] says so.
++pub(crate) fn read() -> Reading {
++    let level = update(|meter| {
++        meter.level += 1;
++        meter.level
++    });
++    let inside = if level > 1 { inside(NESTED) } else { None };
++    Reading { inside }
++}
++
++/// Lets the outermost drawing convert each of its elements once.
++pub(crate) fn allow(root: SvgNode) {
++    if update(|meter| meter.level == 1) {
++        let own = root.descendants().map(|node| cost(&node)).sum::<u64>();
++        update(|meter| meter.left = meter.left.saturating_add(own));
++    }
++}
++
++/// Puts the meter aside while a drawing that has limits of its own is read:
++/// a COLR glyph's.
++#[cfg(feature = "text")]
++pub(crate) fn apart<T>(read: impl FnOnce() -> T) -> T {
++    /// Puts the meter back, after a panic too.
++    struct Back(Meter, u64);
++    impl Drop for Back {
++        fn drop(&mut self) {
++            METER.set(self.0);
++            MATCHES.set(self.1);
++        }
++    }
++    let _back = Back(METER.replace(FRESH), MATCHES.replace(MAX_MATCHES));
++    read()
++}
++
++/// What an element takes to convert, or a text node: more for a long value,
++/// such as a path's data or an image's.
++fn cost(node: &SvgNode) -> u64 {
++    let long = match node.kind_ref() {
++        NodeKind::Element { .. } => {
++            let values = node.attributes().iter().map(|a| a.value.len());
++            values.sum::<usize>() / 64
++        }
++        NodeKind::Text(text) => text.len() / 4,
++        NodeKind::Root => 0,
++    };
++    1 + long as u64
++}
++
++/// How deep in its drawing an element may be before the way up from it, which
++/// each inherited attribute takes, counts as steps.
++const SHALLOW: u64 = 64;
++
++/// Counts an element converted; `false` once the limit is reached.
++pub(crate) fn element(node: &SvgNode) -> bool {
++    let up = node.ancestors().count() as u64;
++    (up <= SHALLOW || step(4 * up)) && take(cost(node))
++}
++
++/// Counts a value that is read again for an element, of the element itself
++/// or one that it inherits from: a long one, as a list of a megabyte takes
++/// a tenth of a second.
++pub(crate) fn value(value: &str) -> bool {
++    value.len() < 256 || take(value.len() as u64 / 16)
++}
++
++/// Counts a node that a search visits, and the attribute it reads there.
++pub(crate) fn search(node: &SvgNode, aid: AId) -> bool {
++    let value = node.attributes().iter().find(|a| a.name == aid);
++    step(1 + value.map_or(0, |a| a.value.len() as u64 / 4))
++}
++
++/// Counts an element converted with all that is in it.
++pub(crate) fn whole(node: &SvgNode) -> bool {
++    !over() && node.descendants().all(|node| element(&node))
++}
++
++/// Counts what takes as much as `elements`.
++pub(crate) fn take(elements: u64) -> bool {
++    update(|meter| {
++        // Outside of reading a drawing, nothing is counted.
++        if meter.level == 0 {
++            return true;
++        }
++        if meter.over || meter.left < elements {
++            meter.over = true;
++            return false;
++        }
++        meter.left -= elements;
++        true
++    })
++}
++
++/// Counts steps of a search.
++pub(crate) fn step(steps: u64) -> bool {
++    update(|meter| {
++        if meter.level == 0 {
++            return true;
++        }
++        if meter.over || meter.steps < steps {
++            meter.over = true;
++            return false;
++        }
++        meter.steps -= steps;
++        true
++    })
++}
++
++/// Counts steps of matching a style sheet's rules, while a drawing is read.
++/// `false` once any limit is reached.
++pub(crate) fn matches(steps: u64) -> bool {
++    let left = MATCHES.get();
++    if left < steps {
++        update(|meter| meter.over = true);
++        return false;
++    }
++    MATCHES.set(left - steps);
++    true
++}
++
++/// Whether a limit was reached.
++pub(crate) fn over() -> bool {
++    METER.get().over
++}
++
++/// Being inside an element or a link.
++pub(crate) struct Inside(u32);
++
++impl Drop for Inside {
++    fn drop(&mut self) {
++        update(|meter| meter.depth -= self.0);
++    }
++}
++
++/// Goes into an element (1) or a link ([`LINK`]); `None` past the limit.
++pub(crate) fn inside(depth: u32) -> Option<Inside> {
++    update(|meter| {
++        if meter.over || meter.depth + depth > MAX_DEPTH {
++            meter.over = true;
++            return None;
++        }
++        meter.depth += depth;
++        Some(Inside(depth))
++    })
++}
 diff -ruN a/src/parser/image.rs b/src/parser/image.rs
 --- a/src/parser/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/image.rs	2026-11-30 20:18:47.458659168 +0000
++++ b/src/parser/image.rs	2026-12-23 02:57:54.508823508 +0000
 @@ -155,7 +155,9 @@
          String::new()
      };
@@ -488,8 +898,41 @@ diff -ruN a/src/parser/image.rs b/src/parser/image.rs
      g.calculate_bounding_boxes();
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-30 20:18:47.458857001 +0000
-@@ -419,7 +419,8 @@
++++ b/src/parser/marker.rs	2026-12-23 02:57:54.508883752 +0000
+@@ -7,7 +7,7 @@
+ use svgtypes::Length;
+ use tiny_skia_path::Point;
+ 
+-use super::converter;
++use super::{converter, folio_work};
+ use super::svgtree::{AId, EId, SvgNode};
+ use crate::{
+     ApproxEqUlps, ApproxZeroUlps, ClipPath, Fill, Group, Node, NonZeroRect, Path, Size, Transform,
+@@ -67,6 +67,11 @@
+                 continue;
+             }
+ 
++            // Folio: within limits (#1814).
++            let Some(_inside) = folio_work::inside(folio_work::LINK) else {
++                return;
++            };
++
+             resolve(node, path, marker, *kind, state, cache, parent);
+         }
+     }
+@@ -164,6 +169,11 @@
+     }
+ 
+     let draw_marker = |p: tiny_skia_path::Point, idx: usize| {
++        // Folio: a marker that draws nothing takes time too (#1814).
++        if !folio_work::step(8) {
++            return;
++        }
++
+         let mut ts = Transform::from_translate(p.x, p.y);
+ 
+         let angle = match convert_orientation(marker_node) {
+@@ -419,7 +429,8 @@
      }
  
      fn vector_angle(vx: f32, vy: f32) -> f32 {
@@ -499,19 +942,85 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
          if rad.is_nan() { 0.0 } else { normalize(rad) }
      }
  
+diff -ruN a/src/parser/mask.rs b/src/parser/mask.rs
+--- a/src/parser/mask.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/mask.rs	2026-12-23 02:57:54.508902748 +0000
+@@ -6,7 +6,7 @@
+ use svgtypes::{Length, LengthUnit as Unit};
+ 
+ use super::svgtree::{AId, EId, SvgNode};
+-use super::{OptionLog, converter};
++use super::{OptionLog, converter, folio_work};
+ use crate::{Group, Mask, MaskType, Node, NonEmptyString, NonZeroRect, Transform, Units};
+ 
+ pub(crate) fn convert(
+@@ -40,6 +40,12 @@
+         }
+     }
+ 
++    // Folio: within limits (#1814).
++    let _inside = folio_work::inside(folio_work::LINK)?;
++    if !folio_work::element(&node) {
++        return None;
++    }
++
+     let rect = NonZeroRect::from_xywh(
+         node.convert_length(AId::X, units, state, Length::new(-10.0, Unit::Percent)),
+         node.convert_length(AId::Y, units, state, Length::new(-10.0, Unit::Percent)),
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-11-30 20:18:47.459084948 +0000
-@@ -4,6 +4,8 @@
++++ b/src/parser/mod.rs	2026-12-23 02:57:54.508932902 +0000
+@@ -4,6 +4,10 @@
  mod clippath;
  mod converter;
  mod filter;
 +// Folio: the Exif orientation of embedded JPEG images (#708).
 +pub(crate) mod folio_exif;
++// Folio: limits on what reading a drawing takes (#1814).
++pub(crate) mod folio_work;
  mod image;
  mod marker;
  mod mask;
-@@ -136,6 +138,9 @@
+@@ -43,6 +47,10 @@
+     /// Also occurs if width, height and viewBox are not set.
+     InvalidSize,
+ 
++    /// Folio: its masks, patterns, clip paths, filters or markers use each
++    /// other too often or too deeply (`folio_work`).
++    TooMuchWork,
++
+     /// Failed to parse an SVG data.
+     ParsingFailed(roxmltree::Error),
+ }
+@@ -68,6 +76,12 @@
+             Error::InvalidSize => {
+                 write!(f, "SVG has an invalid size")
+             }
++            Error::TooMuchWork => {
++                write!(
++                    f,
++                    "its masks, patterns, clip paths, filters or markers use each other too often or too deeply"
++                )
++            }
+             Error::ParsingFailed(ref e) => {
+                 write!(f, "SVG data parsing failed cause {}", e)
+             }
+@@ -97,7 +111,13 @@
+     /// Can contain an SVG string or a gzip compressed data.
+     pub fn from_data(data: &[u8], opt: &Options) -> Result<Self, Error> {
+         if data.starts_with(&[0x1f, 0x8b]) {
+-            let data = decompress_svgz(data)?;
++            let (data, whole) = decompress(data);
++            // Folio: what a drawing nested in another decompresses to counts,
++            // malformed or too large as it may be (#1814).
++            if !folio_work::take(data.len() as u64 / 64) {
++                return Err(Error::TooMuchWork);
++            }
++            whole?;
+             let text = std::str::from_utf8(&data).map_err(|_| Error::NotAnUtf8Str)?;
+             Self::from_str(text, opt)
+         } else {
+@@ -136,6 +156,9 @@
                      (opt.font_resolver.select_fallback)(c, used_fonts, db)
                  }),
              },
@@ -521,9 +1030,62 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
              ..Options::default()
          };
  
+@@ -157,21 +180,46 @@
+ 
+     /// Parses `Tree` from `roxmltree::Document`.
+     pub fn from_xmltree(doc: &roxmltree::Document, opt: &Options) -> Result<Self, Error> {
++        // Folio: within limits, which a drawing nested in this one shares.
++        let _reading = folio_work::read();
+         let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref())?;
+-        self::converter::convert_doc(&doc, opt)
++        if folio_work::over() {
++            return Err(Error::TooMuchWork);
++        }
++        folio_work::allow(doc.root());
++        let tree = self::converter::convert_doc(&doc, opt);
++        if folio_work::over() {
++            return Err(Error::TooMuchWork);
++        }
++        tree
+     }
+ }
+ 
++/// Folio: the most an SVGZ file may decompress to: 256 MiB, as the streams of
++/// a PDF figure.
++const MAX_SVGZ_BYTES: u64 = 256 << 20;
++
+ /// Decompresses an SVGZ file.
+ pub fn decompress_svgz(data: &[u8]) -> Result<Vec<u8>, Error> {
++    let (decoded, whole) = decompress(data);
++    whole.map(|()| decoded)
++}
++
++/// Folio: decompresses at most `MAX_SVGZ_BYTES`, as a short file can
++/// decompress to one of any size (Folio's SPEC §14.3, #1814): what there is
++/// before an error, and the error.
++fn decompress(data: &[u8]) -> (Vec<u8>, Result<(), Error>) {
+     use std::io::Read;
+ 
+-    let mut decoder = flate2::read::GzDecoder::new(data);
++    let mut decoder = flate2::read::GzDecoder::new(data).take(MAX_SVGZ_BYTES + 1);
+     let mut decoded = Vec::with_capacity(data.len() * 2);
+-    decoder
+-        .read_to_end(&mut decoded)
+-        .map_err(|_| Error::MalformedGZip)?;
+-    Ok(decoded)
++    let read = decoder.read_to_end(&mut decoded);
++    let whole = if read.is_err() || decoded.len() as u64 > MAX_SVGZ_BYTES {
++        Err(Error::MalformedGZip)
++    } else {
++        Ok(())
++    };
++    (decoded, whole)
+ }
+ 
+ #[inline]
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-11-30 20:18:47.459205649 +0000
++++ b/src/parser/options.rs	2026-12-23 02:57:54.508917877 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -544,9 +1106,440 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
          }
      }
  }
+diff -ruN a/src/parser/paint_server.rs b/src/parser/paint_server.rs
+--- a/src/parser/paint_server.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/paint_server.rs	2026-12-23 02:57:54.508958625 +0000
+@@ -7,7 +7,7 @@
+ use strict_num::PositiveF32;
+ use svgtypes::{Length, LengthUnit as Unit};
+ 
+-use super::OptionLog;
++use super::{OptionLog, folio_work};
+ use super::converter::{self, Cache, SvgColorExt};
+ use super::svgtree::{AId, EId, SvgNode};
+ use crate::*;
+@@ -152,6 +152,12 @@
+     state: &converter::State,
+     cache: &mut converter::Cache,
+ ) -> Option<ServerOrColor> {
++    // Folio: within limits (#1814).
++    let _inside = folio_work::inside(folio_work::LINK)?;
++    if !folio_work::element(&node) {
++        return None;
++    }
++
+     let node_with_children = find_pattern_with_children(node)?;
+ 
+     let id = NonEmptyString::new(node.element_id().to_string())?;
+@@ -274,12 +280,42 @@
+     None
+ }
+ 
++/// The steps that making or copying a gradient's stop takes (Folio).
++const STOP: u64 = 16;
++
++/// Counts the copy of a paint server that several shapes use; `false` past
++/// the limits (Folio, #1814).
++fn may_copy(paint: &Paint) -> bool {
++    /// The nodes copied with a group. Those of its masks and paints are not:
++    /// the copies share them.
++    fn nodes(group: &Group) -> u64 {
++        let of = |node: &Node| match node {
++            Node::Group(group) => nodes(group),
++            Node::Text(text) => 1 + nodes(&text.flattened),
++            Node::Path(_) | Node::Image(_) => 1,
++        };
++        1 + group.children.iter().map(of).sum::<u64>()
++    }
++    let stops = |stops: &[Stop]| folio_work::step(STOP * stops.len() as u64);
++    match paint {
++        Paint::Color(_) => true,
++        Paint::LinearGradient(lg) => stops(&lg.stops),
++        Paint::RadialGradient(rg) => stops(&rg.stops),
++        Paint::Pattern(patt) => folio_work::take(nodes(&patt.root)),
++    }
++}
++
+ fn convert_stops(grad: SvgNode) -> Vec<Stop> {
+     let mut stops = Vec::new();
+ 
+     {
+         let mut prev_offset = Length::zero();
+         for stop in grad.children() {
++            // Folio: within limits, as gradients can share their stops
++            // (#1814).
++            if !folio_work::step(STOP) {
++                break;
++            }
+             if stop.tag_name() != Some(EId::Stop) {
+                 log::warn!("Invalid gradient child: '{:?}'.", stop.tag_name().unwrap());
+                 continue;
+@@ -831,6 +867,11 @@
+         .pre_concat(path_transform)
+         .invert()?;
+ 
++    // Folio: within limits (#1814).
++    if !may_copy(paint) {
++        return None;
++    }
++
+     match paint {
+         Paint::Color(_) => {}
+         Paint::LinearGradient(lg) => {
+@@ -955,6 +996,17 @@
+             .to_non_zero_rect()
+             .log_none(|| log::warn!("{} on zero-sized shapes is not allowed.", name))?;
+ 
++        // Folio: within limits (#1814).
++        let shared = match self {
++            Paint::Color(_) => false,
++            Paint::LinearGradient(lg) => Arc::get_mut(lg).is_none(),
++            Paint::RadialGradient(rg) => Arc::get_mut(rg).is_none(),
++            Paint::Pattern(patt) => Arc::get_mut(patt).is_none(),
++        };
++        if shared && !may_copy(self) {
++            return None;
++        }
++
+         // `Arc::get_mut()` allow us to modify some paint servers in-place.
+         // This reduces the amount of cloning and preserves the original ID as well.
+         match self {
+diff -ruN a/src/parser/style.rs b/src/parser/style.rs
+--- a/src/parser/style.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/style.rs	2026-12-23 02:57:54.509069610 +0000
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: Apache-2.0 OR MIT
+ 
+ use super::converter::{self, SvgColorExt};
++use super::folio_work;
+ use super::paint_server;
+ use super::svgtree::{AId, FromValue, SvgNode};
+ use crate::tree::ContextElement;
+@@ -262,6 +263,10 @@
+     let node = node
+         .ancestors()
+         .find(|n| n.has_attribute(AId::StrokeDasharray))?;
++    // Folio: the list is copied for each shape that inherits it (#1814).
++    if !folio_work::value(node.attribute(AId::StrokeDasharray)?) {
++        return None;
++    }
+     let list = super::units::convert_list(node, AId::StrokeDasharray, state)?;
+ 
+     // `A negative value is an error`
+diff -ruN a/src/parser/svgtree/mod.rs b/src/parser/svgtree/mod.rs
+--- a/src/parser/svgtree/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/svgtree/mod.rs	2026-12-23 02:57:54.509017147 +0000
+@@ -236,6 +236,11 @@
+ }
+ 
+ impl<'a, 'input: 'a> SvgNode<'a, 'input> {
++    // Folio: for the meter of `folio_work`.
++    pub(crate) fn kind_ref(&self) -> &'a NodeKind {
++        &self.d.kind
++    }
++
+     #[inline]
+     fn id(&self) -> NodeId {
+         self.id
+@@ -489,6 +494,7 @@
+             curr: self.id(),
+             is_first: true,
+             is_finished: false,
++            followed: 0,
+         }
+     }
+ }
+@@ -614,6 +620,8 @@
+     curr: NodeId,
+     is_first: bool,
+     is_finished: bool,
++    // Folio: the links followed.
++    followed: usize,
+ }
+ 
+ impl<'a, 'input: 'a> Iterator for HrefIter<'a, 'input> {
+@@ -629,6 +637,16 @@
+             return Some(self.doc.get(self.curr));
+         }
+ 
++        // Folio: within limits, as a chain may be long, and one that goes in
++        // a circle without this element, longer than the drawing has
++        // elements, has no end (#1814).
++        self.followed += 1;
++        let circle = self.followed > self.doc.nodes.len();
++        if !super::folio_work::step(if circle { u64::MAX } else { 8 }) {
++            self.is_finished = true;
++            return None;
++        }
++
+         if let Some(link) = self.doc.get(self.curr).node_attribute(AId::Href) {
+             if link.id() == self.curr || link.id() == self.origin {
+                 log::warn!(
+diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
+--- a/src/parser/svgtree/parse.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/svgtree/parse.rs	2026-12-23 02:57:54.509051283 +0000
+@@ -7,6 +7,7 @@
+ use simplecss::Declaration;
+ use svgtypes::FontShorthand;
+ 
++use super::super::folio_work;
+ use super::{AId, Attribute, Document, EId, NodeData, NodeId, NodeKind, ShortRange};
+ 
+ const SVG_NS: &str = "http://www.w3.org/2000/svg";
+@@ -323,6 +324,11 @@
+         let imp = declaration.important;
+         let val = declaration.value;
+ 
++        // Folio: a rule's value is copied for each element (#1814).
++        if !folio_work::step(1 + val.len() as u64 / 8) {
++            return;
++        }
++
+         if declaration.name == "marker" {
+             insert_attribute(AId::MarkerStart, val, imp);
+             insert_attribute(AId::MarkerMid, val, imp);
+@@ -374,12 +380,21 @@
+     };
+ 
+     // Apply CSS.
+-    for rule in &style_sheet.rules {
++    // Folio: within limits (#1814).
++    let rules = match folio_work::matches(1 + style_sheet.rules.len() as u64 / 2) {
++        true => &style_sheet.rules[..],
++        false => &[],
++    };
++    for rule in rules {
+         if rule.selector.matches(&XmlNode(xml_node)) {
+-            for declaration in &rule.declarations {
++            for declaration in rule.declarations.iter() {
+                 write_declaration(declaration);
+             }
+         }
++        // Folio: past a limit, the drawing is refused (#1846).
++        if folio_work::over() {
++            break;
++        }
+     }
+ 
+     // Split a `style` attribute.
+@@ -626,6 +641,7 @@
+     style_sheet: Option<&'a str>,
+ ) -> simplecss::StyleSheet<'a> {
+     let mut sheet = simplecss::StyleSheet::new();
++    let mut length = 0;
+ 
+     // Injected style sheets do not override internal ones (we mimic the logic of rsvg-convert),
+     // so we need to parse it first.
+@@ -645,6 +661,19 @@
+             None => continue,
+         };
+ 
++        // Folio: each selector, part of one and declaration takes up to a
++        // quarter of what an element does, and starts after one of these
++        // (#1846).
++        let starts = text.bytes().filter(|b| b" ,{;.#:[>+\n\t/".contains(b));
++        if !folio_work::take(starts.count() as u64 / 4) {
++            break;
++        }
++        // Folio: all the rules are sorted again after each sheet, by what
++        // is in their selectors (#1846).
++        length += text.len() as u64;
++        if !folio_work::matches(1 + length / 2) {
++            break;
++        }
+         sheet.parse_more(text);
+     }
+ 
+@@ -655,11 +684,22 @@
+ 
+ impl simplecss::Element for XmlNode<'_, '_> {
+     fn parent_element(&self) -> Option<Self> {
++        // Folio: within limits, as a selector is tried from each ancestor
++        // (#1846).
++        if !folio_work::matches(1) {
++            return None;
++        }
+         self.0.parent_element().map(XmlNode)
+     }
+ 
+     fn prev_sibling_element(&self) -> Option<Self> {
+-        self.0.prev_sibling_element().map(XmlNode)
++        // Folio: within limits (#1846).
++        self.0
++            .prev_siblings()
++            .skip(1)
++            .take_while(|_| folio_work::matches(1))
++            .find(|n| n.is_element())
++            .map(XmlNode)
+     }
+ 
+     fn has_local_name(&self, local_name: &str) -> bool {
+@@ -667,13 +707,26 @@
+     }
+ 
+     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
++        // Folio: within limits (#1846).
++        if !folio_work::matches(1 + self.0.attributes().len() as u64 / 8) {
++            return false;
++        }
+         match self.0.attribute(local_name) {
+-            Some(value) => operator.matches(value),
++            // Folio: within limits (#1846), a long value as it is split into
++            // words.
++            Some(value) => {
++                let long = if value.len() < 64 { 0 } else { value.len() as u64 / 2 };
++                folio_work::matches(long) && operator.matches(value)
++            }
+             None => false,
+         }
+     }
+ 
+     fn pseudo_class_matches(&self, class: simplecss::PseudoClass) -> bool {
++        // Folio: within limits (#1846).
++        if !folio_work::matches(1) {
++            return false;
++        }
+         match class {
+             simplecss::PseudoClass::FirstChild => self.prev_sibling_element().is_none(),
+             // TODO: lang
+@@ -695,12 +748,19 @@
+ }
+ 
+ fn find_recursive_pattern(aid: AId, doc: &mut Document) -> Option<NodeId> {
++    // Folio: each search counts, as it starts again after each link that it
++    // finds (#1814).
+     for pattern_node in doc
+         .root()
+         .descendants()
++        .take_while(|_| folio_work::step(1))
+         .filter(|n| n.tag_name() == Some(EId::Pattern))
+     {
+         for node in pattern_node.descendants() {
++            // Folio: within limits (#1814).
++            if !folio_work::search(&node, aid) {
++                return None;
++            }
+             let value = match node.attribute(aid) {
+                 Some(v) => v,
+                 None => continue,
+@@ -716,6 +776,9 @@
+                     // Check that linked node children doesn't link this pattern.
+                     if let Some(linked_node) = doc.element_by_id(link_id) {
+                         for node2 in linked_node.descendants() {
++                            if !folio_work::search(&node2, aid) {
++                                return None;
++                            }
+                             let value2 = match node2.attribute(aid) {
+                                 Some(v) => v,
+                                 None => continue,
+@@ -746,12 +809,19 @@
+ }
+ 
+ fn find_recursive_link(eid: EId, aid: AId, doc: &Document) -> Option<NodeId> {
++    // Folio: each search counts, as it starts again after each link that it
++    // finds (#1814).
+     for node in doc
+         .root()
+         .descendants()
++        .take_while(|_| folio_work::step(1))
+         .filter(|n| n.tag_name() == Some(eid))
+     {
+         for child in node.descendants() {
++            // Folio: within limits (#1814).
++            if !folio_work::search(&child, aid) {
++                return None;
++            }
+             if let Some(link) = child.node_attribute(aid) {
+                 if link == node {
+                     // If an element child has a link to the element itself
+@@ -761,6 +831,9 @@
+                 } else {
+                     // Check that linked node children doesn't link this element.
+                     for node2 in link.descendants() {
++                        if !folio_work::search(&node2, aid) {
++                            return None;
++                        }
+                         if let Some(link2) = node2.node_attribute(aid) {
+                             if link2 == node {
+                                 return Some(node2.id);
+@@ -792,11 +865,17 @@
+     {
+         if let Some(link) = fe_node.node_attribute(AId::Href) {
+             if let Some(filter_uri) = link.attribute::<&str>(AId::Filter) {
++                // Folio: within limits (#1814).
++                if !folio_work::search(&link, AId::Filter) {
++                    return;
++                }
+                 let filter_id = fe_node.parent().unwrap().element_id();
+                 for func in svgtypes::FilterValueListParser::from(filter_uri).flatten() {
+                     if let svgtypes::FilterValue::Url(url) = func {
+                         if url == filter_id {
+                             ids.push(link.id);
++                            // Folio: once is enough.
++                            break;
+                         }
+                     }
+                 }
+diff -ruN a/src/parser/switch.rs b/src/parser/switch.rs
+--- a/src/parser/switch.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/switch.rs	2026-12-23 02:57:54.509082611 +0000
+@@ -2,7 +2,7 @@
+ // SPDX-License-Identifier: Apache-2.0 OR MIT
+ 
+ use super::svgtree::{AId, SvgNode};
+-use super::{Options, converter};
++use super::{Options, converter, folio_work};
+ use crate::{Group, Node};
+ 
+ // Full list can be found here: https://www.w3.org/TR/SVG11/feature.html
+@@ -48,7 +48,8 @@
+ ) -> Option<()> {
+     let child = node
+         .children()
+-        .find(|n| is_condition_passed(*n, state.opt))?;
++        // Folio: within limits (#1814).
++        .find(|n| !folio_work::step(1) || is_condition_passed(*n, state.opt))?;
+     if let Some(g) = converter::convert_group(node, state, false, cache, parent, &|cache, g| {
+         converter::convert_element(child, state, cache, g);
+     }) {
+diff -ruN a/src/parser/text.rs b/src/parser/text.rs
+--- a/src/parser/text.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/text.rs	2026-12-23 02:57:54.509096155 +0000
+@@ -7,7 +7,7 @@
+ use svgtypes::{FontFamily, Length, LengthUnit, parse_font_families};
+ 
+ use super::svgtree::{AId, EId, FromValue, SvgNode};
+-use super::{OptionLog, converter, style};
++use super::{OptionLog, converter, folio_work, style};
+ use crate::*;
+ 
+ impl<'a, 'input: 'a> FromValue<'a, 'input> for TextAnchor {
+@@ -448,6 +448,13 @@
+     } else {
+         ""
+     };
++
++    // Folio: the list is read again for each text that inherits it (#1814).
++    let font_families = if folio_work::value(font_families) {
++        font_families
++    } else {
++        ""
++    };
+ 
+     let mut families = parse_font_families(font_families)
+         .ok()
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-30 20:18:47.459292208 +0000
++++ b/src/parser/units.rs	2026-12-23 02:57:54.509130670 +0000
+@@ -3,7 +3,7 @@
+ 
+ use svgtypes::{Length, LengthUnit as Unit};
+ 
+-use super::converter;
++use super::{converter, folio_work};
+ use super::svgtree::{AId, SvgNode};
+ use crate::Units;
+ 
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -558,7 +1551,20 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
                          vb_len = (vb_len / 2.0).sqrt();
                          convert_percent(length, vb_len)
                      }
-@@ -124,7 +126,7 @@
+@@ -93,7 +95,12 @@
+ 
+ #[inline(never)]
+ pub(crate) fn resolve_font_size(node: SvgNode, state: &converter::State) -> f32 {
++    // Folio: within limits, as a list of lengths asks for each (#1814).
++    if folio_work::over() {
++        return state.opt.font_size;
++    }
+     let nodes: Vec<_> = node.ancestors().collect();
++    folio_work::step(1 + nodes.len() as u64 / 2);
+     let mut font_size = state.opt.font_size;
+     for n in nodes.iter().rev().skip(1) {
+         // skip Root
+@@ -124,7 +131,7 @@
  }
  
  fn convert_named_font_size(name: &str, parent_font_size: f32) -> f32 {
@@ -567,7 +1573,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
          "xx-small" => -3,
          "x-small" => -2,
          "small" => -1,
-@@ -141,5 +143,14 @@
+@@ -141,5 +148,14 @@
      };
  
      // 'On a computer screen a scaling factor of 1.2 is suggested between adjacent indexes.'
@@ -585,7 +1591,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-11-30 20:18:47.460386090 +0000
++++ b/src/text/colr.rs	2026-12-23 02:57:54.509158403 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -743,7 +1749,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-11-30 20:18:47.460306277 +0000
++++ b/src/text/flatten.rs	2026-12-23 02:57:54.509218080 +0000
 @@ -45,6 +45,46 @@
      }
  }
@@ -873,7 +1879,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
          self.with_face_data(id, |data, face_index| -> Option<Tree> {
              let face = ttf_parser::Face::parse(data, face_index).ok()?;
  
-@@ -401,14 +480,23 @@
+@@ -401,17 +480,30 @@
                  transform: ttf_parser::Transform::default(),
                  outline_transform: ttf_parser::Transform::default(),
                  transforms_stack: vec![ttf_parser::Transform::default()],
@@ -902,10 +1908,18 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 +            }
              svg.end_element();
  
-             Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
+-            Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
++            // Folio: the glyph's drawing is within limits of its own.
++            let svg = svg.end_document();
++            crate::parser::folio_work::apart(|| {
++                Tree::from_data(svg.as_bytes(), &Options::default()).ok()
++            })
+         })?
+     }
+ }
 diff -ruN a/src/text/mod.rs b/src/text/mod.rs
 --- a/src/text/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/mod.rs	2026-11-30 20:18:47.460215768 +0000
++++ b/src/text/mod.rs	2026-12-23 02:57:54.509204914 +0000
 @@ -11,7 +11,8 @@
  
  pub(crate) mod flatten;
@@ -916,9 +1930,233 @@ diff -ruN a/src/text/mod.rs b/src/text/mod.rs
  /// Provides access to the layout of a text node.
  pub mod layout;
  
+diff -ruN a/src/tree/mod.rs b/src/tree/mod.rs
+--- a/src/tree/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/tree/mod.rs	2026-12-23 02:57:54.509303908 +0000
+@@ -1622,7 +1622,7 @@
+ 
+     /// Checks if the current tree has any text nodes.
+     pub fn has_text_nodes(&self) -> bool {
+-        has_text_nodes(&self.root)
++        has_text_nodes(&self.root, &mut Shared::default())
+     }
+ 
+     /// Checks if the current tree has any `defs` nodes.
+@@ -1672,28 +1672,24 @@
+     }
+ 
+     pub(crate) fn collect_paint_servers(&mut self) {
+-        loop_over_paint_servers(&self.root, &mut |paint| match paint {
++        // Folio: each paint server looked up by its address, not in the list
++        // of those found, which took the square of their number (#1814).
++        let mut found = Shared::default();
++        let mut seen = Shared::default();
++        loop_over_paint_servers(&self.root, &mut seen, &mut |paint| match paint {
+             Paint::Color(_) => {}
+             Paint::LinearGradient(lg) => {
+-                if !self
+-                    .linear_gradients
+-                    .iter()
+-                    .any(|other| Arc::ptr_eq(lg, other))
+-                {
++                if found.first(Arc::as_ptr(lg)) {
+                     self.linear_gradients.push(lg.clone());
+                 }
+             }
+             Paint::RadialGradient(rg) => {
+-                if !self
+-                    .radial_gradients
+-                    .iter()
+-                    .any(|other| Arc::ptr_eq(rg, other))
+-                {
++                if found.first(Arc::as_ptr(rg)) {
+                     self.radial_gradients.push(rg.clone());
+                 }
+             }
+             Paint::Pattern(patt) => {
+-                if !self.patterns.iter().any(|other| Arc::ptr_eq(patt, other)) {
++                if found.first(Arc::as_ptr(patt)) {
+                     self.patterns.push(patt.clone());
+                 }
+             }
+@@ -1701,6 +1697,21 @@
+     }
+ }
+ 
++/// Folio: what a walk has already met, by address: the masks, patterns, clip
++/// paths and filters that several nodes share are walked once, as they may
++/// use each other so that walking each use has no end (#1814).
++#[derive(Default)]
++pub(crate) struct Shared(std::collections::HashSet<(usize, std::any::TypeId)>);
++
++impl Shared {
++    /// Whether this is the first time the walk meets what is at `address`.
++    fn first<T: 'static>(&mut self, address: *const T) -> bool {
++        // With its type, as a mask may start with its root.
++        self.0
++            .insert((address as usize, std::any::TypeId::of::<T>()))
++    }
++}
++
+ fn node_by_id<'a>(parent: &'a Group, id: &str) -> Option<&'a Node> {
+     for child in &parent.children {
+         if child.id() == id {
+@@ -1717,7 +1728,7 @@
+     None
+ }
+ 
+-fn has_text_nodes(root: &Group) -> bool {
++fn has_text_nodes(root: &Group, seen: &mut Shared) -> bool {
+     for node in &root.children {
+         if let Node::Text(_) = node {
+             return true;
+@@ -1725,15 +1736,12 @@
+ 
+         let mut has_text = false;
+ 
+-        if let Node::Image(image) = node {
+-            if let ImageKind::SVG(tree) = &image.kind {
+-                if has_text_nodes(&tree.root) {
+-                    has_text = true;
+-                }
++        // The root of an image's drawing is among them.
++        node.subroots(|subroot| {
++            if !has_text && seen.first(subroot) {
++                has_text = has_text_nodes(subroot, seen);
+             }
+-        }
+-
+-        node.subroots(|subroot| has_text |= has_text_nodes(subroot));
++        });
+ 
+         if has_text {
+             return true;
+@@ -1743,7 +1751,7 @@
+     false
+ }
+ 
+-fn loop_over_paint_servers(parent: &Group, f: &mut dyn FnMut(&Paint)) {
++fn loop_over_paint_servers(parent: &Group, seen: &mut Shared, f: &mut dyn FnMut(&Paint)) {
+     fn push(paint: Option<&Paint>, f: &mut dyn FnMut(&Paint)) {
+         if let Some(paint) = paint {
+             f(paint);
+@@ -1752,7 +1760,7 @@
+ 
+     for node in &parent.children {
+         match node {
+-            Node::Group(group) => loop_over_paint_servers(group, f),
++            Node::Group(group) => loop_over_paint_servers(group, seen, f),
+             Node::Path(path) => {
+                 push(path.fill.as_ref().map(|f| &f.paint), f);
+                 push(path.stroke.as_ref().map(|f| &f.paint), f);
+@@ -1762,73 +1770,89 @@
+             Node::Text(_) => {}
+         }
+ 
+-        node.subroots(|subroot| loop_over_paint_servers(subroot, f));
++        node.subroots(|subroot| {
++            if seen.first(subroot) {
++                loop_over_paint_servers(subroot, seen, f);
++            }
++        });
+     }
+ }
+ 
+ impl Group {
+-    pub(crate) fn collect_clip_paths(&self, clip_paths: &mut Vec<Arc<ClipPath>>) {
++    pub(crate) fn collect_clip_paths(&self, clip_paths: &mut Vec<Arc<ClipPath>>, seen: &mut Shared) {
+         for node in self.children() {
+             if let Node::Group(g) = node {
+                 if let Some(clip) = &g.clip_path {
+-                    if !clip_paths.iter().any(|other| Arc::ptr_eq(clip, other)) {
++                    if seen.first(Arc::as_ptr(clip)) {
+                         clip_paths.push(clip.clone());
+                     }
+ 
+                     if let Some(sub_clip) = &clip.clip_path {
+-                        if !clip_paths.iter().any(|other| Arc::ptr_eq(sub_clip, other)) {
++                        if seen.first(Arc::as_ptr(sub_clip)) {
+                             clip_paths.push(sub_clip.clone());
+                         }
+                     }
+                 }
+             }
+ 
+-            node.subroots(|subroot| subroot.collect_clip_paths(clip_paths));
++            node.subroots(|subroot| {
++                if seen.first(subroot) {
++                    subroot.collect_clip_paths(clip_paths, seen);
++                }
++            });
+ 
+             if let Node::Group(g) = node {
+-                g.collect_clip_paths(clip_paths);
++                g.collect_clip_paths(clip_paths, seen);
+             }
+         }
+     }
+ 
+-    pub(crate) fn collect_masks(&self, masks: &mut Vec<Arc<Mask>>) {
++    pub(crate) fn collect_masks(&self, masks: &mut Vec<Arc<Mask>>, seen: &mut Shared) {
+         for node in self.children() {
+             if let Node::Group(g) = node {
+                 if let Some(mask) = &g.mask {
+-                    if !masks.iter().any(|other| Arc::ptr_eq(mask, other)) {
++                    if seen.first(Arc::as_ptr(mask)) {
+                         masks.push(mask.clone());
+                     }
+ 
+                     if let Some(sub_mask) = &mask.mask {
+-                        if !masks.iter().any(|other| Arc::ptr_eq(sub_mask, other)) {
++                        if seen.first(Arc::as_ptr(sub_mask)) {
+                             masks.push(sub_mask.clone());
+                         }
+                     }
+                 }
+             }
+ 
+-            node.subroots(|subroot| subroot.collect_masks(masks));
++            node.subroots(|subroot| {
++                if seen.first(subroot) {
++                    subroot.collect_masks(masks, seen);
++                }
++            });
+ 
+             if let Node::Group(g) = node {
+-                g.collect_masks(masks);
++                g.collect_masks(masks, seen);
+             }
+         }
+     }
+ 
+-    pub(crate) fn collect_filters(&self, filters: &mut Vec<Arc<filter::Filter>>) {
++    pub(crate) fn collect_filters(&self, filters: &mut Vec<Arc<filter::Filter>>, seen: &mut Shared) {
+         for node in self.children() {
+             if let Node::Group(g) = node {
+                 for filter in g.filters() {
+-                    if !filters.iter().any(|other| Arc::ptr_eq(filter, other)) {
++                    if seen.first(Arc::as_ptr(filter)) {
+                         filters.push(filter.clone());
+                     }
+                 }
+             }
+ 
+-            node.subroots(|subroot| subroot.collect_filters(filters));
++            node.subroots(|subroot| {
++                if seen.first(subroot) {
++                    subroot.collect_filters(filters, seen);
++                }
++            });
+ 
+             if let Node::Group(g) = node {
+-                g.collect_filters(filters);
++                g.collect_filters(filters, seen);
+             }
+         }
+     }
 diff -ruN a/src/writer.rs b/src/writer.rs
 --- a/src/writer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/writer.rs	2026-11-30 20:18:47.458287459 +0000
++++ b/src/writer.rs	2026-12-23 02:57:54.509331164 +0000
 @@ -1089,8 +1089,18 @@
  
      fn write_image_data(&mut self, kind: &ImageKind) {

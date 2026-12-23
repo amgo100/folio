@@ -14,6 +14,17 @@
 - inline-image-ends.pdf: an inline image whose data ends in 300,000 places.
 - inline-images-nested.pdf: 100,000 inline images, each of which has to be
   read to find where the one before it ends.
+
+And hostile SVG drawings (#1814, #1821, #1846; `wide-filter.svg` is written by hand):
+
+- masks-nested.svg: 8 masks, each of which draws the next twice, converted
+  again for each use as they are sized by the shape they mask: drawn, as the
+  test's 40 take the fuzzer too long.
+- patterns-cycle.svg: three patterns that draw each other in a circle.
+- links-cycle.svg: a gradient whose links end in a circle without it.
+- tile-huge.svg: a pattern tile of 20,000 units a side on a small drawing,
+  under groups that each take a layer.
+- style-numbers.svg: a style sheet of 100,000 numbers.
 """
 
 import struct
@@ -133,4 +144,62 @@ image = b"BI /W 1 /H 1 /CS /G /BPC 8 ID "
 (HERE / "inline-image-ends.pdf").write_bytes(pdf("", packed_content(image + b"EI " * 300_000)))
 (HERE / "inline-images-nested.pdf").write_bytes(
     pdf("", packed_content(b"BI ID x EI EI q " * 100_000))
+)
+
+
+def svg(defs, body):
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        f"<defs>{defs}</defs>{body}</svg>\n"
+    )
+
+
+SQUARE = "M0 0h50v50H0z"
+
+masks = "".join(
+    f'<mask id="m{i}">' + f'<path d="{SQUARE}" mask="url(#m{i + 1})"/>' * 2 + "</mask>"
+    for i in range(8)
+)
+(HERE / "masks-nested.svg").write_text(
+    svg(
+        masks + f'<mask id="m8"><path d="{SQUARE}"/></mask>',
+        f'<path d="{SQUARE}" mask="url(#m0)"/>',
+    ),
+    newline="\n",
+)
+
+patterns = "".join(
+    f'<pattern id="p{i}" width="1" height="1">'
+    f'<path d="{SQUARE}" fill="url(#p{(i + 1) % 3})"/></pattern>'
+    for i in range(3)
+)
+(HERE / "patterns-cycle.svg").write_text(
+    svg(patterns, f'<path d="{SQUARE}" fill="url(#p0)"/>'), newline="\n"
+)
+
+links = "".join(
+    f'<linearGradient id="{a}" href="#{b}"/>' for a, b in ("ab", "bc", "cb")
+)
+(HERE / "links-cycle.svg").write_text(
+    svg(links, f'<path d="{SQUARE}" fill="url(#a)"/>'), newline="\n"
+)
+
+tile = (
+    '<pattern id="p" patternUnits="userSpaceOnUse" width="20000" height="20000">'
+    '<path d="M0 0h20000v20000H0z" fill="#f00"/></pattern>'
+)
+(HERE / "tile-huge.svg").write_text(
+    svg(
+        tile,
+        '<g opacity="0.9">' * 5 + '<path d="M0 0h50v100H0z" fill="url(#p)"/>' + "</g>" * 5,
+    ),
+    newline="\n",
+)
+
+(HERE / "style-numbers.svg").write_text(
+    svg(
+        "<style>*{stroke-dasharray:" + "1 " * 100_000 + "}</style>",
+        f'<path d="{SQUARE}"/>',
+    ),
+    newline="\n",
 )

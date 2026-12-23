@@ -287,18 +287,27 @@ pub(crate) fn draw(
             let sx = width / size.width();
             let sy = height / size.height();
             let transform = sk::Transform::from_row(sx, 0.0, 0.0, sy, x, y);
-            // Filters that would take more work than Folio allows at this
-            // size (SPEC §14.3) are drawn with fewer pixels: all that falls
-            // on the pixmap, on a smaller one that is then scaled up.
+            // Filters, layers and pattern tiles that would take more work or
+            // memory than Folio allows at this size (SPEC §14.3) are drawn
+            // with fewer pixels: all that falls on the pixmap, on a smaller
+            // one that is then scaled up.
             let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
-            let most = resvg::TreeFilterWork::on_canvas(tree, w / sx, h / sy)
-                .total()
-                .scale_within(resvg::MAX_FILTER_WORK) as f32;
+            let most = resvg::TreeFilterWork::on_canvas(tree, w / sx, h / sy).tree_scale() as f32;
             if sx.max(sy) > most {
                 let fewer = most / sx.max(sy);
-                let pixels = |side: f32| ((side * fewer).floor() as u32).max(1);
-                if let Some(mut small) = sk::Pixmap::new(pixels(w), pixels(h)) {
+                // A side has at least one pixel; the other then has fewer.
+                let area = w * h * fewer * fewer;
+                let pixels = |side: f32, other: f32| {
+                    let other = (other * fewer).max(1.0);
+                    (side * fewer).min(area / other).max(1.0) as u32
+                };
+                if let Some(mut small) = sk::Pixmap::new(pixels(w, h), pixels(h, w)) {
                     let (fx, fy) = (small.width() as f32 / w, small.height() as f32 / h);
+                    // One pixel a side is still too many: a pattern tile
+                    // millions of times as large as the drawing.
+                    if sx * fx * sy * fy > most * most * 1.001 && area < 1.0 {
+                        return;
+                    }
                     let transform = transform.post_scale(fx, fy);
                     resvg::render(tree, transform, &mut small.as_mut());
                     draw(pixmap, &Decoded::Pixels(small), (0.0, 0.0, w, h));
@@ -771,6 +780,67 @@ mod tests {
         assert_eq!(red(50, 1000), (0, 0));
         assert_eq!(red(500, 1000), (255, 255));
         assert_eq!(red(2500, 1000), (0, 0));
+    }
+
+    /// A drawing whose pattern tiles or layers would take too many pixels at
+    /// the size it is drawn at is drawn with fewer, over the same box
+    /// (#1821).
+    #[test]
+    fn tiles_and_layers_of_many_pixels_are_drawn_with_fewer() {
+        let tile = include_str!("../../folio-core/tests/untrusted/tile-huge.svg").to_string();
+        let shape = r##"<path d="M0 0h50v100H0z" fill="#f00"/>"##;
+        let layers = |defs: &str, layer: &str, count: usize| {
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs>{}</svg>"#,
+                format!("<g {layer}>{shape}</g>").repeat(count)
+            )
+        };
+        let mask = r##"<mask id="m" maskUnits="userSpaceOnUse" width="100" height="100"><path d="M0 0h100v100H0z" fill="#fff"/></mask>"##;
+        for svg in [
+            tile,
+            layers("", r#"opacity="0.99""#, 5000),
+            layers(mask, r##"mask="url(#m)""##, 5000),
+        ] {
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let start = std::time::Instant::now();
+            let mut drawn = tiny_skia::Pixmap::new(1200, 1200).unwrap();
+            super::draw(&mut drawn, &decoded, (100.0, 100.0, 1000.0, 1000.0));
+            assert!(start.elapsed() < std::time::Duration::from_secs(120));
+            let at = |x, y| {
+                let p = drawn.pixel(x, y).unwrap();
+                (p.red(), p.green(), p.alpha())
+            };
+            assert_eq!(at(50, 500), (0, 0, 0));
+            assert_eq!(at(900, 500), (0, 0, 0));
+            let (red, green, alpha) = at(300, 500);
+            assert!(red > 130 && green == 0 && alpha == red, "{red} {alpha}");
+        }
+    }
+
+    /// A drawing with a pattern tile that takes too many pixels at any size
+    /// is left out of page images: at one pixel a side, this one's tile
+    /// would still take terabytes (#1821).
+    #[test]
+    fn a_tile_of_too_many_pixels_at_any_size_is_left_out() {
+        let svg = include_str!("../../folio-core/tests/untrusted/tile-huge.svg")
+            .replace("20000", "100000000");
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let decoded = decode(&image, None).unwrap();
+        let mut drawn = tiny_skia::Pixmap::new(1200, 1200).unwrap();
+        super::draw(&mut drawn, &decoded, (100.0, 100.0, 1000.0, 1000.0));
+        assert!(drawn.data().iter().all(|byte| *byte == 0));
+
+        // One that takes too many only at its size is drawn on a thin page
+        // too, of which one side has a single pixel.
+        let svg = include_str!("../../folio-core/tests/untrusted/tile-huge.svg")
+            .replace(r#" opacity="0.9""#, "");
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let decoded = decode(&image, None).unwrap();
+        let mut drawn = tiny_skia::Pixmap::new(1200, 2).unwrap();
+        super::draw(&mut drawn, &decoded, (100.0, -500.0, 1000.0, 1000.0));
+        let red = drawn.pixel(300, 1).unwrap().red();
+        assert!(red > 100, "{red}");
     }
 
     /// A JPEG an SVG drawing embeds is drawn in page images (#766), turned

@@ -263,6 +263,26 @@ fn a_caption_is_centred_under_its_picture() {
 }
 
 #[test]
+fn a_picture_with_a_centre_of_its_own_stands_where_layout_sets_it() {
+    let left = |center: &str| {
+        let world = world(
+            "draw { export-as: native; }\n",
+            &format!(
+                "  = Title\n\n  #figure(caption: [The box])[\n    #draw(unit: 10pt{center})[\n      \
+                 #shape(rect((0, 0), (10, 5)))\n    ]\n  ]\n"
+            ),
+        );
+        let slide = slides(&world).remove(0);
+        // The first is the slide's own.
+        let drawn = slide.split("<p:grpSpPr>").nth(2).expect("a drawing");
+        frame(drawn)[0]
+    };
+    // 2 of its 10 units from its left edge, instead of 5.
+    let moved = left(", center: (2, 0)") - left("");
+    assert!((moved - 30.0).abs() < 0.1, "{moved}");
+}
+
+#[test]
 fn a_captioned_figure_too_tall_for_its_slide_is_fitted() {
     for export in ["", "draw { export-as: native; }\n"] {
         let text = "  = Title\n\n  Above\n\n  #figure(caption: [The box])[\n    \

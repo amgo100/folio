@@ -27,7 +27,11 @@ carries a comment that starts with `Folio:`.
 - `src/work.rs` (new), `src/lib.rs`: `TreeFilterWork`, the work a drawing's
   filters take, estimated from its tree, and `MAX_FILTER_WORK`, the most
   they may take: Folio refuses or scales down a drawing by it before
-  drawing (Folio's SPEC §14.3, D-377-1).
+  drawing (Folio's SPEC §14.3, D-377-1). It also estimates the passes that
+  the layers and pattern tiles outside filters take (`MAX_LAYER_WORK`) and
+  the pixels held at once (`MAX_LAYER_PIXELS`), and `tree_scale` gives the
+  most pixels a unit that page images may draw the whole drawing with
+  (D-1821-1).
 - `src/filter/morphology.rs`: `feMorphology` in time that does not depend
   on its radius, with the same result: rows first, then columns, each with
   a sliding window (#377).
