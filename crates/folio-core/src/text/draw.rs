@@ -1757,11 +1757,13 @@ impl Collector<'_> {
     /// variant decides: not content for other variants.
     fn selects(&self, child: &Element) -> bool {
         crate::variants::condition::shows(
-            crate::variants::condition::values(
-                self.db,
-                self.build.project(self.db),
-                self.build.variant(self.db).clone(),
-            ),
+            || {
+                crate::variants::condition::values(
+                    self.db,
+                    self.build.project(self.db),
+                    self.build.variant(self.db).clone(),
+                )
+            },
             self.build.variant(self.db).as_ref(),
             child,
         )

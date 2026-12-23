@@ -64,7 +64,7 @@ use folio_component::{
 use folio_syntax::Span;
 
 pub(crate) use self::assemble::redecorated;
-pub use self::assemble::rounded_shapes;
+pub use self::assemble::{rounded_shapes, ruled_lines};
 use self::cache::RunPage;
 use self::floats::{Limits, Waiting};
 use super::cache::Cache;
