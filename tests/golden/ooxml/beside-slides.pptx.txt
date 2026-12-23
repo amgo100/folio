@@ -1479,7 +1479,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="4122000" y="1649440"/>
+            <a:off x="4365421" y="1649440"/>
             <a:ext cx="413158" cy="206579"/>
           </a:xfrm>
           <a:prstGeom prst="rect">

@@ -5128,7 +5128,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="2255520" y="1231265"/>
+            <a:off x="4513990" y="1231265"/>
             <a:ext cx="3164020" cy="2021457"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -8012,7 +8012,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="3078480" y="1231265"/>
+            <a:off x="5102525" y="1231265"/>
             <a:ext cx="1986950" cy="1589560"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
