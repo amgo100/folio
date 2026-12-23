@@ -7,7 +7,7 @@ use std::sync::Arc;
 use strict_num::PositiveF32;
 use svgtypes::{Length, LengthUnit as Unit};
 
-use super::OptionLog;
+use super::{OptionLog, folio_work};
 use super::converter::{self, Cache, SvgColorExt};
 use super::svgtree::{AId, EId, SvgNode};
 use crate::*;
@@ -152,6 +152,12 @@ fn convert_pattern(
     state: &converter::State,
     cache: &mut converter::Cache,
 ) -> Option<ServerOrColor> {
+    // Folio: within limits (#1814).
+    let _inside = folio_work::inside(folio_work::LINK)?;
+    if !folio_work::element(&node) {
+        return None;
+    }
+
     let node_with_children = find_pattern_with_children(node)?;
 
     let id = NonEmptyString::new(node.element_id().to_string())?;
@@ -274,12 +280,42 @@ fn find_pattern_with_children<'a, 'input: 'a>(
     None
 }
 
+/// The steps that making or copying a gradient's stop takes (Folio).
+const STOP: u64 = 16;
+
+/// Counts the copy of a paint server that several shapes use; `false` past
+/// the limits (Folio, #1814).
+fn may_copy(paint: &Paint) -> bool {
+    /// The nodes copied with a group. Those of its masks and paints are not:
+    /// the copies share them.
+    fn nodes(group: &Group) -> u64 {
+        let of = |node: &Node| match node {
+            Node::Group(group) => nodes(group),
+            Node::Text(text) => 1 + nodes(&text.flattened),
+            Node::Path(_) | Node::Image(_) => 1,
+        };
+        1 + group.children.iter().map(of).sum::<u64>()
+    }
+    let stops = |stops: &[Stop]| folio_work::step(STOP * stops.len() as u64);
+    match paint {
+        Paint::Color(_) => true,
+        Paint::LinearGradient(lg) => stops(&lg.stops),
+        Paint::RadialGradient(rg) => stops(&rg.stops),
+        Paint::Pattern(patt) => folio_work::take(nodes(&patt.root)),
+    }
+}
+
 fn convert_stops(grad: SvgNode) -> Vec<Stop> {
     let mut stops = Vec::new();
 
     {
         let mut prev_offset = Length::zero();
         for stop in grad.children() {
+            // Folio: within limits, as gradients can share their stops
+            // (#1814).
+            if !folio_work::step(STOP) {
+                break;
+            }
             if stop.tag_name() != Some(EId::Stop) {
                 log::warn!("Invalid gradient child: '{:?}'.", stop.tag_name().unwrap());
                 continue;
@@ -831,6 +867,11 @@ fn process_context_paint(
         .pre_concat(path_transform)
         .invert()?;
 
+    // Folio: within limits (#1814).
+    if !may_copy(paint) {
+        return None;
+    }
+
     match paint {
         Paint::Color(_) => {}
         Paint::LinearGradient(lg) => {
@@ -954,6 +995,17 @@ impl Paint {
         let bbox = bbox
             .to_non_zero_rect()
             .log_none(|| log::warn!("{} on zero-sized shapes is not allowed.", name))?;
+
+        // Folio: within limits (#1814).
+        let shared = match self {
+            Paint::Color(_) => false,
+            Paint::LinearGradient(lg) => Arc::get_mut(lg).is_none(),
+            Paint::RadialGradient(rg) => Arc::get_mut(rg).is_none(),
+            Paint::Pattern(patt) => Arc::get_mut(patt).is_none(),
+        };
+        if shared && !may_copy(self) {
+            return None;
+        }
 
         // `Arc::get_mut()` allow us to modify some paint servers in-place.
         // This reduces the amount of cloning and preserves the original ID as well.
