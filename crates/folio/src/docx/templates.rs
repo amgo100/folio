@@ -822,13 +822,12 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
         }
         None => {}
     }
-    // From its box's edges, as the text around it is set in; a frame adds
-    // its own sides.
-    let (start, end) = cx.place.around().text();
-    let sides = format.borders.map_or((0, 0), |borders| borders.inset());
-    let side = |at: i32, inset: i32| Some(at - inset).filter(|at| *at != 0);
-    format.indent_start = side(start, sides.0);
-    format.indent_end = side(end, sides.1);
+    // As far in as the text around it. One that goes on with a frame, which
+    // adds its own sides, starts and ends with that, as text in it does.
+    let (start, end) = (cx.place.framed().filter(|_| format.borders.is_some()))
+        .unwrap_or_else(|| cx.place.around().text());
+    format.indent_start = Some(start).filter(|at| *at != 0);
+    format.indent_end = Some(end).filter(|at| *at != 0);
     cx.drafts.push(Draft {
         style: "Normal".into(),
         format,

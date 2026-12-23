@@ -187,7 +187,10 @@ impl Place {
         let inset = boxed.inset();
         self.edge = (self.left - self.levels, self.right);
         self.outside_edge = self.outside;
-        if boxed.border != Default::default() || boxed.background.is_some() {
+        // A template's rule is a line in the frame around it, not one.
+        let rule = block.children.is_empty()
+            && (block.part.as_ref()).is_some_and(|part| part.as_str() == "rule");
+        if !rule && (boxed.border != Default::default() || boxed.background.is_some()) {
             self.frame = Some(FramePlace {
                 left: self.left,
                 right: self.right,
@@ -232,6 +235,14 @@ impl Place {
     /// end of the column it ends, as layout sets it: a table's place.
     pub(super) fn edge(&self) -> (Abs, Abs) {
         self.edge
+    }
+
+    /// Where the box of the innermost block with a frame or a fill starts,
+    /// and how far before the end of the column it ends, in twentieths of a
+    /// point.
+    pub(super) fn framed(&self) -> Option<(i32, i32)> {
+        let frame = self.frame?;
+        Some((signed(frame.left), signed(frame.right)))
     }
 
     /// The place of the box of the innermost block, which a picture of it

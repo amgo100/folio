@@ -1773,6 +1773,11 @@ impl<'a> Cx<'a> {
                     let end = tab + twips(hung);
                     format.end_tab = Some(end);
                     format.overhang = Some(end.saturating_sub(room));
+                    // One that ends in the padding of the blocks around it
+                    // reaches as far in it, no farther.
+                    if let Some(short) = room.checked_sub(end).filter(|short| *short > 0) {
+                        format.indent_end = i32::try_from(short).ok();
+                    }
                 }
             }
             None => {

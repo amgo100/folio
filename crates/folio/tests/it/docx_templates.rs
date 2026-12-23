@@ -767,26 +767,54 @@ fn normal_is_not_framed_by_most_paragraphs() {
     assert!(framed.contains("<w:pBdr>"), "{framed}");
 }
 
-/// A template's rule is as wide as the text around it: in padding, and in a
-/// frame's side.
+/// A template's rule is as wide as the text around it: in padding, beside a
+/// frame's side, and in padding inside that, which moves no side.
 #[test]
 fn a_rule_is_as_wide_as_the_text_around_it() {
     for style in [
-        "padding-start: 40pt; padding-end: 30pt;",
-        "border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt;",
+        "note { padding-start: 40pt; padding-end: 30pt; }",
+        "note { border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt; }",
+        "note { border-left: 1pt solid #000000; padding: 0pt 0pt 0pt 9pt; }\n\
+         note > box { padding-start: 30pt; }",
     ] {
-        let (document, ..) = compile(&world(
-            &format!("note {{ {style} }}\nrender note {{ body: slot(a) rule(0.4pt) slot(b); }}\n"),
+        let (document, styles, _) = compile(&world(
+            &format!("{style}\nrender note {{ body: box(slot(a) rule(0.4pt) slot(b)); }}\n"),
             "#element note() { kind: block\n body: slots(a: blocks, b: blocks) }\n\n\
              #note[#a[Above.] #b[Below.]]\n",
         ));
+        let indent = |xml: &str| {
+            let (_, rest) = xml.split_once("<w:ind w:left=\"").unwrap();
+            let (left, rest) = rest.split_once('"').unwrap();
+            let right = rest.strip_prefix(" w:right=\"");
+            let right = right.map_or("0", |rest| rest.split('"').next().unwrap());
+            (left.to_owned(), right.to_owned())
+        };
         let blocks = top_level(&document);
         let rule = (blocks.iter())
             .find(|b| text(b).is_empty() && b.contains("<w:bottom "))
             .unwrap_or_else(|| panic!("no rule: {blocks:#?}"));
-        let indent = r#"<w:ind w:left="800" w:right="600"/>"#;
-        assert!(rule.contains(indent), "{rule}");
+        let above = blocks.iter().find(|b| text(b) == "Above.").unwrap();
+        let framed = style_of(&styles, paragraph_styles(above)[0]);
+        assert_eq!(
+            indent(rule),
+            indent(framed),
+            "{style}: {rule}\n{above}\n{framed}"
+        );
     }
+}
+
+/// A trailer hung in the padding of a block around its paragraph takes the
+/// lines as far into it as itself, not to the end of the column.
+#[test]
+fn a_trailer_hung_in_padding_ends_the_lines_with_it() {
+    let (document, ..) = compile(&world(
+        ".in { padding-end: 80pt; }\n\
+         .in paragraph { trailer: align-end(\"(2)\"); trailer-position: margin; }\n",
+        "#section(class: \"in\")[Say why.]\n",
+    ));
+    let (_, right) = document.split_once("w:right=\"").unwrap();
+    let right: i32 = right.split('"').next().unwrap().parse().unwrap();
+    assert!((800..1600).contains(&right), "{document}");
 }
 
 /// A rule in a box framed on every side does not take the frame, which
