@@ -495,6 +495,12 @@ impl<'a> SlotWalk<'a, '_, '_> {
     }
 }
 
+/// Whether `block` of a slide with the areas `areas` stands in the one for
+/// its text, `body`.
+pub(super) fn in_text_area(areas: &SlideAreas, block: &TextBlock) -> bool {
+    areas.body().is_some() && area_of(areas, block).map(|(at, _)| at) == areas.body()
+}
+
 /// Whether `block` is a float for the page's float areas (`float-area:
 /// page`, SPEC §7.5).
 pub(super) fn for_page(block: &TextBlock, props: &Properties) -> bool {
@@ -1702,6 +1708,28 @@ impl Band {
             }
         }
         best
+    }
+
+    /// The band with the notes anchored in its cells given to `out`, where
+    /// they hold any: those of its first width, as the others hold the same.
+    fn without_notes(&self, out: &mut EcoVec<Arc<Note>>) -> Option<Self> {
+        let mut cells = self.cells.clone();
+        let before = out.len();
+        for cell in cells.make_mut() {
+            take_notes(&mut cell.flow, out);
+        }
+        (out.len() != before).then(|| {
+            let mut again = EcoVec::new();
+            let others = self.others.iter().map(|band| {
+                let taken = band.without_notes(&mut again);
+                taken.map_or_else(|| band.clone(), Arc::new)
+            });
+            Self {
+                others: others.collect(),
+                cells,
+                ..self.clone()
+            }
+        })
     }
 
     /// Which of the band's widths `band` is it at: zero for its own, then
@@ -7694,18 +7722,8 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
                 });
             }
             Leaf::Band(band) => {
-                let mut cells = band.cells.clone();
-                let mut taken = false;
-                for cell in cells.make_mut() {
-                    let before = out.len();
-                    take_notes(&mut cell.flow, out);
-                    taken |= out.len() != before;
-                }
-                if taken {
-                    *band = Arc::new(Band {
-                        cells,
-                        ..(**band).clone()
-                    });
+                if let Some(taken) = band.without_notes(out) {
+                    *band = Arc::new(taken);
                 }
             }
             _ => {}

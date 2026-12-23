@@ -584,6 +584,9 @@ pub(in crate::layout) struct Piece {
     /// The lines of the cells that the part places, so that their
     /// footnotes are placed at the page's foot (SPEC §7.4, §7.8).
     pub(in crate::layout) lines: EcoVec<CellLine>,
+    /// The tables that layout containers in its cells start in the part
+    /// whose columns are wider than they are there, by how much.
+    pub(super) overfull: EcoVec<(Span, Abs)>,
 }
 
 /// What a break inside a band does to its lines, which the line that closes
@@ -1206,9 +1209,13 @@ impl<'a> Run<'a> {
                 })
                 .collect();
             let mut lines = EcoVec::new();
+            let mut overfull = EcoVec::new();
             if !repeat {
                 for (c, run) in runs.iter().enumerate() {
                     for leaf in &run.leaves[kept_before[c]..kept[c]] {
+                        if let Some(laid) = &leaf.container {
+                            overfull.extend(laid.overfull.iter().copied());
+                        }
                         if let Some((_, line)) = &leaf.line {
                             lines.push(CellLine {
                                 path: EcoVec::from([(c, leaf.item)]),
@@ -1220,6 +1227,7 @@ impl<'a> Run<'a> {
                                 line: None,
                             });
                         } else if let Some(inner) = leaf.piece.as_ref().filter(|p| !p.repeat) {
+                            overfull.extend(inner.overfull.iter().copied());
                             for nested in &inner.lines {
                                 let mut path = EcoVec::from([(c, leaf.item)]);
                                 path.extend(nested.path.iter().copied());
@@ -1256,6 +1264,7 @@ impl<'a> Run<'a> {
                     tear,
                     repeat,
                     lines,
+                    overfull,
                 }),
             });
             if last {
@@ -3652,6 +3661,9 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     for leaf in placed {
         if let Some(laid) = &leaf.container {
             overfull.extend(laid.overfull.iter().copied());
+        }
+        if let Some(piece) = &leaf.piece {
+            overfull.extend(piece.overfull.iter().copied());
         }
     }
     if page.in_container {

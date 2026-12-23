@@ -361,19 +361,31 @@ pub(super) struct Extended {
 }
 
 /// Where a block stands, for [`Extended`].
+#[derive(Debug, Copy, Clone)]
+struct Stand {
+    /// Whether it is in a block that asks for an extent, which the page
+    /// widens it with.
+    extended: bool,
+    /// Whether the page reports the grids there.
+    page: bool,
+    around: Around,
+}
+
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum Around {
-    /// In the body's own flow, whose page opens a layout container for it
+    /// The body's own flow, whose page opens a layout container for it
     /// where `columns` (#1120).
     Body { columns: bool },
-    /// In the flow of a layout container.
+    /// The flow of a layout container.
     Container,
+    /// A cell of a grid, or a float that keeps the body's width.
+    Apart,
 }
 
 impl Around {
     /// Whether the page builder sets it in a container's region.
     fn contained(self) -> bool {
-        self != Self::Body { columns: false }
+        matches!(self, Self::Body { columns: true } | Self::Container)
     }
 }
 
@@ -381,8 +393,12 @@ impl Extended {
     pub(super) fn of(text: &Text, props: &Properties, containers: &Containers) -> Self {
         let mut out = Self::default();
         let columns = containers.on_master(None).is_some();
-        let body = Around::Body { columns };
-        out.add(&text.root, props, containers, false, body);
+        let body = Stand {
+            extended: false,
+            page: false,
+            around: Around::Body { columns },
+        };
+        out.add(&text.root, props, containers, body);
         out
     }
 
@@ -391,89 +407,61 @@ impl Extended {
         block: &TextBlock,
         props: &Properties,
         containers: &Containers,
-        extended: bool,
-        around: Around,
+        mut at: Stand,
     ) {
         if block.margin {
             return;
         }
-        // A float for the page's areas, or outside a container, keeps the
-        // body's width.
+        let value = |name| block.style.value(props, builtin(props, name));
         if block.float {
-            if !around.contained() || flow::for_page(block, props) {
-                return;
+            at.extended = false;
+            if !at.around.contained() || flow::for_page(block, props) {
+                (at.page, at.around) = (false, Around::Apart);
             }
-            for child in &block.children {
-                if let TextFlow::Block(b) = child {
-                    self.add(b, props, containers, false, around);
-                }
-            }
-            return;
         }
         // A block that names its master is on pages of its own.
-        let around = match (
-            around,
-            block.style.value(props, builtin(props, "break-before")),
-        ) {
-            (Around::Body { .. }, Some(Value::Call(name, args))) if name.as_str() == "page" => {
-                let on = |name: &Name| containers.on_master(Some(&name.as_str().into()));
-                let columns = matches!(args.first(), Some(Value::Keyword(k)) if on(k).is_some());
-                Around::Body { columns }
-            }
-            _ => around,
-        };
-        let extended = extended
-            || matches!(
-                block.style.value(props, builtin(props, "extend")),
-                Some(Value::Keyword(_))
-            );
+        if let (Around::Body { .. }, Some(Value::Call(name, args))) =
+            (at.around, value("break-before"))
+            && name.as_str() == "page"
+        {
+            let on = |name: &Name| containers.on_master(Some(&name.as_str().into()));
+            let columns = matches!(args.first(), Some(Value::Keyword(k)) if on(k).is_some());
+            at.around = Around::Body { columns };
+        }
+        at.extended |=
+            at.around != Around::Apart && matches!(value("extend"), Some(Value::Keyword(_)));
         if block.table.is_some() {
-            if !extended && !around.contained() {
-                return;
-            }
-            // What a container inside a cell holds is reported as the body's.
-            let extended = extended && !around.contained();
-            self.cell(block, props, containers, extended);
-            return;
-        }
-        // The blocks of a slide's areas are cells of one band (D-1640-1).
-        let around = match containers.opened_by(&block.style, props) {
-            true if block.areas.is_none() => Around::Container,
-            _ => around,
-        };
-        for child in &block.children {
-            match child {
-                TextFlow::Paragraph(i) if extended => {
-                    self.paragraphs.insert(*i);
-                }
-                TextFlow::Paragraph(_) => {}
-                TextFlow::Block(b) => self.add(b, props, containers, extended, around),
+            let contained = at.around.contained();
+            at.page |= at.extended || contained;
+            // What a table in a container holds is reported as the body's.
+            at.extended &= !contained;
+            at.around = Around::Apart;
+            if at.page && matches!(block.table, Some(TableRole::Grid { .. })) {
+                self.grids.insert(block.location);
             }
         }
-    }
-
-    /// Adds what `block`, in a cell of a grid whose lines the page reports,
-    /// holds: its grids, and its paragraphs where `extended`.
-    fn cell(
-        &mut self,
-        block: &TextBlock,
-        props: &Properties,
-        containers: &Containers,
-        extended: bool,
-    ) {
-        if block.margin || containers.opened_by(&block.style, props) {
-            return;
-        }
-        if matches!(block.table, Some(TableRole::Grid { .. })) {
-            self.grids.insert(block.location);
+        // As are the lines of a container in a cell; its tables are the
+        // page's.
+        let mut inside = at;
+        if containers.opened_by(&block.style, props) {
+            inside.extended &= at.around != Around::Apart;
+            (inside.page, inside.around) = (true, Around::Container);
         }
         for child in &block.children {
             match child {
-                TextFlow::Paragraph(i) if extended => {
+                TextFlow::Paragraph(i) if inside.extended => {
                     self.paragraphs.insert(*i);
                 }
                 TextFlow::Paragraph(_) => {}
-                TextFlow::Block(b) => self.cell(b, props, containers, extended),
+                TextFlow::Block(b) => {
+                    // A slide's container is that of the area of its text
+                    // (D-1640-1).
+                    let at = match &block.areas {
+                        Some(areas) if !flow::in_text_area(areas, b) => at,
+                        _ => inside,
+                    };
+                    self.add(b, props, containers, at);
+                }
             }
         }
     }

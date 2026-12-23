@@ -408,6 +408,24 @@ fn a_table_in_a_set_is_reported_overfull_in_the_columns_the_page_has() {
     assert_eq!(overfull(&world("", &set("two", &two))), 1);
     let cell = format!("#grid(column-tracks: 1fr)[\n#cell[\n{two}\n]\n]\n");
     assert_eq!(overfull(&world("", &cell)), 1);
+    assert_eq!(overfull(&world("", &set("wide", &cell))), 0);
+    assert_eq!(overfull(&world(short, &cell)), 0);
+    // One in a figure, and in the text area of a slide.
+    let figure = format!("#figure[\n{two}\n]");
+    assert_eq!(overfull(&world("", &figure)), 1);
+    assert_eq!(overfull(&world(short, &figure)), 0);
+}
+
+/// Nor does a table of a figure that a short set widens set its footnotes
+/// in the figure too.
+#[test]
+fn a_footnote_in_a_figure_of_a_short_set_is_set_once() {
+    let text = "#section(class: \"two\")[\nWords.\n\n#figure[\n#grid(column-tracks: (1fr, 1fr))[\n\
+                #cell[One#footnote[Marginalia.]]\n#cell[Two]\n]\n]\n]\n";
+    let short = "section.two { column-min-lines: 20; column-fill: balance; }\n";
+    let pages = pages(&world(short, text));
+    let (_, _, note) = find(&pages, "Marginalia");
+    assert!(note > 125.0, "the note stands {note}mm down");
 }
 
 /// The lines of a set in a cell are reported in a widened block too.
