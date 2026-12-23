@@ -378,6 +378,17 @@ impl<'a> Gathered<'a> {
                 Some(out)
             }
         };
+        // With the text of the boxes of missing images, which stands in no
+        // block.
+        let within = within.map(|mut paragraphs: HashSet<usize>| {
+            let boxes: Vec<usize> = (paragraphs.iter())
+                .filter_map(|index| text.paragraphs.get(*index))
+                .flat_map(|p| &p.objects)
+                .filter_map(|o| Some(o.placeholder.as_ref()?.paragraph))
+                .collect();
+            paragraphs.extend(boxes);
+            paragraphs
+        });
         let written = text.paragraphs.iter().enumerate().filter(|(index, _)| {
             !measured.paragraphs.contains(index)
                 && within.as_ref().is_none_or(|w| w.contains(index))

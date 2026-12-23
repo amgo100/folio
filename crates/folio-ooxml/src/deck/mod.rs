@@ -1537,10 +1537,12 @@ impl crate::shapes::Host for DeckHost<'_, '_> {
             crate::shapes::TextAlign::Center => Some(Align::Center),
             crate::shapes::TextAlign::End => Some(Align::End),
         };
-        if align.is_some() {
-            for paragraph in &mut body.paragraphs {
-                paragraph.align = align;
-            }
+        // Hundredths of a point, 127 EMU each.
+        let line = u32::try_from(label.line / 127).ok();
+        let line = line.filter(|line| label.wraps && *line > 0);
+        for paragraph in &mut body.paragraphs {
+            paragraph.align = align.or(paragraph.align);
+            paragraph.line_spacing = line.or(paragraph.line_spacing);
         }
         write_paragraphs(w, &body, self.language, self.log, true, fallback);
     }

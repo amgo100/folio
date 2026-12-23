@@ -513,6 +513,11 @@ fn pictures(paragraph: &Paragraph) -> Option<u32> {
             Inline::FormattedPicture(picture, format) => {
                 (picture, 10 * i64::from(format.position.unwrap_or(0)))
             }
+            // Shapes, as tall as the picture that is their fallback.
+            Inline::Drawing(shapes) => (
+                &shapes.fallback,
+                10 * i64::from(shapes.position.unwrap_or(0)),
+            ),
             // A bookmark around them (#108).
             Inline::Mark(_) => continue,
             _ => return None,

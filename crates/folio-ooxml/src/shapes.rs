@@ -613,9 +613,10 @@ pub struct Label {
     /// How far below its box's top the baseline of its line stands, where
     /// Folio knows, its first line's where it has several; 0 otherwise.
     pub baseline: i64,
-    /// How far apart the baselines of its lines stand, where a line break
-    /// in its text gives it several and Folio knows; 0 otherwise.
-    pub pitch: i64,
+    /// How far apart the baselines of its lines stand, where it has several
+    /// and Folio knows; 0 for as far as their font says. A slide sets only
+    /// the lines of text that wraps so (#1912).
+    pub line: i64,
     /// Where it comes from.
     pub provenance: ProvenanceId,
 }
@@ -689,7 +690,7 @@ impl Label {
         }
         let (size, first) = (self.size(), self.word_baseline());
         let breaks = self.breaks();
-        let after = breaks * self.pitch;
+        let after = breaks * self.line;
         let below = (self.depth() - first - after).max(0);
         let tall = |p: &Piece| matches!(p, Piece::Math { math, .. } if math.tall());
         let (above, below) = match self.pieces.iter().any(tall) {
@@ -702,8 +703,8 @@ impl Label {
             0 => above * 5 / 4,
             // Lines too close for Word to show their letters whole, or
             // that formulas set apart, are Word's.
-            _ if self.has_math() || self.pitch < size => return None,
-            _ => self.pitch,
+            _ if self.has_math() || self.line < size => return None,
+            _ => self.line,
         };
         let line = ((line + TWIP / 2) / TWIP).max(1);
         let baseline = line * TWIP * 4 / 5;
@@ -1245,7 +1246,8 @@ impl Writer<'_> {
             }
             text => (text, None),
         };
-        self.sp(w, &shape.name, shape.provenance, text, |w| {
+        let own = text.map(|text| (&shape.geometry, text));
+        self.sp(w, &shape.name, shape.provenance, own, |w| {
             write_geometry(w, &shape.geometry);
             write_fill(w, shape.fill);
             match line {
@@ -1288,14 +1290,14 @@ impl Writer<'_> {
     }
 
     /// A shape: `p:sp` or `wps:wsp`, its properties written by `props`
-    /// inside `spPr`, and `text`, where it has some, as its own text,
-    /// centred in it without insets.
+    /// inside `spPr`, and `text`, where it has some, as its own text in its
+    /// geometry ([`write_own_body`]).
     fn sp(
         &mut self,
         w: &mut XmlWriter,
         name: &str,
         provenance: ProvenanceId,
-        text: Option<&Label>,
+        text: Option<(&Geometry, &Label)>,
         props: impl FnOnce(&mut XmlWriter),
     ) {
         let id = self.host.next_id().to_string();
@@ -1318,25 +1320,21 @@ impl Writer<'_> {
         props(w);
         w.end(self.flavour.sp_pr());
         match (self.flavour, text) {
-            (Flavour::Slide, Some(label)) => {
+            (Flavour::Slide, Some((geometry, label))) => {
                 w.start("p:txBody", &[]);
-                w.start("a:bodyPr", &centred_body(self.flavour));
-                w.empty("a:noAutofit", &[]);
-                w.end("a:bodyPr");
+                write_own_body(w, "a:bodyPr", geometry, label, self.flavour);
                 w.empty("a:lstStyle", &[]);
-                self.host.label(w, label, self.fallback, TextAlign::Center);
+                self.host.label(w, label, self.fallback, own_align(label));
                 w.end("p:txBody");
             }
             (Flavour::Slide, None) => {}
-            (Flavour::Word, Some(label)) => {
+            (Flavour::Word, Some((geometry, label))) => {
                 w.start("wps:txbx", &[]);
                 w.start("w:txbxContent", &[]);
-                self.host.label(w, label, false, TextAlign::Center);
+                self.host.label(w, label, false, own_align(label));
                 w.end("w:txbxContent");
                 w.end("wps:txbx");
-                w.start("wps:bodyPr", &centred_body(self.flavour));
-                w.empty("a:noAutofit", &[]);
-                w.end("wps:bodyPr");
+                write_own_body(w, "wps:bodyPr", geometry, label, self.flavour);
             }
             (Flavour::Word, None) => w.empty("wps:bodyPr", &[]),
         }
@@ -1437,6 +1435,69 @@ fn centred_body(flavour: Flavour) -> [(&'static str, &'static str); 6] {
         ("bIns", "0"),
         ("anchor", "ctr"),
     ]
+}
+
+/// How the lines of a shape's own text stand in it: in its middle, or, for
+/// text that wraps, as the text says.
+fn own_align(label: &Label) -> TextAlign {
+    match label.wraps {
+        true => label.align,
+        false => TextAlign::Center,
+    }
+}
+
+/// Writes the body properties of a shape's own text: those of
+/// [`centred_body`]; for text that wraps, in the middle of its label's box
+/// too, by the insets that make the shape's text rectangle that box.
+fn write_own_body(
+    w: &mut XmlWriter,
+    name: &str,
+    geometry: &Geometry,
+    label: &Label,
+    flavour: Flavour,
+) {
+    let mut body = centred_body(flavour);
+    let mut insets = [0; 4];
+    if let (
+        true,
+        Geometry::Preset {
+            kind,
+            at,
+            width,
+            height,
+        },
+    ) = (label.wraps, geometry)
+    {
+        body[0].1 = "square";
+        // What the curves of a rounded rectangle take of it already
+        // ([`holds_text`]); unequal corners are a path, whose text rectangle
+        // is all of it ([`write_box_geometry`]).
+        let curve = match kind {
+            Preset::Rounded(radii) => match fit_emu(*width, *height, *radii) {
+                [r, rest @ ..] if rest.iter().all(|other| *other == r) => {
+                    let inset = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
+                    (r as f64 * inset).round() as i64
+                }
+                _ => 0,
+            },
+            _ => 0,
+        };
+        let (left, top) = (label.at.0 - at.0, label.at.1 - at.1);
+        insets = [
+            left,
+            top,
+            width - left - label.width,
+            height - top - label.height,
+        ]
+        .map(|inset| (inset - curve).max(0));
+    }
+    let insets = insets.map(|inset| inset.to_string());
+    for (slot, inset) in body[1..5].iter_mut().zip(&insets) {
+        slot.1 = inset;
+    }
+    w.start(name, &body);
+    w.empty("a:noAutofit", &[]);
+    w.end(name);
 }
 
 /// Whether a label on one line is written to wrap at its box's sides all
@@ -1546,6 +1607,10 @@ pub(crate) fn word_reach(drawing: &Drawing) -> [i64; 4] {
 /// rectangle Word sets it in: an ellipse's or a rounded rectangle's is
 /// inside its curves, and text wider than it would break.
 fn holds_text(geometry: &Geometry, label: &Label) -> bool {
+    // One that breaks into lines does so between those sides.
+    if label.wraps {
+        return true;
+    }
     let Geometry::Preset {
         kind,
         width,
@@ -1931,7 +1996,7 @@ mod tests {
             align,
             turns: 0,
             baseline: 0,
-            pitch: 0,
+            line: 0,
             provenance: ProvenanceId(0),
         }
     }
@@ -2106,7 +2171,7 @@ mod tests {
         // 11pt text, its lines 23pt apart.
         let lines = Label {
             baseline: 233_680,
-            pitch: 292_100,
+            line: 292_100,
             pieces: vec![text("one\ntwo")],
             ..label(300_000, 584_200, TextAlign::Start)
         };
@@ -2117,7 +2182,7 @@ mod tests {
         );
         // Lines closer than their font's size are Word's.
         let close = Label {
-            pitch: 100_000,
+            line: 100_000,
             ..lines
         };
         assert_eq!(close.word_room(), None);
@@ -2233,7 +2298,7 @@ mod tests {
                 align: TextAlign::Start,
                 turns: 0,
                 baseline: 0,
-                pitch: 0,
+                line: 0,
                 provenance: ProvenanceId(4),
             })],
             ..far
