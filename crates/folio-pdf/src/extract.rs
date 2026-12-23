@@ -9,16 +9,19 @@
 //! not what the writer was given.
 
 use std::borrow::Cow;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hayro_svg::hayro_interpret::font::Glyph;
 use hayro_svg::hayro_interpret::hayro_cmap::BfString;
 use hayro_svg::hayro_interpret::util::TransformExt as _;
 use hayro_svg::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache,
-    InterpreterSettings, Paint, PathDrawMode, SoftMask, interpret_page,
+    InterpreterSettings, InterpreterWarning, Paint, PathDrawMode, SoftMask, interpret_page,
 };
 use hayro_svg::hayro_syntax::Pdf;
 use hayro_svg::hayro_syntax::object::{Dict, MaybeRef, Object};
+use hayro_svg::hayro_syntax::page::Page;
 use kurbo::{Affine, BezPath, Rect};
 
 /// The text of a PDF file as a reader sees it.
@@ -31,6 +34,9 @@ pub struct Extracted {
     /// strings of its dictionaries and arrays; and its XMP metadata, as
     /// the text between its tags.
     pub strings: Vec<String>,
+    /// The pages, by index, whose text is not all in `pages`: drawing one
+    /// takes more work than the reader does for a page.
+    pub unread: Vec<usize>,
 }
 
 /// Extracts the text of a PDF file as a reader sees it, or `None` when the
@@ -38,24 +44,53 @@ pub struct Extracted {
 pub fn extract_text(pdf: &[u8]) -> Option<Extracted> {
     let pdf = Pdf::new(pdf.to_vec()).ok()?;
     let mut extracted = Extracted::default();
-    let cache = InterpreterCache::new();
-    for page in pdf.pages().iter() {
-        let (width, height) = page.render_dimensions();
-        let mut context = Context::new(
-            page.initial_transform(true).to_kurbo(),
-            Rect::new(0.0, 0.0, f64::from(width), f64::from(height)),
-            &cache,
-            page.xref(),
-            InterpreterSettings::default(),
-        );
-        let mut device = TextDevice::default();
-        interpret_page(page, &mut context, &mut device);
-        extracted.pages.push(device.text);
+    // The cache keeps the fonts read, for every page, and counts the work
+    // of all of them, which the reader limits for figures it does not
+    // trust. A page that finds the work used up is read again with a fresh
+    // cache, so that a long document is read to its end (#1841).
+    let mut cache = InterpreterCache::new();
+    for (i, page) in pdf.pages().iter().enumerate() {
+        let (mut text, mut whole) = page_text(page, &cache);
+        if !whole {
+            cache = InterpreterCache::new();
+            (text, whole) = page_text(page, &cache);
+        }
+        if !whole {
+            extracted.unread.push(i);
+            cache = InterpreterCache::new();
+        }
+        extracted.pages.push(text);
     }
     for object in pdf.objects() {
         strings(&object, &mut extracted.strings);
     }
     Some(extracted)
+}
+
+/// The text of a page's glyphs, and whether the page was read to its end
+/// within the work that `cache` has left.
+fn page_text<'a>(page: &Page<'a>, cache: &InterpreterCache<'a>) -> (String, bool) {
+    let exhausted = Arc::new(AtomicBool::new(false));
+    let sink = exhausted.clone();
+    let settings = InterpreterSettings {
+        warning_sink: Arc::new(move |warning| {
+            if matches!(warning, InterpreterWarning::TooComplex) {
+                sink.store(true, Ordering::Relaxed);
+            }
+        }),
+        ..InterpreterSettings::default()
+    };
+    let (width, height) = page.render_dimensions();
+    let mut context = Context::new(
+        page.initial_transform(true).to_kurbo(),
+        Rect::new(0.0, 0.0, f64::from(width), f64::from(height)),
+        cache,
+        page.xref(),
+        settings,
+    );
+    let mut device = TextDevice::default();
+    interpret_page(page, &mut context, &mut device);
+    (device.text, !exhausted.load(Ordering::Relaxed))
 }
 
 /// Collects the text strings of an object and of the objects it holds
@@ -224,6 +259,107 @@ mod tests {
             xml_text(b"<a x='1'>AT&amp;T &#x41;&#66;</a><b>R&D notes; more</b>").trim(),
             "AT&T AB  R&D notes; more"
         );
+    }
+
+    /// A PDF of a page per entry of `pages`: how often it draws a form of
+    /// 1,000 operators, and then its text, in small letters of a font whose
+    /// glyphs draw nothing.
+    fn drawn(pages: &[(usize, &str)]) -> Vec<u8> {
+        let stream = |dict: &str, data: &str| {
+            format!(
+                "<< {dict} /Length {} >>\nstream\n{data}\nendstream",
+                data.len()
+            )
+        };
+        let letters = |before: &str, after: &str| -> String {
+            ('a'..='z')
+                .map(|c| format!("{before}{c}{after} "))
+                .collect()
+        };
+        let kids: Vec<String> = (0..pages.len())
+            .map(|i| format!("{} 0 R", 7 + 2 * i))
+            .collect();
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            format!(
+                "<< /Type /Pages /Kids [{}] /Count {} >>",
+                kids.join(" "),
+                pages.len()
+            ),
+            format!(
+                "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] \
+                 /FirstChar 97 /LastChar 122 /Widths [{}] /ToUnicode 6 0 R \
+                 /Encoding << /Differences [97 {}] >> /CharProcs << {} >> >>",
+                "1 ".repeat(26),
+                letters("/", ""),
+                letters("/", " 5 0 R"),
+            ),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 9 9]",
+                &"n ".repeat(1_000),
+            ),
+            stream("", "1 0 d0"),
+            stream(
+                "",
+                "1 begincodespacerange <00> <FF> endcodespacerange \
+                 1 beginbfrange <61> <7A> <0061> endbfrange",
+            ),
+        ];
+        for (i, (forms, text)) in pages.iter().enumerate() {
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {} 0 R \
+                 /Resources << /Font << /F 3 0 R >> /XObject << /X 4 0 R >> >> >>",
+                8 + 2 * i
+            ));
+            objects.push(stream(
+                "",
+                &format!(
+                    "{} BT /F 12 Tf 10 100 Td ({text}) Tj ET",
+                    "/X Do ".repeat(*forms)
+                ),
+            ));
+        }
+        let mut pdf = "%PDF-1.7\n".to_owned();
+        let mut offsets = Vec::new();
+        for (i, object) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", i + 1));
+        }
+        let xref = pdf.len();
+        pdf.push_str(&format!(
+            "xref\n0 {}\n0000000000 65535 f \n",
+            objects.len() + 1
+        ));
+        for offset in offsets {
+            pdf.push_str(&format!("{offset:010} 00000 n \n"));
+        }
+        pdf.push_str(&format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        ));
+        pdf.into_bytes()
+    }
+
+    #[test]
+    fn every_page_is_read_past_the_work_of_one() {
+        // The reader stops after ten million units of work, an operator
+        // each: the second page finds some of it left and the third none.
+        // The fourth takes more by itself; what follows is read all the same.
+        let extracted = extract_text(&drawn(&[
+            (6_000, "first"),
+            (6_000, "second"),
+            (6_000, "third"),
+            (10_500, "fourth"),
+            (0, "fifth"),
+        ]))
+        .unwrap();
+        assert_eq!(
+            extracted.pages,
+            ["first", "second", "third", "", "fifth"],
+            "{:?}",
+            extracted.unread
+        );
+        assert_eq!(extracted.unread, [3]);
     }
 
     #[test]
