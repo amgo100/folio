@@ -80,6 +80,29 @@ fn nodes_map_to_their_elements() {
     assert_eq!(text, "v=u+at");
 }
 
+/// Word and PowerPoint set an `m:oMath` of each line on one line (#1973).
+#[test]
+fn a_displays_lines_are_the_rows_of_one_array() {
+    let display = |latex| {
+        let (xml, text) = write(&Math {
+            display: true,
+            paragraph: true,
+            ..math(latex)
+        });
+        assert_eq!(xml.matches("<m:oMath>").count(), 1, "{latex}: {xml}");
+        (xml, text)
+    };
+    let (xml, text) = display(r"a \\ b \\ c");
+    assert_eq!(xml.matches("<m:eqArr>").count(), 1, "{xml}");
+    assert_eq!(xml.matches("<m:e>").count(), 3, "{xml}");
+    // No point aligns them, so Word centres each.
+    assert_eq!(text, "abc");
+    let (xml, text) = display(r"a &= b \\ c &= d");
+    assert_eq!(xml.matches("<m:e>").count(), 2, "{xml}");
+    assert_eq!(text, "a&=bc&=d");
+    assert!(!display("a").0.contains("m:eqArr"));
+}
+
 #[test]
 fn a_function_takes_a_number_with_a_decimal_comma() {
     use folio_math::{Formula, Node, Operator, Row};

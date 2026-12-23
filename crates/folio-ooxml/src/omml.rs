@@ -3,9 +3,9 @@
 //! A [`Math`] is written element by element from its [`Formula`], as the
 //! table in [`folio_math`]'s documentation maps each node, so that Word's
 //! and PowerPoint's equation editors can edit it: an inline formula as an
-//! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath` per line, or
-//! one `m:eqArr` where its lines align or are numbered, with the equation
-//! numbers of its lines after `#` in their rows ([`write_numbered`],
+//! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath`, its lines,
+//! where it has several, the rows of one `m:eqArr`, with the equation
+//! numbers of its lines after `#` in those rows ([`write_numbered`],
 //! [`write_display_numbered`]), as Word writes numbered equations: Word
 //! sets an `m:oMath` that shares its
 //! paragraph with text inline, so a number outside it would make a
@@ -283,7 +283,7 @@ pub fn past(formula: &Formula) -> Option<(f64, f64)> {
 }
 
 /// Whether a formula's lines align: it has several and alignment points
-/// in them, which OMML writes as one `m:eqArr`.
+/// in them, the `&` of an `m:eqArr`'s rows.
 pub fn aligned(formula: &Formula) -> bool {
     let lines = formula.lines();
     lines.len() > 1
@@ -465,13 +465,11 @@ pub fn write_numbered(
                 writer.eq_arr(lines.iter().map(|l| &l.row), aligned, numbers);
                 writer.w.end("m:oMath");
             }
-            None if aligned => writer.lines(lines.iter().map(|l| &l.row), true),
-            None if lines.is_empty() => writer.math(None, false),
-            None => {
-                for line in lines {
-                    writer.math(Some(&line.row), false);
-                }
-            }
+            // Several lines are one array, whose rows are centred where
+            // nothing aligns them: Word and PowerPoint set an `m:oMath` of
+            // each on one line (#1973).
+            None if lines.len() > 1 => writer.lines(lines.iter().map(|l| &l.row), aligned),
+            None => writer.math(one(0), false),
         }
         writer.w.end("m:oMathPara");
     } else {
