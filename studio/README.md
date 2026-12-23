@@ -122,8 +122,8 @@ Three processes:
   rules, declarations, an element's formatting, promote and masters), saves, and a call that waits for the
   changes a window did not make itself: another window's edits, buffers
   reloaded from disk, unsaved buffers whose file changed on disk (kept, a
-  conflict) and files removed. Saves go to the main process, which writes
-  the file; when the watcher reports it back, the editor knows its own
+  conflict), files removed and that the list of files changed. Saves go to
+  the main process, which writes the file; when the watcher reports it back, the editor knows its own
   write (SPEC §12.4's saving rules). Each window has `folio-node`'s
   `Typing` for the build it lays out (PDF or live, no version), settled
   after each of its layouts: a keystroke it reads answers the page the

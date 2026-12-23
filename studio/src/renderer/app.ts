@@ -1028,6 +1028,8 @@ export class StudioWindow {
       }
     } else if (change.kind === "settings") {
       await this.settingsChanged();
+    } else if (change.kind === "files") {
+      this.refreshDataFiles();
     } else if (change.kind === "conflict") {
       this.status(`${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`);
     } else if (change.kind === "removed") {
@@ -1475,7 +1477,10 @@ export class StudioWindow {
   /** Whether the inspector's data files are being asked for, and whether to ask again then. */
   private dataFiles: "idle" | "asking" | "again" = "idle";
 
-  /** Gives the inspector the project's data files to pick from, once for edits that come together. */
+  /**
+   * Gives the inspector the project's data files to pick from and the Files
+   * tab its files, once for changes that come together.
+   */
   private refreshDataFiles(): void {
     if (this.dataFiles !== "idle") {
       this.dataFiles = "again";

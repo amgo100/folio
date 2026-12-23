@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-12-23 02:57:54.508418162 +0000
++++ b/Cargo.toml	2026-12-23 04:58:09.217943093 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 02:57:54.508441221 +0000
-@@ -0,0 +1,82 @@
++++ b/FOLIO.md	2026-12-23 04:58:09.218716387 +0000
+@@ -0,0 +1,88 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -76,7 +76,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  `src/parser/paint_server.rs`, `src/parser/filter.rs`,
 +  `src/parser/marker.rs`, `src/parser/style.rs`, `src/parser/switch.rs`,
 +  `src/parser/text.rs`, `src/parser/units.rs`, `src/parser/svgtree/mod.rs`,
-+  `src/parser/svgtree/parse.rs`, `src/text/flatten.rs`: limits on what
++  `src/parser/svgtree/parse.rs`, `src/parser/svgtree/text.rs`,
++  `src/text/flatten.rs`: limits on what
 +  reading a drawing takes, as its masks, patterns, clip paths, filters and
 +  markers can use each other (Folio's SPEC §14.3, D-1814-1). A meter of the
 +  thread, shared with the drawings nested in the one read, counts the
@@ -89,7 +90,12 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  nothing more is converted, and the drawing is `Error::TooMuchWork`. A COLR
 +  glyph's drawing has limits of its
 +  own and a meter of its own. A compressed drawing decompresses to at most
-+  256 MiB.
++  256 MiB. The work of parsing a nested drawing's XML, the
++  attributes that style declarations set, the size of what each `use` shows, as it is read again, the elements that `tref`
++  searches, the text that `use` and `tref` copy, the ancestors searched for a value to
++  inherit and how deep texts are nested, a level as 8, count too; a drawing has at most
++  4,000,000 XML nodes and, with the copies of `use`, 2^24 attributes; and one
++  nested in another is refused with it for its XML (#1851).
 +- `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
 +  collect its paint servers, clip paths, masks and filters) visit what
 +  several nodes share once, and look up what they found by address, with the
@@ -101,7 +107,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/clippath.rs b/src/parser/clippath.rs
 --- a/src/parser/clippath.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/clippath.rs	2026-12-23 02:57:54.508726805 +0000
++++ b/src/parser/clippath.rs	2026-12-23 04:58:09.218141309 +0000
 @@ -4,7 +4,7 @@
  use std::str::FromStr;
  use std::sync::Arc;
@@ -126,7 +132,7 @@ diff -ruN a/src/parser/clippath.rs b/src/parser/clippath.rs
              Some(v) => v,
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-12-23 02:57:54.508746559 +0000
++++ b/src/parser/converter.rs	2026-12-23 04:58:09.218153738 +0000
 @@ -17,7 +17,7 @@
  
  use super::svgtree::{self, AId, EId, FromValue, SvgNode};
@@ -370,7 +376,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
              continue;
 diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
 --- a/src/parser/filter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/filter.rs	2026-12-23 02:57:54.508776228 +0000
++++ b/src/parser/filter.rs	2026-12-23 04:58:09.218182659 +0000
 @@ -16,7 +16,7 @@
      filter::{self, *},
  };
@@ -417,7 +423,7 @@ diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
  
 diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 --- a/src/parser/folio_exif.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_exif.rs	2026-12-23 02:57:54.508805578 +0000
++++ b/src/parser/folio_exif.rs	2026-12-23 04:58:09.218211935 +0000
 @@ -0,0 +1,150 @@
 +// Folio: the Exif orientation of a JPEG image, so that an image an SVG
 +// drawing embeds is shown turned as browsers show it (Folio's SPEC §11.1,
@@ -571,7 +577,7 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +}
 diff -ruN a/src/parser/folio_work.rs b/src/parser/folio_work.rs
 --- a/src/parser/folio_work.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_work.rs	2026-12-23 02:57:54.508856868 +0000
++++ b/src/parser/folio_work.rs	2026-12-23 04:58:09.218225640 +0000
 @@ -0,0 +1,243 @@
 +// Folio: this file is Folio's own (Folio's SPEC §14.3, #1814).
 +
@@ -818,7 +824,7 @@ diff -ruN a/src/parser/folio_work.rs b/src/parser/folio_work.rs
 +}
 diff -ruN a/src/parser/image.rs b/src/parser/image.rs
 --- a/src/parser/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/image.rs	2026-12-23 02:57:54.508823508 +0000
++++ b/src/parser/image.rs	2026-12-23 04:58:09.218238207 +0000
 @@ -155,7 +155,9 @@
          String::new()
      };
@@ -898,7 +904,7 @@ diff -ruN a/src/parser/image.rs b/src/parser/image.rs
      g.calculate_bounding_boxes();
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-12-23 02:57:54.508883752 +0000
++++ b/src/parser/marker.rs	2026-12-23 04:58:09.218255305 +0000
 @@ -7,7 +7,7 @@
  use svgtypes::Length;
  use tiny_skia_path::Point;
@@ -944,7 +950,7 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/mask.rs b/src/parser/mask.rs
 --- a/src/parser/mask.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mask.rs	2026-12-23 02:57:54.508902748 +0000
++++ b/src/parser/mask.rs	2026-12-23 04:58:09.218269850 +0000
 @@ -6,7 +6,7 @@
  use svgtypes::{Length, LengthUnit as Unit};
  
@@ -969,7 +975,7 @@ diff -ruN a/src/parser/mask.rs b/src/parser/mask.rs
          node.convert_length(AId::Y, units, state, Length::new(-10.0, Unit::Percent)),
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-12-23 02:57:54.508932902 +0000
++++ b/src/parser/mod.rs	2026-12-23 04:58:09.218280460 +0000
 @@ -4,6 +4,10 @@
  mod clippath;
  mod converter;
@@ -1030,17 +1036,44 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
              ..Options::default()
          };
  
-@@ -157,21 +180,46 @@
+@@ -144,34 +167,86 @@
+ 
+     /// Parses `Tree` from an SVG string.
+     pub fn from_str(text: &str, opt: &Options) -> Result<Self, Error> {
++        // Folio: the work of parsing a drawing nested in another counts with
++        // the other's, malformed as it may be (#1851).
++        let work = std::cell::Cell::new(0);
+         let xml_opt = roxmltree::ParsingOptions {
+             allow_dtd: true,
++            // Folio: at most four nodes for each of the elements a drawing
++            // may have (#1851).
++            nodes_limit: 4_000_000,
++            work: Some(&work),
+             ..Default::default()
+         };
+ 
+-        let doc =
+-            roxmltree::Document::parse_with_options(text, xml_opt).map_err(Error::ParsingFailed)?;
++        let doc = roxmltree::Document::parse_with_options(text, xml_opt);
++        if !folio_work::step(work.get()) {
++            return Err(Error::TooMuchWork);
++        }
++        let doc = doc.map_err(past_limit)?;
+ 
+         Self::from_xmltree(&doc, opt)
+     }
  
      /// Parses `Tree` from `roxmltree::Document`.
      pub fn from_xmltree(doc: &roxmltree::Document, opt: &Options) -> Result<Self, Error> {
+-        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref())?;
+-        self::converter::convert_doc(&doc, opt)
 +        // Folio: within limits, which a drawing nested in this one shares.
 +        let _reading = folio_work::read();
-         let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref())?;
--        self::converter::convert_doc(&doc, opt)
++        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref());
 +        if folio_work::over() {
 +            return Err(Error::TooMuchWork);
 +        }
++        let doc = doc.map_err(past_limit)?;
 +        folio_work::allow(doc.root());
 +        let tree = self::converter::convert_doc(&doc, opt);
 +        if folio_work::over() {
@@ -1050,6 +1083,22 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
      }
  }
  
++/// Folio: the error of a drawing whose XML is not read. Where that is for a
++/// limit, a drawing it is nested in is refused too, rather than drawn without
++/// it (#1851).
++fn past_limit(error: roxmltree::Error) -> Error {
++    if matches!(
++        error,
++        roxmltree::Error::WorkLimitReached
++            | roxmltree::Error::NodesLimitReached
++            | roxmltree::Error::AttributesLimitReached
++            | roxmltree::Error::NamespacesLimitReached
++    ) {
++        folio_work::step(u64::MAX);
++    }
++    Error::ParsingFailed(error)
++}
++
 +/// Folio: the most an SVGZ file may decompress to: 256 MiB, as the streams of
 +/// a PDF figure.
 +const MAX_SVGZ_BYTES: u64 = 256 << 20;
@@ -1085,7 +1134,7 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
  #[inline]
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-12-23 02:57:54.508917877 +0000
++++ b/src/parser/options.rs	2026-12-23 04:58:09.218293335 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -1108,7 +1157,7 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
  }
 diff -ruN a/src/parser/paint_server.rs b/src/parser/paint_server.rs
 --- a/src/parser/paint_server.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/paint_server.rs	2026-12-23 02:57:54.508958625 +0000
++++ b/src/parser/paint_server.rs	2026-12-23 04:58:09.218304997 +0000
 @@ -7,7 +7,7 @@
  use strict_num::PositiveF32;
  use svgtypes::{Length, LengthUnit as Unit};
@@ -1206,7 +1255,7 @@ diff -ruN a/src/parser/paint_server.rs b/src/parser/paint_server.rs
          match self {
 diff -ruN a/src/parser/style.rs b/src/parser/style.rs
 --- a/src/parser/style.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/style.rs	2026-12-23 02:57:54.509069610 +0000
++++ b/src/parser/style.rs	2026-12-23 04:58:09.218339439 +0000
 @@ -2,6 +2,7 @@
  // SPDX-License-Identifier: Apache-2.0 OR MIT
  
@@ -1228,7 +1277,7 @@ diff -ruN a/src/parser/style.rs b/src/parser/style.rs
      // `A negative value is an error`
 diff -ruN a/src/parser/svgtree/mod.rs b/src/parser/svgtree/mod.rs
 --- a/src/parser/svgtree/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/svgtree/mod.rs	2026-12-23 02:57:54.509017147 +0000
++++ b/src/parser/svgtree/mod.rs	2026-12-23 04:58:09.218362756 +0000
 @@ -236,6 +236,11 @@
  }
  
@@ -1277,7 +1326,7 @@ diff -ruN a/src/parser/svgtree/mod.rs b/src/parser/svgtree/mod.rs
                  log::warn!(
 diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
 --- a/src/parser/svgtree/parse.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/svgtree/parse.rs	2026-12-23 02:57:54.509051283 +0000
++++ b/src/parser/svgtree/parse.rs	2026-12-23 04:58:09.218403042 +0000
 @@ -7,6 +7,7 @@
  use simplecss::Declaration;
  use svgtypes::FontShorthand;
@@ -1286,7 +1335,39 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
  use super::{AId, Attribute, Document, EId, NodeData, NodeId, NodeKind, ShortRange};
  
  const SVG_NS: &str = "http://www.w3.org/2000/svg";
-@@ -323,6 +324,11 @@
+@@ -153,7 +154,8 @@
+     doc: &mut Document<'input>,
+     id_map: &HashMap<&str, roxmltree::Node<'_, 'input>>,
+ ) -> Result<(), Error> {
+-    for node in parent.children() {
++    // Folio: within limits, as `use` reads them again (#1851).
++    for node in parent.children().take_while(|_| folio_work::step(1)) {
+         parse_xml_node(
+             node,
+             origin,
+@@ -200,7 +202,7 @@
+ 
+     let node_id = parse_svg_element(node, parent_id, tag_name, style_sheet, ignore_ids, doc)?;
+     if tag_name == EId::Text {
+-        super::text::parse_svg_text_element(node, node_id, style_sheet, doc)?;
++        super::text::parse_svg_text_element(node, node_id, style_sheet, ignore_ids, doc)?;
+     } else if tag_name == EId::Use {
+         parse_svg_use_element(node, origin, node_id, style_sheet, depth + 1, doc, id_map)?;
+     } else {
+@@ -270,6 +272,12 @@
+     }
+ 
+     let mut insert_attribute = |aid, value: &str, important: bool| {
++        // Folio: each looks through the attributes there are (#1851).
++        let there = (doc.attrs.len() - attrs_start_idx) as u64;
++        if !folio_work::step(2 + there / 8) {
++            return;
++        }
++
+         // Check that attribute already exists.
+         let idx = doc.attrs[attrs_start_idx..]
+             .iter_mut()
+@@ -323,6 +331,11 @@
          let imp = declaration.important;
          let val = declaration.value;
  
@@ -1298,7 +1379,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
          if declaration.name == "marker" {
              insert_attribute(AId::MarkerStart, val, imp);
              insert_attribute(AId::MarkerMid, val, imp);
-@@ -374,12 +380,21 @@
+@@ -374,16 +387,26 @@
      };
  
      // Apply CSS.
@@ -1322,7 +1403,93 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
      }
  
      // Split a `style` attribute.
-@@ -626,6 +641,7 @@
+-    if let Some(value) = xml_node.attribute("style") {
++    // Folio: within limits (#1851).
++    if let Some(value) = xml_node.attribute("style").filter(|_| !folio_work::over()) {
+         for declaration in simplecss::DeclarationTokenizer::from(value) {
+             write_declaration(&declaration);
+         }
+@@ -392,6 +415,10 @@
+     if doc.nodes.len() > 1_000_000 {
+         return Err(Error::NodesLimitReached);
+     }
++    // Folio: with those that `use` copies (#1851).
++    if doc.attrs.len() > roxmltree::MAX_ATTRIBUTES {
++        return Err(Error::AttributesLimitReached);
++    }
+ 
+     let node_id = doc.append(
+         parent_id,
+@@ -434,14 +461,20 @@
+     true
+ }
+ 
++/// Folio: the nearest element that has an attribute, from `id` up, within
++/// limits (#1851).
++pub(super) fn nearest(doc: &Document, id: NodeId, aid: AId) -> Option<NodeId> {
++    doc.get(id)
++        .ancestors()
++        .take_while(|n| folio_work::step(1 + n.attributes().len() as u64 / 8))
++        .find(|n| n.has_attribute(aid))
++        .map(|n| n.id)
++}
++
+ fn resolve_inherit(parent_id: NodeId, aid: AId, doc: &mut Document) -> bool {
+     if aid.is_inheritable() {
+         // Inheritable attributes can inherit a value from an any ancestor.
+-        let node_id = doc
+-            .get(parent_id)
+-            .ancestors()
+-            .find(|n| n.has_attribute(aid))
+-            .map(|n| n.id);
++        let node_id = nearest(doc, parent_id, aid);
+         if let Some(node_id) = node_id {
+             if let Some(attr) = doc
+                 .get(node_id)
+@@ -543,6 +576,16 @@
+     id_map.get(link_id).copied()
+ }
+ 
++/// Folio: what reading an element, without its children, or a text takes, in
++/// steps: by its attributes, and by the bytes of their names and values, of
++/// its name and of the text (#1851).
++fn size(node: &roxmltree::Node) -> u64 {
++    let bytes = |a: roxmltree::Attribute| a.name().len() + a.value().len();
++    let text = if node.is_text() { node.text().map_or(0, str::len) } else { 0 };
++    let long = text + node.tag_name().name().len() + node.attributes().map(bytes).sum::<usize>();
++    1 + 2 * node.attributes().len() as u64 + long as u64 / 8
++}
++
+ fn parse_svg_use_element<'input>(
+     node: roxmltree::Node<'_, 'input>,
+     origin: roxmltree::Node,
+@@ -588,9 +631,13 @@
+     //
+     // `use1` should be removed.
+     let mut is_recursive = false;
++    folio_work::step(size(&link)); // Folio: as below.
+     for link_child in link
+         .descendants()
+         .skip(1)
++        // Folio: within limits: each `use` searches what it shows, and then
++        // reads it as a copy (#1851).
++        .take_while(|n| folio_work::step(size(n)))
+         .filter(|n| n.has_tag_name((SVG_NS, "use")))
+     {
+         if let Some(link2) = resolve_href(link_child, id_map) {
+@@ -601,6 +648,11 @@
+         }
+     }
+ 
++    // Folio: past a limit, the drawing is refused (#1851).
++    if folio_work::over() {
++        return Ok(());
++    }
++
+     if is_recursive {
+         log::warn!(
+             "Recursive 'use' detected. '{}' will be skipped.",
+@@ -626,6 +678,7 @@
      style_sheet: Option<&'a str>,
  ) -> simplecss::StyleSheet<'a> {
      let mut sheet = simplecss::StyleSheet::new();
@@ -1330,7 +1497,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
  
      // Injected style sheets do not override internal ones (we mimic the logic of rsvg-convert),
      // so we need to parse it first.
-@@ -645,6 +661,19 @@
+@@ -645,6 +698,19 @@
              None => continue,
          };
  
@@ -1350,7 +1517,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
          sheet.parse_more(text);
      }
  
-@@ -655,11 +684,22 @@
+@@ -655,11 +721,22 @@
  
  impl simplecss::Element for XmlNode<'_, '_> {
      fn parent_element(&self) -> Option<Self> {
@@ -1374,7 +1541,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
      }
  
      fn has_local_name(&self, local_name: &str) -> bool {
-@@ -667,13 +707,26 @@
+@@ -667,13 +744,26 @@
      }
  
      fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
@@ -1402,7 +1569,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
          match class {
              simplecss::PseudoClass::FirstChild => self.prev_sibling_element().is_none(),
              // TODO: lang
-@@ -695,12 +748,19 @@
+@@ -695,12 +785,19 @@
  }
  
  fn find_recursive_pattern(aid: AId, doc: &mut Document) -> Option<NodeId> {
@@ -1422,7 +1589,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
              let value = match node.attribute(aid) {
                  Some(v) => v,
                  None => continue,
-@@ -716,6 +776,9 @@
+@@ -716,6 +813,9 @@
                      // Check that linked node children doesn't link this pattern.
                      if let Some(linked_node) = doc.element_by_id(link_id) {
                          for node2 in linked_node.descendants() {
@@ -1432,7 +1599,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
                              let value2 = match node2.attribute(aid) {
                                  Some(v) => v,
                                  None => continue,
-@@ -746,12 +809,19 @@
+@@ -746,12 +846,19 @@
  }
  
  fn find_recursive_link(eid: EId, aid: AId, doc: &Document) -> Option<NodeId> {
@@ -1452,7 +1619,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
              if let Some(link) = child.node_attribute(aid) {
                  if link == node {
                      // If an element child has a link to the element itself
-@@ -761,6 +831,9 @@
+@@ -761,6 +868,9 @@
                  } else {
                      // Check that linked node children doesn't link this element.
                      for node2 in link.descendants() {
@@ -1462,7 +1629,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
                          if let Some(link2) = node2.node_attribute(aid) {
                              if link2 == node {
                                  return Some(node2.id);
-@@ -792,11 +865,17 @@
+@@ -792,11 +902,17 @@
      {
          if let Some(link) = fe_node.node_attribute(AId::Href) {
              if let Some(filter_uri) = link.attribute::<&str>(AId::Filter) {
@@ -1480,9 +1647,121 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
                          }
                      }
                  }
+diff -ruN a/src/parser/svgtree/text.rs b/src/parser/svgtree/text.rs
+--- a/src/parser/svgtree/text.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/svgtree/text.rs	2026-12-23 04:58:09.218423374 +0000
+@@ -5,6 +5,7 @@
+ 
+ use roxmltree::Error;
+ 
++use super::super::folio_work;
+ use super::{AId, Document, EId, NodeId, NodeKind, SvgNode};
+ 
+ const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+@@ -13,6 +14,7 @@
+     parent: roxmltree::Node<'_, 'input>,
+     parent_id: NodeId,
+     style_sheet: &simplecss::StyleSheet,
++    used: bool, // Folio: shown by `use` (#1851).
+     doc: &mut Document<'input>,
+ ) -> Result<(), Error> {
+     debug_assert_eq!(parent.tag_name().name(), "text");
+@@ -20,18 +22,15 @@
+     let space = if doc.get(parent_id).has_attribute(AId::Space) {
+         get_xmlspace(doc, parent_id, XmlSpace::Default)
+     } else {
+-        if let Some(node) = doc
+-            .get(parent_id)
+-            .ancestors()
+-            .find(|n| n.has_attribute(AId::Space))
+-        {
+-            get_xmlspace(doc, node.id, XmlSpace::Default)
++        // Folio: within limits (#1851).
++        if let Some(id) = super::parse::nearest(doc, parent_id, AId::Space) {
++            get_xmlspace(doc, id, XmlSpace::Default)
+         } else {
+             XmlSpace::Default
+         }
+     };
+ 
+-    parse_svg_text_element_impl(parent, parent_id, style_sheet, space, doc)?;
++    parse_svg_text_element_impl(parent, parent_id, style_sheet, used, space, doc)?;
+ 
+     trim_text_nodes(parent_id, space, doc);
+     Ok(())
+@@ -41,12 +40,22 @@
+     parent: roxmltree::Node<'_, 'input>,
+     parent_id: NodeId,
+     style_sheet: &simplecss::StyleSheet,
++    used: bool, // Folio: shown by `use` (#1851).
+     space: XmlSpace,
+     doc: &mut Document<'input>,
+ ) -> Result<(), Error> {
+-    for node in parent.children() {
++    // Folio: within limits, as each level takes stack (#1851).
++    let Some(_inside) = folio_work::inside(folio_work::LINK) else {
++        return Ok(());
++    };
++    for node in parent.children().take_while(|_| folio_work::step(1)) {
+         if node.is_text() {
+-            let text = trim_text(node.text().unwrap(), space);
++            let text = node.text().unwrap();
++            // Folio: each `use` copies the text (#1851).
++            if used && !folio_work::take(text.len() as u64 / 4) {
++                break;
++            }
++            let text = trim_text(text, space);
+             doc.append(parent_id, NodeKind::Text(text));
+             continue;
+         }
+@@ -93,7 +102,7 @@
+                 }
+             }
+         } else {
+-            parse_svg_text_element_impl(node, node_id, style_sheet, space, doc)?;
++            parse_svg_text_element_impl(node, node_id, style_sheet, used, space, doc)?;
+         }
+     }
+ 
+@@ -104,7 +113,11 @@
+     let id = svgtypes::IRI::from_str(href).ok()?.0;
+ 
+     // Find linked element in the original tree.
+-    let node = xml.descendants().find(|n| n.attribute("id") == Some(id))?;
++    // Folio: within limits, as each `tref` searches again (#1851).
++    let node = xml
++        .descendants()
++        .take_while(|n| folio_work::step(1 + (n.attributes().len() + id.len()) as u64 / 8))
++        .find(|n| n.attribute("id") == Some(id))?;
+ 
+     // `tref` should be linked to an SVG element.
+     super::parse::parse_tag_name(node)?;
+@@ -118,8 +131,11 @@
+     // for text nodes in element children therefore we will get duplicates.
+     let text: String = node
+         .descendants()
++        .take_while(|_| folio_work::step(1))
+         .filter(|n| n.is_text())
+         .filter_map(|n| n.text())
++        // Folio: each `tref` copies the text (#1851).
++        .take_while(|text| folio_work::take(text.len() as u64 / 4))
+         .collect();
+     if text.is_empty() { None } else { Some(text) }
+ }
+@@ -316,7 +332,9 @@
+                 }
+             }
+ 
+-            if !doc.get(node1_id).text().trim().is_empty() {
++            // Folio: a text once found not empty stays so, and a long one is not
++            // read again for each empty text after it (#1851).
++            if last_non_empty != Some(node1_id) && !doc.get(node1_id).text().trim().is_empty() {
+                 last_non_empty = Some(node1_id);
+             }
+ 
 diff -ruN a/src/parser/switch.rs b/src/parser/switch.rs
 --- a/src/parser/switch.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/switch.rs	2026-12-23 02:57:54.509082611 +0000
++++ b/src/parser/switch.rs	2026-12-23 04:58:09.218436626 +0000
 @@ -2,7 +2,7 @@
  // SPDX-License-Identifier: Apache-2.0 OR MIT
  
@@ -1504,7 +1783,7 @@ diff -ruN a/src/parser/switch.rs b/src/parser/switch.rs
      }) {
 diff -ruN a/src/parser/text.rs b/src/parser/text.rs
 --- a/src/parser/text.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/text.rs	2026-12-23 02:57:54.509096155 +0000
++++ b/src/parser/text.rs	2026-12-23 04:58:09.218448606 +0000
 @@ -7,7 +7,7 @@
  use svgtypes::{FontFamily, Length, LengthUnit, parse_font_families};
  
@@ -1530,7 +1809,7 @@ diff -ruN a/src/parser/text.rs b/src/parser/text.rs
          .ok()
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-12-23 02:57:54.509130670 +0000
++++ b/src/parser/units.rs	2026-12-23 04:58:09.218466976 +0000
 @@ -3,7 +3,7 @@
  
  use svgtypes::{Length, LengthUnit as Unit};
@@ -1591,7 +1870,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-12-23 02:57:54.509158403 +0000
++++ b/src/text/colr.rs	2026-12-23 04:58:09.218503911 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -1749,7 +2028,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-12-23 02:57:54.509218080 +0000
++++ b/src/text/flatten.rs	2026-12-23 04:58:09.218519766 +0000
 @@ -45,6 +45,46 @@
      }
  }
@@ -1919,7 +2198,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
  }
 diff -ruN a/src/text/mod.rs b/src/text/mod.rs
 --- a/src/text/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/mod.rs	2026-12-23 02:57:54.509204914 +0000
++++ b/src/text/mod.rs	2026-12-23 04:58:09.218566927 +0000
 @@ -11,7 +11,8 @@
  
  pub(crate) mod flatten;
@@ -1932,7 +2211,7 @@ diff -ruN a/src/text/mod.rs b/src/text/mod.rs
  
 diff -ruN a/src/tree/mod.rs b/src/tree/mod.rs
 --- a/src/tree/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/tree/mod.rs	2026-12-23 02:57:54.509303908 +0000
++++ b/src/tree/mod.rs	2026-12-23 04:58:09.218625260 +0000
 @@ -1622,7 +1622,7 @@
  
      /// Checks if the current tree has any text nodes.
@@ -2156,7 +2435,7 @@ diff -ruN a/src/tree/mod.rs b/src/tree/mod.rs
      }
 diff -ruN a/src/writer.rs b/src/writer.rs
 --- a/src/writer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/writer.rs	2026-12-23 02:57:54.509331164 +0000
++++ b/src/writer.rs	2026-12-23 04:58:09.218663681 +0000
 @@ -1089,8 +1089,18 @@
  
      fn write_image_data(&mut self, kind: &ImageKind) {

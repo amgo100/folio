@@ -196,6 +196,15 @@ tile = (
     newline="\n",
 )
 
+(HERE / "attributes-many.svg").write_text(
+    svg("", "<g" + "".join(f' a{i}=""' for i in range(3000)) + "/>"), newline="\n"
+)
+(HERE / "entities-often.svg").write_text(
+    f'<!DOCTYPE svg [<!ENTITY e "{"x" * 1000}">]>\n'
+    + svg("", f'<g id="{"&e;" * 2000}"/><text>{"&e;" * 5}</text>'),
+    newline="\n",
+)
+
 (HERE / "style-numbers.svg").write_text(
     svg(
         "<style>*{stroke-dasharray:" + "1 " * 100_000 + "}</style>",

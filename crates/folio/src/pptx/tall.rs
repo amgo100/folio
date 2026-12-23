@@ -6,6 +6,7 @@
 //! them, its pictures and its text (#1797).
 
 use super::*;
+use folio_core::text::CollectedParagraph;
 
 /// The boxes of a build, the extents of its text and the lines of blocks.
 type Set<'a> = (&'a mut Boxes, &'a mut Extents);
@@ -48,9 +49,9 @@ const JOIN: i64 = 152_400;
 
 /// Sets the slides that overflow their page, and have pictures, on one page
 /// each, a smaller picture keeping its alignment: `before` gives the share of
-/// the width it loses that is before it, and `above` how far below a block's
-/// top its first line starts in PowerPoint, at the top of a page or not. Where
-/// the pictures alone would be too small, and `slide-overflow` lets the text
+/// the width it loses that is before it, `in_lines` those of images in lines
+/// ([`in_lines`]), and `above` how far below a block's top its first line
+/// starts in PowerPoint, at the top of a page or not. Where the pictures alone would be too small, and `slide-overflow` lets the text
 /// shrink, both are made smaller by one ratio; where it may not shrink that
 /// far, the slide is split, and only a picture taller than a slide is.
 pub(super) fn fit_pictures(
@@ -62,7 +63,11 @@ pub(super) fn fit_pictures(
         &HashSet<Location>,
         &HashMap<Location, [Option<Location>; 2]>,
     ),
-    (before, above): (impl Fn(Location) -> f64, impl Fn(Location, bool) -> i64),
+    (before, in_lines, above): (
+        impl Fn(Location) -> f64,
+        impl Fn(&Extents) -> HashMap<Location, f64>,
+        impl Fn(Location, bool) -> i64,
+    ),
 ) -> Smaller {
     let mut out = Smaller::default();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
@@ -120,6 +125,7 @@ pub(super) fn fit_pictures(
         let of = Of {
             all: &all,
             before: &before,
+            in_lines: &in_lines,
             above: &above,
             opened,
             texts: &texts,
@@ -203,10 +209,53 @@ pub(super) fn fit_pictures(
     out
 }
 
+/// The share of the width each image loses that is before it, where it is made
+/// smaller: the images of a line keep the alignment of their paragraph
+/// together, `shift` of what the line loses being before it, so that they
+/// stand as far apart as their size makes them (#1842). For two images of a
+/// line it may be less than 0 or more than 1.
+pub(super) fn in_lines(
+    paragraphs: &[CollectedParagraph],
+    extents: &Extents,
+    shift: impl Fn(&ComputedStyle) -> f64,
+) -> HashMap<Location, f64> {
+    let mut out = HashMap::new();
+    for paragraph in paragraphs {
+        let images: Vec<(Location, usize, Frame)> = paragraph
+            .objects
+            .iter()
+            .filter(|object| object.image.is_some())
+            .filter_map(|object| {
+                let (page, frame) = extents.get(&object.location)?.first()?;
+                Some((object.location, *page, *frame))
+            })
+            .collect();
+        if images.is_empty() {
+            continue;
+        }
+        let shift = shift(&paragraph.style);
+        for (location, page, own) in &images {
+            // Those of its line are beside it for half the height of the
+            // lower one or more.
+            let beside = images.iter().filter(|(_, on, f)| {
+                let shared = (own.y + own.height).min(f.y + f.height) - own.y.max(f.y);
+                on == page && 2 * shared >= own.height.min(f.height)
+            });
+            let (left, right) = beside.fold((own.x, own.x + own.width), |(left, right), f| {
+                (left.min(f.2.x), right.max(f.2.x + f.2.width))
+            });
+            let kept = left as f64 + (right - left) as f64 * shift;
+            out.insert(*location, (kept - own.x as f64) / own.width.max(1) as f64);
+        }
+    }
+    out
+}
+
 /// What a slide holds.
 struct Of<'a> {
     all: &'a HashSet<Location>,
     before: &'a dyn Fn(Location) -> f64,
+    in_lines: &'a dyn Fn(&Extents) -> HashMap<Location, f64>,
     above: &'a dyn Fn(Location, bool) -> i64,
     /// The blocks whose text the picture that opens them stands above.
     opened: &'a HashMap<Location, [Option<Location>; 2]>,
@@ -410,6 +459,8 @@ impl<'a> Fold<'a> {
 
     fn apply(&self, of: &Of<'_>, boxes: &mut Boxes, extents: &mut Extents, scale: (f64, f64)) {
         let one = self.pages.keys().next().copied().unwrap_or(0);
+        // As the images stand on these pages: a step may leave some out.
+        let in_lines = (of.in_lines)(extents);
         for location in of.all {
             let Some(own) = extents.boxes.get_mut(location) else {
                 continue;
@@ -419,7 +470,8 @@ impl<'a> Fold<'a> {
                 continue;
             };
             let smaller = self.pictures.contains(location);
-            let beside = (of.before)(*location);
+            let beside = in_lines.get(location).copied();
+            let beside = beside.unwrap_or_else(|| (of.before)(*location));
             // The box of a part of a broken block that holds its first line,
             // as a figure's caption does under all else the figure holds.
             let line = extents.first_lines.get(location).copied();
