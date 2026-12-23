@@ -531,12 +531,13 @@ pub(super) fn assemble(
     first: bool,
 ) -> Assembled {
     let page = run.page;
-    let widen = page.width - page.body;
-    let new_asm = || Assembler {
+    // As much wider as the page's body is than the one the body's flow, or
+    // a note's, was built for.
+    let new_asm = |run: &Run<'_>| Assembler {
         open: Vec::new(),
         items: Vec::new(),
         baselines: None,
-        widen,
+        widen: page.width - run.body,
         floor: Abs::zero(),
         margin: Vec::new(),
         extent: None,
@@ -578,7 +579,7 @@ pub(super) fn assemble(
             let lang = info.shaped.paragraph.segments.first()?.lang.as_ref()?;
             Some(lang.dir() == folio_text::Dir::Rtl)
         });
-        let mut asm = new_asm();
+        let mut asm = new_asm(&note.run);
         let start = y;
         y = lay(
             &note.run,
@@ -599,7 +600,7 @@ pub(super) fn assemble(
         sets.push((anchor, asm.items));
     }
 
-    let mut asm = new_asm();
+    let mut asm = new_asm(run);
     // The body's blocks reach into the margin column (SPEC §7.1).
     if run.is_main() && page.margin.is_some() {
         asm.extent = Some((page.column_reach(), page.margin_outer));

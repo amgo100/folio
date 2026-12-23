@@ -517,6 +517,10 @@ pub(super) struct State {
     /// starts inside it, else zero: a paragraph keeps the breaks of the
     /// region it starts in.
     pub(in crate::layout) width: Abs,
+    /// For the rest of a footnote whose paragraph was broken again on a page
+    /// of another width (SPEC §7.8), the byte of its text those lines start
+    /// at, from which `line` counts; else zero.
+    pub(in crate::layout) start: usize,
     /// When the page starts inside a band of a grid (SPEC §7.4), where
     /// each of its cells continues; else empty.
     pub(in crate::layout) band: EcoVec<CellAt>,
@@ -629,6 +633,7 @@ impl State {
         item: 0,
         line: 0,
         width: Abs::zero(),
+        start: 0,
         band: EcoVec::new(),
         container: None,
         slots: EcoVec::new(),

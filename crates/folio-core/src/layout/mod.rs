@@ -1194,6 +1194,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         hang,
         hung_from: paragraph.hung_from,
         looser: false,
+        from: None,
     }
 }
 
