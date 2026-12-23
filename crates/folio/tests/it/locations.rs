@@ -399,6 +399,23 @@ fn a_loop_over_different_items_is_an_error() {
     assert!(loop_errors(&world, "exam").is_empty());
 }
 
+/// Items that are long strings alike but at their ends are told apart, in
+/// each of the loops (#1802).
+#[test]
+fn a_loop_over_long_texts_in_another_order_is_an_error() {
+    for makes in [
+        "#for t in texts [= #t.slice(3000)\n\n]\n",
+        "#texts.map(t => [= #t.slice(3000)\n\n]).join()\n",
+        "#texts.fold([], (all, t) => all + [= #t.slice(3000)\n\n])\n",
+    ] {
+        let world = grouped(&format!(
+            "#let start = \"x\" * 3000\n#let texts = (start + \"a\", start + \"b\")\n\
+             #if variant == \"markscheme\" {{ texts = texts.rev() }}\n{makes}"
+        ));
+        assert_eq!(loop_errors(&world, "exam").len(), 1, "{makes}");
+    }
+}
+
 #[test]
 fn the_issue_example_pairs_in_a_for_loop() {
     // #339's example: a `#for` loop whose body reads `variant`.

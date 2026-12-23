@@ -63,8 +63,9 @@ off.
    FOLIO_LSP_PATH=/path/to/folio/target/release/folio code --extensionDevelopmentPath=/path/to/folio/crates/folio-lsp/vscode /path/to/folio/tests/corpus/exam
    ```
 
-   Instead of the variable, `"folio.path"` in the settings can name the
-   binary. When both are set, `"folio.path"` wins: clear it to use the
+   Instead of the variable, `"folio.path"` in the user settings can name the
+   binary; VS Code ignores it in a workspace's settings, so that a project
+   cannot choose what runs. When both are set, `"folio.path"` wins: clear it to use the
    variable. View → Output → "Folio" says which binary started, from where,
    and its version, so a stale setting shows there. Copying the folder into `~/.vscode/extensions` does not work:
    current VS Code ignores extensions it has not registered. To install it

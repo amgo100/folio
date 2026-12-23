@@ -30,7 +30,7 @@ use crate::diag::Diagnostic;
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::{StyledChildren, derived};
 use crate::model::collected::{ENTRY, HEADER, POINT, SLOT, is_collected, is_slot, is_value, row};
-use crate::model::listed::MAX_ELEMENTS;
+use crate::model::listed::{self, EntrySize};
 use crate::resolve::{Pattern, ScopeDecl, WithinDecl, scope_decls, within_decls};
 use crate::style::{Child, NodeName, PropId, Properties, StyledNode, builtin_id, styled_children};
 
@@ -41,6 +41,8 @@ pub(crate) struct Point<'a> {
     pub build: Build<'a>,
     /// Whether the document holds a `#collected`.
     pub printed: bool,
+    /// What the entries of the document's lists with a body hold.
+    pub entries: EntrySize,
 }
 
 /// The numbered element an entry of a collection is of.
@@ -108,7 +110,7 @@ pub(super) fn collect(
     gather.points(&shown, &node, false);
     gather.element(&shown, &node, None);
     gather.report_unprinted();
-    gather.limit();
+    selection.entries = Some(gather.limit(point.entries));
     // What a space measures is not shown, so none of it is printed, and it
     // would not stand there if it were.
     for space in &selection.spaces {
@@ -246,15 +248,6 @@ pub(super) fn run<'a>(elements: impl Iterator<Item = Option<&'a Element>>) -> us
     len
 }
 
-/// How many elements an element is with those in it.
-fn size(element: &Element) -> usize {
-    let fields = element.fields.iter().map(|(_, value)| match value {
-        Value::Content(content) => elements(content).map(size).sum(),
-        _ => 0,
-    });
-    1 + fields.sum::<usize>()
-}
-
 /// What is collected, by entry: each with the location that tells it
 /// apart, that of its numbered element or of its first piece of content,
 /// the elements its number is made of, and the pieces.
@@ -319,8 +312,8 @@ struct Gather<'a> {
     /// The `#collected` that prints each name, and whether it does: one
     /// in content that is itself collected is an error, and prints nothing.
     points: HashMap<EcoString, Location>,
-    /// How many elements the entry of each of them holds, and its place.
-    sizes: HashMap<Location, (usize, Span)>,
+    /// What the entry of each of them holds, and its place.
+    sizes: HashMap<Location, (u64, Span)>,
     /// Those of them whose entries hold steps or live elements.
     changing: HashSet<Location>,
     /// What each `#collected` prints, by its location, in document order.
@@ -422,7 +415,7 @@ impl<'a> Gather<'a> {
                 "print each collection once, or show only one of the two in this variant",
             )
         } else {
-            let size = entry.iter().map(|(element, _)| size(element)).sum();
+            let size = entry.iter().map(|(element, _)| element.placed_size()).sum();
             self.points.insert(name.clone(), element.location);
             self.sizes.insert(element.location, (size, element.span));
             let changing = entry.iter().find_map(|(element, _)| self.changing(element));
@@ -660,39 +653,30 @@ impl<'a> Gather<'a> {
         out.into_iter().rev().collect()
     }
 
-    /// Leaves out the collections whose entries hold too much, as a list
-    /// with a body is, and those that cannot be copied.
-    fn limit(&mut self) {
-        let mut left = MAX_ELEMENTS;
+    /// Leaves out the collections that cannot be copied, and every one
+    /// where their entries, with those of the document's lists, which hold
+    /// `size`, hold too much. Gives what they hold together.
+    fn limit(&mut self, mut size: EntrySize) -> EntrySize {
+        let listed = size;
         let mut points: Vec<_> = self.points.iter().collect();
         points.sort_by_key(|(name, _)| *name);
-        for (name, point) in points {
+        for (_, point) in points {
             if self.changing.contains(point) {
                 self.items.remove(point);
                 continue;
             }
-            let (Some(items), Some(&(size, span))) = (self.items.get(point), self.sizes.get(point))
+            let (Some(items), Some(&(entry, span))) =
+                (self.items.get(point), self.sizes.get(point))
             else {
                 continue;
             };
-            let total = size.saturating_mul(grouped(items).len());
-            if total <= left {
-                left -= total;
-                continue;
+            if !size.add(entry.saturating_mul(grouped(items).len() as u64)) {
+                self.diagnostics.push(listed::too_long(span));
+                self.items.clear();
+                return listed;
             }
-            self.diagnostics.push(
-                Diagnostic::error(
-                    span,
-                    eco_format!(
-                        "the entries of the collection `{name}` hold more than {MAX_ELEMENTS} \
-                         elements"
-                    ),
-                )
-                .with_code("collect")
-                .with_hint("show less in each entry"),
-            );
-            self.items.remove(point);
         }
+        size
     }
 
     /// Warns, once for each name, at content that nothing prints.

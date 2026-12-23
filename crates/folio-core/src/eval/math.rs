@@ -31,7 +31,7 @@ use super::error::{EvalError, EvalResult, Stop, bail};
 use super::library::{MathFunc, MathItem, math_item};
 use super::ops::{a_type, short_repr};
 use super::value::{Arg, Args, Value};
-use super::vm::{Vm, nesting_exceeded};
+use super::vm::{STACK_SEGMENT, TEX_RED_ZONE, Vm, nesting_exceeded};
 
 mod function;
 
@@ -163,7 +163,11 @@ impl Vm<'_> {
             return Ok(Formula::default());
         };
         let text = body.leaf_text();
-        let formula = math::tex::parse(text, body.span(), MAX_NESTING).map_err(|error| {
+        // The reader recurses on its own, not through `nest`.
+        let formula = stacker::maybe_grow(TEX_RED_ZONE, STACK_SEGMENT, || {
+            math::tex::parse(text, body.span(), MAX_NESTING)
+        })
+        .map_err(|error| {
             let message = if error.too_deep {
                 eco_format!("math is nested more than {MAX_NESTING} deep")
             } else {

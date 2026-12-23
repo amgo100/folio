@@ -23,7 +23,7 @@ const REPR_CHECK_BYTES: usize = 64 * 1024;
 /// Equality and hashing are structural, so values can be keys of memoised
 /// calls and results can be compared for early cutoff (SPEC §2.3). The `==`
 /// operator of the language is looser: it compares `1` and `1.0` as equal.
-#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Default)]
 pub enum Value {
     /// `none`: no value.
     #[default]
@@ -412,6 +412,175 @@ pub(crate) const NODE: u64 = 144;
 /// that taking a value out leaves what the others count.
 pub(crate) const MAX_PLACED: u64 = 1 << 36;
 
+impl PartialEq for Value {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Str(a), Self::Str(b))
+            | (Self::Label(a), Self::Label(b))
+            | (Self::Token(a), Self::Token(b)) => same_text(a, b),
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Int(a), Self::Int(b)) => a == b,
+            (Self::Float(a), Self::Float(b)) => a == b,
+            (Self::Length(a), Self::Length(b)) => a == b,
+            (Self::Angle(a), Self::Angle(b)) => a == b,
+            (Self::Ratio(a), Self::Ratio(b)) => a == b,
+            (Self::Fraction(a), Self::Fraction(b)) => a == b,
+            (Self::Duration(a), Self::Duration(b)) => a == b,
+            (Self::Color(a), Self::Color(b)) => a == b,
+            (Self::Date(a), Self::Date(b)) => a == b,
+            (Self::Content(a), Self::Content(b)) => a == b,
+            (Self::Math(a), Self::Math(b)) => a == b,
+            (Self::Array(a), Self::Array(b)) => a == b,
+            (Self::Dict(a), Self::Dict(b)) => a == b,
+            (Self::Func(a), Self::Func(b)) => a == b,
+            (Self::Args(a), Self::Args(b)) => a == b,
+            (Self::Module(a), Self::Module(b)) => a == b,
+            (Self::Call(a, x), Self::Call(b, y)) => a == b && x == y,
+            (Self::None, Self::None) | (Self::Auto, Self::Auto) => true,
+            // Every variant is listed, so that a new one is not forgotten
+            // above.
+            (
+                Self::None
+                | Self::Auto
+                | Self::Bool(_)
+                | Self::Int(_)
+                | Self::Float(_)
+                | Self::Length(_)
+                | Self::Angle(_)
+                | Self::Ratio(_)
+                | Self::Fraction(_)
+                | Self::Duration(_)
+                | Self::Color(_)
+                | Self::Str(_)
+                | Self::Label(_)
+                | Self::Date(_)
+                | Self::Content(_)
+                | Self::Math(_)
+                | Self::Array(_)
+                | Self::Dict(_)
+                | Self::Func(_)
+                | Self::Args(_)
+                | Self::Module(_)
+                | Self::Token(_)
+                | Self::Call(..),
+                _,
+            ) => false,
+        }
+    }
+}
+
+impl Eq for Value {}
+
+impl Hash for Value {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::None | Self::Auto => {}
+            Self::Bool(v) => v.hash(state),
+            Self::Int(v) => v.hash(state),
+            Self::Float(v) => v.hash(state),
+            Self::Length(v) => v.hash(state),
+            Self::Angle(v) => v.hash(state),
+            Self::Ratio(v) => v.hash(state),
+            Self::Fraction(v) => v.hash(state),
+            Self::Duration(v) => v.hash(state),
+            Self::Color(v) => v.hash(state),
+            Self::Str(v) | Self::Label(v) | Self::Token(v) => hash_text(v, state),
+            Self::Date(v) => v.hash(state),
+            Self::Content(v) => v.hash(state),
+            Self::Math(v) => v.hash(state),
+            Self::Array(v) => v.hash(state),
+            Self::Dict(v) => v.hash(state),
+            Self::Func(v) => v.hash(state),
+            Self::Args(v) => v.hash(state),
+            Self::Module(v) => v.hash(state),
+            Self::Call(name, args) => {
+                name.hash(state);
+                args.hash(state);
+            }
+        }
+    }
+}
+
+/// From how many bytes a value is long, as the memory limit counts it
+/// (D-1802-1): an array, a dictionary or content that costs this much to
+/// hold and to place caches its hash, and a string of this many bytes is
+/// hashed and compared once however often a value holds it.
+pub(crate) const LONG: u64 = 1024;
+
+/// Whether a container caches its hash: one that holds containers, whose
+/// parts can be shared, or that is long, which is `size` bytes with what
+/// it holds. Values that are equal agree on both.
+pub(crate) fn caches_hash(depth: u32, size: u64) -> bool {
+    depth >= 2 || size >= LONG
+}
+
+/// The hashes running on a thread, and what they found the long strings in
+/// the value being hashed to hash to, by the address and the length of the
+/// string.
+type Texts = (u32, HashMap<(usize, usize), u64>);
+
+thread_local! {
+    static TEXTS: RefCell<Texts> = RefCell::new((0, HashMap::new()));
+}
+
+/// Hashes a string. A long one writes a hash of its own, which is computed
+/// once while the hash of a value that holds it runs ([`LazyHash::write`]):
+/// `(s,) * 60000` holds one string that often, in 64 bytes each. That value
+/// is borrowed meanwhile, so the string cannot move or change.
+pub(crate) fn hash_text<H: Hasher>(text: &str, state: &mut H) {
+    if (text.len() as u64) < LONG {
+        text.hash(state);
+        return;
+    }
+    let key = (text.as_ptr() as usize, text.len());
+    let known = TEXTS.with_borrow(|(_, texts)| texts.get(&key).copied());
+    state.write_u64(known.unwrap_or_else(|| {
+        let mut hasher = crate::hash::keyed();
+        text.hash(&mut hasher);
+        let hash = hasher.finish();
+        TEXTS.with_borrow_mut(|(running, texts)| {
+            if *running > 0 {
+                texts.insert(key, hash);
+            }
+        });
+        hash
+    }));
+}
+
+/// Remembers the hashes of long strings until the outermost of the hashes
+/// running on the thread ends.
+struct HashingTexts;
+
+impl HashingTexts {
+    fn enter() -> Self {
+        TEXTS.with_borrow_mut(|(running, _)| *running += 1);
+        Self
+    }
+}
+
+impl Drop for HashingTexts {
+    fn drop(&mut self) {
+        TEXTS.with_borrow_mut(|(running, texts)| {
+            *running -= 1;
+            if *running == 0 && !texts.is_empty() {
+                texts.clear();
+            }
+        });
+    }
+}
+
+/// Whether two strings are equal. Two long ones are compared once while a
+/// comparison of values that hold them runs ([`compare_once`]), and not at
+/// all where they share their storage.
+pub(crate) fn same_text(a: &str, b: &str) -> bool {
+    if a.len() != b.len() || (a.len() as u64) < LONG {
+        return a == b;
+    }
+    let (at, other) = (a.as_ptr() as usize, b.as_ptr() as usize);
+    at == other || compare_once(at, other, Equality::Strict, || a == b)
+}
+
 /// Writes a string as code writes it, or fails without writing it when it
 /// would make `out` longer than `limit` bytes: escaping can make a string
 /// several times longer.
@@ -501,8 +670,8 @@ impl Debug for Depth {
 /// where its clones share it, hashing such a value hashes each part once.
 /// A value whose hash is cached writes that hash where it would write its
 /// parts, so values that are equal must agree on whether they cache: the
-/// containers decide by their exact depth, and arguments and functions with
-/// arguments applied always cache.
+/// containers decide by their exact depth and size ([`caches_hash`]), and
+/// arguments and functions with arguments applied always cache.
 #[derive(Clone, Default)]
 pub(crate) struct LazyHash(Option<Arc<OnceLock<u64>>>);
 
@@ -512,17 +681,12 @@ impl LazyHash {
         Self(cached.then(Arc::default))
     }
 
-    /// Whether containers of depth `depth` cache their hash: those that hold
-    /// containers, whose parts can be shared.
-    pub(crate) fn for_depth(depth: u32) -> Self {
-        Self::new(depth >= 2)
-    }
-
     /// Writes the hash of a value whose parts `parts` writes: the cached
     /// hash, computed first if needed, or else the parts.
     pub(crate) fn write<H: Hasher>(&self, state: &mut H, parts: impl FnOnce(&mut dyn Hasher)) {
         match &self.0 {
             Some(cell) => state.write_u64(*cell.get_or_init(|| {
+                let _texts = HashingTexts::enter();
                 let mut hasher = crate::hash::keyed();
                 parts(&mut hasher);
                 hasher.finish()
@@ -733,9 +897,15 @@ impl Array {
         result
     }
 
+    /// Whether the array caches its hash, and is compared once with
+    /// another ([`compare_once`]).
+    pub(crate) fn caches_hash(&self) -> bool {
+        self.nesting.caches_hash(self.items.len(), ITEM)
+    }
+
     /// Forgets the hash after a change.
     fn changed(&mut self) {
-        self.hash.reset(self.nesting.depth >= 2);
+        self.hash.reset(self.caches_hash());
     }
 
     /// Uncounts an item that was removed or replaced.
@@ -812,6 +982,12 @@ impl Nesting {
         }
     }
 
+    /// Whether the array or dictionary of this nesting, of `len` values
+    /// that count `size` bytes each, caches its hash.
+    fn caches_hash(&self, len: usize, size: u64) -> bool {
+        caches_hash(self.depth, self.placed.saturating_add(len as u64 * size))
+    }
+
     /// Uncounts a value that was removed, rescanning the values that are
     /// left when it was the last of the deepest.
     fn removed(&mut self, value: Counted, values: impl FnOnce() -> Self) {
@@ -845,7 +1021,7 @@ impl PartialEq for Array {
         if same || self.len() != other.len() || self.hash.differ(&other.hash) {
             return same;
         }
-        if self.nesting.depth < 2 {
+        if !self.caches_hash() {
             return self.items == other.items;
         }
         compare_once(
@@ -876,9 +1052,9 @@ impl From<EcoVec<Value>> for Array {
     fn from(items: EcoVec<Value>) -> Self {
         let nesting = Nesting::measure(items.iter());
         Self {
+            hash: LazyHash::new(nesting.caches_hash(items.len(), ITEM)),
             items,
             nesting,
-            hash: LazyHash::for_depth(nesting.depth),
         }
     }
 }
@@ -1139,9 +1315,15 @@ impl Dict {
         Some(result)
     }
 
+    /// Whether the dictionary caches its hash, and is compared once with
+    /// another ([`compare_once`]).
+    pub(crate) fn caches_hash(&self) -> bool {
+        self.nesting.caches_hash(self.len(), NODE)
+    }
+
     /// Forgets the hash after a change.
     fn changed(&mut self) {
-        self.hash.reset(self.nesting.depth >= 2);
+        self.hash.reset(self.caches_hash());
     }
 
     /// Uncounts a value that was removed or replaced.
@@ -1170,8 +1352,13 @@ impl PartialEq for Dict {
         if self.len() != other.len() || self.hash.differ(&other.hash) {
             return false;
         }
-        let compare = || self.map.iter().eq(other.map.iter());
-        if self.nesting.depth < 2 {
+        let compare = || {
+            self.map
+                .iter()
+                .zip(other.map.iter())
+                .all(|((a, x), (b, y))| same_text(a, b) && x == y)
+        };
+        if !self.caches_hash() {
             return compare();
         }
         compare_once(
@@ -1196,8 +1383,9 @@ impl Hash for Dict {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.hash.write(state, |mut state| {
             state.write_usize(self.map.len());
-            for pair in self.map.iter() {
-                pair.hash(&mut state);
+            for (key, value) in self.map.iter() {
+                hash_text(key, &mut state);
+                value.hash(&mut state);
             }
         });
     }
@@ -1219,9 +1407,9 @@ impl FromIterator<(EcoString, Value)> for Dict {
         }
         let nesting = Nesting::measure(map.values());
         Self {
+            hash: LazyHash::new(nesting.caches_hash(map.len(), NODE)),
             map: Arc::new(map),
             nesting,
-            hash: LazyHash::for_depth(nesting.depth),
         }
     }
 }
@@ -2253,6 +2441,43 @@ mod tests {
         let fresh = Args::new(Span::detached(), EcoVec::from([arg(Value::Int(1))]));
         assert_eq!(hash_of(&args), hash_of(&fresh));
         assert_eq!(args, fresh);
+    }
+
+    #[test]
+    fn long_values_hash_alike_however_they_were_made() {
+        // Whether a value caches its hash follows from what it holds, in
+        // whatever order it came, and is forgotten as it changes.
+        let long = || Value::Str("x".repeat(2000).into());
+        let at_once = Array::from([Value::Int(1), long()]);
+        assert!(at_once.caches_hash());
+        let mut array = Array::from([long(), Value::Int(2)]);
+        let _ = hash_of(&array);
+        array.remove(1);
+        array.insert(0, Value::Int(1));
+        assert_eq!(hash_of(&array), hash_of(&at_once));
+        assert_eq!(array, at_once);
+        array.pop();
+        assert!(!array.caches_hash());
+        assert_eq!(hash_of(&array), hash_of(&Array::from([Value::Int(1)])));
+        let mut dict: Dict = [("a".into(), long())].into_iter().collect();
+        let _ = hash_of(&dict);
+        dict.insert("a".into(), Value::Int(1));
+        let fresh: Dict = [("a".into(), Value::Int(1))].into_iter().collect();
+        assert_eq!(hash_of(&dict), hash_of(&fresh));
+        // Many short items are long together.
+        let many: Array = (0..100).map(Value::Int).collect();
+        let mut pushed = Array::new();
+        (0..100).for_each(|i| pushed.push(Value::Int(i)));
+        assert!(many.caches_hash());
+        assert_eq!(hash_of(&many), hash_of(&pushed));
+        // A long string has the same hash inside a value being hashed and
+        // on its own.
+        TEXTS.with_borrow(|(running, texts)| assert!(*running == 0 && texts.is_empty()));
+        assert_eq!(hash_of(&long()), hash_of(&long()));
+        assert_ne!(
+            hash_of(&long()),
+            hash_of(&Value::Str("x".repeat(2001).into()))
+        );
     }
 
     #[test]
