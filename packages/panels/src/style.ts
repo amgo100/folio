@@ -387,14 +387,14 @@ export class StyleEditor extends Model {
   }
 
   /** Moves the element's local override into an id rule or a class rule, checked to change no output. */
-  promote(to: PromoteTo): Promise<boolean> {
+  promote(to: PromoteTo, asked = this.askedNow()): Promise<boolean> {
     const place = this.place();
     if (!place) return Promise.resolve(false);
     return this.make(to.kind === "id" ? "Promote to id rule" : `Promote to .${to.name}`,
       () => {
         const { path, offset } = this.placeNow(place);
         return this.core.promote(path, offset, to);
-      });
+      }, { asked });
   }
 
   /** Tells the views to show a rule in its sheet. */

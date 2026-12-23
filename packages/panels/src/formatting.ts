@@ -268,7 +268,7 @@ export class LocalFormatting extends Model {
 
   /** Moves its overrides into an id rule of the overrides sheet, checked to change no output. */
   promote(): Promise<boolean> {
-    return this.enqueue(() => this.editor.promote({ kind: "id" }));
+    return this.enqueue((at) => this.editor.promote({ kind: "id" }, at));
   }
 
   /** Whether the style panel and the style editor answer about the same element, as it is now. */
