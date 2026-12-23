@@ -43,15 +43,17 @@ pub(crate) fn draw_glyph(
     let colr_glyph = colr_glyphs.get(glyph.to_skrifa())?;
 
     // Folio: a glyph of more paints is drawn as its outline.
-    let paints = paints(&font, glyph)?;
+    // Refused or not, it counts toward the document's limit.
     if surface.sc.colr_work >= MAX_WORK {
         return None;
     }
+    let paints = paints(&font, glyph);
+    surface.sc.colr_work += paints.unwrap_or(MAX_PAINTS);
+    paints?;
 
     let mut colr_canvas = ColrBuilder::new(font.clone(), context_color);
     let painted = colr_glyph.paint(font.location_ref(), &mut colr_canvas);
-    // Folio: each glyph counts toward the document's limit, painted or not.
-    surface.sc.colr_work += paints + colr_canvas.segments;
+    surface.sc.colr_work += colr_canvas.segments;
     painted.ok()?;
     let instructions = colr_canvas.finish()?;
 
@@ -409,7 +411,12 @@ impl ColrBuilder {
     /// up when there are too many. Whether it is still being painted.
     fn count_segments(&mut self) -> bool {
         let used: usize = self.clips.last().map_or(0, |c| c.iter().map(Path::len).sum());
-        self.segments = self.segments.saturating_add(used);
+        self.add_segments(used)
+    }
+
+    /// Folio: counts segments that are read or painted.
+    fn add_segments(&mut self, count: usize) -> bool {
+        self.segments = self.segments.saturating_add(count);
         self.error |= self.segments > MAX_SEGMENTS;
         !self.error
     }
@@ -530,6 +537,10 @@ impl ColorPainter for ColrBuilder {
             return;
         };
 
+        // Folio: an outline counts even where nothing fills it.
+        if !self.add_segments(path.len()) {
+            return;
+        }
         old.push(path);
 
         self.clips.push(old);

@@ -529,12 +529,12 @@ fn colour_glyphs_in_text_stop() {
 
 /// Colour glyphs that no font maker would draw are drawn as their outlines
 /// (`data/colr-hostile.py`): outlines nested in one another, a colour the
-/// palette lacks, a fill outside every outline, and a long outline filled
-/// over and over (SPEC §14.3, #166).
+/// palette lacks, a fill outside every outline, and a long outline filled or named
+/// over and over, in a font whose name has to be cut (SPEC §14.3, #166).
 #[test]
 fn hostile_colour_glyphs_are_outlines() {
     let font = include_bytes!("../../../folio-pdf/tests/data/colr-hostile.ttf");
-    for glyph in ["A", "B", "C", "D"] {
+    for glyph in ["A", "B", "C", "D", "E", "F"] {
         let pdf = text_in(font, "Folio Hostile", &format!("{glyph}\n"));
         // In colour, `D` alone takes megabytes.
         assert!(

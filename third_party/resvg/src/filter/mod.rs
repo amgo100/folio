@@ -241,15 +241,16 @@ fn from_linear_rgb(data: &mut [RGBA8]) {
 #[inline]
 fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
     debug_assert!(min.is_finite());
-    debug_assert!(val.is_finite());
     debug_assert!(max.is_finite());
 
     if val > max {
         max
-    } else if val < min {
-        min
-    } else {
+    } else if val >= min {
         val
+    } else {
+        // Folio: a value that is no number too, which noise of an enormous
+        // frequency gives, not a panic in a debug build (#377).
+        min
     }
 }
 
@@ -359,11 +360,23 @@ fn apply_inner(
     ts: usvg::Transform,
     source: &mut tiny_skia::Pixmap,
 ) -> Result<Image, Error> {
-    let region = filter
+    let mut region = filter
         .rect()
         .transform(ts)
-        .map(|r| r.to_int_rect())
+        .and_then(crate::geom::int_rect)
         .ok_or(Error::InvalidRegion)?;
+    // Folio: a region larger than the layer, but for rounding, is one whose
+    // layer was cut to the canvas; the primitives that draw a region from
+    // nothing are cut with it (#377). Not with a tile, which may lie outside
+    // the layer: `work` counts the whole region of such a filter.
+    let cuts = !crate::work::has_tile(filter);
+    if cuts && region.width() > source.width().saturating_add(2)
+        || cuts && region.height() > source.height().saturating_add(2)
+    {
+        let layer = IntRect::from_xywh(0, 0, source.width(), source.height())
+            .ok_or(Error::InvalidRegion)?;
+        region = crate::geom::fit_to_rect(region, layer).ok_or(Error::InvalidRegion)?;
+    }
 
     let mut results: Vec<FilterResult> = Vec::new();
 
@@ -371,7 +384,7 @@ fn apply_inner(
         let mut subregion = primitive
             .rect()
             .transform(ts)
-            .map(|r| r.to_int_rect())
+            .and_then(crate::geom::int_rect)
             .ok_or(Error::InvalidRegion)?;
 
         // `feOffset` inherits its region from the input.
@@ -470,6 +483,10 @@ fn apply_inner(
                 let mut pixmap = result.take()?;
                 let w = pixmap.width() as f32;
                 let h = pixmap.height() as f32;
+                // Folio: a subregion that ends before the image leaves
+                // nothing of it (#377).
+                let right = subregion2.right().max(0) as f32;
+                let bottom = subregion2.bottom().max(0) as f32;
 
                 if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, w, subregion2.y() as f32) {
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
@@ -479,14 +496,11 @@ fn apply_inner(
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
                 }
 
-                if let Some(rect) = tiny_skia::Rect::from_xywh(subregion2.right() as f32, 0.0, w, h)
-                {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(right, 0.0, w, h) {
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
                 }
 
-                if let Some(rect) =
-                    tiny_skia::Rect::from_xywh(0.0, subregion2.bottom() as f32, w, h)
-                {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, bottom, w, h) {
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
                 }
 
@@ -556,6 +570,26 @@ fn get_input(
     }
 }
 
+// Folio: an image of the size of the filter's region. The source has the
+// size of its layer, which another filter of the group can make larger, and
+// some primitives panic on images of two sizes (#377).
+fn sized(image: tiny_skia::Pixmap, region: IntRect) -> Result<tiny_skia::Pixmap, Error> {
+    if (image.width(), image.height()) == (region.width(), region.height()) {
+        return Ok(image);
+    }
+    let mut out = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
+    let (from, to) = (image.width() as usize * 4, region.width() as usize * 4);
+    let row = from.min(to);
+    for (from, to) in image
+        .data()
+        .chunks_exact(from)
+        .zip(out.data_mut().chunks_exact_mut(to))
+    {
+        to[..row].copy_from_slice(&from[..row]);
+    }
+    Ok(out)
+}
+
 trait PixmapToImageRef<'a> {
     fn as_image_ref(&'a self) -> ImageRef<'a>;
     fn as_image_ref_mut(&'a mut self) -> ImageRefMut<'a>;
@@ -615,8 +649,8 @@ fn apply_drop_shadow(
     }
 
     pixmap.draw_pixmap(
-        dx as i32,
-        dy as i32,
+        crate::geom::pixels(dx),
+        crate::geom::pixels(dy),
         shadow_pixmap.as_ref(),
         &tiny_skia::PixmapPaint::default(),
         tiny_skia::Transform::identity(),
@@ -674,8 +708,8 @@ fn apply_offset(
 
     let mut pixmap = tiny_skia::Pixmap::try_create(input.width(), input.height())?;
     pixmap.draw_pixmap(
-        dx as i32,
-        dy as i32,
+        crate::geom::pixels(dx),
+        crate::geom::pixels(dy),
         input.as_ref().as_ref(),
         &tiny_skia::PixmapPaint::default(),
         tiny_skia::Transform::identity(),
@@ -736,8 +770,8 @@ fn apply_composite(
     let mut pixmap = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
 
     if let Operator::Arithmetic { k1, k2, k3, k4 } = fe.operator() {
-        let pixmap1 = input1.take()?;
-        let pixmap2 = input2.take()?;
+        let pixmap1 = sized(input1.take()?, region)?;
+        let pixmap2 = sized(input2.take()?, region)?;
 
         composite::arithmetic(
             k1,
@@ -956,8 +990,8 @@ fn apply_displacement_map(
     input1: Image,
     input2: Image,
 ) -> Result<Image, Error> {
-    let pixmap1 = input1.into_color_space(cs)?.take()?;
-    let pixmap2 = input2.into_color_space(cs)?.take()?;
+    let pixmap1 = sized(input1.into_color_space(cs)?.take()?, region)?;
+    let pixmap2 = sized(input2.into_color_space(cs)?.take()?, region)?;
 
     let mut pixmap = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
 
@@ -1021,10 +1055,11 @@ fn apply_diffuse_lighting(
 
     let light_source = transform_light_source(fe.light_source(), region, ts);
 
+    let input = sized(input.take()?, region)?;
     lighting::diffuse_lighting(
         fe,
         light_source,
-        input.as_ref().as_image_ref(),
+        input.as_image_ref(),
         pixmap.as_image_ref_mut(),
     );
 
@@ -1042,10 +1077,11 @@ fn apply_specular_lighting(
 
     let light_source = transform_light_source(fe.light_source(), region, ts);
 
+    let input = sized(input.take()?, region)?;
     lighting::specular_lighting(
         fe,
         light_source,
-        input.as_ref().as_image_ref(),
+        input.as_image_ref(),
         pixmap.as_image_ref_mut(),
     );
 

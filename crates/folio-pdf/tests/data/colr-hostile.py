@@ -7,6 +7,8 @@ would draw (#166). Folio's copy of krilla draws each as its outline:
 - `B` names a colour that its palette does not have.
 - `C` is a fill outside every outline.
 - `D` fills one outline of 20,000 points 200 times.
+- `E` names that outline 200 times and fills nothing.
+- `F` has no colours.
 
 Its PostScript name is too long for a PDF, and the place it is cut is inside
 a character.
@@ -43,10 +45,10 @@ def outline(teeth=1):
 
 
 def main():
-    order = [".notdef", "A", "B", "C", "D", "square", "teeth"]
+    order = [".notdef", "A", "B", "C", "D", "E", "F", "square", "teeth"]
     fb = FontBuilder(1000, isTTF=True)
     fb.setupGlyphOrder(order)
-    fb.setupCharacterMap({ord(c): c for c in "ABCD"})
+    fb.setupCharacterMap({ord(c): c for c in "ABCDEF"})
     glyphs = {name: outline() for name in order}
     glyphs["teeth"] = outline(20000)
     fb.setupGlyf(glyphs)
@@ -58,7 +60,7 @@ def main():
             "styleName": "Regular",
             "uniqueFontIdentifier": "FolioHostile-Regular",
             "fullName": "Folio Hostile Regular",
-            "psName": "F" + "\u017c" * 100,
+            "psName": "FF" + "\u017c" * 100,
             "version": "Version 1.000",
         }
     )
@@ -80,6 +82,12 @@ def main():
         {"Format": ot.PaintFormat.PaintTranslate, "dx": k, "dy": 0, "Paint": glyph("square", solid())}
         for k in range(200)
     ]
+    # A list of no layers: skrifa reads the outline and paints nothing.
+    none = {"Format": ot.PaintFormat.PaintColrLayers, "Layers": []}
+    empty = [
+        {"Format": ot.PaintFormat.PaintTranslate, "dx": k, "dy": 0, "Paint": glyph("teeth", none)}
+        for k in range(200)
+    ]
     layers = {"Format": ot.PaintFormat.PaintColrLayers, "Layers": fills}
     fb.setupCOLR(
         {
@@ -87,6 +95,7 @@ def main():
             "B": glyph("square", solid(500)),
             "C": solid(),
             "D": glyph("teeth", layers),
+            "E": {"Format": ot.PaintFormat.PaintColrLayers, "Layers": empty},
         },
         version=1,
     )

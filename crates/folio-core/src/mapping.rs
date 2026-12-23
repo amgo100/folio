@@ -94,7 +94,9 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
                 None => {
                     spaces.insert(space.location);
                 }
-                // A part shown as a space shows that space.
+                // A part shown as a space shows that space. The space of a
+                // template's block has a location of its own, which names
+                // no element.
                 Some(_) => {
                     content.insert(space.location, true);
                 }
@@ -167,7 +169,12 @@ impl<'a> Walk<'a> {
                     false => component.mapping(element),
                 };
                 // An aggregate's element shows its value as text (D-72-1).
+                // So does one whose template keeps a space or shows a
+                // placeholder for what Select took out (D-880-1).
                 let content = component.aggregate_decl(element).is_some()
+                    || node.template.as_ref().is_some_and(|t| {
+                        !t.spaces().is_empty() || t.withheld.as_ref().is_some_and(|w| w.says)
+                    })
                     || self.content.get(&node.location).copied().unwrap_or(false);
                 let facts = MappingFacts::new(
                     node.template.as_ref().map(|t| export_class(t.office)),

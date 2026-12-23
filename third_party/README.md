@@ -86,6 +86,11 @@ none of the limits above. Its copy draws text that is not embedded (Folio
 never embeds it) as the paths usvg flattens it to, as `folio-render` does
 for the preview (#745). It needs no `libm`.
 
+The copy of `resvg` also estimates, before anything is drawn, how much work
+an SVG drawing's filters take (`TreeFilterWork`), with one limit
+(`MAX_FILTER_WORK`) that the core, `krilla-svg` and `folio-render` apply:
+a small file could ask for hours of filtering (#377, SPEC §14.3).
+
 The PDF writer itself is `krilla`, whose 0.8.2 release cannot write page
 transitions, which slides need on the first page of each slide (SPEC
 §10.4, §11.1). As SPEC §16.2 provides, its copy adds them

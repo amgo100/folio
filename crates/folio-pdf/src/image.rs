@@ -220,9 +220,13 @@ fn settle(pdf: &Pdf) {
 }
 
 /// An SVG drawing parsed, with its text set in `fonts` (see
-/// [`SvgFonts`]): text no face can set is not drawn.
-fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, usvg::Error> {
-    let tree = usvg::Tree::from_data(bytes, &fonts.options())?;
+/// [`SvgFonts`]): text no face can set is not drawn. The core has checked
+/// the work its filters take without text.
+fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, String> {
+    let tree = usvg::Tree::from_data(bytes, &fonts.options()).map_err(|e| e.to_string())?;
+    if !resvg::TreeFilterWork::fits(&tree) {
+        return Err(resvg::TOO_MUCH_WORK.into());
+    }
     Ok(Drawable::Svg(Arc::new(tree)))
 }
 
