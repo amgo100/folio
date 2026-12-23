@@ -6607,9 +6607,9 @@
       <w:keepNext w:val="0"/>
       <w:pBdr>
         <w:top w:color="000000" w:space="12" w:sz="4" w:val="single"/>
-        <w:left w:color="000000" w:space="7" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
         <w:bottom w:color="000000" w:space="8" w:sz="4" w:val="single"/>
-        <w:right w:color="000000" w:space="7" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:spacing w:after="66" w:before="154" w:line="317" w:lineRule="auto"/>
       <w:ind w:left="150" w:right="150"/>
