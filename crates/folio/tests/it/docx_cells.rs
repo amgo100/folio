@@ -82,7 +82,8 @@ fn spacing(document: &str, styles: &str, text: &str, attribute: &str) -> String 
     }
 }
 
-fn twips(document: &str, styles: &str, text: &str, attribute: &str) -> u32 {
+/// The same as a number.
+pub(super) fn twips(document: &str, styles: &str, text: &str, attribute: &str) -> u32 {
     (spacing(document, styles, text, attribute).parse()).unwrap()
 }
 
@@ -280,14 +281,18 @@ fn a_formula_between_text_has_folios_spaces() {
         (formula("line"), formula("lineRule")),
         ("240".into(), "auto".into())
     );
-    near(formula("before").parse().unwrap(), 120 + HALF - ABOVE);
+    // What stands above it is below the text before it (#1981).
+    assert_eq!(formula("before"), "0");
+    near(
+        twips(&document, &styles, "Above.", "after"),
+        120 + HALF - ABOVE,
+    );
     near(formula("after").parse().unwrap(), 120 - HALF);
-    // The text keeps its style.
     for text in ["Above.", "Below."] {
         assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
         assert_eq!(twips(&document, &styles, text, "before"), 0);
-        assert_eq!(twips(&document, &styles, text, "after"), 0);
     }
+    assert_eq!(twips(&document, &styles, "Below.", "after"), 0);
 }
 
 #[test]
@@ -299,9 +304,10 @@ fn a_formula_in_a_frame_has_folios_spaces() {
         text,
     );
     near(
-        twips(&document, &styles, "<m:oMathPara", "before"),
+        twips(&document, &styles, "Above.", "after"),
         180 - HALF - ABOVE,
     );
+    assert_eq!(twips(&document, &styles, "<m:oMathPara", "before"), 0);
     near(
         twips(&document, &styles, "<m:oMathPara", "after"),
         180 + HALF,
@@ -473,9 +479,11 @@ fn a_formulas_numbered_lines_stand_the_leading_apart() {
         let one = format!("<w:p>{paragraph}");
         twips(&one, &styles, "<m:oMathPara", attribute)
     };
-    near(of(formulas[0], "before"), 120 + HALF - ABOVE);
-    let between = of(formulas[0], "after").max(of(formulas[1], "before"));
-    near(between, 200 - ABOVE);
+    near(
+        twips(&document, &styles, "Above.", "after"),
+        120 + HALF - ABOVE,
+    );
+    near(of(formulas[0], "after"), 200 - ABOVE);
     near(of(formulas[1], "after"), 120 - HALF);
 }
 

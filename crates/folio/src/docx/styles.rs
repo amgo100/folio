@@ -1878,6 +1878,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     beside_shapes(
         paragraphs, signatures, &ends, &starts, &edges, &leading, &moved,
     );
+    above_formulas(paragraphs, signatures, &neighbours);
     Frames {
         edges,
         held,
@@ -2358,6 +2359,34 @@ fn beside_formulas(
         }
     }
     (cut, short)
+}
+
+/// Has the space above a display formula stand below the paragraph before
+/// it: Word sets a formula lower by what its own space before adds, and what
+/// follows it where it should be (measured, #1981). A table before it, or
+/// the edge of a frame between them, has no such space to take it.
+fn above_formulas(
+    paragraphs: &[ParagraphUse],
+    signatures: &mut [Signature],
+    neighbours: &[(usize, usize)],
+) {
+    let frame = |at: usize| {
+        let frame = paragraphs[at].flow.as_ref()?.frame.as_ref()?;
+        Some((frame.location, frame.block))
+    };
+    for &(before, i) in neighbours {
+        let formula = (paragraphs[i].flow.as_ref())
+            .is_some_and(|flow| matches!(flow.lines, Lines::Formula(_)));
+        if !formula || paragraphs[before].table || frame(before) != frame(i) {
+            continue;
+        }
+        let own = signatures[i].paragraph.space_before.unwrap_or(0);
+        let after = signatures[before].paragraph.space_after.unwrap_or(0);
+        if own > after {
+            signatures[before].paragraph.space_after = Some(own);
+            signatures[i].paragraph.space_before = Some(0);
+        }
+    }
 }
 
 /// Whether the padding or border of a block that ends or starts between

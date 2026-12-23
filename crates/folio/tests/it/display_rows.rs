@@ -5,6 +5,8 @@ use std::io::{Cursor, Read};
 
 use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
 
+use crate::docx_cells::twips;
+
 const STYLE: &str = "page { page-size: (100mm, 200mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
                      doc { font: \"Source Serif 4\"; font-size: 10pt; }\n";
 
@@ -242,39 +244,29 @@ fn word(style: &str, text: &str) -> (String, String) {
     (read("word/document.xml"), read("word/styles.xml"))
 }
 
-/// The space after the first paragraph of `document` that holds a display,
-/// as its style says, in points.
-fn space_after(document: &str, styles: &str) -> f64 {
-    let before = document.split("<m:oMathPara").next().unwrap();
-    let style = before.rsplit("<w:pStyle w:val=\"").next().unwrap();
-    let style = &style[..style.find('"').unwrap()];
-    let rule = styles
-        .split(&format!("w:styleId=\"{style}\""))
-        .nth(1)
-        .unwrap();
-    let rule = &rule[..rule.find("</w:style>").unwrap()];
-    let after = rule.split("w:after=\"").nth(1).unwrap();
-    after[..after.find('"').unwrap()].parse::<f64>().unwrap() / 20.0
-}
-
 #[test]
 fn word_sets_displays_in_a_row_as_far_apart() {
     let (document, styles) = word("", ROW);
     // Word's line of a formula reaches 0.95em above its baseline and
     // 0.222em below (measured, #1941).
-    let apart = space_after(&document, &styles) + 10.0 * (0.95 + 0.222);
+    let after = f64::from(twips(&document, &styles, ">1</m:t>", "after"));
+    let apart = after / 20.0 + 10.0 * (0.95 + 0.222);
     assert!((apart - paragraphs("")).abs() < 0.1, "{apart}");
 }
 
 #[test]
 fn word_keeps_the_space_between_displays_on_a_baseline_grid() {
     let (document, styles) = word("page { baseline-grid: 14pt; }", ROW);
-    let second = document.split("<m:oMathPara").nth(1).unwrap();
-    let style = second.split_once("<w:pStyle w:val=\"").unwrap().1;
-    let style = &style[..style.find('"').unwrap()];
-    let rule = styles
-        .split_once(&format!("w:styleId=\"{style}\""))
-        .unwrap();
-    let rule = rule.1.split("</w:style>").next().unwrap();
-    assert!(rule.contains("w:before=\"100\""), "{rule}");
+    let after = twips(&document, &styles, ">1</m:t>", "after");
+    let before = twips(&document, &styles, ">2</m:t>", "before");
+    assert!(after.max(before) >= 100, "{after}, {before}");
+}
+
+/// Word sets a formula lower by what its own space before adds (measured,
+/// #1981).
+#[test]
+fn word_keeps_the_space_above_a_formula_on_the_paragraph_before_it() {
+    let (document, styles) = word("math { space-before: 2em; }", "One.\n\n$ 1 $\n");
+    assert!(twips(&document, &styles, "One.", "after") > 300);
+    assert_eq!(twips(&document, &styles, ">1</m:t>", "before"), 0);
 }
