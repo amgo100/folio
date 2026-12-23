@@ -2502,15 +2502,16 @@ impl<'a> Cx<'a> {
         let laid = &super::grid::lines(self)?.maths.display(at)?.math;
         let (first, last) = (*laid.baselines.first()?, *laid.baselines.last()?);
         let formula = &math.formula;
-        // Only lines of text alone are known to stand as far apart in Word
-        // as its text's do.
-        let plain = !split && !folio_ooxml::omml::high(formula);
+        let lines = laid.baselines.len();
+        let past = folio_ooxml::omml::past(formula);
         Some(styles::Reach {
             above: first,
             below: laid.height - last,
-            past: folio_ooxml::omml::past(formula),
-            array: folio_ooxml::omml::aligned(formula),
-            span: plain.then(|| (last - first, laid.baselines.len().saturating_sub(1))),
+            past: past.unwrap_or_default(),
+            array: !split && lines > 1,
+            // Only lines of text alone are known to stand as far apart in
+            // Word as its text's do.
+            span: (past.is_none() && !split).then(|| (last - first, lines.saturating_sub(1))),
         })
     }
 

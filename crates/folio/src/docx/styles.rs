@@ -1083,7 +1083,7 @@ pub(super) struct FormulaLine {
 /// font does (measured, #1941).
 const FORMULA_REACH: (f64, f64) = (0.95, 0.222);
 
-/// The same of lines that align, which Word sets as one array (measured).
+/// The same of several lines, which Word sets as one array (measured).
 const ARRAY_REACH: (f64, f64) = (0.83, 0.0);
 
 /// How far a display formula reaches.
@@ -1123,17 +1123,10 @@ impl FormulaLine {
             // kind reaches.
             let past =
                 |least: f64, past: f64, own: Abs| signed((size * least - own).max(size * past));
-            let past = match reach.span {
-                // Lines of text need no more than that.
-                Some(_) => (
-                    past(least.0, 0.0, reach.above),
-                    past(least.1, 0.0, reach.below),
-                ),
-                None => (
-                    past(least.0, reach.past.0, reach.above),
-                    past(least.1, reach.past.1, reach.below),
-                ),
-            };
+            let past = (
+                past(least.0, reach.past.0, reach.above),
+                past(least.1, reach.past.1, reach.below),
+            );
             let line = size * (FORMULA_REACH.0 + FORMULA_REACH.1);
             let lines = reach
                 .span

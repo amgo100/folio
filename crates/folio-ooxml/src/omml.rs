@@ -169,11 +169,6 @@ pub fn fits(formula: &Formula) -> bool {
 /// grow, such as a root's or a sum's. Scripts, but for those of a relation,
 /// which stand over and under it, accents and what stands in a row are not.
 pub fn tall(formula: &Formula) -> bool {
-    formula.lines().len() > 1 || high(formula)
-}
-
-/// Whether a line of a formula is higher than one of text, as [`tall`] says.
-pub fn high(formula: &Formula) -> bool {
     fn grows(node: &Node) -> bool {
         match node {
             Node::Frac(frac) => !frac.linear || node.rows().into_iter().any(high),
@@ -196,39 +191,76 @@ pub fn high(formula: &Formula) -> bool {
     fn high(row: &Row) -> bool {
         row.nodes().iter().any(grows)
     }
-    formula.lines().iter().any(|line| high(&line.row))
+    let lines = formula.lines();
+    lines.len() > 1 || lines.iter().any(|line| high(&line.row))
 }
 
-/// How much further a display formula reaches above and below its baseline
-/// in Word than in Folio, as shares of its font size, by the highest thing in
-/// its row: Word's math font is always its own, and sets the limits of a sum
-/// and the bar of a root further out. Measured in Word (#1941), a stacked
-/// fraction's as the mean of low and high ones; the rest are taken to reach
-/// as fractions do.
-pub fn past(formula: &Formula) -> (f64, f64) {
-    const SUM: (f64, f64) = (0.455, 0.2);
+/// How much further a display formula reaches above its first baseline and
+/// below its last in Word than in Folio, as shares of its font size, by the
+/// highest thing in those lines: Word's math font is always its own, and sets
+/// the limits of a sum and the bar of a root further out. `None` where all its
+/// lines are of text's height. Measured in Word (#1941), a stacked fraction's
+/// as the mean of low and high ones; the rest are taken to reach as fractions
+/// do.
+pub fn past(formula: &Formula) -> Option<(f64, f64)> {
+    const LIMITS: (f64, f64) = (0.455, 0.2);
     const FRACTION: (f64, f64) = (0.24, 0.02);
     const ROOT: (f64, f64) = (0.125, 0.075);
-    /// Whether a row holds a node that `is` asks for, not looking into
-    /// those that set their parts over one another.
-    fn holds(row: &Row, is: fn(&Node) -> bool) -> bool {
-        row.nodes().iter().any(|node| {
-            let stacked = matches!(node, Node::Frac(_) | Node::Root(_) | Node::Nary(_));
-            is(node) || !stacked && node.rows().into_iter().any(|row| holds(row, is))
-        })
+    /// What makes a line higher than text, from the least that counts.
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum High {
+        Root,
+        Stacked,
+        /// A sum, with whether it has a limit above and one below.
+        Sum(bool, bool),
     }
-    let any = |is: fn(&Node) -> bool| formula.lines().iter().any(|line| holds(&line.row, is));
-    let sum = |node: &Node| {
-        matches!(node, Node::Nary(nary) if !folio_math::is_integral(nary.op)
-            && (nary.sub.is_some() || nary.sup.is_some()))
+    fn of(row: &Row) -> Option<High> {
+        row.nodes().iter().filter_map(node).max()
+    }
+    fn node(node: &Node) -> Option<High> {
+        match node {
+            Node::Root(_) => Some(High::Root),
+            Node::Nary(nary) if !folio_math::is_integral(nary.op) => {
+                Some(High::Sum(nary.sup.is_some(), nary.sub.is_some()))
+            }
+            Node::Frac(frac) if !frac.linear => Some(High::Stacked),
+            Node::Nary(_)
+            | Node::Binom(_)
+            | Node::Matrix(_)
+            | Node::Cases(_)
+            | Node::Decoration(_)
+            | Node::Boxed(_)
+            | Node::Limits(_) => Some(High::Stacked),
+            // A script is not of the line's height, but a limit is over or
+            // under it.
+            Node::Attach(attach) if attach.sub.is_some() || attach.sup.is_some() => {
+                let limits = |n: &Node| match n {
+                    Node::Symbol(atom) => atom.class == MathClass::Relation,
+                    Node::Operator(operator) => operator.limits,
+                    _ => false,
+                };
+                match attach.base.single().is_some_and(limits) {
+                    true => Some(High::Stacked),
+                    false => of(&attach.base),
+                }
+            }
+            _ => node.rows().into_iter().filter_map(of).max(),
+        }
+    }
+    let lines: Vec<_> = (formula.lines().iter()).map(|line| of(&line.row)).collect();
+    if lines.iter().all(Option::is_none) {
+        return None;
+    }
+    let share = |line: Option<&Option<High>>| match line.copied().flatten() {
+        None => (0.0, 0.0),
+        Some(High::Root) => ROOT,
+        Some(High::Stacked) => FRACTION,
+        Some(High::Sum(above, below)) => (
+            if above { LIMITS.0 } else { FRACTION.0 },
+            if below { LIMITS.1 } else { FRACTION.1 },
+        ),
     };
-    if any(sum) {
-        SUM
-    } else if !any(|node| matches!(node, Node::Frac(_))) && any(|n| matches!(n, Node::Root(_))) {
-        ROOT
-    } else {
-        FRACTION
-    }
+    Some((share(lines.first()).0, share(lines.last()).1))
 }
 
 /// Whether a formula's lines align: it has several and alignment points

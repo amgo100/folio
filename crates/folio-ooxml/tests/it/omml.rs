@@ -273,3 +273,28 @@ fn scripts_and_cells_of_inline_display_formulas_stay_as_they_are() {
     };
     assert_eq!(write(&asked), write(&display));
 }
+
+#[test]
+fn how_far_a_formula_reaches_goes_by_its_first_and_last_line() {
+    let past = |latex: &str| omml::past(&math(latex).formula);
+    let (sum, fraction, root) = (
+        past(r"\sum_{k=1}^n k").unwrap(),
+        past(r"\frac{a}{b}").unwrap(),
+        past(r"\sqrt{x}").unwrap(),
+    );
+    assert!(sum.0 > fraction.0 && fraction.0 > root.0);
+    assert!(sum.1 > root.1 && root.1 > fraction.1);
+    for text in [r"v = u + a t", r"x^{\frac{a}{b}}", r"a \\ b"] {
+        assert_eq!(past(text), None, "{text}");
+    }
+    // What has a limit on one side alone reaches further only there.
+    assert_eq!(past(r"\sum_k k"), Some((fraction.0, sum.1)));
+    // Nor does a sum in a matrix or in a script count as the line's.
+    let matrix = r"\begin{pmatrix} \sum_{k=1}^n k \end{pmatrix}";
+    assert_eq!(past(matrix), Some(fraction));
+    assert_eq!(past(r"\sqrt{x} e^{\frac{a}{b}}"), Some(root));
+    assert_eq!(past(r"\lim_{x \to 0} x"), Some(fraction));
+    // Of several lines, the first above and the last below.
+    assert_eq!(past(r"a \\ \sum_{k=1}^n k"), Some((0.0, sum.1)));
+    assert_eq!(past(r"\sum_{k=1}^n k \\ a"), Some((sum.0, 0.0)));
+}
