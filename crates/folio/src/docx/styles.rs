@@ -944,11 +944,17 @@ impl FormulaLine {
             _ => 0,
         };
         Self {
-            above: twips(font_size(props, style) * ABOVE_FORMULA),
+            above: above_formula(props, style),
             leading,
             text: height.at_least(),
         }
     }
+}
+
+/// How much more room Word leaves above a display formula in `style` than
+/// Folio, in twentieths of a point ([`ABOVE_FORMULA`]).
+pub(super) fn above_formula(props: &Properties, style: &ComputedStyle) -> u32 {
+    twips(font_size(props, style) * ABOVE_FORMULA)
 }
 
 /// The least change of a space around a formula or of the room above a

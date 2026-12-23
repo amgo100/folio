@@ -888,8 +888,10 @@ fn an_empty_paragraph_holds_the_padding_above_a_formula() {
     let (formula, _) = paragraph(&document, &styles, "<m:oMathPara");
     assert!(!formula.contains("wp:anchor"), "{formula}");
     let (strut, _) = paragraph(&document, &styles, "wp:anchor");
+    // The padding and the border, less the 3pt that Word leaves above the
+    // formula itself (D-1780-1).
     assert!(
-        strut.contains(r#"w:line="140" w:lineRule="exact""#),
+        strut.contains(r#"w:line="80" w:lineRule="exact""#),
         "{strut}"
     );
     assert!(

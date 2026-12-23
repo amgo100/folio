@@ -219,24 +219,25 @@ fn a_formula_in_a_frame_has_folios_spaces() {
 }
 
 /// A frame that starts with a formula has an empty paragraph as tall as its
-/// padding above, and the formula's own space makes up for the room Word
-/// leaves above it.
+/// border and padding above. The room Word leaves above the formula comes
+/// off the formula's own space, and the rest of it off that paragraph.
 #[test]
 fn a_formula_that_starts_a_frame_has_folios_space() {
-    let rules = |space: u32| {
-        format!(
+    let spaces = |space: u32| {
+        let rules = format!(
             "frame {{ border: 0.5pt solid #112233; padding: 8pt; }}\n\
              math {{ space-before: {space}pt; }}\n"
-        )
+        );
+        let (document, styles) = compile(&rules, "#frame[$ a = b $\n\nBelow.]\n");
+        let strut = document.split("w:lineRule=\"exact\"").next().unwrap();
+        let strut = strut.rsplit("w:line=\"").next().unwrap();
+        let strut: u32 = strut[..strut.find('"').unwrap()].parse().unwrap();
+        (strut, twips(&document, &styles, "<m:oMathPara", "before"))
     };
-    let text = "#frame[$ a = b $\n\nBelow.]\n";
-    let (document, styles) = compile(&rules(9), text);
-    near(
-        twips(&document, &styles, "<m:oMathPara", "before"),
-        180 - ABOVE,
-    );
-    let (document, styles) = compile(&rules(1), text);
-    assert_eq!(twips(&document, &styles, "<m:oMathPara", "before"), 0);
+    let (strut, before) = spaces(9);
+    assert_eq!(strut, 170);
+    near(before, 180 - ABOVE);
+    assert_eq!(spaces(1), (170 - (ABOVE - 20), 0));
 }
 
 /// The greater of the two spaces that meet is what Word sets, so the text's

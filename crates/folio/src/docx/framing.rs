@@ -218,19 +218,44 @@ fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
         || top > 0 && top + space > (super::templates::MOST_SPACE - LEADING) * 20
 }
 
+/// How much more room Word leaves above the formula `block` starts with than
+/// Folio, less the space above the formula inside the block, which gives way
+/// first: none where it starts with text, or on a baseline grid, whose lines
+/// are exact.
+fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
+    let mut space = 0;
+    let mut first = edge(cx, block, false);
+    while let Some(TextFlow::Block(child)) = first {
+        let format = super::styles::paragraph_format(cx.props, &child.style);
+        space = space.max(format.space_before.unwrap_or(0));
+        if is_display(cx, child) {
+            return match super::grid::gridded(cx) {
+                true => 0,
+                false => super::styles::above_formula(cx.props, &child.style).saturating_sub(space),
+            };
+        }
+        first = edge(cx, child, false);
+    }
+    0
+}
+
 /// Writes the border and padding at the top of `block`, whose frame shapes
 /// draw, as an empty paragraph as tall, or as low as Word sets one where
 /// there is none, which the shapes are anchored at, where no line can hold
 /// them ([`propped`]): Word sets a formula on a line of its own only
 /// where its paragraph holds nothing else, and drops the space before a
-/// paragraph at the top of a page.
+/// paragraph at the top of a page. Above a formula it is lower by what Word
+/// itself leaves there, as far as the formula's own space does not make up
+/// for that (D-1780-1).
 pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
     if !propped(cx, block) {
         return;
     }
     let height = twips(block_box(cx.props, block).inset().top);
     let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(height == 0));
-    let height = height.clamp(20, super::body::MAX_LINE);
+    let height = height
+        .saturating_sub(above_formula(cx, block))
+        .clamp(20, super::body::MAX_LINE);
     let style = cx.styles.exact_paragraph(&cx.defaults, flow);
     super::grid::note(
         cx,
