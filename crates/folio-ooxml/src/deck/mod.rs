@@ -465,6 +465,9 @@ pub enum TableCell {
         colspan: u32,
         /// The rows it spans, at least 1.
         rowspan: u32,
+        /// How far below its top its text starts, in EMU (`marT`), where
+        /// not as far as PowerPoint's own inset.
+        top: Option<i64>,
     },
     /// A place covered by a cell that starts to its left or above.
     Covered {
@@ -3612,12 +3615,14 @@ impl Deck {
                     body: empty.clone(),
                     colspan: 1,
                     rowspan: 1,
+                    top: None,
                 });
                 let (body, attrs) = match &cell {
                     TableCell::Cell {
                         body,
                         colspan,
                         rowspan,
+                        ..
                     } => {
                         let mut attrs = Vec::new();
                         if *colspan > 1 {
@@ -3650,8 +3655,14 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let anchor: Vec<_> = Anchor::attr(body.anchor).into_iter().collect();
-                w.empty("a:tcPr", &anchor);
+                let top = match &cell {
+                    TableCell::Cell { top: Some(top), .. } => Some(top.max(&0).to_string()),
+                    _ => None,
+                };
+                let attrs: Vec<_> = (top.iter().map(|top| ("marT", top.as_str())))
+                    .chain(Anchor::attr(body.anchor))
+                    .collect();
+                w.empty("a:tcPr", &attrs);
                 w.end("a:tc");
             }
             w.end("a:tr");
