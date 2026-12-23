@@ -985,7 +985,8 @@ pub(super) fn finish(
             .collect()
     };
     let end = body.len();
-    made.sections
+    let sections: Vec<Section> = made
+        .sections
         .into_iter()
         .zip(made.furniture)
         .zip(made.backdrops)
@@ -1006,7 +1007,14 @@ pub(super) fn finish(
             super::page_backdrops::into_header(&mut section.headers.even, even);
             section
         })
-        .collect()
+        .collect();
+    let ends: Vec<usize> = (sections.iter().skip(1))
+        .filter(|s| s.start != SectionStart::Continuous)
+        .map(|s| s.from)
+        .chain([end])
+        .collect();
+    super::tables::settle_partings(body, &ends, styles);
+    sections
 }
 
 /// Lists in the export report the properties of `page` that differ from

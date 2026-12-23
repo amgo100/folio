@@ -61,7 +61,8 @@ fn written_styles(document: &str) -> Vec<String> {
         rest = &rest[start..];
         // The paragraph's own properties come first, before its content
         // (and any text box anchored in it).
-        let own = rest.split("<w:r").next().unwrap_or(rest);
+        let own = rest.split("</w:p>").next().unwrap_or(rest);
+        let own = own.split("<w:r").next().unwrap_or(own);
         let id = own
             .split_once(r#"<w:pStyle w:val=""#)
             .and_then(|(_, r)| r.split_once('"'))

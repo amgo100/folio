@@ -97,6 +97,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Part2"/>
+              <w:keepNext/>
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
@@ -122,20 +123,29 @@
               <w:t xml:space="preserve">[3]</w:t>
             </w:r>
           </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question3"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 1: 5 marks)</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="310" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 1: 5 marks)</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -165,9 +175,23 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Question4"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Which way does the lower hinge push the door?</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question5"/>
+              <w:spacing w:after="0"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">(Total for Question 2: 1 mark)</w:t>
             </w:r>
           </w:p>
         </w:tc>
@@ -175,15 +199,11 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question5"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 2: 1 mark)</w:t>
-      </w:r>
     </w:p>
     <w:p>
       <w:pPr>
