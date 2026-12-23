@@ -502,6 +502,9 @@ pub(super) struct Note {
     pub span: Span,
     /// Its blocks flattened, the footnote's own block the outermost.
     pub flow: Flow,
+    /// The width of the body its flow was built for: that of the page it
+    /// is anchored on, which the page that sets it may differ from.
+    pub body: Abs,
     /// The mark that starts the part of it that runs onto the next page,
     /// a paragraph of one line (*(cont.)*), if it has one.
     pub mark: Option<Arc<ParagraphInfo>>,
@@ -4141,6 +4144,7 @@ impl Builder<'_> {
             location: block.location,
             span: block.span,
             flow,
+            body: self.body,
             mark,
             blank: false,
             margin,

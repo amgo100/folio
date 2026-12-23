@@ -492,6 +492,45 @@ fn figures_beside_their_paragraphs_are_as_a_fresh_cache_lays_them_out() {
     }
 }
 
+/// Margin notes that move on to a page of another master (SPEC §7.6,
+/// D-1963-1): an edit on the page of their anchors that moves one over, or
+/// back, gives the pages a fresh cache does, and keeps the pages after.
+#[test]
+fn notes_moved_to_a_page_of_another_master_are_as_a_fresh_cache_sets_them() {
+    let words = |word: &str, n: usize| format!("{word} ").repeat(n);
+    let main = format!(
+        "#section(class: \"wide\")[\nAnchor#sidenote[Long {}]#sidenote[Next {}] here.\n]\n\n\
+         #section(class: \"plain\")[\nLanding#sidenote[Own.] here.\n\n{}\n]\n",
+        words("filling", 30),
+        words("moving", 30),
+        words("Some body text.", 400),
+    );
+    let sheet = format!(
+        "{SHEET}page {{ margin-outer: 45mm; margin-column: outer, width 34mm, gap 5mm; }}\n\
+         page.wide {{ page-size: A5 landscape; margin-outer: 60mm; \
+         margin-column: outer, width 48mm, gap 6mm; }}\n\
+         section.wide {{ break-before: page(wide); }}\n\
+         section.plain {{ break-before: page(default); }}\n"
+    );
+    let (mut world, _) = counted(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let cache = folio::layout::PageCache::new();
+    let start = paginate(&world, &cache);
+    assert!(start.pages.len() > 2, "{}", start.pages.len());
+    let at = find(&main, "Long ").end;
+    let more = words("filling", 60);
+    for (from, to) in [("", more.as_str()), (more.as_str(), "")] {
+        world
+            .edit_source("main.fol", at..at + from.len(), to)
+            .unwrap();
+        let pages = paginate(&world, &cache);
+        assert_eq!(pages, paginate(&world, &folio::layout::PageCache::new()));
+        // The second note is on the next page only while the first is long.
+        assert_eq!(pages.hashes[1] == start.hashes[1], to.is_empty());
+        assert_eq!(pages.hashes[2..], start.hashes[2..]);
+    }
+}
+
 /// A heading or list item at a file's top level that uses none of the
 /// file's variables is evaluated by a query of its own (#622): a word
 /// edited in another paragraph re-evaluates the file, but not the items
