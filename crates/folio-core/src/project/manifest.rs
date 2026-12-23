@@ -324,9 +324,9 @@ pub struct Output {
     /// The path of each output file. `out/{stem}-{variant}.{ext}` when not
     /// given.
     pub path: Spanned<OutputPattern>,
-    /// `embed-fonts`: whether DOCX and PPTX outputs embed subsets of the
+    /// `embed-fonts`: whether DOCX and PPTX outputs embed the
     /// fonts they use, where the fonts' licences allow (SPEC §2.5,
-    /// D-113-1). `false` when not given.
+    /// D-113-1, D-1885-1). `false` when not given.
     pub embed_fonts: Spanned<bool>,
     /// `pdf-standard`: the accessibility standard PDF outputs are written
     /// for (SPEC §11.1, D-162-1). PDF/UA-1 when not given.

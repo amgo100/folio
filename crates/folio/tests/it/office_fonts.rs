@@ -1,8 +1,8 @@
 //! Fonts in DOCX and PPTX builds (SPEC §2.5, D-113-1, #113): by default
 //! the file names its fonts and the export report lists them as needed;
 //! with `[output] embed-fonts = true` it embeds the faces its text is set
-//! in, TrueType ones as subsets, obfuscated in DOCX and in PowerPoint's
-//! form in PPTX, the same bytes every time; a face whose licence forbids
+//! in, TrueType ones, whole and obfuscated in DOCX (D-1885-1), and as
+//! subsets in PowerPoint's form in PPTX, the same bytes every time; a face whose licence forbids
 //! embedding is refused with an error that names it and what to do, and
 //! a face with CFF outlines, which Word and PowerPoint ignore, is not
 //! embedded, with a warning (D-1069-1, #1069).
@@ -199,17 +199,16 @@ fn docx_embeds_the_faces_its_text_uses() {
     let table = text(&docx, "word/fontTable.xml");
     let settings = text(&docx, "word/settings.xml");
     assert!(
-        settings.contains("<w:embedTrueTypeFonts/><w:saveSubsetFonts/>"),
+        settings.contains("<w:embedTrueTypeFonts/>") && !settings.contains("saveSubsetFonts"),
         "{settings}"
     );
-    // STIX Two Text's bold, which the headings use, as a subset; Source
-    // Sans 3, a CFF family, is not embedded.
+    // STIX Two Text's bold, which the headings use, whole; Source Sans 3, a CFF family, is not embedded.
     let stix = &table[table.find("STIX").unwrap()..];
     assert!(
         stix.contains("<w:embedBold r:id=\"rId1\" w:fontKey=\"{"),
         "{stix}"
     );
-    assert!(stix.contains("w:subsetted=\"1\""), "{stix}");
+    assert!(!stix.contains("subsetted"), "{stix}");
     assert!(!stix.contains("embedRegular"), "{stix}");
 
     let key = &stix[stix.find("w:fontKey=\"").unwrap() + 11..];
@@ -220,9 +219,8 @@ fn docx_embeds_the_faces_its_text_uses() {
     let bold = face(deobfuscate(obfuscated, key));
     assert_eq!(bold.info().family, "STIX Two Text");
     assert_eq!(bold.info().variant.weight, 700);
-    // The headings' letters, and no others.
-    assert!(bold.has_char('R') && bold.has_char('w'));
-    assert!(!bold.has_char('Z'));
+    // Every letter, not only the headings'.
+    assert!(bold.has_char('R') && bold.has_char('Z'));
     let content_types = text(&docx, "[Content_Types].xml");
     assert!(content_types.contains("obfuscatedFont"), "{content_types}");
 
@@ -403,8 +401,7 @@ fn preview_and_print_fonts_are_embedded() {
     }
 }
 
-/// The letters of headers and footers are in the subset too, with the
-/// digits Word computes page numbers in. The writer sets footers in
+/// The faces of headers and footers are embedded too. The writer sets footers in
 /// Word's `Footer` style, in the document's font.
 #[test]
 fn docx_embeds_the_fonts_of_headers_and_footers() {
@@ -486,6 +483,37 @@ fn embedded_faces(bytes: &[u8], target: Target) -> Vec<Font> {
         .collect()
 }
 
+/// #1885: Word sets every open file in the first embedded face of a name
+/// it meets, so files with different letters embed the same whole faces,
+/// with the characters of quantities; decks embed subsets of their own.
+#[test]
+fn docx_files_embed_the_same_whole_faces() {
+    let faces = |body: &str, target| {
+        let mut world = answers_world("");
+        world.set_source("main.fol", body).unwrap();
+        let mut faces: Vec<Vec<u8>> = embedded_faces(&compile(&world, target).0, target)
+            .iter()
+            .map(|f| f.data().to_vec())
+            .collect();
+        faces.sort();
+        faces
+    };
+    let (paper, scheme) = (
+        "#slide[\n  One.\n]\n",
+        "#slide[\n  Mark B1 for #qty(4.9e-7, \"ohm m\") at #qty(35, \"degree\").\n]\n",
+    );
+    let word = faces(paper, Target::Docx);
+    assert_eq!(word.len(), 1);
+    assert_eq!(word, faces(scheme, Target::Docx));
+    let regular = face(word[0].clone());
+    for c in "MB1\u{202f}\u{2212}×Ω°±".chars() {
+        assert!(regular.has_char(c), "{c:?}");
+    }
+    let deck = faces(paper, Target::Pptx);
+    assert_ne!(deck, faces(scheme, Target::Pptx));
+    assert!(deck[0].len() < word[0].len() / 4);
+}
+
 /// The messages of a build about its fonts (the slides of the papers
 /// below are one slide each, with a warning).
 fn font_messages(messages: Vec<String>) -> Vec<String> {
@@ -525,9 +553,9 @@ fn answers_world(css: &str) -> World {
     world
 }
 
-/// #1034: the faces of a Word or PowerPoint file and the families its
-/// report lists cover only the text the file holds, not the content that
-/// `hidden` or `space` keeps the space of.
+/// #1034: the faces of a Word or PowerPoint file, the letters of a deck's
+/// and the families its report lists cover only the text the file holds,
+/// not the content that `hidden` or `space` keeps the space of.
 #[test]
 fn hidden_and_answer_space_content_reaches_no_font() {
     for target in [Target::Docx, Target::Pptx] {
@@ -551,7 +579,8 @@ fn hidden_and_answer_space_content_reaches_no_font() {
             for c in ['Z', 'Ω'] {
                 assert_eq!(
                     stix.iter().any(|f| f.has_char(c)),
-                    shown,
+                    // Word's faces are whole (D-1885-1).
+                    shown || target == Target::Docx,
                     "{target:?} {css}: {c}"
                 );
             }
