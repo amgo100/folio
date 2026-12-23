@@ -395,6 +395,11 @@ impl Docx {
                 .find(|&s| sections[s].from == block + 1)
                 .map(|s| s - 1)
         };
+        // The empty section after each block, if any.
+        let empty = |block: usize| {
+            (1..sections.len() - 1)
+                .find(|&s| sections[s].from == block + 1 && sections[s + 1].from == block + 1)
+        };
         let mut w = XmlWriter::new();
         w.start(
             "w:document",
@@ -421,6 +426,8 @@ impl Docx {
                 log,
                 paragraph: 0,
                 ends: &ends,
+                empty: &empty,
+                section: &|w, index| dotx::write_section(w, sections, index, &refs, &furniture),
                 ending: &|w, paragraph, section| {
                     dotx::write_ending_paragraph_props(
                         w, paragraph, sections, section, &refs, &furniture,
@@ -431,7 +438,7 @@ impl Docx {
         // A last section that ends a set of columns holds an empty
         // paragraph, a twentieth of a point tall ([`Docx::kept_sections`]).
         if sections.len() > 1 && sections[sections.len() - 1].from >= self.body.len() {
-            body::write_empty_paragraph(&mut w);
+            body::write_empty_paragraph(&mut w, |_| {});
         }
         dotx::write_section(&mut w, sections, sections.len() - 1, &refs, &furniture);
         w.end("w:body");
@@ -452,11 +459,15 @@ impl Docx {
 
     /// The sections that hold blocks: each other section starts at a block
     /// after the one before it starts, one that would hold none giving way
-    /// to the next. One section of [`Docx::page`] where there are none.
+    /// to the next, unless it is there to balance a set of columns before
+    /// a section on a new page ([`Section::balances`]), when it holds an
+    /// empty paragraph. One section of [`Docx::page`] where there are none.
     pub fn kept_sections(&self) -> Vec<Section> {
         let blocks = self.body.len();
         let mut kept: Vec<Section> = Vec::new();
         for section in &self.sections {
+            let ends_columns = matches!(kept.as_slice(), [.., set, last]
+                if last.balances && last.columns.is_none() && set.columns.is_some());
             match kept.last_mut() {
                 None => kept.push(Section {
                     from: 0,
@@ -475,6 +486,15 @@ impl Docx {
                             ..section.clone()
                         });
                     }
+                }
+                // Nor does one that ends a set of columns before a section
+                // on a new page, for the same reason.
+                Some(last)
+                    if section.from <= last.from
+                        && section.start != SectionStart::Continuous
+                        && ends_columns =>
+                {
+                    kept.push(section.clone());
                 }
                 // The section before it holds nothing: it takes its place.
                 Some(last) if section.from <= last.from => {

@@ -358,6 +358,8 @@ pub(crate) fn add_part(
         log,
         paragraph: 0,
         ends: &|_| None,
+        empty: &|_| None,
+        section: &|_, _| {},
         ending: &|_, _, _| {},
     };
     for (index, note) in footnotes.iter().enumerate() {

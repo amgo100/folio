@@ -248,6 +248,19 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+        <w:sectPr>
+          <w:type w:val="continuous"/>
+          <w:pgSz w:h="11906" w:w="8391"/>
+          <w:pgMar w:bottom="907" w:footer="333" w:gutter="0" w:header="333" w:left="907" w:right="907" w:top="907"/>
+        </w:sectPr>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
       <w:r>
