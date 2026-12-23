@@ -956,6 +956,53 @@ fn a_total_stays_below_a_grid_whose_last_column_is_not_the_text_s() {
 }
 
 #[test]
+fn a_total_stays_below_a_grid_that_ends_elsewhere_than_its_last_cell_s_text() {
+    // #1923: the total goes into the last cell only where it stands there
+    // as below the grid.
+    let total = |grid: &str, sheet: &str| {
+        let sheet = format!(
+            "render question {{ body: stack({grid}) box(\"Total \" field(total)) if field(total); }} {sheet}"
+        );
+        let built = styled_exam("#question(marks: 2)[One.]\n", &sheet);
+        let document = built.document().to_owned();
+        document.find("Total ").unwrap() < document.find("</w:tbl>").unwrap()
+    };
+    let grid = "grid(strong(counter()), slot(), columns: 8mm 1fr)";
+    let breaks = "question > stack > grid { row-breakable: true; }";
+    assert!(total(grid, breaks));
+    for sheet in [
+        // On the page's background, not on the cell's.
+        "question > stack > grid > cell { background: #ddeeff; }",
+        // At the text's end, not inside the cell's padding.
+        "question > stack > grid > cell { padding: 6pt; }",
+        // Below the row, not in the middle of it.
+        "question > stack > grid > cell { align-content: center; }",
+        // Layout's box of it stands at its place on the page.
+        "question > box { width: 60%; }",
+    ] {
+        assert!(!total(grid, &format!("{breaks} {sheet}")), "{sheet}");
+    }
+    // A first column longer than the last one.
+    let long = "word ".repeat(40);
+    let grid = format!("grid(box(\"{long}\"), slot(), columns: 30mm 1fr)");
+    assert!(!total(&grid, breaks));
+}
+
+#[test]
+fn the_space_below_a_total_in_a_table_s_cell_joins_the_next_one() {
+    // #1923: as in the body, the greater of the two.
+    let source = "#grid[#cell[#question(marks: 2)[One.]\n\nAfter.]]\n";
+    let built = styled_exam(
+        source,
+        "question { space-after: 30pt; } paragraph { space-before: 20pt; }",
+    );
+    let document = built.document();
+    let (_, below) = document.split_once("</w:tbl>").unwrap();
+    let below = below.split("</w:p>").next().unwrap();
+    assert!(below.contains("w:before=\"180\""), "{below}");
+}
+
+#[test]
 fn a_total_keeps_its_spacing_keep_and_place_in_the_table() {
     // #1923: the space below the total and that above what follows are
     // one, the greater of the two, as between two paragraphs.

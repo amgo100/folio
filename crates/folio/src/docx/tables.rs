@@ -175,7 +175,8 @@ struct TableDraft {
     /// cell takes in after its own content ([`take_closing`]).
     closing: Option<usize>,
     /// How wide a grid's place is, and whether the padding of the blocks
-    /// around it sets that in.
+    /// around it sets that in, where its last cell can take a line in
+    /// ([`open_end`]).
     place: Option<(u32, bool)>,
     /// Whether it keeps with what follows it (`keep-with-next`), as Word
     /// keeps a table: every paragraph in its rows kept with the next, and
@@ -803,6 +804,10 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     if padded {
         widen_last(room, &mut widths, &mut rows_out, look.margins);
     }
+    let open = match owner.last().and_then(|row| row.last()) {
+        Some(Some(k)) => open_end(cx, laid, &cells[*k], &cells, &rows_out),
+        _ => false,
+    };
     cx.tables.drafts[index] = Some(TableDraft {
         element: (block.element.to_string(), cx.id(block.span, block.location)),
         name,
@@ -812,9 +817,60 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         rows: rows_out,
         end: cx.drafts.len(),
         closing: None,
-        place: Some((twips(inside), at + beside > Abs::zero())),
+        place: open.then(|| (twips(inside), at + beside > Abs::zero())),
         keep_next,
     });
+}
+
+/// Whether a line set below a grid would stand in its last cell, `last` of
+/// its `cells`, where it stands below the grid ([`take_closing`]): the cell
+/// has no fill and no padding at its end or below its text, which starts at
+/// its top, and it ends the last of `rows`, as no other cell there holds more
+/// than a line.
+fn open_end(
+    cx: &Cx<'_>,
+    laid: Option<&Lines>,
+    last: &(&TextFlow, Place, CellLook),
+    cells: &[(&TextFlow, Place, CellLook)],
+    rows: &[RowDraft],
+) -> bool {
+    let (child, _, look) = last;
+    let top = match child {
+        TextFlow::Block(cell) => cell_align(cx, cell).is_none(),
+        TextFlow::Paragraph(_) => true,
+    };
+    let (Some(laid), Some(row)) = (laid, rows.last()) else {
+        return false;
+    };
+    let beside = row.cells.len().saturating_sub(1);
+    let low = |cell: &CellDraft| {
+        cell.merge == RowMerge::None
+            && match &cx.drafts[cell.content.clone()] {
+                [] => true,
+                [draft] => {
+                    !high_line(draft) && !draft.items.iter().any(|i| matches!(i, Item::Table(_)))
+                }
+                _ => false,
+            }
+    };
+    let one_line = |flow: &TextFlow| line_count(laid, flow) <= 1;
+    top && look.fill.is_none()
+        && look.margins.right == 0
+        && look.margins.bottom == 0
+        && row.cells[..beside].iter().all(low)
+        && (cells.iter())
+            .filter(|(flow, place, _)| {
+                place.row + place.rowspan >= rows.len() && !std::ptr::eq(*flow, *child)
+            })
+            .all(|(flow, ..)| one_line(flow))
+}
+
+/// How many lines layout sets the paragraphs of a grid's cell in.
+fn line_count(laid: &Lines, flow: &TextFlow) -> usize {
+    match flow {
+        TextFlow::Paragraph(index) => (laid.paragraphs.get(*index)).map_or(0, |p| p.lines.len()),
+        TextFlow::Block(block) => block.children.iter().map(|c| line_count(laid, c)).sum(),
+    }
 }
 
 /// Makes the last column of a table as much wider as the trailers hung in
@@ -1649,8 +1705,26 @@ fn close(
 /// where the table fills the page, Word would set it on a page of its own.
 /// Before a block that starts a page, it starts the page in its place. `ends`
 /// are the places in the body where a section on a new page starts, and its
-/// end.
+/// end. In a table's cell and in a text box, which end no page, only the
+/// spaces are settled.
 pub(super) fn settle_partings(body: &mut [Block], ends: &[usize], styles: &[ParagraphStyle]) {
+    for block in body.iter_mut() {
+        match block {
+            Block::Table(table) => (table.rows.iter_mut())
+                .flat_map(|row| &mut row.cells)
+                .for_each(|cell| settle_partings(&mut cell.content, &[], styles)),
+            Block::Paragraph(paragraph) => {
+                for inline in &mut paragraph.content {
+                    if let Inline::Anchored(anchored) = inline
+                        && let folio_ooxml::docx::drawing::Floated::TextBox(inner) =
+                            &mut anchored.content
+                    {
+                        settle_partings(inner, &[], styles);
+                    }
+                }
+            }
+        }
+    }
     let low = super::body::low(false).format.line_exact;
     let is_low = |p: &folio_ooxml::docx::Paragraph| {
         p.format.line_exact == low && p.format.page_break_before == Some(false)
@@ -2233,10 +2307,10 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
 ///
 /// `closing` is the block written from the draft `first` on, and `before`
 /// the one before it. Only where the line stands in the cell where it stands
-/// below the grid: set at the end, without a box of its own, and the grid
-/// without lines or a fill, as wide as its place, its last cell at least half
-/// of that. In a grid whose rows
-/// have set heights, the line stays below.
+/// below the grid: set at the end, without a box or a width of its own, and
+/// the grid without lines or a fill, as wide as its place, its last cell at
+/// least half of that and open at its end ([`open_end`]). In a grid whose
+/// rows have set heights, the line stays below.
 pub(super) fn take_closing(cx: &mut Cx<'_>, before: &TextBlock, closing: &TextBlock, first: usize) {
     fn grid(block: &TextBlock) -> Option<&TextBlock> {
         if let Some(TableRole::Grid { .. }) = block.table {
@@ -2267,7 +2341,9 @@ pub(super) fn take_closing(cx: &mut Cx<'_>, before: &TextBlock, closing: &TextBl
         look == CellLook::default()
     };
     let text = matches!(closing.children.as_slice(), [TextFlow::Paragraph(_)]);
-    if !text || !is(closing, "align", "end") || !plain(closing) || !plain(grid) {
+    // One narrower than its place is set by layout's box of it.
+    let fitted = cx.fitted.iter().any(|f| f.drafts.contains(&first));
+    if !text || fitted || !is(closing, "align", "end") || !plain(closing) || !plain(grid) {
         return;
     }
     let one = cx.drafts.len() == first + 1;

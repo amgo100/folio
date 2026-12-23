@@ -4705,7 +4705,7 @@ fn inner_box(
 #[derive(Debug)]
 pub(super) struct Fitted {
     location: Location,
-    drafts: std::ops::Range<usize>,
+    pub(super) drafts: std::ops::Range<usize>,
     id: ProvenanceId,
     element: String,
     /// What its indents are formatted for, for the export report.
