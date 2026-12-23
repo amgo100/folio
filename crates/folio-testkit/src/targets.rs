@@ -12,9 +12,10 @@ use std::path::Path;
 
 use folio::caret::CaretMap;
 use folio::edit::Editor;
+use folio::float_drag::Frame;
 use folio::handles::Handles;
 use folio::loader::Loader;
-use folio::{BuildMode, Fragment, Name, Target, World, span_map};
+use folio::{BuildKey, BuildMode, Fragment, Name, Target, World, span_map};
 use folio_fonts::FontCache;
 use folio_render::{DisplayList, wire};
 
@@ -37,46 +38,49 @@ fn corpus_project(name: &str) -> Project {
         .unwrap_or_else(|| panic!("the corpus project {name}"))
 }
 
-/// What the core answers an editor that asks for a build's pages, as
-/// `folio-node`'s `Project.pages` makes it (SPEC §12.4).
-#[derive(Debug)]
-pub struct EditorPages {
-    /// Every page's encoded display list.
-    pub lists: Vec<Vec<u8>>,
-    /// The caret map, as JSON.
-    pub caret: String,
-    /// The block handles.
-    pub handles: Handles,
-    /// The places in source that the pages show.
-    pub index: span_map::Index,
-    /// The caret map, which the core keeps beside its JSON.
-    pub caret_map: CaretMap,
-}
-
-/// Lays a PDF build out for an editor: its pages, block handles, caret map
-/// and span-map index, and every page's encoded display list.
+/// Lays a PDF build out for an editor, doing what `folio-node`'s
+/// `Project.pages` does (`lay_out` in its `pages.rs`; SPEC §12.4), and
+/// returns what the core keeps while the pages are shown: the block
+/// handles, the overrides, the caret map and its JSON, every page's encoded
+/// display list, the span-map index and the pages. What it costs to hand
+/// these to JavaScript is not in it.
 ///
 /// # Panics
 ///
 /// When the build cannot be laid out.
-pub fn editor_pages(world: &World, variant: Option<&Name>) -> EditorPages {
-    let pages = folio::pages(world, Target::Pdf, variant)
+pub fn editor_pages(world: &World, variant: Option<&Name>) -> Box<dyn Any> {
+    let target = Target::Pdf;
+    let pages = folio::pages(world, target, variant)
         .expect("not cancelled")
         .expect("the build is laid out");
     let fragments: Vec<&Fragment> = pages.pages.iter().map(|p| &p.fragment).collect();
     let document = folio::document(world, variant)
         .expect("not cancelled")
         .expect("a document");
-    let handles = Handles::new(&document, &fragments);
+    let mut handles = Handles::new(&document, &fragments);
+    if handles.has_declared_notes()
+        && let Some(text) = folio::text(world, target, variant).expect("not cancelled")
+    {
+        handles.set_in_text(&text);
+    }
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: None,
+        target,
+    };
+    let overrides = folio::overrides(world, [key]).expect("not cancelled");
     let fonts = folio::fonts(world).expect("not cancelled");
     let caret_map = CaretMap::with_fonts(world, &fragments, &fonts);
-    EditorPages {
-        lists: fragments.iter().map(|f| encoded(f)).collect(),
-        caret: caret_map.to_json().to_string(),
-        handles,
-        index: span_map::Index::new(world, &fragments),
-        caret_map,
-    }
+    let caret = caret_map.to_json();
+    let lists: Vec<Vec<u8>> = fragments.iter().map(|f| encoded(f)).collect();
+    let svg_fonts = folio::svg_fonts(world, target, variant).expect("not cancelled");
+    let index = span_map::Index::new(world, &fragments);
+    let frames: Vec<Frame> = pages.pages.iter().map(|p| Frame::of(&p.master)).collect();
+    let kept: Vec<Fragment> = pages.pages.iter().map(|p| p.fragment.clone()).collect();
+    Box::new((
+        (handles, overrides, caret_map, caret),
+        (lists, svg_fonts, index, frames, kept),
+    ))
 }
 
 /// A page's display list as the wire carries it.
@@ -183,7 +187,7 @@ const PARAGRAPH: &str = "This paragraph is new, and it takes several lines of th
     swings and dividing the time by twenty.\n\n";
 
 /// The reference document, laid out, with an edit that reflows every page
-/// after it: [`PARAGRAPH`] inserted at the start of the document's second
+/// after it: `PARAGRAPH` inserted at the start of the document's second
 /// section.
 #[derive(Debug)]
 pub struct Reflow {
@@ -336,12 +340,14 @@ fn export(project: Project, target: Target, variant: Option<&str>, open: bool) -
     })
 }
 
-/// The reference document exported to Word; see [`export`] for `open`.
+/// The reference document exported to Word, in a world that has compiled its PDF
+/// (`open`) or in a fresh one.
 pub fn export_docx(open: bool) -> Timed {
     export(refdoc::generate(&Spec::REFERENCE), Target::Docx, None, open)
 }
 
-/// The reference deck exported to PowerPoint; see [`export`] for `open`.
+/// The reference deck exported to PowerPoint; see
+/// [`export_docx`] for `open`.
 pub fn export_pptx(open: bool) -> Timed {
     export(reference_deck(), Target::Pptx, Some("slides"), open)
 }
@@ -412,7 +418,7 @@ pub fn editing_session(spec: &Spec, mut after: impl FnMut(&'static str)) {
         world.set_source(path, text).expect("a valid path");
     }
     // The pages shown, which the core keeps until the next ones are made.
-    let show = |world: &World, shown: &mut Option<EditorPages>| {
+    let show = |world: &World, shown: &mut Option<Box<dyn Any>>| {
         *shown = Some(editor_pages(world, None));
         folio::check(world, Target::Pdf, None).expect("not cancelled");
     };

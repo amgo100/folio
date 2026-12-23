@@ -637,7 +637,8 @@ the limits of SPEC §14.1 and §15:
   one frame;
 - among the scenarios, the other rows of SPEC §14.1 (#165, D-165-1;
   workloads in `folio_testkit::targets`), reported only: a structural edit
-  in the editor to all the core answers it with (`structural-question`, a
+  in the editor to all the core lays out for its pages, before it is
+  handed to the window (`structural-question`, a
   question inserted into the acceptance exam; `structural-figure`, a figure
   dragged in the reference document); a paragraph inserted near the start
   of the reference document, which reflows every page after it, to its own
@@ -732,14 +733,15 @@ while it idles. Its figures carry that.
 
 For #165, 23 December 2026, on the same machine (`d3dfb584` with the
 scenarios of #165): every row of SPEC §14.1. Runs 1 and 2 are full runs
-back to back, run 3 the new scenarios alone. The 95th percentiles:
+back to back, run 3 the new scenarios alone; the structural edits and the
+peak memory were run alone, apart from these. The 95th percentiles:
 
 | Row of §14.1 | Measured by | Run 1 / 2 / 3 | Target | Limit | Status |
 | --- | --- | --- | --- | --- | --- |
 | Typing, the core's display list | `typing-fast` | 2.3 / 2.0 ms | 5 ms | 10 ms | met |
 | Typing, keystroke to the painted page | Studio's smoke test, three runs | 24.6 / 26.2 / 24.2 ms | 33 ms | 50 ms | met |
-| Structural edit, a question in the exam | `structural-question` | 68.7 / 63.7 / 62.1 ms | 50 ms | 120 ms | over the target |
-| Structural edit, a figure in 100 pages | `structural-figure` | **7,436 / 7,683 / 7,020 ms** | 50 ms | 120 ms | **over the limit** |
+| Structural edit, a question in the exam | `structural-question` | 43.9 / 54.7 / 57.6 ms | 50 ms | 120 ms | over the target in runs 2 and 3 |
+| Structural edit, a figure in 100 pages | `structural-figure` | **7,108 / 6,206 / 6,401 ms** | 50 ms | 120 ms | **over the limit** |
 | Edit in a paragraph, preview repaint | `watch-paint` | 43.9 / 40.7 ms | 30 ms | 80 ms | over the target |
 | Reflowing edit, first visible page | `reflow-first` | 74.7 / 72.5 / 55.1 ms | 150 ms | 600 ms | met |
 | Re-balance of one column set | `rebalance` | 2.4 / 2.3 / 1.6 ms | 2 ms | 10 ms | at the target: met in run 3 only |
@@ -752,11 +754,12 @@ back to back, run 3 the new scenarios alone. The 95th percentiles:
 | Word export, 100 pages | `docx-export` | 223.2 / 216.0 / 203.5 ms | 150 ms | 500 ms | over the target |
 | PowerPoint export, 40 slides | `pptx-export` | **1,129 / 1,055 / 1,210 ms** | 150 ms | 500 ms | **over the limit** |
 | Three variants against three apart | `variants-three` | 1.18× / 1.09× | 1.2× | 2× one variant | met |
-| Peak memory, an editing session | `memory` | **1,316 / 1,316 / 1,314 MB** | 300 MB | 600 MB | **over the limit** |
+| Peak memory, an editing session | `memory` | **1,693 / 1,693 MB** | 300 MB | 600 MB | **over the limit** |
 
 Medians of one scenario differed by up to 40% between runs, and a 95th
-percentile by up to half (`rebalance`); peak memory differed by 2 MB. The
-session holds 110 MB once the reference document is compiled, and 1,085 MB
-once it is laid out for the editor: the caret map of 100 pages, whose JSON
-is 41 MB as text, is most of the memory and of the time of
-`structural-figure`.
+percentile by up to half (`rebalance`); peak memory did not differ. The
+session holds 110 MB once the reference document is compiled, 1,080 MB
+once it is laid out for the editor and 1,650 MB once it is laid out again
+with the pages before still held: the caret map of 100 pages, whose JSON
+is 41 MB as text and far more as the tree the core keeps, is most of the
+memory and of the time of `structural-figure`.
