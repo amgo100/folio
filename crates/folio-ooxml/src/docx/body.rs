@@ -79,6 +79,11 @@ pub(crate) struct Out<'a> {
     /// The section that each block of the body ends, but the last
     /// section, by the block's index.
     pub(crate) ends: &'a dyn Fn(usize) -> Option<usize>,
+    /// The empty section after each block of the body, if any
+    /// ([`super::Docx::kept_sections`]).
+    pub(crate) empty: &'a dyn Fn(usize) -> Option<usize>,
+    /// Writes the properties of a section.
+    pub(crate) section: &'a dyn Fn(&mut XmlWriter, usize),
     /// Writes the properties of a paragraph that ends a section.
     pub(crate) ending: &'a dyn Fn(&mut XmlWriter, &Paragraph, usize),
 }
@@ -102,6 +107,10 @@ pub(crate) fn write_blocks(
                     write_paragraph(w, &Paragraph::default(), ends, out)?;
                 }
             }
+        }
+        if let Some(section) = (out.empty)(index) {
+            write_empty_paragraph(w, |w| (out.section)(w, section));
+            out.paragraph += 1;
         }
     }
     Ok(())
@@ -298,9 +307,10 @@ pub enum Inline {
 }
 
 /// Writes an empty paragraph with no space around it, a twentieth of a
-/// point tall, which only holds the section after a last set of columns
-/// (SPEC §13.2).
-pub(crate) fn write_empty_paragraph(w: &mut XmlWriter) {
+/// point tall, which only holds the empty section after a set of columns
+/// (SPEC §13.2), whose properties `section` writes where it is not the
+/// document's last.
+pub(crate) fn write_empty_paragraph(w: &mut XmlWriter, section: impl FnOnce(&mut XmlWriter)) {
     w.start("w:p", &[]);
     w.start("w:pPr", &[]);
     w.empty(
@@ -315,6 +325,7 @@ pub(crate) fn write_empty_paragraph(w: &mut XmlWriter) {
     w.start("w:rPr", &[]);
     w.empty("w:sz", &[("w:val", "2")]);
     w.end("w:rPr");
+    section(w);
     w.end("w:pPr");
     w.end("w:p");
 }
