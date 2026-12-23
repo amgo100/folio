@@ -108,7 +108,7 @@ pub struct InlineDrawing {
 
 impl InlineDrawing {
     /// How much taller than Folio's Word has the drawing, in EMU, as its
-    /// labels need room past its edge ([`shapes::word_reach`]).
+    /// labels need room past its edge (`shapes::word_reach`).
     pub fn word_room(&self) -> i64 {
         let [_, above, _, below] = shapes::word_reach(&self.drawing);
         above + below
