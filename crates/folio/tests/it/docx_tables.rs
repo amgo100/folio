@@ -184,10 +184,10 @@ fn cell_sides(table: &str) -> Vec<Option<(u32, u32)>> {
 }
 
 #[test]
-fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
-    // Word's formula font is wider than Folio's (#1883). The columns stay
-    // where layout has them, and so does the text: only the margins on the
-    // sides it is not flush with give way.
+fn a_line_that_just_fits_its_cell_takes_room_from_the_margins() {
+    // Word sets text a little wider than Folio (#1894), and formulas more
+    // (#1883). The columns stay where layout has them, and so does the text:
+    // only the margins on the sides it is not flush with give way.
     let grid = |hint: &str, cell: &str| {
         format!("#grid(column-tracks: (auto, auto, 1fr){hint})[\n| {cell} | m | x |\n]\n\n")
     };
@@ -220,7 +220,10 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
     let (left, right) = sides[0][0].expect("the formula's cell gives way");
     assert_eq!(left, full);
     assert!((40..70).contains(&right), "{right}");
-    assert_eq!(sides[0][1..], [kept; 2]);
+    // Text takes less, and the wide last column has room to spare.
+    let (start, end) = sides[0][1].unwrap();
+    assert!(start == full && (right + 1..70).contains(&end), "{end}");
+    assert_eq!(sides[0][2], kept);
     // Centred text from both sides alike, text at the end from the start.
     let (left, right) = sides[1][0].unwrap();
     assert!(left == right && (70..95).contains(&left), "{left} {right}");
@@ -228,8 +231,10 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
     assert!((40..70).contains(&left) && right == full, "{left} {right}");
     // As far as the margin goes.
     assert_eq!(sides[3][0], Some((20, 0)));
-    // Not text without a formula, nor a cell with room to spare.
-    assert_eq!(sides[4], [kept; 3]);
+    // A twentieth of the word's width, about 28pt, and 2pt.
+    let (left, right) = sides[4][0].unwrap();
+    assert!(left == full && (38..46).contains(&right), "{left} {right}");
+    // Not a cell with room to spare.
     assert_eq!(sides[5], [kept; 2]);
     // Of a column, the cell that is as wide as it.
     // A formula alone in its cell stands where text does (D-1892-1).
@@ -242,6 +247,34 @@ fn a_formula_that_just_fits_its_cell_takes_room_from_the_margins() {
     let widths = columns(tables[0]);
     assert!(widths.iter().sum::<u32>().abs_diff(9071) <= 2, "{widths:?}");
     assert_eq!(columns(tables[2]), widths);
+}
+
+#[test]
+fn a_cell_whose_words_folio_sets_whole_does_not_hyphenate_in_word() {
+    // Word's lines differ a little from Folio's and would end inside words
+    // that Folio sets whole (#1894).
+    let cell = |document: &str, styles: &str, text: &str| {
+        let at = document.find(text).expect(text);
+        let start = document[..at].rfind("<w:p>").unwrap();
+        let id = document[start..at].split_once("<w:pStyle w:val=\"");
+        let id = id.map_or("Normal", |(_, rest)| rest.split_once('"').unwrap().0);
+        let (_, style) = styles.split_once(&format!("w:styleId=\"{id}\"")).unwrap();
+        let style = style.split_once("</w:style>").unwrap().0;
+        style.contains("<w:suppressAutoHyphens/>")
+    };
+    let world = world(
+        "doc { hyphenate: true; }\n",
+        "Text outside a table.\n\n\
+         #grid(column-tracks: (auto, 2cm, 1fr))[\n\
+         | Circuit | Electromagnetic interactions | A cell with room. |\n]\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(cell(&document, &styles, "Circuit"));
+    assert!(cell(&document, &styles, "A cell with room."));
+    // Folio breaks a word of this one, and so may Word.
+    assert!(!cell(&document, &styles, "Electromagnetic"));
+    assert!(!cell(&document, &styles, "Text outside a table."));
 }
 
 #[test]

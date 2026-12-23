@@ -1195,6 +1195,9 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:suppressAutoHyphens/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -1209,6 +1212,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="320" w:line="569" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
@@ -1225,6 +1229,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="100" w:before="160" w:line="486" w:lineRule="atLeast"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
@@ -1241,6 +1246,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="100" w:before="100"/>
     </w:pPr>
   </w:style>
