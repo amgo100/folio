@@ -90,6 +90,21 @@ impl Font {
         units(height + (hhea.1 - (height - hhea.0)).max(0))
     }
 
+    /// How far below its baseline a line of its text reaches in Word, in
+    /// ems: the descent [`Self::office_spacing`] counts. The rest of the
+    /// line, its line gap included, is above.
+    pub fn office_descent(&self) -> f64 {
+        let font = self.font_ref();
+        let descent = match font.os2() {
+            Ok(os2) if (os2.fs_selection()).contains(SelectionFlags::USE_TYPO_METRICS) => {
+                -i32::from(os2.s_typo_descender())
+            }
+            Ok(os2) => i32::from(os2.us_win_descent()),
+            Err(_) => (font.hhea()).map_or(0, |h| -i32::from(h.descender().to_i16())),
+        };
+        f64::from(descent.max(0)) / f64::from(self.0.metrics.units_per_em.max(1))
+    }
+
     /// The characters it has glyphs for.
     pub fn coverage(&self) -> &Coverage {
         &self.0.coverage
@@ -707,6 +722,7 @@ mod tests {
         // It asks for its typographic metrics (0.762, 0.238 and a gap of
         // 0.25 em), not its much higher Windows ones.
         assert_eq!(font.office_spacing(), 1.25);
+        assert_eq!(font.office_descent(), 0.238);
 
         // The same face without that request takes the Windows ones.
         let raw = font.font_ref();
@@ -728,6 +744,8 @@ mod tests {
         };
         assert_eq!(windows.office_spacing(), height(&windows) / 1000.0);
         assert!(windows.office_spacing() > 1.4);
+        let descent = f64::from(windows.font_ref().os2().unwrap().us_win_descent());
+        assert_eq!(windows.office_descent(), descent / 1000.0);
 
         // Windows metrics lower than the `hhea` ones take what that table's
         // height and line gap have beyond them, never less than none.

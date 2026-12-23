@@ -119,6 +119,20 @@ impl State<'_> {
             .map_or((index, 0), |&(laid, from, _)| (laid, from))
     }
 
+    /// The paragraphs that hold the text of paragraph `laid` of the text
+    /// stage, each with the byte of that text it starts at.
+    pub(super) fn parts_of(&self, laid: usize) -> Vec<(usize, usize)> {
+        let mut parts: Vec<(usize, usize)> = (self.parts.iter())
+            .filter(|(_, part)| part.0 == laid)
+            .map(|(&at, &(_, from, _))| (at, from))
+            .collect();
+        parts.sort_unstable_by_key(|&(_, from)| from);
+        if parts.is_empty() {
+            parts.push((laid, 0));
+        }
+        parts
+    }
+
     /// Notes that the paragraph at `index` is written now: whether it goes
     /// on after a run-in element, and what of it is that one's separator.
     pub(super) fn enter(&mut self, index: usize, continues: bool) {

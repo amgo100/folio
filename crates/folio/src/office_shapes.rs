@@ -12,12 +12,12 @@
 //! primitives nest as they do in the drawing.
 
 use folio_component::{
-    Abs, Color, FragmentItem, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape,
+    Abs, Color, FragmentItem, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape, Stroke,
 };
-use folio_core::layout::Grow;
 use folio_core::layout::resolved::{
     MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind, ResolvedLabel,
 };
+use folio_core::layout::{Grow, Place, Sides};
 use folio_core::style::{ComputedStyle, Properties};
 use folio_draw::{HeadKind, Side};
 use folio_ooxml::content::EMU_PER_PT;
@@ -55,6 +55,27 @@ pub(crate) fn ends_fitted(
         .and_then(|v| folio_core::layout::parse_tracks(v, Abs::pt(11.0), inside))
         .and_then(|tracks| tracks.get(columns.checked_sub(1)?).copied())
         .is_none_or(|track| track.max == Grow::Auto)
+}
+
+/// The sides of a cell at `place` where a grid of `rows` by `columns` draws
+/// a line of its own, by top, left, bottom and right: its outer `border`,
+/// or the rule below its `header_rows`, where it is `ruled`. The cell's own
+/// line there gives way to it (D-1926-1).
+pub(crate) fn meets(
+    border: &Sides<Option<Stroke>>,
+    ruled: bool,
+    header_rows: usize,
+    (rows, columns): (usize, usize),
+    place: &Place,
+) -> [bool; 4] {
+    let (bottom, right) = (place.row + place.rowspan, place.column + place.colspan);
+    let ruled = |row: usize| ruled && header_rows > 0 && row == header_rows;
+    [
+        (place.row == 0 && border.top.is_some()) || ruled(place.row),
+        place.column == 0 && border.left.is_some(),
+        (bottom >= rows && border.bottom.is_some()) || ruled(bottom),
+        right >= columns && border.right.is_some(),
+    ]
 }
 
 /// The character spacing, in points, that makes the one space of a
@@ -544,7 +565,7 @@ fn path_of(
 
 /// A stroke as a line of the shapes writer, with butt ends and mitred
 /// corners, as Folio draws a border.
-pub(crate) fn stroke_line(stroke: &folio_component::Stroke) -> Line {
+pub(crate) fn stroke_line(stroke: &Stroke) -> Line {
     Line {
         color: rgba(&stroke.paint),
         width: emu(stroke.thickness),
