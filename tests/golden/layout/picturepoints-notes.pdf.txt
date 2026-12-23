@@ -1,0 +1,102 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 2 page(s)
+page 1 419.53 × 595.28, 14 line(s)
+  box (56.69, 42.52) 306.14 × 510.24 main.fol:1:2 baselines 19.83..488.12
+    box (0.00, 0.00) 306.14 × 491.47 main.fol:1:2 baselines 19.83..488.12
+      box (0.00, 0.00) 306.14 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 129.18 18 glyph(s) "Points of pictures"
+      box (0.00, 44.44) 306.14 × 447.03 main.fol:10:1 baselines 15.68..443.68
+        box (0.00, 0.00) 306.14 × 22.95 main.fol:10:1 baselines 15.68..15.68 keep penalty 10000
+          text (0.00, 15.68) SourceSerif4-Bold 12.00 w 140.75 25 glyph(s) "Centred by its own centre"
+        box (0.00, 27.95) 306.14 × 40.42 main.fol:12:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 306.14 71 glyph(s) "The lens is in the middle of the page, though the rays reach further to"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 41.19 10 glyph(s) "the right."
+        box (0.00, 78.37) 306.14 × 97.34 main.fol:14:2 baselines 71.88..90.74
+          box (0.00, 0.00) 306.14 × 77.13 main.fol:3:21 baselines 71.88..71.88
+            box (110.25, 3.25) 170.68 × 68.63 main.fol:3:21
+              shape (0.00, 68.63) M(0.30, -34.32) L(170.38, -34.32) stroke #000000ff 0.60 Butt Miter main.fol:4:4
+              shape (0.00, 68.63) M(51.32, -34.32) C(51.32, -15.53)(47.52, -0.30)(42.82, -0.30) C(38.12, -0.30)(34.32, -15.53)(34.32, -34.32) C(34.32, -53.10)(38.12, -68.33)(42.82, -68.33) C(47.52, -68.33)(51.32, -53.10)(51.32, -34.32) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+              shape (0.00, 68.63) M(0.30, -51.32) L(42.82, -51.32) L(127.86, -34.32) stroke #000000ff 0.60 Butt Miter main.fol:6:4
+              box (124.96, 17.61) 5.79 × 13.71 main.fol:7:4 baselines 10.36..10.36
+                text (0.00, 10.36) SourceSerif4-Regular 10.00 w 5.79 1 glyph(s) "F"
+          box (0.00, 77.13) 306.14 × 20.21 main.fol:14:2 baselines 13.61..13.61
+            text (113.38, 13.61) SourceSerif4-Regular 10.00 w 79.39 17 glyph(s) "A converging lens"
+        box (0.00, 185.71) 306.14 × 40.42 main.fol:16:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 306.14 69 glyph(s) "Without a centre of its own, the middle of the whole picture is there"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 35.39 8 glyph(s) "instead."
+        box (0.00, 236.13) 306.14 × 97.34 main.fol:18:2 baselines 71.88..90.74
+          box (0.00, 0.00) 306.14 × 77.13 main.fol:3:21 baselines 71.88..71.88
+            box (67.73, 3.25) 170.68 × 68.63 main.fol:3:21
+              shape (0.00, 68.63) M(0.30, -34.32) L(170.38, -34.32) stroke #000000ff 0.60 Butt Miter main.fol:4:4
+              shape (0.00, 68.63) M(51.32, -34.32) C(51.32, -15.53)(47.52, -0.30)(42.82, -0.30) C(38.12, -0.30)(34.32, -15.53)(34.32, -34.32) C(34.32, -53.10)(38.12, -68.33)(42.82, -68.33) C(47.52, -68.33)(51.32, -53.10)(51.32, -34.32) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+              shape (0.00, 68.63) M(0.30, -51.32) L(42.82, -51.32) L(127.86, -34.32) stroke #000000ff 0.60 Butt Miter main.fol:6:4
+              box (124.96, 17.61) 5.79 × 13.71 main.fol:7:4 baselines 10.36..10.36
+                text (0.00, 10.36) SourceSerif4-Regular 10.00 w 5.79 1 glyph(s) "F"
+          box (0.00, 77.13) 306.14 × 20.21 main.fol:18:2 baselines 13.61..13.61
+            text (121.18, 13.61) SourceSerif4-Regular 10.00 w 63.78 13 glyph(s) "The same lens"
+        box (0.00, 343.47) 306.14 × 40.42 main.fol:20:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 306.14 69 glyph(s) "An image takes shares of its width and height. The lamp’s glass is in"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 73.57 16 glyph(s) "the middle here."
+        box (0.00, 393.89) 306.14 × 53.14 main.fol:22:2 baselines 25.93..49.79
+          box (0.00, 0.00) 306.14 × 31.18 main.fol:22:42 baselines 25.93..25.93
+            box (141.74, 3.25) 34.02 × 22.68 main.fol:22:42
+              image (0.00, 0.00) 34.02 × 22.68 SVG 8cf919a66715e77e main.fol:22:42
+          box (0.00, 36.18) 306.14 × 16.96 main.fol:22:2 baselines 13.61..13.61
+            text (110.75, 13.61) SourceSerif4-Regular 10.00 w 84.65 19 glyph(s) "A lamp and its lead"
+page 2 419.53 × 595.28, 13 line(s)
+  box (56.69, 42.52) 306.14 × 510.24 main.fol:1:2 baselines 12.43..408.65
+    box (0.00, 0.00) 306.14 × 414.62 main.fol:1:2 baselines 12.43..408.65
+      box (0.00, 0.00) 306.14 × 147.44 main.fol:24:1 baselines 12.43..140.84
+        box (0.00, 0.00) 306.14 × 19.70 main.fol:24:1 baselines 12.43..12.43 keep penalty 10000
+          text (0.00, 12.43) SourceSerif4-Bold 12.00 w 113.60 20 glyph(s) "Level with the words"
+        box (0.00, 24.70) 306.14 × 122.74 main.fol:26:1 baselines 25.93..116.14
+          text (0.00, 25.93) SourceSerif4-Regular 10.00 w 36.03 7 glyph(s) "A lamp "
+          box (36.03, 3.25) 34.02 × 22.68 main.fol:26:9
+            image (0.00, 0.00) 34.02 × 22.68 SVG 8cf919a66715e77e main.fol:26:9
+          text (70.05, 25.93) SourceSerif4-Regular 10.00 w 183.25 42 glyph(s) " stands on the line by its foot. This one "
+          box (253.30, 14.59) 34.02 × 22.68 main.fol:26:91
+            image (0.00, 0.00) 34.02 × 22.68 SVG 8cf919a66715e77e main.fol:26:91
+          text (287.31, 25.93) SourceSerif4-Regular 10.00 w 18.83 4 glyph(s) " has"
+          text (0.00, 57.48) SourceSerif4-Regular 10.00 w 197.98 47 glyph(s) "its lead on the line of the text, and this one "
+          box (197.98, 43.77) 34.02 × 22.68 main.fol:26:198
+            image (0.00, 0.00) 34.02 × 22.68 SVG 8cf919a66715e77e main.fol:26:198
+          text (231.99, 57.48) SourceSerif4-Regular 10.00 w 74.15 18 glyph(s) " is level with the"
+          text (0.00, 83.30) SourceSerif4-Regular 10.00 w 175.45 42 glyph(s) "middle of the small letters. The last one "
+          box (175.45, 76.60) 34.02 × 22.68 main.fol:26:316
+            image (0.00, 0.00) 34.02 × 22.68 SVG 8cf919a66715e77e main.fol:26:316
+          text (209.47, 83.30) SourceSerif4-Regular 10.00 w 96.67 22 glyph(s) " hangs from the top of"
+          text (0.00, 116.14) SourceSerif4-Regular 10.00 w 222.77 51 glyph(s) "the capitals, and the lines below make room for it."
+      box (0.00, 157.44) 306.14 × 257.18 main.fol:28:1 baselines 15.68..251.21
+        box (0.00, 0.00) 306.14 × 22.95 main.fol:28:1 baselines 15.68..15.68 keep penalty 10000
+          text (0.00, 15.68) SourceSerif4-Bold 12.00 w 100.46 17 glyph(s) "Lettered drawings"
+        box (0.00, 27.95) 306.14 × 20.21 main.fol:30:1 baselines 13.61..13.61
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 204.41 49 glyph(s) "The letter of each drawing is level with its top."
+        box (0.00, 53.16) 306.14 × 89.55 main.fol:32:2 baselines 13.61..58.39
+          box (0.00, 0.00) 306.14 × 89.55 main.fol:33:3 baselines 13.61..58.39
+            box (15.00, 0.00) 291.14 × 44.78 main.fol:33:3 baselines 13.61..13.61
+              box (0.00, 0.00) 291.14 × 44.78 main.fol:33:6 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
+                box (10.33, 6.91) 57.29 × 34.62 main.fol:33:6
+                  shape (0.00, 34.62) M(0.30, -0.30) L(56.99, -0.30) L(28.65, -34.32) Z stroke #000000ff 0.60 Butt Miter main.fol:33:42
+            box (15.00, 44.78) 291.14 × 44.78 main.fol:34:3 baselines 13.61..13.61
+              box (0.00, 0.00) 291.14 × 44.78 main.fol:34:6 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
+                box (10.33, 6.91) 34.62 × 34.62 main.fol:34:6
+                  shape (0.00, 34.62) M(0.30, -34.32) L(34.32, -34.32) L(34.32, -0.30) L(0.30, -0.30) Z stroke #000000ff 0.60 Butt Miter main.fol:34:40
+        box (0.00, 147.71) 306.14 × 40.42 main.fol:37:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 262.94 62 glyph(s) "By default it is level with the foot, or with the height that "
+          text (262.94, 13.61) SourceCodePro-Regular 9.00 w 43.20 8 glyph(s) "baseline"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 25.10 6 glyph(s) "gives."
+        box (0.00, 193.13) 306.14 × 64.05 main.fol:39:1 baselines 37.87..58.08
+          box (15.00, 0.00) 291.14 × 44.47 main.fol:39:1 baselines 37.87..37.87
+            box (0.00, 0.00) 291.14 × 44.47 main.fol:39:4 baselines 37.87..37.87
+              text (0.00, 37.87) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
+              box (10.33, 3.25) 34.62 × 34.62 main.fol:39:4
+                shape (0.00, 34.62) M(0.30, -34.32) L(34.32, -34.32) L(34.32, -0.30) L(0.30, -0.30) Z stroke #000000ff 0.60 Butt Miter main.fol:39:38
+          box (15.00, 44.47) 291.14 × 19.58 main.fol:40:1 baselines 13.61..13.61
+            box (0.00, 0.00) 291.14 × 19.58 main.fol:40:4 baselines 13.61..13.61
+              text (0.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
+              box (10.33, 7.64) 74.30 × 11.94 main.fol:40:4
+                shape (0.00, 11.94) M(0.30, -5.97) L(22.98, -5.97) stroke #000000ff 0.60 Butt Miter main.fol:41:6
+                shape (0.00, 11.94) M(22.98, -11.64) L(51.32, -11.64) L(51.32, -0.30) L(22.98, -0.30) Z stroke #000000ff 0.60 Butt Miter main.fol:42:6
+                shape (0.00, 11.94) M(51.32, -5.97) L(74.00, -5.97) stroke #000000ff 0.60 Butt Miter main.fol:43:6

@@ -102,7 +102,7 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 | `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
-| `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, and keeps and unbreakable blocks that a page break split. Overfull lines and content too tall for a page are always reported |
+| `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, keeps and unbreakable blocks that a page break split, and pictures with no room to be centred by their own `center`. Overfull lines and content too tall for a page are always reported |
 | `--leaks` | Also check that content a variant hides reaches none of its outputs. On without it with `--ci`, in strict mode, with `[leaks] check = true` in `folio.toml`, and for variants in a numbering group unless it sets `check = false` |
 | `--ci` | Check as on a CI server, as `folio build --ci` does |
 | `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |

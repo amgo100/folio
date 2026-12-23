@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, FontId, Fragment, FragmentItem, ImageBox, Location, Path, PathItem, Point, Shape,
-    Size, SourceRef, Stroke, Value,
+    Abs, Color, FontId, Fragment, FragmentItem, ImageBox, Location, Path, PathItem, Point, Scalar,
+    Shape, Size, SourceRef, Stroke, Value,
 };
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
@@ -39,7 +39,8 @@ pub use self::draw::{
 use super::Cache;
 use super::cache::CachedMath;
 use super::flow::Placeholder;
-use super::paragraph::{ObjectBreak, ObjectMetrics};
+use super::length;
+use super::paragraph::{ObjectBreak, ObjectMetrics, PicturePlace, PicturePoint, TextLevel};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, MATH_FONT, chosen_family, fonts};
@@ -47,7 +48,10 @@ use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
-use crate::text::{TextImage, TextMath, TextObject, TextSlide, collect_text, text};
+use crate::text::{
+    Collected, PictureAlign, PicturePoints, TextImage, TextMath, TextObject, TextSlide,
+    collect_text, text,
+};
 
 /// How far apart an equation and its number are at least, in ems.
 const NUMBER_GUTTER: f64 = 0.5;
@@ -158,6 +162,7 @@ impl Maths {
                 shift: Abs::zero(),
                 binds: true,
                 after: None,
+                place: None,
             };
             return Some((metrics, &NOTHING));
         }
@@ -184,6 +189,7 @@ impl Maths {
                 penalty: after.penalty,
                 space: after.space,
             }),
+            place: None,
         };
         Some((metrics, &laid.items))
     }
@@ -372,7 +378,7 @@ pub(super) fn sized(object: &TextObject) -> bool {
 /// a part of the lines' width, with the height that keeps the image's
 /// shape; with `width: auto`, at its natural size, narrowed to the width
 /// the paragraph's first line leaves where it is wider. `None` when the document could not be styled.
-fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> Option<Images> {
+fn images(db: &dyn Db, build: Build<'_>, collected: &Collected) -> Option<Images> {
     let mut images = HashMap::new();
     if !collected.paragraphs.iter().any(|p| {
         p.objects
@@ -413,6 +419,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         None
     };
     let mut warned = build.is_pass(db) || !draws;
+    let places = Places::new(collected);
     let mut metrics = None;
     for (paragraph, slot) in collected.paragraphs.iter().zip(&slots) {
         if !paragraph
@@ -425,7 +432,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         // Hanging markers' gutter takes no width from the line.
         let indent = match paragraph.hang {
             Some(_) => Abs::zero(),
-            None => super::length(&paragraph.style, props, "indent"),
+            None => length(&paragraph.style, props, "indent"),
         };
         for object in &paragraph.objects {
             if let Some(slide) = &object.slide {
@@ -451,7 +458,8 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
             let Some(image) = &object.image else {
                 continue;
             };
-            let mut laid = laid_image(image, object.location, slot.width, indent);
+            let place = places.image(object.location);
+            let mut laid = laid_image(image, object.location, slot.width, indent, place);
             if let Some(placeholder) = &object.placeholder
                 && let Some(text) = text(db, build)
                 && let Some(label) = text.paragraphs.get(placeholder.paragraph)
@@ -471,11 +479,13 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
 
 /// An image of the element instance at `location` sized in lines `line`
 /// wide, in a paragraph whose first line is indented by `indent`.
+/// `place` is where its own points are ([`Places::image`]).
 pub(super) fn laid_image(
     image: &TextImage,
     location: Location,
     line: Abs,
     indent: Abs,
+    place: Option<PicturePlace>,
 ) -> LaidImage {
     let size = image_size(image, line, indent);
     let (view, view_size, radii) = image_view(image, size);
@@ -486,6 +496,7 @@ pub(super) fn laid_image(
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     let item = FragmentItem::Image(
         ImageBox::new(size, image.loaded.image.clone(), location)
@@ -494,11 +505,85 @@ pub(super) fn laid_image(
     );
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
     LaidImage {
-        metrics,
+        metrics: metrics.placed(place),
         items,
         placeholder: None,
         drawing: None,
         states: EcoVec::new(),
+    }
+}
+
+/// Where the pictures of a build's paragraphs with points of their own, or
+/// an `align-point`, are placed in their lines (SPEC §7.1).
+pub(super) struct Places(HashMap<Location, PicturePoints>);
+
+impl Places {
+    pub(super) fn new(collected: &Collected) -> Self {
+        Self(collected.points.iter().copied().collect())
+    }
+
+    /// The place of the image at `location`.
+    fn image(&self, location: Location) -> Option<PicturePlace> {
+        let points = *self.0.get(&location)?;
+        // Given from the top; a place is above the foot.
+        let up = |y: Scalar| share(1.0 - y.get());
+        Some(place(
+            points.align,
+            points.center.map(|(x, y)| (share(x.get()), up(y))),
+            points.baseline.map(up),
+        ))
+    }
+
+    /// The place of the drawing at `location`, laid out as `resolved`.
+    pub(super) fn drawing(
+        &self,
+        location: Location,
+        resolved: &resolved::ResolvedDrawing,
+    ) -> Option<PicturePlace> {
+        let points = *self.0.get(&location)?;
+        // No further off than a picture may be large.
+        let by = |by: Abs| PicturePoint {
+            share: Scalar::ZERO,
+            by: by.clamp(-Abs::pt(MAX_SIDE), Abs::pt(MAX_SIDE)),
+        };
+        let [x, y] = resolved.unit;
+        let up = |v: Scalar| by(Abs::pt(v.get() * y.get()) - resolved.offset.y);
+        let across = |v: Scalar| by(Abs::pt(v.get() * x.get()) + resolved.offset.x);
+        Some(place(
+            points.align,
+            points.center.map(|(x, y)| (across(x), up(y))),
+            points.baseline.map(up),
+        ))
+    }
+}
+
+/// A share of a picture's side.
+fn share(share: f64) -> PicturePoint {
+    PicturePoint {
+        share: Scalar::new(share),
+        by: Abs::zero(),
+    }
+}
+
+/// The place of a picture with its `center` and `baseline` in its box.
+fn place(
+    align: PictureAlign,
+    center: Option<(PicturePoint, PicturePoint)>,
+    baseline: Option<PicturePoint>,
+) -> PicturePlace {
+    let beside_text = match align {
+        PictureAlign::Baseline => None,
+        PictureAlign::Bottom => Some((PicturePoint::default(), TextLevel::Baseline)),
+        PictureAlign::Top => Some((share(1.0), TextLevel::Capitals)),
+        PictureAlign::Center => {
+            let middle = center.map_or(share(0.5), |(_, y)| y);
+            Some((middle, TextLevel::Middle))
+        }
+    };
+    PicturePlace {
+        center: center.map(|(x, _)| x),
+        baseline: baseline.unwrap_or_default(),
+        beside_text,
     }
 }
 
@@ -543,6 +628,7 @@ pub(super) fn laid_slide(
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     let mut group = match picture {
         Some(picture) => scaled(picture, scale),
