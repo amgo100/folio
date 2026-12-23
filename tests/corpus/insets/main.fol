@@ -1,0 +1,73 @@
+#doc(title: [Equations of motion])
+
+#element inset() {
+  kind: block
+  body: blocks
+}
+#element card() {
+  kind: block
+  body: blocks
+}
+#element note() {
+  kind: block
+  body: blocks
+}
+
+= The equations
+
+For a body with a constant acceleration:
+
++ The displacement grows with the square of the time.
++ $ s = u t + 1/2 a t^2 $
++ $ v^2 = u^2 + 2 a s $ <no-time>
++ The velocity grows with the time itself.
++ $ v = u + a t $
+
+  It follows from the definition of the acceleration.
+
+- $ F = m a $
+- The force sets the acceleration.
+
+#section(class: "inline")[
++ Numbers in the line, not beside it.
++ $ E = 1/2 m v^2 $
+]
+
+= Numbers wider than their gutter
+
+#section(class: "narrow")[
++ The gutter is narrower than the number, so the text of the first line follows the number and its space, while the lines below it start where the gutter ends.
++ So does this one.
+]
+
+= Text set in
+
+This paragraph starts at the margin, and is long enough to take a second line so that both of its sides can be seen.
+
+#inset[
+This one is set in at both sides by the padding of the element around it, and it is long enough to take a second line too.
+
+- An item stands further in,
+- and so does the next.
+
++ $ p = m v $
+
+#card[A box in it starts where its text does, and ends there too, so that its border stands thirty points in.]
+
+$ F = m a $
+
+#grid(column-tracks: (1fr, 1fr))[
+| Height | Time   |
+| 1.20 m | 0.49 s |
+]
+
+#inset[Set in twice.]
+]
+
+#card[A box at the margin.]
+
+#note[
+A filled note.
+
+#inset[Set in, inside the note.]
+]

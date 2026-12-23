@@ -11,6 +11,7 @@ use super::styles::{BuiltinStyle, FontRef, ParagraphFormat, RunFormat};
 use super::tables::{RowMerge, Table};
 use crate::content::Picture;
 use crate::media::{Media, write_blip};
+use crate::omml::{Enlarge, RunSize};
 pub use crate::omml::{Math, PositionTab};
 use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceLog};
@@ -385,7 +386,26 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         vert: None,
         ..math.format.clone()
     };
-    crate::omml::write_numbered(w, &math.math, &math.numbers, &|w, _| format.write(w, None))
+    // The larger parts of an inline formula in display style have a size
+    // of their own, which stays when the text's style changes (D-1333-3).
+    let base = match math.math.enlarge {
+        Some(Enlarge::Word(size)) => format.size.or(Some(size)),
+        _ => None,
+    };
+    crate::omml::write_numbered(
+        w,
+        &math.math,
+        &math.numbers,
+        &|w, look| match (look.size, base) {
+            (RunSize::Text, _) | (_, None) => format.write(w, None),
+            (size, Some(base)) => RunFormat {
+                // The largest type Word has: 1638pt.
+                size: Some(size.of(base).min(3276)),
+                ..format.clone()
+            }
+            .write(w, None),
+        },
+    )
 }
 
 /// Where in a paragraph's content each line starts that holds inline

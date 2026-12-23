@@ -39,6 +39,9 @@ pub(super) struct Render<'a> {
     /// Whether layout sets each float of the build out of the flow, `None`
     /// for one it places nowhere, as [`out_of_flow`] finds it in one walk.
     placed_out: std::cell::RefCell<HashMap<Location, Option<bool>>>,
+    /// The lines of their own paragraphs the build's `wrap` floats are level
+    /// with ([`Render::beside`]).
+    beside: OnceCell<HashMap<Location, folio_core::layout::BesideLine>>,
     /// The answer spaces (SPEC §6.3), each by its first draft, the first
     /// draft of the Word table cell or text box it is in (0 for the body)
     /// and its provenance, which the text before it in that cell keeps
@@ -66,10 +69,28 @@ impl<'a> Render<'a> {
             exported: Vec::new(),
             floats: Floats::default(),
             placed_out: Default::default(),
+            beside: OnceCell::new(),
             answers: Vec::new(),
             cells: Vec::new(),
             hidden: HashSet::new(),
         }
+    }
+
+    /// The line of its own paragraph that layout sets the `wrap` float
+    /// `location` level with (SPEC §7.7), where it stands beside one.
+    pub(super) fn beside(&self, location: Location) -> Option<&folio_core::layout::BesideLine> {
+        let lines = self.beside.get_or_init(|| {
+            let settled = folio_core::pipeline::settle(self.db, self.build).clone();
+            let pass = self.build.pass_of(self.db, settled);
+            let pages = folio_core::layout::pages(self.db, pass).as_ref();
+            pages
+                .iter()
+                .flat_map(|pages| pages.pages.iter())
+                .flat_map(|page| page.beside.iter())
+                .map(|line| (line.location, line.clone()))
+                .collect()
+        });
+        lines.get(&location)
     }
 
     /// A box as an SVG drawing with a PNG fallback, and its description,
@@ -366,6 +387,9 @@ pub(super) struct Floats {
     /// The paragraph of the text stage each draft of the body's own
     /// paragraphs was made from, by draft.
     pub(super) paragraphs: HashMap<usize, usize>,
+    /// The paragraph of the text stage each draft of a float's paragraphs
+    /// was made from, by draft.
+    pub(super) inside: HashMap<usize, usize>,
     /// How many drafts the body made, once its walk is done: those after
     /// it are its headers' and footers'.
     pub(super) body: Option<usize>,
@@ -393,6 +417,9 @@ pub(super) struct Float {
     pub(super) kind: FloatKind,
     /// The space before and after its block, which the text keeps from it.
     pub(super) space: (Abs, Abs),
+    /// Whether it or a block in it has a border, a background or padding
+    /// ([`has_frame`]).
+    pub(super) framed: bool,
     /// The frame of its text box, for a rounded block's (#1630).
     pub(super) look: Option<Box<folio_ooxml::docx::drawing::BoxLook>>,
 }
@@ -517,6 +544,280 @@ pub(super) fn out_of_flow(
         Some(out) => kind != FloatKind::Placed || out,
     };
     out.then_some(kind)
+}
+
+/// The place in its paragraph's text of the `wrap` float `location`, level
+/// with the line it is written in, which [`super::body`] fills with its text
+/// box: an anchored drawing without a size.
+pub(super) fn line_mark(
+    cx: &mut super::Cx<'_>,
+    location: Location,
+    span: folio_syntax::Span,
+) -> Option<folio_ooxml::docx::Inline> {
+    use folio_ooxml::docx::drawing::{Anchored, Distance, Floated, Position, Relative, Wrap};
+    if cx.render.floats.open > 0 || cx.note_style || cx.render.beside(location)?.line == 0 {
+        return None;
+    }
+    let provenance = cx.id(span, location);
+    Some(folio_ooxml::docx::Inline::Anchored(Box::new(Anchored {
+        content: Floated::TextBox(Vec::new()),
+        width: 0,
+        height: 0,
+        horizontal: Position::Offset(Relative::Margin, 0),
+        vertical: Position::Offset(Relative::Line, 0),
+        wrap: Wrap::TopAndBottom,
+        distance: Distance::default(),
+        name: String::new(),
+        alt: String::new(),
+        overlap: false,
+        look: None,
+        provenance,
+    })))
+}
+
+/// How far below the top of a line of a paragraph of Word's of `format`
+/// the line's baseline is, and how tall the line is, where layout sets it
+/// with that ascent and descent: Word sets what a line has beyond its text above it, and
+/// the baseline of an exact line four fifths down it (#1728).
+pub(super) fn word_line(
+    (ascent, descent): (Abs, Abs),
+    exact: Option<u32>,
+    height: Option<folio_ooxml::docx::LineHeight>,
+) -> (Abs, Abs) {
+    use super::styles::points;
+    use folio_ooxml::docx::LineHeight;
+    let text = ascent + descent;
+    match (exact, height) {
+        (Some(exact), _) => (points(exact) * 0.8, points(exact)),
+        (None, Some(LineHeight::AtLeast(least))) => {
+            let height = points(least).max(text);
+            (height - descent, height)
+        }
+        (None, Some(LineHeight::Multiple(n))) => (ascent, text * (f64::from(n) / 240.0)),
+        (None, None) => (ascent, text),
+    }
+}
+
+/// Whether `block` or a block in it has a border, a background or padding,
+/// which Word draws around its paragraphs or keeps in their spaces.
+pub(super) fn has_frame(
+    props: &folio_core::style::Properties,
+    block: &folio_core::text::TextBlock,
+) -> bool {
+    use folio_core::text::TextFlow;
+    let boxed = folio_core::layout::BlockBox::for_office(&block.style, props, block.span);
+    let sides = [&boxed.border.top, &boxed.border.bottom];
+    boxed.background.is_some()
+        || sides.iter().any(|side| side.is_some())
+        || boxed.padding.top + boxed.padding.bottom > Abs::zero()
+        || block.children.iter().any(|child| match child {
+            TextFlow::Block(inner) => has_frame(props, inner),
+            _ => false,
+        })
+}
+
+/// Where a paragraph of a float's text box stands in Word: its first line's
+/// top and its last line's foot below the top of the float.
+type Stands = (Abs, Abs);
+
+/// Spaces the paragraphs of `blocks`, those of `float` in its text box, so
+/// that each stands in Word where layout sets it in the float at `place`
+/// (D-1778-2). Layout drops the spaces at a float's top and foot, and sets
+/// half a line's leading above its text and half below; Word keeps those
+/// spaces in a text box, sets the leading above the text, and makes a line
+/// that holds only a picture as tall as the picture. `block_of` names the
+/// block of the body each draft starts at, `start` that of the float's
+/// first, and `line` how far the baseline is below the top of a line of a
+/// paragraph in Word with that ascent and descent, and the line's height.
+/// Returns how far above the float's top the text box starts, where its
+/// first line has more above its text in Word than in layout.
+///
+/// A box with more than its pictures and one paragraph of text loses the
+/// spaces at its ends alone. One with a frame loses only the float's own
+/// ([`unspace_framed`]).
+pub(super) fn space_box(
+    cx: &super::Cx<'_>,
+    pages: &folio_core::layout::Pages,
+    floats: &Floats,
+    (float, place): (&Float, &Place),
+    start: usize,
+    blocks: &mut [folio_ooxml::docx::Block],
+    line: &dyn Fn(&folio_ooxml::docx::Paragraph, Abs, Abs) -> (Abs, Abs),
+) -> Abs {
+    use folio_ooxml::docx::Block;
+    let space = |block: Option<&mut Block>, before: Option<Abs>, after: Option<Abs>| {
+        if let Some(Block::Paragraph(paragraph)) = block {
+            let twips = |abs: Abs| super::styles::twips(abs.max(Abs::zero()));
+            if let Some(before) = before {
+                paragraph.format.space_before = Some(twips(before));
+            }
+            if let Some(after) = after {
+                paragraph.format.space_after = Some(twips(after));
+            }
+        }
+    };
+    let Some(stands) = stands(cx, pages, floats, (float, place), start, blocks, line) else {
+        space(blocks.first_mut(), Some(Abs::zero()), None);
+        space(blocks.last_mut(), None, Some(Abs::zero()));
+        return Abs::zero();
+    };
+    let mut foot = Abs::zero();
+    for (at, (top, _)) in stands.iter().enumerate() {
+        match at.checked_sub(1) {
+            None => space(blocks.first_mut(), Some(*top), None),
+            Some(before) => {
+                space(blocks.get_mut(before), None, Some(*top - foot));
+                space(blocks.get_mut(at), Some(Abs::zero()), None);
+            }
+        }
+        foot = stands[at].1;
+    }
+    space(blocks.last_mut(), None, Some(place.size.height - foot));
+    (stands.first()).map_or(Abs::zero(), |(top, _)| (-*top).max(Abs::zero()))
+}
+
+/// Takes the space around `float` from the first and last of `blocks`, its
+/// paragraphs in its text box, and leaves the rest of their spaces, which can
+/// hold the padding of its frame. `spaces` reads a paragraph's spaces before
+/// and after as Word will have them, in twentieths of a point.
+pub(super) fn unspace_framed(
+    float: &Float,
+    blocks: &mut [folio_ooxml::docx::Block],
+    spaces: &dyn Fn(&folio_ooxml::docx::Paragraph) -> (u32, u32),
+) {
+    use folio_ooxml::docx::Block;
+    let twips = super::styles::twips;
+    if let Some(Block::Paragraph(first)) = blocks.first_mut() {
+        let left = spaces(first).0.saturating_sub(twips(float.space.0));
+        first.format.space_before = Some(left);
+    }
+    if let Some(Block::Paragraph(last)) = blocks.last_mut() {
+        let left = spaces(last).1.saturating_sub(twips(float.space.1));
+        last.format.space_after = Some(left);
+    }
+}
+
+/// Where each of `blocks` stands, for [`space_box`]: `None` where layout
+/// does not tell.
+fn stands(
+    cx: &super::Cx<'_>,
+    pages: &folio_core::layout::Pages,
+    floats: &Floats,
+    (float, place): (&Float, &Place),
+    start: usize,
+    blocks: &[folio_ooxml::docx::Block],
+    line: &dyn Fn(&folio_ooxml::docx::Paragraph, Abs, Abs) -> (Abs, Abs),
+) -> Option<Vec<Stands>> {
+    use folio_ooxml::docx::{Block, Inline};
+    /// The baselines of the text in `fragment` outside the boxes of
+    /// `pictures`, with its size.
+    fn baselines(
+        fragment: &Fragment,
+        y: Abs,
+        pictures: &HashSet<Location>,
+        out: &mut Vec<(Abs, Abs)>,
+    ) {
+        for (at, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) if !pictures.contains(&group.location()) => {
+                    baselines(group, y + at.y, pictures, out);
+                }
+                FragmentItem::Text(run) => out.push((y + at.y, run.size)),
+                _ => {}
+            }
+        }
+    }
+    /// The outermost box of `location` in `fragment`.
+    fn outermost(fragment: &Fragment, location: Location) -> Option<&Fragment> {
+        fragment.items.iter().find_map(|(_, item)| match item {
+            FragmentItem::Group(group) if group.location() == location => Some(group),
+            FragmentItem::Group(group) => outermost(group, location),
+            _ => None,
+        })
+    }
+    // The paragraph of the text stage each block is of, with the ascent and
+    // descent of its first line and the height of its tallest.
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let lines = folio_core::layout::lines(cx.db, pass).as_ref()?;
+    let mut paragraphs = vec![None; blocks.len()];
+    for draft in float.drafts.clone() {
+        let at = cx.sections.block_of.get(draft)?.checked_sub(start)?;
+        let index = floats.inside.get(&draft)?;
+        let lines = &lines.paragraphs.get(*index)?.lines;
+        let first = lines.first()?;
+        let tallest = lines
+            .iter()
+            .map(|l| l.ascent + l.descent)
+            .reduce(Abs::max)?;
+        let location = cx.collected.paragraphs.get(*index)?.location;
+        let slot = paragraphs.get_mut(at)?;
+        if slot.is_some() {
+            return None;
+        }
+        *slot = Some((location, first.ascent, first.descent, tallest));
+    }
+    let picture = |block: &Block| {
+        let Block::Paragraph(paragraph) = block else {
+            return false;
+        };
+        // A label is a bookmark around it.
+        let mut content = (paragraph.content.iter()).filter(|i| !matches!(i, Inline::Mark(_)));
+        matches!(
+            content.next(),
+            Some(Inline::Picture(_) | Inline::FormattedPicture(..) | Inline::Drawing(_))
+        ) && content.next().is_none()
+    };
+    let pictures: HashSet<Location> = (blocks.iter().zip(&paragraphs))
+        .filter(|(block, _)| picture(block))
+        .filter_map(|(_, p)| p.map(|(location, ..)| location))
+        .collect();
+    if blocks.iter().filter(|b| !picture(b)).count() > 1 || pictures.contains(&float.location) {
+        return None;
+    }
+    let boxed = outermost(&pages.pages.get(place.page)?.fragment, float.location)?;
+    let mut text = Vec::new();
+    baselines(boxed, Abs::zero(), &pictures, &mut text);
+    // Not those of raised and lowered text, beside larger text less than a
+    // line above or below it.
+    let all = text.clone();
+    text.retain(|(y, size)| {
+        !all.iter().any(|(other, larger)| {
+            *larger > *size * 1.1 && (*other - *y).to_pt().abs() < larger.to_pt() * 0.6
+        })
+    });
+    let laid = places(pages, &pictures);
+    let mut found = Vec::new();
+    for (block, paragraph) in blocks.iter().zip(&paragraphs) {
+        let (Block::Paragraph(written), Some((location, ascent, descent, tallest))) =
+            (block, *paragraph)
+        else {
+            return None;
+        };
+        let (baseline, height) = line(written, ascent, descent);
+        found.push(match picture(block) {
+            true => {
+                let at = laid.get(&location).filter(|at| at.page == place.page)?;
+                // Half the leading of its line is above it.
+                let leading = (at.size.height - ascent - descent).max(Abs::zero());
+                let foot = at.at.y - place.at.y + leading / 2.0 + ascent;
+                (foot - baseline.max(ascent), foot)
+            }
+            false => {
+                let first = text.iter().map(|(y, _)| *y).reduce(Abs::min)?;
+                let last = text.iter().map(|(y, _)| *y).reduce(Abs::max)?;
+                // A paragraph of several lines breaks elsewhere in its float
+                // than those lines do: which of them holds what is taller
+                // than its text, such as a fraction, is not known.
+                let size = text.iter().map(|(_, size)| *size).reduce(Abs::max)?;
+                if last > first && tallest > size * 1.5 {
+                    return None;
+                }
+                (first - baseline, last - baseline + height)
+            }
+        });
+    }
+    Some(found)
 }
 
 /// The side of the body a `wrap` float stands against.
@@ -660,10 +961,127 @@ pub(super) fn above(
     (!low.1).then_some(at.y - low.0)
 }
 
+/// Where layout sets the picture at `location` in its line, where it stands
+/// by points of its own (SPEC §7.1, D-965-4).
+fn placed(cx: &mut super::Cx<'_>, location: Location) -> Option<folio_core::layout::PlacedPicture> {
+    // Most documents name no such point, and need no layout for it.
+    if cx.collected.points.is_empty() {
+        return None;
+    }
+    let (db, build) = (cx.db, cx.build);
+    let placed = cx.placed.get_or_insert_with(|| {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        folio_core::layout::placed_pictures(db, build.pass_of(db, settled))
+    });
+    placed.get(&location).cloned()
+}
+
+/// Has the image at `location` stand by its points as large as Word sets
+/// it, `size`, in lines `line` wide: those of its column or section.
+pub(super) fn resize(cx: &mut super::Cx<'_>, location: Location, size: Size, line: Abs) {
+    if placed(cx, location).is_some()
+        && let Some(placed) = cx.placed.as_mut().and_then(|p| p.get_mut(&location))
+    {
+        placed.resize(size, line);
+    }
+}
+
+/// How far the run of the picture at `location`, `height` EMU tall and
+/// `above` the foot of the box layout sets it in, is raised in its line, in
+/// half-points, or lowered where negative: `None` on the line, as Word sets
+/// a picture, and where it is all its paragraph holds. Word lowers one by its own height at
+/// most, which the export report says where layout goes further.
+pub(super) fn position(
+    cx: &mut super::Cx<'_>,
+    location: Location,
+    height: i64,
+    above: Abs,
+    provenance: ProvenanceId,
+) -> Option<i32> {
+    // Word may break its line elsewhere, so also where it is alone on one.
+    let placed = placed(cx, location).filter(|p| !p.alone)?;
+    let raise = (placed.raise + above).to_pt();
+    let height = height as f64 / EMU_PER_PT as f64;
+    if raise < -height - 0.25 {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "align-point".into(),
+            element: placed.element.to_string(),
+            at: Some(provenance),
+        });
+    }
+    // Word's own range, 1,638 points either way.
+    let half = (raise.max(-height).clamp(-1_638.0, 1_638.0) * 2.0).round() as i32;
+    (half != 0).then_some(half)
+}
+
+/// Notes the draft written next as that of the picture at `location`, which
+/// is all it holds, where it is centred by its own centre.
+/// `framed` is whether Word draws a frame around it, which an indent would
+/// move with it: it is centred by its box there, as the report says.
+pub(super) fn note_aside(
+    cx: &mut super::Cx<'_>,
+    location: Location,
+    framed: bool,
+    provenance: ProvenanceId,
+) {
+    let Some(placed) = placed(cx, location) else {
+        return;
+    };
+    let aside = (placed.aside.to_pt() * 20.0).round() as i32;
+    if aside == 0 {
+        return;
+    }
+    if framed || !placed.alone {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "center".into(),
+            element: placed.element.to_string(),
+            at: Some(provenance),
+        });
+        return;
+    }
+    cx.aside.push((cx.drafts.len(), aside));
+}
+
+/// Indents the paragraphs of the pictures centred by their own centre on
+/// one side, by twice as far as they stand from the middle, so that Word
+/// centres them there.
+pub(super) fn set_aside(cx: &mut super::Cx<'_>, drafts: &mut [super::body::Draft]) {
+    for (draft, aside) in std::mem::take(&mut cx.aside) {
+        let Some(draft) = drafts.get_mut(draft) else {
+            continue;
+        };
+        // Its indents are from the start of its lines, which are the left
+        // in text that runs left to right.
+        let side = match aside > 0 {
+            true => &mut draft.format.indent_start,
+            false => &mut draft.format.indent_end,
+        };
+        *side = Some(side.unwrap_or(0) + 2 * aside.abs());
+    }
+}
+
 /// The first place layout gives each wanted instance's box in a build's
 /// pages.
 pub(super) fn places(
     pages: &folio_core::layout::Pages,
+    wanted: &HashSet<Location>,
+) -> HashMap<Location, Place> {
+    places_on(pages, 0..pages.pages.len(), wanted)
+}
+
+/// Where page `page` holds the box of the instance at `location`.
+pub(super) fn place_on(
+    pages: &folio_core::layout::Pages,
+    page: usize,
+    location: Location,
+) -> Option<Place> {
+    places_on(pages, page..page + 1, &HashSet::from([location])).remove(&location)
+}
+
+/// The first places on the pages `on`.
+fn places_on(
+    pages: &folio_core::layout::Pages,
+    on: std::ops::Range<usize>,
     wanted: &HashSet<Location>,
 ) -> HashMap<Location, Place> {
     fn walk(
@@ -698,7 +1116,12 @@ pub(super) fn places(
         }
     }
     let mut out = HashMap::new();
-    for (index, page) in pages.pages.iter().enumerate() {
+    for (index, page) in pages
+        .pages
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| on.contains(i))
+    {
         let body = page.master.body.origin;
         walk(
             &page.fragment,

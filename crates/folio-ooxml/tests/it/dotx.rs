@@ -519,6 +519,57 @@ fn a_document_on_a_template_reuses_its_styles_by_name() {
 }
 
 #[test]
+fn the_larger_parts_of_a_formula_go_by_the_templates_size() {
+    use folio_ooxml::omml::{Enlarge, Math};
+    let half = |style: &str| {
+        let mut paragraph = text(style, "A half ", 1);
+        let formula = folio_math::tex::parse(r"\frac12", folio_syntax::Span::detached(), 64);
+        paragraph.content.push(folio_ooxml::docx::Inline::Math(
+            Math {
+                formula: formula.unwrap(),
+                number: folio_math::NumberFormat::POINT,
+                vector: folio_math::layout::VectorStyle::BoldUpright,
+                line: None,
+                display: false,
+                enlarge: Some(Enlarge::Word(28)),
+                paragraph: false,
+                provenance: ProvenanceId(2),
+            }
+            .into(),
+        ));
+        paragraph
+    };
+    let sizes = |style: &str, template: Option<&Arc<folio_ooxml::docx::Dotx>>| {
+        let docx = Docx {
+            template: template.map(|dotx| DocxTemplate::new(dotx.clone())),
+            ..document()
+        };
+        let docx = Docx {
+            body: Docx::of_paragraphs(vec![half(style)]).body,
+            sections: Vec::new(),
+            ..docx
+        };
+        let parts = parts(&docx.write(&ZipOptions::default()).unwrap().bytes);
+        let body = part(&parts, "word/document.xml");
+        body.split("<w:sz w:val=\"")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let school = Arc::new(read_dotx(&school(), Limits::default()).unwrap());
+    // 1.4 times 14pt, and 1.4 times the template's 16pt.
+    assert_eq!(sizes("Heading1", None), ["39", "39"]);
+    assert_eq!(sizes("Heading1", Some(&school)), ["45", "45"]);
+    // The document's own style on the template keeps its own size, 8pt.
+    assert_eq!(sizes("Header", Some(&school)), ["22", "22"]);
+    // A template without `Normal`: its defaults, 15pt.
+    let bare = with_styles(&format!(
+        r#"<?xml version="1.0"?><w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="30"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#
+    ));
+    assert_eq!(sizes("Normal", Some(&bare)), ["42", "42"]);
+}
+
+#[test]
 fn a_document_takes_the_templates_page_and_furniture_where_it_has_none() {
     let dotx = Arc::new(read_dotx(&school(), Limits::default()).unwrap());
     let docx = Docx {

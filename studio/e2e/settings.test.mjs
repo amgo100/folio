@@ -73,6 +73,23 @@ test("settings change folio.toml through a form", { skip }, async () => {
   await window.mouse.up();
   await until("the variant joins the group", (s) => s.settings?.groups.includes("paper: exam markscheme notes / question part figure"));
 
+  // The file's change read again while a tag is typed: half of it is not
+  // written, and the whole is once the field is left.
+  const language = dialog.getByLabel("Language");
+  await language.fill("p");
+  await window.evaluate(() => window.folioStudio.settings.reload());
+  assert.equal(await language.inputValue(), "p", "what is typed stays");
+  await window.evaluate(() => window.folioStudio.settings.change(() => null));
+  s = await state();
+  assert.deepEqual([s.settings.lang, s.settings.error], ["en-GB", ""], "and is not written yet");
+  await language.fill("en-US");
+  await window.evaluate(() => window.folioStudio.settings.reload());
+  await counters.focus();
+  await until("the language is written", (s) => s.settings?.lang === "en-US");
+  await language.fill("en-GB");
+  await language.press("Enter");
+  await until("the language is as it was", (s) => s.settings?.lang === "en-GB");
+
   // A refusal that came while the box was down stays with the box's own
   // change, and goes with the next one.
   const joined = "paper: exam markscheme notes / question part figure";

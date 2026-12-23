@@ -11,8 +11,8 @@ use std::io::{Cursor, Read};
 use ecow::EcoVec;
 use folio::{Name, Registry, Target, World};
 use folio_component::{
-    Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, Fallback, MappingDecl,
+    Abs, Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
+    ElementSchema, Fallback, Fragment, FragmentItem, Location, MappingDecl,
 };
 
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
@@ -273,7 +273,8 @@ fn a_wrap_float_stands_against_its_side_beside_the_text() {
          Wrapped again. {FILLER}\n"
     );
     let world = world(
-        "figure { placement: wrap; }\nfigure.left { side: left; wrap-gap: 12pt; }\n",
+        "page { sides: two; }\nfigure { placement: wrap; }\n\
+         figure.left { side: left; wrap-gap: 12pt; }\n",
         &text,
     );
     let (xml, messages) = compile(&world);
@@ -283,10 +284,9 @@ fn a_wrap_float_stands_against_its_side_beside_the_text() {
     );
     let left = paragraph_starting(&xml, "Wrapped beside it.");
     assert_eq!(position(left, 'H'), ("margin".into(), "align=left".into()));
-    assert_eq!(
-        position(left, 'V'),
-        ("paragraph".into(), "posOffset=0".into())
-    );
+    let (from, offset) = line_offset(left);
+    assert_eq!(from, "line");
+    assert!((8.5..10.0).contains(&offset), "{offset}");
     assert!(
         left.contains(r#"<wp:wrapSquare wrapText="right"/>"#),
         "{left}"
@@ -347,12 +347,53 @@ impl Component for Charts {
         let mut chart = ElementSchema::new(Name::new("chart").unwrap(), ElementKind::Block);
         chart.body = Body::Content(ContentKind::Blocks);
         let mut declarations = Declarations::new();
-        declarations.elements = EcoVec::from([chart]);
-        declarations.mappings = EcoVec::from([
-            MappingDecl::new(Name::new("chart").unwrap(), []).with_fallback(Fallback::Picture)
-        ]);
+        let mut map = ElementSchema::new(Name::new("map").unwrap(), ElementKind::Float);
+        map.body = Body::Content(ContentKind::Blocks);
+        // Without content, it has nothing to show in Word.
+        let plan = ElementSchema::new(Name::new("plan").unwrap(), ElementKind::Float);
+        declarations.elements = EcoVec::from([chart, map, plan]);
+        declarations.mappings = [
+            ("chart", Fallback::Picture),
+            ("map", Fallback::Picture),
+            ("plan", Fallback::Export),
+        ]
+        .map(|(name, fallback)| {
+            MappingDecl::new(Name::new(name).unwrap(), []).with_fallback(fallback)
+        })
+        .into_iter()
+        .collect();
         declarations
     }
+}
+
+/// A `wrap` float written in the flow, as its picture or a placeholder,
+/// leaves no mark in the text of its paragraph.
+#[test]
+fn a_wrap_float_written_in_the_flow_leaves_no_box() {
+    let picture = with_chart("map", "[A map.]");
+    assert!(picture.contains("<wp:inline"), "{picture}");
+    assert!(!picture.contains("<wp:anchor"), "{picture}");
+    // Nothing in this one needs the pages laid out.
+    let placeholder = with_chart("plan", "()");
+    assert!(runs(&placeholder).contains("and on."), "{placeholder}");
+    assert!(!placeholder.contains("<wp:anchor"), "{placeholder}");
+}
+
+/// The Word document of a paragraph with the element `name` of [`Charts`]
+/// written in it by `call`, placed `wrap` level with its line.
+fn with_chart(name: &str, call: &str) -> String {
+    let mut registry = Registry::new();
+    registry.register(Charts).unwrap();
+    let manifest = format!("{MANIFEST}\n[components]\ncharts = {{ version = \"0.0.0\" }}\n");
+    let mut world = World::builder()
+        .components(registry)
+        .build(&manifest, None)
+        .unwrap();
+    let styles = format!("{PAGE}charts.{name} {{ placement: wrap; wrap-align: anchor-line; }}\n");
+    world.set_source("styles/main.fsty", &styles).unwrap();
+    let text = format!("{FILLER} {FILLER} Here#charts.{name}{call} and on. {FILLER}\n");
+    world.set_source("main.fol", &text).unwrap();
+    compile(&world).0
 }
 
 #[test]
@@ -441,6 +482,229 @@ fn the_text_after_a_page_of_floats_starts_a_page() {
     // page.
     let next = paragraphs.get(at + 1).expect(&xml);
     assert!(next.contains("<w:pageBreakBefore/>"), "{next}");
+}
+
+/// A figure before a heading, which is cleared below it, moves with the
+/// heading's place in the text.
+#[test]
+fn a_wrap_float_before_a_heading_moves_with_the_text() {
+    let text = format!(
+        "{FILLER}\n\n#figure[#image(\"box-60.svg\", alt: \"A box\", width: 30mm)][A box]\n\n\
+         = Below it\n\n{FILLER}\n"
+    );
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", &text));
+    assert_eq!(
+        position(&xml, 'V'),
+        ("paragraph".into(), "posOffset=0".into())
+    );
+}
+
+/// What the first drawing in some markup is offset from down the page, and
+/// by how many points.
+fn line_offset(markup: &str) -> (String, f64) {
+    let (from, offset) = position(markup, 'V');
+    let offset: f64 = offset.trim_start_matches("posOffset=").parse().unwrap();
+    (from, offset / 12_700.0)
+}
+
+/// The paragraph that anchors the figure written in it, in a build where
+/// `figure` has `style`; and its own text before the figure and after it.
+fn written_in(style: &str) -> (String, String, String) {
+    let text = format!(
+        "= Before it\n\nIts own text. {FILLER} {FILLER} It comes later on in its text Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+         width: 30mm)][A box] and on. {FILLER}\n\nThe paragraph after it. {FILLER}\n"
+    );
+    let (xml, _) = compile(&world(
+        &format!("figure {{ placement: wrap; wrap-gap: 9pt; {style} }}\n"),
+        &text,
+    ));
+    assert_eq!(xml.matches("<wp:anchor ").count(), 1, "{xml}");
+    let paragraph = paragraph_starting(&xml, "Its own text.");
+    let (before, rest) = paragraph.split_once("<wp:anchor ").expect(paragraph);
+    let (_, after) = rest.split_once("</wp:anchor>").unwrap();
+    assert!(rest.contains("<wp:wrapSquare"), "{rest}");
+    (paragraph.to_owned(), runs(before), runs(after))
+}
+
+/// A `wrap` figure is anchored in the paragraph it is written in, at its
+/// start, level with the first line (SPEC §7.7, D-1778-2). Word sets what a
+/// line of 18pt has beyond its text above it, so the baseline is the 3pt of
+/// the font's descent above its foot, and the capitals start 6pt above that.
+#[test]
+fn a_wrap_float_is_anchored_in_its_own_paragraph() {
+    let (paragraph, before, after) = written_in("");
+    assert_eq!(before, "");
+    assert!(after.starts_with("Its own text."), "{after}");
+    let (from, offset) = line_offset(&paragraph);
+    assert_eq!(from, "line");
+    assert!((8.5..10.0).contains(&offset), "{offset}");
+}
+
+/// Level with the line it is written in, it is anchored at its place in the
+/// text, and raised by as much as its alignment point asks.
+#[test]
+fn a_wrap_float_level_with_its_line_is_anchored_there() {
+    let (top, before, after) = written_in("wrap-align: anchor-line;");
+    assert!(before.ends_with(" Here"), "{before}");
+    assert!(after.starts_with(" and on."), "{after}");
+    let (from, offset) = line_offset(&top);
+    assert_eq!(from, "line");
+    assert!((8.5..10.0).contains(&offset), "{offset}");
+    assert!(top.contains(r#"distT="0" distB="114300""#), "{top}");
+
+    // By its foot: higher by its height, less that of the capitals. The
+    // shorter lines beside it push its line down by one of 18pt, and Word
+    // sets it from where that line stood before.
+    let (foot, before, _) = written_in("wrap-align: anchor-line; align-point: bottom;");
+    assert!(before.ends_with(" Here"), "{before}");
+    let (from, raised) = line_offset(&foot);
+    assert_eq!(from, "line");
+    let extent = &foot[foot.find("<wp:extent ").unwrap()..];
+    let height = extent[extent.find("cy=\"").unwrap() + 4..]
+        .split('"')
+        .next()
+        .unwrap()
+        .parse::<f64>()
+        .unwrap()
+        / 12_700.0;
+    let capitals = raised - 18.0 + height - offset;
+    assert!((5.0..7.0).contains(&capitals), "{capitals}");
+    // The lines above it keep the gap.
+    assert!(foot.contains(r#"distT="114300""#), "{foot}");
+}
+
+/// Word swaps `outside` on every second page, so a one-sided document names
+/// the right (D-1778-2).
+#[test]
+fn a_wrap_float_keeps_its_side_in_a_one_sided_document() {
+    let side = |style: &str| {
+        let text = "Its own text. Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+                    width: 30mm)][A box] and on.\n";
+        let (xml, _) = compile(&world(
+            &format!("figure {{ placement: wrap; }}\n{style}"),
+            text,
+        ));
+        position(&xml, 'H').1
+    };
+    assert_eq!(side(""), "align=right");
+    assert_eq!(side("figure { side: inner; }\n"), "align=left");
+    assert_eq!(side("page { sides: two; }\n"), "align=outside");
+}
+
+/// The first paragraph of a figure's text box has no more above it than half
+/// the leading of the picture's line, as in layout, whatever its style says,
+/// and the box ends as far below its caption (D-1778-2).
+#[test]
+fn a_wrap_float_is_spaced_in_its_box_as_layout_spaces_it() {
+    let text = "Its own text. Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+                width: 30mm)][A box] and on.\n";
+    let style = "figure { placement: wrap; space-before: 12pt; space-after: 12pt; }\n\
+                 doc { leading: 6pt; }\ncaption { space-before: 5pt; }\n";
+    let (xml, _) = compile(&world(style, text));
+    let boxed = &xml[xml.find("<w:txbxContent>").unwrap()..xml.find("</w:txbxContent>").unwrap()];
+    let paragraphs = paragraphs(boxed);
+    let twips = |paragraph: &str, name: &str| -> i32 {
+        let from = &paragraph[paragraph.find(name).expect(paragraph) + name.len()..];
+        from[..from.find('"').unwrap()].parse().unwrap()
+    };
+    let (picture, caption) = (paragraphs[0], paragraphs[1]);
+    assert_eq!(twips(picture, "w:before=\""), 60, "{picture}");
+    // The picture's line ends 1.8pt and half its leading below it, 5pt above
+    // the caption's line, whose leading Word sets above the text.
+    assert_eq!(twips(picture, "w:after=\""), 36 + 100, "{picture}");
+    assert_eq!(twips(caption, "w:before=\""), 0, "{caption}");
+    assert_eq!(twips(caption, "w:after=\""), 60, "{caption}");
+}
+
+/// Where a caption of several lines holds something taller than its text,
+/// its spaces are left to Word but for those at the ends of the box.
+#[test]
+fn a_wrap_float_with_a_tall_line_in_a_long_caption_keeps_its_spaces() {
+    let inside = |formula: &str| {
+        let text = format!(
+            "Its own text. Here#figure[#image(\"box-60.svg\", alt: \"A box\", width: 30mm)]\
+             [A caption with {formula} of several lines beside the text] and on. {FILLER}\n"
+        );
+        let style = "figure { placement: wrap; width: 32mm; }\ncaption { space-before: 5pt; }\n";
+        let (xml, _) = compile(&world(style, &text));
+        let from = xml.find("<w:txbxContent>").expect(&xml);
+        let boxed = &xml[from..xml.find("</w:txbxContent>").unwrap()];
+        paragraphs(boxed)[1].to_owned()
+    };
+    // Spaced as layout spaces it, against left as its style has it.
+    assert!(inside("$x$").contains("w:before=\"0\""));
+    assert!(!inside("$mat(1; 2; 3; 4)$").contains("w:before="));
+}
+
+/// A label on a figure without a caption is a bookmark around its picture,
+/// which is spaced as one without a label is; a figure with a frame
+/// loses only the space around it.
+#[test]
+fn a_labelled_or_padded_wrap_float_keeps_its_spaces() {
+    let boxed = |figure: &str, style: &str| {
+        let text = format!("Its own text. Here{figure} and on.\n\nSee it.\n");
+        let style = format!("figure {{ placement: wrap; {style} }}\ndoc {{ leading: 6pt; }}\n");
+        let (xml, _) = compile(&world(&style, &text));
+        let from = xml.find("<w:txbxContent>").unwrap();
+        xml[from..xml.find("</w:txbxContent>").unwrap()].to_owned()
+    };
+    let figure = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 30mm)]";
+    let spacing = |xml: &str| {
+        let from = &xml[xml.find("<w:spacing ").expect(xml)..];
+        from[..from.find("/>").unwrap()].to_owned()
+    };
+    let plain = boxed(figure, "");
+    let labelled = boxed(&format!("{figure}<box>"), "");
+    assert!(labelled.contains("<w:bookmarkStart"), "{labelled}");
+    assert!(plain.contains("w:before=\"60\""), "{plain}");
+    assert_eq!(spacing(&labelled), spacing(&plain));
+    // The border's own space is all that stands above and below the picture.
+    let framed = boxed(
+        figure,
+        "border: 0.5pt solid #000000; padding: 10pt; space-before: 12pt; space-after: 12pt;",
+    );
+    assert!(spacing(&framed).contains("w:before=\"0\""), "{framed}");
+    assert!(spacing(&framed).contains("w:after=\"0\""), "{framed}");
+}
+
+/// A paragraph with no room beside its figures stands below them, which stand
+/// at its top: they are not raised from its first line.
+#[test]
+fn wrap_floats_with_no_room_beside_them_stand_at_their_paragraphs_top() {
+    let figure = |side: &str| {
+        format!(
+            "#figure(class: \"{side}\")[#image(\"box-60.svg\", alt: \"A box\", \
+             width: 32mm)][A box]"
+        )
+    };
+    let text = format!(
+        "{FILLER}\n\nIts own text.{}{} {FILLER}\n",
+        figure("left"),
+        figure("right")
+    );
+    let style = "figure { placement: wrap; }\n\
+                 .left { side: left; }\n.right { side: right; }\n";
+    let (xml, _) = compile(&world(style, &text));
+    let paragraph = paragraph_starting(&xml, "Its own text.");
+    assert_eq!(paragraph.matches("<wp:anchor ").count(), 2, "{paragraph}");
+    let at_top = r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>0<"#;
+    assert_eq!(paragraph.matches(at_top).count(), 2, "{paragraph}");
+}
+
+/// A figure that layout sets at the top of the next page, beside the rest of
+/// its paragraph, is not level with the paragraph after it.
+#[test]
+fn a_wrap_float_beside_the_end_of_its_paragraph_stands_where_layout_sets_it() {
+    let words = "word ".repeat(184);
+    let text = format!(
+        "{FILLER} {FILLER} {FILLER} {FILLER} {FILLER} {words}\n\n\
+         Its own text. {FILLER} Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+         width: 30mm)][A box] and on. {FILLER}\n\nThe paragraph after it. {FILLER}\n"
+    );
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", &text));
+    let after = paragraph_starting(&xml, "The paragraph after it.");
+    let (from, offset) = position(after, 'V');
+    assert_eq!((from.as_str(), offset.as_str()), ("margin", "posOffset=0"));
 }
 
 #[test]
@@ -679,4 +943,39 @@ fn a_heading_before_a_wrap_float_has_no_break() {
                 Wrapped.#footnote[$ x^2 $]\n";
     let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
     assert!(!xml.contains(CLEAR), "{xml}");
+}
+
+/// How far below the top of `fragment` the box of `location` starts.
+fn top_of(fragment: &Fragment, location: Location) -> Option<Abs> {
+    fragment.items.iter().find_map(|(at, item)| {
+        let FragmentItem::Group(group) = item else {
+            return None;
+        };
+        match group.location() == location {
+            true => Some(at.y),
+            false => top_of(group, location).map(|y| at.y + y),
+        }
+    })
+}
+
+/// On a baseline grid a paragraph that wraps keeps the spacing of its lines,
+/// so a figure stands as far from its line's baseline as on the page.
+#[test]
+fn a_wrap_float_on_a_baseline_grid_is_level_with_its_line() {
+    let text = format!(
+        "Its own text. {FILLER} {FILLER} It comes later on in its text Here#figure[#image(\"box-60.svg\", \
+         alt: \"A box\", width: 30mm)][A box] and on. {FILLER}\n"
+    );
+    let style = "page { baseline-grid: 23pt; }\n\
+                 figure { placement: wrap; wrap-align: anchor-line; }\n";
+    let world = world(style, &text);
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let page = &pages.pages[0];
+    let line = page.beside.first().expect("the figure's line");
+    let top = top_of(&page.fragment, line.location).expect("the figure");
+    let baseline = top - line.top;
+    let off = (page.baselines.iter())
+        .map(|b| (*b - baseline).to_pt().abs())
+        .fold(f64::INFINITY, f64::min);
+    assert!(off < 0.01, "{off} from {:?}", page.baselines);
 }

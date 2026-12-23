@@ -266,7 +266,7 @@
               <w:keepNext w:val="0"/>
               <w:keepLines w:val="0"/>
               <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
           <w:tbl>
@@ -378,7 +378,7 @@
               <w:keepNext w:val="0"/>
               <w:keepLines w:val="0"/>
               <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
           <w:tbl>
@@ -645,7 +645,7 @@
               <w:keepNext w:val="0"/>
               <w:keepLines w:val="0"/>
               <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
           <w:tbl>
@@ -834,7 +834,7 @@
               <w:keepNext w:val="0"/>
               <w:keepLines w:val="0"/>
               <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
           <w:tbl>
@@ -906,7 +906,7 @@
               <w:keepNext w:val="0"/>
               <w:keepLines w:val="0"/>
               <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
           <w:tbl>
@@ -1070,7 +1070,7 @@
               <w:keepNext w:val="0"/>
               <w:keepLines w:val="0"/>
               <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
           <w:tbl>
@@ -1121,7 +1121,7 @@
               <w:keepNext w:val="0"/>
               <w:keepLines w:val="0"/>
               <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
           <w:tbl>

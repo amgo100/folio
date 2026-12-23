@@ -52,6 +52,7 @@ use super::styles::{
 use super::tables::TableStyle;
 use super::{Block, Docx, Inline, Paragraph};
 use crate::ns;
+use crate::omml::Enlarge;
 use crate::opc::{Error, Package, PartId, RelId, content_type, rel_type};
 use crate::outside::Check;
 use crate::report::{ExportReport, ReportStyleKind, StyleOrigin};
@@ -771,6 +772,9 @@ pub(crate) struct Placed {
     /// The final id of each of the document's paragraph and character
     /// style ids.
     ids: HashMap<String, String>,
+    /// The size of the text of its paragraph styles, in half-points, once
+    /// those the template has are the template's, by the document's ids.
+    sizes: HashMap<String, u32>,
     /// The final id of each of its table style ids.
     table_ids: HashMap<String, String>,
     /// The styles the document defines, under their final ids, names and
@@ -1039,7 +1043,11 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
         .unwrap_or_else(|| "Normal".into());
     let reused = |id: &str| {
         let found = sheet.by_id(placed.ids.get(id)?)?;
-        Some(resolve_template(sheet, &found.id).1.indent_end.unwrap_or(0))
+        let found = resolve_template(sheet, &found.id).1;
+        Some((
+            found.indent_start.unwrap_or(0),
+            found.indent_end.unwrap_or(0),
+        ))
     };
     let on_template = |id: &str| {
         let mut id = id;
@@ -1062,11 +1070,14 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
         // in counts from there.
         if let Some(base) = original.as_deref().filter(|id| on_template(id)) {
             style.paragraph.borders_base = None;
-            if style.paragraph.borders.is_none()
-                && let Some(end) = &mut style.paragraph.indent_end
-            {
-                let (as_written, there) = ends(&own, base, &reused, 0);
-                *end += there - as_written;
+            if style.paragraph.borders.is_none() {
+                let (as_written, there) = indents(&own, base, &reused, 0);
+                if let Some(start) = &mut style.paragraph.indent_start {
+                    *start = moved(*start, as_written.0, there.0);
+                }
+                if let Some(end) = &mut style.paragraph.indent_end {
+                    *end = moved(*end, as_written.1, there.1);
+                }
             }
         }
         style.based_on = match (original, style.kind) {
@@ -1090,6 +1101,11 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             fresh(&mut names, name, " "),
         )
     });
+    placed.sizes = own
+        .iter()
+        .filter(|s| s.kind == StyleKind::Paragraph)
+        .map(|s| (s.id.clone(), size_on(&own, sheet, &placed.ids, &s.id)))
+        .collect();
     placed.normal = normal.clone();
     placed.normal_default = sheet.default_of(DotxStyleKind::Paragraph).is_none()
         && defined.iter().any(|s| s.id == normal);
@@ -1225,6 +1241,7 @@ fn remap_blocks(blocks: &mut [Block], placed: &Placed) {
 }
 
 fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
+    let size = placed.sizes.get(&paragraph.style).copied();
     if let Some(id) = placed.ids.get(&paragraph.style) {
         paragraph.style = id.clone();
     }
@@ -1245,10 +1262,16 @@ fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
             ) => remap_run(format),
             Inline::Note(mark) => remap_run(&mut mark.format),
             Inline::FormattedPicture(_, format) => remap_run(format),
+            // The larger parts of a formula go by the size its text has on
+            // the template (D-1333-3).
+            Inline::Math(math) => {
+                if let (Some(Enlarge::Word(base)), Some(size)) = (&mut math.math.enlarge, size) {
+                    *base = size;
+                }
+            }
             Inline::Mark(_)
             | Inline::Picture(_)
             | Inline::Drawing(_)
-            | Inline::Math(_)
             | Inline::PositionTab(_)
             | Inline::ClearBreak => {}
             Inline::Anchored(anchored) => {
@@ -1318,34 +1341,79 @@ fn base_or_normal(style: &ParagraphStyle) -> Option<&str> {
     (style.based_on.as_deref()).or_else(|| normal.then_some("Normal"))
 }
 
-/// The indent from the end that the style `id` of the document's has as
-/// written, its frame's side included, and the one it has once those of its
-/// bases that `reused` finds in the template are the template's: a style
-/// that only stands further in than its base stands as much further in
-/// than the template's (D-1740-1).
-fn ends(
+/// The indents from the start and the end of a style.
+type Indents = (i32, i32);
+
+/// An `indent` written for a base whose own is `written`, for one whose own
+/// is `there` instead: as much further in or out, but not past the edge the
+/// template sets, or the document would, where it stands less far in.
+fn moved(indent: i32, written: i32, there: i32) -> i32 {
+    (there + indent - written).max(there.min(indent))
+}
+
+/// The indents that the style `id` of the document's has as written, its
+/// frame's sides included, and those it has once those of its bases that
+/// `reused` finds in the template are the template's: a style that only
+/// stands further in than its base stands as much further in than the
+/// template's (D-1740-1, D-1752-1).
+fn indents(
     own: &[ParagraphStyle],
     id: &str,
-    reused: &dyn Fn(&str) -> Option<i32>,
+    reused: &dyn Fn(&str) -> Option<Indents>,
     depth: usize,
-) -> (i32, i32) {
+) -> (Indents, Indents) {
     let Some(style) = own.iter().find(|s| s.id == id) else {
-        return (0, 0);
+        return Default::default();
     };
     let format = &style.paragraph;
-    let base = match base_or_normal(style) {
-        Some(base) if depth < 64 => ends(own, base, reused, depth + 1),
-        _ => (0, 0),
+    let (written, there) = match base_or_normal(style) {
+        Some(base) if depth < 64 => indents(own, base, reused, depth + 1),
+        _ => Default::default(),
     };
-    let (end, on_template) = match (format.borders, format.indent_end) {
-        (Some(borders), end) => {
-            let end = end.unwrap_or(0) + borders.inset().1;
-            (end, end)
+    let own_or = |indent: Option<i32>, written: i32, there: i32| match indent {
+        Some(indent) => (indent, moved(indent, written, there)),
+        None => (written, there),
+    };
+    let ((start, start_there), (end, end_there)) = match format.borders {
+        Some(borders) => {
+            let inset = borders.inset();
+            let start = format.indent_start.unwrap_or(0) + inset.0;
+            let end = format.indent_end.unwrap_or(0) + inset.1;
+            ((start, start), (end, end))
         }
-        (None, Some(end)) => (end, base.1 + end - base.0),
-        (None, None) => base,
+        None => (
+            own_or(format.indent_start, written.0, there.0),
+            own_or(format.indent_end, written.1, there.1),
+        ),
     };
-    (end, reused(id).unwrap_or(on_template))
+    ((start, end), reused(id).unwrap_or((start_there, end_there)))
+}
+
+/// The size of the text of the document's paragraph style `id`, in
+/// half-points, once the styles of `ids` that the template has are the
+/// template's: the template's defaults where nothing in its chain of bases
+/// says one, and Word's own, 10pt, where they say none.
+fn size_on(
+    own: &[ParagraphStyle],
+    sheet: &DotxStyles,
+    ids: &HashMap<String, String>,
+    id: &str,
+) -> u32 {
+    let mut next = Some(id);
+    let mut size = None;
+    for _ in 0..64 {
+        let Some(id) = next.filter(|_| size.is_none()) else {
+            break;
+        };
+        if let Some(found) = ids.get(id).and_then(|id| sheet.by_id(id)) {
+            size = resolve_template(sheet, &found.id).0.size;
+            break;
+        }
+        let style = own.iter().find(|s| s.id == id);
+        size = style.and_then(|s| s.run.size);
+        next = style.and_then(base_or_normal);
+    }
+    size.or(sheet.run.size).unwrap_or(20)
 }
 
 /// The look of a template's style: its chain of bases over the template's
