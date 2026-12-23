@@ -480,11 +480,10 @@ fn words_that_just_fit_a_table_cell_have_room() {
             .collect()
     };
     let own = (91_440, 91_440);
-    // Text at the left takes the room at its right alone, all of it in
-    // a header row, which PowerPoint makes bold; a cell with room to spare
-    // keeps PowerPoint's margins.
+    // Text at the left takes the room at its right alone; a cell with room
+    // to spare keeps PowerPoint's margins.
     let start = margins("");
-    assert_eq!(start[0], (91_440, 0), "{start:?}");
+    assert_eq!(start[0], own, "{start:?}");
     assert_eq!(start[3].0, 91_440, "{start:?}");
     assert!((1..80_000).contains(&start[3].1), "{start:?}");
     assert_eq!((start[2], start[4], start[5]), (own, own, own));
@@ -502,10 +501,27 @@ fn words_that_just_fit_a_table_cell_have_room() {
     // Where the margins have too little, the whole column has the cells'
     // padding, so that its text stays in line.
     let small = margins("cell { padding: 4pt; }\n");
-    assert_eq!(small[0], (50_800, 0), "{small:?}");
+    assert_eq!(small[0].0, 50_800, "{small:?}");
     assert_eq!(small[3].0, 50_800, "{small:?}");
     assert_eq!((small[1].0, small[4].0), (50_800, 50_800), "{small:?}");
     assert_eq!(small[2], own, "{small:?}");
+}
+
+#[test]
+fn a_header_row_is_bold_where_its_text_is() {
+    // PowerPoint's table style makes the first row bold (#1890).
+    let grid = "#grid[\n| Plain $R$ | *Strong* |\n|---|---|\n| body | x |\n]";
+    let (slides, _, _) = build(&world("", grid));
+    let table = tables(&slides[0])[0].to_owned();
+    let before = |text: &str| {
+        let head = &table[..table.find(text).unwrap()];
+        let props = &head[head.rfind("<a:rPr").unwrap()..];
+        props[..props.find('>').unwrap()].to_owned()
+    };
+    assert!(before("<a:t>Plain ").contains("b=\"0\""), "{table}");
+    assert!(before(">R</m:t>").contains("b=\"0\""), "{table}");
+    assert!(before("<a:t>Strong").contains("b=\"1\""), "{table}");
+    assert!(!before("<a:t>body").contains("b=\""), "{table}");
 }
 
 #[test]

@@ -321,10 +321,24 @@ pub(super) fn size_tracks(
     width
 }
 
-/// How much wider than Folio's regular text PowerPoint sets the bold of a
-/// header row, which its table style makes bold: as much as the widest bold
-/// of the bundled fonts, a fifth.
-const HEADER_BOLD: f64 = 0.2;
+/// Says of the text of a table's header row that is not bold that it is not:
+/// PowerPoint's table style makes the row bold, where the stylesheet did not
+/// and layout measured it so (D-1890-2).
+pub(super) fn own_weight(table: &mut Table) {
+    let head = table.rows.first_mut().filter(|_| table.header);
+    for cell in head.into_iter().flat_map(|(_, cells)| cells) {
+        let TableCell::Cell { body, .. } = cell else {
+            continue;
+        };
+        for paragraph in &mut body.paragraphs {
+            let runs = paragraph.runs.iter_mut().map(|r| &mut r.style);
+            let math = paragraph.math.iter_mut().map(|m| &mut m.style);
+            for style in runs.chain(math) {
+                style.bold.get_or_insert(false);
+            }
+        }
+    }
+}
 
 /// Gives the lines of a table's cells that just fit their columns in layout
 /// the room PowerPoint needs to keep them whole, from the cells' margins
@@ -348,17 +362,13 @@ fn keep_whole(table: &mut Table, cells: &TableCells, boxes: &Boxes, scale: f64) 
             return None;
         };
         let columns = table.columns.iter().skip(place.col).take(*colspan as usize);
-        let bold = table.header
-            && place.row == 0
-            && (body.paragraphs.iter().flat_map(|p| &p.runs)).any(|r| r.style.bold != Some(true));
-        let text = whole.text * if bold { 1.0 + HEADER_BOLD } else { 1.0 };
         // What stands beside the line in its cell in layout, such as the
         // indent of a list item.
         let laid = own(place.insets.0 + place.insets.1 + whole.slot);
         let beside = (emu(size.width) - laid).max(0);
         let room = columns.sum::<i64>() - margins.0 - margins.1;
         // PowerPoint does not scale text with its slide.
-        let lacking = emu(text + whole.wants) + beside - room;
+        let lacking = emu(whole.text + whole.wants) + beside - room;
         (lacking > MIN_ROOM).then(|| Tight {
             margins,
             lacking,

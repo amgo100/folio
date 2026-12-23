@@ -1696,7 +1696,11 @@ fn write_math(
         let style = TextStyle {
             size: Some(look.size.of(size)),
             italic: Some(look.italic),
-            bold: look.bold.then_some(true),
+            // Bold text around it makes no symbol bold.
+            bold: match look.bold {
+                true => Some(true),
+                false => math.style.bold.filter(|bold| !bold),
+            },
             font: Some(FontRef::Family(MATH_FONT.into())),
             ..math.style.clone()
         };

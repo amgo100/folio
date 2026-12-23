@@ -9774,16 +9774,15 @@ impl<'a> Cx<'a> {
                         }
                         table_rows.push((370_840, cells));
                     }
+                    let mut table = Table {
+                        columns: vec![0; columns],
+                        rows: table_rows,
+                        header: *header_rows > 0,
+                    };
+                    grid::own_weight(&mut table);
                     free.push(Free {
                         location: owner.location,
-                        kind: FreeKind::Table(
-                            Table {
-                                columns: vec![0; columns],
-                                rows: table_rows,
-                                header: *header_rows > 0,
-                            },
-                            grid::TableCells::default(),
-                        ),
+                        kind: FreeKind::Table(table, grid::TableCells::default()),
                     });
                     self.pending = pending;
                     self.owners = owners;
@@ -10984,14 +10983,13 @@ impl<'a> Cx<'a> {
                 )
             })
             .collect();
-        (
-            Table {
-                columns: vec![0; columns],
-                rows,
-                header: header_rows > 0,
-            },
-            cells,
-        )
+        let mut table = Table {
+            columns: vec![0; columns],
+            rows,
+            header: header_rows > 0,
+        };
+        grid::own_weight(&mut table);
+        (table, cells)
     }
 }
 

@@ -513,7 +513,7 @@ fn display_formulas_are_equations_with_their_picture_as_fallback() {
 }
 
 /// A component that maps `card` to PPTX itself: a strong heading, the
-/// card's body as Folio writes it, and a numbered list (D-92-1).
+/// card's body as Folio writes it, a numbered list (D-92-1) and a table.
 struct Cards;
 
 impl folio_component::Component for Cards {
@@ -564,6 +564,13 @@ impl folio_component::Component for Cards {
                     ecow::EcoVec::from([ExportBlock::paragraph("Apply")]),
                 ]),
             },
+            ExportBlock::Table {
+                header_rows: 1,
+                rows: ecow::EcoVec::from([
+                    ecow::EcoVec::from([ecow::EcoVec::from([ExportBlock::paragraph("Term")])]),
+                    ecow::EcoVec::from([ecow::EcoVec::from([ExportBlock::paragraph("Period")])]),
+                ]),
+            },
         ]))
     }
 }
@@ -602,13 +609,19 @@ fn components_give_their_own_output() {
             "Card: Waves",
             "A wave carries energy.",
             "Recall",
-            "Apply"
+            "Apply",
+            "Term",
+            "Period"
         ]
     );
     assert!(
         slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Card: Waves</a:t>"#),
         "{slide}"
     );
+    // The header of its table is not bold unless it says so (#1890).
+    let header = &slide[..slide.find("<a:t>Term").unwrap()];
+    let props = &header[header.rfind("<a:rPr").unwrap()..];
+    assert!(props.contains("b=\"0\""), "{slide}");
     assert!(
         slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/>"#),
         "{slide}"
