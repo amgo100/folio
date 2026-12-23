@@ -460,7 +460,7 @@ fn frame_of(
         let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
             stroke.as_ref().map(|stroke| FrameSide {
                 border: super::body::stroke_border(stroke),
-                space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
+                space: padding.to_pt().round().clamp(0.0, f64::from(MOST_SPACE)) as u32,
             })
         };
         let fill = boxed.background.as_ref().map(|paint| {
@@ -486,22 +486,39 @@ fn frame_of(
                     color,
                     style: LineStyle::Single,
                 },
-                space: (padding - thickness).to_pt().round().clamp(0.0, 31.0) as u32,
+                space: (padding - thickness)
+                    .to_pt()
+                    .round()
+                    .clamp(0.0, f64::from(MOST_SPACE)) as u32,
             })
         };
         let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs, e| {
             side(stroke, padding)
                 .or_else(|| edge(e, padding))
-                .or_else(|| padding_side(fill, padding))
+                .or_else(|| padding_side(fill, padding, MOST_SPACE))
         };
         let [top, left, bottom, right] = edges;
+        // Drawn by shapes behind the text ([`super::framing`]): its sides
+        // only hold the text off, whatever their padding, border or not.
+        let behind = block.part.is_none() && cx.drawn.contains(&block.location);
+        let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs, e| match behind {
+            true => super::framing::side(stroke, padding, fill),
+            false => padded(stroke, padding, e),
+        };
         let borders = ParagraphBorders {
             top: padded(&boxed.border.top, boxed.padding.top, top),
             left: padded(&boxed.border.left, boxed.padding.left, left),
             bottom: padded(&boxed.border.bottom, boxed.padding.bottom, bottom),
             right: padded(&boxed.border.right, boxed.padding.right, right),
+            behind,
+            held_top: false,
+            below_top: 0,
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
+            continue;
+        }
+        // Its shapes stand behind all it holds, a table too.
+        if behind && format.is_none() {
             continue;
         }
         // An element whose backdrop Word anchors has its background at
@@ -614,13 +631,16 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
 /// The thinnest border Word draws, in eighths of a point.
 const HAIRLINE: u32 = 2;
 
+/// The furthest Word sets a border from the text, in points.
+pub(super) const MOST_SPACE: u32 = 31;
+
 /// The side of a frame filled with `fill` that has `padding` but no
 /// border: Word shades a paragraph only as far as its borders, so the
 /// padding is a hairline in the fill's colour, as far from the text less
 /// its own width, which the fill reaches, as Folio draws the box (#1074,
 /// #1085). None without a fill, or for padding under three quarters of
 /// a point, whose space would round to none.
-pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide> {
+pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs, most: u32) -> Option<FrameSide> {
     let color = fill?;
     let space = (padding.to_pt() - f64::from(HAIRLINE) / 8.0).round();
     (space >= 1.0).then(|| FrameSide {
@@ -629,7 +649,7 @@ pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide>
             color,
             style: LineStyle::Single,
         },
-        space: space.min(31.0) as u32,
+        space: space.min(f64::from(most)) as u32,
     })
 }
 
@@ -664,11 +684,22 @@ pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
     }
 }
 
+/// Whether an element is exported as a table: of a template's header and
+/// body, or of its grid.
+pub(super) fn in_table(cx: &Cx<'_>, element: &TextBlock) -> bool {
+    element.part.is_none()
+        && match cx.mapping(&element.location) {
+            Some(Mapping::Template(ExportClass::Grid)) => true,
+            Some(Mapping::Template(ExportClass::HeaderBody)) => !framed_as_block(cx, element),
+            _ => false,
+        }
+}
+
 /// Whether an element's own block is exported as its text, framed and
 /// filled as its box is: one shown without a template, one whose template
 /// is of block properties only, or one of a header and a body whose header
 /// hiding emptied, which is no table ([`export`]).
-fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
+pub(super) fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
     match cx.mapping(&element.location) {
         None | Some(Mapping::Text | Mapping::Component | Mapping::Template(ExportClass::Block)) => {
             true
@@ -796,6 +827,8 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     // paragraphs whose borders differ as several, each closed.
     frame(cx, &mut format);
     match &mut format.borders {
+        // Shapes behind it draw the frame.
+        Some(borders) if borders.behind => {}
         Some(borders) if borders.top.is_none() && borders.bottom.is_none() => {
             borders.bottom = Some(FrameSide { border, space: 1 });
         }

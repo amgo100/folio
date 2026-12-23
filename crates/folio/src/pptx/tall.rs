@@ -24,7 +24,9 @@ const JOIN: i64 = 152_400;
 /// Sets the slides that overflow their page, and have pictures, on one page
 /// each, a smaller picture keeping its alignment: `before` gives the share of
 /// the width it loses that is before it, and `above` how far below a block's
-/// top its first line starts in PowerPoint, at the top of a page or not. Gives the pictures it made smaller, with their slides.
+/// top its first line starts in PowerPoint, at the top of a page or not. Gives
+/// the pictures it made smaller, with their slides and the share of their size
+/// they keep.
 pub(super) fn fit_pictures(
     drafts: &[Draft],
     scale: (f64, f64),
@@ -35,7 +37,7 @@ pub(super) fn fit_pictures(
         &HashMap<Location, [Option<Location>; 2]>,
     ),
     (before, above): (impl Fn(Location) -> f64, impl Fn(Location, bool) -> i64),
-) -> Vec<(Location, usize)> {
+) -> Vec<(Location, usize, f64)> {
     let mut out = Vec::new();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
         // Text on the lines of which shapes stand is where its lines are, and
@@ -139,7 +141,7 @@ pub(super) fn fit_pictures(
                 made.push(free.location);
             }
         }
-        out.extend(made.into_iter().map(|l| (l, first.group)));
+        out.extend(made.into_iter().map(|l| (l, first.group, share)));
     }
     out
 }
