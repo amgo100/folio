@@ -36,6 +36,37 @@ fn a_questions_form() {
     assert!(form["grid"].is_null());
 }
 
+/// A picture's own centre and baseline are fields of its form (#965).
+#[test]
+fn a_pictures_form_has_its_points() {
+    let mut host = host();
+    host.set_file(
+        "a.svg",
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\"/>".to_vec(),
+    )
+    .unwrap();
+    host.set_source(
+        "main.fol",
+        "#image(\"a.svg\", alt: \"A box.\", center: (35%, 50%))\n",
+    )
+    .unwrap();
+    let form = host
+        .inspector_form("pdf", None, "main.fol", 2, None, None)
+        .unwrap()
+        .unwrap();
+    let field = |name: &str| {
+        (form["fields"].as_array().unwrap().iter())
+            .find(|f| f["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {form}"))
+            .clone()
+    };
+    // Two boxes for the point written, and a box to write the other in.
+    let center = field("center");
+    assert_eq!(center["widget"]["kind"], "items");
+    assert_eq!(center["widget"]["items"][0]["text"], "35%");
+    assert_eq!(field("baseline")["widget"]["kind"], "source");
+}
+
 #[test]
 fn the_menu_makes_insert_operations() {
     let host = host();

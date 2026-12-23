@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.54
+
+Adds a drawing's own centre and baseline (SPEC §7.1, §9.6, #965).
+`Project.graphic` gives `center` and `baseline`, each `{ at, page, written,
+draggable }`: the point the `#draw` call gives in the drawing's units and
+where it stands on the page (a baseline's at the left of the box), or the
+middle and the foot of its box, with `written` false. `Editor.graphicEdit`
+takes `{ op: "setCenter", draw, x, y }` and `{ op: "setBaseline", draw, y }`,
+which write `center: (x, y)` and `baseline: y` on the `#draw` call at `draw`;
+refused where `draggable` is false: one written as an expression or given by a spread, or a
+drawing in a function, loop or `#let`. Breaks nothing.
+
 ## 0.2.53
 
 The caret maps of some pages (#1906). `Pages.caretPages(request)` answers
