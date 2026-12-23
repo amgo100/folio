@@ -1215,3 +1215,53 @@ fn a_paragraph_keeps_clear_of_a_narrow_box_above_it() {
         assert!((foot..foot + 24.0).contains(&top), "{top} {picture:?}");
     }
 }
+
+/// In a deck that declares no layout, text starts and ends across the slide
+/// at the margins of the page layout sets it on, where what layout places
+/// does, on each of its masters (#1812).
+#[test]
+fn text_starts_at_the_margins_of_a_deck_without_layouts() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.a]\ntargets = [\"pptx\"]\n";
+    let slide = |class: &str| {
+        format!(
+            "#slide{class}[\n= Title\n\nFirst\n\n#grid[\n#cell[One]\n#cell[Two]\n]\n\nSecond\n]\n"
+        )
+    };
+    for footer in ["", "footer { content: slide-number(); }"] {
+        let mut world = World::new(manifest).unwrap();
+        let styles = format!(
+            "slide-master \"Wide\" {{ slide-size: 400pt 300pt; margin-inner: 60pt; margin-outer: 40pt; }}\n\
+             slide-master \"M\" {{ slide-size: 400pt 300pt; {footer} }}\n\
+             .wide {{ slide-master: \"Wide\"; }}\nheading {{ slide-role: title; }}\n"
+        );
+        world.set_source("styles/main.fsty", &styles).unwrap();
+        let text = format!("{}\n{}", slide(""), slide("(class: \"wide\")"));
+        world.set_source("main.fol", &text).unwrap();
+        let slides = slides(&world);
+        let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+        let masters = parts(&world, "ppt/slideMasters/slideMaster");
+        assert_eq!((slides.len(), layouts.len(), masters.len()), (2, 2, 2));
+        for (i, (left, right)) in [(20.0, 380.0), (60.0, 360.0)].into_iter().enumerate() {
+            let table = slides[i].split("<p:graphicFrame>").nth(1).expect("a table");
+            let table = frame(&table.replace("p:xfrm", "a:xfrm"));
+            assert!((table[0] - left).abs() < 0.1, "{table:?}");
+            let body = frame(shape(&slides[i], "First"));
+            // Inside PowerPoint's insets of 7.2pt.
+            let own = [
+                body,
+                frame(shape(&layouts[i], "type=\"title\"")),
+                frame(shape(&layouts[i], "idx=\"1\"")),
+                frame(shape(&masters[i], "type=\"title\"")),
+                frame(shape(&masters[i], "type=\"body\"")),
+            ];
+            for [x, y, width, height] in own {
+                assert!((x + 7.2 - left).abs() < 0.1, "{x} {left}");
+                assert!((x + width - 7.2 - right).abs() < 0.1, "{x} {width}");
+                let foot = if footer.is_empty() { 288.7 } else { 277.6 };
+                assert!(y + height < foot, "{y} {height}");
+            }
+        }
+    }
+}
