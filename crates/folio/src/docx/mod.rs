@@ -248,6 +248,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .filter(|s| s.kind == folio_ooxml::docx::dotx::DotxStyleKind::Paragraph)
             .map(|s| s.name.to_lowercase())
             .collect(),
+        lined: Default::default(),
+        shifted: Default::default(),
+        apart: Vec::new(),
         displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
@@ -675,12 +678,22 @@ struct Cx<'a> {
     /// The elements whose backdrop Word anchors, whose background is a
     /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
     backgrounds: HashSet<Location>,
-    /// The elements whose frames shapes behind their text draw, as they hold
-    /// a display formula ([`framing`]).
-    drawn: HashSet<Location>,
+    /// The blocks whose frames shapes behind their text draw, as they hold
+    /// a display formula or ruled lines ([`framing`]), by their instances and
+    /// parts, with the first draft of each.
+    drawn: HashMap<(Location, Option<folio_component::Name>), usize>,
     /// The names of the Word template's paragraph styles, in lower case,
     /// which stand for Folio's of the same name.
     template_styles: HashSet<String>,
+    /// The drafts of the ruled lines that end a little earlier than those
+    /// beside them ([`styles::SHIFT`]).
+    apart: Vec<usize>,
+    /// Whether the last ruled line of each story so far ends that much
+    /// earlier.
+    shifted: HashMap<styles::Story, bool>,
+    /// The drafts of the ruled lines of each block whose frame shapes draw,
+    /// which has a slice's shapes anchored at them ([`backdrop`]).
+    lined: HashMap<Location, std::ops::Range<usize>>,
     /// The display formulas, by the first draft each is written in.
     displays: HashMap<usize, Location>,
     /// The paragraphs of the body that backdrops are anchored at, which

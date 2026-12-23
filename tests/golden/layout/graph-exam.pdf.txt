@@ -119,7 +119,7 @@ page 1 595.28 × 841.89, 7 line(s)
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "18"
               box (3.90, 26.10) 9.00 × 12.34 main.fol:16:4 baselines 9.32..9.32
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
-              box (0.00, 0.00) 32.80 × 12.34 main.fol:16:4 baselines 9.32..6.06
+              box (0.00, 0.00) 32.80 × 12.34 main.fol:16:4 baselines 9.32..9.32
                 box (0.00, 5.35) 4.46 × 4.08 main.fol:16:4
                   text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
                 text (4.46, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "

@@ -62,6 +62,22 @@ export function sliceBytes(text: string, start: number, end: number): string {
   return text.slice(utf16At(text, start), utf16At(text, end));
 }
 
+/**
+ * The offset before an edit that `mapOffset` moves to `offset`; for a place
+ * inside what a replacement wrote, the replacement's start.
+ */
+export function unmapOffset(offset: number, replacements: readonly Replacement[]): number {
+  let delta = 0;
+  for (const r of [...replacements].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const start = r.start + delta;
+    if (offset < start) break;
+    const written = byteLength(r.text);
+    if (offset <= start + written) return offset === start + written ? r.end : r.start;
+    delta += written - (r.end - r.start);
+  }
+  return offset - delta;
+}
+
 /** Applies one edit, replacements on the text before it in increasing order, to `text`. */
 export function applyReplacements(text: string, replacements: readonly Replacement[]): string {
   // From the last to the first: an insertion at the start of a

@@ -1035,8 +1035,11 @@ pub(super) struct Flow {
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
-    story: (usize, Option<Location>),
+    story: Story,
 }
+
+/// A cell, and a float or note out of the flow, that paragraphs are in.
+pub(super) type Story = (usize, Option<Location>);
 
 /// What the lines of a paragraph hold, for the spaces around them in Word
 /// (D-1763-1, D-1780-1).
@@ -1100,7 +1103,7 @@ const LEAST_CHANGE: u32 = 10;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Placed {
     /// The story it is written in.
-    pub(super) story: (usize, Option<Location>),
+    pub(super) story: Story,
     /// Half of what its lines have beyond their text, where no frame of its
     /// own holds it.
     pub(super) half: u32,
@@ -1149,7 +1152,7 @@ pub(super) struct FrameEdges {
 /// How much further in from the end a frame stands that follows one with
 /// the same borders, in twentieths of a point: enough for Word to draw the
 /// two apart, too little to see (#1740).
-const SHIFT: i32 = 1;
+pub(super) const SHIFT: i32 = 1;
 
 /// How much the spaces inside two frames of one element may differ to be
 /// written as the same, in twentieths of a point.
@@ -1373,6 +1376,11 @@ pub(super) fn flow(
 }
 
 impl Flow {
+    /// The story it is written in.
+    pub(super) fn story(&self) -> Story {
+        self.story
+    }
+
     /// The same with lines of `lines`, `extra` higher than Word's at single
     /// spacing, which hold `text` or a formula or a picture alone.
     pub(super) fn with_lines(mut self, lines: Lines, text: bool, extra: u32) -> Self {
@@ -1626,7 +1634,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     below_struts(paragraphs, signatures, &leading);
     beside_frames(paragraphs, signatures, &neighbours);
     beside_others(paragraphs, signatures, &neighbours);
-    beside_high(paragraphs, signatures, &neighbours, &leading);
+    let moved = beside_high(paragraphs, signatures, &neighbours, &leading);
     let cut = beside_formulas(paragraphs, signatures, &neighbours, &leading);
     let (edges, runs) = frame_edges(paragraphs, &ends, &leading);
     for Whole { frame, paragraphs } in &runs {
@@ -1653,7 +1661,9 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         paragraph.borders = Some(edges.around(borders, frame.fill));
         paragraph.indent_end = edges.shifted.then_some(SHIFT);
     }
-    beside_shapes(paragraphs, signatures, &ends, &starts);
+    beside_shapes(
+        paragraphs, signatures, &ends, &starts, &edges, &leading, &moved,
+    );
     Frames {
         edges,
         held,
@@ -2100,13 +2110,15 @@ fn frame_of(used: &ParagraphUse) -> Option<(Location, usize)> {
 
 /// Sets the spaces between the paragraphs of text of a frame of which one has
 /// a high line, in `signatures`: Word sets what the lines of the two have
-/// beyond their text on other sides ([`share_leading`]).
+/// beyond their text on other sides ([`share_leading`]). Returns by how much
+/// the space before each paragraph changed.
 fn beside_high(
     paragraphs: &[ParagraphUse],
     signatures: &mut [Signature],
     neighbours: &[(usize, usize)],
     leading: &[Leading],
-) {
+) -> Vec<i32> {
+    let mut moved = vec![0; paragraphs.len()];
     let text = |used: &ParagraphUse| {
         let lines = used.flow.as_ref().map(|f| f.lines);
         !used.table && matches!(lines, Some(Lines::Text(_)))
@@ -2125,9 +2137,11 @@ fn beside_high(
         }
         let after = signatures[before].paragraph.space_after.unwrap_or(0);
         let space = after.max(signatures[i].paragraph.space_before.unwrap_or(0));
-        let space = space.checked_add_signed(more).unwrap_or(0);
-        set_space(signatures, (before, i), space);
+        let set = space.checked_add_signed(more).unwrap_or(0);
+        moved[i] = set as i32 - space as i32;
+        set_space(signatures, (before, i), set);
     }
+    moved
 }
 
 /// Whether a box in a cell of its own, as a rounded one is, stands between
@@ -2198,6 +2212,9 @@ fn beside_shapes(
     signatures: &mut [Signature],
     ends: &Ends<'_>,
     starts: &[bool],
+    edges: &[FrameEdges],
+    leading: &[Leading],
+    moved: &[i32],
 ) {
     let room = |i: usize| {
         let used = &paragraphs[i];
@@ -2206,11 +2223,18 @@ fn beside_shapes(
         let block = flow
             .zip(frame)
             .and_then(|(f, frame)| f.blocks.get(frame.block));
-        let (Some(block), Some(borders)) = (block, signatures[i].paragraph.borders) else {
+        // A ruled line has no style's, and the first is taller by what is
+        // above it.
+        let borders = match used.exact {
+            true => frame.map(|f| f.borders),
+            false => signatures[i].paragraph.borders,
+        };
+        let (Some(block), Some(borders)) = (block, borders) else {
             return (0, 0);
         };
         let (first, last) = ends[&block.key];
         let (above, below) = borders.height();
+        let above = if used.exact { 0 } else { above };
         let at = |edge: usize, height: i32| match edge == i {
             true => height.unsigned_abs(),
             false => 0,
@@ -2263,12 +2287,65 @@ fn beside_shapes(
             signatures[before].paragraph.space_after = Some(own.max(after));
         }
     }
+    // Where ruled lines end the block, what stands above its first line of
+    // text beyond layout's room there comes off below what the lines follow,
+    // and what that lacks below the last of them.
+    let mut rest: Vec<(usize, u32)> = Vec::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        let frame = (used.flow.as_ref()).and_then(|f| Some((f, f.frame.as_ref()?)));
+        let Some((flow, frame)) = frame.filter(|(_, f)| f.borders.behind && used.exact) else {
+            continue;
+        };
+        let Some(&(first, last)) = flow.blocks.get(frame.block).and_then(|b| ends.get(&b.key))
+        else {
+            continue;
+        };
+        let written = |at: &usize| {
+            let used = &paragraphs[*at];
+            !used.exact && (used.flow.as_ref()).is_some_and(|f| f.story == flow.story)
+        };
+        let Some(above) = (first..i).rfind(written).filter(|_| last == i) else {
+            continue;
+        };
+        let strut = (paragraphs[first].flow.as_ref()).is_some_and(|f| f.starts_frame.is_some());
+        let text = |at: &usize| {
+            let used = &paragraphs[*at];
+            !used.table && used.flow.as_ref().is_some_and(|f| f.text)
+        };
+        let raised = match strut {
+            // As [`below_struts`] sets it.
+            true => (first..i)
+                .find(written)
+                .filter(text)
+                .map_or(0, |at| leading[at].above.max(0)),
+            false => edges[above].raised as i32,
+        };
+        // Lines higher than their text moved what follows them too.
+        let between: i32 = (first + 1..i).filter(written).map(|at| moved[at]).sum();
+        // As does a multiple of single spacing on a high line at a foot.
+        let grown = |at: usize| {
+            let high = paragraphs[at].high.is_some_and(|(_, last)| last);
+            match high && spaced_below(&signatures[at]) {
+                true => paragraphs[at].flow.as_ref().map_or(0, |f| f.extra as i32),
+                false => 0,
+            }
+        };
+        let grown: i32 = (first..i).filter(written).map(grown).sum();
+        let raised = raised + between + grown;
+        let after = signatures[above].paragraph.space_after.unwrap_or(0) as i32;
+        signatures[above].paragraph.space_after = Some((after - raised).max(0).unsigned_abs());
+        rest.push((i, (raised - after).max(0).unsigned_abs()));
+    }
     let below = rooms.iter().zip(&inner).map(|(a, b)| a.1 + b.1);
     for (signature, below) in signatures.iter_mut().zip(below) {
         if below > 0 {
             let after = signature.paragraph.space_after.unwrap_or(0);
             signature.paragraph.space_after = Some(after + below);
         }
+    }
+    for (last, rest) in rest {
+        let after = &mut signatures[last].paragraph.space_after;
+        *after = after.map(|after| after.saturating_sub(rest));
     }
 }
 

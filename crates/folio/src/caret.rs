@@ -69,17 +69,18 @@
 //! [`span_map`]: crate::span_map
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
+use std::sync::{Arc, OnceLock};
 
 use ecow::EcoString;
-use folio_component::{Abs, Fragment, GlyphRun, Point, Rect, Size};
+use folio_component::{Abs, Fragment, Glyph, GlyphRun, Point, Rect, Size, SourceRef};
 use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind};
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use crate::Fonts;
 use crate::diag::Files;
-use crate::span_map::{glyphs, span, text_range};
+use crate::span_map::{Index, NodeMap, glyphs, span};
 
 /// A place where a caret can stand, from [`CaretMap::stop`].
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -165,19 +166,18 @@ pub struct CaretMap {
 }
 
 /// How the text of a node maps to its file, found once per node.
-#[derive(Clone)]
 enum NodeText {
     /// It shows no text written as it is: it gives no stops.
     None,
-    /// Its text is written in this file, whose node spans these bytes.
-    In(FileId, Range<usize>),
+    /// Its text is written in this file, as the map says.
+    In(NodeMap),
     /// It is written in this file over these bytes, but not as it is
     /// shown, as a formula's symbols or an escape: no place inside it is a
     /// stop, but a selection over all of it covers its glyphs.
-    Atom(FileId, Range<usize>),
+    Atom(Range<usize>),
     /// It is the whitespace between two other nodes, shown as one space
     /// however it is written: one grapheme over these bytes of the file.
-    Space(FileId, Range<usize>),
+    Space(Range<usize>),
 }
 
 impl CaretMap {
@@ -200,298 +200,51 @@ impl CaretMap {
     }
 
     fn build(files: &dyn Files, pages: &[&Fragment], fonts: Option<&Fonts>) -> Self {
-        let graphemes = GraphemeClusterSegmenter::new();
-        let mut carets = LigatureCarets::new(fonts);
+        let mut builder = Builder::new(files, fonts);
         let mut map = Self::default();
-        let mut sources: HashMap<FileId, Source> = HashMap::new();
-        let mut nodes: HashMap<u64, NodeText> = HashMap::new();
-        // The order in which files first appear, which orders a page's
-        // stops by file before offset.
-        let mut rank: HashMap<FileId, usize> = HashMap::new();
-        // Stops before sorting, with whether each is at the start of a
-        // grapheme and the run's baseline, to break ties, and whether it is
-        // an edge of whitespace between two nodes.
-        let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
-        // Whether a file has a grid's cells in it, and what each group's
-        // node is, as tables go: found once each, as the map is made at
-        // every keystroke.
-        let mut grids: HashMap<FileId, bool> = HashMap::new();
-        let mut kinds: HashMap<folio_component::SourceRef, Option<Cell>> = HashMap::new();
         for (page, fragment) in pages.iter().enumerate() {
-            let first_found = found.len();
-            // The empty table cells of the page given a stop.
-            let mut cells_seen = HashSet::new();
-            let placed = glyphs(fragment);
-            let mut start = 0;
-            // The page's lines start here in `map.lines`.
-            let first_line = map.lines.len();
-            while start < placed.len() {
-                let run = placed[start].run;
-                let mut end = start + 1;
-                while end < placed.len() && std::ptr::eq(placed[end].run, run) {
-                    end += 1;
-                }
-                let origin = placed[start].pos;
-                let line = map.line_for(page, first_line, run, origin, &placed[start..end]);
-                let rtl = is_rtl(run);
-                for g in &placed[start..end] {
-                    let (node, within) = &g.glyph.source;
-                    if node.is_detached() || within.is_empty() {
-                        continue;
-                    }
-                    let Some(id) = span(*node).id() else {
-                        continue;
-                    };
-                    let source = match sources.entry(id) {
-                        Entry::Occupied(entry) => entry.into_mut(),
-                        Entry::Vacant(entry) => {
-                            let (Some(source), Some(path)) = (files.source(id), files.path(id))
-                            else {
-                                continue;
-                            };
-                            map.paths.insert(path.clone(), id);
-                            map.names.insert(id, path);
-                            entry.insert(source)
-                        }
-                    };
-                    let text = nodes
-                        .entry(node.0)
-                        .or_insert_with(|| node_text(source, id, *node))
-                        .clone();
-                    let spacer = matches!(text, NodeText::Space(..));
-                    let (file, bytes, bounds) = match text {
-                        NodeText::None => continue,
-                        NodeText::Atom(file, whole) => {
-                            let advance = g.glyph.x_advance.at(run.size);
-                            map.segments.push(Segment {
-                                line,
-                                file,
-                                bytes: whole,
-                                left: g.pos.x.min(g.pos.x + advance),
-                                right: g.pos.x.max(g.pos.x + advance),
-                            });
-                            continue;
-                        }
-                        NodeText::Space(file, whole) => {
-                            let n = whole.len();
-                            (file, whole, vec![0, n])
-                        }
-                        NodeText::In(file, whole) => {
-                            let within = within.start as usize..within.end as usize;
-                            let Some(bytes) = text_range(source, span(*node), within.clone())
-                            else {
-                                continue;
-                            };
-                            // A part past the node's text stands for the
-                            // whole node, which is no place in its text.
-                            if bytes.is_empty() || (bytes == whole && within.len() != whole.len()) {
-                                continue;
-                            }
-                            let Some(shown) = source.text().get(bytes.clone()) else {
-                                continue;
-                            };
-                            (file, bytes, graphemes.segment_str(shown).collect())
-                        }
-                    };
-                    let next = rank.len();
-                    rank.entry(file).or_insert(next);
-                    let advance = g.glyph.x_advance.at(run.size);
-                    let left = g.pos.x.min(g.pos.x + advance);
-                    let right = g.pos.x.max(g.pos.x + advance);
-                    let n = bounds.len().saturating_sub(1).max(1);
-                    // Where the font puts a ligature's carets, from its
-                    // left edge, one per inner boundary in reading order.
-                    let inner = (n > 1)
-                        .then(|| carets.of(run, g.glyph.id, n - 1, rtl))
-                        .flatten();
-                    let x_at = |k: usize| {
-                        if let Some(inner) = &inner
-                            && 0 < k
-                            && k < n
-                        {
-                            return (left + inner[k - 1]).clamp(left, right);
-                        }
-                        let part = (right - left) * (k as f64 / n as f64);
-                        if rtl { right - part } else { left + part }
-                    };
-                    for (k, &b) in bounds.iter().enumerate() {
-                        found.push((
-                            Stop {
-                                page,
-                                line,
-                                x: x_at(k),
-                                file,
-                                offset: bytes.start + b,
-                                rtl,
-                            },
-                            k + 1 < bounds.len(),
-                            origin.y,
-                            spacer,
-                        ));
-                    }
-                    for (k, pair) in bounds.windows(2).enumerate() {
-                        let (a, b) = (x_at(k), x_at(k + 1));
-                        map.segments.push(Segment {
-                            line,
-                            file,
-                            bytes: bytes.start + pair[0]..bytes.start + pair[1],
-                            left: a.min(b),
-                            right: a.max(b),
-                        });
-                    }
-                }
-                start = end;
-            }
-            // An empty table cell shows no glyph: a stop of its own where
-            // typing writes the cell's text (#150, #160).
-            let text_found = found.len();
-            let mut cells = Vec::new();
-            let whole = Rect::new(Point::zero(), fragment.size);
-            group_boxes(fragment, Point::zero(), whole, &mut cells);
-            for (node, instance, rect, row) in cells {
-                if cells_seen.contains(&(node, instance)) {
-                    // The same cell again: a box inside the cell's naming
-                    // it too. Its first box has the stop.
-                    continue;
-                }
-                let Some(id) = span(node).id() else {
-                    continue;
-                };
-                let kind = match kinds.get(&node) {
-                    Some(kind) => *kind,
-                    None => {
-                        let source = match sources.entry(id) {
-                            Entry::Occupied(entry) => entry.into_mut(),
-                            Entry::Vacant(entry) => {
-                                let (Some(source), Some(path)) = (files.source(id), files.path(id))
-                                else {
-                                    continue;
-                                };
-                                map.paths.insert(path.clone(), id);
-                                map.names.insert(id, path);
-                                entry.insert(source)
-                            }
-                        };
-                        let has_grid = *grids
-                            .entry(id)
-                            .or_insert_with(|| source.text().contains("grid"));
-                        let kind = if has_grid {
-                            table_cell(source, node)
-                        } else {
-                            None
-                        };
-                        kinds.insert(node, kind);
-                        kind
-                    }
-                };
-                let offset = match kind {
-                    Some(Cell::Empty(offset)) => offset,
-                    Some(Cell::Filled) => {
-                        map.cells.push((page, rect));
-                        continue;
-                    }
-                    None => continue,
-                };
-                if found[first_found..text_found]
-                    .iter()
-                    .any(|(stop, ..)| stop.file == id && stop.offset == offset)
-                {
-                    // Text already stands there: a cell of no width
-                    // after another's last letter.
-                    continue;
-                }
-                let next = rank.len();
-                rank.entry(id).or_insert(next);
-                cells_seen.insert((node, instance));
-                let (line, rtl, x) = map.empty_cell_line(page, first_line, rect, row, |line| {
-                    // The line's first stop in reading order.
-                    found[first_found..]
-                        .iter()
-                        .filter(|(stop, ..)| stop.line == line)
-                        .min_by_key(|(stop, ..)| (rank.get(&stop.file), stop.offset))
-                        .is_some_and(|(stop, ..)| stop.rtl)
-                });
-                let size = map.lines[line].size;
-                let baseline = map.lines[line].bottom - size / 4.0;
-                found.push((
-                    Stop {
-                        page,
-                        line,
-                        x,
-                        file: id,
-                        offset,
-                        rtl,
-                    },
-                    true,
-                    baseline,
-                    false,
-                ));
-            }
-        }
-
-        // Reading order: by page, then file, then offset; stops at one
-        // offset by line, the one before the grapheme there first, where
-        // a change of direction puts the end of the grapheme before
-        // elsewhere, and then across.
-        found.sort_by(|(a, al, ay, _), (b, bl, by, _)| {
-            let key = |s: &Stop, leading: bool, y: Abs| {
-                (
-                    s.page,
-                    rank[&s.file],
-                    s.offset,
-                    map.lines[s.line].top,
-                    !leading,
-                    y,
-                    s.x,
-                )
-            };
-            key(a, *al, *ay).cmp(&key(b, *bl, *by))
-        });
-        // The end of one glyph and the start of the next are one stop.
-        found.dedup_by(|(b, _, _, bs), (a, _, _, a_spacer)| {
-            let same = a.page == b.page
-                && a.line == b.line
-                && a.file == b.file
-                && a.offset == b.offset
-                && (a.x - b.x).to_pt().abs() < 0.01;
-            if same {
-                *a_spacer &= *bs;
-            }
-            same
-        });
-        // The edges of whitespace between nodes are stops only where they
-        // stand apart from the text beside them, as beside an inline
-        // formula: where they stand at the same place as a neighbouring
-        // stop of text, as before the `*` of strong text, the caret would
-        // seem not to move as it passed from one to the other.
-        let beside_text = |i: usize, j: Option<usize>| {
-            let (a, b) = (&found[i].0, j.and_then(|j| found.get(j)));
-            b.is_some_and(|(b, _, _, spacer)| {
-                !spacer && a.page == b.page && a.line == b.line && (a.x - b.x).to_pt().abs() < 0.01
-            })
-        };
-        let keep: Vec<bool> = (0..found.len())
-            .map(|i| {
-                !found[i].3 || !(beside_text(i, i.checked_sub(1)) || beside_text(i, Some(i + 1)))
-            })
-            .collect();
-        map.stops = found
-            .into_iter()
-            .zip(keep)
-            .filter_map(|((stop, _, _, _), keep)| keep.then_some(stop))
-            .collect();
-        for (i, stop) in map.stops.iter().enumerate() {
-            map.lines[stop.line].stops.push(i);
+            builder.rank(fragment);
+            map.append(builder.page(page, fragment));
         }
         map
     }
 
-    /// The line that a run of glyphs at `origin` on `page` joins, made
-    /// where it joins none of the page's lines from `first` on.
+    /// Adds the map of a page after the pages of this one.
+    fn append(&mut self, page: Self) {
+        let (lines, stops) = (self.lines.len(), self.stops.len());
+        self.lines.extend(page.lines.into_iter().map(|mut line| {
+            line.stops.iter_mut().for_each(|stop| *stop += stops);
+            line
+        }));
+        self.stops.extend(page.stops.into_iter().map(|mut stop| {
+            stop.line += lines;
+            stop
+        }));
+        self.segments
+            .extend(page.segments.into_iter().map(|mut segment| {
+                segment.line += lines;
+                segment
+            }));
+        self.paths.extend(page.paths);
+        self.names.extend(page.names);
+        self.cells.extend(page.cells);
+    }
+
+    /// Notes that the map shows text of file `id`, which `builder` read.
+    fn see(&mut self, builder: &mut Builder<'_>, id: FileId) {
+        if let Entry::Vacant(entry) = self.names.entry(id)
+            && let Some(Read { path, .. }) = builder.file(id)
+        {
+            entry.insert(path.clone());
+            self.paths.insert(path.clone(), id);
+        }
+    }
+
+    /// The line that a run of glyphs at `origin` on `page`, the map's one
+    /// page, joins, made where it joins none of the page's lines.
     fn line_for(
         &mut self,
         page: usize,
-        first: usize,
         run: &GlyphRun,
         origin: Point,
         placed: &[crate::span_map::Placed<'_>],
@@ -508,7 +261,7 @@ impl CaretMap {
         // Lines are made in painting order, so a run mostly joins one of
         // the last few.
         let artifact = placed.iter().all(|g| g.artifact);
-        let candidates = (first..self.lines.len()).rev().take(16);
+        let candidates = (0..self.lines.len()).rev().take(16);
         for i in candidates {
             let line = &mut self.lines[i];
             let overlap = line.bottom.min(bottom) - line.top.max(top);
@@ -546,7 +299,7 @@ impl CaretMap {
     /// A line of its own for an empty cell's stop at `x`, in its box on
     /// `page`, which it keeps, so that a click anywhere in the cell finds
     /// it:
-    /// as high as the text of a line of the page's from `first` on beside
+    /// as high as the text of a line of the page's beside
     /// it within `row`, the box around the cell's (another cell of its
     /// row, whose middle is within the box's height), or a 10pt line below
     /// the top of the box. With the line, whether the row reads right to
@@ -555,19 +308,17 @@ impl CaretMap {
     fn empty_cell_line(
         &mut self,
         page: usize,
-        first: usize,
         rect: Rect,
         row: Rect,
         rtl: impl Fn(usize) -> bool,
     ) -> (usize, bool, Abs) {
         let (top, bottom) = (rect.origin.y, rect.origin.y + rect.size.height);
         let (left, right) = (rect.origin.x, rect.origin.x + rect.size.width);
-        let beside = (first..self.lines.len())
+        let beside = (0..self.lines.len())
             .filter(|&i| {
                 let l = &self.lines[i];
                 let middle = (l.top + l.bottom) / 2.0;
-                l.page == page
-                    && l.cell.is_none()
+                l.cell.is_none()
                     && top <= middle
                     && middle <= bottom
                     && (l.right <= left || l.left >= right)
@@ -584,8 +335,8 @@ impl CaretMap {
                 let size = Abs::pt(10.0).min(rect.size.height);
                 let top = top + size / 4.0;
                 // A row of empty cells reads as the page's nearest line.
-                let nearest = (first..self.lines.len())
-                    .filter(|&i| self.lines[i].page == page && self.lines[i].cell.is_none())
+                let nearest = (0..self.lines.len())
+                    .filter(|&i| self.lines[i].cell.is_none())
                     .min_by_key(|&i| {
                         let l = &self.lines[i];
                         let middle = (l.top + l.bottom) / 2.0;
@@ -1003,90 +754,126 @@ impl CaretMap {
     /// [`up`](Self::up), [`hit`](Self::hit) and the others answer can be
     /// computed from it alone, as they compute it.
     pub fn to_json(&self) -> serde_json::Value {
-        use serde_json::json;
-        let pt = |abs: Abs| abs.to_pt();
-        let mut files: HashMap<FileId, usize> = HashMap::new();
-        let mut paths: Vec<&str> = Vec::new();
-        let mut index = |file: FileId| {
-            *files.entry(file).or_insert_with(|| {
-                paths.push(self.names.get(&file).map_or("", EcoString::as_str));
-                paths.len() - 1
-            })
-        };
-        let stops: Vec<serde_json::Value> = self
-            .stops
-            .iter()
-            .map(|s| {
-                json!({
-                    "page": s.page,
-                    "line": s.line,
-                    "x": pt(s.x),
-                    "file": index(s.file),
-                    "offset": s.offset,
-                    "rtl": s.rtl,
-                })
-            })
-            .collect();
-        let segments: Vec<serde_json::Value> = self
-            .segments
-            .iter()
-            .map(|s| {
-                json!({
-                    "line": s.line,
-                    "file": index(s.file),
-                    "start": s.bytes.start,
-                    "end": s.bytes.end,
-                    "left": pt(s.left),
-                    "right": pt(s.right),
-                })
-            })
-            .collect();
-        let lines: Vec<serde_json::Value> = self
-            .lines
-            .iter()
-            .map(|l| {
-                let mut line = json!({
-                    "page": l.page,
-                    "top": pt(l.top),
-                    "bottom": pt(l.bottom),
-                    "left": pt(l.left),
-                    "right": pt(l.right),
-                    "size": pt(l.size),
-                });
-                if let Some(cell) = l.cell {
-                    line["cell"] = json!([
-                        pt(cell.origin.x),
-                        pt(cell.origin.y),
-                        pt(cell.origin.x + cell.size.width),
-                        pt(cell.origin.y + cell.size.height),
-                    ]);
-                }
-                line
-            })
-            .collect();
-        let cells: Vec<serde_json::Value> = self
-            .cells
-            .iter()
-            .map(|&(page, cell)| {
-                json!({
-                    "page": page,
-                    "box": [
-                        pt(cell.origin.x),
-                        pt(cell.origin.y),
-                        pt(cell.origin.x + cell.size.width),
-                        pt(cell.origin.y + cell.size.height),
-                    ],
-                })
-            })
-            .collect();
-        json!({
-            "paths": paths,
-            "lines": lines,
-            "cells": cells,
-            "stops": stops,
-            "segments": segments,
-        })
+        serde_json::to_value(data(&[self])).expect("numbers and strings")
     }
+}
+
+/// The map as [`CaretMap::to_json`] writes it.
+#[derive(serde::Serialize)]
+struct Data<'a> {
+    paths: Vec<&'a str>,
+    lines: Vec<LineData>,
+    cells: Vec<CellData>,
+    stops: Vec<StopData>,
+    segments: Vec<SegmentData>,
+}
+
+#[derive(serde::Serialize)]
+struct LineData {
+    page: usize,
+    top: f64,
+    bottom: f64,
+    left: f64,
+    right: f64,
+    size: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cell: Option<[f64; 4]>,
+}
+
+#[derive(serde::Serialize)]
+struct CellData {
+    page: usize,
+    r#box: [f64; 4],
+}
+
+#[derive(serde::Serialize)]
+struct StopData {
+    page: usize,
+    line: usize,
+    x: f64,
+    file: usize,
+    offset: usize,
+    rtl: bool,
+}
+
+#[derive(serde::Serialize)]
+struct SegmentData {
+    line: usize,
+    file: usize,
+    start: usize,
+    end: usize,
+    left: f64,
+    right: f64,
+}
+
+/// The maps of successive pages as one.
+fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
+    let edges = |rect: Rect| {
+        [
+            rect.origin.x.to_pt(),
+            rect.origin.y.to_pt(),
+            (rect.origin.x + rect.size.width).to_pt(),
+            (rect.origin.y + rect.size.height).to_pt(),
+        ]
+    };
+    let mut data = Data {
+        paths: Vec::new(),
+        lines: Vec::new(),
+        cells: Vec::new(),
+        stops: Vec::new(),
+        segments: Vec::new(),
+    };
+    let mut files: HashMap<FileId, usize> = HashMap::new();
+    // The files in the order of the stops of all the maps, then of the
+    // glyphs that give none.
+    let mut paths = Vec::new();
+    let mut index = |map: &'a CaretMap, file: FileId| {
+        *files.entry(file).or_insert_with(|| {
+            paths.push(map.names.get(&file).map_or("", EcoString::as_str));
+            paths.len() - 1
+        })
+    };
+    let mut first = 0;
+    for map in maps {
+        data.stops.extend(map.stops.iter().map(|s| StopData {
+            page: s.page,
+            line: first + s.line,
+            x: s.x.to_pt(),
+            file: index(map, s.file),
+            offset: s.offset,
+            rtl: s.rtl,
+        }));
+        first += map.lines.len();
+    }
+    let mut first = 0;
+    for map in maps {
+        data.segments
+            .extend(map.segments.iter().map(|s| SegmentData {
+                line: first + s.line,
+                file: index(map, s.file),
+                start: s.bytes.start,
+                end: s.bytes.end,
+                left: s.left.to_pt(),
+                right: s.right.to_pt(),
+            }));
+        first += map.lines.len();
+        data.lines.extend(map.lines.iter().map(|l| LineData {
+            page: l.page,
+            top: l.top.to_pt(),
+            bottom: l.bottom.to_pt(),
+            left: l.left.to_pt(),
+            right: l.right.to_pt(),
+            size: l.size.to_pt(),
+            cell: l.cell.map(edges),
+        }));
+        data.cells
+            .extend(map.cells.iter().map(|&(page, cell)| CellData {
+                page,
+                r#box: edges(cell),
+            }));
+    }
+    data.paths = paths;
+    data
 }
 
 impl CaretMap {
@@ -1128,6 +915,595 @@ impl CaretMap {
             });
         }
         folio_render::Overlay { marks }
+    }
+}
+
+/// The caret maps of a build's pages, each made when it is first asked for
+/// (#1906): an editor needs the pages in view, not the hundred around them.
+/// The map of a page is that page's part of the [`CaretMap`] of all pages.
+///
+/// It shares the pages, their files and fonts with what they were made
+/// from, so it answers for them after the world has been edited.
+#[derive(Clone)]
+pub struct CaretPages {
+    pages: Arc<Vec<Fragment>>,
+    index: Arc<Index>,
+    fonts: Fonts,
+    /// The order in which files first appear in the pages.
+    rank: HashMap<FileId, usize>,
+    maps: Vec<OnceLock<CaretMap>>,
+}
+
+impl std::fmt::Debug for CaretPages {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let made = self.maps.iter().filter(|m| m.get().is_some()).count();
+        f.debug_struct("CaretPages")
+            .field("pages", &self.maps.len())
+            .field("made", &made)
+            .finish()
+    }
+}
+
+/// The pages whose caret maps an editor asks for ([`CaretPages::wanted`]).
+/// Each field adds pages.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CaretRequest {
+    /// These pages.
+    pub pages: Vec<usize>,
+    /// The page of the first stop in reading order at this byte offset of
+    /// a file, or where none stands there of the nearest stop after it, or
+    /// else of the last before it.
+    pub at: Option<CaretPlace>,
+    /// Every page that shows text between these bytes of a file.
+    pub range: Option<CaretRange>,
+    /// The nearest page with a stop before this page and the nearest after
+    /// it, where a caret that leaves the page goes, and the page itself.
+    pub around: Option<usize>,
+    /// The page of the first stop of the file at this path.
+    pub file: Option<String>,
+    /// The first page with a stop.
+    pub first: bool,
+    /// The last page with a stop.
+    pub last: bool,
+    /// Pages to leave out of the answer, as the editor has their maps.
+    pub have: Vec<usize>,
+}
+
+/// A place in a file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CaretPlace {
+    /// The file's project path.
+    pub path: String,
+    /// A byte offset in its text.
+    pub offset: usize,
+}
+
+/// A range of a file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CaretRange {
+    /// The file's project path.
+    pub path: String,
+    /// The first byte.
+    pub start: usize,
+    /// The byte after the last.
+    pub end: usize,
+}
+
+impl CaretPages {
+    /// The caret maps of `pages`, none of them made yet. `index` is the
+    /// pages' index, whose files the maps are made against, and `fonts`
+    /// are those the pages were laid out with.
+    pub fn new(pages: Arc<Vec<Fragment>>, index: Arc<Index>, fonts: Fonts) -> Self {
+        let mut builder = Builder::new(&*index, None);
+        for page in pages.iter() {
+            // Mostly the first pages show every file.
+            if builder.rank.len() == index.files() {
+                break;
+            }
+            builder.rank(page);
+        }
+        let rank = builder.rank;
+        let maps = pages.iter().map(|_| OnceLock::new()).collect();
+        Self {
+            pages,
+            index,
+            fonts,
+            rank,
+            maps,
+        }
+    }
+
+    /// The map of page `page`, its stops and lines counted from the page's
+    /// first, or `None` where there is no such page.
+    pub fn page(&self, page: usize) -> Option<&CaretMap> {
+        let fragment = self.pages.get(page)?;
+        Some(self.maps[page].get_or_init(|| {
+            let mut builder = Builder::new(&*self.index, Some(&self.fonts));
+            builder.rank.clone_from(&self.rank);
+            builder.page(page, fragment)
+        }))
+    }
+
+    /// The map of all the pages as data ([`CaretMap::to_json`]), which it
+    /// makes but does not keep.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut builder = Builder::new(&*self.index, Some(&self.fonts));
+        builder.rank.clone_from(&self.rank);
+        let maps: Vec<CaretMap> = self
+            .pages
+            .iter()
+            .enumerate()
+            .map(|(page, fragment)| builder.page(page, fragment))
+            .collect();
+        serde_json::to_value(data(&maps.iter().collect::<Vec<_>>())).expect("numbers and strings")
+    }
+
+    /// The pages `request` asks for, in order, without those it has.
+    pub fn wanted(&self, request: &CaretRequest) -> Vec<usize> {
+        let has_stop = |&page: &usize| self.page(page).is_some_and(|map| !map.is_empty());
+        let count = self.pages.len();
+        let mut pages: BTreeSet<usize> = request.pages.iter().copied().collect();
+        if let Some(at) = &request.at {
+            pages.extend(self.page_at(&at.path, at.offset));
+        }
+        if let Some(range) = &request.range {
+            let shown = self.index.shown(&range.path);
+            pages.extend(
+                shown
+                    .filter(|(_, bytes)| range.start <= bytes.end && bytes.start <= range.end)
+                    .map(|(page, _)| page),
+            );
+        }
+        if let Some(page) = request.around.filter(|&page| page < count) {
+            pages.insert(page);
+            pages.extend((0..page).rev().find(has_stop));
+            pages.extend((page + 1..count).find(has_stop));
+        }
+        if let Some(path) = &request.file {
+            let shown: BTreeSet<usize> = self.index.shown(path).map(|(page, _)| page).collect();
+            pages.extend(shown.into_iter().find(|&page| {
+                self.page(page).is_some_and(|map| {
+                    map.paths
+                        .get(path.as_str())
+                        .is_some_and(|&file| map.stops.iter().any(|s| s.file == file))
+                })
+            }));
+        }
+        if request.first {
+            pages.extend((0..count).find(has_stop));
+        }
+        if request.last {
+            pages.extend((0..count).rev().find(has_stop));
+        }
+        pages.retain(|page| *page < count && !request.have.contains(page));
+        pages.into_iter().collect()
+    }
+
+    /// The caret maps of the pages `request` asks for, as JSON text: one
+    /// map of them all, as [`CaretMap::to_json`] writes it, with `pages`,
+    /// the pages it is of, those without a stop among them.
+    pub fn answer(&self, request: &CaretRequest) -> String {
+        #[derive(serde::Serialize)]
+        struct Answer<'a> {
+            pages: &'a [usize],
+            #[serde(flatten)]
+            data: Data<'a>,
+        }
+        let pages = self.wanted(request);
+        let maps: Vec<&CaretMap> = pages.iter().filter_map(|&page| self.page(page)).collect();
+        serde_json::to_string(&Answer {
+            pages: &pages,
+            data: data(&maps),
+        })
+        .expect("numbers and strings")
+    }
+
+    /// The page of the stop at `offset` of the file at `path`, or of the
+    /// one nearest it ([`CaretRequest::at`]).
+    fn page_at(&self, path: &str, offset: usize) -> Option<usize> {
+        // A node's stops lie within its bytes, so the nodes nearest the
+        // offset are looked at first, until none left can be nearer.
+        let mut after: Vec<(usize, usize)> = Vec::new();
+        let mut before: Vec<(usize, usize)> = Vec::new();
+        for (page, bytes) in self.index.shown(path) {
+            // Neighbouring glyphs mostly name the same node.
+            let near = (bytes.start.max(offset), page);
+            if bytes.end >= offset && after.last() != Some(&near) {
+                after.push(near);
+            }
+            let near = (bytes.end.min(offset), page);
+            if bytes.start < offset && before.last() != Some(&near) {
+                before.push(near);
+            }
+        }
+        let stops = |page: usize| {
+            let map = self.page(page);
+            let file = map.and_then(|map| map.paths.get(path).copied());
+            map.into_iter()
+                .flat_map(|map| &map.stops)
+                .filter(move |stop| Some(stop.file) == file)
+                .map(|stop| stop.offset)
+        };
+        after.sort_unstable();
+        after.dedup();
+        let mut best: Option<(usize, usize)> = None;
+        for (bound, page) in after {
+            if best.is_some_and(|best| best <= (bound, page)) {
+                break;
+            }
+            let near = stops(page).filter(|&at| at >= offset).min();
+            best = best.into_iter().chain(near.map(|at| (at, page))).min();
+        }
+        if let Some((_, page)) = best {
+            return Some(page);
+        }
+        before.sort_unstable();
+        before.dedup();
+        for (bound, page) in before.into_iter().rev() {
+            if best.is_some_and(|best| best >= (bound, page)) {
+                break;
+            }
+            let near = stops(page).filter(|&at| at < offset).max();
+            best = best.into_iter().chain(near.map(|at| (at, page))).max();
+        }
+        best.map(|(_, page)| page)
+    }
+}
+
+/// Makes the maps of pages one by one, keeping what it finds out about the
+/// nodes and files they show.
+struct Builder<'a> {
+    files: &'a dyn Files,
+    graphemes: icu_segmenter::GraphemeClusterSegmenterBorrowed<'static>,
+    carets: LigatureCarets<'a>,
+    /// The files read; `None` for one not among `files`.
+    sources: HashMap<FileId, Option<Read>>,
+    nodes: HashMap<u64, NodeText>,
+    /// The order in which files first appear in the pages, which orders a
+    /// page's stops by file before offset.
+    rank: HashMap<FileId, usize>,
+    /// What each group's node is, as tables go.
+    kinds: HashMap<SourceRef, Option<Cell>>,
+}
+
+/// A file that pages show.
+struct Read {
+    source: Source,
+    path: EcoString,
+    /// Whether it may have a grid's cells in it.
+    tables: bool,
+}
+
+/// The text a glyph shows.
+enum Shown {
+    /// All of a node that is not written as it is shown, at these bytes.
+    Atom(FileId, Range<usize>),
+    /// Text at these bytes, with its grapheme boundaries from their start.
+    Text {
+        file: FileId,
+        bytes: Range<usize>,
+        bounds: Vec<usize>,
+        /// Whether it is the whitespace between two nodes.
+        spacer: bool,
+    },
+}
+
+impl<'a> Builder<'a> {
+    fn new(files: &'a dyn Files, fonts: Option<&'a Fonts>) -> Self {
+        Self {
+            files,
+            graphemes: GraphemeClusterSegmenter::new(),
+            carets: LigatureCarets::new(fonts),
+            sources: HashMap::new(),
+            nodes: HashMap::new(),
+            rank: HashMap::new(),
+            kinds: HashMap::new(),
+        }
+    }
+
+    /// The file `id`.
+    fn file(&mut self, id: FileId) -> Option<&Read> {
+        let files = self.files;
+        self.sources
+            .entry(id)
+            .or_insert_with(|| {
+                let source = files.source(id)?;
+                Some(Read {
+                    path: files.path(id)?,
+                    tables: source.text().contains("grid"),
+                    source,
+                })
+            })
+            .as_ref()
+    }
+
+    /// The text that glyph `glyph` shows, or `None` where it shows none
+    /// that is written in a file.
+    fn shown(&mut self, glyph: &Glyph) -> Option<Shown> {
+        let (node, within) = &glyph.source;
+        if node.is_detached() || within.is_empty() {
+            return None;
+        }
+        let id = span(*node).id()?;
+        let source = &self.file(id)?.source.clone();
+        let text = self
+            .nodes
+            .entry(node.0)
+            .or_insert_with(|| node_text(source, *node));
+        match text {
+            NodeText::None => None,
+            NodeText::Atom(whole) => Some(Shown::Atom(id, whole.clone())),
+            NodeText::Space(whole) => Some(Shown::Text {
+                file: id,
+                bytes: whole.clone(),
+                bounds: vec![0, whole.len()],
+                spacer: true,
+            }),
+            NodeText::In(node) => {
+                let within = within.start as usize..within.end as usize;
+                let bytes = node.range(source, within.clone());
+                let whole = node.whole();
+                // A part past the node's text stands for the whole node,
+                // which is no place in its text.
+                if bytes.is_empty() || (bytes == *whole && within.len() != whole.len()) {
+                    return None;
+                }
+                let shown = source.text().get(bytes.clone())?;
+                Some(Shown::Text {
+                    file: id,
+                    bounds: self.graphemes.segment_str(shown).collect(),
+                    bytes,
+                    spacer: false,
+                })
+            }
+        }
+    }
+
+    /// What the group that names `node` is, as tables go.
+    fn cell(&mut self, node: SourceRef) -> Option<Cell> {
+        if let Some(kind) = self.kinds.get(&node) {
+            return *kind;
+        }
+        let file = self.file(span(node).id()?)?;
+        let kind = file
+            .tables
+            .then(|| table_cell(&file.source, node))
+            .flatten();
+        self.kinds.insert(node, kind);
+        kind
+    }
+
+    /// Ranks the files that `fragment` gives stops of after those of the
+    /// pages ranked before it.
+    fn rank(&mut self, fragment: &Fragment) {
+        // Few pages show a file no page before showed, so only the glyphs
+        // and boxes of files without a rank are looked at closely.
+        for placed in glyphs(fragment) {
+            let Some(id) = span(placed.glyph.source.0).id() else {
+                continue;
+            };
+            if !self.rank.contains_key(&id)
+                && let Some(Shown::Text { .. }) = self.shown(placed.glyph)
+            {
+                self.rank.insert(id, self.rank.len());
+            }
+        }
+        let mut boxes = Vec::new();
+        let whole = Rect::new(Point::zero(), fragment.size);
+        group_boxes(fragment, Point::zero(), whole, &mut boxes);
+        for (node, ..) in boxes {
+            let Some(id) = span(node).id() else {
+                continue;
+            };
+            if !self.rank.contains_key(&id)
+                && let Some(Cell::Empty(_)) = self.cell(node)
+            {
+                self.rank.insert(id, self.rank.len());
+            }
+        }
+    }
+
+    /// The map of page `page`, laid out as `fragment`, whose files are
+    /// ranked.
+    fn page(&mut self, page: usize, fragment: &Fragment) -> CaretMap {
+        let mut map = CaretMap::default();
+        // Stops before sorting, with whether each is at the start of a
+        // grapheme and the run's baseline, to break ties, and whether it is
+        // an edge of whitespace between two nodes.
+        let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
+        // The empty table cells of the page given a stop.
+        let mut cells_seen = HashSet::new();
+        let placed = glyphs(fragment);
+        let mut start = 0;
+        while start < placed.len() {
+            let run = placed[start].run;
+            let mut end = start + 1;
+            while end < placed.len() && std::ptr::eq(placed[end].run, run) {
+                end += 1;
+            }
+            let origin = placed[start].pos;
+            let line = map.line_for(page, run, origin, &placed[start..end]);
+            let rtl = is_rtl(run);
+            for g in &placed[start..end] {
+                let advance = g.glyph.x_advance.at(run.size);
+                let left = g.pos.x.min(g.pos.x + advance);
+                let right = g.pos.x.max(g.pos.x + advance);
+                let (file, bytes, bounds, spacer) = match self.shown(g.glyph) {
+                    None => continue,
+                    Some(Shown::Atom(file, bytes)) => {
+                        map.see(self, file);
+                        map.segments.push(Segment {
+                            line,
+                            file,
+                            bytes,
+                            left,
+                            right,
+                        });
+                        continue;
+                    }
+                    Some(Shown::Text {
+                        file,
+                        bytes,
+                        bounds,
+                        spacer,
+                    }) => (file, bytes, bounds, spacer),
+                };
+                map.see(self, file);
+                let n = bounds.len().saturating_sub(1).max(1);
+                // Where the font puts a ligature's carets, from its
+                // left edge, one per inner boundary in reading order.
+                let inner = (n > 1)
+                    .then(|| self.carets.of(run, g.glyph.id, n - 1, rtl))
+                    .flatten();
+                let x_at = |k: usize| {
+                    if let Some(inner) = &inner
+                        && 0 < k
+                        && k < n
+                    {
+                        return (left + inner[k - 1]).clamp(left, right);
+                    }
+                    let part = (right - left) * (k as f64 / n as f64);
+                    if rtl { right - part } else { left + part }
+                };
+                for (k, &b) in bounds.iter().enumerate() {
+                    found.push((
+                        Stop {
+                            page,
+                            line,
+                            x: x_at(k),
+                            file,
+                            offset: bytes.start + b,
+                            rtl,
+                        },
+                        k + 1 < bounds.len(),
+                        origin.y,
+                        spacer,
+                    ));
+                }
+                for (k, pair) in bounds.windows(2).enumerate() {
+                    let (a, b) = (x_at(k), x_at(k + 1));
+                    map.segments.push(Segment {
+                        line,
+                        file,
+                        bytes: bytes.start + pair[0]..bytes.start + pair[1],
+                        left: a.min(b),
+                        right: a.max(b),
+                    });
+                }
+            }
+            start = end;
+        }
+        // An empty table cell shows no glyph: a stop of its own where
+        // typing writes the cell's text (#150, #160).
+        let text_found = found.len();
+        let mut cells = Vec::new();
+        let whole = Rect::new(Point::zero(), fragment.size);
+        group_boxes(fragment, Point::zero(), whole, &mut cells);
+        for (node, instance, rect, row) in cells {
+            if cells_seen.contains(&(node, instance)) {
+                // The same cell again: a box inside the cell's naming
+                // it too. Its first box has the stop.
+                continue;
+            }
+            let Some(id) = span(node).id() else {
+                continue;
+            };
+            let offset = match self.cell(node) {
+                Some(Cell::Empty(offset)) => offset,
+                Some(Cell::Filled) => {
+                    map.cells.push((page, rect));
+                    continue;
+                }
+                None => continue,
+            };
+            if found[..text_found]
+                .iter()
+                .any(|(stop, ..)| stop.file == id && stop.offset == offset)
+            {
+                // Text already stands there: a cell of no width
+                // after another's last letter.
+                continue;
+            }
+            map.see(self, id);
+            cells_seen.insert((node, instance));
+            let (line, rtl, x) = map.empty_cell_line(page, rect, row, |line| {
+                // The line's first stop in reading order.
+                found
+                    .iter()
+                    .filter(|(stop, ..)| stop.line == line)
+                    .min_by_key(|(stop, ..)| (self.rank.get(&stop.file), stop.offset))
+                    .is_some_and(|(stop, ..)| stop.rtl)
+            });
+            let size = map.lines[line].size;
+            let baseline = map.lines[line].bottom - size / 4.0;
+            found.push((
+                Stop {
+                    page,
+                    line,
+                    x,
+                    file: id,
+                    offset,
+                    rtl,
+                },
+                true,
+                baseline,
+                false,
+            ));
+        }
+
+        // Reading order: by file, then offset; stops at one
+        // offset by line, the one before the grapheme there first, where
+        // a change of direction puts the end of the grapheme before
+        // elsewhere, and then across.
+        found.sort_by(|(a, al, ay, _), (b, bl, by, _)| {
+            let key = |s: &Stop, leading: bool, y: Abs| {
+                (
+                    self.rank[&s.file],
+                    s.offset,
+                    map.lines[s.line].top,
+                    !leading,
+                    y,
+                    s.x,
+                )
+            };
+            key(a, *al, *ay).cmp(&key(b, *bl, *by))
+        });
+        // The end of one glyph and the start of the next are one stop.
+        found.dedup_by(|(b, _, _, bs), (a, _, _, a_spacer)| {
+            let same = a.line == b.line
+                && a.file == b.file
+                && a.offset == b.offset
+                && (a.x - b.x).to_pt().abs() < 0.01;
+            if same {
+                *a_spacer &= *bs;
+            }
+            same
+        });
+        // The edges of whitespace between nodes are stops only where they
+        // stand apart from the text beside them, as beside an inline
+        // formula: where they stand at the same place as a neighbouring
+        // stop of text, as before the `*` of strong text, the caret would
+        // seem not to move as it passed from one to the other.
+        let beside_text = |i: usize, j: Option<usize>| {
+            let (a, b) = (&found[i].0, j.and_then(|j| found.get(j)));
+            b.is_some_and(|(b, _, _, spacer)| {
+                !spacer && a.line == b.line && (a.x - b.x).to_pt().abs() < 0.01
+            })
+        };
+        let keep: Vec<bool> = (0..found.len())
+            .map(|i| {
+                !found[i].3 || !(beside_text(i, i.checked_sub(1)) || beside_text(i, Some(i + 1)))
+            })
+            .collect();
+        map.stops = found
+            .into_iter()
+            .zip(keep)
+            .filter_map(|((stop, _, _, _), keep)| keep.then_some(stop))
+            .collect();
+        for (i, stop) in map.stops.iter().enumerate() {
+            map.lines[stop.line].stops.push(i);
+        }
+        map
     }
 }
 
@@ -1191,7 +1567,7 @@ fn group_boxes(
     fragment: &Fragment,
     at: Point,
     parent: Rect,
-    out: &mut Vec<(folio_component::SourceRef, u64, Rect, Rect)>,
+    out: &mut Vec<(SourceRef, u64, Rect, Rect)>,
 ) {
     for (pos, item) in &fragment.items {
         if let folio_component::FragmentItem::Group(group) = item {
@@ -1224,7 +1600,7 @@ enum Cell {
 /// Whether `node` is a table cell, and if it is empty where typing writes
 /// its text: a pipe row's cell of only spaces, after the first of them
 /// (`| x |`), or the brackets of an empty `#cell[]`.
-fn table_cell(source: &Source, node: folio_component::SourceRef) -> Option<Cell> {
+fn table_cell(source: &Source, node: SourceRef) -> Option<Cell> {
     let found = source.find(span(node))?;
     let text = source.text();
     match found.kind() {
@@ -1292,18 +1668,19 @@ fn in_grid(node: &LinkedNode<'_>) -> bool {
 /// How the text of the node a glyph names maps to its file: not at all
 /// where the start of its text maps to the whole node, as a marker's or an
 /// escape's does.
-fn node_text(source: &Source, file: FileId, node: folio_component::SourceRef) -> NodeText {
+fn node_text(source: &Source, node: SourceRef) -> NodeText {
     let Some(found) = source.find(span(node)) else {
         return NodeText::None;
     };
     let whole = found.range();
     if found.kind() == SyntaxKind::Space && !whole.is_empty() {
-        return NodeText::Space(file, whole);
+        return NodeText::Space(whole);
     }
-    match text_range(source, span(node), 0..0) {
-        Some(first) if first.is_empty() => NodeText::In(file, whole),
-        Some(_) if !whole.is_empty() => NodeText::Atom(file, whole),
-        _ => NodeText::None,
+    let map = NodeMap::new(source, &found);
+    if map.range(source, 0..0).is_empty() {
+        NodeText::In(map)
+    } else {
+        NodeText::Atom(whole)
     }
 }
 
