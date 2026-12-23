@@ -1583,7 +1583,7 @@ mod tests {
         ] {
             let mut math = Math {
                 formula: folio_math::tex::parse(latex, Span::detached(), 256).unwrap(),
-                number: folio_math::NumberFormat::POINT,
+                number: NumberFormat::POINT,
                 vector: VectorStyle::BoldUpright,
                 line: None,
                 display: false,

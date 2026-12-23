@@ -646,6 +646,23 @@ impl Label {
             .then(|| line.clamp(self.height * 3 / 4, self.height) / TWIP)
     }
 
+    /// The label as large as a group `scale` times its drawing shows it.
+    fn scaled(&self, scale: (f64, f64)) -> Self {
+        // Its lines stand one below the other as it is turned.
+        let down = match self.turns % 2 {
+            0 => scale.1,
+            _ => scale.0,
+        };
+        Self {
+            at: (times(self.at.0, scale.0), times(self.at.1, scale.1)),
+            width: times(self.width, scale.0),
+            height: times(self.height, scale.1),
+            baseline: times(self.baseline, down),
+            line: times(self.line, down),
+            ..self.clone()
+        }
+    }
+
     /// How many line breaks its text has.
     fn breaks(&self) -> i64 {
         let breaks = |p: &Piece| match p {
@@ -773,6 +790,11 @@ impl Label {
     pub fn has_math(&self) -> bool {
         self.pieces.iter().any(|p| matches!(p, Piece::Math { .. }))
     }
+}
+
+/// A length `scale` times as long.
+fn times(length: i64, scale: f64) -> i64 {
+    (length as f64 * scale).round() as i64
 }
 
 /// The lines Office sets a label on, and the box they need
@@ -1091,6 +1113,24 @@ pub(crate) struct Placed {
     pub height: i64,
 }
 
+impl Placed {
+    /// How much larger the frame is than the drawing, across and down, as on
+    /// a template's slides of another size: 1 where they differ by rounding.
+    fn scale(self, drawing: &Drawing) -> (f64, f64) {
+        let scale = |placed: i64, own: i64| {
+            let scale = placed.max(1) as f64 / own.max(1) as f64;
+            match (scale - 1.0).abs() < 0.001 {
+                true => 1.0,
+                false => scale,
+            }
+        };
+        (
+            scale(self.width, drawing.width),
+            scale(self.height, drawing.height),
+        )
+    }
+}
+
 /// Writes a drawing as a slide's group (`p:grpSp`) at `placed`, its id
 /// `id`. The caller has checked its [`coverage`].
 pub(crate) fn write_slide_group(
@@ -1105,6 +1145,7 @@ pub(crate) fn write_slide_group(
         flavour: Flavour::Slide,
         host,
         fallback,
+        scale: placed.scale(drawing),
     };
     w.start("p:grpSp", &[]);
     w.start("p:nvGrpSpPr", &[]);
@@ -1138,6 +1179,7 @@ pub(crate) fn write_slide_shape(w: &mut XmlWriter, shape: &Shape, host: &mut dyn
         flavour: Flavour::Slide,
         host,
         fallback: false,
+        scale: UNSCALED,
     }
     .shape(w, &shape);
 }
@@ -1159,6 +1201,7 @@ pub(crate) fn write_word_graphic(
         flavour: Flavour::Word,
         host,
         fallback: false,
+        scale: UNSCALED,
     };
     w.start("a:graphic", &[]);
     w.start("a:graphicData", &[("uri", WORD_GROUP)]);
@@ -1188,6 +1231,7 @@ pub(crate) fn write_word_shape(w: &mut XmlWriter, drawing: &Drawing, host: &mut 
         flavour: Flavour::Word,
         host,
         fallback: false,
+        scale: UNSCALED,
     };
     w.start("a:graphic", &[]);
     w.start(
@@ -1240,7 +1284,13 @@ struct Writer<'a> {
     flavour: Flavour,
     host: &'a mut dyn Host,
     fallback: bool,
+    /// How much larger its group is than the drawing, across and down
+    /// ([`Placed::scale`]).
+    scale: (f64, f64),
 }
+
+/// The scale of a group as large as its drawing.
+const UNSCALED: (f64, f64) = (1.0, 1.0);
 
 impl Writer<'_> {
     fn items(&mut self, w: &mut XmlWriter, items: &[Item]) {
@@ -1414,6 +1464,10 @@ impl Writer<'_> {
 
     /// A label: a text box without fill, line or insets, at its box.
     fn label(&mut self, w: &mut XmlWriter, label: &Label) {
+        // A group's scale moves and sizes boxes but not text, whose line is
+        // laid out as the slide shows it.
+        let (across, down) = self.scale;
+        let label = &label.scaled(self.scale);
         let id = self.host.next_id().to_string();
         let sp = self.flavour.sp();
         let wrap = match label.wraps || stands_in_box(label, self.flavour) {
@@ -1456,6 +1510,8 @@ impl Writer<'_> {
             _ => &[],
         };
         let (at, size) = label_box(label, self.flavour);
+        let at = (times(at.0, 1.0 / across), times(at.1, 1.0 / down));
+        let size = (times(size.0, 1.0 / across), times(size.1, 1.0 / down));
         write_xfrm(w, half, at, size);
         w.start("a:prstGeom", &[("prst", Preset::Rect.name())]);
         w.empty("a:avLst", &[]);
@@ -2208,6 +2264,49 @@ mod tests {
             assert!((y + line * 127 * 3 / 4 - 311_760).abs() <= 1, "{line}");
             assert!(height >= line * 127);
         }
+    }
+
+    #[test]
+    fn a_label_in_a_scaled_group_keeps_its_baseline() {
+        // On a slide three quarters as large the text keeps its size, and
+        // its baseline stands three quarters as far down.
+        struct Lines(Vec<i64>);
+        impl Host for Lines {
+            fn next_id(&mut self) -> u32 {
+                2
+            }
+            fn shape(&mut self, _: &str, _: ProvenanceId) {}
+            fn label(&mut self, _: &mut XmlWriter, label: &Label, _: bool, _: TextAlign) {
+                self.0.push(label.room(Flavour::Slide).unwrap().line);
+            }
+        }
+        let words = Label {
+            baseline: 144_780,
+            pieces: vec![text("gravity")],
+            ..label(300_000, 191_770, TextAlign::Start)
+        };
+        let drawing = Drawing {
+            width: 1_000_000,
+            height: 800_000,
+            items: vec![Item::Label(words)],
+            name: "draw".into(),
+            alt: String::new(),
+            provenance: ProvenanceId(0),
+        };
+        let placed = Placed {
+            x: 0,
+            y: 0,
+            width: 750_000,
+            height: 600_000,
+        };
+        let (mut w, mut lines) = (XmlWriter::new(), Lines(Vec::new()));
+        write_slide_group(&mut w, &drawing, placed, 1, &mut lines, false);
+        let xml = String::from_utf8(w.finish()).unwrap();
+        let shape = &xml[xml.find("<p:sp>").unwrap()..];
+        let y = shape.split(" y=\"").nth(1).unwrap();
+        let y: i64 = y[..y.find('"').unwrap()].parse().unwrap();
+        let baseline = y * 3 / 4 + lines.0[0] * 127 * 3 / 4;
+        assert!((baseline - 344_780 * 3 / 4).abs() < 130, "{baseline}");
     }
 
     #[test]
