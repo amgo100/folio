@@ -1000,6 +1000,40 @@ impl BlockBox {
         })
     }
 
+    /// Whether its `width` is a part of the width around it.
+    pub(super) fn takes_part(&self) -> bool {
+        matches!(&self.fit, Some(fit) if matches!(fit.asked, FitWidth::Part(_)))
+    }
+
+    /// It asking for the width it has, not for the part it is of the width
+    /// around it.
+    pub(super) fn held(&self) -> Arc<Self> {
+        Arc::new(Self {
+            fit: self.fit.map(|fit| Fit {
+                asked: FitWidth::Length(self.width),
+                ..fit
+            }),
+            ..self.clone()
+        })
+    }
+
+    /// How much wider than its content the content would be of it and the
+    /// blocks around it as wide as their content (`fit-content`), were they
+    /// to fill the width there is; `around` is the same of what is around
+    /// it.
+    pub(super) fn beyond(&self, around: Abs) -> Abs {
+        // One in the body's box is as wide whatever is around it.
+        let around = if self.in_body { Abs::zero() } else { around };
+        match &self.fit {
+            None => around,
+            Some(fit) => match fit.asked {
+                FitWidth::Content(_) => around + (fit.available - self.width),
+                FitWidth::Length(_) => Abs::zero(),
+                FitWidth::Part(bits) => around * f64::from_bits(bits),
+            },
+        }
+    }
+
     /// It on a page where its parent's content starts `dx` further right
     /// and is `dw` wider than in the flow (#1649): a block that `width`
     /// sizes placed again in that content as `Fit::place` places it,

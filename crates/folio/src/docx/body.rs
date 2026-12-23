@@ -2841,7 +2841,6 @@ pub(super) fn finish(
     let mut natives = Vec::new();
     let mut laid = Vec::new();
     let mut spaces = false;
-    let mut slides = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
         match item {
             Item::Laid { location, .. } => {
@@ -2857,8 +2856,11 @@ pub(super) fn finish(
                 natives.extend(&dynamic.drawings);
             }
             Item::Space { .. } => spaces = true,
-            Item::Slide { .. } => slides = true,
-            Item::Inline(_) | Item::Styled { .. } | Item::Table(_) | Item::Line(_) => {}
+            Item::Slide { .. }
+            | Item::Inline(_)
+            | Item::Styled { .. }
+            | Item::Table(_)
+            | Item::Line(_) => {}
         }
     }
     // The last layout pass of the page-number fixpoint, which lays the
@@ -2887,12 +2889,6 @@ pub(super) fn finish(
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
-    // The pictures of a handout's slides, as the same layout pass set
-    // them in their lines (SPEC §10.4).
-    let slide_lines = match slides {
-        false => None,
-        true => folio_core::layout::lines(cx.db, pass()).as_ref(),
-    };
     // A drawing that a template sets in a line has no box of its own on the
     // page: its picture is of the drawing itself.
     natives.extend(laid.into_iter().filter(|l| !boxes.contains_key(l)));
@@ -2901,15 +2897,13 @@ pub(super) fn finish(
     let resolved: HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>> =
         match natives.is_empty() {
             true => HashMap::new(),
-            false => folio_core::layout::lines(cx.db, pass())
-                .as_ref()
-                .map(|lines| {
-                    natives
-                        .iter()
-                        .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
-                        .collect()
+            false => natives
+                .iter()
+                .filter_map(|l| {
+                    let drawing = folio_core::layout::placed_drawing(cx.db, pass(), *l)?;
+                    Some((*l, drawing.clone()))
                 })
-                .unwrap_or_default(),
+                .collect(),
         };
     // Blocks narrower than their column, indented to their boxes.
     if let Some(pages) = pages {
@@ -3163,8 +3157,9 @@ pub(super) fn finish(
                     alt,
                     provenance,
                 } => {
-                    let picture = slide_lines
-                        .and_then(|lines| lines.maths.slide(location))
+                    // As the same layout pass set it in its lines (SPEC
+                    // §10.4).
+                    let picture = folio_core::layout::placed_slide(cx.db, pass(), location)
                         .filter(|f| drawing::shown(f.size))
                         .and_then(|f| cx.render.export(f, &alt, provenance));
                     match picture {
