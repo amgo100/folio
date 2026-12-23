@@ -21,8 +21,11 @@ const STEPS: usize = 5;
 ///
 /// This method will allocate a copy of the `src` image as a back buffer.
 pub fn apply(sigma_x: f64, sigma_y: f64, mut src: ImageRefMut) {
-    let boxes_horz = create_box_gauss(sigma_x as f32);
-    let boxes_vert = create_box_gauss(sigma_y as f32);
+    // Folio: at most a million pixels, wider than any image, so that the
+    // size of the box stays an integer (#377).
+    const MAX_SIGMA: f64 = 1e6;
+    let boxes_horz = create_box_gauss(sigma_x.min(MAX_SIGMA) as f32);
+    let boxes_vert = create_box_gauss(sigma_y.min(MAX_SIGMA) as f32);
     let mut backbuf = src.data.to_vec();
     let mut backbuf = ImageRefMut::new(src.width, src.height, &mut backbuf);
 

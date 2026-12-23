@@ -837,6 +837,7 @@ dependencies = [
  "libm",
  "png",
  "proptest",
+ "resvg",
  "roxmltree 0.21.2",
  "salsa",
  "saphyr-parser",
@@ -955,6 +956,7 @@ dependencies = [
  "krilla-svg",
  "kurbo",
  "libm",
+ "resvg",
  "usvg",
 ]
 
