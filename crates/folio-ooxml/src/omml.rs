@@ -446,6 +446,7 @@ pub fn write_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        array: false,
         pending: None,
         text: String::new(),
     };
@@ -517,6 +518,7 @@ pub fn write_display_numbered(
             _ => Level::Text,
         },
         style: Style::default(),
+        array: true,
         pending: None,
         text: String::new(),
     };
@@ -593,9 +595,9 @@ struct Style {
 struct RunProps {
     sty: Option<Sty>,
     scr: Option<&'static str>,
-    /// Literal (`m:lit`): an `&` or a `#` to show, which an `m:eqArr` would
-    /// read as a mark of its own.
-    lit: bool,
+    /// In an `m:box`: an `&` or a `#` to show, which an `m:eqArr` would
+    /// read as a mark of its own. Word leaves out a literal one (`m:lit`).
+    boxed: bool,
     /// Normal text (`m:nor`): quoted text.
     nor: bool,
     /// Whether the math italicises it by default: a letter of a variable.
@@ -647,6 +649,8 @@ struct Writer<'a, 'w> {
     enlarge: Option<Enlarge>,
     level: Level,
     style: Style,
+    /// Whether the nodes written now are in an `m:eqArr`.
+    array: bool,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
     text: String,
@@ -720,6 +724,7 @@ impl Writer<'_, '_> {
         numbers: &[Option<LineNumber>],
     ) {
         self.flush();
+        let saved = std::mem::replace(&mut self.array, true);
         self.w.start("m:eqArr", &[]);
         if numbers.iter().any(Option::is_some) {
             // The distance to the number as Word sets it: the most the
@@ -740,6 +745,7 @@ impl Writer<'_, '_> {
             }
         }
         self.w.end("m:eqArr");
+        self.array = saved;
     }
 
     /// A `#` and an equation number after it, at the end of an
@@ -1124,17 +1130,17 @@ impl Writer<'_, '_> {
         if text.is_empty() {
             return;
         }
-        let lit = kind != Kind::Mark && text.contains(['&', '#']);
+        let boxed = self.array && kind != Kind::Mark && text.contains(['&', '#']);
         let props = match kind {
             Kind::Text => RunProps {
-                lit,
+                boxed,
                 sty: None,
                 scr: None,
                 nor: true,
                 letter: false,
             },
             _ => RunProps {
-                lit,
+                boxed,
                 sty: self.style.sty.or(match kind {
                     Kind::Upright => Some(Sty::Plain),
                     _ => None,
@@ -1160,12 +1166,13 @@ impl Writer<'_, '_> {
         let Some((props, text)) = self.pending.take() else {
             return;
         };
+        if props.boxed {
+            self.w.start("m:box", &[]);
+            self.w.start("m:e", &[]);
+        }
         self.w.start("m:r", &[]);
-        if props.lit || props.nor || props.sty.is_some() || props.scr.is_some() {
+        if props.nor || props.sty.is_some() || props.scr.is_some() {
             self.w.start("m:rPr", &[]);
-            if props.lit {
-                self.w.empty("m:lit", &[]);
-            }
             if props.nor {
                 self.w.empty("m:nor", &[]);
             } else {
@@ -1194,6 +1201,10 @@ impl Writer<'_, '_> {
         self.w
             .text_element("m:t", &[("xml:space", "preserve")], &text);
         self.w.end("m:r");
+        if props.boxed {
+            self.w.end("m:e");
+            self.w.end("m:box");
+        }
         self.text.push_str(&text);
     }
 
