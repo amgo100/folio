@@ -67,7 +67,8 @@ skews its layers with `ttf_parser::Transform::new_rotate` and `new_skew`,
 which took sines, cosines and tangents from the platform; the copy takes
 them from `libm` (#531), and stops a glyph after 10,000 paints, as fonts
 are files Folio does not trust (SPEC §14.3); the copy of `usvg` bounds
-the SVG a COLR glyph writes and the nodes a drawing's COLR glyphs add. The
+the SVG a COLR glyph writes and the nodes a drawing's COLR glyphs add, and
+what reading a drawing takes whose parts use each other (#1814). The
 copy of `usvg` draws no bitmap or SVG glyphs: the bitmaps would escape the
 limits figures' rasters are held to, and usvg read SVG glyphs with options
 that load the files they name. Such glyphs are drawn with their outlines,

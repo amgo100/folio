@@ -52,6 +52,28 @@ carries a comment that starts with `Folio:`.
   turns it (#708, D-708-1). `src/writer.rs` writes such a JPEG with its
   orientation set to 1, as the group that holds it already turns it, so
   that a reader that honours Exif data (a browser) does not turn it again.
+- `src/parser/folio_work.rs` (new), `src/parser/mod.rs`,
+  `src/parser/converter.rs`, `src/parser/mask.rs`, `src/parser/clippath.rs`,
+  `src/parser/paint_server.rs`, `src/parser/filter.rs`,
+  `src/parser/marker.rs`, `src/parser/style.rs`, `src/parser/switch.rs`,
+  `src/parser/text.rs`, `src/parser/units.rs`, `src/parser/svgtree/mod.rs`,
+  `src/parser/svgtree/parse.rs`, `src/text/flatten.rs`: limits on what
+  reading a drawing takes, as its masks, patterns, clip paths, filters and
+  markers can use each other (Folio's SPEC §14.3, D-1814-1). A meter of the
+  thread, shared with the drawings nested in the one read, counts the
+  elements converted again for each shape that uses them, the paint servers
+  copied for each, the steps of the searches for circles and along `href`
+  chains, the children left out, the style rules tried for each element, the
+  lists that shapes and texts inherit, and how deep the parts and nested
+  drawings are inside each other: a circle of three or more overflowed the
+  stack. Past a limit nothing more is converted, and the
+  drawing is `Error::TooMuchWork`. A COLR glyph's drawing has limits of its
+  own and a meter of its own. A compressed drawing decompresses to at most
+  256 MiB.
+- `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
+  collect its paint servers, clip paths, masks and filters) visit what
+  several nodes share once, and look up what they found by address, with the
+  same result (#1814).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;

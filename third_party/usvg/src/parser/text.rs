@@ -7,7 +7,7 @@ use kurbo::{ParamCurve, ParamCurveArclen};
 use svgtypes::{FontFamily, Length, LengthUnit, parse_font_families};
 
 use super::svgtree::{AId, EId, FromValue, SvgNode};
-use super::{OptionLog, converter, style};
+use super::{OptionLog, converter, folio_work, style};
 use crate::*;
 
 impl<'a, 'input: 'a> FromValue<'a, 'input> for TextAnchor {
@@ -445,6 +445,13 @@ fn convert_font(node: SvgNode, state: &converter::State) -> Font {
     let font_families = if let Some(n) = node.ancestors().find(|n| n.has_attribute(AId::FontFamily))
     {
         n.attribute(AId::FontFamily).unwrap_or("")
+    } else {
+        ""
+    };
+
+    // Folio: the list is read again for each text that inherits it (#1814).
+    let font_families = if folio_work::value(font_families) {
+        font_families
     } else {
         ""
     };
