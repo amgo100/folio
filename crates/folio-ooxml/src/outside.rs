@@ -17,7 +17,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesDecl, BytesRef, BytesStart, Event};
@@ -127,11 +127,20 @@ impl Check {
         let start = part.bytes.trim_ascii_start();
         // Markup, or text that starts with a mark of its encoding, which no
         // picture of pixels does.
-        let marks: [&[u8]; 4] = [b"<", b"\xEF\xBB\xBF", b"\xFF\xFE", b"\xFE\xFF"];
+        let marks: [&[u8]; 5] = [b"<", b"\xEF\xBB\xBF", b"\xFF\xFE", b"\xFE\xFF", b"\x00<"];
         match marks.iter().any(|mark| start.starts_with(mark)) {
             true => self.svg(part),
             false => Ok(()),
         }
+    }
+
+    /// Whether a part's root is an SVG drawing's.
+    fn is_svg(&self, part: &TemplatePart) -> Result<bool, TemplateError> {
+        let mut svg = false;
+        walk(&part.bytes, &part.name, self.limits, |path, start, _| {
+            svg |= path.is_empty() && start.local_name().as_ref() == "svg";
+        })?;
+        Ok(svg)
     }
 
     /// Checks that an SVG drawing holds all it shows, as Folio's own do.
@@ -147,23 +156,42 @@ impl Check {
         loop {
             match reader.read_event().map_err(|_| malformed())? {
                 Event::Start(start) | Event::Empty(start) => {
-                    let link = start.local_name().as_ref() == "a";
+                    let element = start.local_name();
+                    let element: &str = element.as_ref();
+                    let animates = element == "set" || element.starts_with("animate");
                     for attribute in start.attributes().with_checks(false) {
                         let attribute = attribute.map_err(|_| malformed())?;
-                        // A drawing program writes namespaces as entities of
-                        // the drawing's own, which stand nowhere else.
-                        if attribute.key.as_namespace_binding().is_some() {
+                        let name = attribute.key.local_name();
+                        let name: &str = name.as_ref();
+                        // A drawing program writes namespaces, and the
+                        // extensions a part of the drawing needs, as
+                        // entities of the drawing's own. They are names and
+                        // not addresses.
+                        if attribute.key.as_namespace_binding().is_some()
+                            || name == "requiredExtensions"
+                        {
                             continue;
                         }
                         let value = attribute
                             .normalized_value(XmlVersion::Implicit1_0)
                             .map_err(|_| malformed())?;
-                        let names = match attribute.key.local_name().as_ref() {
-                            "href" => !link,
-                            "src" | "srcset" | "base" => true,
+                        let leads = match name {
+                            "href" if element == "a" => {
+                                let address = value.trim();
+                                !address.is_empty()
+                                    && !address.starts_with('#')
+                                    && !web_address(address)
+                            }
+                            "href" | "src" | "srcset" | "base" | "data" | "poster" => {
+                                leads_out(&value) || holds_drawing(&value)
+                            }
+                            // What an animation sets an address to.
+                            "to" | "from" | "by" | "values" if animates => value
+                                .split(';')
+                                .any(|value| leads_out(value) || holds_drawing(value)),
                             _ => false,
                         };
-                        if names && leads_out(&value) {
+                        if leads {
                             return Err(linked(&value));
                         }
                         if let Some(at) = css_address(&value) {
@@ -183,7 +211,10 @@ impl Check {
                 Event::PI(instruction) if instruction.target() == "xml-stylesheet" => {
                     return Err(linked(instruction.content().trim()));
                 }
-                Event::Decl(decl) => check_encoding(&decl, malformed)?,
+                Event::DocType(kind) if !plain_doctype(&kind.xml10_content()) => {
+                    return Err(malformed());
+                }
+                Event::Decl(decl) => check_encoding(&decl, text, malformed)?,
                 Event::Eof => return Ok(()),
                 _ => {}
             }
@@ -201,14 +232,33 @@ impl Check {
         let check = || -> Result<(), TemplateError> {
             let bytes = base64(data).ok_or(TemplateError::NotZip)?;
             let mut archive = Archive::open(&bytes, limits)?;
+            let mut names = BTreeSet::new();
             for i in 0..archive.zip.len() {
                 let name = archive.zip.name_for_index(i).and_then(Result::ok);
-                let name = name.ok_or(TemplateError::NotZip)?.into_owned();
+                names.insert(name.ok_or(TemplateError::NotZip)?.into_owned());
+            }
+            // Each entry once, whatever the case of its name: the archive
+            // gives only the last of a name, and another reader may take
+            // the first.
+            let listed = bytes.windows(4).filter(|w| w == b"PK\x01\x02").count();
+            let folded: BTreeSet<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
+            if listed != folded.len() {
+                return Err(TemplateError::NotZip);
+            }
+            for name in &names {
+                let name = name.clone();
                 let inner = archive.part(&name)?;
                 self.left.set(limits.unpacked_bytes - archive.unpacked);
                 let lower = name.to_ascii_lowercase();
                 match lower.rsplit('.').next() {
                     Some("rels") => {
+                        // Of a part under that very name, which is checked
+                        // with them, or of the package.
+                        let source = name.replacen("_rels/", "", 1);
+                        let source = source.strip_suffix(".rels").unwrap_or_default();
+                        if !names.contains(source) && name != "_rels/.rels" {
+                            return Err(TemplateError::Malformed(name));
+                        }
                         self.markup(&inner, true)?;
                         plain_relationships(&inner, limits)?;
                         check_rels(&TemplatePart {
@@ -216,7 +266,12 @@ impl Check {
                             ..inner
                         })?;
                     }
-                    Some("xml") => self.markup(&inner, true)?,
+                    Some("xml") => {
+                        self.markup(&inner, true)?;
+                        if self.is_svg(&inner)? {
+                            self.svg(&inner)?;
+                        }
+                    }
                     Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "emf")
                     | Some("wmf" | "svg") => self.image(&inner)?,
                     _ if name.ends_with('/') => {}
@@ -254,13 +309,51 @@ fn plain_relationships(part: &TemplatePart, limits: Limits) -> Result<(), Templa
 /// another, a reader that follows the declaration would read other markup.
 fn check_encoding(
     decl: &BytesDecl<'_>,
+    text: &str,
     malformed: impl Fn() -> TemplateError,
 ) -> Result<(), TemplateError> {
     match decl.encoding() {
-        Some(Ok(encoding)) if !encoding.eq_ignore_ascii_case("utf-8") => Err(malformed()),
+        Some(Ok(encoding)) => {
+            let encoding = encoding.to_ascii_lowercase();
+            // Encodings in which ASCII text reads the same.
+            let ascii = encoding == "us-ascii"
+                || encoding.starts_with("iso-8859-")
+                || encoding.starts_with("windows-125");
+            match encoding == "utf-8" || ascii && text.is_ascii() {
+                true => Ok(()),
+                false => Err(malformed()),
+            }
+        }
         Some(Err(_)) => Err(malformed()),
         _ => Ok(()),
     }
+}
+
+/// Whether a drawing's document type names nothing outside it: SVG's own,
+/// with no more in it than entities of plain text, which drawing programs
+/// write. Where the drawing uses one is checked there.
+fn plain_doctype(kind: &str) -> bool {
+    let (outer, inner) = kind.split_once('[').unwrap_or((kind, ""));
+    let own = !outer.contains("://") || outer.contains("\"http://www.w3.org/");
+    let named = outer.contains("SYSTEM") || outer.contains("PUBLIC");
+    (own && (!named || outer.contains("\"http://www.w3.org/")))
+        && ["<!ATTLIST", "SYSTEM", "PUBLIC", "%"]
+            .iter()
+            .all(|word| !inner.contains(word))
+}
+
+/// Whether an address is data that holds another drawing or a page, which
+/// could name addresses in turn.
+fn holds_drawing(address: &str) -> bool {
+    let address = address
+        .trim_start_matches(|c: char| c <= ' ')
+        .get(..100)
+        .unwrap_or(address)
+        .to_ascii_lowercase();
+    address.starts_with("data:")
+        && !["png", "jpeg", "jpg", "gif", "webp", "bmp"]
+            .iter()
+            .any(|kind| address[5..].starts_with(&format!("image/{kind}")))
 }
 
 /// Puts the text of a character or entity reference after `text`. One of a
@@ -424,7 +517,7 @@ impl Check {
                 // Office refuses a part with a document type, whose entities
                 // could spell anything.
                 Event::DocType(_) => return Err(malformed()),
-                Event::Decl(decl) => check_encoding(&decl, malformed)?,
+                Event::Decl(decl) => check_encoding(&decl, text, malformed)?,
                 Event::Eof => break,
                 _ => {}
             }
@@ -883,11 +976,14 @@ fn link_addresses(code: &str) -> Vec<String> {
         let mut word = String::new();
         if matches!(c, '"' | '\u{201C}' | '\u{201D}') {
             chars.next();
-            word.extend(
-                chars
-                    .by_ref()
-                    .take_while(|c| !matches!(c, '"' | '\u{201C}' | '\u{201D}')),
-            );
+            while let Some(c) = chars.next() {
+                match c {
+                    '"' | '\u{201C}' | '\u{201D}' => break,
+                    // A quotation mark or a backslash in the text.
+                    '\\' => word.push(chars.next_if(|c| matches!(c, '"' | '\\')).unwrap_or(c)),
+                    _ => word.push(c),
+                }
+            }
         } else {
             if c == '\\' && !of_switch {
                 chars.next();
@@ -979,6 +1075,7 @@ mod tests {
             " HYPERLINK \\l &quot;top&quot; \\o &quot;file: up&quot; ",
             " HYPERLINK &quot;https://school.org/a&quot; \\t &quot;_blank&quot; ",
             " hyperlink mailto:office@school.org ",
+            r" HYPERLINK &quot;https://a.org&quot; \o &quot;the \&quot;new\&quot; site&quot; ",
             "",
         ] {
             assert_eq!(refusal(&field(&instr(code))), None, "{code}");
@@ -1072,6 +1169,7 @@ mod tests {
             r"HYPERLINK \\server\share",
             r#"HYPERLINK \l "a" "javascript:x""#,
             r#"HYPERLINK "notes.docx""#,
+            r#"HYPERLINK \o "a\" \l " file:///C:/x.exe"#,
             r#"HYPERLINK "https:///x""#,
         ] {
             assert!(refusal(&field(&instr(code))).is_some(), "{code}");
@@ -1197,8 +1295,14 @@ mod tests {
             refusal(&shape(&[(name, &web), ("drs/shapexml.xml", "<a/>")])),
             None
         );
-        assert!(refusal(&shape(&[(name, &rels("image", "https://a.org/x.png"))])).is_some());
-        assert!(refusal(&shape(&[(name, &file)])).is_some());
+        assert!(
+            refusal(&shape(&[
+                (name, &rels("image", "https://a.org/x.png")),
+                ("drs/shapexml.xml", "<a/>"),
+            ]))
+            .is_some()
+        );
+        assert!(refusal(&shape(&[(name, &file), ("drs/shapexml.xml", "<a/>")])).is_some());
         let blip = r#"<a xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:link="rId1"/>"#;
         assert!(refusal(&shape(&[(name, &web), ("drs/shapexml.xml", blip)])).is_some());
         assert!(refusal(r#"<v:shape o:gfxdata="UEsD"/>"#).is_some());
@@ -1206,7 +1310,23 @@ mod tests {
         assert!(refusal(&shape(&[("drs/shape.dat", "<a/>")])).is_some());
         let disguised = rels("image", "https://a.org/x.png")
             .replace("Id=", r#"xmlns:x="urn:x" x:TargetMode="Internal" Id="#);
-        assert!(refusal(&shape(&[(name, &disguised)])).is_some());
+        assert!(refusal(&shape(&[(name, &disguised), ("drs/shapexml.xml", "<a/>")])).is_some());
+        for entries in [
+            // Relationships of a part under another name.
+            vec![
+                ("drs/shapexml.xml", blip),
+                ("drs/_rels/SHAPEXML.xml.rels", &web),
+            ],
+            // One name twice.
+            vec![("drs/a.xml", "<a/>"), ("drs/A.xml", "<a/>")],
+            // A drawing named as other markup.
+            vec![(
+                "drs/media/image1.xml",
+                r#"<svg><image href="http://a.org/x.png"/></svg>"#,
+            )],
+        ] {
+            assert!(refusal(&shape(&entries)).is_some(), "{entries:?}");
+        }
         // All a template's drawing data shares one limit.
         let one = shape(&[("drs/shapexml.xml", &format!("<a>{:600}</a>", ""))]);
         let of = |shapes: &str| {
@@ -1236,6 +1356,7 @@ mod tests {
         for ok in [
             r##"<use l:href="#a"/><path fill="url(#b)" style="mask:url('#c')"/>"##,
             r#"<image href="data:image/png;base64,AAAA"/>"#,
+            r#"<path id="a"><animate attributeName="x" values="0;1" to="2"/></path>"#,
             r#"<a href="https://a.org/"><text>http://a.org/</text></a>"#,
             "<style>.a { fill: url(#b) }</style>",
             r"<text>C:\temp &amp; more</text>",
@@ -1249,6 +1370,10 @@ mod tests {
             "<style>@import 'http://a.org/x.css';</style>",
             "<style><![CDATA[a { fill: url(http://a.org/x) }]]></style>",
             r#"<?xml-stylesheet href="http://a.org/x.css"?>"#,
+            r#"<a href="file:///C:/x.exe"/>"#,
+            r#"<image href="data:image/svg+xml;base64,AAAA"/>"#,
+            r##"<image href="#a"><set attributeName="href" to="http://a.org/x"/></image>"##,
+            r##"<image href="#a"><animate values="#a;http://a.org/x"/></image>"##,
             "<style>a { fill: url&#40;http://a.org/x) }</style>",
             r"<style>a { fill: \75 r\l(http://a.org/x) }</style>",
             "<style>a { fill: image-set('http://a.org/x' 1x) }</style>",
@@ -1267,11 +1392,22 @@ mod tests {
             r#"<!DOCTYPE svg [<!ENTITY u "url(http://a.org/x)">]><svg><path style="&u;"/></svg>"#,
             r#"<!DOCTYPE svg [<!ENTITY u "url(http://a.org/x)">]><svg><style>&u;</style></svg>"#,
             r#"<?xml version="1.0" encoding="utf-7"?><svg/>"#,
+            "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><svg>\u{e9}</svg>",
+            r#"<!DOCTYPE svg SYSTEM "http://a.org/x.dtd"><svg/>"#,
+            r#"<!DOCTYPE svg [<!ATTLIST image href CDATA "http://a.org/x.png">]><svg/>"#,
+            r#"<!DOCTYPE svg [<!ENTITY % p SYSTEM "http://a.org/x">%p;]><svg/>"#,
         ] {
             assert!(matches!(
                 Check::new(Limits::default()).image(&part(svg, &[])),
                 Err(TemplateError::Malformed(_))
             ));
+        }
+        // As Illustrator writes one, and an older program.
+        for svg in [
+            r#"<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [<!ENTITY ai "http://ns.adobe.com/AdobeIllustrator/10.0/">]><svg xmlns:i="&ai;"><foreignObject requiredExtensions="&ai;"/></svg>"#,
+            r#"<?xml version="1.0" encoding="ISO-8859-1"?><svg/>"#,
+        ] {
+            assert_eq!(Check::new(Limits::default()).image(&part(svg, &[])), Ok(()));
         }
         // A picture of pixels is not read.
         assert_eq!(

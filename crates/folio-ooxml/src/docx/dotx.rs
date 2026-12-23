@@ -494,7 +494,8 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
             if rel.external {
                 continue;
             }
-            if lent(rel) {
+            // A header is no picture too: it is read as markup alone.
+            if lent(rel) && !furniture_parts.contains(&rel.target) {
                 queue.push(rel.target.clone());
             } else if !dotx.unsupported.contains(&rel.target) {
                 dotx.unsupported.push(rel.target.clone());
