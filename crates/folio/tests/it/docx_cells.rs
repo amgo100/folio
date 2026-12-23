@@ -138,6 +138,64 @@ fn a_cell_without_room_above_its_text_has_multiple_lines() {
     }
 }
 
+/// The least height of the row of `text`.
+fn height(document: &str, text: &str) -> u32 {
+    let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
+    let row = &document[document[..at].rfind("<w:tr>").unwrap()..at];
+    let height = value(row, "trHeight", "val").expect("a least height");
+    height.parse().unwrap()
+}
+
+/// Word adds a row's margins and lines to its least height (#1806).
+#[test]
+fn the_body_of_a_taller_box_leaves_room_for_its_margins() {
+    let body = |frame: &str| {
+        let style = format!(
+            "render card {{ header: field(title); body: slot(); }}\n\
+             card {{ min-height: 120pt; align-content: center; {frame} }}\n\
+             card header {{ space-after: 6pt; }}\n"
+        );
+        let (document, styles) = compile(&style, "#card(title: \"Head\")[Inside]\n");
+        // The space below the header's text is the body's height too.
+        assert_eq!(spacing(&document, &styles, "Head", "after"), "0");
+        let (top, bottom) = margins(&document, "Inside").unwrap();
+        (height(&document, "Inside"), top + bottom)
+    };
+    let (plain, none) = body("");
+    let (padded, margins) = body("padding: 8pt;");
+    assert_eq!(none, 0);
+    near(margins, 160);
+    // The box is 16 pt taller, 8 of them above the header.
+    near(padded, plain);
+    // Its line below is outside the row.
+    near(body("border: 2pt solid #000000;").0, plain);
+}
+
+#[test]
+fn a_rows_least_height_leaves_room_for_its_margins_and_lines() {
+    let grid = |style: &str| {
+        let (document, _) = compile(
+            &format!("grid {{ row-tracks: 60pt 60pt; }}\n{style}\n"),
+            "#grid(column-tracks: (1fr, 1fr), header-rows: 1)[\n| Left | Right |\n| Low | Last |\n]\n",
+        );
+        (height(&document, "Left"), height(&document, "Low"))
+    };
+    let bare = "grid { header-rule: none; } cell { padding: 0pt; border: none; }";
+    assert_eq!(grid(bare), (1200, 1200));
+    let padded = "grid { header-rule: none; } cell { padding: 8pt 4pt 10pt; border: none; }";
+    assert_eq!(grid(padded), (840, 840));
+    // A line above the first row and one below each.
+    let lined = "grid { header-rule: none; border-top: none; border-bottom: none; } \
+                 cell { padding: 0pt; border: 1pt solid #000000; }";
+    assert_eq!(grid(lined), (1160, 1180));
+    // The grid's own lines stand outside its rows in Folio's layout too.
+    let framed = "grid { header-rule: none; border: 2pt solid #000000; } \
+                  cell { padding: 0pt; border: none; }";
+    assert_eq!(grid(framed), (1200, 1200));
+    let ruled = "grid { header-rule: 1pt solid #000000; } cell { padding: 0pt; border: none; }";
+    assert_eq!(grid(ruled), (1180, 1200));
+}
+
 /// A multiple would make a line with a fraction higher than Folio's, so that
 /// a long text ran out of the shapes behind it.
 #[test]

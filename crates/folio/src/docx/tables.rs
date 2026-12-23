@@ -184,6 +184,9 @@ struct RowDraft {
     /// the row on the page of the row after it in Word: a framed table's
     /// header row, kept with its body as Folio's layout keeps them (#1241).
     keep_next: bool,
+    /// The height Folio's layout gives it, with the padding of its cells and
+    /// the lines below it (above the first row too), until [`fit_height`]
+    /// makes it what Word is to be told.
     min_height: Option<u32>,
     cells: Vec<CellDraft>,
     /// What it is of a block whose background Word draws across pages
@@ -281,6 +284,11 @@ fn paint(paint: &Paint) -> Rgb {
 fn line(stroke: &Stroke) -> Line {
     let width = (stroke.thickness.to_pt() * 8.0).round().clamp(0.0, 96.0) as u32;
     Line::new(width, paint(&stroke.paint), line_style(stroke))
+}
+
+/// How thick a border is, in twentieths of a point.
+fn thickness(line: Option<Line>) -> u32 {
+    line.map_or(0, |line| line.width * 5 / 2)
 }
 
 /// A stroke's dashes or dots as Word's own (D-1761-1): its dashes are three
@@ -540,6 +548,16 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         && cells
             .iter()
             .all(|(_, place, look)| place.column + place.colspan < columns || plain(look));
+    // The grid's own lines stand outside its rows in Folio's layout.
+    let around = |r: usize| {
+        let top = if r == 0 { grid_look.top } else { None };
+        let bottom = if r + 1 == rows {
+            grid_look.bottom
+        } else {
+            None
+        };
+        thickness(top) + thickness(bottom)
+    };
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
             header: r < header_rows,
@@ -550,7 +568,8 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 .get(r)
                 .filter(|h| h.to_pt() > 0.0)
                 .map(|h| twips(*h))
-                .max(snapped.as_ref().and_then(|s| s[r])),
+                .max(snapped.as_ref().and_then(|s| s[r]))
+                .map(|h| h + around(r)),
             cells: Vec::new(),
             flowing: None,
         };
@@ -1649,6 +1668,9 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 });
             }
         }
+        for at in 0..table.rows.len() {
+            fit_height(table, at);
+        }
         // The table's style no longer gives those margins.
         let (element, at) = &table.element;
         let reported = |d: &Direct| d.property == "padding" && d.at == *at;
@@ -1661,6 +1683,49 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
             });
         }
     }
+}
+
+/// Takes off the least height of row `at` what Word adds to it (#1806): the
+/// largest top and the largest bottom margin of its cells, as they stand
+/// now, and the lines below it, and above the first row.
+fn fit_height(table: &mut TableDraft, at: usize) {
+    let look = &table.look;
+    let row = &table.rows[at];
+    let Some(height) = row.min_height else {
+        return;
+    };
+    let margins = |side: fn(&Margins) -> u32| {
+        let cells = row.cells.iter();
+        let of = cells.map(|cell| side(cell.format.margins.as_ref().unwrap_or(&look.margins)));
+        of.max().unwrap_or(0)
+    };
+    // The thickest line on one side of a row's cells, each cell's own or
+    // else the table's.
+    let lines = |row: &RowDraft, side: fn(&CellBorders) -> Option<Option<Line>>, table| {
+        let cells = row.cells.iter();
+        let of = cells.map(|cell| cell.format.borders.as_ref().and_then(side).unwrap_or(table));
+        of.map(thickness).max().unwrap_or(0)
+    };
+    let above = match at {
+        0 => lines(row, |b| b.top, look.borders.top),
+        _ => 0,
+    };
+    let below = match table.rows.get(at + 1) {
+        Some(next) => lines(row, |b| b.bottom, look.borders.inside_h).max(lines(
+            next,
+            |b| b.top,
+            look.borders.inside_h,
+        )),
+        None => lines(row, |b| b.bottom, look.borders.bottom),
+    };
+    // Word adds only part of a thick rule its style gives (measured: 1.1 pt
+    // of 3 pt), so such a row is a little short.
+    let rule = match at == 0 && row.header {
+        true => thickness(look.header_rule),
+        false => 0,
+    };
+    let added = margins(|m| m.top) + margins(|m| m.bottom) + above + below.max(rule);
+    table.rows[at].min_height = Some(height.saturating_sub(added)).filter(|&h| h > 0);
 }
 
 /// Whether a paragraph has a line that a formula or a picture may make
@@ -2341,8 +2406,10 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
                 }
             }
         }
-        if !first && body_height.is_some() {
-            cx.drop_edges(start, true, true);
+        if body_height.is_some() {
+            // Layout places the body in all the height below the header, the
+            // space after the header's text in it.
+            cx.drop_edges(start, !first, true);
         } else if flowing.as_ref().is_some_and(|f| f.header.is_some()) {
             // The low row between the header and the body holds that space.
             cx.drop_edges(start, true, first);

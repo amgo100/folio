@@ -113,7 +113,7 @@ use ecow::{EcoVec, eco_format};
 use folio_component::{Abs, Location, Name, QualifiedName, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
-pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
+pub use self::cache::{Cache, ExportKey, Exported, LaterBytes, MadeBytes, Stats, SvgFontsRead};
 pub use self::flow::in_body;
 pub use self::flow::{BoxText, FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};

@@ -1420,6 +1420,37 @@ impl Math {
                 .iter()
                 .any(|line| tall_row(&line.row) || limits(&line.row, display))
     }
+
+    /// Whether it holds a small fraction on its line, and whether it holds
+    /// one in a root there: Cambria Math sets their parts further apart than
+    /// Folio. Those in scripts, limits, notes and cells do not count.
+    pub(crate) fn small_fractions(&self) -> (bool, bool) {
+        fn find(row: &Row, rooted: bool, found: &mut (bool, bool)) {
+            for node in row.nodes() {
+                match node {
+                    Node::Frac(frac) if frac.linear => {}
+                    Node::Frac(_) | Node::Binom(_) => match rooted {
+                        true => found.1 = true,
+                        false => found.0 = true,
+                    },
+                    Node::Root(root) => find(&root.radicand, true, found),
+                    Node::Attach(attach) => find(&attach.base, rooted, found),
+                    Node::Decoration(decoration) => find(&decoration.body, rooted, found),
+                    Node::Limits(_) | Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) => {}
+                    node => {
+                        for row in node.rows() {
+                            find(row, rooted, found);
+                        }
+                    }
+                }
+            }
+        }
+        let mut found = (false, false);
+        if let ([line], false, None) = (self.formula.lines(), self.display, self.enlarge) {
+            find(&line.row, false, &mut found);
+        }
+        found
+    }
 }
 
 /// Whether scripts stand above and below their base, as limits do, in
@@ -1559,5 +1590,42 @@ fn operand_run(nodes: &[Node], i: usize) -> usize {
             return if end == start { i } else { end };
         }
         end = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use folio_math::layout::VectorStyle;
+    use folio_syntax::Span;
+
+    use super::*;
+
+    #[test]
+    fn small_fractions_are_those_on_the_line() {
+        for (latex, found) in [
+            ("v = \\frac{F}{2}", (true, false)),
+            ("\\left(\\frac{p}{q}\\right)^2", (true, false)),
+            ("\\binom{n}{k}", (true, false)),
+            ("\\sqrt{\\frac{l}{g}}", (false, true)),
+            ("\\frac{F}{2} = \\sqrt{\\frac{l}{g}}", (true, true)),
+            ("x^{\\frac{1}{2}}", (false, false)),
+            ("\\underbrace{x}_{\\frac{1}{2}}", (false, false)),
+            ("\\sqrt{\\sqrt{x}}", (false, false)),
+        ] {
+            let mut math = Math {
+                formula: folio_math::tex::parse(latex, Span::detached(), 256).unwrap(),
+                number: NumberFormat::POINT,
+                vector: VectorStyle::BoldUpright,
+                line: None,
+                display: false,
+                enlarge: None,
+                paragraph: false,
+                provenance: ProvenanceId(0),
+            };
+            assert_eq!(math.small_fractions(), found, "{latex}");
+            // A display's are as large as its text.
+            math.display = true;
+            assert_eq!(math.small_fractions(), (false, false), "{latex}");
+        }
     }
 }

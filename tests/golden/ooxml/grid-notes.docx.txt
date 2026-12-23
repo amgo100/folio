@@ -700,7 +700,7 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
-          <w:trHeight w:hRule="atLeast" w:val="280"/>
+          <w:trHeight w:hRule="atLeast" w:val="273"/>
           <w:tblHeader/>
         </w:trPr>
         <w:tc>

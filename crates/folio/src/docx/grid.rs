@@ -560,6 +560,7 @@ mod tests {
             hidden: false,
         };
         let label = Label {
+            stands: folio_ooxml::shapes::Stands::Beside,
             name: "label".into(),
             at: (0, 1_143_000),
             width: 300_000,

@@ -3308,7 +3308,7 @@ mod tests {
             let picture = folio_ooxml::deck::DeckPicture {
                 image: folio_ooxml::media::Image::Svg {
                     svg: svg.into_bytes(),
-                    fallback: Vec::new(),
+                    fallback: Vec::new().into(),
                 },
                 width: 12_700,
                 height: 12_700,

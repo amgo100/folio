@@ -752,7 +752,7 @@ peak memory were run alone, apart from these. The 95th percentiles:
 | Warm full compile | `reference-full` | 410.8 / 427.7 ms | 400 ms | 1,000 ms | over the target |
 | Stylesheet edit | `stylesheet-edit` | 308.7 / 275.0 ms | 400 ms | 1,000 ms | met |
 | Word export, 100 pages | `docx-export` | 223.2 / 216.0 / 203.5 ms | 150 ms | 500 ms | over the target |
-| PowerPoint export, 40 slides | `pptx-export` | **1,129 / 1,055 / 1,210 ms** | 150 ms | 500 ms | **over the limit** |
+| PowerPoint export, 40 slides | `pptx-export` | 376 / 413 / 410 ms, after #1907 | 150 ms | 500 ms | over the target |
 | Three variants against three apart | `variants-three` | 1.18× / 1.09× | 1.2× | 2× one variant | met |
 | Peak memory, an editing session | `memory` | **1,675 / 1,675 MB** | 300 MB | 600 MB | **over the limit** |
 
@@ -763,7 +763,7 @@ once it is laid out for the editor and 1,630 MB once it is laid out again
 with the pages before still held: the caret map of 100 pages, whose JSON
 is 41 MB as text and far more as the tree the core keeps, is most of the
 memory and of the time of `structural-figure` (#1906). The PowerPoint
-export is #1907.
+export, 1,055 to 1,210 ms before #1907, was measured again after it.
 
 With #1906 (23 December 2026, in another container), an
 editor's caret maps are made for the pages it shows alone. Three runs of 20
