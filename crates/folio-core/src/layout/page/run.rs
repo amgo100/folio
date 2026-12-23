@@ -2351,8 +2351,8 @@ pub(super) fn break_page<'a>(
     run.get(0).expect("a page starts at a leaf");
     // The floats that left the flow before the first leaf join the
     // document's first page, or the region of a layout container that
-    // starts its child flow at a page's top, or a deck's first slide; on a later page, the page
-    // before took them.
+    // starts its child flow at a page's top, or a deck's first slide; on a
+    // later page, the page before took them.
     let starts = run.page.drops_start && run.page.state == State::START;
     let mut y = if first || starts {
         let before = floats.len();

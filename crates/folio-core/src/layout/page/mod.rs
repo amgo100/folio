@@ -3791,6 +3791,10 @@ fn build_pages(
                 })
             }
         });
+        // The first slide of a deck starts as the slides after it do, whose
+        // page break drops the space above them (D-1957-1).
+        let drops_start =
+            deck.is_some() && *state == State::START && queue.is_empty() && floats.is_empty();
         let page = PageRequest {
             flow,
             caches,
@@ -3823,9 +3827,7 @@ fn build_pages(
             places_notes: true,
             outer_right: !page_master.inner_right,
             ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
-            // The first slide of a deck starts as the slides after it do,
-            // whose page break drops the space above them (D-1957-1).
-            drops_start: deck.is_some() && *state == State::START,
+            drops_start,
             container_floats: None,
             column_breaks: false,
             until: None,

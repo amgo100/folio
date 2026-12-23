@@ -23,10 +23,10 @@ use crate::hash::Fx;
 /// The key is what decides a page: the size of its master's body (not
 /// where the master places it, so a page whose master is mirrored is found
 /// and only dressed again; SPEC §2.3), the width of the page's region, the
-/// layout part of the flow state coming into the page (whether it is the first page,
-/// whose leading spaces are kept except in a deck, and where in the flow it starts: at a
-/// leaf, or at a line of a paragraph broken at a width), and the leaves
-/// and boundaries its builder read, from its first leaf to the boundary
+/// layout part of the flow state coming into the page (whether it is the
+/// first page, whose leading spaces are kept except in a deck, and where in
+/// the flow it starts: at a leaf, or at a line of a paragraph broken at a
+/// width), and the leaves and boundaries its builder read, from its first leaf to the boundary
 /// after the last line it considered, with what those lines reserve at the
 /// page's foot. Pages are found by their body size, region width, first-page
 /// flag, first leaf and line, then checked against the rest of the key.
