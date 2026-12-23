@@ -40,6 +40,7 @@ use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, mas
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
 use crate::variants::condition;
+use crate::variants::select::{SpaceKind, is_block, measures};
 
 mod frames;
 mod generate;
@@ -1860,6 +1861,26 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// Whether the render template and the trailer of an element whose style
+    /// is `style` are expanded: where the variant shows it, and where layout
+    /// measures it as it would be shown, for the space that takes its place
+    /// (SPEC §6.3, D-1953-1). One that a variant removes, replaces with a
+    /// placeholder or with a space of a height of its own has none.
+    fn expands(&self, element: &Element, style: &ComputedStyle) -> bool {
+        let props = &self.cascade.properties;
+        let space = match style.value(props, builtin_id!("display")) {
+            None | Some(folio_component::Value::Auto) => return true,
+            Some(folio_component::Value::Keyword(k)) => match k.as_str() {
+                "block" | "inline" | "run-in" | "overlay" | "auto" => return true,
+                "hidden" => SpaceKind::Hidden,
+                "space" => SpaceKind::Sized,
+                _ => return false,
+            },
+            Some(_) => return false,
+        };
+        is_block(element) && measures(space, style, props)
+    }
+
     /// The render template of an element whose style is `style`, expanded
     /// (SPEC §5.3): the one its computed `template` chooses, if any.
     fn template(
@@ -1873,19 +1894,7 @@ impl<'a> Walker<'a> {
     ) -> Option<Arc<Expansion>> {
         let cascade = self.cascade;
         let props = &cascade.properties;
-        // A template shows an element: one that a variant hides, replaces
-        // with a placeholder or with answer space has none (SPEC §6.3).
-        let shown = match style.value(props, builtin_id!("display")) {
-            None | Some(folio_component::Value::Auto) => true,
-            Some(folio_component::Value::Keyword(k)) => {
-                matches!(
-                    k.as_str(),
-                    "block" | "inline" | "run-in" | "overlay" | "auto"
-                )
-            }
-            Some(_) => false,
-        };
-        if !shown {
+        if !self.expands(element, style) {
             return None;
         }
         let name = self.template_name(style)?;
@@ -1953,8 +1962,8 @@ impl<'a> Walker<'a> {
 
     /// The block trailer of an element whose style is `style`, expanded
     /// (SPEC §5.1, §5.2): the pieces its computed `trailer` gives, if any.
-    /// A trailer shows with its element: one that a variant hides or
-    /// replaces has none.
+    /// A trailer shows with its element, and is measured with it
+    /// ([`Self::expands`]).
     fn trailer(
         &mut self,
         element: &Element,
@@ -1969,14 +1978,11 @@ impl<'a> Walker<'a> {
         let Computed::Template(declaration) = style.get(props, builtin_id!("trailer")) else {
             return None;
         };
-        let shown = match style.value(props, builtin_id!("display")) {
-            None | Some(folio_component::Value::Auto) => true,
-            Some(folio_component::Value::Keyword(k)) => {
-                matches!(k.as_str(), "block" | "run-in" | "overlay" | "auto")
-            }
-            Some(_) => false,
-        };
-        if !shown {
+        let inline = matches!(
+            style.value(props, builtin_id!("display")),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "inline"
+        );
+        if inline || !self.expands(element, style) {
             return None;
         }
         // A named template a project chooses shows what it places: the
@@ -3392,7 +3398,7 @@ fn hidden_parts(
     };
     // Only a block keeps the block of a part shown as `hidden` or
     // `space`; elsewhere Select leaves the part out.
-    let block = crate::variants::select::is_block(element);
+    let block = is_block(element);
     let mut removed = Vec::new();
     let mut spaces = Vec::new();
     for child in children {
