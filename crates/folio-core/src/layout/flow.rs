@@ -209,6 +209,15 @@ fn top_blocks(root: &TextBlock) -> &TextBlock {
     }
 }
 
+/// Whether `block` is a grid or holds one, at any depth.
+fn holds_grid(block: &TextBlock) -> bool {
+    matches!(block.table, Some(TableRole::Grid { .. }))
+        || block
+            .children
+            .iter()
+            .any(|child| matches!(child, TextFlow::Block(b) if holds_grid(b)))
+}
+
 /// The walk of [`slots_with`].
 struct SlotWalk<'a, 'm, 'p> {
     props: &'a Properties,
@@ -346,9 +355,15 @@ impl<'a> SlotWalk<'a, '_, '_> {
                         true if matches!(child.break_before, BreakBefore::Named(_)) => None,
                         _ => content,
                     };
-                    let content = content.filter(|_| !self.on_page(b));
+                    // A block of a run stands in the container's flow, as
+                    // one with a region does.
+                    let in_run = run
+                        && area.is_none()
+                        && !matches!(child.break_before, BreakBefore::Named(_));
+                    let apart = (content.is_some() || in_run) && self.on_page(b);
+                    let content = content.filter(|_| !apart);
                     let region = content.map(|content| self.in_region(block, b, content));
-                    self.walk(b, &child, body, paged && !(run && region.is_some()), region);
+                    self.walk(b, &child, body, paged && (!in_run || apart), region);
                 }
             }
         }
@@ -431,6 +446,11 @@ impl<'a> SlotWalk<'a, '_, '_> {
         } else {
             return (around, false);
         };
+        // Only grids are sized in regions: a flow without any, such as most
+        // column sets, needs none.
+        if !holds_grid(block) {
+            return (None, run);
+        }
         let whole = around.map_or(boxed.content(), |r| r.content);
         let inside = self.opened((opened.0, &opened.1), location, style, whole);
         let around = around.map(|r| RegionContent { sees: None, ..r });
@@ -460,7 +480,7 @@ impl<'a> SlotWalk<'a, '_, '_> {
     /// The regions of the container that slide `block` opens in the area
     /// `body` of its layout, `areas`, with the area's index.
     fn text_area(&self, block: &TextBlock, areas: &SlideAreas) -> Option<(usize, RegionContent)> {
-        if self.measurer.is_none() || self.regions == GridRegions::Given {
+        if self.measurer.is_none() || self.regions == GridRegions::Given || !holds_grid(block) {
             return None;
         }
         let at = areas.body()?;
