@@ -354,6 +354,26 @@ The second version, with a header's row of three cells, a leading heading in a r
 - **Word** sets the baseline of an exactly spaced line four fifths of the spacing below its top: 36.0pt down a line of 45.0pt (Cambria), and in the discs of `tests/corpus/discs` 8.8pt down one of 11.0pt (Source Serif 4), where the text rectangle of a shape starts its line's width further in.
 - PowerPoint embedded Calibri for Source Serif 4 in the PDF but set the lines by Source Serif 4's own metrics.
 
+### Formulas in the labels of drawings on slides (§9.4, #1912): confirmed, with limits
+
+One formula per text box, starting with an x on the line's baseline, exported as PDF by PowerPoint 16.0 build 20625, December 2026. The baseline below the box's top, in points:
+
+| Size, spacing | Text | x = mg | v with both scripts | F/2 | √(l/g) | k over n | Two lines |
+|---|---|---|---|---|---|---|---|
+| 11pt, 100% | 10.3 | 10.3 | 10.7 | 13.2 | 17.7 | 10.5 | 13.8 |
+| 11pt, 17.6pt | 13.6 | 13.6 | 13.4 | 12.7 | 11.1 | 11.2 | 12.5 |
+| 11pt, 26.4pt | 19.6 | 19.6 | 19.4 | 18.7 | 17.1 | 19.3 | 18.6 |
+| 11pt, 35.2pt | 26.4 | 26.4 | 26.1 | 25.5 | 25.9 | 23.9 | 25.3 |
+| 20pt, 100% | 18.7 | 18.9 | 19.5 | 23.9 | 32.1 | 19.0 | 25.2 |
+| 20pt, 32pt | 24.1 | 24.1 | 23.8 | 22.5 | 19.5 | 19.6 | 22.3 |
+| 20pt, 48pt | 36.1 | 36.1 | 35.9 | 34.5 | 31.5 | 35.7 | 34.3 |
+| 20pt, 64pt | 48.1 | 48.1 | 47.9 | 46.5 | 47.4 | 43.5 | 46.3 |
+
+- **At 100% a formula stands lower in its box the taller it is.** An exact spacing puts text and formulas of letters and scripts three quarters of it below the line's top, and a fraction 0.04 to 0.1 of its size higher than that.
+- A root over a fraction and a limit stand up to a quarter of their size higher, not steadily: the shift jumps between spacings.
+- The numerator's baseline stands 0.59 of the size above the formula's and the denominator's 0.50 below it, where Folio's math font has 0.39 and 0.35: with the baselines level, a denominator touched the arrow under it.
+- PowerPoint cuts nothing off, and text turned by a quarter follows the same rule.
+
 ### Neighbouring frames (§11.2, #1740): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document of bordered and filled paragraphs, exported as PDF and measured:

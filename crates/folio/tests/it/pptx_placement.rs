@@ -1687,3 +1687,53 @@ fn images_that_take_turns_keep_their_alignment() {
         }
     }
 }
+
+#[test]
+fn a_drawings_formula_label_stands_clear_of_its_arrow() {
+    // PowerPoint sets a formula lower in its box the taller it is, so that
+    // the arrow ran through the 2 of `F / 2` (D-1912-1, #1912): an exact
+    // line places its baseline, three quarters down.
+    let world = world(
+        "draw { export-as: native; }\narrow.under { label-side: below; }\n",
+        "#draw(width: 13cm, alt: \"A force\")[\
+         #arrow((0, 0), (4, 0), label: $F / 2$)\
+         #arrow((5, 0), (9, 0), label: [half])\
+         #arrow((10, 0), (14, 0), label: $F / 2$, class: \"under\")\
+         #arrow((15, 0), (19, 0), label: $sqrt(l / g)$, class: \"under\")\
+         #arrow((20, 0), (24, 0), label: $sqrt(l / g)$)\
+         ]",
+    );
+    let slide = &slides(&world)[0];
+    let slide = &slide[..slide.find("<mc:Fallback>").expect(slide)];
+    let number = |text: &str, key: &str| -> f64 {
+        let at = text.find(key).expect(text) + key.len();
+        let rest = &text[at..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let arrow = slide.split("name=\"arrow\"").nth(1).expect(slide);
+    let arrow = number(arrow, " y=\"") / 12_700.0;
+    let labels: Vec<&str> = slide.split("txBox=\"1\"").skip(1).collect();
+    assert_eq!(labels.len(), 5, "{slide}");
+    let baseline = |label: &str| {
+        let line = number(label, "<a:lnSpc><a:spcPts val=\"") / 100.0;
+        // 1.2 times the size is PowerPoint's own spacing, not exact.
+        assert!((line - 13.2).abs() > 0.4, "{line}");
+        number(label, " y=\"") / 12_700.0 + 0.75 * line
+    };
+    // In real PowerPoint the fraction stands 0.07 of its size higher, and
+    // its denominator's baseline half its size lower than the fraction's.
+    let foot = baseline(labels[0]) - 0.07 * 11.0 + 0.5 * 11.0;
+    assert!(foot < arrow - 2.0 && foot > arrow - 4.0, "{foot} {arrow}");
+    // Under its arrow, its numerator's baseline is 0.59 of its size higher
+    // and the F 0.5 tall.
+    let top = baseline(labels[2]) - (0.07 + 0.59 + 0.5) * 11.0;
+    assert!(top > arrow + 1.0 && top < arrow + 5.0, "{top} {arrow}");
+    // Under its arrow, a root over a fraction touched it: it stands 3pt
+    // lower than Folio's, whose baseline is 16pt below the arrow. Above it,
+    // it stays 10.3pt above.
+    let root = |label: &str| baseline(label) - 0.07 * 11.0 - arrow;
+    assert!((root(labels[3]) - 19.1).abs() < 0.7, "{}", root(labels[3]));
+    assert!((root(labels[4]) + 10.3).abs() < 0.7, "{}", root(labels[4]));
+    let text = baseline(labels[1]);
+    assert!(text < arrow - 3.0 && text > arrow - 9.0, "{text} {arrow}");
+}

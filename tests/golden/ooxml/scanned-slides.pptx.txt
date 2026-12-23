@@ -212,7 +212,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="468554" cy="185242"/>
+              <a:ext cx="468554" cy="186309"/>
             </a:xfrm>
             <a:prstGeom prst="rect">
               <a:avLst/>
@@ -229,6 +229,9 @@
             <a:lstStyle/>
             <a:p>
               <a:pPr indent="0" marL="0">
+                <a:lnSpc>
+                  <a:spcPts val="1467"/>
+                </a:lnSpc>
                 <a:buNone/>
               </a:pPr>
               <a:r>
@@ -276,8 +279,8 @@
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
-              <a:off x="0" y="0"/>
-              <a:ext cx="151562" cy="502349"/>
+              <a:off x="-838" y="0"/>
+              <a:ext cx="152400" cy="502349"/>
             </a:xfrm>
             <a:prstGeom prst="rect">
               <a:avLst/>
@@ -294,6 +297,9 @@
             <a:lstStyle/>
             <a:p>
               <a:pPr indent="0" marL="0">
+                <a:lnSpc>
+                  <a:spcPts val="1200"/>
+                </a:lnSpc>
                 <a:buNone/>
               </a:pPr>
               <a:r>
