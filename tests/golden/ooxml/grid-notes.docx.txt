@@ -178,6 +178,15 @@
                   </m:sSup>
                   <m:r>
                     <m:rPr>
+                      <m:nor/>
+                    </m:rPr>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve"> </m:t>
+                  </m:r>
+                  <m:r>
+                    <m:rPr>
                       <m:sty m:val="p"/>
                     </m:rPr>
                     <w:rPr>
