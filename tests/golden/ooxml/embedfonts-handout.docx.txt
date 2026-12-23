@@ -502,11 +502,11 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-20462 bytes, sha256 5964acbd6037106be3d5cc51d1e7863e8ec65fb97c48840e4b45e8dbf0f9e29d
+11350 bytes, sha256 34877e7e09862bc198798b620abe2eec683c663dff66df1d71f275be98c9b852
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 64344 bytes, sha256 c21979a25c32f8865134e4bec320cb71393649fef029e200cac9cb32616ec49b
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-13660 bytes, sha256 83ad0cafd7231388bec2b163488e9525c6e1bfc44275b065a6102f536613cf8a
+7171 bytes, sha256 5b1aef325257fdfba93bf7a1ae988dfe0ab4a78b3fd4e22c8d89940cd32b9cf2
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 37660 bytes, sha256 73dbcaa5c83291a805ce24f6b43a0d267dd08ce326d8836b5879bf68d1ebdc66
 == word/fontTable.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)

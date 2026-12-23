@@ -40,3 +40,7 @@ render task {
 grid { column-tracks: 1fr 1fr 2fr; }
 cell { align-content: center; }
 cell.low { align-content: end; }
+
+// Rows taller than their padded cells.
+grid.tall { column-tracks: 1fr 1fr; row-tracks: 50pt 70pt 90pt; }
+grid.tall cell { padding: 6pt 10pt 10pt; border: 1pt solid rgb("#1f5fa8"); }

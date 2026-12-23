@@ -865,6 +865,6 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-9611 bytes, sha256 23d9d981701115d446355f0ceea204894852937b116a09e28d1414608d2beb1b
+3126 bytes, sha256 740b7b9412ad25dc14440c722cfa4230c121646a7fb8e63370f1f903f7ce38a3
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 323 bytes, sha256 f972c9e4e41c24ba3003cf2a65c129b2f444a89b057c52fba91ebe6c765bb9b3

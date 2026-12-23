@@ -398,6 +398,92 @@ fn a_nested_items_paragraphs_line_up_in_a_box() {
     assert_eq!(margin("First"), margin("Second"));
 }
 
+/// #1896: a text that is only a list, with a shape on one of its lines,
+/// starts where the list does, not where its words do, so that its markers
+/// have their gutter and its items take the master's indents.
+#[test]
+fn a_list_alone_keeps_the_gutter_of_its_markers() {
+    let pill = "#element pill() {\n  kind: inline\n  body: inline\n}\n";
+    let styles = "pill { border: 1pt solid #1f5fa8; padding: 0pt 3pt; }\n";
+    let slide = |styles: &str, text: &str| {
+        let mut world = world(styles, "");
+        let text = format!("{pill}{ELEMENTS}#slide[\n== Title\n\n{text}\n]\n");
+        world.set_source("main.fol", &text).unwrap();
+        slides(&world).remove(0)
+    };
+    let properties = |slide: &str, text: &str| {
+        let paragraph = slide.split("<a:p>").find(|p| p.contains(text)).unwrap();
+        paragraph.split('>').next().unwrap().to_owned()
+    };
+    for mark in ["-", "+"] {
+        let list = format!("{mark} One #pill[boxed] item\n{mark} Two");
+        let alone = slide(styles, &list);
+        let after = slide(styles, &format!("Before\n\n{list}"));
+        for item in ["One", "Two"] {
+            // The master's own indents, as below a paragraph.
+            assert_eq!(properties(&alone, item), "<a:pPr", "{mark} {item}");
+            assert_eq!(properties(&after, item), "<a:pPr", "{mark} {item}");
+        }
+        let left = |slide: &str| frame(shape(slide, "Two"))[0];
+        assert_eq!(left(&alone), left(&after), "{mark}");
+    }
+    // A marker that is text hangs from the same place.
+    let letters = format!("{styles}enum {{ numbering: \"(a)\"; }}\n");
+    let list = "+ One #pill[boxed] item\n+ Two";
+    let alone = slide(&letters, list);
+    let after = slide(&letters, &format!("Before\n\n{list}"));
+    assert_eq!(properties(&alone, "Two"), properties(&after, "Two"));
+    assert_eq!(
+        frame(shape(&alone, "Two"))[0],
+        frame(shape(&after, "Two"))[0]
+    );
+    // An element whose own marker hangs, from the side of its box.
+    let own = "card { marker: \"A\"; marker-position: hanging 20pt; padding-start: 10pt; }\n";
+    let marked = slide(&format!("{styles}{own}"), "#card[One #pill[boxed] item]");
+    let plain = slide(styles, "One #pill[boxed] item");
+    let left = |slide: &str| frame(shape(slide, "One"))[0];
+    assert_eq!(left(&marked), left(&plain));
+}
+
+/// #1896: in columns, a list's gutters are in its column; a list that is
+/// the column set has its own padding outside its columns.
+#[test]
+fn a_list_alone_in_columns_keeps_the_gutter_of_its_markers() {
+    let pill = "#element pill() {\n  kind: inline\n  body: inline\n}\n";
+    let styles = "pill { border: 1pt solid #1f5fa8; padding: 0pt 3pt; }\n";
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n\n\
+                    [variants.a]\ntargets = [\"pptx\"]\n";
+    let slide = |columns: &str, text: &str| {
+        let mut world = world(&format!("{styles}{columns}"), "");
+        world.set_manifest(manifest).unwrap();
+        let text = format!("{pill}{ELEMENTS}#slide[\n{text}\n]\n");
+        world.set_source("main.fol", &text).unwrap();
+        let slide = slides(&world).remove(0);
+        assert!(slide.contains("numCol=\"2\""), "{slide}");
+        slide
+    };
+    let one = slide(
+        "card { columns: 2; column-gap: 20pt; }\n",
+        "#card[\n- One #pill[boxed] item\n]",
+    );
+    let paragraph = one.split("<a:p>").find(|p| p.contains("One")).unwrap();
+    assert!(paragraph.starts_with("<a:pPr>"), "{paragraph}");
+    // The body is 360pt wide, from 20pt; PowerPoint insets text 7.2pt.
+    let [left, _, width, _] = frame(shape(&one, "One"));
+    close(left, 20.0 - 7.2);
+    close(width, 360.0 + 14.4);
+    let nested = "- One #pill[boxed] item\n  - Two\n  - Three\n  - Four\n  - Five";
+    let set = slide(
+        "list { columns: 2; column-gap: 20pt; }\nlist list { columns: 1; }\n",
+        nested,
+    );
+    let [left, _, width, _] = frame(shape(&set, "One"));
+    // The list's own padding, 1.5em, is outside its columns.
+    close(left, 20.0 + 16.5 - 7.2);
+    close(width, 360.0 - 16.5 + 14.4);
+}
+
 #[test]
 fn a_split_slide_keeps_the_boxes_whose_text_stays() {
     let mut text = String::from("  = Title\n\n  #card[Inside]\n\n");
@@ -1439,6 +1525,65 @@ fn text_starts_on_the_edges_of_a_declared_layouts_areas() {
     }
 }
 
+/// Where the title's area touches the body's, the title keeps its
+/// placeholder though a step moves the body down, and one at the slide's
+/// top edge that must end higher keeps its top (#1903).
+#[test]
+fn a_title_keeps_its_place_above_a_touching_body() {
+    let title = |area: &str, body: &str, text: &str| {
+        let styles = format!(
+            "slide-layout \"D\" {{ title: {area}; body: {body}; }}\nslide {{ slide-layout: \"D\"; }}\n"
+        );
+        let text = format!("  = Title\n\n{text}");
+        let slides = slides(&world(&styles, &text));
+        let titles = slides.iter().map(|s| shape(s, "Title").to_owned());
+        titles.collect::<Vec<_>>()
+    };
+    let stepped = "  First\n\n  #draw(width: 60pt)[\n    #shape(rect((0, 0), (4, 1)))\n    \
+                   #only(\"2-\")[#shape(rect((1, 0), (2, 1)))]\n  ]\n\n  Below\n";
+    let own = title("area(5%, 5%, 90%, 20%)", "area(5%, 25%, 90%, 65%)", stepped);
+    assert!(own.iter().all(|t| t.contains("<p:spPr/>")), "{own:?}");
+    let own = title("area(0%, 0%, 100%, 40%)", "area(5%, 40%, 90%, 50%)", TABLE);
+    let [_, top, ..] = frame(&own[0]);
+    assert!((top + 3.6).abs() < 0.1, "{top}");
+}
+
+/// Text in columns narrower than its area keeps the width of its set where
+/// boxes stand on its lines, though it starts where the area does (#1903).
+#[test]
+fn columns_narrower_than_their_area_are_divided_as_layout_divides_them() {
+    let width = |end: &str| {
+        // Padded so that PowerPoint's first line, which has layout's
+        // spacing, starts at the top of the area.
+        let styles = format!(
+            "card.two {{ columns: 2; column-gap: 20pt; padding: 5.4pt {end} 0pt 0pt; }}\n\
+             card.box {{ background: #fff4d6; }}\n"
+        );
+        let text = "  = Title\n\n  #card(class: \"two\")[\n    #card(class: \"box\")[Alpha]\n\n    Another paragraph.\n\n    \
+                    A third one.\n\n    The last.\n  ]\n";
+        let mut world = World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+             lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+             [components]\nmulticol = {}\n\n[variants.a]\ntargets = [\"pptx\"]\n",
+        )
+        .unwrap();
+        world
+            .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
+            .unwrap();
+        world
+            .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
+            .unwrap();
+        let slide = slides(&world).remove(0);
+        let body = shape(&slide, "Alpha").to_owned();
+        assert!(body.contains("numCol=\"2\""), "{body}");
+        body
+    };
+    assert!(width("0pt").contains("<p:spPr/>"), "{}", width("0pt"));
+    let [x, _, across, _] = frame(&width("60pt"));
+    assert!((x - 12.8).abs() < 0.1, "{x}");
+    assert!((across - (300.0 + 14.4)).abs() < 1.1, "{across}");
+}
+
 /// In a deck that declares no layout, text starts and ends across the slide
 /// at the margins of the page layout sets it on, where what layout places
 /// does, on each of its masters (#1812).
@@ -1758,4 +1903,54 @@ fn images_that_take_turns_keep_their_alignment() {
             assert!((place - at).abs() < 4.0, "{align}: {images:?}");
         }
     }
+}
+
+#[test]
+fn a_drawings_formula_label_stands_clear_of_its_arrow() {
+    // PowerPoint sets a formula lower in its box the taller it is, so that
+    // the arrow ran through the 2 of `F / 2` (D-1912-1, #1912): an exact
+    // line places its baseline, three quarters down.
+    let world = world(
+        "draw { export-as: native; }\narrow.under { label-side: below; }\n",
+        "#draw(width: 13cm, alt: \"A force\")[\
+         #arrow((0, 0), (4, 0), label: $F / 2$)\
+         #arrow((5, 0), (9, 0), label: [half])\
+         #arrow((10, 0), (14, 0), label: $F / 2$, class: \"under\")\
+         #arrow((15, 0), (19, 0), label: $sqrt(l / g)$, class: \"under\")\
+         #arrow((20, 0), (24, 0), label: $sqrt(l / g)$)\
+         ]",
+    );
+    let slide = &slides(&world)[0];
+    let slide = &slide[..slide.find("<mc:Fallback>").expect(slide)];
+    let number = |text: &str, key: &str| -> f64 {
+        let at = text.find(key).expect(text) + key.len();
+        let rest = &text[at..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let arrow = slide.split("name=\"arrow\"").nth(1).expect(slide);
+    let arrow = number(arrow, " y=\"") / 12_700.0;
+    let labels: Vec<&str> = slide.split("txBox=\"1\"").skip(1).collect();
+    assert_eq!(labels.len(), 5, "{slide}");
+    let baseline = |label: &str| {
+        let line = number(label, "<a:lnSpc><a:spcPts val=\"") / 100.0;
+        // 1.2 times the size is PowerPoint's own spacing, not exact.
+        assert!((line - 13.2).abs() > 0.4, "{line}");
+        number(label, " y=\"") / 12_700.0 + 0.75 * line
+    };
+    // In real PowerPoint the fraction stands 0.07 of its size higher, and
+    // its denominator's baseline half its size lower than the fraction's.
+    let foot = baseline(labels[0]) - 0.07 * 11.0 + 0.5 * 11.0;
+    assert!(foot < arrow - 2.0 && foot > arrow - 4.0, "{foot} {arrow}");
+    // Under its arrow, its numerator's baseline is 0.59 of its size higher
+    // and the F 0.5 tall.
+    let top = baseline(labels[2]) - (0.07 + 0.59 + 0.5) * 11.0;
+    assert!(top > arrow + 1.0 && top < arrow + 5.0, "{top} {arrow}");
+    // Under its arrow, a root over a fraction touched it: it stands 3pt
+    // lower than Folio's, whose baseline is 16pt below the arrow. Above it,
+    // it stays 10.3pt above.
+    let root = |label: &str| baseline(label) - 0.07 * 11.0 - arrow;
+    assert!((root(labels[3]) - 19.1).abs() < 0.7, "{}", root(labels[3]));
+    assert!((root(labels[4]) + 10.3).abs() < 0.7, "{}", root(labels[4]));
+    let text = baseline(labels[1]);
+    assert!(text < arrow - 3.0 && text > arrow - 9.0, "{text} {arrow}");
 }
