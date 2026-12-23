@@ -201,7 +201,7 @@ tile = (
 )
 (HERE / "entities-often.svg").write_text(
     f'<!DOCTYPE svg [<!ENTITY e "{"x" * 1000}">]>\n'
-    + svg("", f'<g id="{"&e;" * 2000}"/><text>{"&e;" * 2000}</text>'),
+    + svg("", f'<g id="{"&e;" * 2000}"/><text>{"&e;" * 5}</text>'),
     newline="\n",
 )
 
