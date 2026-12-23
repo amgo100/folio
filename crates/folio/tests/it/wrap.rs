@@ -615,3 +615,40 @@ fn a_figure_that_starts_a_page_leaves_room_for_a_line() {
         );
     }
 }
+
+#[test]
+fn a_figure_that_starts_a_page_leaves_room_beside_a_float_at_its_top() {
+    let picture = "#image(\"box-20.svg\", alt: \"A box\", width: 100%)";
+    let wide = format!("- #figure[{picture}][Capwide] {}\n", prose("Item", 30));
+    let top = figure("top", 40.0, "Captop");
+    let text = format!("{}{top}\n\n{wide}", prose("Opening", 40));
+    let style = "figure.top { placement: top; }\nlist { break-before: page; }\n";
+    for margin in 10..100 {
+        let margin = f64::from(margin);
+        let world = world(
+            &format!("page {{ margin-bottom: {margin}mm; }}\n{style}"),
+            &text,
+        );
+        let codes = codes(&world);
+        let has = |code: &str| codes.iter().any(|c| c == code);
+        assert!(
+            has("wrap-moved") || !has("page-overflow"),
+            "{margin}: {codes:?}"
+        );
+    }
+}
+
+#[test]
+fn a_second_figure_is_level_with_the_first_line_as_it_shows() {
+    // At full width the first line holds a tall fraction.
+    let text = format!(
+        "{} {} Start with some words before the fraction $display((a/b)/(c/d))$ {}\n",
+        figure("left", 20.0, "Capleft"),
+        figure("right", 20.0, "Capright"),
+        prose("after", 40)
+    );
+    let pages = pages(&world("", &text));
+    let (_, left) = find(&pages, "Capleft");
+    let (_, right) = find(&pages, "Capright");
+    close(left.y.to_pt(), right.y.to_pt());
+}

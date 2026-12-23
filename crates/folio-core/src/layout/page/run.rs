@@ -2552,32 +2552,49 @@ fn beside_first_line<'a>(
     space: Abs,
     bleeds: &[Exclusion],
 ) -> bool {
+    // Level with its first line as the floats before it leave it.
     run.set_lines(k, whole);
+    clear_floats(run, k, y, &around(floats, bleeds));
     let first = line_at(run, k, 0, *y);
     let slot = run.leaves[k].line.as_ref().map(|(info, _)| info.slot);
+    let room = space - floats.top - floats.bottom;
     let placed = first.zip(slot).is_some_and(|(first, slot)| {
-        let (top, foot) = (first.top, first.foot);
         // A page takes its first line, so the float must leave room for it,
         // beside it or below it.
         let fits = |floats: &[Exclusion]| {
             let all: Vec<_> = floats.iter().chain(bleeds).copied().collect();
-            k > run.fixed
-                || free(slot, &all, top, foot, true).is_some()
-                || (below(&all, top, foot) + foot - top).to_pt() <= space.to_pt() + EPSILON
+            let (mut top, height) = (first.top, first.foot - first.top);
+            for _ in 0..=all.len() {
+                if k > run.fixed || free(slot, &all, top, top + height, true).is_some() {
+                    break;
+                }
+                top = below(&all, top, top + height);
+            }
+            k > run.fixed || (top + height).to_pt() <= room.to_pt() + EPSILON
         };
         floats
             .beside(rules, &first, *y, space, bleeds, &fits)
             .is_some()
     });
-    // Below one float the paragraph may meet another.
-    for _ in 0..=floats.len() + bleeds.len() {
-        let moved = run.wrap(k, *y, &around(floats, bleeds), true);
+    if placed {
+        run.set_lines(k, whole);
+        clear_floats(run, k, y, &around(floats, bleeds));
+    }
+    placed
+}
+
+/// Breaks the paragraph at leaf `k`, whose top is `y` below the top of the
+/// body, around `exclusions`, moving it below those its first line has no
+/// room beside, and `y` with it.
+fn clear_floats(run: &mut Run<'_>, k: usize, y: &mut Abs, exclusions: &[Exclusion]) {
+    // Below one the paragraph may meet another.
+    for _ in 0..=exclusions.len() {
+        let moved = run.wrap(k, *y, exclusions, true);
         if moved == Abs::zero() {
             break;
         }
         *y += moved;
     }
-    placed
 }
 
 /// The line of `info` that holds the anchor at `at` in its text. A float
