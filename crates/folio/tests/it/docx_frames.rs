@@ -1361,3 +1361,32 @@ fn only_the_first_line_over_ruled_ones_is_moved() {
         }
     }
 }
+
+#[test]
+fn a_frame_in_a_table_s_cell_is_drawn_inside_it() {
+    // #1884: the sides 2pt closer to the text in a cell than outside one,
+    // and the text where it was.
+    let world = world(
+        "paragraph { space-before: 0pt; space-after: 0pt; }\n\
+         outer { border: 0.5pt solid #112233; padding: 5pt; }\n\
+         inner { border: 0.5pt solid #112233; padding: 1pt; }\n",
+        "#outer[Outside.]\n\n#grid(column-tracks: (1fr,))[\n\
+         #cell[#outer[Inside.]]\n#cell[#inner[Tight.]]\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let sides = |text: &str, space: u32, indent: u32| {
+        let (_, style) = paragraph(&document, &styles, text);
+        for side in ["left", "right"] {
+            let border = format!(
+                r#"<w:{side} w:val="single" w:sz="4" w:space="{space}" w:color="112233"/>"#
+            );
+            assert!(style.contains(&border), "{text} {border}: {style}");
+        }
+        let indents = format!(r#"<w:ind w:left="{indent}" w:right="{indent}"/>"#);
+        assert!(style.contains(&indents), "{text} {indents}: {style}");
+    };
+    sides("Outside.", 5, 110);
+    sides("Inside.", 3, 110);
+    // Padding of less than 2pt has the rest from the indents.
+    sides("Tight.", 0, 50);
+}

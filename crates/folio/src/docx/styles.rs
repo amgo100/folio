@@ -940,6 +940,9 @@ pub(super) struct FrameEdges {
     /// Whether it stands [`SHIFT`] further in from the end than the frame
     /// before it, which looks the same: Word would join the two.
     shifted: bool,
+    /// Whether it is in a table's cell or a text box, past whose edge Word
+    /// draws nothing ([`ParagraphBorders::in_cell`]).
+    in_cell: bool,
 }
 
 /// How much further in from the end a frame stands that follows one with
@@ -985,6 +988,10 @@ impl FrameEdges {
     pub(super) fn around(&self, borders: ParagraphBorders, fill: Option<Rgb>) -> ParagraphBorders {
         let most = borders.most_space();
         let bottom = widened(borders.bottom, fill, self.below, most).0;
+        let borders = match self.in_cell {
+            true => borders.in_cell(),
+            false => borders,
+        };
         ParagraphBorders {
             top: widened(borders.top, fill, self.above + self.raised, most).0,
             bottom: bottom.map(|side| FrameSide {
@@ -1481,7 +1488,10 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
                     key: &block.key,
                     paragraphs: Vec::new(),
                     frame,
-                    edges: FrameEdges::default(),
+                    edges: FrameEdges {
+                        in_cell: flow.cell != 0,
+                        ..FrameEdges::default()
+                    },
                     after,
                 });
                 runs.len() - 1

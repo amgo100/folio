@@ -364,6 +364,13 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 - **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
 - **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
 
+### Side borders of frames in table cells (§11.2, #1884)
+
+Word 16.0 build 20527 on Windows 11, measured on 23 December 2026 in the PDFs Word exported on 22 and 23 December from the corpora `acceptance` and `fitted` and hand-made documents of framed paragraphs:
+
+- **Word draws a paragraph's side borders 1.5pt further out** than their `w:space` and width say: the outer edges of borders 0.25, 0.75 and 2pt wide, 2, 6 and 8pt from the text, all stand 1.4 to 1.5pt outside the indent less both.
+- **A table cell cuts them off.** In the acceptance mark scheme the cell ends at 538.6 and the answers' right border runs from 539.6 to 540.1, so it is in the PDF but not seen. A left border at the cell's edge is lost in the same way (`fitted`). LibreOffice draws both.
+
 ### Dashed and dotted paragraph borders (§11.2, #1761): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document of paragraphs ruled below and framed, 0.5 to 6pt wide, exported as PDF and measured. In widths of the line, the same at every width and on every side:
