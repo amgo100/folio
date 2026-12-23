@@ -364,6 +364,7 @@ impl Entry {
         let same = self.body == page.body
             && self.state.line == state.line
             && self.state.width == state.width
+            && self.state.start == state.start
             && self.state.band == state.band
             && self.state.container == state.container
             && self.state.slots == state.slots

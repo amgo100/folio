@@ -1154,6 +1154,31 @@ impl ParagraphInfo {
         (self.broken_at(body, width, self.style, caches), true)
     }
 
+    /// The rest of the paragraph, from byte `start` of its text, where a
+    /// line of it starts, broken as [`Self::at_width`] breaks the whole: its
+    /// first line has no indent and no hanging markers (SPEC §7.8,
+    /// D-1967-1).
+    pub(super) fn rest_at(
+        self: &Arc<Self>,
+        start: usize,
+        body: Abs,
+        width: Abs,
+        caches: Caches<'_>,
+    ) -> Arc<Self> {
+        let style = ParagraphStyle {
+            from: Some(start),
+            indent: Abs::zero(),
+            hang: None,
+            ..self.style
+        };
+        let rest = Arc::new(Self {
+            style,
+            indent: Abs::zero(),
+            ..(**self).clone()
+        });
+        rest.broken_at(body, width, style, caches)
+    }
+
     /// The paragraph as [`Self::at_width`] gives it, set a line longer
     /// where its spaces stretch far enough for that
     /// ([`ParagraphStyle::looser`]).

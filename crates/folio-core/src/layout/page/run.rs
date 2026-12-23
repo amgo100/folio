@@ -650,6 +650,9 @@ pub(in crate::layout) struct Run<'a> {
     pub(super) page: &'a PageRequest<'a>,
     /// The flow: the body's, or a note's.
     pub(in crate::layout) flow: &'a Flow,
+    /// The width of the body the flow was built for ([`PageRequest::body`],
+    /// [`Note::body`]).
+    pub(super) body: Abs,
     /// Whether it is the body's flow, whose lines the test hook of
     /// [`Regions::reserve`](super::Regions::reserve) reserves space for.
     main: bool,
@@ -692,6 +695,9 @@ pub(in crate::layout) struct Run<'a> {
     /// The slots of the lines of a paragraph wrapped around a float on the
     /// page before, which the run starts inside (SPEC §7.7).
     resume: EcoVec<LineSlot>,
+    /// For the paragraph the run starts inside, the byte of its text that
+    /// its lines start at and the width they were broken at ([`State`]).
+    inside: (usize, Abs),
     /// The first leaf of the blocks read since the last line that snapped
     /// to the baseline grid that snap as a whole, with where their excess
     /// goes (SPEC §7.3).
@@ -735,6 +741,27 @@ impl<'a> Run<'a> {
         state: State,
         main: bool,
     ) -> Self {
+        Self::built_for(page, flow, page.body, state, main)
+    }
+
+    /// The leaves of footnote `note` from `state` on, on `page`, whose body
+    /// may be of another width than the one the note is anchored on.
+    pub(in crate::layout) fn of_note(
+        page: &'a PageRequest<'a>,
+        note: &'a Note,
+        state: State,
+    ) -> Self {
+        Self::built_for(page, &note.flow, note.body, state, false)
+    }
+
+    /// [`Self::new`] for a flow built for a body `body` wide.
+    fn built_for(
+        page: &'a PageRequest<'a>,
+        flow: &'a Flow,
+        body: Abs,
+        state: State,
+        main: bool,
+    ) -> Self {
         let lead = match flow.items.get(state.item) {
             Some(item) if main && state.line == 0 => lead(item, &state),
             _ => Abs::zero(),
@@ -743,6 +770,7 @@ impl<'a> Run<'a> {
             page,
             lead,
             flow,
+            body,
             main,
             leaves: Vec::new(),
             dropped: Vec::new(),
@@ -758,6 +786,7 @@ impl<'a> Run<'a> {
             none: Boundary::default(),
             bleeds: Vec::new(),
             resume: EcoVec::new(),
+            inside: (state.start, state.width),
             unextended: Vec::new(),
             snap_block: None,
             snap_line: None,
@@ -933,8 +962,8 @@ impl<'a> Run<'a> {
             region: page.region,
             state: State::START,
             queue: &[],
-            width: page.body,
-            body: page.body,
+            width: self.body,
+            body: self.body,
             reserve: None,
             floats: &[],
             limits: page.limits,
@@ -1460,10 +1489,10 @@ impl<'a> Run<'a> {
             },
             Some(leaf) => {
                 let line = leaf.line.as_ref().map_or(0, |(_, line)| *line);
-                let width = if line == 0 {
-                    Abs::zero()
+                let (start, width) = if line == 0 {
+                    (0, Abs::zero())
                 } else if leaf.item == from.item && from.line > 0 {
-                    from.width
+                    self.inside
                 } else {
                     // The paragraph keeps its extent, and the width its
                     // block has on this page, on the next (#1649).
@@ -1473,7 +1502,7 @@ impl<'a> Run<'a> {
                     } else {
                         Reach::default()
                     };
-                    self.page.body + self.placing(leaf.item, reach).dw()
+                    (0, self.body + self.placing(leaf.item, reach).dw())
                 };
                 // A paragraph wrapped around a float keeps the breaks of its
                 // lines in their slots (SPEC §7.7).
@@ -1485,6 +1514,7 @@ impl<'a> Run<'a> {
                     item: leaf.item,
                     line,
                     width,
+                    start,
                     band: EcoVec::new(),
                     container: None,
                     slots,
@@ -1497,20 +1527,26 @@ impl<'a> Run<'a> {
 
     /// Starts the leaves read with the line of `mark`, the mark of a
     /// continued footnote (SPEC §7.8): inside the blocks the first leaf
-    /// starts in, a leading above it.
+    /// starts in, a leading above it, and as wide as the page sets it.
     pub(in crate::layout) fn prepend(&mut self, mark: &Arc<ParagraphInfo>) {
+        let Some(item) = self.leaves.first().map(|first| first.item) else {
+            return;
+        };
+        let at = self.placing(item, Reach::default());
+        let width = self.body + at.dw();
+        let mark = mark.at_width(self.body, width, self.page.caches).0;
+        let mark = shifted(mark, -at.dx());
         let Some(first) = self.leaves.first_mut() else {
             return;
         };
         let before = std::mem::take(&mut first.before);
         first.before.parts.push(Part::Lead(mark.leading));
-        let item = first.item;
         self.leaves.insert(
             0,
             Placed {
                 before,
                 item,
-                line: Some((mark.clone(), 0)),
+                line: Some((mark, 0)),
                 object: None,
                 rebroken: false,
                 piece: None,
@@ -1549,7 +1585,7 @@ impl<'a> Run<'a> {
         let page = self.page;
         let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
         let stack = self.flow.items[k].stack.iter().map(|(b, _)| b);
-        Placing::of(stack, page.width - page.body, reach, covers).1
+        Placing::of(stack, page.width - self.body, reach, covers).1
     }
 
     /// Adds the leaves of leaf `k` of the flow, from line `from` of its
@@ -1561,11 +1597,8 @@ impl<'a> Run<'a> {
         let page = self.page;
         let item = &self.flow.items[k];
         let at = self.placing(k, reach);
-        let width = if from == 0 {
-            page.body + at.dw()
-        } else {
-            width
-        };
+        let own = self.body + at.dw();
+        let width = if from == 0 { own } else { width };
         let shift = at.dx();
         // Where the region is to be taller, by a space or a line (SPEC
         // §3.3).
@@ -1604,14 +1637,15 @@ impl<'a> Run<'a> {
                 });
             }
             Leaf::Box(object) => {
-                let body = page.body;
+                let body = self.body;
                 self.leaves.push(Placed {
                     object: Some(BlockObject::at_width(object, body, width)),
                     ..empty(start)
                 });
             }
             Leaf::Paragraph(info) => {
-                let body = page.body;
+                let body = self.body;
+                let mut first = from;
                 // A paragraph wrapped on the page before keeps its breaks.
                 let (paragraph, rebroken) = if from > 0 && !self.resume.is_empty() {
                     // Its lines on this page keep their widths, and so their
@@ -1632,6 +1666,9 @@ impl<'a> Run<'a> {
                         })
                         .collect();
                     (info.with_slots(&slots, page.caches), true)
+                } else if let Some((rest, line)) = self.rest(info, from, own) {
+                    first = line;
+                    (shifted(rest, -shift), true)
                 } else if taller == Some(Taller::Paragraph(k)) {
                     let paragraph = info.looser_at(body, width, page.caches);
                     (shifted(paragraph, -shift), true)
@@ -1652,8 +1689,14 @@ impl<'a> Run<'a> {
                     self.leaves.push(empty(start));
                     return;
                 }
-                for line in from..paragraph.layout.lines.len() {
-                    let before = if line == 0 {
+                for line in first..paragraph.layout.lines.len() {
+                    let before = if line == 0 && from > 0 {
+                        // The rest of a paragraph, inside its blocks.
+                        Boundary {
+                            parts: EcoVec::from([Part::Lead(paragraph.leading)]),
+                            ..Boundary::default()
+                        }
+                    } else if line == 0 {
                         start.clone()
                     } else {
                         item.between(&paragraph, line)
@@ -1674,6 +1717,41 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The rest of paragraph `info` of a footnote that continues from the
+    /// page before at line `from` of its lines there, set `width` wide here,
+    /// with the first of its lines on this page: broken again from the
+    /// character that page ended before where the width is another one, or
+    /// as it was broken again on an earlier page (SPEC §7.8, D-1967-1).
+    /// `None` where the lines are those of the whole paragraph at one width.
+    fn rest(
+        &mut self,
+        info: &Arc<ParagraphInfo>,
+        from: usize,
+        width: Abs,
+    ) -> Option<(Arc<ParagraphInfo>, usize)> {
+        // The body's paragraphs keep the breaks they start with (§7.1), and
+        // so do those of cells, whose width never changes.
+        if self.main || from == 0 {
+            return None;
+        }
+        let (body, caches) = (self.body, self.page.caches);
+        let (start, before) = self.inside;
+        if start == 0 && before == width {
+            return None;
+        }
+        let there = match start {
+            0 => info.at_width(body, before, caches).0,
+            _ => info.rest_at(start, body, before, caches),
+        };
+        let line = there.layout.lines.get(from)?;
+        if before == width {
+            return Some((there, from));
+        }
+        let start = line.range.start;
+        self.inside = (start, width);
+        Some((info.rest_at(start, body, width, caches), 0))
+    }
+
     /// Blank line `object` of a space, leaf `k` of the flow, as tall as
     /// what lies over the space leaves it on this page (SPEC §6.3).
     fn spare(&self, k: usize, object: &Arc<BlockObject>) -> Arc<BlockObject> {
@@ -1688,18 +1766,18 @@ impl<'a> Run<'a> {
                 false => Reach::default(),
             };
             let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
-            let placing = Placing::of(blocks, page.width - page.body, reach, covers).1;
-            let width = page.body + placing.dw();
+            let placing = Placing::of(blocks, page.width - self.body, reach, covers).1;
+            let width = self.body + placing.dw();
             match leaf {
                 Leaf::Paragraph(info) => {
-                    let info = info.at_width(page.body, width, page.caches).0;
+                    let info = info.at_width(self.body, width, page.caches).0;
                     leaf_height(&Leaf::Paragraph(info))
                 }
                 Leaf::Box(object) if object.spare.is_some() => {
                     let item = (k - spare.index).saturating_sub(back);
                     self.spare(item, object).size.height
                 }
-                Leaf::Box(object) => BlockObject::at_width(object, page.body, width).size.height,
+                Leaf::Box(object) => BlockObject::at_width(object, self.body, width).size.height,
                 Leaf::Container(leaf) => {
                     // As tall as its parts on this page and those before.
                     let item = (k - spare.index).saturating_sub(back);

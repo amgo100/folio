@@ -871,3 +871,261 @@ fn a_declared_note_inside_a_footnote_warns_as_a_margin_note() {
         "{diags:?}"
     );
 }
+
+/// Masters beside the default one: `wide`, a landscape page with a body of
+/// 146mm, and `slim`, with a body of 46mm. A section takes the master of
+/// its class.
+const MASTERS: &str = "page.wide { page-size: 170mm 70mm; }\n\
+                       page.slim { page-size: 70mm 148mm; }\n\
+                       section.wide { break-before: page(wide); }\n\
+                       section.slim { break-before: page(slim); }\n\
+                       section.plain { break-before: page(default); }\n";
+
+/// A document whose first page, of the first of `classes`, anchors a
+/// footnote that holds `note`, with a page of each class after it.
+fn across(classes: &[&str], style: &str, note: &str) -> World {
+    let mut source = String::new();
+    for (i, class) in classes.iter().enumerate() {
+        let note = match i {
+            0 => format!("#footnote[{note}]"),
+            _ => String::new(),
+        };
+        source.push_str(&format!(
+            "#section(class: \"{class}\")[\nBody{note} here.\n]\n\n"
+        ));
+    }
+    let mut world = world(&format!("{MASTERS}{style}"), &source);
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>"#;
+    world.set_file("box.svg", svg.as_bytes().to_vec()).unwrap();
+    world
+}
+
+/// The part of a footnote on a page.
+struct NotePart {
+    /// The width of the page's body.
+    width: f64,
+    /// Its lines, each by where it starts and ends, from the left of the
+    /// body, and its text.
+    lines: Vec<(f64, f64, String)>,
+}
+
+/// The parts of the footnote at `location`, one for each page it is on.
+fn parts(pages: &Pages, location: Location) -> Vec<NotePart> {
+    fn walk(
+        fragment: &Fragment,
+        at: folio::Point,
+        location: Location,
+        inside: bool,
+        out: &mut Vec<(folio::Point, f64, String)>,
+    ) {
+        for (pos, item) in &fragment.items {
+            let pos = folio::Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => {
+                    let inside = inside || group.location() == location;
+                    walk(group, pos, location, inside, out);
+                }
+                FragmentItem::Text(run) if inside => {
+                    let width: f64 = run
+                        .glyphs
+                        .iter()
+                        .map(|g| g.x_advance.at(run.size).to_pt())
+                        .sum();
+                    out.push((pos, pos.x.to_pt() + width, run.text.to_string()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    for page in &pages.pages {
+        let mut found = Vec::new();
+        let at = folio::Point::new(-page.master.body.origin.x, folio::Abs::zero());
+        walk(&page.fragment, at, location, false, &mut found);
+        let mut lines: Vec<(f64, f64, f64, String)> = Vec::new();
+        for (at, end, text) in found {
+            match lines.last_mut() {
+                Some(line) if (line.0 - at.y.to_pt()).abs() < 0.01 => {
+                    line.1 = line.1.min(at.x.to_pt());
+                    line.2 = line.2.max(end);
+                    line.3.push_str(&text);
+                }
+                _ => lines.push((at.y.to_pt(), at.x.to_pt(), end, text)),
+            }
+        }
+        if !lines.is_empty() {
+            parts.push(NotePart {
+                width: page.master.body.size.width.to_pt(),
+                lines: lines
+                    .into_iter()
+                    .map(|(_, x, end, t)| (x, end, t))
+                    .collect(),
+            });
+        }
+    }
+    parts
+}
+
+/// The letters and digits of a note's `parts`, without the marks that
+/// start all but the first.
+fn letters(parts: &[NotePart]) -> String {
+    let mut out = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        for (n, (.., text)) in part.lines.iter().enumerate() {
+            if i > 0 && n == 0 {
+                assert!(["(cont.)", "(cd.)"].contains(&text.as_str()), "{text:?}");
+                continue;
+            }
+            out.extend(text.chars().filter(|c| c.is_alphanumeric()));
+        }
+    }
+    out
+}
+
+/// The masters of the pages a note takes in the tests below.
+const ROUTES: &[&[&str]] = &[
+    &["wide", "plain"],
+    &["plain", "wide"],
+    &["wide", "slim", "plain", "plain"],
+    &["wide", "slim", "wide", "wide"],
+    &["slim", "wide", "slim", "slim"],
+];
+
+/// The letters and digits of `text`.
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// Checks that a footnote that holds `note` shows `expected` across the
+/// pages of each route, each part inside its page's body, and that it takes
+/// more than one page on every one.
+#[track_caller]
+fn whole(style: &str, note: &str, expected: &str) {
+    for classes in ROUTES {
+        let world = across(classes, style, note);
+        let parts = parts(&pages(&world), text(&world).notes[0].location);
+        let mut widths: Vec<f64> = parts.iter().map(|p| p.width).collect();
+        widths.dedup();
+        assert!(widths.len() > 1, "{classes:?}: {widths:?}");
+        assert_eq!(
+            letters(&parts),
+            format!("1{}", plain(expected)),
+            "{classes:?}"
+        );
+        for part in &parts {
+            let widest = part
+                .lines
+                .iter()
+                .map(|(_, end, _)| *end)
+                .fold(0.0, f64::max);
+            // Punctuation may hang into the margin.
+            assert!(
+                widest <= part.width + 3.0,
+                "{classes:?}: {widest} in {}",
+                part.width
+            );
+        }
+    }
+}
+
+#[test]
+fn a_note_continued_on_a_page_of_another_master_keeps_its_text() {
+    // #1967: its paragraph was broken at one width and continued at a line
+    // counted at another.
+    for words in [330, 420, 700] {
+        let note = prose(3, words);
+        whole("", &note, &note);
+        whole("footnote { justify: true; indent: 20pt; }\n", &note, &note);
+    }
+    // Each part fills the lines of its own page.
+    for classes in ROUTES {
+        let world = across(classes, "", &prose(3, 700));
+        for part in parts(&pages(&world), text(&world).notes[0].location) {
+            let widest = part
+                .lines
+                .iter()
+                .map(|(_, end, _)| *end)
+                .fold(0.0, f64::max);
+            assert!(
+                part.lines.len() < 5 || widest > part.width * 0.85,
+                "{classes:?}: {widest} in {}",
+                part.width
+            );
+        }
+    }
+}
+
+#[test]
+fn a_note_of_many_blocks_continued_on_another_master_keeps_them_all() {
+    let (a, b, c) = (prose(3, 130), prose(4, 130), prose(5, 160));
+    // Paragraphs, in several of which a page may end.
+    whole("", &format!("{a}\n\n{b}\n\n{c}"), &format!("{a}{b}{c}"));
+    whole(
+        "page { footnote-grid: 11pt; }\n",
+        &format!("{a}\n\n{b}\n\n{c}"),
+        &format!("{a}{b}{c}"),
+    );
+    whole(
+        "page { counter-reset: footnote; }\n",
+        &format!("{a}\n\n{b}\n\n{c}"),
+        &format!("{a}{b}{c}"),
+    );
+    // Items, whose markers hang before their first lines.
+    whole(
+        "list-item { marker-position: hanging; }\n",
+        &format!("Items:\n- {a}\n- {b}\n  - {c}\n\nEnd."),
+        &format!("Items{a}{b}{c}End"),
+    );
+    // What is not text, and is set whole.
+    whole(
+        "",
+        &format!(
+            "{a}\n\n$ 1 + 2 = 3 $\n\n{b}\n\n#image(\"box.svg\", width: 40%, alt: \"A box.\")\n\n\
+             #grid(column-tracks: (auto, auto))[\n| one | two |\n| three | four |\n]\n\n{c}"
+        ),
+        &format!("{a}123{b}onetwothreefour{c}"),
+    );
+}
+
+#[test]
+fn a_note_continued_inside_a_word_goes_on_with_the_rest_of_it() {
+    // Words that break at hyphens, inserted ones and, in Polish, those a
+    // line repeats at its start.
+    let english = "electromagnetism thermodynamics interference ".repeat(60);
+    let polish = "biało-czerwony fizyczno-chemiczny północno-wschodni ".repeat(45);
+    let justified = "footnote { justify: true; hyphenate: true; }\n";
+    whole(justified, &english, &english);
+    let style = format!("doc {{ lang: \"pl\"; }}\n{justified}");
+    whole(&style, &polish, &polish);
+}
+
+#[test]
+fn a_continued_note_is_broken_as_its_page_is_wide() {
+    // The rest of a note is set as its text is set alone at that width: its
+    // breaks are those of a paragraph that starts where the page before
+    // ended, without the indent of its own first line.
+    let note = prose(3, 500);
+    let world = across(
+        &["wide", "slim", "slim"],
+        "footnote { indent: 20pt; }\n",
+        &note,
+    );
+    let found = parts(&pages(&world), text(&world).notes[0].location);
+    let rest = &found[1].lines[1..];
+    assert!(rest.iter().all(|(x, ..)| x.abs() < 1.0), "{rest:?}");
+    assert!(found[0].lines[0].0 > 19.0, "{:?}", found[0].lines[0]);
+}
+
+#[test]
+fn a_row_of_a_table_in_a_continued_note_keeps_its_lines() {
+    // A row that a page breaks goes on in the lines it was broken into,
+    // whatever the width of the next page: its columns keep their widths.
+    let text = prose(3, 500);
+    for classes in [["wide", "plain"], ["plain", "wide"]] {
+        let note = format!("#grid(column-tracks: (60mm,))[\n#cell[{text}]\n]");
+        let world = across(&classes, "grid { row-breakable: true; }\n", &note);
+        let parts = parts(&pages(&world), self::text(&world).notes[0].location);
+        assert!(parts.len() > 1, "{classes:?}");
+        assert_eq!(letters(&parts), format!("1{}", plain(&text)), "{classes:?}");
+    }
+}
