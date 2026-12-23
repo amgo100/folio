@@ -1111,6 +1111,7 @@ impl<'a> Run<'a> {
                 next.constraints.push(Constraint::UnbreakableRow(band.span));
             }
             next.penalty += item.inside.penalty;
+            next.spreads += item.inside.spreads;
             next.constraints
                 .extend(item.inside.constraints.iter().copied());
             for (c, run) in runs.iter().enumerate() {
@@ -1125,6 +1126,7 @@ impl<'a> Run<'a> {
                     if m < total[c] {
                         let b = run.boundary(m);
                         next.penalty += b.penalty;
+                        next.spreads += b.spreads;
                         next.constraints.extend(b.constraints.iter().copied());
                         // A page break a block inside a cell asks for
                         // breaks the row there, where it may break

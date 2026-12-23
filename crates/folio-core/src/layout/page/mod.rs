@@ -4745,8 +4745,6 @@ fn report(db: &dyn Db, out: &PageOut) {
                 "a page break falls inside this block despite `keep-together`",
                 "the block does not fit on one page",
             ),
-            // Reported once for the block ([`report_spreads`]).
-            Constraint::KeepOnSpread => continue,
             Constraint::Unbreakable(span) => (
                 span,
                 codes::BROKEN_UNBREAKABLE,

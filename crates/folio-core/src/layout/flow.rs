@@ -1086,11 +1086,6 @@ pub(super) enum Constraint {
     KeepWithNext(Span),
     /// It breaks a block with `keep-together`.
     KeepTogether(Span),
-    /// It breaks a block with `keep-on-spread`, which costs [`KEEP`] where
-    /// the page ends its spread and nothing elsewhere (SPEC §7.1), so the
-    /// penalty of its boundary leaves it out. The blocks that cross a
-    /// spread are reported once every page is laid out.
-    KeepOnSpread,
     /// It breaks a block with `breakable: false`.
     Unbreakable(Span),
     /// It falls between the ruled lines of a block without
@@ -1116,6 +1111,11 @@ pub(super) struct Boundary {
     pub parts: EcoVec<Part>,
     /// The cost of a break here.
     pub penalty: f64,
+    /// How many blocks with `keep-on-spread` a break here falls in: each
+    /// costs [`KEEP`] more where the page ends its spread, and nothing
+    /// elsewhere (SPEC §7.1). The blocks that cross a spread are reported
+    /// once every page is laid out.
+    pub spreads: u32,
     /// Whether a break here is forced.
     pub forced: bool,
     /// Whether a block here asks for a column break (`break-before:
@@ -1133,6 +1133,7 @@ impl Hash for Boundary {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.parts.hash(state);
         self.penalty.to_bits().hash(state);
+        self.spreads.hash(state);
         self.forced.hash(state);
         self.column.hash(state);
         self.parity.hash(state);
@@ -1232,11 +1233,10 @@ impl Boundary {
         self.walk(Walk::Through, |_, _| {})
     }
 
-    /// What a break here costs a page more than [`Self::penalty`] where the
-    /// page is the last of its spread (`keep-on-spread`, SPEC §7.1).
+    /// What a break here costs a page that is the last of its spread more
+    /// than [`Self::penalty`] (`keep-on-spread`, SPEC §7.1).
     pub(super) fn spread_penalty(&self) -> f64 {
-        let across = |c: &&Constraint| **c == Constraint::KeepOnSpread;
-        KEEP * self.constraints.iter().filter(across).count() as f64
+        KEEP * f64::from(self.spreads)
     }
 
     /// How many blocks start here.
@@ -1343,6 +1343,7 @@ impl Item {
             out.constraints.push(Constraint::Widow(paragraph.span));
         }
         out.penalty += self.inside.penalty;
+        out.spreads += self.inside.spreads;
         out.constraints
             .extend(self.inside.constraints.iter().copied());
         out
@@ -2320,6 +2321,8 @@ pub(super) struct Blank {
     solid: Abs,
     /// What a page break before it costs.
     penalty: f64,
+    /// What it costs more where a spread ends ([`Boundary::spreads`]).
+    spreads: u32,
     /// Whether a page break before it is forced.
     forced: bool,
     /// Whether a column break before it is asked for ([`Boundary::column`]).
@@ -2402,12 +2405,13 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         // of the blocks that end there, kept at the foot of a page that a
         // break there ends, those of the blocks that start, kept at the top
         // of the next, and the rest, dropped (#634).
-        let (gap, solid, top, penalty, forced, column, parity) = match i {
+        let (gap, solid, top, penalty, spreads, forced, column, parity) = match i {
             0 => (
                 Abs::zero(),
                 Abs::zero(),
                 Abs::zero(),
                 0.0,
+                0,
                 false,
                 false,
                 None,
@@ -2417,7 +2421,9 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 let bottom = b.walk(Walk::Bottom, |_, _| {});
                 let top = b.walk(Walk::Top, |_, _| {});
                 let gap = (b.gap() - bottom - top).max(Abs::zero());
-                (gap, bottom, top, b.penalty, b.forced, b.column, b.parity)
+                (
+                    gap, bottom, top, b.penalty, b.spreads, b.forced, b.column, b.parity,
+                )
             }
         };
         let from = out.len();
@@ -2431,6 +2437,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         gap,
                         solid,
                         penalty,
+                        spreads,
                         forced,
                         column,
                         parity,
@@ -2460,6 +2467,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             gap,
                             solid,
                             penalty,
+                            spreads,
                             forced,
                             column,
                             parity,
@@ -2475,6 +2483,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             gap: between.gap(),
                             solid: Abs::zero(),
                             penalty: between.penalty,
+                            spreads: between.spreads,
                             forced: false,
                             column: false,
                             parity: None,
@@ -2497,6 +2506,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         gap,
                         solid,
                         penalty,
+                        spreads,
                         forced,
                         column,
                         parity,
@@ -2514,6 +2524,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     gap,
                     solid,
                     penalty,
+                    spreads,
                     forced: forced && top == Abs::zero(),
                     column: column && top == Abs::zero(),
                     parity: if top == Abs::zero() { parity } else { None },
@@ -2531,6 +2542,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     gap,
                     solid,
                     penalty,
+                    spreads,
                     forced,
                     column,
                     parity,
@@ -2552,6 +2564,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             gap: Abs::zero(),
             solid: Abs::zero(),
             penalty: 0.0,
+            spreads: 0,
             forced: false,
             column: false,
             parity: None,
@@ -2674,6 +2687,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 }
                 before.parts.push(Part::Lead(blank.gap));
                 before.penalty = blank.penalty;
+                before.spreads = blank.spreads;
                 before.forced = blank.forced;
                 before.column = blank.column;
                 before.parity = blank.parity;
@@ -2745,6 +2759,7 @@ fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks {
                 gap: Abs::zero(),
                 solid: Abs::zero(),
                 penalty,
+                spreads: 0,
                 forced: false,
                 column: false,
                 parity: None,
@@ -5411,6 +5426,7 @@ impl Builder<'_> {
                 // Such as below the content over the space it is left of.
                 let before = &mut self.items.last_mut().expect("a leaf was added").before;
                 before.penalty += blank.penalty;
+                before.spreads += blank.spreads;
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;
@@ -5419,6 +5435,7 @@ impl Builder<'_> {
             }
             before.parts.push(Part::Lead(blank.gap));
             before.penalty += blank.penalty;
+            before.spreads += blank.spreads;
             before.forced |= blank.forced;
             before.column |= blank.column;
             before.parity = before.parity.or(blank.parity);
@@ -6408,7 +6425,7 @@ fn breaking(b: &BlockBox, out: &mut Boundary) {
         out.constraints.push(Constraint::KeepTogether(b.span));
     }
     if b.keep_on_spread {
-        out.constraints.push(Constraint::KeepOnSpread);
+        out.spreads += 1;
     }
 }
 

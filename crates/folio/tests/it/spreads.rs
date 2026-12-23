@@ -51,6 +51,14 @@ fn page_of(world: &World, start: &str) -> usize {
     at.unwrap() + 1
 }
 
+/// The page, from 1, and the baseline of the first line that starts with
+/// `start`, which stands last on its page.
+fn page_and_line(world: &World, start: &str) -> (usize, folio::Abs) {
+    let page = page_of(world, start);
+    let last = pages(world).pages[page - 1].baselines.last().copied();
+    (page, last.unwrap())
+}
+
 fn lines(name: &str, n: usize) -> String {
     (0..n).map(|i| format!("{name} {i}.\n\n")).collect()
 }
@@ -169,6 +177,27 @@ fn a_part_with_the_property_answers_for_its_own_content() {
     // And with the caption the longer of the two.
     let source = format!("#figure[Row.][{}]\n", "Caption words. ".repeat(page * 12));
     assert_eq!(crossings(&world(&sheet, &source)).len(), 1);
+}
+
+#[test]
+fn hidden_content_keeps_to_a_spread_as_shown_content_does() {
+    let page = capacity();
+    let answer = "#figure(class: \"answer\")[\nLead.\n\n#section[\n";
+    let source = format!(
+        "{}{answer}{}]\n]\n\nAfter.\n",
+        lines("Before", page / 2),
+        lines("Inside", page * 3 / 4)
+    );
+    let after = |display: &str| {
+        let style = format!("{TWO}{KEEP}figure.answer {{ display: {display}; }}\n");
+        page_and_line(&world(&style, &source), "After.")
+    };
+    assert_eq!(after("block").0, 2);
+    assert_eq!(after("block"), after("hidden"));
+    // Shown, the section is whole on page 2: the text after it stands
+    // lower there than where it breaks.
+    let plain = world(TWO, &source);
+    assert_ne!(page_and_line(&plain, "After."), after("block"));
 }
 
 #[test]
