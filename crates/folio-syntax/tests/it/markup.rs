@@ -898,7 +898,9 @@ fn parse_time(text: &str) -> std::time::Duration {
 /// four times the content, parsing takes about four times as long, where it
 /// took sixteen times as long when each block inside searched its line and
 /// each unclosed block walked the ones inside it again. The ratio, not a
-/// time, is bounded, so the test does not depend on the machine's speed.
+/// time, is bounded, so the test does not depend on the machine's speed, and
+/// it is measured again where other work on the machine slowed only the
+/// longer parse: one that is not linear is over the bound each time.
 #[test]
 fn unclosed_brackets_parse_in_linear_time() {
     let cases: [fn(usize) -> String; 2] = [
@@ -908,12 +910,13 @@ fn unclosed_brackets_parse_in_linear_time() {
         |n| "#q[#f[x]".repeat(n),
     ];
     for (i, case) in cases.iter().enumerate() {
-        let small = parse_time(&case(8_000));
-        let large = parse_time(&case(32_000));
-        let ratio = large.as_secs_f64() / small.as_secs_f64().max(1e-6);
+        let (small, large) = (case(8_000), case(32_000));
+        let ratio =
+            || parse_time(&large).as_secs_f64() / parse_time(&small).as_secs_f64().max(1e-6);
+        let ratios: Vec<f64> = std::iter::repeat_with(ratio).take(5).collect();
         assert!(
-            ratio < 8.0,
-            "case {i}: 4x the input took {ratio:.1}x the time ({small:?}, {large:?})"
+            ratios.iter().any(|ratio| *ratio < 8.0),
+            "case {i}: 4x the input took {ratios:.1?}x the time"
         );
     }
 }

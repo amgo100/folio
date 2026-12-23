@@ -561,13 +561,13 @@ fn word_keeps_a_fitted_chip_on_one_line() {
     };
     for align in ["start", "center", "end"] {
         let (from, to, left, right) = sides(align);
-        // Its padding, 6pt on each side, stays.
-        let room = body().to_pt() - left - right - 12.0;
+        // Its padding, 6pt on each side, is in the indents (D-1752-1).
+        let room = body().to_pt() - left - right;
         let wanted = (to - from) * 1.05 + 2.0;
         assert!((room - wanted).abs() < 0.2, "{align}: {room} {wanted}");
         match align {
-            "start" => assert_eq!(left, 0.0),
-            "end" => assert_eq!(right, 0.0),
+            "start" => assert_eq!(left, 6.0),
+            "end" => assert_eq!(right, 6.0),
             _ => assert!((left - right).abs() < 0.2, "{left} {right}"),
         }
     }

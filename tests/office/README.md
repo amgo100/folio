@@ -385,6 +385,15 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - LibreOffice agrees on all but the formula, whose frame it does not move.
 - **Folio's own file** (`tests/corpus/indents`), the same day: each box in one frame but for the formula's sides, the later paragraphs of list items at the place Folio's PDF gives them within 0.2pt, and first lines 14pt in, in the text, in a box and in a list item in a box.
 
+### Numbered formulas, wide numbers and padding (§11.2, #1750, #1751, #1752): confirmed
+
+Measured in Word 16.0.20527 on 22 Dec 2026 with hand-written packages.
+
+- **A formula in a numbered paragraph is inline**, with small fractions, whatever it is written as: alone as `m:oMathPara`, between tabs, or in the `#` form of a numbered equation. `m:argSz` and `m:mathPr` do not change its size. A number in a text frame (`w:framePr`) leaves the formula a display but moves its middle, and LibreOffice drops the number.
+- **A table row without borders keeps it a display**: the numbered paragraph, empty, in a cell as wide as its gutter (`w:tblInd` at the item's place, `w:vAlign` centre, no cell margins), the formula in the next, centred in that cell. The list counts on through it.
+- **A number wider than its gutter** is followed by a tab to the next default stop, half an inch on. A paragraph tab stop where the number and its space end takes the text there, at an indent and in a frame too, where the label starts with a tab of its own.
+- **Indents in a style** (`w:ind`) move its text, frames and display formulas in. A left indent in the paragraph keeps the style's right one. A table with `w:tblInd` 600 starts 30pt in.
+
 ### Line spacing in frames (§11.2, #1763): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of boxes and rules around 9.5pt Arial in lines of 18pt, exported as PDF and measured. In points, beside Folio's PDF:
