@@ -1728,7 +1728,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marR="6974630"/>
                 </a:tc>
               </a:tr>
               <a:tr h="343039">
@@ -1761,7 +1761,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marR="6974630"/>
                 </a:tc>
               </a:tr>
             </a:tbl>

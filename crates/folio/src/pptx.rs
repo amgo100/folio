@@ -6112,7 +6112,7 @@ struct Free {
 enum FreeKind {
     /// A table, with the instance of each cell that starts at a row and
     /// column, to size its tracks as layout does.
-    Table(Table, Vec<grid::TablePlace>),
+    Table(Table, grid::TableCells),
     /// A picture of an image, with the image where its box crops or
     /// rounds it, which is fitted again to the box layout gives it (#1633).
     Picture(DeckPicture, Option<Box<folio_core::text::TextImage>>),
@@ -6158,7 +6158,7 @@ impl Free {
     fn placed_at(&self) -> Vec<Location> {
         let mut out = vec![self.location];
         match &self.kind {
-            FreeKind::Table(_, cells) => out.extend(cells.iter().map(|c| c.at)),
+            FreeKind::Table(_, cells) => out.extend(cells.places.iter().map(|c| c.at)),
             FreeKind::Cells(cells) => out.extend(cells.boxes()),
             _ => {}
         }
@@ -6169,7 +6169,7 @@ impl Free {
     fn measured(&self) -> Vec<Location> {
         match &self.kind {
             FreeKind::Cells(cells) => cells.measured().collect(),
-            FreeKind::Table(_, cells) => cells.iter().flat_map(|c| c.measured()).collect(),
+            FreeKind::Table(_, cells) => cells.places.iter().flat_map(|c| c.measured()).collect(),
             FreeKind::Group(grouped) => {
                 let head = grouped.header.as_ref().and_then(|header| header.owner);
                 grouped.owners.iter().copied().chain(head).collect()
@@ -9252,6 +9252,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                right: None,
                             });
                         }
                         table_rows.push((370_840, cells));
@@ -9264,7 +9265,7 @@ impl<'a> Cx<'a> {
                                 rows: table_rows,
                                 header: *header_rows > 0,
                             },
-                            Vec::new(),
+                            grid::TableCells::default(),
                         ),
                     });
                     self.pending = pending;
@@ -10324,10 +10325,12 @@ impl<'a> Cx<'a> {
         block: &'a TextBlock,
         header_rows: usize,
         fonts: &ThemeFonts,
-    ) -> (Table, Vec<grid::TablePlace>) {
+    ) -> (Table, grid::TableCells) {
         let (cells, places, columns, row_count) = self.grid_cells(block);
         let mut grid: Vec<Vec<Option<TableCell>>> = vec![vec![None; columns]; row_count];
         let mut placed = Vec::with_capacity(cells.len());
+        // Whether a cell of the last column draws lines or a fill there.
+        let mut covered = false;
         let base = TextStyle::default();
         // A list item's marker waits for a paragraph, not a cell.
         let pending = self.pending.take();
@@ -10390,21 +10393,47 @@ impl<'a> Cx<'a> {
                     colspan: place.colspan as u32,
                     rowspan: place.rowspan as u32,
                     top: None,
+                    right: None,
                 });
             }
             // The slide's pictures that stand over it (#1797).
             let mut images = HashSet::new();
             self.cell_images(cell, true, &mut images);
             let over = images.intersection(&self.over).copied().collect();
+            let boxed =
+                folio_core::layout::BlockBox::for_office(&cell.style, self.props, cell.span);
+            let ends = col + place.colspan >= columns;
+            covered |= ends && grid::reaches(&boxed);
+            let sides = [&boxed.border.left, &boxed.border.right];
+            let borders = sides.into_iter().flatten().map(|s| s.thickness);
             placed.push(grid::TablePlace {
                 row,
                 col,
+                ends,
+                insets: borders.fold(boxed.padding.left + boxed.padding.right, |a, b| a + b),
                 at: cell.location,
                 owners: texts,
                 over,
             });
         }
         self.pending = pending;
+        let boxed = folio_core::layout::BlockBox::for_office(&block.style, self.props, block.span);
+        let rule = block
+            .style
+            .value(self.props, self.props.builtin("header-rule"))
+            .and_then(folio_core::layout::stroke);
+        let cells = grid::TableCells {
+            places: placed,
+            inset: boxed.padding.right
+                + (boxed.border.right.as_ref()).map_or(Abs::zero(), |s| s.thickness),
+            goes_on: !covered && (grid::reaches(&boxed) || (header_rows > 0 && rule.is_some())),
+            fitted: crate::office_shapes::ends_fitted(
+                self.props,
+                &block.style,
+                columns,
+                Abs::pt(1000.0),
+            ),
+        };
         let rows = grid
             .into_iter()
             .map(|cells| {
@@ -10418,6 +10447,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                right: None,
                             })
                         })
                         .collect(),
@@ -10430,7 +10460,7 @@ impl<'a> Cx<'a> {
                 rows,
                 header: header_rows > 0,
             },
-            placed,
+            cells,
         )
     }
 }
@@ -11294,8 +11324,8 @@ fn place(
             FreeKind::Table(mut table, cells) => {
                 let frame = match laid {
                     Some((frame, _, _)) => {
-                        size_tracks(&mut table, &cells, frame, boxes);
-                        frame
+                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale.0);
+                        Frame { width, ..frame }
                     }
                     None => {
                         let columns = table.columns.len().max(1) as i64;
@@ -11629,47 +11659,6 @@ fn inner_box(
         FragmentItem::Group(group) => inner_box(group, location, origin + *at),
         _ => None,
     })
-}
-
-/// Sizes a table's columns and rows as layout set its cells: each track
-/// from where the cells that start in it start, the last to the table's
-/// edge; equal shares where layout has no box for a cell.
-fn size_tracks(table: &mut Table, cells: &[grid::TablePlace], frame: Frame, boxes: &Boxes) {
-    let columns = table.columns.len();
-    let rows = table.rows.len();
-    let mut xs: Vec<Option<i64>> = vec![None; columns];
-    let mut ys: Vec<Option<i64>> = vec![None; rows];
-    for grid::TablePlace { row, col, at, .. } in cells {
-        if let Some((origin, _, _)) = boxes.get(at) {
-            let (x, y) = (emu(origin.x) - frame.x, emu(origin.y) - frame.y);
-            xs[*col] = Some(xs[*col].map_or(x, |old| old.min(x)));
-            ys[*row] = Some(ys[*row].map_or(y, |old| old.min(y)));
-        }
-    }
-    let tracks = |starts: &[Option<i64>], total: i64| -> Vec<i64> {
-        let n = starts.len().max(1) as i64;
-        // Every track needs a cell that starts in it, in order; otherwise
-        // the tracks take equal shares.
-        let known: Vec<i64> = starts.iter().map(|s| s.unwrap_or(-1)).collect();
-        let ordered =
-            known.first().is_some_and(|f| *f >= 0) && known.windows(2).all(|w| w[1] > w[0]);
-        if !ordered {
-            return vec![total / n; starts.len()];
-        }
-        let mut out = Vec::with_capacity(starts.len());
-        for (i, start) in known.iter().enumerate() {
-            // The first track from the frame's edge, so the tracks fill it.
-            let start = if i == 0 { &0 } else { start };
-            let end = known.get(i + 1).copied().unwrap_or(total);
-            out.push((end - start).max(0));
-        }
-        out
-    };
-    table.columns = tracks(&xs, frame.width);
-    let heights = tracks(&ys, frame.height);
-    for (row, height) in table.rows.iter_mut().zip(heights) {
-        row.0 = height;
-    }
 }
 
 /// Exports laid-out boxes and images as pictures (SPEC §9.4), in the
