@@ -45,7 +45,9 @@ use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::steps::Effect;
 use folio_core::pipeline::{resolution, selected_root, sequence, step_styled};
 use folio_core::resolve::Resolution;
-use folio_core::style::{ComputedStyle, DeclValue, Properties, Styled, compute};
+use folio_core::style::{
+    ComputedStyle, DeclValue, Properties, Styled, TextPlace, compute, languages,
+};
 use folio_core::text::{
     Collected, CollectedParagraph, SpaceKind, TableRole, TextBlock, TextFlow, collect_text,
 };
@@ -212,6 +214,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let mut cx = Cx {
         db,
+        build,
         props,
         collected,
         resolution,
@@ -5588,41 +5591,76 @@ fn margin_blocks(block: &TextBlock, inside: bool, out: &mut HashSet<Location>) {
 /// The text of speaker notes as it is gathered: pieces, each raised or
 /// not.
 #[derive(Default)]
-struct NoteText(Vec<(String, bool)>);
+struct NoteText {
+    pieces: Vec<(String, bool)>,
+    marks: folio_text::QuoteReader,
+}
 
 impl NoteText {
+    fn text(&mut self, text: &str) {
+        let mark = self.marks.text(text);
+        self.mark(mark);
+        self.push(text, false);
+    }
+
+    /// Notes that an object, such as a formula, stands next.
+    fn object(&mut self) {
+        let mark = self.marks.object();
+        self.mark(mark);
+    }
+
+    fn quote(&mut self, quotes: folio_text::Quotes, double: bool) {
+        let mark = self.marks.quote(quotes, double);
+        self.mark(mark);
+    }
+
+    /// Ends the text so far; what follows starts another.
+    fn end(&mut self) {
+        let mark = self.marks.end();
+        self.mark(mark);
+    }
+
+    /// Writes a quotation mark that waited for what follows it.
+    fn mark(&mut self, mark: Option<char>) {
+        if let Some(mark) = mark {
+            self.push(mark.encode_utf8(&mut [0; 4]), false);
+        }
+    }
+
     fn push(&mut self, text: &str, raised: bool) {
-        match self.0.last_mut() {
+        match self.pieces.last_mut() {
             Some((last, r)) if *r == raised => last.push_str(text),
-            _ => self.0.push((text.to_owned(), raised)),
+            _ => self.pieces.push((text.to_owned(), raised)),
         }
     }
 
     /// The pieces without the white space at either end, and without the
     /// pieces left empty.
     fn trimmed(mut self) -> Vec<(String, bool)> {
-        while let Some((first, _)) = self.0.first_mut() {
+        self.end();
+        while let Some((first, _)) = self.pieces.first_mut() {
             *first = first.trim_start().to_owned();
             if !first.is_empty() {
                 break;
             }
-            self.0.remove(0);
+            self.pieces.remove(0);
         }
-        while let Some((last, _)) = self.0.last_mut() {
+        while let Some((last, _)) = self.pieces.last_mut() {
             *last = last.trim_end().to_owned();
             if !last.is_empty() {
                 break;
             }
-            self.0.pop();
+            self.pieces.pop();
         }
-        self.0.retain(|(text, _)| !text.is_empty());
-        self.0
+        self.pieces.retain(|(text, _)| !text.is_empty());
+        self.pieces
     }
 }
 
 /// What making a deck reads and gathers.
 struct Cx<'a> {
     db: &'a dyn Db,
+    build: Build<'a>,
     props: &'a Properties,
     collected: &'a Collected,
     resolution: &'a Resolution,
@@ -7244,14 +7282,15 @@ impl<'a> Cx<'a> {
                 // another note element is one.
                 let mut texts = Vec::new();
                 if folio_core::model::is_speaker(&element.name) {
-                    for (_, value) in element.fields.iter() {
+                    for (name, value) in element.fields.iter() {
                         if let folio_core::eval::Value::Content(content) = value {
-                            self.note_blocks(content, font, &mut texts);
+                            let at = TextPlace::new(element.location, name);
+                            self.note_blocks(content, &at, font, &mut texts);
                         }
                     }
                 } else {
                     let mut text = NoteText::default();
-                    self.plain_text(element, font, &mut text);
+                    self.plain_text(element, None, font, &mut text);
                     texts.push(text);
                 }
                 for text in texts {
@@ -7285,7 +7324,13 @@ impl<'a> Cx<'a> {
     /// block that holds blocks gives those of each of its content fields,
     /// and one for each of its content fields that holds none, such as a
     /// figure's caption or a term's name.
-    fn note_blocks(&self, content: &Content, font: Option<&str>, out: &mut Vec<NoteText>) {
+    fn note_blocks(
+        &self,
+        content: &Content,
+        at: &TextPlace<'_>,
+        font: Option<&str>,
+        out: &mut Vec<NoteText>,
+    ) {
         let holds_blocks = |content: &Content| {
             content
                 .nodes()
@@ -7298,28 +7343,32 @@ impl<'a> Cx<'a> {
                 Node::Element(element) if folio_core::model::is_block(element.kind) => {
                     out.push(std::mem::take(&mut inline));
                     let fields = || {
-                        element.fields.iter().filter_map(|(_, value)| match value {
-                            folio_core::eval::Value::Content(content) => Some(content),
-                            _ => None,
-                        })
+                        element
+                            .fields
+                            .iter()
+                            .filter_map(|(name, value)| match value {
+                                folio_core::eval::Value::Content(content) => Some((name, content)),
+                                _ => None,
+                            })
                     };
-                    if fields().any(holds_blocks) {
-                        for content in fields() {
+                    if fields().any(|(_, content)| holds_blocks(content)) {
+                        for (name, content) in fields() {
+                            let at = at.inside(element.location, name);
                             if holds_blocks(content) {
-                                self.note_blocks(content, font, out);
+                                self.note_blocks(content, &at, font, out);
                             } else {
                                 let mut text = NoteText::default();
-                                self.plain_content(content, font, &mut text);
+                                self.plain_content(content, &at, font, &mut text);
                                 out.push(text);
                             }
                         }
                     } else {
                         let mut text = NoteText::default();
-                        self.plain_text(element, font, &mut text);
+                        self.plain_text(element, Some(at), font, &mut text);
                         out.push(text);
                     }
                 }
-                _ => self.plain_node(node, font, &mut inline),
+                _ => self.plain_node(node, at, font, &mut inline),
             }
         }
         out.push(inline);
@@ -7328,13 +7377,20 @@ impl<'a> Cx<'a> {
     /// The text of an element's content fields, with spaces and line
     /// breaks, for speaker notes in `font`. Values that are not content,
     /// such as lists, hold no text a note shows.
-    fn plain_text(&self, element: &Element, font: Option<&str>, out: &mut NoteText) {
+    fn plain_text(
+        &self,
+        element: &Element,
+        at: Option<&TextPlace<'_>>,
+        font: Option<&str>,
+        out: &mut NoteText,
+    ) {
         // A formula is what an inline formula on a slide is: a quantity
         // alone its text (D-969-1), anything else its reading.
         if element.name.namespace.is_none()
             && element.name.name.as_str() == "math"
             && let Some(folio_core::eval::Value::Math(formula)) = element.field("tree")
         {
+            out.object();
             match lone_quantity(formula) {
                 Some(quantity) => {
                     let pieces =
@@ -7347,27 +7403,49 @@ impl<'a> Cx<'a> {
             }
             return;
         }
-        for (_, value) in element.fields.iter() {
+        let (mark, line) = folio_core::eval::enter(&mut out.marks, element);
+        out.mark(mark);
+        let mut first = true;
+        for (name, value) in element.fields.iter() {
             if let folio_core::eval::Value::Content(content) = value {
-                self.plain_content(content, font, out);
+                // Another field's text starts anew.
+                if !std::mem::take(&mut first) {
+                    out.end();
+                }
+                let within = match at {
+                    Some(at) => at.inside(element.location, name),
+                    None => TextPlace::new(element.location, name),
+                };
+                self.plain_content(content, &within, font, out);
             }
         }
+        let mark = folio_core::eval::leave(&mut out.marks, element, line);
+        out.mark(mark);
     }
 
-    fn plain_content(&self, content: &Content, font: Option<&str>, out: &mut NoteText) {
+    fn plain_content(
+        &self,
+        content: &Content,
+        at: &TextPlace<'_>,
+        font: Option<&str>,
+        out: &mut NoteText,
+    ) {
         for node in folio_core::eval::read_nodes(content.nodes()) {
-            self.plain_node(node, font, out);
+            self.plain_node(node, at, font, out);
         }
     }
 
-    fn plain_node(&self, node: &Node, font: Option<&str>, out: &mut NoteText) {
+    fn plain_node(&self, node: &Node, at: &TextPlace<'_>, font: Option<&str>, out: &mut NoteText) {
         match node {
-            Node::Text { text, .. } => out.push(text, false),
-            Node::Space(_) => out.push(" ", false),
-            Node::Linebreak(_) | Node::Parbreak(_) => out.push("\n", false),
-            Node::Quote { double, .. } => out.push(if *double { "\"" } else { "'" }, false),
-            Node::Element(element) => self.plain_text(element, font, out),
-            Node::Slot(slot) => self.plain_content(&slot.body, font, out),
+            Node::Text { text, .. } => out.text(text),
+            Node::Space(_) => out.text(" "),
+            Node::Linebreak(_) | Node::Parbreak(_) => out.text("\n"),
+            Node::Quote { double, .. } => {
+                let quotes = languages(self.db, self.build).quotes(at);
+                out.quote(quotes, *double);
+            }
+            Node::Element(element) => self.plain_text(element, Some(at), font, out),
+            Node::Slot(slot) => self.plain_content(&slot.body, at, font, out),
             _ => {}
         }
     }

@@ -221,7 +221,9 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     );
     // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
+        Some(Value::Content(content)) => {
+            Some(field_reading(db, build, root.location, field, content))
+        }
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
@@ -350,14 +352,22 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     })
 }
 
-/// The text of a field of the document's root that the text stage has
-/// not set, as a shown block of it would read ([`Content::reading`]): its
+/// The text of a field of the element at `location`, such as the
+/// document's root, that the text stage has not set, as a shown block of it would read ([`Content::reading`]): its
 /// formulas by their readings, its images by their `alt` text, its
 /// references, citations and totals by the text Resolve gave them, and its
-/// numbers and quotation marks as the document's language writes them,
-/// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
-fn field_reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
-    folio_core::model::reading(db, build, content)
+/// numbers as the document's language writes them, with the
+/// `decimal-marker` of its root, and its quotation marks as the language of
+/// each text does (SPEC §4.4, §7.2, §11.1).
+fn field_reading(
+    db: &dyn Db,
+    build: Build<'_>,
+    location: Location,
+    field: &str,
+    content: &Content,
+) -> EcoString {
+    let at = folio_core::style::TextPlace::new(location, field);
+    folio_core::model::reading(db, build, &at, content)
 }
 
 /// Notes where the text of a block's paragraphs came from: each source
@@ -806,7 +816,9 @@ pub(crate) fn doc_metadata(
         return (None, None);
     };
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
+        Some(Value::Content(content)) => {
+            Some(field_reading(db, build, root.location, field, content))
+        }
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
@@ -821,7 +833,7 @@ pub(crate) fn doc_metadata(
 pub(crate) fn doc_field(db: &dyn Db, build: Build<'_>, name: &str) -> Option<EcoString> {
     let root = selected_root(db, build)?;
     let text = match root.field(name)? {
-        Value::Content(content) => field_reading(db, build, content),
+        Value::Content(content) => field_reading(db, build, root.location, name, content),
         Value::Str(text) => text.clone(),
         _ => return None,
     };
@@ -1097,7 +1109,9 @@ pub(crate) fn section_titles(
         .iter()
         .map(
             |section| match headings.get(&section.heading)?.field(BODY) {
-                Some(Value::Content(body)) => clean(field_reading(db, build, body)),
+                Some(Value::Content(body)) => {
+                    clean(field_reading(db, build, section.heading, BODY, body))
+                }
                 _ => None,
             },
         )

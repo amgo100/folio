@@ -79,6 +79,7 @@ mod reference;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
@@ -103,7 +104,8 @@ use crate::model::collected;
 use crate::model::listed::{self, LIST_VALUE};
 use crate::model::{document, schema};
 use crate::style::{
-    Child, ComputedStyle, PropId, Properties, Styled, StyledNode, content_elements, styled_children,
+    Child, ComputedStyle, Languages, PropId, Properties, Styled, StyledNode, TextPlace,
+    content_elements, languages, styled_children,
 };
 use crate::variants::collect::{Link, Numbered};
 use crate::variants::select::{Measure, Space, WithheldTitle};
@@ -266,6 +268,9 @@ pub struct Resolution {
     /// What entries of lists show that a layout pass may change, whose text
     /// is written again with the pages ([`Resolution::set_pages`]).
     paged_values: EcoVec<PagedValue>,
+    /// The quotation marks of the build's texts, where text is written again
+    /// with the pages.
+    languages: Option<Arc<Languages>>,
     index: Index,
 }
 
@@ -330,6 +335,7 @@ impl PartialEq for Resolution {
             && self.reference_elements == other.reference_elements
             && self.nested == other.nested
             && self.paged_values == other.paged_values
+            && self.languages == other.languages
     }
 }
 
@@ -352,6 +358,7 @@ impl Hash for Resolution {
         self.reference_elements.hash(state);
         self.nested.hash(state);
         self.paged_values.hash(state);
+        self.languages.hash(state);
     }
 }
 
@@ -367,8 +374,17 @@ struct PagedValue {
 enum PagedSource {
     /// The number of a footnote, which its page may give.
     Counter(Location),
-    /// Content that holds references, whose text may give a page.
-    Content(Content, NumberFormat),
+    /// Content of a field of an element that holds references, whose text
+    /// may give a page.
+    Content(Content, NumberFormat, Location, EcoString),
+}
+
+/// The quotation marks at a place, of the languages a resolution keeps.
+fn written_quotes(languages: &Option<Arc<Languages>>, at: &TextPlace<'_>) -> folio_text::Quotes {
+    match languages {
+        Some(languages) => languages.quotes(at),
+        None => Lang::english().quotes(),
+    }
 }
 
 /// Text as the pieces of a value; none for empty text.
@@ -551,13 +567,14 @@ impl Resolution {
                 PagedSource::Counter(target) => {
                     text_pieces(self.counter_text(*target).unwrap_or_default())
                 }
-                PagedSource::Content(content, number) => {
+                PagedSource::Content(content, number, location, field) => {
                     let shown = |element: &Element| shown_text(self, element);
                     let reader = query::TitleReader {
                         shown: &shown,
                         number: *number,
+                        quotes: &|at| written_quotes(&self.languages, at),
                     };
-                    query::read(content.nodes(), &reader)
+                    query::read(content.nodes(), &TextPlace::new(*location, field), &reader)
                         .pieces
                         .into_iter()
                         .collect()
@@ -591,7 +608,9 @@ impl Resolution {
             .collect();
         let mut nested = std::mem::take(&mut self.nested);
         for n in nested.make_mut().iter_mut().rev() {
-            let (text, _) = supplement_text(&n.content, n.format, &texts, self);
+            let at = self.references[n.index].location;
+            let quotes = |at: &TextPlace<'_>| written_quotes(&self.languages, at);
+            let (text, _) = supplement_text(&n.content, at, n.format, &texts, self, &quotes);
             if text == n.text {
                 continue;
             }
@@ -925,6 +944,9 @@ fn resolve_with(
     walk.out.reindex();
     walk.queries(root, &styled.root);
     let mut out = walk.out;
+    if !out.nested.is_empty() || !out.paged_values.is_empty() {
+        out.languages = Some(Arc::new(languages(db, build).clone()));
+    }
     out.reindex();
     if moved {
         out.number_footnotes(&PageNumbers::default());
@@ -2141,9 +2163,11 @@ impl Walk<'_> {
             let shown = |element: &Element| shown_text(&self.out, element);
             query::read(
                 content.nodes(),
+                &TextPlace::new(element.location, field),
                 &query::TitleReader {
                     shown: &shown,
                     number,
+                    quotes: &|at| languages(self.db, self.build).quotes(at),
                 },
             )
         };
@@ -2153,8 +2177,9 @@ impl Walk<'_> {
                 query::image_without_alt(image),
             );
         }
-        let paged =
-            query::holds_reference(content).then(|| PagedSource::Content(content.clone(), number));
+        let paged = query::holds_reference(content).then(|| {
+            PagedSource::Content(content.clone(), number, element.location, field.clone())
+        });
         (title.pieces.into_iter().collect(), paged)
     }
 
@@ -2350,6 +2375,7 @@ impl Walk<'_> {
                         let reader = query::TitleReader {
                             shown: &text,
                             number: *number,
+                            quotes: &|at| languages(self.db, self.build).quotes(at),
                         };
                         let mut no_alt = Vec::new();
                         let entries: EcoVec<Entry> = query::instances(printed, &q.target)
@@ -2782,7 +2808,9 @@ impl Walk<'_> {
         silent: bool,
     ) -> (Reference, Option<EcoString>) {
         if let Some((content, format)) = &r.written {
-            let (text, no_alt) = supplement_text(content, *format, texts, &self.out);
+            let quotes = |at: &TextPlace<'_>| languages(self.db, self.build).quotes(at);
+            let (text, no_alt) =
+                supplement_text(content, r.location, *format, texts, &self.out, &quotes);
             r.supplement = Some(text);
             if !silent && !r.quiet {
                 for span in no_alt {
@@ -3266,13 +3294,16 @@ pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool 
 /// its text, from `texts`, a citation its text, a formula its reading, and
 /// notes and floats, which Resolve leaves out with a warning (D-350-1,
 /// D-495-1), nothing, the spaces around them making one. A number a
-/// script shows is written in `format`. Also gives the images without
+/// script shows is written in `format`, and a quotation mark as `quotes`
+/// gives those of its place, for the reference at `location`. Also gives the images without
 /// `alt` text it shows nothing for.
 fn supplement_text(
     content: &Content,
+    location: Location,
     format: NumberFormat,
     texts: &HashMap<Location, EcoString>,
     resolution: &Resolution,
+    quotes: &dyn Fn(&TextPlace<'_>) -> folio_text::Quotes,
 ) -> (EcoString, Vec<Span>) {
     let shown = |element: &Element| {
         if let Some(text) = resolution.reference_text(element) {
@@ -3288,8 +3319,10 @@ fn supplement_text(
     let reader = query::TitleReader {
         shown: &shown,
         number: format,
+        quotes,
     };
-    query::plain_title(content.nodes(), &reader)
+    let at = TextPlace::new(location, "supplement");
+    query::plain_title(content.nodes(), &at, &reader)
 }
 
 /// Whether content holds a reference, at any depth.
