@@ -793,6 +793,28 @@ fn a_margin_box_stands_by_titles_page_breaks_and_floats() {
         )
     };
     close(spaced("20pt"), spaced("0pt") + 20.0, 0.3);
+    // So does its frame, once, whether it is the paragraph's or that of a
+    // block around it.
+    let within = |styles: &str| {
+        offset(
+            &format!(
+                "strong {{ font-size: 24pt; }}\nfigure {{ placement: wrap; }}\n\
+                 image {{ width: 30mm; }}\n{styles}"
+            ),
+            &format!(
+                "Words.\n\n#section(class: \"box\")[The line#sidenote[A note.] goes on. \
+                 {figure}{}*Large*.]\n",
+                "More words. ".repeat(40)
+            ),
+        )
+    };
+    let frame = "border: 1pt solid #000000; padding: 8pt;";
+    let around = within(&format!("section.box {{ {frame} }}\n"));
+    close(around, within("") + 9.0, 0.5);
+    let own = within(&format!(
+        "section.box paragraph {{ {frame} }}\nsection.box sidenote paragraph {{ border: none; padding: 0pt; }}\n"
+    ));
+    close(own, around, 0.5);
     // A frame above a formula that starts a note is as tall in both: the
     // box moves up by it, as in layout, and by no more.
     let formula = |frame: &str| {

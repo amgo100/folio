@@ -913,13 +913,14 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         let broken = lines.filter(|_| !otherwise.contains(&index))?;
         (broken.paragraphs.get(index)?.lines.iter()).find(|l| at < l.range.end)
     };
-    // The text of a paragraph, with its line that holds `at`: none where
-    // that may hold more than text and is broken otherwise.
+    // The text of a paragraph, with its line that holds `at`, and whether
+    // that is all of it: not where the line may hold more than text of the
+    // paragraph's own and is broken otherwise.
     let text = |index: usize, at: usize| {
         let paragraph = cx.collected.paragraphs.get(index)?;
         // What runs in to it stands on its lines too.
         let parts = cx.run_ins.parts_of(index);
-        let segments = parts.iter().flat_map(|&(part, from)| {
+        let mut segments = parts.iter().flat_map(|&(part, from)| {
             let part = &cx.collected.paragraphs[part];
             (part.paragraph.segments.iter().zip(&part.segments)).map(move |(s, own)| {
                 let range = s.range.start + from..s.range.end + from;
@@ -928,21 +929,20 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         });
         let is_text =
             |s: &folio_text::Segment| matches!(s.kind, folio_text::SegmentKind::Text { .. });
-        // The anchor of a note or float draws nothing.
-        let mut objects = segments
-            .clone()
-            .filter(|(_, s, _)| !is_text(s) && !s.is_hidden());
-        if otherwise.contains(&index) && objects.next().is_some() {
-            return None;
-        }
         let text = super::styles::line_height(cx.props, &paragraph.style, cx.faces);
         let Some(line) = laid(index, at) else {
-            // Nor are larger words, which may stand on it.
-            let larger = segments.filter(|(_, s, _)| is_text(s)).any(|(_, _, own)| {
-                let own = super::styles::line_height(cx.props, &own.style, cx.faces);
-                own.baseline() > text.baseline() + 1.0
+            let more = segments.any(|(_, s, own)| {
+                let taller = || {
+                    let own = super::styles::line_height(cx.props, &own.style, cx.faces);
+                    own.baseline() > text.baseline() + 1.0
+                };
+                match s.kind {
+                    folio_text::SegmentKind::Text { .. } => taller(),
+                    // The anchor of a note or float draws nothing.
+                    folio_text::SegmentKind::Object => !s.is_hidden(),
+                }
             });
-            return (!larger).then_some(text);
+            return Some((text, !more));
         };
         let on_it = segments.filter(|(range, s, _)| {
             is_text(s) && range.start < line.range.end && range.end > line.range.start
@@ -950,7 +950,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         let text = on_it.fold(text, |text, (_, _, own)| {
             text.beside(super::styles::line_height(cx.props, &own.style, cx.faces))
         });
-        Some(text.holding(line.ascent, line.descent))
+        Some((text.holding(line.ascent, line.descent), true))
     };
     let runs_in = |b: &Block| matches!(b, Block::Paragraph(p) if p.run_in);
     // How much lower a box's content starts than its top, but for the
@@ -968,9 +968,12 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         let space = f64::from(space_before(set));
         // Its frame is as tall in layout, which measures from above it.
         let first = level.first.and_then(|first| text(first, 0));
-        let Some((line, text)) = line(set).zip(first).filter(|_| known) else {
+        let Some((line, (text, whole))) = line(set).zip(first).filter(|_| known) else {
             return space;
         };
+        if !whole {
+            return space + line.baseline(text) - text.baseline();
+        }
         let mut shown = (paragraph.content.iter())
             .filter(|inline| !matches!(inline, Inline::Mark(_) | Inline::Anchored(_)));
         let alone = match (shown.next(), shown.next()) {
@@ -998,6 +1001,11 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         };
         space + frame(set) + lower
     };
+    // How tall layout sets the top of the frame of a paragraph's own element.
+    let own_frame = |host: usize| {
+        let location = cx.collected.paragraphs[host].location;
+        frame_above(cx.props, &cx.collected.root, location).map_or(0.0, |top| top.to_pt() * 20.0)
+    };
     // How much lower Word sets the lines the boxes are level with, and
     // whether that counts the height of the line.
     let mut lower = HashMap::new();
@@ -1022,10 +1030,12 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             for (provenance, level) in boxed {
                 let at = level.baseline.map_or(level.at, |_| 0);
                 let text = level.host.and_then(|host| text(host, at));
-                // Without them, how Word sets the line is not known.
+                // Without them, nothing of how Word sets the line is known.
                 let known = text.zip(line(set));
                 let by = match level.baseline.filter(|_| level.host.is_some()) {
-                    None => known.map_or(0.0, |(text, line)| line.baseline(text) - text.baseline()),
+                    None => known.map_or(0.0, |((text, _), line)| {
+                        line.baseline(text) - text.baseline()
+                    }),
                     Some(ours) => {
                         // Where its line starts, with what runs in to it.
                         let run_in = blocks[..index].iter().rev().take_while(|b| runs_in(b));
@@ -1078,10 +1088,18 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                             true => 0.0,
                             false => frame(set),
                         };
-                        let line = known.map_or(0.0, |(text, line)| {
-                            line.baseline(text) - ours.to_pt() * 20.0
-                        });
-                        space + frame + line
+                        match known {
+                            Some(((text, true), line)) => {
+                                space + frame + line.baseline(text) - ours.to_pt() * 20.0
+                            }
+                            // As a line of its text alone: layout measures
+                            // from above the paragraph's own frame too.
+                            Some(((text, false), line)) => {
+                                let own = level.host.map_or(0.0, own_frame);
+                                space + frame - own + line.baseline(text) - text.baseline()
+                            }
+                            None => space + frame,
+                        }
                     }
                 };
                 lower.insert(provenance, (by, known.is_some()));
@@ -1102,6 +1120,28 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);
+}
+
+/// How tall the border and padding at the top of the element at `location`
+/// in `block` are, if it is in it.
+fn frame_above(
+    props: &folio_core::style::Properties,
+    block: &TextBlock,
+    location: Location,
+) -> Option<Abs> {
+    if block.location == location {
+        let boxed = super::body::frame_box(props, block);
+        let border = boxed
+            .border
+            .top
+            .as_ref()
+            .map_or(Abs::zero(), |b| b.thickness);
+        return Some(boxed.padding.top + border);
+    }
+    block.children.iter().find_map(|child| match child {
+        TextFlow::Block(child) => frame_above(props, child, location),
+        TextFlow::Paragraph(_) => None,
+    })
 }
 
 /// Calls `f` on the blocks of the body and of each cell of its tables, with
