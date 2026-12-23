@@ -259,6 +259,17 @@ pub(super) struct TextLine {
     /// As Word sets it at the single spacing of its face, where the
     /// project has the face.
     single: Option<f64>,
+    /// How far it reaches above its baseline in Folio.
+    ascent: f64,
+    /// Half its leading, which Folio puts above and below it.
+    half: f64,
+    /// How far below the baseline Word's line reaches.
+    descent: f64,
+    /// How far something taller than its text reaches above and below the
+    /// baseline ([`Self::holding`]).
+    held: (f64, f64),
+    /// The same of larger text in Word's lines ([`Self::beside`]).
+    larger: (f64, f64),
 }
 
 impl TextLine {
@@ -278,6 +289,59 @@ impl TextLine {
     pub(super) fn multiple(self) -> Option<LineHeight> {
         let lines = (f64::from(self.height) / self.single? * 240.0).round();
         (lines > 240.0).then(|| LineHeight::Multiple(lines.min(f64::from(MAX_MULTIPLE)) as u32))
+    }
+
+    /// How far below its top Word sets the baseline of a paragraph's first
+    /// line, in lines of `line`, in twentieths of a point (#1819): what a
+    /// line has beyond its text is above it, or below it in a multiple of
+    /// single spacing.
+    pub(super) fn word_baseline(self, line: LineHeight) -> f64 {
+        let single = self.single.unwrap_or(0.0);
+        let descent = self.descent.max(self.held.1).max(self.larger.1);
+        // Something taller than the text makes the line as tall as it needs.
+        let own = (single - self.descent).max(self.held.0);
+        let needs = own.max(self.larger.0) + descent;
+        let height = match line {
+            LineHeight::AtLeast(height) => needs.max(f64::from(height)),
+            LineHeight::Multiple(_) => needs,
+        };
+        height - descent
+    }
+
+    /// The same in Folio, for a line with half of its leading above it.
+    pub(super) fn baseline(self) -> f64 {
+        self.half + self.ascent.max(self.held.0)
+    }
+
+    /// The same line where Folio's holds something that reaches `ascent`
+    /// above and `descent` below the baseline, such as a formula.
+    pub(super) fn holding(self, ascent: Abs, descent: Abs) -> Self {
+        let held = (ascent.to_pt() * 20.0, descent.to_pt() * 20.0);
+        // Its text's own reach is no reason to grow.
+        let taller = |held: f64, own: f64| if held > own + 1.0 { held } else { 0.0 };
+        Self {
+            held: (
+                taller(held.0, self.ascent),
+                taller(
+                    held.1,
+                    self.descent
+                        .max(f64::from(self.height) - self.ascent - 2.0 * self.half),
+                ),
+            ),
+            ..self
+        }
+    }
+
+    /// The same line where it holds `text` too, which Word gives single
+    /// spacing of its own where that is larger.
+    pub(super) fn beside(mut self, text: Self) -> Self {
+        if let Some(single) = text.single
+            && single > self.single.unwrap_or(0.0)
+        {
+            self.larger.0 = self.larger.0.max(single - text.descent);
+            self.larger.1 = self.larger.1.max(text.descent);
+        }
+        self
     }
 
     /// How much higher Folio's line is than Word's at single spacing, where
@@ -340,14 +404,15 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
         stretch: 1000,
     };
     // As layout reads a face's metrics, and without one.
-    let (ascent, descent, single) = families
+    let (ascent, descent, single, below) = families
         .iter()
         .find_map(|family| fonts.select(family, variant))
         .and_then(|face| fonts.faces()[face].font())
-        .map_or((0.8, 0.2, None), |font| {
+        .map_or((0.8, 0.2, None, 0.2), |font| {
             let m = font.metrics();
             let single = Some(font.office_spacing()).filter(|s| *s > 0.0);
-            (m.to_em(m.ascender), -m.to_em(m.descender), single)
+            let below = font.office_descent();
+            (m.to_em(m.ascender), -m.to_em(m.descender), single, below)
         });
     let size = length("font-size");
     // Raised text makes its line reach higher, lowered text lower.
@@ -355,10 +420,16 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
     let ascent = (size * ascent + shift).max(Abs::zero());
     let descent = (size * descent - shift).max(Abs::zero());
     let leading = length("leading").max(Abs::zero());
+    let half = leading.to_pt() / 2.0 * 20.0;
     TextLine {
         height: twips(ascent + descent + leading).max(20),
         leading: twips(leading),
         single: (single.map(|s| size.to_pt() * s * 20.0)).filter(|s| *s > 0.0),
+        ascent: ascent.to_pt() * 20.0,
+        half,
+        descent: ((size * below - shift).max(Abs::zero())).to_pt() * 20.0,
+        held: (0.0, 0.0),
+        larger: (0.0, 0.0),
     }
 }
 

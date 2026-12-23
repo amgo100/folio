@@ -1,0 +1,15 @@
+#doc(title: [Totals at the foot of a page], subject: "Question totals kept with their last line")
+
+#heading(level: 1, class: "words")[A question of a few lines]
+
+#question(marks: 3)[A ball is kicked from level ground and lands again some time later. Explain how its speed changes on the way up and on the way down, and say where it is least. Air resistance can be neglected.]
+
+#heading(level: 1, class: "whole")[A part that stays on one page]
+
+#question(class: "whole-parts")[A ball is kicked.
+
+#part(marks: 2)[State why it lands. #answer(lines: 2)[Its weight acts on it.]]]
+
+#heading(level: 1, class: "lines")[Answer lines that may break]
+
+#question(marks: 4, class: "loose-lines")[Describe the motion. #answer(lines: 5)[A parabola.]]

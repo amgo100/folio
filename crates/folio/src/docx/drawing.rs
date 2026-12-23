@@ -883,6 +883,8 @@ pub(super) struct Place {
     pub(super) at: Point,
     /// Its box's size.
     pub(super) size: Size,
+    /// Its first line's baseline, from its box's top.
+    pub(super) baseline: Abs,
     /// Whether it stands out of the flow, among the body's own content
     /// rather than inside the blocks of the flow.
     pub(super) out: bool,
@@ -1109,6 +1111,7 @@ fn places_on(
                         page,
                         at: Point::new(here.x - body.x, here.y - body.y),
                         size: group.size,
+                        baseline: group.first_baseline,
                         // The body's box is the page's first group, and
                         // what floats out of the flow stands in it.
                         out: depth == 1,

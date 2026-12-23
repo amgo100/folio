@@ -546,12 +546,61 @@ pub(in crate::layout) struct Piece {
     pub(super) total: EcoVec<usize>,
     /// Where each cell stands at the start of the part.
     at: EcoVec<CellAt>,
+    /// What the break before the part does to the band's lines.
+    tear: Tear,
     /// Whether it is a header band set again at the top of a page, which
     /// is drawn as a copy and anchors no footnotes.
     pub(in crate::layout) repeat: bool,
     /// The lines of the cells that the part places, so that their
     /// footnotes are placed at the page's foot (SPEC §7.4, §7.8).
     pub(in crate::layout) lines: EcoVec<CellLine>,
+}
+
+/// What a break inside a band does to its lines, which the line that closes
+/// the grid's template keeps with (SPEC §5.3, D-1939-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq)]
+struct Tear {
+    /// Whether it parts the first lines of two cells, such as a number and
+    /// the line it numbers.
+    parts: bool,
+    /// Whether it leaves no line of the band below it.
+    empty: bool,
+}
+
+impl Tear {
+    /// That of a break at `cut` below the top of the band's read, whose
+    /// cells' `runs` have placed `kept` leaves each by then, which reach
+    /// `heights`; `fresh` where the read starts at the band's top. First
+    /// lines are parted where a cell whose first leaf starts above the break
+    /// goes below it whole, and no other cell has more than its own first
+    /// leaf above.
+    fn of(runs: &[Run<'_>], heights: &[Vec<Abs>], kept: &[usize], cut: Abs, fresh: bool) -> Self {
+        let first = fresh && kept.iter().all(|&m| m <= 1);
+        let mut tear = Self {
+            parts: false,
+            empty: true,
+        };
+        for ((run, heights), &m) in runs.iter().zip(heights).zip(kept) {
+            let (Some(leaf), Some(&foot)) = (run.leaves.get(m), heights.get(m)) else {
+                continue;
+            };
+            let inner = leaf.piece.as_ref().map(|p| p.tear).unwrap_or_default();
+            tear.parts |= inner.parts;
+            if first && m == 0 {
+                let how = if heights.len() == 1 {
+                    Walk::End
+                } else {
+                    Walk::Bottom
+                };
+                let top = foot - run.boundary(1).walk(how, |_, _| {}) - leaf.height();
+                tear.parts |= (cut - top).to_pt() > EPSILON;
+            }
+            // The rest of a nested band may be only the foot of its row.
+            let rest = m + usize::from(inner.empty);
+            tear.empty &= (run.leaves[rest..].iter()).all(|l| l.height().to_pt() <= EPSILON);
+        }
+        tear
+    }
 }
 
 /// A line of a cell of a band: the cells and leaves that lead to it, the
@@ -1081,6 +1130,7 @@ impl<'a> Run<'a> {
         let mut kept_before: Vec<usize> = vec![0; heights.len()];
         let mut from = Abs::zero();
         let mut before = Some(before);
+        let mut tear = Tear::default();
         for (index, &cut) in cuts.iter().enumerate() {
             let last = index + 1 == cuts.len();
             let kept: EcoVec<usize> = heights
@@ -1146,6 +1196,7 @@ impl<'a> Run<'a> {
                     kept: kept.clone(),
                     total: total.clone(),
                     at: at.iter().cloned().collect(),
+                    tear,
                     repeat,
                     lines,
                 }),
@@ -1159,6 +1210,13 @@ impl<'a> Run<'a> {
             if !band.breakable {
                 next.penalty += UNBREAKABLE;
                 next.constraints.push(Constraint::UnbreakableRow(band.span));
+            }
+            // The line that closes the grid's template keeps with a whole
+            // line of the band (D-1939-1).
+            tear = Tear::of(&runs, &heights, &kept, cut, fresh);
+            if item.closed && (tear.parts || tear.empty) {
+                next.penalty += KEEP;
+                next.constraints.push(Constraint::ClosingLine(band.span));
             }
             next.penalty += item.inside.penalty;
             next.spreads += item.inside.spreads;

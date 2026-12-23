@@ -507,6 +507,7 @@ fn same_within(a: &Item, b: &Item, view: ContainerRead) -> bool {
         && a.clears == b.clears
         && a.blank == b.blank
         && a.over == b.over
+        && a.closed == b.closed
         && (Arc::ptr_eq(x, y) || x.same_within(y, view))
 }
 

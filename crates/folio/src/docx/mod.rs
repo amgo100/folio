@@ -310,6 +310,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         ..Docx::default()
     };
     notes::finish(&mut cx, &mut docx);
+    notes::level(&cx, &mut docx);
     std::mem::take(&mut cx.comments).finish(&mut docx);
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
