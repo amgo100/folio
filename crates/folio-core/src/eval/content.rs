@@ -317,9 +317,7 @@ impl Content {
                     // plain text leaves out (D-660-1).
                     let math =
                         element.name.namespace.is_none() && element.name.name.as_str() == "math";
-                    if is_object(element) {
-                        out.object("");
-                    }
+                    let line = out.enter(element);
                     let mut first = true;
                     for (key, value) in element.fields.iter() {
                         if let Value::Content(body) = value
@@ -338,6 +336,7 @@ impl Content {
                             }
                         }
                     }
+                    out.leave(element, line);
                 }
                 Node::Slot(slot) => slot.body.write_plain(languages, skipped, out),
                 Node::Rule(_) => {}
@@ -940,6 +939,19 @@ impl Reading {
         self.text.extend(self.marks.anchor());
     }
 
+    /// Starts an element whose fields are read; gives the state of the line
+    /// around a note, for [`Reading::leave`].
+    fn enter(&mut self, element: &Element) -> Option<folio_text::QuoteReader> {
+        let (mark, line) = enter(&mut self.marks, element);
+        self.text.extend(mark);
+        line
+    }
+
+    /// Ends an element whose fields were read.
+    fn leave(&mut self, element: &Element, line: Option<folio_text::QuoteReader>) {
+        self.text.extend(leave(&mut self.marks, element, line));
+    }
+
     /// Ends the text written so far; what follows starts another.
     fn end(&mut self) {
         self.text.extend(self.marks.end());
@@ -1009,11 +1021,56 @@ fn element_reading(element: &Element, reader: &Reader<'_>, at: &TextPlace<'_>, o
     }
 }
 
+/// Tells the reader of a text's quotation marks that an element starts whose
+/// fields of content are read next, each a text of its own where it is not a
+/// part of the line around it: a note, a block, or what an element shows in
+/// place of itself, as a reference's supplement. Gives the mark that waited,
+/// and the state of the line around a note, for [`leave`].
+pub fn enter(
+    marks: &mut folio_text::QuoteReader,
+    element: &Element,
+) -> (Option<char>, Option<folio_text::QuoteReader>) {
+    if crate::model::is_block(element.kind) {
+        (marks.end(), None)
+    } else if element.kind != ElementKind::Inline {
+        let (mark, line) = marks.aside();
+        (mark, Some(line))
+    } else if is_object(element) {
+        let mark = marks.object();
+        marks.end();
+        (mark, None)
+    } else {
+        (None, None)
+    }
+}
+
+/// Tells the reader that the element ends, with what [`enter`] gave; gives
+/// the mark that waited.
+pub fn leave(
+    marks: &mut folio_text::QuoteReader,
+    element: &Element,
+    line: Option<folio_text::QuoteReader>,
+) -> Option<char> {
+    if let Some(line) = line {
+        let mark = marks.end();
+        *marks = line;
+        mark
+    } else if crate::model::is_block(element.kind) {
+        marks.end()
+    } else if is_object(element) {
+        let mark = marks.end();
+        marks.object();
+        mark
+    } else {
+        None
+    }
+}
+
 /// Whether an element shows something in its line that is no text of its
 /// fields of content: a formula, an image, code, a reference, an address or
 /// what a component gives. A quotation mark after it closes (SPEC §7.2,
 /// D-1853-1), also where plain text leaves it out.
-pub fn is_object(element: &Element) -> bool {
+pub(crate) fn is_object(element: &Element) -> bool {
     if element.kind != ElementKind::Inline {
         return false;
     }

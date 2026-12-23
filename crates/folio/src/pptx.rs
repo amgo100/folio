@@ -7401,9 +7401,8 @@ impl<'a> Cx<'a> {
             }
             return;
         }
-        if folio_core::eval::is_object(element) {
-            out.object();
-        }
+        let (mark, line) = folio_core::eval::enter(&mut out.marks, element);
+        out.mark(mark);
         let mut first = true;
         for (name, value) in element.fields.iter() {
             if let folio_core::eval::Value::Content(content) = value {
@@ -7418,6 +7417,8 @@ impl<'a> Cx<'a> {
                 self.plain_content(content, &within, font, out);
             }
         }
+        let mark = folio_core::eval::leave(&mut out.marks, element, line);
+        out.mark(mark);
     }
 
     fn plain_content(

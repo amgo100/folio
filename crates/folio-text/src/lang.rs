@@ -241,6 +241,13 @@ impl QuoteReader {
         self.settle(Some(OBJECT))
     }
 
+    /// Leaves the line at the anchor of a note to read the note, a text of
+    /// its own; gives the line's state too, to go on with after it.
+    pub fn aside(&mut self) -> (Option<char>, Self) {
+        let mark = self.anchor();
+        (mark, std::mem::take(self))
+    }
+
     /// Ends the text; what is read next starts another.
     pub fn end(&mut self) -> Option<char> {
         let mark = self.settle(None);

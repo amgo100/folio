@@ -52,11 +52,10 @@ fn office(world: &World, target: Target, part: &str) -> String {
     let compiled = folio::compile(world, target, None).unwrap();
     let mut archive = zip::ZipArchive::new(Cursor::new(compiled.output.unwrap().to_vec())).unwrap();
     let mut text = String::new();
-    archive
+    let mut file = archive
         .by_name(part)
-        .unwrap()
-        .read_to_string(&mut text)
-        .unwrap();
+        .unwrap_or_else(|e| panic!("{part}: {e}, {:?}", compiled.diagnostics));
+    file.read_to_string(&mut text).unwrap();
     text
 }
 
@@ -212,4 +211,23 @@ fn an_inputs_name_shows_marks() {
     session.start();
     let names: Vec<_> = session.mirror().into_iter().map(|m| m.label).collect();
     assert_eq!(names, [Some("The “big ”".into())]);
+}
+
+/// What stands inside or beside the line that a mark is read in starts and
+/// ends texts of its own: a note, an item, a reference's supplement.
+#[test]
+fn texts_inside_notes_start_anew() {
+    let world = world(
+        "en",
+        "remark { slide-role: notes; }\n",
+        "#element remark() {\n  kind: note\n  body: blocks\n}\n\n\
+         #slide[\n  = Title <l>\n\n  \
+         #speaker[See #ref(<l>, supplement: [\"Law\"])\".\n\n\
+         Then#footnote[\"Quoted\" note] \"x\".]\n  \
+         #remark[- \"One\"\n- \"Two\"]\n]\n",
+    );
+    let notes = office(&world, Target::Pptx, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("See “Law””."), "{notes}");
+    assert!(notes.contains("Then“Quoted” note “x”."), "{notes}");
+    assert!(notes.contains("“One”“Two”"), "{notes}");
 }
