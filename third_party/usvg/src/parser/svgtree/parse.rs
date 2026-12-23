@@ -230,8 +230,13 @@ pub(crate) fn parse_svg_element<'input>(
 ) -> Result<NodeId, Error> {
     let attrs_start_idx = doc.attrs.len();
 
+    // Folio: an element's attributes are read again wherever `use` shows it;
+    // past a limit, the drawing is refused (#1851).
+    let long = xml_node.attributes().len().saturating_sub(64);
+    let attributes = folio_work::step(4 * long as u64).then(|| xml_node.attributes());
+
     // Copy presentational attributes first.
-    for attr in xml_node.attributes() {
+    for attr in attributes.into_iter().flatten() {
         match attr.namespace() {
             None | Some(SVG_NS) | Some(XLINK_NS) | Some(XML_NAMESPACE_NS) => {}
             _ => continue,

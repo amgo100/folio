@@ -61,12 +61,14 @@ const ALLOWED: &[(&str, &str, &str, usize, &str)] = &[(
 /// multiplies out a `powi`, `hayro-jpeg2000` only unfuses a multiply-add
 /// and turns its SIMD paths off, and `krilla-svg` only draws text as the
 /// paths usvg flattens it to (#745), `salsa` only releases the claims
-/// a cancellation unwinds as cancelled (#486), and `simplecss` only reads long
-/// style sheets in less time (#1846).
+/// a cancellation unwinds as cancelled (#486), `simplecss` only reads long
+/// style sheets in less time (#1846), and `roxmltree` only limits the work
+/// of reading a document (#1851).
 const WITHOUT_LIBM: &[&str] = &[
     "hayro-jpeg2000",
     "hayro-syntax",
     "krilla-svg",
+    "roxmltree",
     "salsa",
     "simplecss",
 ];

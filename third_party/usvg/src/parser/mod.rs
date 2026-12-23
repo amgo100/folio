@@ -167,13 +167,23 @@ impl crate::Tree {
 
     /// Parses `Tree` from an SVG string.
     pub fn from_str(text: &str, opt: &Options) -> Result<Self, Error> {
+        // Folio: the work of parsing a drawing nested in another counts with
+        // the other's, malformed as it may be (#1851).
+        let work = std::cell::Cell::new(0);
         let xml_opt = roxmltree::ParsingOptions {
             allow_dtd: true,
+            // Folio: at most four nodes for each of the elements a drawing
+            // may have (#1851).
+            nodes_limit: 4_000_000,
+            work: Some(&work),
             ..Default::default()
         };
 
-        let doc =
-            roxmltree::Document::parse_with_options(text, xml_opt).map_err(Error::ParsingFailed)?;
+        let doc = roxmltree::Document::parse_with_options(text, xml_opt);
+        if !folio_work::step(work.get()) {
+            return Err(Error::TooMuchWork);
+        }
+        let doc = doc.map_err(Error::ParsingFailed)?;
 
         Self::from_xmltree(&doc, opt)
     }

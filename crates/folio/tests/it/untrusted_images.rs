@@ -1,5 +1,5 @@
 //! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809, #1814,
-//! #1821, #1846): an image file that would hang the build, take more memory than
+//! #1821, #1846, #1851): an image file that would hang the build, take more memory than
 //! the machine has or overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
@@ -1626,4 +1626,96 @@ fn a_compressed_drawing_that_expands() {
         "",
         &format!(r#"<image width="9" height="9" href="data:image/svg+xml;base64,{bomb}"/>"#),
     ));
+}
+
+/// Attributes, namespaces and entities as many as made parsing the XML take
+/// time that grows with the square of the file, or more memory than the
+/// machine has (#1851).
+#[test]
+fn attributes_and_entities_without_end() {
+    /// Asserts that a drawing is refused, by its XML alone.
+    #[track_caller]
+    fn refused(bytes: Vec<u8>) {
+        let start = Instant::now();
+        let message = folio_core::image::read_image(bytes.into()).unwrap_err();
+        assert!(message.contains("take too much work to read"), "{message}");
+        assert!(start.elapsed() < BOUND, "it took {:?}", start.elapsed());
+    }
+    let attributes = |count: usize| -> String { (0..count).map(|i| format!(" a{i}=''")).collect() };
+    let namespaces =
+        |count: usize| -> String { (0..count).map(|i| format!(" xmlns:n{i}='u'")).collect() };
+    let with_entities = |entities: &str, body: &str| -> Vec<u8> {
+        let mut out = format!("<!DOCTYPE svg [{entities}]>").into_bytes();
+        out.extend(svg("", body));
+        out
+    };
+
+    // One element, as an error of the build, and many elements.
+    let one = svg("", &format!("<g{}/>", attributes(65_000)));
+    let message = error(one, "attributes.svg");
+    cannot_be_read(&message, "SVG");
+    assert!(message.contains("take too much work to read"), "{message}");
+    refused(svg("", &format!("<g{}/>", attributes(5_000)).repeat(12)));
+    // Namespaces declared, inherited and looked up.
+    refused(svg("", &format!("<g{}/>", namespaces(60_000))));
+    let inherited = |child: &str| {
+        let children = child.repeat(10_000);
+        svg("", &format!("<g{}>{children}</g>", namespaces(8_000)))
+    };
+    refused(inherited("<g xmlns:q='v'/>"));
+    refused(inherited("<g n7999:a=''/>"));
+    refused(inherited("<n7999:g/>"));
+    // Long namespaces that attributes of the same name have.
+    let long: String = (0..250)
+        .map(|i| format!(" xmlns:n{i}='{}{i:03}'", "u".repeat(5_000)))
+        .collect();
+    let same: String = (0..250).map(|i| format!(" n{i}:a=''")).collect();
+    let children = format!("<g{same}/>").repeat(50);
+    refused(svg("", &format!("<g{long}>{children}</g>")));
+    // An entity that gives 2 GB from 160 KB, as text and as an attribute, and
+    // many that are searched.
+    let long = format!("<!ENTITY e '{}'>", "x".repeat(100_000));
+    let references = "&e;".repeat(20_000);
+    refused(with_entities(&long, &format!("<text>{references}</text>")));
+    refused(with_entities(&long, &format!("<g id='{references}'/>")));
+    let many: String = (0..30_000).map(|i| format!("<!ENTITY e{i} ''>")).collect();
+    let references = "&e29999;".repeat(10_000);
+    refused(with_entities(&many, &format!("<text>{references}</text>")));
+
+    // An element of many attributes shown again and again.
+    entangled(svg(
+        &format!("<g id='u'{}/>", attributes(4_000)),
+        &"<use href='#u'/>".repeat(20_000),
+    ));
+    // Drawings nested in one, each within the limit, malformed or not.
+    let nested = |inner: &[u8]| {
+        let inner = base64(inner);
+        let image =
+            format!("<image width='9' height='9' href='data:image/svg+xml;base64,{inner}'/>");
+        svg("", &image.repeat(12))
+    };
+    let mut inner = svg("", &format!("<g{}/>", attributes(6_000)));
+    entangled(nested(&inner));
+    inner.truncate(inner.len() - 1);
+    entangled(nested(&inner));
+}
+
+/// Drawings of ordinary attributes, namespaces and entities are read, of any
+/// length (#1851).
+#[test]
+fn many_elements_of_ordinary_attributes() {
+    let attributes: String = (0..40).map(|i| format!(" data-a{i}='{i}'")).collect();
+    let path = format!("<path d='M0 0h9v9H0z'{attributes}/>");
+    read_quickly(svg("", &path.repeat(5_000)));
+
+    // As some drawing programs write them: a namespace in an entity each.
+    let entities: String = (0..12)
+        .map(|i| format!("<!ENTITY ns_{i} 'http://ns.example.com/{i}/'>"))
+        .collect();
+    let namespaces: String = (0..12).map(|i| format!(" xmlns:n{i}='&ns_{i};'")).collect();
+    let path = "<path d='M0 0h9v9H0z' n11:a='1' n10:a='2' xmlns:x='y'/>";
+    let mut drawing = format!("<!DOCTYPE svg [{entities}]>").into_bytes();
+    let body = format!("<g{namespaces}>{}</g>", path.repeat(20_000));
+    drawing.extend(svg("", &body));
+    read_quickly(drawing);
 }

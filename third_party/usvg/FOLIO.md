@@ -70,7 +70,9 @@ carries a comment that starts with `Folio:`.
   nothing more is converted, and the drawing is `Error::TooMuchWork`. A COLR
   glyph's drawing has limits of its
   own and a meter of its own. A compressed drawing decompresses to at most
-  256 MiB.
+  256 MiB. The work of parsing a nested drawing's XML and the attributes past
+  64 of an element that `use` shows again count too, and a drawing has at most
+  4,000,000 XML nodes (#1851).
 - `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
   collect its paint servers, clip paths, masks and filters) visit what
   several nodes share once, and look up what they found by address, with the
