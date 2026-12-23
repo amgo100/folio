@@ -1129,3 +1129,21 @@ fn a_row_of_a_table_in_a_continued_note_keeps_its_lines() {
         assert_eq!(letters(&parts), format!("1{}", plain(&text)), "{classes:?}");
     }
 }
+
+#[test]
+fn a_note_is_whole_when_the_masters_change_more_than_once() {
+    // A page that starts with a table shares it with the rest of a note, so
+    // the next page, of another master again, continues the note too.
+    let note = prose(3, 420);
+    let mut source = format!("#section(class: \"wide\")[\nBody#footnote[{note}] here.\n]\n\n");
+    for class in ["slim", "wide", "slim"] {
+        source.push_str(&format!(
+            "#section(class: \"{class}\")[\n#grid(column-tracks: (auto,))[\n| one |\n]\n]\n\n"
+        ));
+    }
+    let world = world(MASTERS, &source);
+    let parts = parts(&pages(&world), text(&world).notes[0].location);
+    let widths: Vec<f64> = parts.iter().map(|p| p.width.round()).collect();
+    assert_eq!(widths[..4], [414.0, 130.0, 414.0, 130.0]);
+    assert_eq!(letters(&parts), format!("1{}", plain(&note)));
+}
