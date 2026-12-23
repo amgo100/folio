@@ -929,7 +929,7 @@ impl shapes::Host for WordHost<'_, '_> {
         let own = align == shapes::TextAlign::Center && label.align != align;
         let line = match own {
             true => label.word_line(),
-            false => label.word_room().map(|room| room.line),
+            false => label.room(shapes::Flavour::Word).map(|room| room.line),
         };
         paragraph.format.line_exact = line
             .and_then(|line| u32::try_from(line).ok())

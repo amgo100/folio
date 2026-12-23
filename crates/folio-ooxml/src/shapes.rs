@@ -588,6 +588,17 @@ pub enum TextAlign {
 /// A twentieth of a point, the unit of Word's line spacing, in EMU.
 pub(crate) const TWIP: i64 = 635;
 
+/// Where a label stands from what it labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Stands {
+    /// Above it, so that its foot must stay clear of it.
+    Above,
+    /// Below it, so that its top must.
+    Below,
+    /// Beside it, in the middle of it, or by itself.
+    Beside,
+}
+
 /// A label: a box of text at a place in the drawing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Label {
@@ -616,6 +627,8 @@ pub struct Label {
     /// How far apart the baselines of its lines stand, where a line break
     /// in its text gives it several and Folio knows; 0 otherwise.
     pub pitch: i64,
+    /// Where it stands from what it labels.
+    pub stands: Stands,
     /// Where it comes from.
     pub provenance: ProvenanceId,
 }
@@ -642,11 +655,11 @@ impl Label {
         self.pieces.iter().map(breaks).sum::<usize>() as i64
     }
 
-    /// How far below its box's top the baseline of the line Word sets it on
-    /// is to stand: Folio's. A formula of several lines is an array in
-    /// Word, centred on the formula's axis, a quarter of its size above the
-    /// baseline, where Folio's baseline is its first line's.
-    fn word_baseline(&self) -> i64 {
+    /// How far below its box's top the baseline of the line Office sets it
+    /// on is to stand: Folio's. A formula of several lines is an array in
+    /// Office, centred on the formula's axis, a quarter of its size above
+    /// the baseline, where Folio's baseline is its first line's.
+    fn office_baseline(&self) -> i64 {
         let several = |p: &Piece| {
             matches!(p, Piece::Math { math, .. }
                 if math.line.is_none() && math.formula.lines().len() > 1)
@@ -674,46 +687,82 @@ impl Label {
         i64::from(self.pieces.iter().map(look).max().unwrap_or(0)) * 127
     }
 
-    /// How Word sets a label that is no shape's own text; `None` where its
-    /// lines are not known.
+    /// How Office sets a label that is no shape's own text; `None` where
+    /// its lines are not known. Its lines are exactly spaced, which puts
+    /// their baselines where Folio has them whatever font Office sets
+    /// ([`Flavour::above`]).
     ///
     /// Word cuts what reaches past the box of a label (#1900), and sets it
     /// in fonts of its own: a formula in Cambria Math, whose fractions are
     /// up to a third taller than Folio's and reach half as far down again
     /// (measured), and text in another font where Folio's is missing. So a
     /// formula with something taller than letters has room for that, and
-    /// other labels have what common fonts reach.
-    pub(crate) fn word_room(&self) -> Option<WordRoom> {
+    /// other labels have what common fonts reach. PowerPoint cuts nothing,
+    /// but its formulas are as tall, so its box holds them too (#1912).
+    pub(crate) fn room(&self, flavour: Flavour) -> Option<LabelRoom> {
         if self.wraps || self.baseline <= 0 {
             return None;
         }
-        let (size, first) = (self.size(), self.word_baseline());
+        let (size, first) = (self.size(), self.office_baseline());
         let breaks = self.breaks();
         let after = breaks * self.pitch;
         let below = (self.depth() - first - after).max(0);
         let tall = |p: &Piece| matches!(p, Piece::Math { math, .. } if math.tall());
-        let (above, below) = match self.pieces.iter().any(tall) {
+        let tall = self.pieces.iter().any(tall);
+        let (above, below) = match tall {
             true => (first * 27 / 20 + size / 10, below * 5 / 4 + size / 4),
             false => (first.max(size * 9 / 10), below.max(size * 3 / 10)),
         };
-        // The baseline is four fifths of the line below its top, as in
-        // `word_line`.
+        let (unit, (share, whole)) = (flavour.spacing_unit(), flavour.above());
         let line = match breaks {
-            0 => above * 5 / 4,
+            0 => above * whole / share,
             // Lines too close for Word to show their letters whole, or
-            // that formulas set apart, are Word's.
+            // that formulas set apart, are Office's.
             _ if self.has_math() || self.pitch < size => return None,
             _ => self.pitch,
         };
-        let line = ((line + TWIP / 2) / TWIP).max(1);
-        let baseline = line * TWIP * 4 / 5;
-        // A line's spacing is whole twentieths of a point: less than one is
-        // no reason to move the box.
+        let mut line = ((line + unit / 2) / unit).max(1);
+        // PowerPoint takes a spacing of 1.2 times the font size for its own
+        // 100%, whose baseline is the font's (measured, #1728): half a point
+        // more is not that.
+        // Lines of its own keep their distance.
+        if flavour == Flavour::Slide
+            && breaks == 0
+            && (line * unit - size * 6 / 5).abs() < 25 * unit
+        {
+            line += 50;
+        }
+        // PowerPoint sets a formula with something taller than letters about
+        // 0.07 of its size higher in its line (measured, #1912; a root over
+        // a fraction and a limit up to 0.25, by no rule of their heights).
+        let higher = match flavour {
+            Flavour::Slide if tall => size * 7 / 100,
+            _ => 0,
+        };
+        let baseline = line * unit * share / whole - higher;
+        // The parts of a small fraction stand 0.17 of its size further from
+        // its bar there than in Folio (measured, #1912): the part next to
+        // what the label labels stays where Folio has it, clear of it.
+        let small = |p: &Piece| matches!(p, Piece::Math { math, .. } if math.small_fraction());
+        // A root over one stands higher by itself: its foot is level with
+        // Folio's, and its top higher still.
+        let root = |p: &Piece| matches!(p, Piece::Math { math, .. } if math.tall_root());
+        let root = self.pieces.iter().any(root);
+        let first = match self.stands {
+            _ if flavour == Flavour::Word || !self.pieces.iter().any(small) => first,
+            Stands::Above if root => first,
+            Stands::Below if root => first + size * 28 / 100,
+            Stands::Above => first - size * 17 / 100,
+            Stands::Below => first + size * 17 / 100,
+            Stands::Beside => first,
+        };
+        // A line's spacing is whole units: less than one is no reason to
+        // move the box.
         let up = baseline - first;
-        Some(WordRoom {
+        Some(LabelRoom {
             line,
-            up: if up.abs() < TWIP { 0 } else { up },
-            height: (baseline + breaks * line * TWIP + below).max((breaks + 1) * line * TWIP),
+            up: if up.abs() < unit { 0 } else { up },
+            height: (baseline + breaks * line * unit + below).max((breaks + 1) * line * unit),
         })
     }
 
@@ -724,15 +773,16 @@ impl Label {
     }
 }
 
-/// The lines Word sets a label on, and the box they need
-/// ([`Label::word_room`]).
+/// The lines Office sets a label on, and the box they need
+/// ([`Label::room`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct WordRoom {
-    /// The exact height of each line, in twentieths of a point.
+pub(crate) struct LabelRoom {
+    /// The exact height of each line, in the format's own unit
+    /// ([`Flavour::spacing_unit`]).
     pub(crate) line: i64,
-    /// How far above Folio's box Word's first line starts, in EMU.
+    /// How far above Folio's box Office's first line starts, in EMU.
     up: i64,
-    /// How tall Word's lines are together, with room for what they hold, in
+    /// How tall Office's lines are together, with room for what they hold, in
     /// EMU.
     height: i64,
 }
@@ -1002,6 +1052,25 @@ impl Flavour {
         match self {
             Flavour::Slide => "p:grpSpPr",
             Flavour::Word => "wpg:grpSpPr",
+        }
+    }
+
+    /// The unit of an exact line spacing, in EMU: a hundredth of a point in
+    /// PowerPoint, a twentieth in Word.
+    fn spacing_unit(self) -> i64 {
+        match self {
+            Flavour::Slide => 127,
+            Flavour::Word => TWIP,
+        }
+    }
+
+    /// The share of an exactly spaced line above its baseline, in every
+    /// font: three quarters in PowerPoint, four fifths in Word (measured,
+    /// #1728, #1912).
+    fn above(self) -> (i64, i64) {
+        match self {
+            Flavour::Slide => (3, 4),
+            Flavour::Word => (4, 5),
         }
     }
 }
@@ -1448,12 +1517,12 @@ fn stands_in_box(label: &Label, flavour: Flavour) -> bool {
     flavour == Flavour::Word && !label.wraps && label.align != TextAlign::Start
 }
 
-/// A label's box as it is written: its own, and in Word with room for what
-/// Word sets, as the box shows nothing itself. Where Word would break the
+/// A label's box as it is written: its own, with room for what Office sets,
+/// as the box shows nothing itself. In Word, where Word would break the
 /// one line that fills it ([`stands_in_box`]) as soon as it sets it wider
 /// than Folio, there is room beside it, on the sides its text does not stand
 /// against: half its line's height on each. Above and below, the box holds
-/// Word's line with its baseline where Folio's is ([`Label::word_room`]).
+/// Office's line with its baseline where Folio's is ([`Label::room`]).
 fn label_box(label: &Label, flavour: Flavour) -> (Pt, (i64, i64)) {
     let (mut at, mut size) = (label.at, (label.width.max(1), label.height.max(1)));
     if stands_in_box(label, flavour) {
@@ -1472,9 +1541,7 @@ fn label_box(label: &Label, flavour: Flavour) -> (Pt, (i64, i64)) {
             false => (at.0, size.0) = (at.0 - before, size.0 + both),
         }
     }
-    if flavour == Flavour::Word
-        && let Some(WordRoom { up, height, .. }) = label.word_room()
-    {
+    if let Some(LabelRoom { up, height, .. }) = label.room(flavour) {
         // At least Folio's own box.
         let depth = height.max(label.depth() + up);
         // Its text's top is its box's top, or as it is turned.
@@ -1932,6 +1999,7 @@ mod tests {
             turns: 0,
             baseline: 0,
             pitch: 0,
+            stands: Stands::Beside,
             provenance: ProvenanceId(0),
         }
     }
@@ -2024,7 +2092,7 @@ mod tests {
         };
         for label in [unknown, several] {
             assert_eq!(label.word_line(), None);
-            assert_eq!(label.word_room(), None);
+            assert_eq!(label.room(Flavour::Word), None);
         }
     }
 
@@ -2060,7 +2128,7 @@ mod tests {
                 ..label(500_000, 140_970, align)
             };
             let ((_, y), (_, height)) = label_box(&formula, Flavour::Word);
-            let WordRoom { line, .. } = formula.word_room().unwrap();
+            let LabelRoom { line, .. } = formula.room(Flavour::Word).unwrap();
             let baseline = line * TWIP * 4 / 5;
             assert!((y + baseline - 311_760).abs() <= 1, "{baseline}");
             // Cambria Math's letters reach 0.75 of its size above the
@@ -2068,12 +2136,28 @@ mod tests {
             assert!(baseline > 11 * 12_700 * 75 / 100);
             assert!(height - baseline > 11 * 12_700 / 4);
             assert!(height >= line * TWIP);
-            // On a slide, which cuts nothing, it keeps its box.
-            assert_eq!(
-                label_box(&formula, Flavour::Slide),
-                ((100_000, 200_000), (500_000, 140_970))
-            );
+            // On a slide too, three quarters down its exact line.
+            let ((_, y), (_, height)) = label_box(&formula, Flavour::Slide);
+            let LabelRoom { line, .. } = formula.room(Flavour::Slide).unwrap();
+            assert!((y + line * 127 * 3 / 4 - 311_760).abs() <= 1, "{line}");
+            assert!(height >= line * 127);
         }
+    }
+
+    #[test]
+    fn a_label_on_a_slide_is_not_spaced_as_powerpoint_spaces_its_own() {
+        // 11pt text whose line would be 13.2pt, 1.2 of its size: its
+        // baseline 9.9pt down.
+        let words = Label {
+            baseline: 125_730,
+            pieces: vec![text("gravity")],
+            ..label(300_000, 167_640, TextAlign::Start)
+        };
+        let LabelRoom { line, .. } = words.room(Flavour::Slide).unwrap();
+        assert_eq!(line, 1370);
+        // Its box starts as much higher as its line is taller above.
+        let ((_, y), _) = label_box(&words, Flavour::Slide);
+        assert!((y + line * 127 * 3 / 4 - 325_730).abs() <= 1, "{y}");
     }
 
     #[test]
@@ -2110,17 +2194,25 @@ mod tests {
             pieces: vec![text("one\ntwo")],
             ..label(300_000, 584_200, TextAlign::Start)
         };
-        assert_eq!(lines.word_room().unwrap().line, 460);
+        assert_eq!(lines.room(Flavour::Word).unwrap().line, 460);
         assert_eq!(
             label_box(&lines, Flavour::Word),
             ((100_000, 200_000), (300_000, 584_200))
         );
+        // On a slide too, even where they are 1.2 of the size apart, which
+        // is PowerPoint's own spacing.
+        assert_eq!(lines.room(Flavour::Slide).unwrap().line, 2300);
+        let own = Label {
+            pitch: 167_640,
+            ..lines.clone()
+        };
+        assert_eq!(own.room(Flavour::Slide).unwrap().line, 1320);
         // Lines closer than their font's size are Word's.
         let close = Label {
             pitch: 100_000,
             ..lines
         };
-        assert_eq!(close.word_room(), None);
+        assert_eq!(close.room(Flavour::Word), None);
     }
 
     #[test]
@@ -2234,6 +2326,7 @@ mod tests {
                 turns: 0,
                 baseline: 0,
                 pitch: 0,
+                stands: Stands::Beside,
                 provenance: ProvenanceId(4),
             })],
             ..far

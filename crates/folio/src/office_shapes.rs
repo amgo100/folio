@@ -19,7 +19,7 @@ use folio_core::layout::resolved::{
     MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind, ResolvedLabel,
 };
 use folio_core::style::{ComputedStyle, Properties};
-use folio_draw::HeadKind;
+use folio_draw::{HeadKind, Side};
 use folio_ooxml::content::EMU_PER_PT;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::shapes::{
@@ -232,6 +232,11 @@ pub(crate) fn item_shapes(
                     turns: 0,
                     baseline,
                     pitch,
+                    stands: match label.side {
+                        Side::Above | Side::AboveLeft | Side::AboveRight => shapes::Stands::Above,
+                        Side::Below | Side::BelowLeft | Side::BelowRight => shapes::Stands::Below,
+                        Side::Center | Side::Left | Side::Right => shapes::Stands::Beside,
+                    },
                     provenance,
                 };
                 // A label in the middle of its rectangle, circle or

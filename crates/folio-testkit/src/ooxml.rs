@@ -365,6 +365,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                 turns: 0,
                 baseline: 0,
                 pitch: 0,
+                stands: shapes::Stands::Beside,
                 pieces: vec![Piece::Run {
                     text: "Box & ball <1>".into(),
                     look: Look {
@@ -396,6 +397,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                     turns: 0,
                     baseline: 0,
                     pitch: 0,
+                    stands: shapes::Stands::Beside,
                     pieces: vec![Piece::Run {
                         text: "3".into(),
                         look: Look {
@@ -419,6 +421,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                 turns: 0,
                 baseline: 0,
                 pitch: 0,
+                stands: shapes::Stands::Beside,
                 pieces: vec![
                     Piece::Math {
                         math,

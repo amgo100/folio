@@ -1389,6 +1389,33 @@ impl Math {
                 .iter()
                 .any(|line| tall(&line.row) || limits(&line.row, display))
     }
+
+    /// Whether it holds a small fraction on its line, whose parts Cambria
+    /// Math sets further apart than Folio, not in a script.
+    pub(crate) fn small_fraction(&self) -> bool {
+        fn holds(row: &Row) -> bool {
+            row.nodes().iter().any(|node| match node {
+                Node::Frac(frac) => !frac.linear,
+                Node::Binom(_) => true,
+                Node::Attach(attach) => holds(&attach.base),
+                Node::Limits(_) | Node::Nary(_) => false,
+                node => node.rows().into_iter().any(holds),
+            })
+        }
+        let lines = self.formula.lines();
+        !self.display && self.enlarge.is_none() && matches!(lines, [line] if holds(&line.row))
+    }
+
+    /// Whether it holds a root over something tall.
+    pub(crate) fn tall_root(&self) -> bool {
+        fn holds(row: &Row) -> bool {
+            row.nodes().iter().any(|node| match node {
+                Node::Root(root) if tall(&root.radicand) => true,
+                node => node.rows().into_iter().any(holds),
+            })
+        }
+        self.formula.lines().iter().any(|line| holds(&line.row))
+    }
 }
 
 /// Whether scripts stand above and below their base, as limits do, in

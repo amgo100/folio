@@ -1531,11 +1531,22 @@ impl crate::shapes::Host for DeckHost<'_, '_> {
         fallback: bool,
         align: crate::shapes::TextAlign,
     ) {
+        use crate::shapes::{Flavour, TextAlign};
         let mut body = label_body(label);
+        // Its line exactly as tall as puts its baseline where Folio has it,
+        // where PowerPoint's own spacing sets a formula lower. Text in the
+        // middle of its shape, which is not centred itself, is the shape's
+        // own, and stands where PowerPoint centres it.
+        let own = align == TextAlign::Center && label.align != align;
+        if !own && let Some(room) = label.room(Flavour::Slide) {
+            for paragraph in &mut body.paragraphs {
+                paragraph.line_spacing = u32::try_from(room.line).ok();
+            }
+        }
         let align = match align {
-            crate::shapes::TextAlign::Start => None,
-            crate::shapes::TextAlign::Center => Some(Align::Center),
-            crate::shapes::TextAlign::End => Some(Align::End),
+            TextAlign::Start => None,
+            TextAlign::Center => Some(Align::Center),
+            TextAlign::End => Some(Align::End),
         };
         if align.is_some() {
             for paragraph in &mut body.paragraphs {

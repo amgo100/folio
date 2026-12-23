@@ -530,6 +530,7 @@ impl Walk<'_> {
                         _ => 0,
                     },
                     pitch: 0,
+                    stands: shapes::Stands::Beside,
                     provenance: *id,
                 })],
             });
