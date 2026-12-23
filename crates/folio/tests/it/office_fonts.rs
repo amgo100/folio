@@ -802,3 +802,126 @@ fn pptx_embeds_the_letters_of_the_footer() {
             .any(|f| f.info().family == "STIX Two Text" && "Q‹#›".chars().all(|c| f.has_char(c)))
     );
 }
+
+/// Checks that a file embeds the face of `family` in this look, with each
+/// character of `text` that the family's own face has.
+fn assert_covers(faces: &[Font], family: &str, bold: bool, italic: bool, text: &str) {
+    let italic_of = |f: &Font| f.info().variant.style != folio_fonts::FontStyle::Normal;
+    let whole = folio_fonts::bundled()
+        .iter()
+        .flat_map(|file| file.faces().map(<[Font]>::to_vec).unwrap_or_default())
+        .find(|f| {
+            f.info().family == family
+                && f.info().variant.weight == if bold { 700 } else { 400 }
+                && italic_of(f) == italic
+        })
+        .unwrap();
+    let embedded = faces.iter().find(|f| {
+        f.info().family == family
+            && (f.info().variant.weight >= 600) == bold
+            && italic_of(f) == italic
+    });
+    let embedded = embedded.unwrap_or_else(|| panic!("{family} {bold} {italic}: not embedded"));
+    let missing: String = text
+        .chars()
+        .filter(|c| whole.has_char(*c) && !embedded.has_char(*c))
+        .collect();
+    assert!(missing.is_empty(), "{family} {bold} {italic}: {missing:?}");
+}
+
+/// A deck of `source` in STIX Two Text, with `css` beside.
+fn stix_deck(css: &str, source: &str) -> (Vec<u8>, Vec<String>) {
+    let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!("doc {{ font: \"STIX Two Text\"; }}\n{css}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", source).unwrap();
+    compile(&world, Target::Pptx)
+}
+
+/// #1897: a deck's subsets hold the characters of quantities, which the
+/// slides write as text, in the look each has.
+#[test]
+fn pptx_embeds_the_characters_of_quantities() {
+    let (pptx, messages) = stix_deck(
+        "",
+        "#slide[\n  = Speed #qty(3.5, \"m s^-1\")\n\n  \
+         A mass of #qty(-6.02e23, \"kg\") at #qty(20, \"degC\") and *#qty(\"4.7\", \"kohm\", pm: 0.2)*.\n\n  \
+         + First\n]\n",
+    );
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = text(&pptx, "ppt/slides/slide1.xml");
+    for c in ['\u{202f}', '\u{2212}', '×', '°', '±', 'Ω'] {
+        assert!(slide.contains(c), "{c:?}: {slide}");
+    }
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert_covers(
+        &faces,
+        "STIX Two Text",
+        false,
+        false,
+        "A mass of \u{2212}6.02\u{202f}×\u{202f}10\u{202f}kg°C.",
+    );
+    assert_covers(
+        &faces,
+        "STIX Two Text",
+        true,
+        false,
+        "Speed 3.5\u{202f}ms\u{2212}14.7±0.2Ω",
+    );
+}
+
+/// #1897: PowerPoint's table style sets a header row in bold, so the bold
+/// face holds its letters, and the regular one those of the other rows.
+#[test]
+fn pptx_embeds_the_bold_of_header_rows() {
+    let (pptx, messages) = stix_deck(
+        "",
+        "#slide[\n  #grid[\n    | Quantity | Value |\n    |---|---|\n    \
+         | mass | #qty(-2, \"kg\") |\n  ]\n]\n",
+    );
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(text(&pptx, "ppt/slides/slide1.xml").contains("firstRow=\"1\""));
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert_covers(&faces, "STIX Two Text", true, false, "QuantityValue");
+    assert_covers(
+        &faces,
+        "STIX Two Text",
+        false,
+        false,
+        "mass\u{2212}2\u{202f}kg",
+    );
+    let bold = faces.iter().find(|f| f.info().variant.weight == 700);
+    assert!(!bold.unwrap().has_char('m'));
+}
+
+/// #1897: a face that only a quantity is set in is embedded, in Word too.
+#[test]
+fn a_quantity_alone_in_its_face_embeds_it() {
+    for target in [Target::Docx, Target::Pptx] {
+        let mut world = answers_world("");
+        world
+            .set_source(
+                "main.fol",
+                "A mass of *#qty(-4, \"kg\")* falls, _#qty(5, \"ohm\")_.\n",
+            )
+            .unwrap();
+        let (bytes, messages) = compile(&world, target);
+        let messages = font_messages(messages);
+        assert!(messages.is_empty(), "{target:?}: {messages:?}");
+        let faces = embedded_faces(&bytes, target);
+        for (bold, italic, text) in [
+            (true, false, "\u{2212}4\u{202f}kg"),
+            (false, true, "5\u{202f}Ω"),
+        ] {
+            assert_covers(&faces, "STIX Two Text", bold, italic, text);
+        }
+    }
+}

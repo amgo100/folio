@@ -2650,16 +2650,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
             footer,
             template: template.map(|(_, read)| read),
-            fonts: crate::docx::embed::deck_fonts(
-                db,
-                build,
-                &slides,
-                cx.stepped
-                    .iter()
-                    .chain(&footer_text)
-                    .chain(&backdrop_text)
-                    .chain(&furniture_text),
-            ),
+            // Read from the finished slides, below.
+            fonts: Vec::new(),
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
             over_text: std::mem::take(&mut cx.render.over_text),
@@ -2684,6 +2676,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         unplayed,
         played,
     };
+    let written = written::written(&made.deck, &fonts, &made.provenance);
+    made.deck.fonts = crate::docx::embed::deck_fonts(
+        db,
+        build,
+        &slides,
+        made.stepped
+            .iter()
+            .chain(&footer_text)
+            .chain(&backdrop_text)
+            .chain(&furniture_text),
+        &written,
+    );
     // Colours of the slots the stylesheets map are the slots themselves,
     // so that a theme change in PowerPoint restyles them (SPEC §11.2).
     scheme_colors(&mut made.deck, &mapped);
@@ -5396,7 +5400,7 @@ const SUPERSCRIPT: i32 = 30_000;
 const SUBSCRIPT: i32 = -25_000;
 
 /// The formatting a computed style gives text.
-fn run_style(props: &Properties, style: &ComputedStyle) -> TextStyle {
+pub(crate) fn run_style(props: &Properties, style: &ComputedStyle) -> TextStyle {
     let value = |name: &str| style.value(props, props.builtin(name));
     values_style(&|name| value(name).cloned())
 }
@@ -12312,6 +12316,7 @@ mod native;
 mod refit;
 mod ruled;
 mod tall;
+mod written;
 
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per
 /// sample of a region whose `live-static` is `samples`, after the slides

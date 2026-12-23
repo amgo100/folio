@@ -13,7 +13,8 @@
 //! Text beside the body's paragraphs, such as headers and footers and a
 //! deck's footer (#1075), and the runs of a deck that a step restyles or
 //! emphasises (#1038), is set in the face its family has for its weight
-//! and style. Every subset has the digits, since Office computes the
+//! and style. A deck's text is also read from its finished slides, which
+//! hold quantities as text and set a table's header row in bold (#1897). Every subset has the digits, since Office computes the
 //! numbers of fields itself.
 //!
 //! Only text the file holds counts (#1034): not the content that a space
@@ -36,7 +37,7 @@ use folio_component::Value;
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::style::{ComputedStyle, Properties};
-use folio_core::text::{CollectedParagraph, TextBlock, TextFlow, collect_text};
+use folio_core::text::{CollectedParagraph, TextBlock, TextFlow, TextMath, collect_text};
 
 use crate::leaks::Measured;
 use folio_fonts::{EmbedError, OfficeStyle, office_face};
@@ -110,7 +111,7 @@ pub(crate) struct Extra {
 
 /// A family's text in a look. In `caps`, Word sets it in capitals, which
 /// it needs beside the letters as written.
-fn extra(family: &str, bold: bool, italic: bool, caps: bool, text: &str) -> Extra {
+pub(crate) fn extra(family: &str, bold: bool, italic: bool, caps: bool, text: &str) -> Extra {
     let mut text = text.to_owned();
     if caps {
         text += &folio_text::case::transform(&text, folio_text::Case::Upper, None);
@@ -231,13 +232,15 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
 /// writes after their slides from builds of their own, and `stepped`,
 /// text the deck writes beside what the text stage set: the runs its
 /// steps set in another family, weight or style, as `:step` rules and
-/// alerts do (#1038), and the master's footer (#1075). A sample's deck is
-/// made only for its slides, and has no fonts.
+/// alerts do (#1038), and the master's footer (#1075); and `written`, all
+/// the text of the finished slides, in the look they give it (#1897). A
+/// sample's deck is made only for its slides, and has no fonts.
 pub(crate) fn deck_fonts<'e>(
     db: &dyn Db,
     build: Build<'_>,
     slides: &folio_core::pipeline::slides::Slides,
     stepped: impl IntoIterator<Item = &'e Extra>,
+    written: &[Extra],
 ) -> Vec<OfficeFont> {
     if build.sample(db).is_some() {
         return Vec::new();
@@ -264,6 +267,9 @@ pub(crate) fn deck_fonts<'e>(
     }
     for extra in stepped {
         gathered.extra(extra);
+    }
+    for extra in written {
+        gathered.written(extra);
     }
     gathered.finish(db, build)
 }
@@ -349,6 +355,7 @@ impl<'a> Gathered<'a> {
             // An edit stops the walk between paragraphs (SPEC §2.3).
             db.unwind_if_revision_cancelled();
             self.paragraph(props, paragraph, hyphens);
+            self.formulas(props, paragraph, &text.maths);
         }
     }
 
@@ -412,6 +419,55 @@ impl<'a> Gathered<'a> {
         }
     }
 
+    /// The formulas of a paragraph that Word and PowerPoint write as text,
+    /// in the look of the text around them (#1897): a quantity alone
+    /// (D-969-1), and the reading of one too large for Office Math, in
+    /// italics.
+    fn formulas(&mut self, props: &Properties, paragraph: &CollectedParagraph, maths: &[TextMath]) {
+        for object in &paragraph.objects {
+            // Its first chunk stands for a formula of several.
+            let Some(math) = object
+                .math
+                .filter(|chunk| chunk.chunk == 0)
+                .and_then(|chunk| maths.get(chunk.formula))
+            else {
+                continue;
+            };
+            let number = &math.settings.number;
+            let (text, reading) = match math.formula.lone_text_call() {
+                Some(quantity) => {
+                    let pieces = quantity.plain_pieces(number).unwrap_or_default();
+                    // The writers put a no-break space for a narrow one
+                    // that the face lacks.
+                    let text = pieces.iter().map(|p| p.text.as_str());
+                    (text.chain(["\u{a0}"]).collect::<String>(), false)
+                }
+                None if !folio_ooxml::omml::fits(&math.formula) => {
+                    (math.formula.reading(number).to_string(), true)
+                }
+                None => continue,
+            };
+            let segment = paragraph
+                .paragraph
+                .segments
+                .iter()
+                .zip(&paragraph.segments)
+                .find(|(segment, _)| segment.range.contains(&object.at));
+            let Some((_, info)) = segment else { continue };
+            let Some(family) = first_family(props, &info.style) else {
+                continue;
+            };
+            let look = crate::pptx::run_style(props, &info.style);
+            self.written(&Extra {
+                family,
+                bold: look.bold == Some(true),
+                italic: reading || look.italic == Some(true),
+                text,
+                span: Some(math.span),
+            });
+        }
+    }
+
     fn extra(&mut self, extra: &Extra) {
         let index = self.family(&extra.family);
         let variant = folio_fonts::FontVariant {
@@ -434,6 +490,26 @@ impl<'a> Gathered<'a> {
                 extra.text.chars().collect(),
                 extra.span.unwrap_or(self.root),
             )),
+        }
+    }
+
+    /// Text as a writer sets it, which says only whether it is bold and
+    /// italic: in the face the text stage set such text of its family in,
+    /// a medium one included, else in the one the family has for it.
+    fn written(&mut self, extra: &Extra) {
+        let style = OfficeStyle::of(if extra.bold { 700 } else { 400 }, extra.italic);
+        let index = self.family(&extra.family);
+        let fonts = self.fonts;
+        let set = self.families[index].faces.iter_mut().find(|(face, ..)| {
+            fonts.faces()[*face].font().is_some_and(|font| {
+                let variant = font.info().variant;
+                let italic = variant.style != folio_fonts::FontStyle::Normal;
+                OfficeStyle::of(variant.weight, italic) == style
+            })
+        });
+        match set {
+            Some((_, set, _)) => set.extend(extra.text.chars()),
+            None => self.extra(extra),
         }
     }
 
