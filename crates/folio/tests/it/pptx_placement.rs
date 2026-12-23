@@ -1237,6 +1237,28 @@ fn words_beside_an_image_sized_by_its_line_stand_beside_it() {
     }
 }
 
+/// The marker of an item that opens with an image as wide as its line is no
+/// word beside it, also where the image is in a block of the item or in an
+/// item in it (#1797).
+#[test]
+fn a_marker_is_no_word_beside_an_image() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  image { aspect-ratio: 8; }\n";
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 100%)";
+    for item in [
+        format!("- {image} Under it"),
+        format!("- #figure[{image} Under it][The box]"),
+        format!("- - {image} Under it"),
+    ] {
+        let text = format!("  = Title\n\n  {item}\n");
+        let slide = slides(&captioned(styles, &text)).remove(0);
+        let body = shape(&slide, "Under it");
+        // The room is a space widened by its spacing; a marker may hold one
+        // that is not.
+        assert!(!body.contains(" spc=\""), "{item}: {body}");
+    }
+}
+
 /// So do words beside an image that stands level with its text's top, above
 /// the baseline (#1797).
 #[test]
@@ -1260,6 +1282,19 @@ fn an_image_sized_by_its_line_on_steps_and_tall_slides() {
     for slide in slides(&captioned(styles, &text)) {
         assert!(shape(&slide, "Beside it").contains('\u{a0}'), "{slide}");
     }
+    // One that takes another's place has the words under it, and one that
+    // comes in alone beside it.
+    let only = |on: &str| format!("#only(on: \"{on}\")[{image}]");
+    let text = format!("  = Title\n\n  {} {} Beside it\n", only("1"), only("2"));
+    for slide in slides(&captioned(styles, &text)) {
+        assert!(!shape(&slide, "Beside it").contains('\u{a0}'), "{slide}");
+    }
+    let text = format!("  = Title\n\n  {} Beside it\n", only("2-"));
+    let rooms: Vec<bool> = slides(&captioned(styles, &text))
+        .iter()
+        .map(|slide| shape(slide, "Beside it").contains('\u{a0}'))
+        .collect();
+    assert_eq!(rooms, [false, true]);
     let image = "#image(\"a.svg\", alt: \"A box\", width: 70%)";
     let text = format!("  = Title\n\n  {image} Beside it\n\n  {image} Last\n");
     let slide = slides(&captioned(styles, &text)).remove(0);

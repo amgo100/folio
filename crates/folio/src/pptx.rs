@@ -344,13 +344,6 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         None => (side(slides.size.width), side(slides.size.height)),
     };
     let scale = (size.0 as f64 / laid.0 as f64, size.1 as f64 / laid.1 as f64);
-    cx.widths = widths_beside_words(db, build, collected, &slides, |at| {
-        let marker = resolution.marker(at)?;
-        marker.part.is_none().then(|| marker.text.clone())
-    });
-    for width in cx.widths.values_mut() {
-        *width = *width * scale.0;
-    }
     if template.is_none() && size != laid {
         let span = master_decl.map_or(styled.root.span, |m| m.span);
         diag::report(
@@ -577,6 +570,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let mut changed: HashSet<usize> = HashSet::new();
     if (slides.slides.iter()).any(|s| s.steps > 1 || !s.pictures.is_empty()) {
         cx.parents = folio_core::mapping::parents_of(root);
+    }
+    cx.widths = widths_beside_words(db, build, collected, &slides, &cx.parents, |at| {
+        let marker = resolution.marker(at)?;
+        marker.part.is_none().then(|| marker.text.clone())
+    });
+    for width in cx.widths.values_mut() {
+        *width = *width * scale.0;
     }
     // The last slide that held nothing but notes, for a slide of their own
     // where no slide takes them.
@@ -10676,24 +10676,48 @@ fn line_count(fragment: &Fragment) -> usize {
 /// width, that layout sets beside words, by location: those words stand
 /// beside them on the slide too (#1797). One that has its line to itself is
 /// not among them, nor one on a slide that runs past its page, whose images
-/// are made smaller above its text.
+/// are made smaller above its text, nor one a step shows without something
+/// else of its paragraph, which stands elsewhere there than where layout
+/// sets it with all of it.
 fn widths_beside_words(
     db: &dyn Db,
     build: Build<'_>,
     collected: &Collected,
     slides: &Slides,
+    parents: &HashMap<Location, Location>,
     marker: impl Fn(Location) -> Option<EcoString>,
 ) -> HashMap<Location, Abs> {
+    // What each step leaves out, with all it holds.
+    let absent: Vec<HashSet<Location>> = slides
+        .slides
+        .iter()
+        .flat_map(|slide| (1..=slide.last_step()).map(|step| slide.state(step).absent))
+        .filter(|absent| !absent.is_empty())
+        .map(|absent| absent.into_iter().collect())
+        .collect();
+    let left_out = |absent: &HashSet<Location>, at: Location| {
+        std::iter::successors(Some(at), |l| parents.get(l).copied())
+            .take(parents.len() + 1)
+            .any(|l| absent.contains(&l))
+    };
+    let whole = |paragraph: &CollectedParagraph, image: Location| {
+        absent.iter().all(|absent| {
+            let mut rest = (paragraph.sources.iter().map(|source| source.location))
+                .chain(paragraph.objects.iter().map(|object| object.location));
+            left_out(absent, image) || !rest.any(|at| left_out(absent, at))
+        })
+    };
     let images: HashSet<Location> = collected
         .paragraphs
         .iter()
         .filter(|paragraph| has_words(&paragraph.paragraph.text))
-        .flat_map(|paragraph| &paragraph.objects)
-        .filter(|object| {
+        .flat_map(|paragraph| paragraph.objects.iter().map(move |o| (paragraph, o)))
+        .filter(|(paragraph, object)| {
             let image = object.image.as_ref();
             image.is_some_and(|image| !matches!(image.width, Value::Length(_)))
+                && whole(paragraph, object.location)
         })
-        .map(|object| object.location)
+        .map(|(_, object)| object.location)
         .collect();
     let mut out = HashMap::new();
     if images.is_empty() {
@@ -10709,7 +10733,7 @@ fn widths_beside_words(
         let starts_here = starts.contains(&Some(i));
         let ends_here = i + 1 == pages.pages.len() || starts.contains(&Some(i + 1));
         if starts_here && ends_here {
-            beside_words(&page.fragment, &images, &marker, &mut out);
+            beside_words(&page.fragment, &images, &marker, &mut Vec::new(), &mut out);
         }
     }
     out
@@ -10727,11 +10751,16 @@ fn beside_words(
     fragment: &Fragment,
     images: &HashSet<Location>,
     marker: &impl Fn(Location) -> Option<EcoString>,
+    around: &mut Vec<EcoString>,
     out: &mut HashMap<Location, Abs>,
 ) {
+    // The markers its first line may take: its own and those of the items
+    // it opens.
+    let outer = around.len();
+    around.extend(marker(fragment.location()));
     for (_, item) in &fragment.items {
         if let FragmentItem::Group(group) = item {
-            beside_words(group, images, marker, out);
+            beside_words(group, images, marker, around, out);
         }
     }
     let own: Vec<_> = fragment
@@ -10750,18 +10779,27 @@ fn beside_words(
         })
         .collect();
     if own.is_empty() {
+        around.truncate(outer);
         return;
     }
-    let marker = marker(fragment.location());
-    // Not the marker of a list's item, which PowerPoint sets itself.
+    // Not the markers of lists' items, which PowerPoint sets itself.
+    let marks = |text: &str| {
+        let mut rest = text;
+        while let Some(after) = around.iter().find_map(|m| {
+            let marker = Some(m.trim()).filter(|m| !m.is_empty())?;
+            rest.strip_prefix(marker)
+        }) {
+            rest = after.trim_start();
+        }
+        rest.is_empty()
+    };
     let words: Vec<(f64, f64)> = fragment
         .items
         .iter()
         .filter_map(|(at, item)| match item {
             FragmentItem::Text(run) => {
                 let text = run.text.trim();
-                let marks = marker.as_ref().is_some_and(|m| m.trim() == text);
-                (!text.is_empty() && !marks).then_some((at.y.to_pt(), run.size.to_pt()))
+                (!marks(text)).then_some((at.y.to_pt(), run.size.to_pt()))
             }
             _ => None,
         })
@@ -10774,6 +10812,7 @@ fn beside_words(
             out.insert(image, width);
         }
     }
+    around.truncate(outer);
 }
 
 /// Where the first line of a fragment's own text starts, whose first
