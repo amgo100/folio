@@ -285,7 +285,7 @@ fn a_wrap_float_stands_against_its_side_beside_the_text() {
     assert_eq!(position(left, 'H'), ("margin".into(), "align=left".into()));
     let (from, offset) = line_offset(left);
     assert_eq!(from, "line");
-    assert!((0.0..6.0).contains(&offset), "{offset}");
+    assert!((8.5..10.0).contains(&offset), "{offset}");
     assert!(
         left.contains(r#"<wp:wrapSquare wrapText="right"/>"#),
         "{left}"
@@ -346,12 +346,37 @@ impl Component for Charts {
         let mut chart = ElementSchema::new(Name::new("chart").unwrap(), ElementKind::Block);
         chart.body = Body::Content(ContentKind::Blocks);
         let mut declarations = Declarations::new();
-        declarations.elements = EcoVec::from([chart]);
-        declarations.mappings = EcoVec::from([
-            MappingDecl::new(Name::new("chart").unwrap(), []).with_fallback(Fallback::Picture)
-        ]);
+        let mut map = ElementSchema::new(Name::new("map").unwrap(), ElementKind::Float);
+        map.body = Body::Content(ContentKind::Blocks);
+        declarations.elements = EcoVec::from([chart, map]);
+        declarations.mappings = ["chart", "map"]
+            .map(|name| {
+                MappingDecl::new(Name::new(name).unwrap(), []).with_fallback(Fallback::Picture)
+            })
+            .into_iter()
+            .collect();
         declarations
     }
+}
+
+/// A `wrap` float written in the flow, as its picture, leaves no mark in the
+/// text of its paragraph.
+#[test]
+fn a_wrap_float_written_as_a_picture_leaves_no_box() {
+    let mut registry = Registry::new();
+    registry.register(Charts).unwrap();
+    let manifest = format!("{MANIFEST}\n[components]\ncharts = {{ version = \"0.0.0\" }}\n");
+    let mut world = World::builder()
+        .components(registry)
+        .build(&manifest, None)
+        .unwrap();
+    let styles = format!("{PAGE}charts.map {{ placement: wrap; wrap-align: anchor-line; }}\n");
+    world.set_source("styles/main.fsty", &styles).unwrap();
+    let text = format!("{FILLER} {FILLER} Here#charts.map[A map.] and on. {FILLER}\n");
+    world.set_source("main.fol", &text).unwrap();
+    let (xml, _) = compile(&world);
+    assert!(xml.contains("<wp:inline"), "{xml}");
+    assert!(!xml.contains("<wp:anchor"), "{xml}");
 }
 
 #[test]
@@ -442,6 +467,21 @@ fn the_text_after_a_page_of_floats_starts_a_page() {
     assert!(next.contains("<w:pageBreakBefore/>"), "{next}");
 }
 
+/// A figure before a heading, which is cleared below it, moves with the
+/// heading's place in the text.
+#[test]
+fn a_wrap_float_before_a_heading_moves_with_the_text() {
+    let text = format!(
+        "{FILLER}\n\n#figure[#image(\"box-60.svg\", alt: \"A box\", width: 30mm)][A box]\n\n\
+         = Below it\n\n{FILLER}\n"
+    );
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", &text));
+    assert_eq!(
+        position(&xml, 'V'),
+        ("paragraph".into(), "posOffset=0".into())
+    );
+}
+
 /// What the first drawing in some markup is offset from down the page, and
 /// by how many points.
 fn line_offset(markup: &str) -> (String, f64) {
@@ -470,7 +510,9 @@ fn written_in(style: &str) -> (String, String, String) {
 }
 
 /// A `wrap` figure is anchored in the paragraph it is written in, at its
-/// start, level with the first line (SPEC §7.7, D-1778-2).
+/// start, level with the first line (SPEC §7.7, D-1778-2). Word sets what a
+/// line of 18pt has beyond its text above it, so the baseline is the 3pt of
+/// the font's descent above its foot, and the capitals start 6pt above that.
 #[test]
 fn a_wrap_float_is_anchored_in_its_own_paragraph() {
     let (paragraph, before, after) = written_in("");
@@ -478,7 +520,7 @@ fn a_wrap_float_is_anchored_in_its_own_paragraph() {
     assert!(after.starts_with("Its own text."), "{after}");
     let (from, offset) = line_offset(&paragraph);
     assert_eq!(from, "line");
-    assert!((0.0..6.0).contains(&offset), "{offset}");
+    assert!((8.5..10.0).contains(&offset), "{offset}");
 }
 
 /// Level with the line it is written in, it is anchored at its place in the
@@ -490,7 +532,7 @@ fn a_wrap_float_level_with_its_line_is_anchored_there() {
     assert!(after.starts_with(" and on."), "{after}");
     let (from, offset) = line_offset(&top);
     assert_eq!(from, "line");
-    assert!((0.0..6.0).contains(&offset), "{offset}");
+    assert!((8.5..10.0).contains(&offset), "{offset}");
     assert!(top.contains(r#"distT="0" distB="114300""#), "{top}");
 
     // By its foot: higher by its height, less that of the capitals.

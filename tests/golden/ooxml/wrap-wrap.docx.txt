@@ -57,7 +57,7 @@
                   <wp:align>outside</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
-                  <wp:posOffset>46482</wp:posOffset>
+                  <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1143000" cy="1173937"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -227,7 +227,7 @@
                   <wp:align>left</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
-                  <wp:posOffset>46482</wp:posOffset>
+                  <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1682437"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -387,7 +387,7 @@
                   <wp:align>inside</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
-                  <wp:posOffset>46482</wp:posOffset>
+                  <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1460594"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>

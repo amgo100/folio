@@ -3358,7 +3358,7 @@ pub(super) fn finish(
     keep_spacers(&mut body);
     if let Some(pages) = pages {
         clear_wraps(cx, &floats, pages, &mut body);
-        anchor_floats(cx, &floats, pages, &made.styles, &mut body);
+        anchor_floats(cx, &floats, pages, &made.styles, template, &mut body);
         super::backdrop::settle(cx, &grid, &made.styles, template, &mut body);
     }
     (
@@ -3618,6 +3618,7 @@ fn anchor_floats(
     floats: &drawing::Floats,
     pages: &folio_core::layout::Pages,
     styles: &[folio_ooxml::docx::ParagraphStyle],
+    template: Option<&folio_ooxml::docx::Dotx>,
     body: &mut Vec<Block>,
 ) {
     use drawing::{FloatKind, Side};
@@ -3627,6 +3628,13 @@ fn anchor_floats(
         Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
     };
     if floats.list.is_empty() {
+        // The mark of a float written in the flow, as its component's own
+        // output or a picture.
+        for block in body.iter_mut() {
+            if let Block::Paragraph(paragraph) = block {
+                (paragraph.content).retain(|i| !matches!(i, Inline::Anchored(a) if is_mark(a)));
+            }
+        }
         return;
     }
     let emu = |abs: Abs| (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64;
@@ -3794,11 +3802,18 @@ fn anchor_floats(
                 let Block::Paragraph(paragraph) = &body[at] else {
                     return None;
                 };
-                let (baseline, height) = drawing::word_line(
-                    line,
-                    in_effect(paragraph, styles, |f| f.line_exact),
-                    in_effect(paragraph, styles, |f| f.line),
-                );
+                // The template's own defaults, or else Folio's.
+                let defaults = (template.is_none()).then_some(&cx.defaults.paragraph);
+                let exact = super::backdrop::in_word(paragraph, styles, template, |f| f.line_exact);
+                let least = super::backdrop::in_word(paragraph, styles, template, |f| f.line);
+                let (baseline, height) = match exact.is_some() || least.is_some() {
+                    true => drawing::word_line(line, exact, least),
+                    false => drawing::word_line(
+                        line,
+                        defaults.and_then(|d| d.line_exact),
+                        defaults.and_then(|d| d.line),
+                    ),
+                };
                 // From its paragraph's first line, where that anchors it.
                 let above = height
                     * if mark.is_some() {
@@ -3846,6 +3861,11 @@ fn anchor_floats(
             || own_line.is_none()
                 && matches!(float.kind, FloatKind::Wrap { .. })
                 && anchor
+                    // A block cleared below it has a paragraph level with it.
+                    .filter(|&d| {
+                        !matches!(body.get(block_of[d]), Some(Block::Paragraph(p))
+                            if matches!(p.content.as_slice(), [Inline::ClearBreak]))
+                    })
                     .and_then(|d| floats.paragraphs.get(&d))
                     .and_then(|p| cx.collected.paragraphs.get(*p))
                     .and_then(|p| {
