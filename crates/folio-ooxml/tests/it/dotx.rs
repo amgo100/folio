@@ -181,6 +181,94 @@ fn macros_and_embedded_objects_are_noted() {
     assert_eq!(dotx.unsupported, ["word/embeddings/sheet.bin"]);
 }
 
+const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/// The relationships of a part, all of them external.
+fn external(items: &[(&str, &str, &str)]) -> Vec<u8> {
+    let items: String = items
+        .iter()
+        .map(|(id, kind, target)| {
+            format!(
+                r#"<Relationship Id="{id}" Type="{RELATIONSHIPS}/{kind}" Target="{target}" TargetMode="External"/>"#
+            )
+        })
+        .collect();
+    format!(
+        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{items}</Relationships>"#
+    )
+    .into_bytes()
+}
+
+/// The part a template is refused for reaching outside the document.
+fn reaching(file: &[u8]) -> Option<String> {
+    match read_dotx(file, Limits::default()) {
+        Ok(_) => None,
+        Err(DotxError::Outside { part, .. }) => Some(part),
+        Err(other) => panic!("{other}"),
+    }
+}
+
+#[test]
+fn a_template_that_reaches_outside_the_document_is_refused() {
+    let school = school();
+    let footer = "word/_rels/footer1.xml.rels";
+    for (kind, target) in [
+        ("image", "http://tracker.example/x.png"),
+        ("oleObject", "file:///C:/sheet.xlsx"),
+        ("hyperlink", "file:///C:/program.exe"),
+    ] {
+        let file = with_entry(&school, footer, &external(&[("rId1", kind, target)]));
+        assert_eq!(
+            reaching(&file).as_deref(),
+            Some("word/footer1.xml"),
+            "{kind}"
+        );
+    }
+    // A field, in each kind of part that is copied as it is.
+    let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let field = r#"<w:p><w:fldSimple w:instr="INCLUDETEXT x"/></w:p>"#;
+    for (name, root) in [("word/header1.xml", "hdr"), ("word/styles.xml", "styles")] {
+        let markup = format!(r#"<w:{root} xmlns:w="{w}">{field}</w:{root}>"#);
+        let file = with_entry(&school, name, markup.as_bytes());
+        assert_eq!(reaching(&file).as_deref(), Some(name));
+    }
+    for name in ["word/numbering.xml", "word/theme/theme1.xml"] {
+        let rels = name.replace("numbering.xml", "_rels/numbering.xml.rels");
+        let rels = rels.replace("theme1.xml", "_rels/theme1.xml.rels");
+        let linked = external(&[("rId1", "image", "http://tracker.example/x.png")]);
+        assert_eq!(
+            reaching(&with_entry(&school, &rels, &linked)).as_deref(),
+            Some(name)
+        );
+    }
+    // Parts that are not copied may name what they like: a document's
+    // settings name the template it was made from.
+    let settings = external(&[("rId1", "attachedTemplate", "file:///C:/Normal.dotm")]);
+    let file = with_entry(&school, "word/_rels/settings.xml.rels", &settings);
+    assert_eq!(reaching(&file), None);
+}
+
+#[test]
+fn links_in_a_template_s_footer_are_written() {
+    let links = external(&[
+        ("rId1", "hyperlink", "https://school.example/"),
+        ("rId2", "hyperlink", "mailto:office@school.example"),
+    ]);
+    let file = with_entry(&school(), "word/_rels/footer1.xml.rels", &links);
+    let docx = Docx {
+        template: Some(DocxTemplate::new(Arc::new(
+            read_dotx(&file, Limits::default()).unwrap(),
+        ))),
+        ..Docx::of_paragraphs(vec![text("Normal", "Text.", 1)])
+    };
+    let written = parts(&docx.write(&ZipOptions::default()).unwrap().bytes);
+    let rels = part(&written, "word/_rels/templateFooter1.xml.rels");
+    assert!(
+        rels.contains("https://school.example/") && rels.contains("mailto:office@school.example"),
+        "{rels}"
+    );
+}
+
 /// A document of a title, a heading, a question and a paragraph of
 /// Folio's own style, in one section with a footer, and a second section
 /// with no furniture.

@@ -186,6 +186,69 @@ fn a_template_lends_its_master_layouts_theme_and_images() {
 }
 
 #[test]
+fn a_template_that_reaches_outside_the_deck_is_refused() {
+    let layout = "ppt/slideLayouts/_rels/slideLayout2.xml.rels";
+    let theme = "ppt/theme/_rels/theme1.xml.rels";
+    let image = "ppt/media/_rels/logo.png.rels";
+    let refused = |name: &'static str, kind: &str, target: &str| {
+        let data = rels(&[("rId9", kind, target)])
+            .replace("/>", r#" TargetMode="External"/>"#)
+            .replace(
+                r#"TargetMode="External" TargetMode="External""#,
+                r#"TargetMode="External""#,
+            );
+        let file = potx_edited(false, |parts| {
+            parts.retain(|(n, _)| *n != name);
+            parts.push((name, data.into_bytes()));
+        });
+        match read_template(&file, Limits::default()) {
+            Ok(_) => None,
+            Err(TemplateError::Outside { part, .. }) => Some(part),
+            Err(other) => panic!("{other}"),
+        }
+    };
+    let image_at = "http://tracker.example/x.png";
+    for (name, kind, target, part) in [
+        (
+            layout,
+            "image",
+            image_at,
+            "ppt/slideLayouts/slideLayout2.xml",
+        ),
+        (
+            layout,
+            "oleObject",
+            "file:///C:/sheet.xlsx",
+            "ppt/slideLayouts/slideLayout2.xml",
+        ),
+        (
+            layout,
+            "video",
+            "https://tracker.example/v",
+            "ppt/slideLayouts/slideLayout2.xml",
+        ),
+        (
+            layout,
+            "hyperlink",
+            "file:///C:/program.exe",
+            "ppt/slideLayouts/slideLayout2.xml",
+        ),
+        (theme, "image", image_at, "ppt/theme/theme1.xml"),
+        (image, "image", image_at, "ppt/media/logo.png"),
+    ] {
+        assert_eq!(
+            refused(name, kind, target).as_deref(),
+            Some(part),
+            "{name} {kind}"
+        );
+    }
+    assert_eq!(
+        refused(layout, "hyperlink", "mailto:office@school.example"),
+        None
+    );
+}
+
+#[test]
 fn a_template_outside_the_limits_is_refused() {
     let file = potx();
     let read = |limits: Limits| read_template(&file, limits);
