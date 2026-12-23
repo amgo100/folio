@@ -46,7 +46,7 @@ use ecow::EcoString;
 use folio_component::{Fragment, FragmentItem, Glyph, GlyphRun, ObjectBox, Point, Size, SourceRef};
 use folio_syntax::{DiagSpan, FileId, LinkedNode, Source, SyntaxKind};
 
-pub use folio_core::span_map::{source_ref, span, text_range};
+pub use folio_core::span_map::{NodeMap, source_ref, span, text_range};
 
 use crate::diag::{Files, Location, locate};
 
