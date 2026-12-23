@@ -169,8 +169,15 @@ impl Check {
         let mut reader = quick_xml::Reader::from_str(text);
         // An element's text, which may be a style sheet's.
         let mut style = String::new();
+        let mut in_style = false;
         loop {
             match reader.read_event().map_err(|_| malformed())? {
+                // A style sheet holds text alone, which is read whole.
+                Event::Start(_) | Event::Empty(_) if in_style => return Err(malformed()),
+                Event::Start(start) if start.local_name().as_ref() == "style" => {
+                    in_style = true;
+                    style.clear();
+                }
                 Event::Start(start) | Event::Empty(start) => {
                     let element = start.local_name();
                     let element: &str = element.as_ref();
@@ -198,7 +205,9 @@ impl Check {
                                     && !address.starts_with('#')
                                     && !web_address(address)
                             }
-                            "href" | "src" | "srcset" | "base" | "data" | "poster" => {
+                            // A list of addresses.
+                            "srcset" => !value.trim().is_empty(),
+                            "href" | "src" | "base" | "data" | "poster" => {
                                 leads_out(&value) || holds_drawing(&value)
                             }
                             // What an animation sets an address to.
@@ -223,6 +232,7 @@ impl Check {
                         return Err(linked(&at));
                     }
                     style.clear();
+                    in_style = false;
                 }
                 Event::PI(instruction) if instruction.target() == "xml-stylesheet" => {
                     return Err(linked(instruction.content().trim()));
@@ -276,11 +286,16 @@ impl Check {
                             return Err(TemplateError::Malformed(name));
                         }
                         self.markup(&inner, true)?;
-                        plain_relationships(&inner, limits)?;
-                        check_rels(&TemplatePart {
-                            rels: parse_rels(&inner.bytes, "", &name, limits, &mut 0)?,
-                            ..inner
-                        })?;
+                        let dir = source.rsplit_once('/').map_or("", |(dir, _)| dir);
+                        let rels = parse_rels(&inner.bytes, dir, &name, limits, &mut 0)?;
+                        // Each is read, and one of the package names a part
+                        // it holds: a reader could take any other name for
+                        // an address.
+                        let held = |r: &TemplateRel| r.external || names.contains(&r.target);
+                        if relationships(&inner, limits)? != rels.len() || !rels.iter().all(held) {
+                            return Err(TemplateError::Malformed(name));
+                        }
+                        check_rels(&TemplatePart { rels, ..inner })?;
                     }
                     Some("xml") => self.xml(&inner, true)?,
                     Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "emf")
@@ -299,11 +314,13 @@ impl Check {
     }
 }
 
-/// Checks that the relationships of a part that is copied as it is read
-/// the same to every reader: with no attribute of another namespace.
-fn plain_relationships(part: &TemplatePart, limits: Limits) -> Result<(), TemplateError> {
+/// How many relationships a part holds that is copied as it is. They must
+/// read the same to every reader: with no attribute of another namespace.
+fn relationships(part: &TemplatePart, limits: Limits) -> Result<usize, TemplateError> {
     let mut plain = true;
+    let mut count = 0;
     walk(&part.bytes, &part.name, limits, |_, start, _| {
+        count += usize::from(start.local_name().as_ref() == "Relationship");
         plain &= start
             .attributes()
             .with_checks(false)
@@ -311,7 +328,7 @@ fn plain_relationships(part: &TemplatePart, limits: Limits) -> Result<(), Templa
             .all(|a| a.key.prefix().is_none() || a.key.as_namespace_binding().is_some());
     })?;
     match plain {
-        true => Ok(()),
+        true => Ok(count),
         false => Err(TemplateError::Malformed(part.name.clone())),
     }
 }
@@ -367,15 +384,27 @@ fn plain_doctype(kind: &str) -> bool {
 /// Whether an address is data that holds another drawing or a page, which
 /// could name addresses in turn.
 fn holds_drawing(address: &str) -> bool {
-    let address = address
+    let kind: String = address
         .trim_start_matches(|c: char| c <= ' ')
-        .get(..100)
-        .unwrap_or(address)
+        .chars()
+        .take(40)
+        .collect::<String>()
         .to_ascii_lowercase();
-    address.starts_with("data:")
-        && !["png", "jpeg", "jpg", "gif", "webp", "bmp"]
-            .iter()
-            .any(|kind| address[5..].starts_with(&format!("image/{kind}")))
+    // Pictures of pixels, and the fonts of the drawing's own text.
+    let plain = [
+        "image/png",
+        "image/jpeg",
+        "image/jpg",
+        "image/gif",
+        "image/webp",
+        "image/bmp",
+        "font/",
+        "application/font",
+        "application/x-font",
+        "application/vnd.ms-fontobject",
+    ];
+    kind.strip_prefix("data:")
+        .is_some_and(|kind| !plain.iter().any(|plain| kind.starts_with(plain)))
 }
 
 /// Puts the text of a character or entity reference after `text`. One of a
@@ -411,7 +440,7 @@ fn css_address(style: &str) -> Option<String> {
             .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
             .chars()
             .take(ADDRESS)
-            .take_while(|c| !matches!(c, ')' | '"' | '\''))
+            .take_while(|c| !matches!(c, '(' | ')' | '"' | '\''))
             .collect();
         (leads_out(&address) || holds_drawing(&address)).then_some(address)
     })
@@ -450,6 +479,7 @@ fn css_text(style: &str) -> Cow<'_, str> {
 fn base64(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut bits, mut held) = (0u32, 0);
+    let mut padded = false;
     for b in text.bytes().filter(|b| !b.is_ascii_whitespace()) {
         let digit = match b {
             b'A'..=b'Z' => b - b'A',
@@ -457,9 +487,16 @@ fn base64(text: &str) -> Option<Vec<u8>> {
             b'0'..=b'9' => b - b'0' + 52,
             b'+' => 62,
             b'/' => 63,
-            b'=' => break,
+            // Padding, after which nothing stands.
+            b'=' => {
+                padded = true;
+                continue;
+            }
             _ => return None,
         };
+        if padded {
+            return None;
+        }
         bits = bits << 6 | u32::from(digit);
         held += 6;
         if held >= 8 {
@@ -1353,6 +1390,8 @@ mod tests {
         let blip = r#"<a xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:link="rId1"/>"#;
         assert!(refusal(&shape(&[(name, &web), ("drs/shapexml.xml", blip)])).is_some());
         assert!(refusal(r#"<v:shape o:gfxdata="UEsD"/>"#).is_some());
+        let more = shape(&[("drs/shapexml.xml", "<a/>")]).replace(r#""/>"#, r#"=UEsD"/>"#);
+        assert!(refusal(&more).is_some());
         // Nothing in it goes unread, and nothing in it is disguised.
         assert!(refusal(&shape(&[("drs/shape.dat", "<a/>")])).is_some());
         let disguised = rels("image", "https://a.org/x.png")
@@ -1363,6 +1402,11 @@ mod tests {
             vec![
                 ("drs/shapexml.xml", blip),
                 ("drs/_rels/SHAPEXML.xml.rels", &web),
+            ],
+            // A part the package lacks, whose name is an address.
+            vec![
+                ("drs/shapexml.xml", "<a/>"),
+                (name, &web.replace(r#" TargetMode="External""#, "")),
             ],
             // One name twice.
             vec![("drs/a.xml", "<a/>"), ("drs/A.xml", "<a/>")],
@@ -1407,6 +1451,7 @@ mod tests {
             r#"<a href="https://a.org/"><text>http://a.org/</text></a>"#,
             "<style>.a { fill: url(#b) }</style>",
             r"<text>C:\temp &amp; more</text>",
+            "<style>@font-face { src: url(data:font/woff2;base64,AAAA) }</style>",
         ] {
             assert_eq!(of(ok), Ok(()), "{ok}");
         }
@@ -1419,6 +1464,8 @@ mod tests {
             r#"<?xml-stylesheet href="http://a.org/x.css"?>"#,
             r#"<a href="file:///C:/x.exe"/>"#,
             r#"<image href="data:image/svg+xml;base64,AAAA"/>"#,
+            r#"<image href=" data:image/svg+xml,AAAA"/>"#,
+            r#"<img srcset="data:image/png;base64,AA 1x, http://a.org/x 2x"/>"#,
             r##"<image href="#a"><set attributeName="href" to="http://a.org/x"/></image>"##,
             r##"<image href="#a"><animate values="#a;http://a.org/x"/></image>"##,
             "<style>a { fill: url&#40;http://a.org/x) }</style>",
@@ -1440,6 +1487,7 @@ mod tests {
             r#"<!DOCTYPE svg [<!ENTITY u "url(http://a.org/x)">]><svg><path style="&u;"/></svg>"#,
             r#"<!DOCTYPE svg [<!ENTITY u "url(http://a.org/x)">]><svg><style>&u;</style></svg>"#,
             r#"<?xml version="1.0" encoding="utf-7"?><svg/>"#,
+            "<svg><style>a{fill:url(<b></b>http://a.org/x)}</style></svg>",
             "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><svg>\u{e9}</svg>",
             r#"<!DOCTYPE svg SYSTEM "http://a.org/x.dtd"><svg/>"#,
             r#"<!DOCTYPE svg PUBLIC "http://www.w3.org/x" 'http://a.org/x.dtd'><svg/>"#,
