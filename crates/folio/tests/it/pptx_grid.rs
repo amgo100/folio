@@ -422,6 +422,32 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
         assert!(margins.is_empty(), "{margins:?}");
     }
 
+    // Lines above and below that run along the grid's own, or along the rule
+    // below its header, stop nothing (#1942); one between two rows does.
+    let lined = "cell { border-top: 0.5pt solid; border-bottom: 0.5pt solid; }\n";
+    let rows = |hints: &str, rows: &str| format!("#grid(column-tracks: (50%,){hints})[\n{rows}]");
+    let two = "#cell[a]\n#cell[b]\n";
+    let spanning = "#cell(rowspan: 2)[a]\n#cell[b]\n";
+    for (grid, wide) in [
+        (one("50%"), true),
+        (rows(", header-rows: 1", two), true),
+        (rows(", header-rows: 1", spanning), true),
+        (rows("", two), false),
+        (
+            rows(", header-rows: 1", "#cell[a]\n#cell[b]\n#cell[c]\n"),
+            false,
+        ),
+    ] {
+        let (columns, _, margins) = table(lined, &grid);
+        let expected = if wide { full } else { full / 2 };
+        assert!(near(columns[0], expected), "{grid}: {columns:?}");
+        assert_eq!(margins.is_empty(), !wide, "{grid}: {margins:?}");
+    }
+    // Where the grid has no line there, the cell's own is the last.
+    let open = format!("{lined}grid {{ border-bottom: none; }}\n");
+    let (columns, ..) = table(&open, &one("50%"));
+    assert!(near(columns[0], full / 2), "{columns:?}");
+
     // Two tracks and a cell over both: the room is beside the last alone.
     let spans = "#grid(column-tracks: (4cm, 4cm))[\n| a | b |\n#cell(colspan: 2)[Both]\n]";
     let (columns, _, margins) = table("", spans);

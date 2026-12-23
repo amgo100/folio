@@ -268,28 +268,6 @@ impl CellLook {
             fill: boxed.background.as_ref().map(paint),
         }
     }
-
-    /// The sides of a cell at `place` where the grid draws a line of its
-    /// own, by top, left, bottom and right: its outer `borders`, or the
-    /// `header_rule` below its `header_rows`. The PDF has both lines there,
-    /// the grid's outside the cell's; Word draws one, and a cell's own
-    /// border would win over the table's (D-1926-1).
-    fn meets(
-        borders: &CellLook,
-        header_rule: Option<Line>,
-        header_rows: usize,
-        (rows, columns): (usize, usize),
-        place: &Place,
-    ) -> [bool; 4] {
-        let (bottom, right) = (place.row + place.rowspan, place.column + place.colspan);
-        let ruled = |row: usize| header_rows > 0 && row == header_rows && header_rule.is_some();
-        [
-            (place.row == 0 && borders.top.is_some()) || ruled(place.row),
-            place.column == 0 && borders.left.is_some(),
-            (bottom >= rows && borders.bottom.is_some()) || ruled(bottom),
-            right >= columns && borders.right.is_some(),
-        ]
-    }
 }
 
 /// Where Word sets the content of a cell or of a block written as one, for
@@ -523,8 +501,11 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let reaches = |look: &CellLook| {
         look.top.is_some() || look.right.is_some() || look.bottom.is_some() || look.fill.is_some()
     };
+    // The PDF has both the grid's line and the cell's where they meet; Word
+    // draws one, and a cell's own would win over the table's.
+    let ruled = header_rule.is_some();
     let meets = |place: &Place| {
-        CellLook::meets(&grid_look, header_rule, header_rows, (rows, columns), place)
+        crate::office_shapes::meets(&grid_box.border, ruled, header_rows, (rows, columns), place)
     };
     // The room is the right margin of the last column's cells, so that text
     // breaks where the track ends and the grid's lines go on. Where nothing
