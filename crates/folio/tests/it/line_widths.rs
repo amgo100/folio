@@ -309,6 +309,24 @@ fn office_shapes_take_the_size_of_their_place() {
     assert!(slide.contains("<a:chExt cx=\"1270000\""), "{slide}");
 }
 
+/// A handout's slides are pictures as wide as their lines, on each page
+/// master, in Word too.
+#[test]
+fn slides_of_a_handout_take_the_width_of_their_page() {
+    let sheet = format!(
+        "{PAGE}doc {{ presentation: handout; }}\n\
+         slide-master \"M\" {{ slide-size: 400pt 300pt; }}\n"
+    );
+    let slide = "#slide[\nOn the slide.\n]";
+    let handout = world(&sheet, &format!("{slide}\n\n{}", narrow(slide)));
+    let xml = package(&handout, Target::Docx, "word/document.xml");
+    // 400pt and 100pt, in EMU.
+    let found: Vec<&str> = (xml.split("<wp:extent cx=\"").skip(1))
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(found, ["5080000", "1270000"]);
+}
+
 /// The part `name` of the package that `world` builds for `target`.
 fn package(world: &World, target: Target, name: &str) -> String {
     let output = folio::compile(world, target, None).unwrap().output.unwrap();

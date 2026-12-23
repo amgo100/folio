@@ -1411,18 +1411,28 @@ fn placed_fits(db: &dyn Db, build: Build<'_>) -> Images {
         return Images::default();
     };
     // A drawing's box is the innermost of its instance, as a block of its
-    // own is one too.
+    // own is one too; a slide's picture is the outermost of the slide's
+    // shape, as it holds the boxes of the slide itself.
     fn walk(
         fragment: &Fragment,
         wanted: &mut HashMap<Location, &LaidImage>,
         found: &mut dyn FnMut(Location, &LaidImage, Abs),
     ) {
         for (_, item) in &fragment.items {
-            if let FragmentItem::Group(group) = item {
+            let FragmentItem::Group(group) = item else {
+                continue;
+            };
+            let location = group.location();
+            let slide = |laid: &LaidImage| {
+                let (own, size) = (laid.metrics, group.size);
+                let tall = size.width.to_pt() * own.ascent.to_pt() / own.width.to_pt();
+                laid.drawing.is_none() && (size.height.to_pt() - tall).abs() < 0.01
+            };
+            if !wanted.get(&location).is_some_and(|laid| slide(laid)) {
                 walk(group, wanted, found);
-                if let Some(laid) = wanted.remove(&group.location()) {
-                    found(group.location(), laid, group.size.width);
-                }
+            }
+            if let Some(laid) = wanted.remove(&location) {
+                found(location, laid, group.size.width);
             }
         }
     }
