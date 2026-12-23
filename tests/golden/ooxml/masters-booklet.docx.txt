@@ -112,7 +112,7 @@
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
               <w:bottom w:type="dxa" w:w="80"/>
-              <w:right w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="22"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -128,7 +128,7 @@
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
               <w:bottom w:type="dxa" w:w="80"/>
-              <w:right w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="52"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -164,6 +164,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal3"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Wavelength</w:t>
             </w:r>
@@ -277,7 +280,7 @@
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
               <w:bottom w:type="dxa" w:w="80"/>
-              <w:right w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="72"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -382,6 +385,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal3"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">longitudinal</w:t>
             </w:r>
@@ -479,7 +485,7 @@
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
               <w:bottom w:type="dxa" w:w="80"/>
-              <w:right w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="72"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -584,6 +590,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal3"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">longitudinal</w:t>
             </w:r>
@@ -681,7 +690,7 @@
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
               <w:bottom w:type="dxa" w:w="80"/>
-              <w:right w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="72"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -786,6 +795,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal3"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">longitudinal</w:t>
             </w:r>
@@ -883,7 +895,7 @@
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
               <w:bottom w:type="dxa" w:w="80"/>
-              <w:right w:type="dxa" w:w="80"/>
+              <w:right w:type="dxa" w:w="72"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -988,6 +1000,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal3"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">longitudinal</w:t>
             </w:r>
@@ -1109,6 +1124,7 @@
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:jc w:val="left"/>
     </w:pPr>
   </w:style>
@@ -1125,6 +1141,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="320" w:line="569" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -1142,6 +1159,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="100" w:before="160" w:line="486" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
@@ -1159,8 +1177,18 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="60" w:before="100"/>
       <w:jc w:val="both"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Heading2" w:type="paragraph">
@@ -1170,6 +1198,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="100" w:before="160" w:line="486" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
       <w:outlineLvl w:val="1"/>
@@ -1187,6 +1216,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:line="349" w:lineRule="atLeast"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -1210,6 +1240,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:line="349" w:lineRule="atLeast"/>
       <w:jc w:val="center"/>
     </w:pPr>

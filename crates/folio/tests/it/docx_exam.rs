@@ -484,18 +484,22 @@ fn a_baseline_grid_is_word_s_document_grid_without_its_snapping() {
 
 #[test]
 fn word_hyphenates_what_folio_hyphenates() {
-    // `hyphenate: true` on the document: every paragraph hyphenates, so
-    // Word's automatic hyphenation is on and no style turns it off.
+    // `hyphenate: true` on the document: Word's automatic hyphenation is
+    // on, and only cells whose words Folio sets whole turn it off
+    // (D-1894-1).
     let tables = build(&project("tables"), "results");
     let settings = tables.part("word/settings.xml");
     assert!(
         settings.contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>"),
         "{settings}"
     );
+    let styles = tables.part("word/styles.xml");
+    // Most paragraphs are such cells, so `Normal` is theirs, and the styles
+    // of the text around them turn it on again.
+    assert!(style_of(styles, "Normal").contains("<w:suppressAutoHyphens/>"));
     assert!(
-        !tables
-            .part("word/styles.xml")
-            .contains("<w:suppressAutoHyphens/>")
+        styles.contains("<w:suppressAutoHyphens w:val=\"0\"/>"),
+        "{styles}"
     );
     // `auto` hyphenates where `justify` is on, as layout does, whatever
     // the alignment: the acceptance paper's text and title.
@@ -505,11 +509,9 @@ fn word_hyphenates_what_folio_hyphenates() {
             .part("word/settings.xml")
             .contains("<w:autoHyphenation/>")
     );
-    assert!(
-        !acceptance
-            .part("word/styles.xml")
-            .contains("<w:suppressAutoHyphens/>")
-    );
+    let styles = acceptance.part("word/styles.xml");
+    assert!(!style_of(styles, "Normal").contains("w:suppressAutoHyphens"));
+    assert!(!style_of(styles, "Title").contains("w:suppressAutoHyphens"));
     // Text with `hyphenate: false` does not: the grid project's cells.
     let grid = build(&project("grid"), "notes");
     assert!(
@@ -520,6 +522,22 @@ fn word_hyphenates_what_folio_hyphenates() {
         grid.part("word/styles.xml")
             .contains("<w:suppressAutoHyphens/>")
     );
+}
+
+/// A part's number is in Folio's line for Word, which hangs it, so that
+/// line may end inside a word that the PDF keeps whole: "resul-tant" in
+/// question 1 (c) (#1894).
+#[test]
+fn a_part_whose_number_word_hangs_does_not_hyphenate() {
+    let built = build(&project("acceptance"), "exam");
+    let paragraphs = paragraphs(built.document());
+    let part = (paragraphs.iter())
+        .find(|p| text_of(p).contains("relates the resultant force"))
+        .expect("the part's text");
+    assert_eq!(value(part, "pStyle").as_deref(), Some("Part"), "{part}");
+    let styles = built.part("word/styles.xml");
+    assert!(!style_of(styles, "Part").contains("suppressAutoHyphens"));
+    assert!(style_of(styles, "Question").contains("<w:suppressAutoHyphens/>"));
 }
 
 /// Each part's text keeps with its answer space in Word: the paragraph
