@@ -7097,6 +7097,8 @@ pub(super) struct Alone {
     pub size: Size,
     /// The baseline of its first line, from its top.
     pub baseline: Abs,
+    /// The baseline of its last line, from its top.
+    pub last_baseline: Abs,
     /// What it draws, from its top-left corner.
     pub items: EcoVec<(Point, FragmentItem)>,
 }
@@ -7189,6 +7191,7 @@ pub(super) fn set_alone(
             (last.baseline + last.descent - top).max(Abs::zero()),
         ),
         baseline: first.baseline - top,
+        last_baseline: last.baseline - top,
         items: items.into_iter().collect(),
     })
 }
@@ -7290,6 +7293,10 @@ impl Placeholder {
             return;
         }
         let text = &self.text;
+        let slot = LineSlot {
+            offset: left,
+            width,
+        };
         let input = ParagraphInput {
             shaped: &text.shaped,
             style: text.style,
@@ -7297,30 +7304,11 @@ impl Placeholder {
             objects: EcoVec::new(),
             boxes: EcoVec::new(),
         };
-        let slot = LineSlot {
-            offset: left,
-            width,
-        };
-        let layout = cache.layout(
-            &input,
-            &[LineSlot {
-                offset: Abs::zero(),
-                width,
-            }],
-            None,
-        );
+        let (layout, fitting) = fitted_lines(&input, Size::new(width, height), cache);
         let Some(first) = layout.lines.first() else {
             return;
         };
         let from = first.baseline - first.ascent;
-        let slack = Abs::pt(0.01);
-        let fitting = layout
-            .lines
-            .iter()
-            .take_while(|l| {
-                l.baseline + l.descent - from <= height + slack && l.width <= width + slack
-            })
-            .count();
         let Some(last) = fitting.checked_sub(1).map(|i| &layout.lines[i]) else {
             return;
         };
@@ -7350,6 +7338,88 @@ impl Placeholder {
         for (index, line) in layout.lines.iter().take(fitting).enumerate() {
             set_line(&info, index, line.baseline + above, out);
         }
+    }
+}
+
+/// A text broken into lines for a box whose content is of the size `room`,
+/// and how many of its lines fit there.
+fn fitted_lines(
+    input: &ParagraphInput<'_>,
+    room: Size,
+    cache: &Cache,
+) -> (Arc<ParagraphLayout>, usize) {
+    let slot = LineSlot {
+        offset: Abs::zero(),
+        width: room.width,
+    };
+    let layout = cache.layout(input, &[slot], None);
+    let from = (layout.lines.first()).map_or(Abs::zero(), |l| l.baseline - l.ascent);
+    let slack = Abs::pt(0.01);
+    let fitting = layout
+        .lines
+        .iter()
+        .take_while(|l| {
+            l.baseline + l.descent - from <= room.height + slack && l.width <= room.width + slack
+        })
+        .count();
+    (layout, fitting)
+}
+
+/// The text of the box of a missing image (SPEC §7.2, #1341) for the Office
+/// writers, whose programs break it into lines themselves: how much of it
+/// layout has room for.
+#[derive(Debug, Clone)]
+pub struct BoxText {
+    shaped: Arc<Shaped>,
+    style: ParagraphStyle,
+    metrics: EcoVec<SegmentMetrics>,
+}
+
+impl BoxText {
+    /// The text of a build's paragraph `index`; `None` where it has none.
+    pub fn new(
+        db: &dyn crate::db::Db,
+        build: crate::db::Build<'_>,
+        props: &Properties,
+        index: usize,
+    ) -> Option<Self> {
+        let text = crate::text::text(db, build).as_ref()?;
+        let paragraph = text.paragraphs.get(index)?;
+        let fonts = crate::fonts::fonts(db, build.project(db));
+        let input = super::input(paragraph, props, fonts);
+        Some(Self {
+            shaped: paragraph.shaped.clone(),
+            style: input.style,
+            metrics: input.segments,
+        })
+    }
+
+    /// What of it layout shows in a box whose content is of the size
+    /// `room`: the text of the lines that fit, how many these are, and how
+    /// far apart they stand.
+    pub fn fitting(&self, room: Size, cache: &Cache) -> (&str, usize, Abs) {
+        let none = ("", 0, Abs::zero());
+        if room.width <= Abs::zero() || room.height <= Abs::zero() {
+            return none;
+        }
+        let input = ParagraphInput {
+            shaped: &self.shaped,
+            style: self.style,
+            segments: self.metrics.clone(),
+            objects: EcoVec::new(),
+            boxes: EcoVec::new(),
+        };
+        let (layout, count) = fitted_lines(&input, room, cache);
+        let lines = &layout.lines[..count];
+        let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+            return none;
+        };
+        let apart = match count {
+            1 => Abs::zero(),
+            _ => (last.baseline - first.baseline) / (count - 1) as f64,
+        };
+        let text = self.shaped.text();
+        (text.get(..last.content_end).unwrap_or(text), count, apart)
     }
 }
 

@@ -1,8 +1,8 @@
 //! Fonts in DOCX and PPTX builds (SPEC §2.5, D-113-1, #113): by default
 //! the file names its fonts and the export report lists them as needed;
 //! with `[output] embed-fonts = true` it embeds the faces its text is set
-//! in, TrueType ones as subsets, obfuscated in DOCX and in PowerPoint's
-//! form in PPTX, the same bytes every time; a face whose licence forbids
+//! in, TrueType ones, whole and obfuscated in DOCX (D-1885-1), and as
+//! subsets in PowerPoint's form in PPTX, the same bytes every time; a face whose licence forbids
 //! embedding is refused with an error that names it and what to do, and
 //! a face with CFF outlines, which Word and PowerPoint ignore, is not
 //! embedded, with a warning (D-1069-1, #1069).
@@ -199,17 +199,16 @@ fn docx_embeds_the_faces_its_text_uses() {
     let table = text(&docx, "word/fontTable.xml");
     let settings = text(&docx, "word/settings.xml");
     assert!(
-        settings.contains("<w:embedTrueTypeFonts/><w:saveSubsetFonts/>"),
+        settings.contains("<w:embedTrueTypeFonts/>") && !settings.contains("saveSubsetFonts"),
         "{settings}"
     );
-    // STIX Two Text's bold, which the headings use, as a subset; Source
-    // Sans 3, a CFF family, is not embedded.
+    // STIX Two Text's bold, which the headings use, whole; Source Sans 3, a CFF family, is not embedded.
     let stix = &table[table.find("STIX").unwrap()..];
     assert!(
         stix.contains("<w:embedBold r:id=\"rId1\" w:fontKey=\"{"),
         "{stix}"
     );
-    assert!(stix.contains("w:subsetted=\"1\""), "{stix}");
+    assert!(!stix.contains("subsetted"), "{stix}");
     assert!(!stix.contains("embedRegular"), "{stix}");
 
     let key = &stix[stix.find("w:fontKey=\"").unwrap() + 11..];
@@ -220,9 +219,8 @@ fn docx_embeds_the_faces_its_text_uses() {
     let bold = face(deobfuscate(obfuscated, key));
     assert_eq!(bold.info().family, "STIX Two Text");
     assert_eq!(bold.info().variant.weight, 700);
-    // The headings' letters, and no others.
-    assert!(bold.has_char('R') && bold.has_char('w'));
-    assert!(!bold.has_char('Z'));
+    // Every letter, not only the headings'.
+    assert!(bold.has_char('R') && bold.has_char('Z'));
     let content_types = text(&docx, "[Content_Types].xml");
     assert!(content_types.contains("obfuscatedFont"), "{content_types}");
 
@@ -403,8 +401,7 @@ fn preview_and_print_fonts_are_embedded() {
     }
 }
 
-/// The letters of headers and footers are in the subset too, with the
-/// digits Word computes page numbers in. The writer sets footers in
+/// The faces of headers and footers are embedded too. The writer sets footers in
 /// Word's `Footer` style, in the document's font.
 #[test]
 fn docx_embeds_the_fonts_of_headers_and_footers() {
@@ -486,6 +483,37 @@ fn embedded_faces(bytes: &[u8], target: Target) -> Vec<Font> {
         .collect()
 }
 
+/// #1885: Word sets every open file in the first embedded face of a name
+/// it meets, so files with different letters embed the same whole faces,
+/// with the characters of quantities; decks embed subsets of their own.
+#[test]
+fn docx_files_embed_the_same_whole_faces() {
+    let faces = |body: &str, target| {
+        let mut world = answers_world("");
+        world.set_source("main.fol", body).unwrap();
+        let mut faces: Vec<Vec<u8>> = embedded_faces(&compile(&world, target).0, target)
+            .iter()
+            .map(|f| f.data().to_vec())
+            .collect();
+        faces.sort();
+        faces
+    };
+    let (paper, scheme) = (
+        "#slide[\n  One.\n]\n",
+        "#slide[\n  Mark B1 for #qty(4.9e-7, \"ohm m\") at #qty(35, \"degree\").\n]\n",
+    );
+    let word = faces(paper, Target::Docx);
+    assert_eq!(word.len(), 1);
+    assert_eq!(word, faces(scheme, Target::Docx));
+    let regular = face(word[0].clone());
+    for c in "MB1\u{202f}\u{2212}×Ω°±".chars() {
+        assert!(regular.has_char(c), "{c:?}");
+    }
+    let deck = faces(paper, Target::Pptx);
+    assert_ne!(deck, faces(scheme, Target::Pptx));
+    assert!(deck[0].len() < word[0].len() / 4);
+}
+
 /// The messages of a build about its fonts (the slides of the papers
 /// below are one slide each, with a warning).
 fn font_messages(messages: Vec<String>) -> Vec<String> {
@@ -525,9 +553,9 @@ fn answers_world(css: &str) -> World {
     world
 }
 
-/// #1034: the faces of a Word or PowerPoint file and the families its
-/// report lists cover only the text the file holds, not the content that
-/// `hidden` or `space` keeps the space of.
+/// #1034: the faces of a Word or PowerPoint file, the letters of a deck's
+/// and the families its report lists cover only the text the file holds,
+/// not the content that `hidden` or `space` keeps the space of.
 #[test]
 fn hidden_and_answer_space_content_reaches_no_font() {
     for target in [Target::Docx, Target::Pptx] {
@@ -551,7 +579,8 @@ fn hidden_and_answer_space_content_reaches_no_font() {
             for c in ['Z', 'Ω'] {
                 assert_eq!(
                     stix.iter().any(|f| f.has_char(c)),
-                    shown,
+                    // Word's faces are whole (D-1885-1).
+                    shown || target == Target::Docx,
                     "{target:?} {css}: {c}"
                 );
             }
@@ -801,4 +830,198 @@ fn pptx_embeds_the_letters_of_the_footer() {
             .iter()
             .any(|f| f.info().family == "STIX Two Text" && "Q‹#›".chars().all(|c| f.has_char(c)))
     );
+}
+
+/// Checks that a file embeds the face of `family` in this look, with each
+/// character of `text` that the family's own face has.
+fn assert_covers(faces: &[Font], family: &str, bold: bool, italic: bool, text: &str) {
+    let italic_of = |f: &Font| f.info().variant.style != folio_fonts::FontStyle::Normal;
+    let whole = folio_fonts::bundled()
+        .iter()
+        .flat_map(|file| file.faces().map(<[Font]>::to_vec).unwrap_or_default())
+        .find(|f| {
+            f.info().family == family
+                && f.info().variant.weight == if bold { 700 } else { 400 }
+                && italic_of(f) == italic
+        })
+        .unwrap();
+    let embedded = faces.iter().find(|f| {
+        f.info().family == family
+            && (f.info().variant.weight >= 600) == bold
+            && italic_of(f) == italic
+    });
+    let embedded = embedded.unwrap_or_else(|| panic!("{family} {bold} {italic}: not embedded"));
+    let missing: String = text
+        .chars()
+        .filter(|c| whole.has_char(*c) && !embedded.has_char(*c))
+        .collect();
+    assert!(missing.is_empty(), "{family} {bold} {italic}: {missing:?}");
+}
+
+/// A deck of `source` in STIX Two Text, with `css` beside.
+fn stix_deck(css: &str, source: &str) -> (Vec<u8>, Vec<String>) {
+    let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!("doc {{ font: \"STIX Two Text\"; }}\n{css}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", source).unwrap();
+    compile(&world, Target::Pptx)
+}
+
+/// #1897: a deck's subsets hold the characters of quantities, which the
+/// slides write as text, in the look each has.
+#[test]
+fn pptx_embeds_the_characters_of_quantities() {
+    let (pptx, messages) = stix_deck(
+        "",
+        "#slide[\n  = Speed #qty(3.5, \"m s^-1\")\n\n  \
+         A mass of #qty(-6.02e23, \"kg\") at #qty(20, \"degC\") and *#qty(\"4.7\", \"kohm\", pm: 0.2)*.\n\n  \
+         + First\n]\n",
+    );
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = text(&pptx, "ppt/slides/slide1.xml");
+    for c in ['\u{202f}', '\u{2212}', '×', '°', '±', 'Ω'] {
+        assert!(slide.contains(c), "{c:?}: {slide}");
+    }
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert_covers(
+        &faces,
+        "STIX Two Text",
+        false,
+        false,
+        "A mass of \u{2212}6.02\u{202f}×\u{202f}10\u{202f}kg°C.",
+    );
+    assert_covers(
+        &faces,
+        "STIX Two Text",
+        true,
+        false,
+        "Speed 3.5\u{202f}ms\u{2212}14.7±0.2Ω",
+    );
+}
+
+/// #1897: PowerPoint's table style sets a header row in bold, so the bold
+/// face holds its letters, and the regular one those of the other rows. It
+/// holds a space too, which PowerPoint writes at a paragraph's end.
+#[test]
+fn pptx_embeds_the_bold_of_header_rows() {
+    let (pptx, messages) = stix_deck(
+        "",
+        "#slide[\n  #grid[\n    | Quantity | Value |\n    |---|---|\n    \
+         | mass | #qty(-2, \"kg\") |\n  ]\n]\n",
+    );
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(text(&pptx, "ppt/slides/slide1.xml").contains("firstRow=\"1\""));
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert_covers(&faces, "STIX Two Text", true, false, "Quantity Value");
+    assert_covers(
+        &faces,
+        "STIX Two Text",
+        false,
+        false,
+        "mass\u{2212}2\u{202f}kg",
+    );
+    let bold = faces.iter().find(|f| f.info().variant.weight == 700);
+    assert!(!bold.unwrap().has_char('m'));
+}
+
+/// #1897: a face that only a quantity is set in is embedded, in Word too.
+#[test]
+fn a_quantity_alone_in_its_face_embeds_it() {
+    for target in [Target::Docx, Target::Pptx] {
+        let mut world = answers_world("");
+        world
+            .set_source(
+                "main.fol",
+                "A mass of *#qty(-4, \"kg\")* falls, _#qty(5, \"ohm\")_.\n",
+            )
+            .unwrap();
+        let (bytes, messages) = compile(&world, target);
+        let messages = font_messages(messages);
+        assert!(messages.is_empty(), "{target:?}: {messages:?}");
+        let faces = embedded_faces(&bytes, target);
+        for (bold, italic, text) in [
+            (true, false, "\u{2212}4\u{202f}kg"),
+            (false, true, "5\u{202f}Ω"),
+        ] {
+            assert_covers(&faces, "STIX Two Text", bold, italic, text);
+        }
+    }
+}
+
+/// #1897: a quantity in a family's medium weight takes the medium face the
+/// text around it is set in, also where it comes first: the regular face,
+/// which forbids embedding here, is not asked for. Nor is it for italics,
+/// which the family has no face for.
+#[test]
+fn a_quantity_takes_the_face_of_the_text_around_it() {
+    for target in [Target::Docx, Target::Pptx] {
+        let mut world = restricted_world(true);
+        let mut medium = renamed_stix(0);
+        let tables = usize::from(u16::from_be_bytes([medium[4], medium[5]]));
+        let os2 = (0..tables)
+            .map(|i| 12 + 16 * i)
+            .find(|at| &medium[*at..at + 4] == b"OS/2")
+            .map(|at| u32::from_be_bytes(medium[at + 8..at + 12].try_into().unwrap()) as usize)
+            .unwrap();
+        medium[os2 + 4..os2 + 6].copy_from_slice(&500u16.to_be_bytes());
+        world.set_fonts(
+            [
+                ("fonts/XTIX-Regular.ttf", renamed_stix(0x0002)),
+                ("fonts/XTIX-Medium.ttf", medium),
+            ]
+            .map(|(path, data)| {
+                folio::FontFile::new(folio::FontOrigin::Project(path.into()), data)
+            }),
+        );
+        world
+            .set_source(
+                "main.fsty",
+                "doc { font: \"XTIX Two Text\"; font-weight: 500; }\n",
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#qty(5, \"kg\")\n\nA mass, _#qty(7, \"N\") up_.\n",
+            )
+            .unwrap();
+        let (bytes, messages) = compile(&world, target);
+        let messages = font_messages(messages);
+        assert!(messages.is_empty(), "{target:?}: {messages:?}");
+        let faces = embedded_faces(&bytes, target);
+        assert_eq!(faces.len(), 1, "{target:?}");
+        assert!(
+            "5kgAs7Nup".chars().all(|c| faces[0].has_char(c)),
+            "{target:?}"
+        );
+    }
+}
+
+/// #1897: text set by fallback asks for no face of the family its run
+/// names, so one that forbids embedding is not refused for it.
+#[test]
+fn text_set_by_fallback_needs_no_face_of_the_first_family() {
+    let mut world = restricted_world(true);
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             emph { font: \"XTIX Two Text\", \"STIX Two Math\"; font-style: normal; }\n",
+        )
+        .unwrap();
+    // A sign STIX Two Text lacks.
+    world
+        .set_source("main.fol", "A sign _\u{2a0c}_.\n")
+        .unwrap();
+    let (_, messages) = compile(&world, Target::Pptx);
+    let messages = font_messages(messages);
+    assert!(messages.is_empty(), "{messages:?}");
 }

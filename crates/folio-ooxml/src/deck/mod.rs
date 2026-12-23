@@ -1537,10 +1537,12 @@ impl crate::shapes::Host for DeckHost<'_, '_> {
             crate::shapes::TextAlign::Center => Some(Align::Center),
             crate::shapes::TextAlign::End => Some(Align::End),
         };
-        if align.is_some() {
-            for paragraph in &mut body.paragraphs {
-                paragraph.align = align;
-            }
+        // Hundredths of a point, 127 EMU each.
+        let line = u32::try_from(label.line / 127).ok();
+        let line = line.filter(|line| label.wraps && *line > 0);
+        for paragraph in &mut body.paragraphs {
+            paragraph.align = align.or(paragraph.align);
+            paragraph.line_spacing = line.or(paragraph.line_spacing);
         }
         write_paragraphs(w, &body, self.language, self.log, true, fallback);
     }
@@ -1689,7 +1691,7 @@ fn write_math(
     let size = math.style.size.unwrap_or(1800);
     let text = crate::omml::write(w, &math.math, &|w, look| {
         let style = TextStyle {
-            size: Some(size),
+            size: Some(look.size.of(size)),
             italic: Some(look.italic),
             bold: look.bold.then_some(true),
             font: Some(FontRef::Family(MATH_FONT.into())),

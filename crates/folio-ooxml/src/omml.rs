@@ -52,11 +52,60 @@ pub struct Math {
     /// Whether it is set as a display: limits of n-ary operators below and
     /// above them, as layout sets them.
     pub display: bool,
+    /// How an inline formula in display style is enlarged, or `None` for
+    /// one in text style. Read only where [`display`](Self::display) is
+    /// off: a display has its size from the application.
+    pub enlarge: Option<Enlarge>,
     /// Whether it is a paragraph of its own (`m:oMathPara`), or stands in
     /// a paragraph's line (`m:oMath`).
     pub paragraph: bool,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+}
+
+/// How an inline formula in display style is written at a display's size
+/// (SPEC §8.3, D-1333-3): Word and PowerPoint set every inline `m:oMath`
+/// in text style, each with its own way around it, as measured in both
+/// (#1333).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Enlarge {
+    /// Word: the parts of a fraction and the signs of large operators in
+    /// larger type ([`RunSize`]), as it ignores `m:argSz`. The number is
+    /// the size of the formula's text, in half-points, which they are
+    /// larger than.
+    Word(u32),
+    /// PowerPoint: the parts of a fraction one argument size larger
+    /// (`m:argSz`), and the signs of large operators in larger type.
+    PowerPoint,
+}
+
+/// The size of the type a run or a sign is written in, against the text
+/// of its formula.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum RunSize {
+    /// The text's own size.
+    #[default]
+    Text,
+    /// What Word shrinks back to the text's size in the parts of an
+    /// inline fraction: 1.4 times the text.
+    Part,
+    /// What it shrinks to the size of any script in the scripts of those
+    /// parts, which it shrinks more: 1.23 times the text.
+    Script,
+    /// A large operator's sign as tall as a display's: twice the text.
+    Sign,
+}
+
+impl RunSize {
+    /// The size for text of the size `text`, in the same unit, rounded.
+    pub fn of(self, text: u32) -> u32 {
+        match self {
+            Self::Text => text,
+            Self::Part => (text.saturating_mul(7).saturating_add(2)) / 5,
+            Self::Script => (text.saturating_mul(123).saturating_add(50)) / 100,
+            Self::Sign => text.saturating_mul(2),
+        }
+    }
 }
 
 /// A tab to a place of the text's width, whatever the paragraph's tab
@@ -94,13 +143,15 @@ impl PositionTab {
 }
 
 /// How a math run looks beyond what OMML says of it, for the host's run
-/// properties: whether it is set in italic and in bold.
+/// properties: whether it is set in italic and in bold, and in which size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct RunLook {
     /// Italic.
     pub italic: bool,
     /// Bold.
     pub bold: bool,
+    /// Its size against the formula's text.
+    pub size: RunSize,
 }
 
 /// Whether a formula can be written as OMML: no more than [`MAX_NODES`]
@@ -111,6 +162,37 @@ pub fn fits(formula: &Formula) -> bool {
         .iter()
         .fold(0u64, |size, line| size.saturating_add(line.row.size()));
     size <= MAX_NODES && formula.depth() <= MAX_DEPTH
+}
+
+/// Whether a formula is higher than a line of the text around it: it has
+/// parts over one another, such as a stacked fraction, or symbols that
+/// grow, such as a root's or a sum's. Scripts, but for those of a relation,
+/// which stand over and under it, accents and what stands in a row are not.
+pub fn tall(formula: &Formula) -> bool {
+    fn grows(node: &Node) -> bool {
+        match node {
+            Node::Frac(frac) => !frac.linear || node.rows().into_iter().any(high),
+            Node::Binom(_)
+            | Node::Nary(_)
+            | Node::Root(_)
+            | Node::Matrix(_)
+            | Node::Cases(_)
+            | Node::Decoration(_)
+            | Node::Boxed(_)
+            | Node::Limits(_) => true,
+            Node::Attach(attach) if attach.sub.is_some() || attach.sup.is_some() => {
+                let relation =
+                    |n: &Node| matches!(n, Node::Symbol(a) if a.class == MathClass::Relation);
+                attach.base.single().is_some_and(relation) || node.rows().into_iter().any(high)
+            }
+            _ => node.rows().into_iter().any(high),
+        }
+    }
+    fn high(row: &Row) -> bool {
+        row.nodes().iter().any(grows)
+    }
+    let lines = formula.lines();
+    lines.len() > 1 || lines.iter().any(|line| high(&line.row))
 }
 
 /// Whether a formula's lines align: it has several and alignment points
@@ -271,6 +353,11 @@ pub fn write_numbered(
         number: math.number,
         vector: math.vector,
         display: math.display,
+        enlarge: math.enlarge.filter(|_| !math.display),
+        level: match math.enlarge {
+            Some(_) if !math.display => Level::Display,
+            _ => Level::Text,
+        },
         style: Style::default(),
         pending: None,
         text: String::new(),
@@ -339,6 +426,11 @@ pub fn write_display_numbered(
         number: math.number,
         vector: math.vector,
         display: math.display,
+        enlarge: math.enlarge.filter(|_| !math.display),
+        level: match math.enlarge {
+            Some(_) if !math.display => Level::Display,
+            _ => Level::Text,
+        },
         style: Style::default(),
         pending: None,
         text: String::new(),
@@ -422,12 +514,50 @@ struct RunProps {
     letter: bool,
 }
 
+/// What the nodes written now are part of, in an inline formula that is
+/// enlarged ([`Math::enlarge`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// The formula itself, set as a display's: fractions and large
+    /// operators here are enlarged.
+    Display,
+    /// A part of an enlarged fraction, at the size of the text: fractions
+    /// and cells inside it stay small, as in a display.
+    Part,
+    /// A script or limit in such a part.
+    Script,
+    /// At the size the application gives it: all of a formula that is not
+    /// enlarged, and scripts, cells and inner fractions of one that is.
+    Text,
+}
+
+impl Level {
+    /// The level of a fraction's parts.
+    fn part(self) -> Self {
+        match self {
+            Self::Display => Self::Part,
+            _ => Self::Text,
+        }
+    }
+
+    /// The level of scripts and limits, which the application shrinks by
+    /// itself.
+    fn script(self) -> Self {
+        match self {
+            Self::Part => Self::Script,
+            _ => Self::Text,
+        }
+    }
+}
+
 struct Writer<'a, 'w> {
     w: &'w mut XmlWriter,
     props: &'a dyn Fn(&mut XmlWriter, RunLook),
     number: NumberFormat,
     vector: VectorStyle,
     display: bool,
+    enlarge: Option<Enlarge>,
+    level: Level,
     style: Style,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
@@ -435,6 +565,47 @@ struct Writer<'a, 'w> {
 }
 
 impl Writer<'_, '_> {
+    /// Writes with `body` at a level.
+    fn at(&mut self, level: Level, body: impl FnOnce(&mut Self)) {
+        self.flush();
+        let saved = std::mem::replace(&mut self.level, level);
+        body(self);
+        self.flush();
+        self.level = saved;
+    }
+
+    /// The size of the runs written now.
+    fn size(&self) -> RunSize {
+        match (self.enlarge, self.level) {
+            (Some(Enlarge::Word(_)), Level::Part) => RunSize::Part,
+            (Some(Enlarge::Word(_)), Level::Script) => RunSize::Script,
+            _ => RunSize::Text,
+        }
+    }
+
+    /// The parts of a fraction or a binomial, its numerator and its
+    /// denominator, enlarged where it is set as a display's (SPEC §8.3).
+    fn parts(&mut self, num: &Row, den: &Row) {
+        let larger = self.enlarge == Some(Enlarge::PowerPoint) && self.level == Level::Display;
+        self.at(self.level.part(), |this| {
+            for (name, row) in [("m:num", num), ("m:den", den)] {
+                if row.nodes().is_empty() {
+                    this.w.empty(name, &[]);
+                    continue;
+                }
+                this.w.start(name, &[]);
+                if larger {
+                    this.w.start("m:argPr", &[]);
+                    this.w.empty("m:argSz", &[("m:val", "1")]);
+                    this.w.end("m:argPr");
+                }
+                this.row(row.nodes(), false);
+                this.flush();
+                this.w.end(name);
+            }
+        });
+    }
+
     /// One `m:oMath` of a row.
     fn math(&mut self, row: Option<&Row>, align: bool) {
         self.w.start("m:oMath", &[]);
@@ -582,12 +753,14 @@ impl Writer<'_, '_> {
         self.w.end(name);
     }
 
-    /// An argument element of an optional row.
+    /// An argument element of a script or a limit.
+    fn script(&mut self, name: &str, nodes: &[Node]) {
+        self.at(self.level.script(), |this| this.arg(name, nodes, false));
+    }
+
+    /// An argument element of an optional script.
     fn opt(&mut self, name: &str, row: Option<&Row>) {
-        match row {
-            Some(row) => self.arg(name, row.nodes(), false),
-            None => self.arg(name, &[], false),
-        }
+        self.script(name, row.map_or(&[], Row::nodes));
     }
 
     /// The nodes of a row, with numbers a script placed as the nodes they
@@ -654,9 +827,11 @@ impl Writer<'_, '_> {
                     self.w.start("m:fPr", &[]);
                     self.w.empty("m:type", &[("m:val", "lin")]);
                     self.w.end("m:fPr");
+                    self.arg("m:num", frac.num.nodes(), false);
+                    self.arg("m:den", frac.den.nodes(), false);
+                } else {
+                    self.parts(&frac.num, &frac.den);
                 }
-                self.arg("m:num", frac.num.nodes(), false);
-                self.arg("m:den", frac.den.nodes(), false);
                 self.w.end("m:f");
             }
             Node::Binom(binom) => {
@@ -667,8 +842,7 @@ impl Writer<'_, '_> {
                 self.w.start("m:fPr", &[]);
                 self.w.empty("m:type", &[("m:val", "noBar")]);
                 self.w.end("m:fPr");
-                self.arg("m:num", binom.upper.nodes(), false);
-                self.arg("m:den", binom.lower.nodes(), false);
+                self.parts(&binom.upper, &binom.lower);
                 self.w.end("m:f");
                 self.w.end("m:e");
                 self.w.end("m:d");
@@ -686,6 +860,21 @@ impl Writer<'_, '_> {
                 self.opt("m:deg", root.index.as_ref());
                 self.arg("m:e", root.radicand.nodes(), false);
                 self.w.end("m:rad");
+            }
+            // Word sizes the delimiters of an `m:d` by the formula's own
+            // size, whatever its `m:ctrlPr` says, so around larger letters
+            // they are characters among them, unless they must grow.
+            Node::Delimited(delimited)
+                if self.size() != RunSize::Text && !tall_row(&delimited.body) =>
+            {
+                let end = |this: &mut Self, c: Option<char>| {
+                    if let Some(c) = c {
+                        this.atom(c.encode_utf8(&mut [0; 4]), Kind::Plain);
+                    }
+                };
+                end(self, delimited.open);
+                self.row(delimited.body.nodes(), false);
+                end(self, delimited.close);
             }
             Node::Delimited(delimited) => {
                 // The body parted at its middle delimiters.
@@ -720,11 +909,13 @@ impl Writer<'_, '_> {
                             .any(|n| matches!(n, Node::AlignPoint(_)))
                     });
                 let body = |this: &mut Self| {
-                    if aligned {
-                        this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
-                    } else {
-                        this.matrix(&matrix.rows, &matrix.align);
-                    }
+                    this.at(Level::Text, |this| {
+                        if aligned {
+                            this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
+                        } else {
+                            this.matrix(&matrix.rows, &matrix.align);
+                        }
+                    });
                 };
                 if matrix.open.is_none() && matrix.close.is_none() {
                     body(self);
@@ -741,7 +932,9 @@ impl Writer<'_, '_> {
                 self.delimited(Some('{'), None, None, |this| {
                     this.flush();
                     this.w.start("m:e", &[]);
-                    this.eq_arr(cases.cases.iter(), true, &[]);
+                    this.at(Level::Text, |this| {
+                        this.eq_arr(cases.cases.iter(), true, &[]);
+                    });
                     this.w.end("m:e");
                 });
             }
@@ -891,24 +1084,17 @@ impl Writer<'_, '_> {
             }
             self.w.end("m:rPr");
         }
-        let look = match props.sty {
-            Some(Sty::Plain) => RunLook::default(),
-            Some(Sty::Bold) => RunLook {
-                italic: false,
-                bold: true,
-            },
-            Some(Sty::Italic) => RunLook {
-                italic: true,
-                bold: false,
-            },
-            Some(Sty::BoldItalic) => RunLook {
-                italic: true,
-                bold: true,
-            },
-            None => RunLook {
-                italic: props.letter && !props.nor && props.scr.is_none(),
-                bold: false,
-            },
+        let (italic, bold) = match props.sty {
+            Some(Sty::Plain) => (false, false),
+            Some(Sty::Bold) => (false, true),
+            Some(Sty::Italic) => (true, false),
+            Some(Sty::BoldItalic) => (true, true),
+            None => (props.letter && !props.nor && props.scr.is_none(), false),
+        };
+        let look = RunLook {
+            italic,
+            bold,
+            size: self.size(),
         };
         (self.props)(self.w, look);
         self.w
@@ -928,12 +1114,7 @@ impl Writer<'_, '_> {
             self.opt("m:sup", attach.pre_sup.as_ref());
             self.w.start("m:e", &[]);
         }
-        let limits = match attach.base.single() {
-            Some(Node::Operator(op)) => op.limits && self.display,
-            Some(Node::Symbol(atom)) => atom.class == MathClass::Relation,
-            Some(Node::Limits(_)) => true,
-            _ => false,
-        };
+        let limits = has_limits(attach, self.display || self.level == Level::Display);
         // Primes, then the superscript, as one superscript.
         let mut sup: Vec<Node> = Vec::new();
         if attach.primes > 0 {
@@ -958,7 +1139,7 @@ impl Writer<'_, '_> {
                 Some(sub) => {
                     self.w.start("m:limLow", &[]);
                     self.arg("m:e", base, false);
-                    self.arg("m:lim", sub, false);
+                    self.script("m:lim", sub);
                     self.w.end("m:limLow");
                 }
                 None => {
@@ -968,7 +1149,7 @@ impl Writer<'_, '_> {
             }
             if let Some(sup) = sup {
                 self.w.end("m:e");
-                self.arg("m:lim", sup, false);
+                self.script("m:lim", sup);
                 self.w.end("m:limUpp");
             }
         } else {
@@ -983,10 +1164,10 @@ impl Writer<'_, '_> {
                     self.w.start(name, &[]);
                     self.arg("m:e", attach.base.nodes(), false);
                     if let Some(sub) = sub {
-                        self.arg("m:sub", sub, false);
+                        self.script("m:sub", sub);
                     }
                     if let Some(sup) = sup {
-                        self.arg("m:sup", sup, false);
+                        self.script("m:sup", sup);
                     }
                     self.w.end(name);
                 }
@@ -1002,11 +1183,17 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// An n-ary operator with its limits and the operand after it.
+    /// An n-ary operator with its limits and the operand after it, its
+    /// sign as tall as a display's where it is set as one. Its limits stay
+    /// beside it in an inline formula, where Word and PowerPoint set them
+    /// so whatever `m:limLoc` says (#1333).
     fn nary(&mut self, nary: &folio_math::Nary, operand: &[Node]) {
         self.flush();
-        let integral = matches!(nary.op, '\u{222B}'..='\u{2233}' | '\u{2A0B}'..='\u{2A1C}');
-        let below = self.display && !integral;
+        let below = self.display && !folio_math::is_integral(nary.op);
+        let size = match self.level {
+            Level::Display => RunSize::Sign,
+            _ => self.size(),
+        };
         let mut op = [0; 4];
         self.w.start("m:nary", &[]);
         self.w.start("m:naryPr", &[]);
@@ -1021,6 +1208,17 @@ impl Writer<'_, '_> {
         }
         if nary.sup.is_none() {
             self.w.empty("m:supHide", &[("m:val", "1")]);
+        }
+        // The size of its sign.
+        if size != RunSize::Text {
+            self.w.start("m:ctrlPr", &[]);
+            let look = RunLook {
+                italic: true,
+                size,
+                ..RunLook::default()
+            };
+            (self.props)(self.w, look);
+            self.w.end("m:ctrlPr");
         }
         self.w.end("m:naryPr");
         self.opt("m:sub", nary.sub.as_ref());
@@ -1167,7 +1365,7 @@ impl Writer<'_, '_> {
         }
         if let Some(annotation) = &decoration.annotation {
             self.w.end("m:e");
-            self.arg("m:lim", annotation.nodes(), false);
+            self.script("m:lim", annotation.nodes());
             self.w.end(limit);
         }
     }
@@ -1204,6 +1402,52 @@ fn flat(nodes: &[Node]) -> Vec<Node> {
         }
     }
     out
+}
+
+impl Math {
+    /// Whether it holds what stands taller than letters with scripts.
+    pub(crate) fn tall(&self) -> bool {
+        fn limits(row: &Row, display: bool) -> bool {
+            row.nodes().iter().any(|node| {
+                matches!(node, Node::Attach(attach) if has_limits(attach, display))
+                    || node.rows().into_iter().any(|row| limits(row, display))
+            })
+        }
+        let display = self.display || self.enlarge.is_some();
+        let lines = self.formula.lines();
+        lines.len() > 1
+            || lines
+                .iter()
+                .any(|line| tall_row(&line.row) || limits(&line.row, display))
+    }
+}
+
+/// Whether scripts stand above and below their base, as limits do, in
+/// display style or not.
+fn has_limits(attach: &Attach, display: bool) -> bool {
+    match attach.base.single() {
+        Some(Node::Operator(op)) => op.limits && display,
+        Some(Node::Symbol(atom)) => atom.class == MathClass::Relation,
+        Some(Node::Limits(_)) => true,
+        _ => false,
+    }
+}
+
+/// Whether a row holds what stands taller than letters with scripts, which
+/// delimiters around it grow with.
+fn tall_row(row: &Row) -> bool {
+    row.nodes().iter().any(|node| match node {
+        Node::Frac(frac) if !frac.linear => true,
+        Node::Binom(_)
+        | Node::Nary(_)
+        | Node::Root(_)
+        | Node::Matrix(_)
+        | Node::Cases(_)
+        | Node::Decoration(_)
+        | Node::Boxed(_)
+        | Node::Limits(_) => true,
+        node => node.rows().into_iter().any(tall_row),
+    })
 }
 
 /// Whether a node names a function: an operator, alone or with scripts

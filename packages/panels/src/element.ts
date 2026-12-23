@@ -33,11 +33,12 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
+import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, sourceOf, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
 import { pageNow, shownNow } from "./models.ts";
+import { redrawFields, restoreTyped } from "./typed.ts";
 import { PressGate } from "./press.ts";
 import { openSource, revealBytes } from "./source.ts";
 
@@ -81,6 +82,10 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
   private frame = 0;
   /** Puts a redraw off while one of the panel's controls is pressed (#1880). */
   private readonly press = new PressGate(this);
+  /** What each field was drawn with, to tell whether it has been typed in. */
+  private readonly drawn = new WeakMap<Element, string>();
+  /** What each field last asked to be written, by Enter or by being left, so that a field made again does not ask twice. */
+  private readonly written = new WeakMap<Element, string>();
 
   constructor(style: string) {
     super();
@@ -90,6 +95,14 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     this.body = el("div", "body");
     this.body.setAttribute("part", "body");
     this.root.append(css, this.body);
+    const asked = (e: Event) => {
+      const field = e.target;
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) this.written.set(field, field.value);
+    };
+    this.body.addEventListener("change", asked);
+    this.body.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !(e.shiftKey && e.target instanceof HTMLTextAreaElement)) asked(e);
+    });
   }
 
   /** The model the panel draws. */
@@ -148,7 +161,7 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const typed = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
     const key = typed?.dataset.key;
     const kept = key !== undefined && typed !== null
-      ? { value: typed.value, start: typed.selectionStart, end: typed.selectionEnd }
+      ? { value: typed.value, edited: typed.value !== this.drawn.get(typed), start: typed.selectionStart, end: typed.selectionEnd }
       : null;
     // Any other control with a key, such as a button, keeps focus, so
     // that keyboard use goes on where it was.
@@ -163,10 +176,13 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     // Removing a focused input fires its focusout, which is no leaving.
     redrawing++;
     try {
-      this.body.replaceChildren();
+      redrawFields(this.body, () => this.body.replaceChildren());
       if (this.current) this.render(this.current, this.body);
     } finally {
       redrawing--;
+    }
+    for (const field of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+      this.drawn.set(field, field.value);
     }
     for (const [pendingKey, { value, written }] of pending) {
       const again = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
@@ -184,9 +200,22 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const next = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `input[data-key="${CSS.escape(key)}"], textarea[data-key="${CSS.escape(key)}"]`);
     if (!next) return;
-    next.value = kept.value;
-    if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
+    // One not typed in shows what its element has now, and so does one whose
+    // value has been written since, by the field itself or elsewhere: the
+    // text was typed over another, or in another's field that had this key.
+    const written = this.written.get(typed!);
+    const now = this.drawn.get(next);
+    const stepped = typed!.dataset.stepped !== undefined;
+    if (stepped) next.dataset.stepped = "";
+    const carried = kept.edited
+      && (now === this.drawn.get(typed!) || now === written || now === kept.value || stepped);
+    if (carried) {
+      if (written !== undefined) this.written.set(next, written);
+      restoreTyped(next, kept.value, () => this.written.get(next));
+      if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
+    }
     next.focus();
+    if (!carried && kept.edited) return;
     try {
       next.setSelectionRange(kept.start, kept.end);
     } catch {
@@ -367,7 +396,22 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       input.value = shown;
     } else if (kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
       e.preventDefault();
-      void model.step(f.name, key === "ArrowUp" ? 1 : -1);
+      // From the number typed, which is written first; from the one shown
+      // where the box is empty. A number refused stays, to be fixed.
+      const typed = input.value;
+      const direction = key === "ArrowUp" ? 1 : -1;
+      input.value = shown;
+      if (!still()) return;
+      if (typed !== "" && typed !== shown) {
+        if (sourceOf(f, typed) === null) {
+          input.value = typed;
+          return;
+        }
+        void model.setInput(f.name, typed);
+      }
+      // What the step writes is the field's own: text typed since stays.
+      input.dataset.stepped = "";
+      void model.step(f.name, direction);
     }
   });
   input.addEventListener("change", commit);
@@ -691,9 +735,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     }
     // Text being typed is kept across a redraw only for the same element:
     // a field of another element of the same name starts from its own value.
-    const whose = found.element.node !== null
-      ? `n${found.element.node}`
-      : `${found.element.name}@${found.element.range.start}`;
+    const whose = model.key;
     const still = shownNow(model);
     const fields = el("div", "fields");
     fields.setAttribute("part", "fields");

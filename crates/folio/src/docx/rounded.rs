@@ -592,7 +592,11 @@ pub(super) fn cap(
         clip: None,
     };
     Some(Anchored {
-        content: Floated::Drawing(Box::new(InlineDrawing { drawing, fallback })),
+        content: Floated::Drawing(Box::new(InlineDrawing {
+            drawing,
+            fallback,
+            position: None,
+        })),
         width,
         height,
         horizontal: Position::Offset(Relative::Column, -inset),
@@ -738,9 +742,12 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
     // What it holds stays in its box, as in a float's.
     cx.render.floats.open += 1;
     let around = cx.enter_cell(super::styles::CellEdges::Kept);
+    // Its insets are the block's padding.
+    let place = std::mem::take(&mut cx.place);
     let start = cx.drafts.len();
     cx.block_inner(block);
     let end = cx.drafts.len();
+    cx.place = place;
     cx.leave_cell(around);
     cx.render.floats.open -= 1;
     let mid = cx.framed_mid.remove(&block.location).unwrap_or(start);
@@ -779,6 +786,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
             column,
         },
         space,
+        framed: true,
         look: Some(Box::new(look)),
     });
     if let Some(tab) = tab {
@@ -792,6 +800,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
                 size: tab.size,
             },
             space: (Abs::zero(), Abs::zero()),
+            framed: true,
             look: Some(Box::new(tab.look)),
         });
     }

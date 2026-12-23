@@ -68,6 +68,9 @@ pub(super) struct Snap {
     /// instance and how many paragraphs it takes: its height is that of
     /// its box in Folio's layout, shared between them.
     pub(super) display: Option<(Location, u32)>,
+    /// For a paragraph of text, how many lines it has and how tall the
+    /// tallest is in Folio's layout, in twentieths of a point.
+    pub(super) lines: Option<(u32, u32)>,
 }
 
 impl Snap {
@@ -77,7 +80,37 @@ impl Snap {
             kind,
             content,
             display: None,
+            lines: None,
         }
+    }
+
+    /// Makes the exact lines of `paragraph` tall enough for the drawings it
+    /// holds, which are taller in Word than Folio's where a label needs
+    /// room past their edge (#1900): whole grid lines of `step` where its
+    /// lines are. Returns whether it did.
+    fn make_room(&mut self, paragraph: &mut Paragraph, step: u32) -> bool {
+        let room = |inline: &Inline| match inline {
+            Inline::Drawing(drawing) => drawing.word_room().max(0) / EMU_PER_TWIP,
+            _ => 0,
+        };
+        let room = paragraph.content.iter().map(room).max().unwrap_or(0);
+        let (Some((n, tallest)), Some(line)) = (self.lines, paragraph.format.line_exact) else {
+            return false;
+        };
+        let needed = tallest.saturating_add(u32::try_from(room).unwrap_or(MAX_LINE));
+        let needed = match self.kind {
+            SnapKind::Lines => needed.div_ceil(step).saturating_mul(step),
+            _ => needed,
+        }
+        .min(MAX_LINE);
+        if room == 0 || needed <= line {
+            return false;
+        }
+        paragraph.format.line_exact = Some(needed);
+        self.content = self
+            .content
+            .saturating_add((needed - line).saturating_mul(n));
+        true
     }
 }
 
@@ -197,7 +230,7 @@ pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).
-fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
+pub(super) fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
     if let Some(lines) = cx.grid.lines {
         return lines;
     }
@@ -264,9 +297,11 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
         GridSnap::Block | GridSnap::None => (laid, SnapKind::Block(align)),
     };
     format.line_exact = Some(line);
-    cx.grid
-        .snaps
-        .insert(cx.drafts.len(), Snap::new(kind, line.saturating_mul(n)));
+    let snap = Snap {
+        lines: Some((n, tallest)),
+        ..Snap::new(kind, line.saturating_mul(n))
+    };
+    cx.grid.snaps.insert(cx.drafts.len(), snap);
     true
 }
 
@@ -364,10 +399,14 @@ impl Padder {
                 changed = true;
                 Snap::new(snap.kind, line)
             }
-            Some(snap) => Snap {
-                content: snap.content + extra,
-                ..*snap
-            },
+            Some(snap) => {
+                let mut snap = Snap {
+                    content: snap.content + extra,
+                    ..*snap
+                };
+                changed |= snap.make_room(paragraph, step);
+                snap
+            }
             None => match pictures(paragraph) {
                 // A paragraph of pictures, such as a display formula's:
                 // its line exactly as tall as whole grid lines that hold
@@ -459,22 +498,107 @@ fn whole_lines(height: u32, step: u32) -> u32 {
     ((height + room).div_ceil(step).max(1) * step).min(MAX_LINE)
 }
 
-/// How tall the pictures a paragraph holds and nothing else are, in
+/// How far the pictures a paragraph holds reach from the highest top to the
+/// lowest foot, those off the line by their own points included, in
 /// twentieths of a point; `None` for one that holds anything else.
 fn pictures(paragraph: &Paragraph) -> Option<u32> {
     if paragraph.content.is_empty() || paragraph.format.line_exact.is_some() {
         return None;
     }
-    paragraph
-        .content
-        .iter()
-        .map(|inline| match inline {
-            Inline::Picture(picture) | Inline::FormattedPicture(picture, _) => {
-                Some(u32::try_from(picture.height.max(0) / EMU_PER_TWIP).unwrap_or(MAX_LINE))
+    let (mut above, mut below) = (0, 0);
+    for inline in &paragraph.content {
+        let mut room = 0;
+        let (picture, raise) = match inline {
+            Inline::Picture(picture) => (picture, 0),
+            // In half-points.
+            Inline::FormattedPicture(picture, format) => {
+                (picture, 10 * i64::from(format.position.unwrap_or(0)))
+            }
+            // Shapes, as tall as the picture that is their fallback, and
+            // what their labels need past its edges.
+            Inline::Drawing(shapes) => {
+                room = shapes.word_room().max(0);
+                (
+                    &shapes.fallback,
+                    10 * i64::from(shapes.position.unwrap_or(0)),
+                )
             }
             // A bookmark around them (#108).
-            Inline::Mark(_) => Some(0),
-            _ => None,
-        })
-        .try_fold(0, |tallest: u32, h| h.map(|h| tallest.max(h)))
+            Inline::Mark(_) => continue,
+            _ => return None,
+        };
+        above = above.max((picture.height.max(0) + room) / EMU_PER_TWIP + raise);
+        below = below.max(-raise);
+    }
+    Some(u32::try_from(above + below).unwrap_or(MAX_LINE))
+}
+
+#[cfg(test)]
+mod tests {
+    use folio_ooxml::content::Picture;
+    use folio_ooxml::docx::drawing::InlineDrawing;
+    use folio_ooxml::media::Image;
+    use folio_ooxml::provenance::ProvenanceId;
+    use folio_ooxml::shapes::{Drawing, Item, Label, Look, Piece, TextAlign};
+    use folio_ooxml::theme::Rgb;
+
+    use super::*;
+
+    #[test]
+    fn shapes_alone_are_as_tall_as_word_has_them() {
+        // An 11pt label whose box ends at its baseline, at the foot of a
+        // drawing of 100pt: Word needs 3.3pt more (#1900).
+        let look = Look {
+            font: "Source Serif 4".into(),
+            size: 1100,
+            color: Rgb(0, 0, 0),
+            bold: false,
+            italic: false,
+            caps: false,
+            baseline: 0,
+            spacing: 0,
+            hidden: false,
+        };
+        let label = Label {
+            name: "label".into(),
+            at: (0, 1_143_000),
+            width: 300_000,
+            height: 127_000,
+            pieces: vec![Piece::Run {
+                text: "gyp".into(),
+                look,
+                provenance: ProvenanceId(0),
+            }],
+            wraps: false,
+            align: TextAlign::Start,
+            turns: 0,
+            baseline: 127_000,
+            line: 0,
+            provenance: ProvenanceId(0),
+        };
+        let drawing = InlineDrawing {
+            drawing: Drawing {
+                width: 1_270_000,
+                height: 1_270_000,
+                name: "draw".into(),
+                alt: String::new(),
+                items: vec![Item::Label(label)],
+                provenance: ProvenanceId(0),
+            },
+            fallback: Picture {
+                image: Image::Png(Vec::new()),
+                width: 1_270_000,
+                height: 1_270_000,
+                alt: String::new(),
+                provenance: ProvenanceId(0),
+                clip: None,
+            },
+            position: None,
+        };
+        let paragraph = Paragraph {
+            content: vec![Inline::Drawing(Box::new(drawing))],
+            ..Paragraph::default()
+        };
+        assert_eq!(pictures(&paragraph), Some(2066));
+    }
 }

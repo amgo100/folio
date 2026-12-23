@@ -131,9 +131,9 @@
                     <w:right w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
                   </w:tcBorders>
                   <w:tcMar>
-                    <w:top w:type="dxa" w:w="17"/>
+                    <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="68"/>
-                    <w:bottom w:type="dxa" w:w="17"/>
+                    <w:bottom w:type="dxa" w:w="34"/>
                     <w:right w:type="dxa" w:w="68"/>
                   </w:tcMar>
                 </w:tcPr>
@@ -344,7 +344,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="140" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -640,6 +640,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2268"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -654,6 +660,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4422"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -744,7 +756,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="60" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -764,6 +776,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2268"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -778,6 +796,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4422"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -994,6 +1018,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens w:val="0"/>
+      <w:spacing w:before="50" w:line="240" w:lineRule="auto"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>

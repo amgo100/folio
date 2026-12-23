@@ -312,7 +312,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Away from the wall, as </w:t>
@@ -582,7 +582,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext w:val="0"/>
-      <w:spacing w:after="0" w:before="0" w:line="455" w:lineRule="atLeast"/>
+      <w:spacing w:after="0" w:before="0" w:line="240" w:lineRule="auto"/>
     </w:pPr>
     <w:rPr>
       <w:b w:val="0"/>
@@ -592,6 +592,21 @@
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
     <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext w:val="0"/>
+      <w:spacing w:after="220" w:before="39" w:line="455" w:lineRule="atLeast"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b w:val="0"/>
+      <w:bCs w:val="0"/>
+      <w:color w:val="000000"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

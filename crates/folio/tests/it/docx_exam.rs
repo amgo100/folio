@@ -576,6 +576,42 @@ fn a_mark_scheme_part_keeps_with_its_answer() {
 }
 
 #[test]
+fn a_mark_scheme_answer_s_frame_has_four_sides_in_its_cell() {
+    // #1884: Word draws a frame's sides 1.5pt (30 twentieths) further out
+    // than they say, and the question's cell cuts off what passes its edge.
+    // The style's right indent has room for that beside the border.
+    let world = project("acceptance");
+    let built = build(&world, "markscheme");
+    let answer = style_of(built.part("word/styles.xml"), "Answer");
+    let number = |xml: &str, attr: &str| -> i32 {
+        let key = format!("w:{attr}=\"");
+        let at = xml.find(&key).unwrap_or_else(|| panic!("{attr}: {xml}")) + key.len();
+        xml[at..at + xml[at..].find('"').unwrap()].parse().unwrap()
+    };
+    let indents = &answer[answer.find("<w:ind ").unwrap()..];
+    for side in ["top", "left", "bottom", "right"] {
+        let at = answer.find(&format!("<w:{side} w:val=\"single\""));
+        let border = &answer[at.unwrap_or_else(|| panic!("no {side}: {answer}"))..];
+        if matches!(side, "left" | "right") {
+            // A width is in eighths of a point.
+            let drawn = number(border, "space") * 20 + number(border, "sz") * 5 / 2 + 30;
+            let indent = number(indents, side);
+            assert!(drawn <= indent, "{side}: {drawn} past {indent}: {answer}");
+        }
+    }
+    // An answer's own indent is from the left alone, so the style's right
+    // one holds.
+    let answers: Vec<&str> = (paragraphs(built.document()).into_iter())
+        .filter(|p| value(p, "pStyle").is_some_and(|s| s.starts_with("Answer")))
+        .collect();
+    assert!(answers.len() > 20, "{}", answers.len());
+    for answer in answers {
+        assert!(!answer.contains("w:right="), "{answer}");
+        assert!(!answer.contains("<w:pBdr>"), "{answer}");
+    }
+}
+
+#[test]
 fn a_question_s_stem_keeps_with_its_first_part() {
     // #1111: Word does not end a page on a question's stem and start the
     // next with its part (a), in the paper or the mark scheme.

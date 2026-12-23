@@ -1,7 +1,8 @@
-//! Faces made ready for embedding in DOCX and PPTX files (SPEC §2.5): a
-//! subset of the glyphs a document's text uses, made with `subsetter`, as a
-//! font that Word, PowerPoint and LibreOffice can install for the document,
-//! or the whole face where its licence forbids subsetting.
+//! Faces made ready for embedding in DOCX and PPTX files (SPEC §2.5), as
+//! fonts that Word, PowerPoint and LibreOffice can install for the document:
+//! whole, as DOCX embeds them (D-1885-1), or as a subset of the glyphs a
+//! document's text uses, made with `subsetter`, where the licence allows
+//! subsetting, as PPTX does.
 //!
 //! Only faces with TrueType outlines are made ready: Word and PowerPoint
 //! ignore an embedded face with CFF outlines (#1069), so a CFF face is
@@ -111,14 +112,18 @@ pub struct OfficeFace {
 }
 
 /// Makes `font` ready to embed in an Office document as the face of
-/// `style` in `family`, with the glyphs of `chars`: a subset of a TrueType
-/// face whose licence allows subsetting, else the whole face. Faces
-/// without TrueType outlines are refused, since Word and PowerPoint ignore
-/// them, as are fonts whose licence forbids embedding and faces that only
-/// allow their bitmaps.
+/// `style` in `family`: a subset with the glyphs of `chars` where the
+/// licence allows subsetting, else, and where `chars` is `None`, the whole
+/// face. Faces without TrueType outlines are refused, since Word and
+/// PowerPoint ignore them, as are fonts whose licence forbids embedding and
+/// faces that only allow their bitmaps.
+///
+/// A whole face depends on the font, the family and the style alone, so
+/// every document embeds the same one. A variable face is embedded at its
+/// default instance, as Folio sets text in it.
 pub fn office_face(
     font: &Font,
-    chars: &[char],
+    chars: Option<&[char]>,
     family: &str,
     style: OfficeStyle,
 ) -> Result<OfficeFace, EmbedError> {
@@ -141,7 +146,7 @@ pub fn office_face(
         .ok_or_else(|| malformed("it has no OS/2 table"))?;
     let name = name_table(&face, family, style);
 
-    let subset = |name: Vec<u8>| -> Result<Option<Vec<u8>>, EmbedError> {
+    let subset = |chars: &[char], name: Vec<u8>| -> Result<Option<Vec<u8>>, EmbedError> {
         let mut mapped: Vec<(u32, u16)> = chars
             .iter()
             .filter_map(|&c| {
@@ -173,10 +178,9 @@ pub fn office_face(
         restyle(&mut tables, style);
         Ok(Some(assemble(&sub[..4], tables)))
     };
-    let made = if embedding.subsetting && truetype {
-        subset(name.clone())?
-    } else {
-        None
+    let made = match chars {
+        Some(chars) if embedding.subsetting && truetype => subset(chars, name.clone())?,
+        _ => None,
     };
     let (data, subset) = if let Some(data) = made {
         (data, true)
@@ -186,7 +190,8 @@ pub fn office_face(
         let offset = face_offset(data, font.index()).ok_or_else(|| malformed("bad collection"))?;
         let mut tables =
             read_tables(data, offset).ok_or_else(|| malformed("the face is unreadable"))?;
-        tables.retain(|(tag, _)| tag != b"name" && tag != b"DSIG");
+        tables
+            .retain(|(tag, _)| tag != b"name" && tag != b"DSIG" && !VARIATION_TABLES.contains(tag));
         tables.push((*b"name", name));
         restyle(&mut tables, style);
         let flavor = data
@@ -196,6 +201,12 @@ pub fn office_face(
     };
     Ok(OfficeFace { data, subset })
 }
+
+/// The tables that make a font variable. Without them it is the static
+/// font of its default instance.
+const VARIATION_TABLES: [[u8; 4]; 8] = [
+    *b"fvar", *b"gvar", *b"avar", *b"cvar", *b"HVAR", *b"VVAR", *b"MVAR", *b"STAT",
+];
 
 /// Makes the `OS/2` weight and selection and the `head` style of a face
 /// those of the slot it is embedded in, which may differ from its own (a
@@ -255,15 +266,26 @@ fn read_u32(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
 }
 
-/// The tables of the font whose table directory is at `offset`.
+/// The most tables a face may have; OpenType registers about 60.
+const MAX_TABLES: usize = 256;
+
+/// The tables of the font whose table directory is at `offset`, if they
+/// are within limits: a crafted directory could name the whole file
+/// thousands of times (SPEC §14.3). Together they may take twice the file,
+/// since a few fonts give one table two tags.
 fn read_tables(data: &[u8], offset: usize) -> Option<Vec<([u8; 4], Vec<u8>)>> {
     let count = usize::from(read_u16(data, offset + 4)?);
+    if count > MAX_TABLES {
+        return None;
+    }
+    let mut left = data.len().saturating_mul(2);
     (0..count)
         .map(|i| {
             let record = offset + 12 + 16 * i;
             let tag: [u8; 4] = data.get(record..record + 4)?.try_into().ok()?;
             let start = usize::try_from(read_u32(data, record + 8)?).ok()?;
             let len = usize::try_from(read_u32(data, record + 12)?).ok()?;
+            left = left.checked_sub(len)?;
             Some((tag, data.get(start..start.checked_add(len)?)?.to_vec()))
         })
         .collect()
@@ -519,11 +541,11 @@ mod tests {
         for postscript in ["STIXTwoText-Regular", "STIXTwoMath-Regular"] {
             let font = bundled_face(postscript);
             let chars: Vec<char> = "Hello, world! ≈ 9.81".chars().collect();
-            let face =
-                office_face(&font, &chars, "Folio Test", OfficeStyle::Regular).expect("embeddable");
+            let face = office_face(&font, Some(&chars), "Folio Test", OfficeStyle::Regular)
+                .expect("embeddable");
             assert!(face.subset, "{postscript}");
             assert!(face.data.len() < font.data().len() / 2, "{postscript}");
-            let again = office_face(&font, &chars, "Folio Test", OfficeStyle::Regular);
+            let again = office_face(&font, Some(&chars), "Folio Test", OfficeStyle::Regular);
             assert_eq!(again.as_ref().map(|f| &f.data), Ok(&face.data));
             let read = FontRef::new(&face.data).expect("a font");
             let family = read
@@ -561,7 +583,7 @@ mod tests {
         ] {
             let font = bundled_face(postscript);
             assert_eq!(
-                office_face(&font, &['a'], "F", OfficeStyle::Regular),
+                office_face(&font, Some(&['a']), "F", OfficeStyle::Regular),
                 Err(EmbedError::Cff),
                 "{postscript}"
             );
@@ -585,7 +607,8 @@ mod tests {
         // fsType: installable, no subsetting.
         data[os2 + 8..os2 + 10].copy_from_slice(&0x0100u16.to_be_bytes());
         let font = Font::new(crate::FontData::from(data), 0).expect("a font");
-        let face = office_face(&font, &['a'], "Whole", OfficeStyle::Regular).expect("embeddable");
+        let face =
+            office_face(&font, Some(&['a']), "Whole", OfficeStyle::Regular).expect("embeddable");
         assert!(!face.subset);
         let read = FontRef::new(&face.data).expect("a font");
         assert!(read.charmap().map('Z').is_some_and(|g| g.to_u32() != 0));
@@ -598,13 +621,53 @@ mod tests {
         assert!(read.table_data(Tag::new(b"DSIG")).is_none());
     }
 
+    /// #1885: without characters the whole face goes in, though its licence
+    /// allows subsetting, static where the font is variable.
+    #[test]
+    fn whole_faces_have_every_character() {
+        let stix = bundled_face("STIXTwoText-Italic");
+        let mut tables = read_tables(stix.data(), 0).expect("tables");
+        tables.extend(VARIATION_TABLES.map(|tag| (tag, vec![0; 4])));
+        let variable = Font::new(
+            crate::FontData::from(assemble(&stix.data()[..4], tables)),
+            0,
+        )
+        .expect("a font");
+        let make = |font| office_face(font, None, "Whole", OfficeStyle::Italic);
+        let face = make(&stix).expect("embeddable");
+        assert!(!face.subset);
+        let whole = Font::new(crate::FontData::from(face.data.clone()), 0).expect("a font");
+        assert_eq!(whole.coverage(), stix.coverage());
+        assert_eq!(make(&variable), Ok(face));
+    }
+
+    /// A directory that names the file over and over, or has more tables
+    /// than any font, is refused before anything is copied.
+    #[test]
+    fn crafted_table_directories_are_refused() {
+        let font = |records: u16, len: u32| {
+            let mut data = b"\x00\x01\x00\x00".to_vec();
+            data.extend_from_slice(&records.to_be_bytes());
+            data.extend_from_slice(&[0; 6]);
+            for _ in 0..records {
+                data.extend_from_slice(b"junk\0\0\0\0\0\0\0\0");
+                data.extend_from_slice(&len.to_be_bytes());
+            }
+            data
+        };
+        assert!(read_tables(&font(2, 44), 0).is_some());
+        assert!(read_tables(&font(3, 60), 0).is_none());
+        assert!(read_tables(&font(257, 0), 0).is_none());
+    }
+
     /// Characters beyond the Basic Multilingual Plane get a format 12
     /// subtable.
     #[test]
     fn maps_characters_beyond_the_bmp() {
         let font = bundled_face("STIXTwoMath-Regular");
         let chars = ['x', '𝑥'];
-        let face = office_face(&font, &chars, "Math", OfficeStyle::Regular).expect("embeddable");
+        let face =
+            office_face(&font, Some(&chars), "Math", OfficeStyle::Regular).expect("embeddable");
         let read = FontRef::new(&face.data).expect("a font");
         assert!(read.charmap().map('𝑥').is_some_and(|g| g.to_u32() != 0));
         assert!(read.charmap().map('x').is_some_and(|g| g.to_u32() != 0));
@@ -615,7 +678,8 @@ mod tests {
     #[test]
     fn restyles_faces_for_their_slot() {
         let font = bundled_face("STIXTwoText-Regular");
-        let face = office_face(&font, &['a'], "F", OfficeStyle::BoldItalic).expect("embeddable");
+        let face =
+            office_face(&font, Some(&['a']), "F", OfficeStyle::BoldItalic).expect("embeddable");
         let read = FontRef::new(&face.data).expect("a font");
         let os2 = read.os2().unwrap();
         assert_eq!(os2.us_weight_class(), 700);

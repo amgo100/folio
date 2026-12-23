@@ -364,6 +364,16 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 - **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
 - **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
 
+### Side borders of frames in table cells (§11.2, #1884): confirmed
+
+Word 16.0 build 20527 on Windows 11, measured on 23 December 2026 in the PDFs Word exported on 22 and 23 December from the corpora `acceptance` and `fitted` and hand-made documents of framed paragraphs:
+
+- **Word draws a paragraph's side borders 1.5pt further out** than their `w:space` and width say: the outer edges of borders 0.25, 0.75 and 2pt wide, 2, 6 and 8pt from the text, all stand 1.4 to 1.5pt outside the indent less both.
+- **A table cell cuts them off.** In the acceptance mark scheme the cell ends at 538.6 and the answers' right border runs from 539.6 to 540.1, so it is in the PDF but not seen. A left border at the cell's edge is lost in the same way (`fitted`).
+- **What Folio writes** (D-1884-1): in a cell the sides' `w:space` is 2pt less. It is in whole points, and 1pt less would leave the border half a point past the edge; 2pt less puts it half a point inside.
+- **Folio's own files**, the same day in Word 16.0 build 20625: every box of `acceptance`, `fitted`, `practical` and a sample has its side borders. They stand 0.5 to 0.7pt inside the cell in the mark scheme and the sample, so Word still draws them 1.4 to 1.5pt further out than written, inside and outside cells.
+- **LibreOffice differs:** it draws the sides where `w:space` says, so in a cell they now stand 2pt inside Folio's box, whole and with the text in its place.
+
 ### Dashed and dotted paragraph borders (§11.2, #1761): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document of paragraphs ruled below and framed, 0.5 to 6pt wide, exported as PDF and measured. In widths of the line, the same at every width and on every side:
@@ -385,6 +395,15 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - LibreOffice agrees on all but the formula, whose frame it does not move.
 - **Folio's own file** (`tests/corpus/indents`), the same day: each box in one frame but for the formula's sides, the later paragraphs of list items at the place Folio's PDF gives them within 0.2pt, and first lines 14pt in, in the text, in a box and in a list item in a box.
 
+### Numbered formulas, wide numbers and padding (§11.2, #1750, #1751, #1752): confirmed
+
+Measured in Word 16.0.20527 on 22 Dec 2026 with hand-written packages.
+
+- **A formula in a numbered paragraph is inline**, with small fractions, whatever it is written as: alone as `m:oMathPara`, between tabs, or in the `#` form of a numbered equation. `m:argSz` and `m:mathPr` do not change its size. A number in a text frame (`w:framePr`) leaves the formula a display but moves its middle, and LibreOffice drops the number.
+- **A table row without borders keeps it a display**: the numbered paragraph, empty, in a cell as wide as its gutter (`w:tblInd` at the item's place, `w:vAlign` centre, no cell margins), the formula in the next, centred in that cell. The list counts on through it.
+- **A number wider than its gutter** is followed by a tab to the next default stop, half an inch on. A paragraph tab stop where the number and its space end takes the text there, at an indent and in a frame too, where the label starts with a tab of its own.
+- **Indents in a style** (`w:ind`) move its text, frames and display formulas in. A left indent in the paragraph keeps the style's right one. A table with `w:tblInd` 600 starts 30pt in.
+
 ### Line spacing in frames (§11.2, #1763): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of boxes and rules around 9.5pt Arial in lines of 18pt, exported as PDF and measured. In points, beside Folio's PDF:
@@ -402,6 +421,17 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - **Around frames:** with half the leading added above the first frame and taken off below the last, text and boxes stand 13.7 and 20.5 apart (Folio 13.7 and 20.3), and frames one after the other 8.3 and 5.0 (8 and 5).
 - **Folio's own files**, nine of them, among them the corpora `answers`, `practical`, `fitted`, `bodybox`, `callouts` and `acceptance`, open without a repair and cut nothing off. Down a page, the baselines of boxes, fills and text keep the PDF's distances to within 1pt; text beside a rule at the left stands 3.5pt higher in its frame, and in a box with 2pt of padding 2pt higher. Only exported PDFs were measured, not Word's screen. A formula on a line of its own takes no notice of its paragraph's indents, so its piece of a box is wider by the padding (known since #1730).
 - **LibreOffice differs:** it leaves the first line's extra of a multiple out of the frame. Judge frames in Word.
+
+### Points of pictures and margin boxes (§7.1, §11.2, #965): confirmed
+
+Measured from PDFs that Word 16.0 build 20527 exported of hand-written files on Windows, December 2026, with a picture 30pt high in lines of 12pt text and one 100pt wide in a column:
+
+- **A picture's run position moves it.** Lowered by 4.5, 12 and 30pt and raised by 12pt, it lands within 0.1pt, in single and in `atLeast` spacing and in the middle of a longer paragraph. The text keeps its line, and the line grows to hold the picture.
+- **A picture is lowered by its own height at most.** Asked for 40pt, it went down 30, and the line still grew by 40.
+- **An exact spacing cuts the picture off at the line,** lowered or not.
+- **An indent on one side centres a picture by any point of it:** twice the distance of the point from the picture's middle, within 0.2pt, in a column and in a margin box where it just fits. A picture too wide for that is not moved all the way.
+- **A box set off from its line** (`relativeFrom="line"` with an offset of 12pt either way) stands within 0.1pt, on the page its paragraph starts on and on the two after it.
+- LibreOffice ignores the position of a picture, so its pages do not show it.
 
 ### Horizontal space (§4.2, #1345): confirmed
 

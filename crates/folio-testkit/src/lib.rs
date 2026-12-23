@@ -35,6 +35,9 @@
 //!   the acceptance documents and checks that they round-trip: the edited
 //!   source recompiles to what a fresh world gives, and undo restores the
 //!   original bytes (SPEC §12.4, §15).
+//! - [`targets`] holds the workloads of the other rows of SPEC §14.1
+//!   (#165): structural edits, a reflow, a column set, a cold compile, the
+//!   Office exports and an editing session's memory.
 //!
 //! The benchmarks are in `benches/compile.rs` (instruction counts, the gate
 //! of SPEC §14.1) and `src/bin/folio-wall.rs` (wall-clock times). The
@@ -56,6 +59,7 @@ pub mod live_budget;
 pub mod ooxml;
 pub mod refdoc;
 pub mod roundtrip;
+pub mod targets;
 
 use std::path::{Path, PathBuf};
 

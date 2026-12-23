@@ -350,10 +350,11 @@ fn an_icon_in_a_highlighted_tag_on_a_slide_keeps_the_highlight() {
 }
 
 /// The `marL` and `indent` of the first list item on a deck's slide, and
-/// where its icon starts, all from the left of the body's text, in EMU.
-fn item_with_icon(sheet: &str) -> (i64, i64, i64) {
+/// where its icon, with `fields`, starts, all from the left of the body's
+/// text, in EMU.
+fn item_with_icon(sheet: &str, fields: &str) -> (i64, i64, i64) {
     let parts = office(
-        "#slide[\n= Timing\n\n- #icon(\"clock.svg\") Allow ten minutes.\n]\n",
+        &format!("#slide[\n= Timing\n\n- #icon(\"clock.svg\"{fields}) Allow ten minutes.\n]\n"),
         sheet,
         "deck",
         Target::Pptx,
@@ -380,16 +381,27 @@ fn item_with_icon(sheet: &str) -> (i64, i64, i64) {
 fn a_list_item_on_a_slide_has_its_bullet_then_its_icon_then_its_words() {
     // The bullet in the line, where the lines after the first start: the
     // text of the first line starts where the icon stands (#1728).
-    let (margin, indent, icon) = item_with_icon("list-item { marker-position: inside; }\n");
+    let (margin, indent, icon) = item_with_icon("list-item { marker-position: inside; }\n", "");
     assert!(margin >= 0 && indent > 0, "{margin} {indent}");
     assert!(
         (margin + indent - icon).abs() <= 2,
         "{margin} {indent} {icon}"
     );
     // And one hanging in a gutter, before the text of every line.
-    let (margin, indent, icon) = item_with_icon("list-item { marker-position: hanging 18pt; }\n");
+    let (margin, indent, icon) =
+        item_with_icon("list-item { marker-position: hanging 18pt; }\n", "");
     assert!((indent + 18 * 12_700).abs() <= 2, "{indent}");
     assert!((margin - icon).abs() <= 2, "{margin} {icon}");
+}
+
+/// An icon that hangs below its line, or stands clear above it, starts its
+/// item as one on the line does (SPEC §7.1).
+#[test]
+fn an_icon_off_its_line_still_starts_its_item() {
+    let item = |fields: &str| item_with_icon("list-item { marker-position: inside; }\n", fields);
+    let on = item("");
+    assert_eq!(item(", baseline: -40%"), on);
+    assert_eq!(item(", baseline: 140%"), on);
 }
 
 #[test]
@@ -436,6 +448,29 @@ fn a_tall_icon_in_a_line_does_not_change_how_many_lines_a_slide_counts() {
     // as far apart as without it.
     let (plain, tall) = (spacing(""), spacing("icon { height: 2.5em; }\n"));
     assert!((plain - tall).abs() <= 1, "{plain} {tall}");
+}
+
+/// An icon that stands clear above its line is on that line, not on one of
+/// its own, also in text that a column breaks at its own width.
+#[test]
+fn a_raised_icon_does_not_change_how_many_lines_a_slide_counts() {
+    let words = "words that go on and on down a column of the slide ".repeat(4);
+    let spacing = |fields: &str| -> i64 {
+        let parts = office(
+            &format!(
+                "#element notes() {{\n  kind: block\n  body: blocks\n}}\n\n\
+                 #slide[\n#notes(class: \"two\")[\n#icon(\"clock.svg\"{fields}) {words}\n]\n]\n"
+            ),
+            ".two { columns: 2; column-gap: 24pt; column-fill: auto; }\n",
+            "deck",
+            Target::Pptx,
+        );
+        let slide = text_of(&parts, "ppt/slides/slide1.xml");
+        let spacing = slide.split("<a:lnSpc><a:spcPts val=\"").nth(1).unwrap();
+        spacing[..spacing.find('"').unwrap()].parse().unwrap()
+    };
+    let (plain, raised) = (spacing(""), spacing(", baseline: 140%"));
+    assert!((plain - raised).abs() <= 1, "{plain} {raised}");
 }
 
 #[test]

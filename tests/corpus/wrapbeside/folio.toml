@@ -6,4 +6,4 @@ lang = "en-GB"
 styles = ["styles/beside.fsty"]
 
 [variants.beside]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
