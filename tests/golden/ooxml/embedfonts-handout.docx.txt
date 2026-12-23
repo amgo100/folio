@@ -368,7 +368,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:embedTrueTypeFonts/>
-  <w:saveSubsetFonts/>
   <w:defaultTabStop w:val="720"/>
   <w:autoHyphenation/>
   <w:characterSpacingControl w:val="doNotCompress"/>
@@ -517,7 +516,7 @@
     <w:charset w:val="00"/>
     <w:family w:val="auto"/>
     <w:pitch w:val="variable"/>
-    <w:embedBold r:id="rId1" w:fontKey="{4621E067-256C-46D5-87C7-DC67352E7542}" w:subsetted="1"/>
+    <w:embedBold r:id="rId1" w:fontKey="{5786674A-9C9F-4C60-AE5B-52FE853CF993}"/>
   </w:font>
 </w:fonts>
 == word/_rels/fontTable.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -526,4 +525,4 @@
   <Relationship Id="rId1" Target="fonts/font1.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
 </Relationships>
 == word/fonts/font1.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
-5716 bytes, sha256 75e26478e8c706c7b3eb86c48d096460553dd1a172eb61a70f684689b19e61c3
+293032 bytes, sha256 776b35dc774a1361e8dbd51cc79c36b10d285d9ce4b4e82c36e1f15e8e7d5553

@@ -33,10 +33,13 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
+import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, sourceOf, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
+import { pageNow, shownNow } from "./models.ts";
+import { redrawFields, restoreTyped } from "./typed.ts";
+import { PressGate } from "./press.ts";
 import { openSource, revealBytes } from "./source.ts";
 
 /** The style every panel starts with. */
@@ -77,6 +80,12 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
   private current: M | null = null;
   private stop: (() => void) | null = null;
   private frame = 0;
+  /** Puts a redraw off while one of the panel's controls is pressed (#1880). */
+  private readonly press = new PressGate(this);
+  /** What each field was drawn with, to tell whether it has been typed in. */
+  private readonly drawn = new WeakMap<Element, string>();
+  /** What each field last asked to be written, by Enter or by being left, so that a field made again does not ask twice. */
+  private readonly written = new WeakMap<Element, string>();
 
   constructor(style: string) {
     super();
@@ -86,6 +95,14 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     this.body = el("div", "body");
     this.body.setAttribute("part", "body");
     this.root.append(css, this.body);
+    const asked = (e: Event) => {
+      const field = e.target;
+      if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) this.written.set(field, field.value);
+    };
+    this.body.addEventListener("change", asked);
+    this.body.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !(e.shiftKey && e.target instanceof HTMLTextAreaElement)) asked(e);
+    });
   }
 
   /** The model the panel draws. */
@@ -109,10 +126,13 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     this.stop = null;
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
+    this.press.cancel();
   }
 
   private listen(): void {
     const model = this.current;
+    // Another model's controls are not the ones pressed.
+    this.press.cancel();
     if (model) this.stop = model.subscribe(() => this.schedule());
     this.draw();
   }
@@ -126,14 +146,22 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     });
   }
 
-  /** Draws now; the tests and hosts that need it drawn call it. */
+  /**
+   * Draws now; the tests and hosts that need it drawn call it. While one
+   * of the panel's controls is pressed it draws once the press has ended,
+   * so that the click still finds the control.
+   */
   draw(): void {
+    this.press.run(() => this.redraw());
+  }
+
+  private redraw(): void {
     // An input or text area being typed in keeps its text, caret and focus.
     const active = this.root.activeElement;
     const typed = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
     const key = typed?.dataset.key;
     const kept = key !== undefined && typed !== null
-      ? { value: typed.value, start: typed.selectionStart, end: typed.selectionEnd }
+      ? { value: typed.value, edited: typed.value !== this.drawn.get(typed), start: typed.selectionStart, end: typed.selectionEnd }
       : null;
     // Any other control with a key, such as a button, keeps focus, so
     // that keyboard use goes on where it was.
@@ -148,10 +176,13 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     // Removing a focused input fires its focusout, which is no leaving.
     redrawing++;
     try {
-      this.body.replaceChildren();
+      redrawFields(this.body, () => this.body.replaceChildren());
       if (this.current) this.render(this.current, this.body);
     } finally {
       redrawing--;
+    }
+    for (const field of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+      this.drawn.set(field, field.value);
     }
     for (const [pendingKey, { value, written }] of pending) {
       const again = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
@@ -169,9 +200,22 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const next = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `input[data-key="${CSS.escape(key)}"], textarea[data-key="${CSS.escape(key)}"]`);
     if (!next) return;
-    next.value = kept.value;
-    if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
+    // One not typed in shows what its element has now, and so does one whose
+    // value has been written since, by the field itself or elsewhere: the
+    // text was typed over another, or in another's field that had this key.
+    const written = this.written.get(typed!);
+    const now = this.drawn.get(next);
+    const stepped = typed!.dataset.stepped !== undefined;
+    if (stepped) next.dataset.stepped = "";
+    const carried = kept.edited
+      && (now === this.drawn.get(typed!) || now === written || now === kept.value || stepped);
+    if (carried) {
+      if (written !== undefined) this.written.set(next, written);
+      restoreTyped(next, kept.value, () => this.written.get(next));
+      if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
+    }
     next.focus();
+    if (!carried && kept.edited) return;
     try {
       next.setSelectionRange(kept.start, kept.end);
     } catch {
@@ -270,6 +314,7 @@ export class FolioDiagnosticsElement extends PanelElement<DiagnosticsPanel> {
  */
 function fieldControl(model: Inspector, f: FormField, id: string, key: string): HTMLElement {
   const wrap = el("div", "control");
+  const still = shownNow(model);
   wrap.setAttribute("part", `field field-${f.widget.kind}`);
   const kind = controlKind(f);
   const asWritten = kind === "source" || kind === "expression";
@@ -280,7 +325,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     box.id = id;
     box.dataset.key = key;
     box.checked = (f.written?.text ?? f.default ?? "false").trim() === "true";
-    box.addEventListener("change", () => void model.setInput(f.name, box.checked));
+    box.addEventListener("change", () => { if (still()) void model.setInput(f.name, box.checked); });
     wrap.append(box);
     return wrap;
   }
@@ -297,7 +342,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       select.append(option);
     }
     select.value = shown;
-    select.addEventListener("change", () => void model.setInput(f.name, select.value));
+    select.addEventListener("change", () => { if (still()) void model.setInput(f.name, select.value); });
     wrap.append(select);
     return wrap;
   }
@@ -324,7 +369,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
   input.placeholder = f.default ?? f.type;
   let made: string | null = null;
   const commit = () => {
-    if (!input.isConnected) return;
+    if (!input.isConnected || !still()) return;
     const value = input.value;
     if (value === shown || value === made) return;
     made = value;
@@ -351,7 +396,22 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       input.value = shown;
     } else if (kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
       e.preventDefault();
-      void model.step(f.name, key === "ArrowUp" ? 1 : -1);
+      // From the number typed, which is written first; from the one shown
+      // where the box is empty. A number refused stays, to be fixed.
+      const typed = input.value;
+      const direction = key === "ArrowUp" ? 1 : -1;
+      input.value = shown;
+      if (!still()) return;
+      if (typed !== "" && typed !== shown) {
+        if (sourceOf(f, typed) === null) {
+          input.value = typed;
+          return;
+        }
+        void model.setInput(f.name, typed);
+      }
+      // What the step writes is the field's own: text typed since stays.
+      input.dataset.stepped = "";
+      void model.step(f.name, direction);
     }
   });
   input.addEventListener("change", commit);
@@ -361,7 +421,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       const b = el("button", "step", text);
       b.setAttribute("part", "step");
       b.setAttribute("aria-label", `${name} ${f.label}`);
-      b.addEventListener("click", () => void model.step(f.name, direction));
+      b.addEventListener("click", () => { if (still()) void model.step(f.name, direction); });
       wrap.append(b);
     }
   }
@@ -403,9 +463,10 @@ function itemsControl(model: Inspector, f: FormField,
     });
   };
   const was = itemsSource(w.items, w.dict);
+  const still = shownNow(model);
   let made: string | null = null;
   const commit = () => {
-    if (!inputs[0]?.isConnected) return;
+    if (!inputs[0]?.isConnected || !still()) return;
     // An emptied item gives the items back; one that is not one value
     // stays, flagged, to be fixed (#160).
     if (inputs.some((input) => input.value.trim() === "")) {
@@ -469,6 +530,7 @@ function dataFileControl(model: Inspector, f: FormField,
   wrap.classList.add("data-file");
   // Paths as the project holds them; the call's own read from its file.
   const file = model.path ?? "";
+  const still = shownNow(model);
   const current = w.path === null ? null : resolvedPath(file, w.path);
   const select = el("select");
   select.id = id;
@@ -487,7 +549,7 @@ function dataFileControl(model: Inspector, f: FormField,
   }
   select.value = current ?? "";
   select.addEventListener("change", () => {
-    if (select.value === (current ?? "")) return;
+    if (select.value === (current ?? "") || !still()) return;
     if (select.value === "") {
       if (f.written !== null && !f.written.positional && !f.required) void model.removeField(f.name);
       else select.value = current ?? "";
@@ -500,6 +562,7 @@ function dataFileControl(model: Inspector, f: FormField,
   choose.dataset.key = `${key}:import`;
   choose.title = "Bring a data file into the project and read it here";
   choose.addEventListener("click", () => {
+    if (!still()) return;
     wrap.dispatchEvent(new CustomEvent("folio-import-data", { bubbles: true, composed: true,
       detail: { field: f.name, file, reader: w.reader, rest: w.rest, fixed: w.fixed } }));
   });
@@ -546,6 +609,7 @@ function functionControl(model: Inspector, f: FormField, w: { params: string | n
     wrap.append(body);
   }
   let made: string | null = null;
+  const still = shownNow(model);
   const inputs = body ? [params, body] : [params];
   for (const input of inputs) {
     input.dataset.written = f.written?.text ?? "";
@@ -557,7 +621,7 @@ function functionControl(model: Inspector, f: FormField, w: { params: string | n
     for (const each of inputs) delete each.dataset.pending;
   };
   const commit = () => {
-    if (!params.isConnected || w.content) return;
+    if (!params.isConnected || w.content || !still()) return;
     // What was typed stays pending until the core takes it.
     const settled = () => { for (const input of inputs) delete input.dataset.pending; };
     if (f.written !== null && params.value.trim() === "" && body !== null && body.value.trim() === "") {
@@ -650,7 +714,13 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       const b = el("button", e === found.element ? "current" : undefined, e.name);
       if (e === found.element) b.setAttribute("aria-current", "true");
       // The element shown unpins: the caret's own element is shown again.
-      b.addEventListener("click", () => void model.choose(e === found.element ? null : e));
+      b.addEventListener("click", () => {
+        if (e === found.element) return void model.choose(null);
+        // As it is written now: an edit may have moved it since.
+        const chain = model.inspection ? [...model.inspection.ancestors, model.inspection.element] : [];
+        const now = chain.find((x) => (e.node !== null ? x.node === e.node : x.name === e.name && x.range.start === e.range.start));
+        if (now) void model.choose(now);
+      });
       crumbs.append(b);
     });
     body.append(crumbs);
@@ -665,9 +735,8 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     }
     // Text being typed is kept across a redraw only for the same element:
     // a field of another element of the same name starts from its own value.
-    const whose = found.element.node !== null
-      ? `n${found.element.node}`
-      : `${found.element.name}@${found.element.range.start}`;
+    const whose = model.key;
+    const still = shownNow(model);
     const fields = el("div", "fields");
     fields.setAttribute("part", "fields");
     for (const f of model.form?.fields ?? []) {
@@ -682,7 +751,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       remove.setAttribute("aria-label", `Remove ${f.label}`);
       // A value given by position is edited, not removed.
       remove.hidden = !f.written || f.written.positional;
-      remove.addEventListener("click", () => void model.removeField(f.name));
+      remove.addEventListener("click", () => { if (still()) void model.removeField(f.name); });
       fields.append(label, control, remove);
       if (f.help) {
         const help = el("div", "help muted", f.help);
@@ -703,7 +772,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     input.placeholder = "none";
     let made: string | null = null;
     const commit = () => {
-      if (!input.isConnected) return;
+      if (!input.isConnected || !still()) return;
       const next = input.value.split(/\s+/).filter(Boolean);
       const text = next.join(" ");
       if (text === found.classes.join(" ") || text === made) return;
@@ -859,6 +928,7 @@ export class FolioStepStripElement extends PanelElement<StepStrip> {
       return;
     }
     const current = model.current;
+    const drawn = model.manifest;
     for (const s of slides) {
       const box = el("div", "slide");
       box.setAttribute("part", "slide");
@@ -868,7 +938,10 @@ export class FolioStepStripElement extends PanelElement<StepStrip> {
         const b = el("button", undefined, p.label);
         b.title = p.kind === "step" ? `Step ${p.step}` : `${p.kind} ${p.label}`;
         if (p.index === current) b.setAttribute("aria-current", "true");
-        b.addEventListener("click", () => model.choose(p.index));
+        b.addEventListener("click", () => {
+          const now = drawn && pageNow(drawn, p.index, model.manifest);
+          if (now) model.choose(now.index);
+        });
         steps.append(b);
       }
       box.append(steps);

@@ -459,6 +459,7 @@ struct Settings {
     version: Option<String>,
     system_fonts: bool,
     debounce: Duration,
+    closed_debounce: Duration,
     idle: Duration,
     today: Option<folio::Date>,
     on_outputs: Option<OutputsHook>,
@@ -482,6 +483,7 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
         version: options.version.clone(),
         system_fonts: options.system_fonts,
         debounce: options.debounce,
+        closed_debounce: options.closed_debounce,
         idle: options.idle,
         today: options.today,
         on_outputs: options.on_outputs.clone(),
@@ -695,7 +697,7 @@ impl Engine {
             match input {
                 Input::Paths(paths, change) => {
                     self.note(&paths, change);
-                    let Some(paths) = self.debounce(paths) else {
+                    let Some(paths) = self.debounce(paths, change) else {
                         return;
                     };
                     if self.lagging_behind() {
@@ -747,13 +749,19 @@ impl Engine {
     }
 
     /// Collects the paths of events that follow within the debounce
-    /// interval of each other; `None` to stop.
-    fn debounce(&mut self, mut paths: Vec<PathBuf>) -> Option<Vec<PathBuf>> {
+    /// interval of each other, or the shorter one for closed saves once the
+    /// last of them closed the last file open for writing; `None` to stop.
+    fn debounce(&mut self, mut paths: Vec<PathBuf>, mut change: Change) -> Option<Vec<PathBuf>> {
         let until = Instant::now() + MAX_DEBOUNCE;
         loop {
-            let deadline = (Instant::now() + self.settings.debounce).min(until);
+            let wait = match change == Change::Closed && self.open.is_empty() {
+                true => self.settings.closed_debounce,
+                false => self.settings.debounce,
+            };
+            let deadline = (Instant::now() + wait).min(until);
             match self.recv(Some(deadline)) {
-                Ok(Input::Paths(more, change)) => {
+                Ok(Input::Paths(more, next)) => {
+                    change = next;
                     self.note(&more, change);
                     paths.extend(more);
                 }

@@ -411,9 +411,10 @@ fn base_sheet() -> &'static Source {
 /// Reads no content file, so an edit to content does not re-run it.
 #[salsa::tracked(returns(ref))]
 pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
-    // A step of a deck has the build's rules.
-    if build.step(db).is_some() {
-        return cascade(db, build.base(db)).clone();
+    // A layout pass and a step of a deck have the build's rules.
+    let base = build.base(db);
+    if base != build {
+        return cascade(db, base).clone();
     }
     let project = build.project(db);
     let manifest = project.manifest(db);

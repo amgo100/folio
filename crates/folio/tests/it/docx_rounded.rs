@@ -191,7 +191,9 @@ fn a_long_block_is_drawn_on_every_page() {
         .skip(1)
         .map(|rest| &rest[..rest.find('"').unwrap()])
         .collect();
-    assert_eq!(heights, ["160", "160"]);
+    // Half of what a line has beyond its text goes from the one to the
+    // other (D-1780-1).
+    assert_eq!(heights, ["95", "225"]);
     let slices = placed(&document);
     assert_eq!(slices.len(), lines.len(), "{slices:#?}");
     assert_eq!(slices[0].from, "paragraph");
@@ -553,10 +555,12 @@ fn a_header_s_deep_corners_keep_its_text_in_the_middle() {
         .split("<w:tc>")
         .find(|c| c.contains("Key idea"))
         .unwrap();
-    // 5pt of corner above the text, 2pt of padding and 3pt more below it.
+    // 5pt of corner above the text, 2pt of padding and 3pt more below it,
+    // of which half of what the line has beyond its text moves up
+    // (D-1780-1).
     let margins = between(cell, "<w:tcMar>", "</w:tcMar>");
-    assert!(margins.contains("<w:top w:w=\"0\""), "{margins}");
-    assert!(margins.contains("<w:bottom w:w=\"100\""), "{margins}");
+    assert!(margins.contains("<w:top w:w=\"65\""), "{margins}");
+    assert!(margins.contains("<w:bottom w:w=\"35\""), "{margins}");
 }
 
 /// A header as wide as its text takes the room Word needs for its line from
@@ -653,9 +657,9 @@ fn a_corner_word_cannot_draw_in_a_row() {
     let grown = slices("field { border-radius: 14pt 14pt 4pt 4pt; }\n");
     assert_eq!(grown, (true, heights(["280", "140"])));
     let deep = slices("field { border-radius: 40pt; }\n");
-    assert_eq!(deep, (false, heights(["160", "160"])));
+    assert_eq!(deep, (false, heights(["95", "225"])));
     let clear = slices("field { background: #1f5fa840; }\n");
-    assert_eq!(clear, (false, heights(["160", "160"])));
+    assert_eq!(clear, (false, heights(["95", "225"])));
 }
 
 /// Blocks whose box Word's cells cannot take over keep the shapes drawn from

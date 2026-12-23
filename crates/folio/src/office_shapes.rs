@@ -35,6 +35,13 @@ pub(crate) fn line_wants(text: Abs) -> Abs {
     text * 0.05 + Abs::pt(2.0)
 }
 
+/// The room Word needs beside a line `text` wide with a formula, whose font
+/// is wider than Folio's: a tenth of it and two points, above what the
+/// formulas of the corpus take in Word (#1883).
+pub(crate) fn formula_wants(text: Abs) -> Abs {
+    text * 0.1 + Abs::pt(2.0)
+}
+
 /// Whether the last of the `columns` of a grid, as wide as `inside`, is as
 /// wide as its content, so that its lines just fit.
 pub(crate) fn ends_fitted(
@@ -223,6 +230,7 @@ pub(crate) fn item_shapes(
                     align: shapes::TextAlign::Start,
                     turns: 0,
                     baseline: baseline(label),
+                    line: 0,
                     provenance,
                 };
                 // A label in the middle of its rectangle, circle or

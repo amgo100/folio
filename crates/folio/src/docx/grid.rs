@@ -197,7 +197,7 @@ pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).
-fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
+pub(super) fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
     if let Some(lines) = cx.grid.lines {
         return lines;
     }
@@ -474,6 +474,11 @@ fn pictures(paragraph: &Paragraph) -> Option<u32> {
             Inline::FormattedPicture(picture, format) => {
                 (picture, 10 * i64::from(format.position.unwrap_or(0)))
             }
+            // Shapes, as tall as the picture that is their fallback.
+            Inline::Drawing(shapes) => (
+                &shapes.fallback,
+                10 * i64::from(shapes.position.unwrap_or(0)),
+            ),
             // A bookmark around them (#108).
             Inline::Mark(_) => continue,
             _ => return None,

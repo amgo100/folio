@@ -59,7 +59,7 @@ icon { height: 1em; }
 // What stands for an image whose file does not exist yet (SPEC §7.2,
 // #1341): a dashed box in the image's place, with its `alt` text.
 image > placeholder {
-  border: 0.75pt dashed; border-color: #6b6b6b; padding: 0.6em; aspect-ratio: 3 / 2;
+  border: 0.75pt dashed #6b6b6b; padding: 0.6em; aspect-ratio: 3 / 2;
   color: #4d4d4d; font-size: 0.85em; font-weight: normal; font-style: normal; align: center;
   justify: false; leading: 0.5em; indent: 0pt; baseline-shift: 0pt;
 }
