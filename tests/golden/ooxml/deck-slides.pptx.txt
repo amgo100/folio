@@ -126,15 +126,15 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="335797"/>
-            <a:ext cx="11155680" cy="1081523"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1120140"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr anchor="t" vert="horz">
+          <a:bodyPr anchor="ctr" vert="horz">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
@@ -393,8 +393,11 @@
     </p:titleStyle>
     <p:bodyStyle>
       <a:lvl1pPr algn="l" indent="-381000" marL="762000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -408,8 +411,11 @@
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="-381000" marL="1524000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -423,8 +429,11 @@
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="-381000" marL="2286000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -438,8 +447,11 @@
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="-381000" marL="3048000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -453,8 +465,11 @@
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="-381000" marL="3810000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -468,8 +483,11 @@
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="-381000" marL="4572000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -483,8 +501,11 @@
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="-381000" marL="5334000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -498,8 +519,11 @@
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="-381000" marL="6096000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -513,8 +537,11 @@
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="-381000" marL="6858000">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2640"/>
+          <a:spcPts val="1000"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -668,8 +695,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="335797"/>
-            <a:ext cx="11155680" cy="1081523"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1120140"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -795,8 +822,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="335797"/>
-            <a:ext cx="11155680" cy="1081523"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1120140"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1065,15 +1092,15 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="340624"/>
-            <a:ext cx="11155680" cy="1076696"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1120140"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr anchor="t" vert="horz">
+          <a:bodyPr anchor="ctr" vert="horz">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
@@ -1332,8 +1359,11 @@
     </p:titleStyle>
     <p:bodyStyle>
       <a:lvl1pPr algn="l" indent="-419100" marL="838200">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1347,8 +1377,11 @@
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="-419100" marL="1676400">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1362,8 +1395,11 @@
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="-419100" marL="2514600">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1377,8 +1413,11 @@
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="-419100" marL="3352800">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1392,8 +1431,11 @@
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="-419100" marL="4191000">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1407,8 +1449,11 @@
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="-419100" marL="5029200">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1422,8 +1467,11 @@
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="-419100" marL="5867400">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1437,8 +1485,11 @@
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="-419100" marL="6705600">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1452,8 +1503,11 @@
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="-419100" marL="7543800">
+        <a:lnSpc>
+          <a:spcPct val="163500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="2120"/>
+          <a:spcPts val="440"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1607,8 +1661,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="340624"/>
-            <a:ext cx="11155680" cy="1076696"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1120140"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -1734,8 +1788,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="340624"/>
-            <a:ext cx="11155680" cy="1076696"/>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1120140"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -2313,12 +2367,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="1237187"/>
-            <a:ext cx="11155680" cy="5117893"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -2360,7 +2409,7 @@
           <a:p>
             <a:pPr>
               <a:spcBef>
-                <a:spcPts val="2040"/>
+                <a:spcPts val="400"/>
               </a:spcBef>
             </a:pPr>
             <a:r>
@@ -2539,7 +2588,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="952906"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -2567,8 +2621,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1237187"/>
-            <a:ext cx="11155680" cy="5117893"/>
+            <a:off x="518160" y="1082548"/>
+            <a:ext cx="11155680" cy="5272532"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -2589,7 +2643,7 @@
           <a:p>
             <a:pPr>
               <a:spcBef>
-                <a:spcPts val="2040"/>
+                <a:spcPts val="400"/>
               </a:spcBef>
               <a:buAutoNum startAt="2" type="arabicPeriod"/>
             </a:pPr>
@@ -2602,7 +2656,7 @@
           <a:p>
             <a:pPr>
               <a:spcBef>
-                <a:spcPts val="2040"/>
+                <a:spcPts val="400"/>
               </a:spcBef>
               <a:buAutoNum startAt="3" type="arabicPeriod"/>
             </a:pPr>
@@ -3281,7 +3335,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1049426"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -3309,8 +3368,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="4922727"/>
-            <a:ext cx="11155680" cy="1432353"/>
+            <a:off x="518160" y="4768088"/>
+            <a:ext cx="11155680" cy="1586992"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -3331,7 +3390,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="3640"/>
+                <a:spcPts val="2000"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -3462,7 +3521,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="952906"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -3490,8 +3554,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1237187"/>
-            <a:ext cx="11155680" cy="5117893"/>
+            <a:off x="518160" y="1082548"/>
+            <a:ext cx="11155680" cy="5272532"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -3733,12 +3797,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="1237187"/>
-            <a:ext cx="11155680" cy="5117893"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -3901,12 +3960,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="1237187"/>
-            <a:ext cx="11155680" cy="5117893"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -4071,12 +4125,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="1237187"/>
-            <a:ext cx="11155680" cy="5117893"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -4219,7 +4268,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="916076"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -4271,12 +4325,15 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="108000" lIns="163050" rIns="144000" rtlCol="0" tIns="935705" wrap="square">
+            <a:bodyPr bIns="108000" lIns="163050" rIns="144000" rtlCol="0" tIns="781066" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle/>
             <a:p>
               <a:pPr indent="0" marL="0">
+                <a:lnSpc>
+                  <a:spcPct val="168400"/>
+                </a:lnSpc>
                 <a:buNone/>
               </a:pPr>
               <a:r>
@@ -4301,8 +4358,11 @@
             </a:p>
             <a:p>
               <a:pPr indent="0" marL="0">
+                <a:lnSpc>
+                  <a:spcPct val="168400"/>
+                </a:lnSpc>
                 <a:spcBef>
-                  <a:spcPts val="2640"/>
+                  <a:spcPts val="1000"/>
                 </a:spcBef>
                 <a:buNone/>
               </a:pPr>
@@ -4511,12 +4571,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="1333231"/>
-            <a:ext cx="11155680" cy="5021849"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>

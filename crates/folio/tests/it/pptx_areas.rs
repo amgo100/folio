@@ -131,11 +131,13 @@ fn each_areas_text_fills_its_placeholder() {
     ] {
         let shape = shape(&slide, text);
         assert!(shape.contains(ph), "{shape}");
-        // Where layout starts its text, down to the area's foot (D-1969-1).
+        // Where that puts its first line, which has room above its text
+        // (D-1960-1), on layout's baseline, down to the area's foot
+        // (D-1969-1).
         let [left, top, across, height] = frame(shape);
         let [x, y, width, tall] = area;
         assert_eq!([left, across], [x - 8, width + 14], "{shape}");
-        assert!((y - 4..y).contains(&top), "{shape}");
+        assert!((y - 11..y).contains(&top), "{shape}");
         assert!((top + height - (y + tall + 3)).abs() <= 1, "{shape}");
     }
     assert!(!slide.contains("txBox"), "{slide}");
@@ -196,7 +198,7 @@ fn a_drawing_in_an_area_stands_at_its_box_beside_the_text_there() {
     assert!(offset(under).1 > picture.1 + 12_700 * 20, "{under}");
     // The body does not make room for what stands in another area.
     let text = shape(&slide, "Text");
-    assert!((71..75).contains(&frame(text)[1]), "{text}");
+    assert!((64..75).contains(&frame(text)[1]), "{text}");
 }
 
 #[test]

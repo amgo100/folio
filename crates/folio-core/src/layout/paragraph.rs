@@ -467,6 +467,39 @@ pub fn measure_paragraph(input: &ParagraphInput<'_>) -> Measures {
     }
 }
 
+/// A piece of a paragraph that no line break divides, but where words are
+/// hyphenated ([`pieces`]).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Piece {
+    /// How wide it is, in points.
+    pub width: f64,
+    /// How wide the space after it is, which a line that ends there drops.
+    pub gap: f64,
+    /// Whether the line must end after it.
+    pub ends: bool,
+}
+
+/// The pieces of a paragraph in order, for an estimate of how another
+/// program, which does not hyphenate, breaks it into lines. Hanging markers
+/// are part of the first, as wide as their gutter.
+pub fn pieces(input: &ParagraphInput<'_>) -> Vec<Piece> {
+    let breakable = Prepared::new(input).breakable;
+    let mut from = breakable.start.start.width;
+    let breaks = breakable.candidates.iter();
+    breaks
+        .filter(|c| c.kind != BreakKind::Hyphenate)
+        .map(|c| {
+            let width = c.end.width - from;
+            from = c.start.width;
+            Piece {
+                width,
+                gap: c.start.width - c.end.width,
+                ends: c.kind == BreakKind::Mandatory,
+            }
+        })
+        .collect()
+}
+
 /// A paragraph prepared for breaking: its breakable form, and what setting
 /// its lines needs.
 struct Prepared {
