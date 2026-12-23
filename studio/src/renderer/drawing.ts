@@ -16,7 +16,7 @@ import type { EditorSession } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import {
   describePart, type EditEvent as GraphicEvent, type Graphic, GraphicEditor, type GraphicCore, type GraphicOp,
-  graphicOverlay, type StyleChange as GraphicChange, type Tool,
+  graphicOverlay, ownAt, type StyleChange as GraphicChange, type Tool,
 } from "@folio/graphic-editor";
 import type { Build, SourceAt } from "@folio/panels";
 import type { Overlay } from "@folio/viewer";
@@ -88,7 +88,15 @@ export const TOOLS: { tool: Tool; key: string; name: string }[] = [
   { tool: "path", key: "p", name: "Path" },
   { tool: "arrow", key: "a", name: "Arrow" },
   { tool: "label", key: "l", name: "Label" },
+  { tool: "center", key: "m", name: "Centre" },
+  { tool: "baseline", key: "b", name: "Baseline" },
 ];
+
+/** What a tool does, where its name does not say (SPEC §7.1). */
+const TITLES: Partial<Record<Tool, string>> = {
+  center: "Click the point the drawing is centred by",
+  baseline: "Click the height that stands on the line of text",
+};
 
 /** The drawing editor of a window's pages. */
 export class DrawingEditing {
@@ -203,7 +211,7 @@ export class DrawingEditing {
         button.type = "button";
         button.dataset.tool = t.tool;
         button.textContent = t.name;
-        button.title = `${t.name} (${t.key.toUpperCase()})`;
+        button.title = `${TITLES[t.tool] ?? t.name} (${t.key.toUpperCase()})`;
         button.addEventListener("click", () => this.graphic?.setTool(t.tool));
         bar.append(button);
       }
@@ -233,7 +241,9 @@ export class DrawingEditing {
       } else {
         button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
         // A drawing a function, loop or `#let` makes takes no new part.
-        button.disabled = button.dataset.tool !== "select" && state?.graphic?.extendable === false;
+        const own = button.dataset.tool === "center" || button.dataset.tool === "baseline" ? button.dataset.tool : null;
+        button.disabled = own ? !state?.graphic?.[own]?.draggable
+          : button.dataset.tool !== "select" && state?.graphic?.extendable === false;
       }
     }
   }
@@ -288,7 +298,7 @@ export class DrawingEditing {
       if (this.graphic === graphic) this.draw();
     });
     this.draw();
-    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; R, C, P, A, L draw; Delete removes; Escape closes.");
+    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; R, C, P, A, L draw; M and B place its centre and baseline; Delete removes; Escape closes.");
     return true;
   }
 
@@ -317,7 +327,7 @@ export class DrawingEditing {
       if (this.graphic === graphic) this.draw();
     });
     this.draw();
-    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; R, C, P, A, L draw; Delete removes; Escape closes.");
+    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; R, C, P, A, L draw; M and B place its centre and baseline; Delete removes; Escape closes.");
   }
 
   /** The graphic editor's core: this window's calls, each edit taken into the session. */
@@ -391,6 +401,8 @@ export class DrawingEditing {
   private inside(at: { page: number; x: number; y: number }): boolean {
     const g = this.graphic?.state.graphic;
     if (!g || g.page !== at.page) return false;
+    // Its own centre and baseline may stand outside its box.
+    if (ownAt(g, at)) return true;
     const m = 6;
     const f = g.frame;
     return at.x >= f.x - m && at.x <= f.x + f.width + m && at.y >= f.y - m && at.y <= f.y + f.height + m;

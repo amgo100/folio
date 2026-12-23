@@ -589,6 +589,11 @@ impl<'a> Transaction<'a> {
             .ok_or_else(|| EditError::UnknownElement(callee.into()))
     }
 
+    /// The id of the live node with a span.
+    pub(crate) fn id_of(&self, span: folio_syntax::Span) -> Option<NodeId> {
+        self.buffer.ids.id(span)
+    }
+
     /// The live node with an id.
     fn node(&self, id: NodeId) -> Result<LinkedNode<'_>, EditError> {
         self.buffer
