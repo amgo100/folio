@@ -2172,3 +2172,58 @@ fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
         );
     }
 }
+
+#[test]
+fn text_of_more_lines_than_the_pdfs_stays_in_its_cell() {
+    // PowerPoint neither hyphenates nor sets words closer, and may need a
+    // line more, whose lines are then closer in a box of the PDF's height.
+    let mut closer = 0;
+    for width in 40..60 {
+        let world = world(
+            &format!("grid {{ pptx-grid: shapes; column-tracks: {width}% 1fr; }}\n"),
+            &format!("  = Title\n\n  #grid[\n  #cell[{LONG}]\n  #cell[Two]\n  ]\n"),
+        );
+        let slide = slides(&world).remove(0);
+        let percent = spacing(&world, shape(&slide, "Alpha"), "Alpha");
+        let whole = spacing(&world, shape(&slide, "Two"), "Two");
+        assert!(percent >= 1.0 && percent <= whole, "{percent} of {whole}");
+        if percent < whole {
+            closer += 1;
+            // Five lines for four, say.
+            let lines = whole / (whole - percent);
+            assert!((lines - lines.round()).abs() < 0.05, "{lines}");
+        }
+    }
+    assert!((1..20).contains(&closer), "{closer}");
+}
+
+#[test]
+fn text_without_padding_starts_where_the_pdfs_does_in_its_cell() {
+    let world = world(
+        "grid { pptx-grid: shapes; }\ncell { padding: 0pt; }\n",
+        "  = Title\n\n  #grid[\n  #cell[One]\n  #cell[Two]\n  ]\n",
+    );
+    let slide = slides(&world).remove(0);
+    let cell = shape(&slide, "One");
+    let top = cell.split("tIns=\"").nth(1).unwrap();
+    let top: f64 = top.split('"').next().unwrap().parse().unwrap();
+    assert!(top < 0.0, "{top}");
+    let [_, y, ..] = frame(cell);
+    let first = y + top / 12_700.0 + 0.75 * 13.2 * spacing(&world, cell, "One");
+    assert!((first - baseline(&world, "One")).abs() < 0.2, "{first}");
+}
+
+#[test]
+fn wrapped_text_shrinks_no_more_than_its_fewer_lines_need() {
+    // Its height against its box's would halve its font; smaller words take
+    // fewer lines too.
+    let text = format!("  {LONG}\n\n").repeat(5);
+    let world = world(
+        "slide { slide-overflow: shrink; }\n",
+        &format!("  = Title\n\n{text}"),
+    );
+    let slide = slides(&world).remove(0);
+    let scale = slide.split("fontScale=\"").nth(1).expect("shrunk text");
+    let scale: u32 = scale.split('"').next().unwrap().parse().unwrap();
+    assert!((60_000..100_000).contains(&scale), "{scale}");
+}

@@ -798,7 +798,8 @@ fn settle_text(
     for (k, (i, owner, top, bottom, fits)) in blocks.iter().enumerate() {
         match reached {
             None => {
-                let down = (top - whole.y).max(0);
+                // Its first line may start above its box.
+                let down = (top - whole.y).max(-measured.blank(text.owners[*i]));
                 text.top = Some((down as f64 * scale.1).round() as i64);
             }
             Some(reached) if *top > reached => {

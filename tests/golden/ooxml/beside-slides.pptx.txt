@@ -2144,13 +2144,13 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="365760" y="849203"/>
-            <a:ext cx="8412480" cy="3928537"/>
+            <a:off x="365760" y="857426"/>
+            <a:ext cx="8412480" cy="3920314"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit fontScale="95000"/>
+            <a:normAutofit fontScale="92500"/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
@@ -2179,7 +2179,7 @@
           <a:p>
             <a:pPr>
               <a:spcBef>
-                <a:spcPts val="860"/>
+                <a:spcPts val="830"/>
               </a:spcBef>
             </a:pPr>
             <a:r>

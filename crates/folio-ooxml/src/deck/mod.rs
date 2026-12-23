@@ -3517,7 +3517,10 @@ impl Deck {
             }
             w.end("p:spPr");
             w.start("p:txBody", &[]);
-            let [l, t, r, b] = panel.insets.map(|i| i.max(0).to_string());
+            // Text may start above its box, by what its first line has above
+            // it.
+            let [l, _, r, b] = panel.insets.map(|i| i.max(0).to_string());
+            let t = panel.insets[1].to_string();
             let columns = TextColumns::attrs(panel.body.columns);
             let mut attrs = vec![
                 ("wrap", "square"),
