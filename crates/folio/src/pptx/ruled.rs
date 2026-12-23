@@ -24,11 +24,28 @@ pub(super) struct Ruled {
 }
 
 impl<'a> Cx<'a> {
-    /// Whether a block has ruled lines that show in the build.
+    /// Whether a block has ruled lines that show on the step being written.
     pub(super) fn is_ruled(&self, block: &TextBlock) -> bool {
-        let boxed = self.box_of(block);
-        boxed.rules.is_some_and(|rules| rules.stroke.is_some())
+        has_lines(self.props, self.own_style(block), block.span)
             && self.space_of(block) != Some(SpaceKind::Hidden)
+    }
+
+    /// Whether it has them on some step of its slide, so that it is written
+    /// the same way on all of them.
+    pub(super) fn ruled_ever(&self, block: &TextBlock) -> bool {
+        let restyled = block.part.is_none() && self.ruled_steps.contains(&block.location);
+        (restyled || has_lines(self.props, &block.style, block.span))
+            && self.space_of(block) != Some(SpaceKind::Hidden)
+            || self.is_ruled(block)
+    }
+
+    /// The style of a block on the step being written, that of a part its
+    /// template's.
+    fn own_style<'s>(&'s self, block: &'s TextBlock) -> &'s ComputedStyle {
+        match block.part {
+            None => self.step_style(block.location, &block.style),
+            Some(_) => &block.style,
+        }
     }
 
     /// The blocks with ruled lines among an element's own: its block and
@@ -87,12 +104,8 @@ impl<'a> Cx<'a> {
             return;
         }
         if self.is_ruled(block) && !self.box_of(block).is_slide() {
-            let style = match block.part {
-                None => self.step_style(block.location, &block.style),
-                Some(_) => &block.style,
-            };
             let boxed = folio_core::layout::BlockBox::of(
-                style,
+                self.own_style(block),
                 self.props,
                 block.span,
                 Abs::zero(),
@@ -116,6 +129,12 @@ impl<'a> Cx<'a> {
             }
         }
     }
+}
+
+/// Whether a style has ruled lines that show.
+pub(super) fn has_lines(props: &Properties, style: &ComputedStyle, span: Span) -> bool {
+    let boxed = folio_core::layout::BlockBox::of(style, props, span, Abs::zero(), Abs::zero());
+    boxed.rules.is_some_and(|rules| rules.stroke.is_some())
 }
 
 impl Ruled {
@@ -143,22 +162,31 @@ pub(super) fn shapes<'r>(
         out: &mut Vec<(&'r Ruled, folio_component::Shape)>,
     ) {
         let location = fragment.location();
+        // A part may share its element's location: the stroke tells their
+        // lines apart, or the order their boxes nest in.
         let found = blocks
             .iter()
             .filter(|b| b.location == location)
-            .find_map(|block| {
-                let stroke = block.boxed.rules.as_ref()?.stroke.clone()?;
-                let mut path = folio_component::Path::new();
-                for (at, length) in folio_core::layout::ruled_lines(&block.boxed, fragment) {
-                    let y = origin.y + at.y - stroke.thickness / 2.0;
-                    let x = origin.x + at.x;
-                    path.move_to(folio_component::Point::new(x, y));
-                    path.line_to(folio_component::Point::new(x + length, y));
-                }
-                let shape = folio_component::Shape::stroked(path, stroke);
-                (!shape.path.0.is_empty()).then_some((block, shape))
+            .filter_map(|block| {
+                let stroke = block.boxed.rules.as_ref()?.stroke.as_ref()?;
+                let lines = folio_core::layout::ruled_lines(&block.boxed, fragment);
+                (!lines.is_empty()).then_some((block, stroke, lines))
+            })
+            .min_by_key(|(block, stroke, lines)| {
+                let other = lines.iter().any(|(.., drawn)| drawn != stroke);
+                let taken = out.iter().any(|(b, _)| std::ptr::eq(*b, *block));
+                (other, taken)
             });
-        out.extend(found);
+        if let Some((block, stroke, lines)) = found {
+            let mut path = folio_component::Path::new();
+            for (at, length, _) in lines {
+                let y = origin.y + at.y - stroke.thickness / 2.0;
+                let x = origin.x + at.x;
+                path.move_to(folio_component::Point::new(x, y));
+                path.line_to(folio_component::Point::new(x + length, y));
+            }
+            out.push((block, folio_component::Shape::stroked(path, stroke.clone())));
+        }
         for (at, item) in &fragment.items {
             if let FragmentItem::Group(group) = item {
                 walk(blocks, group, origin + *at, out);

@@ -165,10 +165,11 @@ fn rule(block: &BlockBox, stroke: &Stroke, width: Abs) -> FragmentItem {
 
 /// The ruled lines of `block` (`rule-lines`, SPEC §6.3) that `fragment`, a
 /// fragment of the block, draws itself: the left end of each at the foot of
-/// its rule, from the fragment's top-left corner, and how long it is. A
-/// writer that draws them as shapes of its own reads them here
-/// (§11.3).
-pub fn ruled_lines(block: &BlockBox, fragment: &Fragment) -> Vec<(Point, Abs)> {
+/// its rule, from the fragment's top-left corner, how long it is and its
+/// stroke, which tells the lines of an element from those of a part that
+/// shares its place in the source. A writer that draws them as shapes of its
+/// own reads them here (§11.3).
+pub fn ruled_lines<'f>(block: &BlockBox, fragment: &'f Fragment) -> Vec<(Point, Abs, &'f Stroke)> {
     if block.rules.as_ref().is_none_or(|r| r.stroke.is_none()) {
         return Vec::new();
     }
@@ -198,7 +199,10 @@ pub fn ruled_lines(block: &BlockBox, fragment: &Fragment) -> Vec<(Point, Abs)> {
                 && to.y == Abs::zero()
                 && near(to.x, length)
                 && near(at.x, inset.left);
-            rule.then(|| (Point::new(at.x, at.y + stroke.thickness / 2.0), to.x))
+            rule.then(|| {
+                let foot = Point::new(at.x, at.y + stroke.thickness / 2.0);
+                (foot, to.x, stroke)
+            })
         })
         .collect()
 }

@@ -454,6 +454,10 @@ pub struct DeckPicture {
     pub clip: Option<crate::content::PictureClip>,
 }
 
+/// How far in from a cell's left and right edges PowerPoint sets its text
+/// where the cell does not say (0.1in), in EMU.
+pub const CELL_INSET: i64 = 91_440;
+
 /// A cell of a table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TableCell {
@@ -468,6 +472,9 @@ pub enum TableCell {
         /// How far below its top its text starts, in EMU (`marT`), where
         /// not as far as PowerPoint's own inset.
         top: Option<i64>,
+        /// How far in from its right edge its text ends, in EMU (`marR`),
+        /// likewise.
+        right: Option<i64>,
     },
     /// A place covered by a cell that starts to its left or above.
     Covered {
@@ -3648,6 +3655,7 @@ impl Deck {
                     colspan: 1,
                     rowspan: 1,
                     top: None,
+                    right: None,
                 });
                 let (body, attrs) = match &cell {
                     TableCell::Cell {
@@ -3687,11 +3695,15 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let top = match &cell {
-                    TableCell::Cell { top: Some(top), .. } => Some(top.max(&0).to_string()),
-                    _ => None,
+                let (top, right) = match &cell {
+                    TableCell::Cell { top, right, .. } => (*top, *right),
+                    TableCell::Covered { .. } => (None, None),
                 };
-                let attrs: Vec<_> = (top.iter().map(|top| ("marT", top.as_str())))
+                let margins: Vec<(&str, String)> = [("marR", right), ("marT", top)]
+                    .into_iter()
+                    .filter_map(|(name, by)| Some((name, by?.max(0).to_string())))
+                    .collect();
+                let attrs: Vec<_> = (margins.iter().map(|(name, by)| (*name, by.as_str())))
                     .chain(Anchor::attr(body.anchor))
                     .collect();
                 w.empty("a:tcPr", &attrs);

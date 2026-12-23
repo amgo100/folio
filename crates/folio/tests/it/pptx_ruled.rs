@@ -371,3 +371,88 @@ fn a_tall_picture_is_fitted_above_an_answer_space() {
     );
     assert!(left_out(&of).is_empty(), "{:?}", left_out(&of));
 }
+
+#[test]
+fn an_element_and_its_part_have_their_own_lines() {
+    let card = "card { rule-lines: 2; rule-stroke: 0.7pt solid #aa0000; }\n\
+                card box { rule-lines: 1; rule-stroke: 2pt solid #0000aa; }\n\
+                render card { body: box(\"Name\") slot(); }\n";
+    for part in ["", "card box { rule-stroke: 0.7pt solid #aa0000; }\n"] {
+        let of = world(&format!("{card}{part}"), "Before\n\n#card[Inside]");
+        let slide = slides(&of).remove(0);
+        assert_eq!(drawn(&slide).len(), 3, "{slide}");
+        assert_eq!(slide.contains("0000AA"), part.is_empty(), "{slide}");
+        assert!(left_out(&of).is_empty(), "{part}: {:?}", left_out(&of));
+    }
+}
+
+#[test]
+fn a_step_shows_its_own_lines() {
+    let styles = "answer { rule-stroke: none; }\n\
+                  answer:step(2-) { rule-stroke: 0.7pt solid #aa0000; }\n";
+    let text = "Question\n\n#answer[SECRET]\n\n#pause\n\nAfter";
+    let of = world(styles, text);
+    let slides = slides(&of);
+    let count: Vec<usize> = slides.iter().map(|s| drawn(s).len()).collect();
+    assert_eq!(count.iter().sum::<usize>(), 3, "{count:?}");
+    assert!(left_out(&of).is_empty(), "{:?}", left_out(&of));
+}
+
+#[test]
+fn lines_cut_by_a_page_in_a_cell_are_reported() {
+    let styles = "grid { row-breakable: true; }\n\
+                  answer { rule-lines: 20; rule-breakable: true; }\n";
+    let grid = "#grid[\n  | Force | #answer[SECRET] |\n]";
+    let lines = left_out(&world(styles, grid));
+    assert!(lines.iter().any(|(_, p)| p == "rule-lines"), "{lines:?}");
+}
+
+#[test]
+fn the_lines_of_a_split_slide_go_with_their_question() {
+    // Four questions, whose text alone needs more than its placeholder.
+    let long = "word ".repeat(60);
+    let question = |n: u32| format!("Question {n} {long}\n\n#answer[SECRET]\n\n");
+    let text: String = (1..=4).map(question).collect();
+    let styles = "doc { slide-overflow: split; }\nanswer { rule-lines: 1; }\n";
+    let of = world(styles, &text);
+    let slides = slides(&of);
+    assert!(slides.len() > 1);
+    // No more lines on the first slide than questions, none lost silently.
+    let questions = slides[0].matches("Question ").count();
+    let lines: usize = slides.iter().map(|s| drawn(s).len()).sum();
+    assert!(lines <= questions, "{lines} {questions}");
+    assert!((1..4).contains(&lines), "{lines}");
+    let missing = left_out(&of);
+    assert!(
+        missing.iter().any(|(_, p)| p == "rule-lines"),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn text_stays_clear_of_the_lines_on_a_full_slide() {
+    // The body is 195pt high, less the 5% kept free.
+    let styles = |n: u32| format!("answer {{ rule-lines: {n}; rule-spacing: 10pt; }}\n");
+    let text = "Question\n\n#answer[SECRET]\n\nAfter";
+    let mut full = 0;
+    for n in 8..20 {
+        let of = world(&styles(n), text);
+        let slide = slides(&of).remove(0);
+        let lines = drawn(&slide).len();
+        if lines == 0 {
+            let out = left_out(&of);
+            assert!(out.iter().any(|(_, p)| p == "rule-lines"), "{n}: {out:?}");
+            continue;
+        }
+        // The text after them keeps their room above it.
+        let after = slide.split("<a:p>").find(|p| p.contains("After")).unwrap();
+        let space = after.split("<a:spcBef><a:spcPts val=\"").nth(1);
+        let space = space.and_then(|s| s.split('"').next()?.parse::<f64>().ok());
+        assert!(
+            space.is_some_and(|s| s / 100.0 >= f64::from(n) * 10.0),
+            "{n}: {after}"
+        );
+        full = n;
+    }
+    assert!(full >= 12, "{full}");
+}

@@ -230,6 +230,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         step: None,
         redrawn: HashSet::new(),
         boxed_steps: HashSet::new(),
+        ruled_steps: HashSet::new(),
+        ruled_boxes: HashMap::new(),
         graphics: HashMap::new(),
         changes: false,
         parents: HashMap::new(),
@@ -663,6 +665,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             ),
             false => grid::Changed::default(),
         };
+        cx.ruled_steps = step_styles
+            .as_ref()
+            .and_then(|s| s.slides.get(index))
+            .into_iter()
+            .flat_map(|s| s.steps.iter().flat_map(|step| &step.restyled))
+            .filter(|(_, style)| ruled::has_lines(props, style, slide.span))
+            .map(|(location, _)| *location)
+            .collect();
         cx.boxed_steps = step_styles
             .as_ref()
             .and_then(|s| s.slides.get(index))
@@ -1206,7 +1216,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // So are those of an aligned slide, whose content stands where its
         // last step sets it (SPEC §11.3, D-1634-1).
         let aligned = slide.steps > 1 && slide.aligns();
-        if std::mem::take(&mut cx.changes) || aligned {
+        // And of one a step of which restyles ruled lines.
+        let ruled = !cx.ruled_steps.is_empty();
+        if std::mem::take(&mut cx.changes) || aligned || ruled {
             changed.insert(index);
         }
     }
@@ -1859,6 +1871,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             for item in &free {
                 let of = match &item.kind {
                     FreeKind::Group(grouped) => &grouped.ruled[..],
+                    FreeKind::Backdrop(b) | FreeKind::Over(b) => &b.ruled[..],
                     _ => &[],
                 };
                 let whole = page(item.location);
@@ -2062,6 +2075,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
         }
+        // The boxes of ruled lines behind its text, and the room its texts
+        // keep for what stands there.
+        let ruled: HashSet<Location> = placements
+            .iter()
+            .flat_map(|placed| placed.behind.iter().flatten())
+            .filter(|location| cx.ruled_boxes.contains_key(location))
+            .copied()
+            .collect();
+        let lines = !ruled.is_empty();
+        let rooms: Vec<Vec<bool>> = steps.iter().map(|(out, ..)| kept_rooms(out)).collect();
         // The areas' texts likewise, each in its own area, and shrunk to
         // it where they are too long.
         for (area, lifts) in &area_lifts {
@@ -2077,7 +2100,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
             let texts: Vec<(usize, usize)> = lifts.iter().map(|&(at, n, _)| (at, n)).collect();
-            fit_area(db, &mut steps, &step_parts, &texts, fitting, span, measured);
+            fit_area(
+                db,
+                &mut steps,
+                &step_parts,
+                &texts,
+                (fitting, lines),
+                span,
+                measured,
+            );
             // Fitted to the room it had above, as the body is.
             if placed_areas.contains(area) {
                 for (&(at, n, _), foot) in lifts.iter().zip(feet) {
@@ -2140,6 +2171,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let kept = Kept {
             title: own_title,
             body: body_shared.then_some(frame),
+            lines,
         };
         if placed_text || !placed_areas.is_empty() {
             fixed.extend(slides.slides.get(group));
@@ -2156,24 +2188,54 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             measured,
             &mut fitted,
         );
+        // Text too long for its placeholder even shrunk keeps no room, so
+        // that it would stand across the lines.
+        let closed = lines
+            && fitted[start..].iter().zip(&rooms).any(|(slide, before)| {
+                let after = kept_rooms(slide);
+                before
+                    .iter()
+                    .zip(after)
+                    .any(|(before, after)| *before && !after)
+            });
         // The first part of a split slide keeps its boxes but for those of
-        // text that a later part holds.
-        if !later.is_empty() {
-            // Whether a box holds text of a later part.
+        // text that a later part holds, or that stand below where it starts.
+        if !later.is_empty() || closed {
+            let at = |l: &Location| extents.get(l)?.first().copied();
+            let from = later
+                .iter()
+                .filter_map(at)
+                .min_by_key(|(page, f)| (*page, f.y));
+            // Whether a box goes with a later part.
             let gone = |location: &Location| {
-                cx.around.contains(location)
-                    && later.iter().any(|text| {
+                let holds = || {
+                    later.iter().any(|text| {
                         std::iter::successors(Some(text), |l| cx.parents.get(l))
                             .any(|l| l == location)
                     })
+                };
+                let below = || {
+                    from.zip(at(location))
+                        .is_some_and(|((page, text), (on, own))| {
+                            across(text, own) && (on, own.y) >= (page, text.y)
+                        })
+                };
+                (cx.around.contains(location) && (holds() || below()))
+                    || (closed && ruled.contains(location))
             };
-            for (slide, placed) in fitted[start..].iter_mut().zip(&placements) {
+            for (slide, placed) in fitted[start..].iter_mut().zip(&mut placements) {
+                let mut kept = Vec::new();
                 let mut at = placed.behind.iter();
                 slide.behind.retain(|_| {
-                    let of = at.next().copied().flatten().filter(gone);
+                    let at = at.next().copied().flatten();
+                    let of = at.filter(gone);
                     left_boxes.extend(of);
+                    if of.is_none() {
+                        kept.push(at);
+                    }
                     of.is_none()
                 });
+                placed.behind = kept;
             }
         }
         let source = slides.slides.get(group);
@@ -4429,6 +4491,14 @@ fn exact_lines(text: &TextBody) -> Vec<bool> {
     lines.map(|p| p.line_spacing.is_some()).collect()
 }
 
+/// Whether each paragraph of a slide's texts keeps room above it for what
+/// layout sets there.
+fn kept_rooms(slide: &DeckSlide) -> Vec<bool> {
+    let areas = slide.areas.iter().map(|area| &area.body);
+    let paragraphs = areas.chain(&slide.body).flat_map(|b| &b.paragraphs);
+    paragraphs.map(|p| p.space_before.is_some()).collect()
+}
+
 /// Takes the room of what layout sets before a paragraph off it, on a slide
 /// too full for it: its block's space is left, without the leading where its
 /// lines have it.
@@ -4480,7 +4550,7 @@ fn fit_area(
     steps: &mut [(DeckSlide, Vec<Location>, Vec<Location>)],
     parts: &[Vec<Part>],
     texts: &[(usize, usize)],
-    fitting: Fitting,
+    (fitting, lines): (Fitting, bool),
     span: Span,
     measured: Measured<'_>,
 ) {
@@ -4506,7 +4576,8 @@ fn fit_area(
             .sum::<i64>()
             .min(needed);
         let available = room(text.frame, fitting);
-        if needed > available {
+        let whole = (text.frame.height - 2 * INSET_Y).max(0);
+        if needed > available && !(lines && needed <= whole) {
             keeps |= kept > 0;
             ratio = ratio.min(shrink_scale(available - kept, needed - kept));
         }
@@ -4526,7 +4597,7 @@ fn fit_area(
             keep_room: false,
             ..measured
         };
-        return fit_area(db, steps, parts, texts, fitting, span, measured);
+        return fit_area(db, steps, parts, texts, (fitting, lines), span, measured);
     }
     let name = texts
         .first()
@@ -4572,6 +4643,9 @@ fn fit_area(
 struct Kept {
     title: Option<Frame>,
     body: Option<Frame>,
+    /// Whether ruled lines stand where layout sets its text, which keeps
+    /// its places as long as it fits the whole placeholder.
+    lines: bool,
 }
 
 /// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
@@ -4639,7 +4713,8 @@ fn fit(
         return HashSet::new();
     };
     let most = needed(tallest);
-    if most <= available {
+    let whole = (frame.height - 2 * INSET_Y).max(0);
+    if most <= available || (kept_frames.lines && most <= whole) {
         out.extend(steps.into_iter().map(|(slide, ..)| slide));
         return HashSet::new();
     }
@@ -5704,6 +5779,11 @@ struct Cx<'a> {
     redrawn: HashSet<Location>,
     /// The elements a step or moment of the slide gives a box of their own.
     boxed_steps: HashSet<Location>,
+    /// Those whose ruled lines some step's restyling shows.
+    ruled_steps: HashSet<Location>,
+    /// The blocks whose ruled lines the shapes behind an element's text
+    /// draw, by the element.
+    ruled_boxes: HashMap<Location, HashSet<ruled::RuledId>>,
     /// What the backdrop of each element inherits on the last step written.
     graphics: HashMap<Location, std::sync::Arc<folio_core::style::PropertyGroup>>,
     /// Whether a step of the slide being written changes a drawing on it,
@@ -6120,7 +6200,7 @@ struct Free {
 enum FreeKind {
     /// A table, with the instance of each cell that starts at a row and
     /// column, to size its tracks as layout does.
-    Table(Table, Vec<grid::TablePlace>),
+    Table(Table, grid::TableCells),
     /// A picture of an image, with the image where its box crops or
     /// rounds it, which is fitted again to the box layout gives it (#1633).
     Picture(DeckPicture, Option<Box<folio_core::text::TextImage>>),
@@ -6166,7 +6246,7 @@ impl Free {
     fn placed_at(&self) -> Vec<Location> {
         let mut out = vec![self.location];
         match &self.kind {
-            FreeKind::Table(_, cells) => out.extend(cells.iter().map(|c| c.at)),
+            FreeKind::Table(_, cells) => out.extend(cells.places.iter().map(|c| c.at)),
             FreeKind::Cells(cells) => out.extend(cells.boxes()),
             _ => {}
         }
@@ -6177,14 +6257,21 @@ impl Free {
     fn measured(&self) -> Vec<Location> {
         match &self.kind {
             FreeKind::Cells(cells) => cells.measured().collect(),
-            FreeKind::Table(_, cells) => cells.iter().flat_map(|c| c.measured()).collect(),
+            FreeKind::Table(_, cells) => cells.places.iter().flat_map(|c| c.measured()).collect(),
             FreeKind::Group(grouped) => {
                 let head = grouped.header.as_ref().and_then(|header| header.owner);
                 let ruled = grouped.ruled.iter().map(ruled::Ruled::location);
                 let owners = grouped.owners.iter().copied();
                 owners.chain(head).chain(ruled).collect()
             }
-            FreeKind::Backdrop(_) => vec![self.location],
+            FreeKind::Backdrop(b) => vec![self.location]
+                .into_iter()
+                .chain(b.ruled.iter().map(ruled::Ruled::location))
+                .collect(),
+            FreeKind::Over(b) if !b.ruled.is_empty() => vec![self.location]
+                .into_iter()
+                .chain(b.ruled.iter().map(ruled::Ruled::location))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -7927,7 +8014,7 @@ impl<'a> Cx<'a> {
             && !matches!(block.table, Some(TableRole::Cell(_)))
             && !self.box_of(block).is_slide()
             && self.boxed_ever(block)
-            || draws_lines;
+            || on_slide && (draws_lines || self.ruled_ever(block));
         if own_box || (on_slide && block.backdrop.is_some()) {
             // On a step that hides it too, so that its text stands in the
             // same place on every step.
@@ -7948,6 +8035,10 @@ impl<'a> Cx<'a> {
         };
         if let Some(mut backdrop) = backdrop {
             self.draws_lines(&ruled);
+            if !ruled.is_empty() {
+                let ids = self.ruled_boxes.entry(block.location).or_default();
+                ids.extend(ruled.iter().map(ruled::Ruled::id));
+            }
             backdrop.ruled = ruled;
             if matches!(
                 block.style.value(self.props, self.props.builtin("width")),
@@ -8551,7 +8642,9 @@ impl<'a> Cx<'a> {
         };
         if self.boxes_left_out.insert(location) {
             // Its ruled lines are reported by themselves.
-            let ruled = !self.ruled(block).is_empty();
+            let lines = self.ruled_boxes.get(&location);
+            let ruled = lines.is_some();
+            self.lines_cut.extend(lines.into_iter().flatten().cloned());
             let other = (block.backdrop.is_some() || !ruled).then_some("backdrop");
             if let Some(property) = self.boxed(block).or(other) {
                 let at = self.id(block.span, location);
@@ -9326,6 +9419,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                right: None,
                             });
                         }
                         table_rows.push((370_840, cells));
@@ -9338,7 +9432,7 @@ impl<'a> Cx<'a> {
                                 rows: table_rows,
                                 header: *header_rows > 0,
                             },
-                            Vec::new(),
+                            grid::TableCells::default(),
                         ),
                     });
                     self.pending = pending;
@@ -10396,10 +10490,12 @@ impl<'a> Cx<'a> {
         block: &'a TextBlock,
         header_rows: usize,
         fonts: &ThemeFonts,
-    ) -> (Table, Vec<grid::TablePlace>) {
+    ) -> (Table, grid::TableCells) {
         let (cells, places, columns, row_count) = self.grid_cells(block);
         let mut grid: Vec<Vec<Option<TableCell>>> = vec![vec![None; columns]; row_count];
         let mut placed = Vec::with_capacity(cells.len());
+        // Whether a cell of the last column draws lines or a fill there.
+        let mut covered = false;
         let base = TextStyle::default();
         // A list item's marker waits for a paragraph, not a cell.
         let pending = self.pending.take();
@@ -10464,21 +10560,47 @@ impl<'a> Cx<'a> {
                     colspan: place.colspan as u32,
                     rowspan: place.rowspan as u32,
                     top: None,
+                    right: None,
                 });
             }
             // The slide's pictures that stand over it (#1797).
             let mut images = HashSet::new();
             self.cell_images(cell, true, &mut images);
             let over = images.intersection(&self.over).copied().collect();
+            let boxed =
+                folio_core::layout::BlockBox::for_office(&cell.style, self.props, cell.span);
+            let ends = col + place.colspan >= columns;
+            covered |= ends && grid::reaches(&boxed);
+            let sides = [&boxed.border.left, &boxed.border.right];
+            let borders = sides.into_iter().flatten().map(|s| s.thickness);
             placed.push(grid::TablePlace {
                 row,
                 col,
+                ends,
+                insets: borders.fold(boxed.padding.left + boxed.padding.right, |a, b| a + b),
                 at: cell.location,
                 owners: texts,
                 over,
             });
         }
         self.pending = pending;
+        let boxed = folio_core::layout::BlockBox::for_office(&block.style, self.props, block.span);
+        let rule = block
+            .style
+            .value(self.props, self.props.builtin("header-rule"))
+            .and_then(folio_core::layout::stroke);
+        let cells = grid::TableCells {
+            places: placed,
+            inset: boxed.padding.right
+                + (boxed.border.right.as_ref()).map_or(Abs::zero(), |s| s.thickness),
+            goes_on: !covered && (grid::reaches(&boxed) || (header_rows > 0 && rule.is_some())),
+            fitted: crate::office_shapes::ends_fitted(
+                self.props,
+                &block.style,
+                columns,
+                Abs::pt(1000.0),
+            ),
+        };
         let rows = grid
             .into_iter()
             .map(|cells| {
@@ -10492,6 +10614,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                right: None,
                             })
                         })
                         .collect(),
@@ -10504,7 +10627,7 @@ impl<'a> Cx<'a> {
                 rows,
                 header: header_rows > 0,
             },
-            placed,
+            cells,
         )
     }
 }
@@ -11024,9 +11147,13 @@ fn place(
     let mut drawn_inline: HashSet<SourceRef> = HashSet::new();
     for item in backdrops {
         if let FreeKind::Backdrop(backdrop) = &item.kind
-            && let Some((origin, size, fragment)) = boxes
-                .get(&item.location)
-                .map(|own| last_box(own, plain_boxes.get(&item.location)))
+            && let Some((origin, size, fragment)) = boxes.get(&item.location).map(|own| {
+                // Where its last step has the lines of this one.
+                let last = last_box(own, plain_boxes.get(&item.location));
+                let lost = !backdrop.ruled.is_empty()
+                    && ruled::shapes(&backdrop.ruled, &last.2).is_empty();
+                if lost { own } else { last }
+            })
             && let Some(shape) = backdrop.placed(fragment, frame_of(*origin, *size), render)
         {
             slide.behind.push(shape);
@@ -11255,8 +11382,8 @@ fn place(
             FreeKind::Table(mut table, cells) => {
                 let frame = match laid {
                     Some((frame, _, _)) => {
-                        size_tracks(&mut table, &cells, frame, boxes);
-                        frame
+                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale.0);
+                        Frame { width, ..frame }
                     }
                     None => {
                         let columns = table.columns.len().max(1) as i64;
@@ -11599,47 +11726,6 @@ fn inner_box(
         FragmentItem::Group(group) => inner_box(group, location, origin + *at),
         _ => None,
     })
-}
-
-/// Sizes a table's columns and rows as layout set its cells: each track
-/// from where the cells that start in it start, the last to the table's
-/// edge; equal shares where layout has no box for a cell.
-fn size_tracks(table: &mut Table, cells: &[grid::TablePlace], frame: Frame, boxes: &Boxes) {
-    let columns = table.columns.len();
-    let rows = table.rows.len();
-    let mut xs: Vec<Option<i64>> = vec![None; columns];
-    let mut ys: Vec<Option<i64>> = vec![None; rows];
-    for grid::TablePlace { row, col, at, .. } in cells {
-        if let Some((origin, _, _)) = boxes.get(at) {
-            let (x, y) = (emu(origin.x) - frame.x, emu(origin.y) - frame.y);
-            xs[*col] = Some(xs[*col].map_or(x, |old| old.min(x)));
-            ys[*row] = Some(ys[*row].map_or(y, |old| old.min(y)));
-        }
-    }
-    let tracks = |starts: &[Option<i64>], total: i64| -> Vec<i64> {
-        let n = starts.len().max(1) as i64;
-        // Every track needs a cell that starts in it, in order; otherwise
-        // the tracks take equal shares.
-        let known: Vec<i64> = starts.iter().map(|s| s.unwrap_or(-1)).collect();
-        let ordered =
-            known.first().is_some_and(|f| *f >= 0) && known.windows(2).all(|w| w[1] > w[0]);
-        if !ordered {
-            return vec![total / n; starts.len()];
-        }
-        let mut out = Vec::with_capacity(starts.len());
-        for (i, start) in known.iter().enumerate() {
-            // The first track from the frame's edge, so the tracks fill it.
-            let start = if i == 0 { &0 } else { start };
-            let end = known.get(i + 1).copied().unwrap_or(total);
-            out.push((end - start).max(0));
-        }
-        out
-    };
-    table.columns = tracks(&xs, frame.width);
-    let heights = tracks(&ys, frame.height);
-    for (row, height) in table.rows.iter_mut().zip(heights) {
-        row.0 = height;
-    }
 }
 
 /// Exports laid-out boxes and images as pictures (SPEC §9.4), in the
