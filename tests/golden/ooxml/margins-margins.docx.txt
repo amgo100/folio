@@ -651,7 +651,7 @@
                   <wp:align>outside</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>74295</wp:posOffset>
+                  <wp:posOffset>128143</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="2052000" cy="1332916"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>

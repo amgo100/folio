@@ -466,3 +466,34 @@ fn a_frame_in_a_style_of_the_templates_stays_words() {
         assert_eq!(body.contains("method backdrop"), drawn, "{name}: {body}");
     }
 }
+
+/// A template without styles leaves the document Folio's own, whose lines
+/// say where a margin note stands (#1819).
+#[test]
+fn a_note_stands_alike_on_a_template_without_styles() {
+    let mut archive = zip::ZipArchive::new(Cursor::new(school())).unwrap();
+    let rels = "word/_rels/document.xml.rels";
+    let mut links = String::new();
+    (archive.by_name(rels).unwrap().read_to_string(&mut links)).unwrap();
+    let at = links.find("/styles\"").unwrap();
+    let from = links[..at].rfind("<Relationship ").unwrap();
+    let to = at + links[at..].find("/>").unwrap() + 2;
+    links.replace_range(from..to, "");
+    let plain = school_with(rels, links.as_bytes());
+    let offset = |sheet: &str| {
+        let styles = format!(
+            "{sheet}page {{ margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm; }}\n\
+             paragraph {{ leading: 12pt; }}\n"
+        );
+        let mut world = world(&styles, Some(plain.clone()));
+        world
+            .set_source("main.fol", "Words.\n\nThe line#sidenote[A note.] of it.\n")
+            .unwrap();
+        let (parts, _) = compile(&world, "sheet", Target::Docx);
+        let document = part(&parts, "word/document.xml");
+        let at = document.find("<wp:positionV").unwrap();
+        let at = at + document[at..].find("<wp:posOffset>").unwrap() + 14;
+        document[at..at + document[at..].find('<').unwrap()].to_owned()
+    };
+    assert_eq!(offset(STYLES), offset(""));
+}

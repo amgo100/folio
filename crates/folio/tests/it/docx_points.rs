@@ -632,3 +632,75 @@ fn a_margin_box_counts_larger_words_and_spaces_word_keeps() {
     let at_top = (2..12).any(|n| (spaced("20pt", n) - spaced("0pt", n)).abs() < 0.3);
     assert!(at_top);
 }
+
+/// What runs in to a note's paragraph stands on its line, a page break of a
+/// paragraph's own leaves no space above it in Word, and a line broken
+/// beside a float is a line of text like any other (#1819).
+#[test]
+fn a_margin_box_stands_by_titles_page_breaks_and_floats() {
+    let offset = |styles: &str, text: &str| {
+        let document = document(&world(
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; }}\n\
+                 paragraph {{ leading: 8pt; space-before: 0pt; space-after: 0pt; }}\n{styles}"
+            ),
+            text,
+        ));
+        let at = document
+            .find("wp:positionV relativeFrom=\"paragraph\"")
+            .unwrap();
+        values(&document[at..], "<wp:posOffset>")[0] / 12_700.0
+    };
+    // A larger title counts as larger words of the paragraph do.
+    let title = |size: u32| {
+        offset(
+            &format!(
+                "heading {{ display: run-in; font-size: {size}pt; font-weight: 400; \
+                 space-before: 0pt; space-after: 0pt; }}\n"
+            ),
+            "Words.\n\n= Title\n\nThe line#sidenote[A note.] of the note.\n",
+        )
+    };
+    let words = |size: u32| {
+        offset(
+            &format!("strong {{ font-size: {size}pt; font-weight: 400; }}\n"),
+            "Words.\n\n*Title* The line#sidenote[A note.] of the note.\n",
+        )
+    };
+    close(title(24), words(24), 0.06);
+    assert!(title(24) > title(11) + 5.0);
+    // A larger word of a later line does not, however long the title is.
+    let later = |word: &str| {
+        offset(
+            "heading { display: run-in; font-size: 11pt; space-before: 0pt; space-after: 0pt; }\n\
+             strong { font-size: 24pt; }\n",
+            &format!(
+                "Words.\n\n= A title that takes up half of the line\n\n\
+                 The#sidenote[A note.] text goes on after it for one more line of words \
+                 or a little more {word} and on.\n"
+            ),
+        )
+    };
+    close(later("*large*"), later("small"), 0.06);
+    // Word drops the space before a paragraph that breaks the page itself.
+    let broken = |space: &str| {
+        offset(
+            &format!("heading {{ break-before: page; space-before: {space}; }}\n"),
+            "Words.\n\n= Title#sidenote[A note.]\n\nWords.\n",
+        )
+    };
+    close(broken("20pt"), broken("0pt"), 0.06);
+    // The anchors of the float and the note draw nothing on the line.
+    let beside = |figure: &str| {
+        let line = "The line#sidenote[A note.] of the note goes on beside it. ";
+        offset(
+            "figure { placement: wrap; }\nimage { width: 30mm; }\n",
+            &format!("Words.\n\n{line}{figure}{}\n", "More words. ".repeat(40)),
+        )
+    };
+    close(
+        beside("#figure[#image(\"a.svg\", alt: \"A box.\")]"),
+        beside(""),
+        0.06,
+    );
+}

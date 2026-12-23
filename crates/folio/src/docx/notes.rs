@@ -872,7 +872,8 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
     let lines = folio_core::layout::lines(cx.db, pass).as_ref();
-    let template = docx.template.as_ref().map(|t| &*t.dotx);
+    // One without styles gives the document none of its own.
+    let template = (docx.template.as_ref().map(|t| &*t.dotx)).filter(|t| t.styles.is_some());
     let (styles, defaults) = (&docx.styles, &docx.defaults.paragraph);
     let line = |paragraph: &Paragraph| {
         // The nearest that says either says all of it.
@@ -916,20 +917,32 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
     // that may hold more than text and is broken otherwise.
     let text = |index: usize, at: usize| {
         let paragraph = cx.collected.paragraphs.get(index)?;
-        if otherwise.contains(&index) && !paragraph.objects.is_empty() {
+        // What runs in to it stands on its lines too.
+        let parts = cx.run_ins.parts_of(index);
+        let segments = parts.iter().flat_map(|&(part, from)| {
+            let part = &cx.collected.paragraphs[part];
+            (part.paragraph.segments.iter().zip(&part.segments)).map(move |(s, own)| {
+                let range = s.range.start + from..s.range.end + from;
+                (range, s, own)
+            })
+        });
+        let is_text =
+            |s: &folio_text::Segment| matches!(s.kind, folio_text::SegmentKind::Text { .. });
+        // The anchor of a note or float draws nothing.
+        let mut objects = segments
+            .clone()
+            .filter(|(_, s, _)| !is_text(s) && !s.is_hidden());
+        if otherwise.contains(&index) && objects.next().is_some() {
             return None;
         }
         let text = super::styles::line_height(cx.props, &paragraph.style, cx.faces);
         let Some(line) = laid(index, at) else {
             return Some(text);
         };
-        let segments = paragraph.paragraph.segments.iter();
-        let on_it = segments.zip(&paragraph.segments).filter(|(segment, _)| {
-            matches!(segment.kind, folio_text::SegmentKind::Text { .. })
-                && segment.range.start < line.range.end
-                && segment.range.end > line.range.start
+        let on_it = segments.filter(|(range, s, _)| {
+            is_text(s) && range.start < line.range.end && range.end > line.range.start
         });
-        let text = on_it.fold(text, |text, (_, own)| {
+        let text = on_it.fold(text, |text, (_, _, own)| {
             text.beside(super::styles::line_height(cx.props, &own.style, cx.faces))
         });
         Some(text.holding(line.ascent, line.descent))
@@ -1000,7 +1013,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                 let at = level.baseline.map_or(level.at, |_| 0);
                 let text = level.host.and_then(|host| text(host, at));
                 let (Some(text), Some(line)) = (text, line(set)) else {
-                    lower.insert(provenance, 0.0);
+                    // Word's line is not known: it stands as layout sets it.
                     continue;
                 };
                 let by = match level.baseline {
@@ -1015,17 +1028,19 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                             }
                             Block::Table(_) => false,
                         };
-                        let starts_page = from == 0
-                            || body && sections.contains(&from)
-                            || blocks[from..=index].iter().any(breaks);
+                        let breaks = blocks[from..=index].iter().any(breaks);
+                        let starts_page = from == 0 || body && sections.contains(&from) || breaks;
                         let above = match from.checked_sub(1).and_then(|above| blocks.get(above)) {
                             Some(Block::Paragraph(above)) if !starts_page => Some(above),
                             _ => None,
                         };
                         // Word measures from below the space after the
                         // paragraph before, of which and the space before
-                        // it takes the larger (#1730).
-                        let before = match body && level.page_top && !starts_page {
+                        // it takes the larger (#1730). A paragraph that
+                        // starts a page has none, whether it breaks the
+                        // page itself or not (#1893), but where a section
+                        // or the document starts.
+                        let before = match breaks || body && level.page_top && !starts_page {
                             true => 0,
                             false => space_before(set),
                         };
