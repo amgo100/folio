@@ -1413,7 +1413,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         paragraph.borders = Some(edges.around(borders, frame.fill));
         paragraph.indent_end = edges.shifted.then_some(SHIFT);
     }
-    beside_shapes(paragraphs, signatures, &ends, &starts);
+    beside_shapes(paragraphs, signatures, &ends, &starts, &edges);
     Frames {
         edges,
         held,
@@ -1670,6 +1670,7 @@ fn beside_shapes(
     signatures: &mut [Signature],
     ends: &Ends<'_>,
     starts: &[bool],
+    edges: &[FrameEdges],
 ) {
     let room = |i: usize| {
         let used = &paragraphs[i];
@@ -1742,32 +1743,37 @@ fn beside_shapes(
             signatures[before].paragraph.space_after = Some(own.max(after));
         }
     }
-    // Half the leading of its first line is above the text in the shapes, as
-    // Word sets none there, and comes off below its last line; where ruled
-    // lines end the block, below what they follow.
+    // Where ruled lines end the block, what stands above its first line of
+    // text beyond layout's room there comes off below what the lines follow,
+    // and what that lacks below the last of them.
+    let mut rest: Vec<(usize, u32)> = Vec::new();
     for (i, used) in paragraphs.iter().enumerate() {
         let frame = (used.flow.as_ref()).and_then(|f| Some((f, f.frame.as_ref()?)));
         let Some((flow, frame)) = frame.filter(|(_, f)| f.borders.behind && used.exact) else {
             continue;
         };
-        let Some(block) = flow.blocks.get(frame.block) else {
+        let Some(&(first, last)) = flow.blocks.get(frame.block).and_then(|b| ends.get(&b.key))
+        else {
             continue;
         };
-        let (first, last) = ends[&block.key];
         let written = |at: &usize| {
             let used = &paragraphs[*at];
             !used.exact && (used.flow.as_ref()).is_some_and(|f| f.story == flow.story)
         };
-        if last != i {
-            continue;
-        }
-        let (Some(top), Some(above)) = ((first..i).find(written), (first..i).rfind(written)) else {
+        let Some(above) = (first..i).rfind(written).filter(|_| last == i) else {
             continue;
         };
-        let extra = (paragraphs[top].flow.as_ref()).filter(|f| f.text && !paragraphs[top].table);
-        let half = extra.map_or(0, |f| f.extra / 2);
-        let after = &mut signatures[above].paragraph.space_after;
-        *after = after.map(|after| after.saturating_sub(half));
+        let strut = (paragraphs[first].flow.as_ref()).is_some_and(|f| f.starts_frame.is_some());
+        let text = (first..i).find(written).map(|at| &paragraphs[at]);
+        let text = text.and_then(|used| used.flow.as_ref().filter(|f| f.text && !used.table));
+        let raised = match strut {
+            // As [`below_struts`] sets it.
+            true => text.map_or(0, |f| f.extra / 2),
+            false => edges[above].raised,
+        };
+        let after = signatures[above].paragraph.space_after.unwrap_or(0);
+        signatures[above].paragraph.space_after = Some(after.saturating_sub(raised));
+        rest.push((i, raised.saturating_sub(after)));
     }
     let below = rooms.iter().zip(&inner).map(|(a, b)| a.1 + b.1);
     for (signature, below) in signatures.iter_mut().zip(below) {
@@ -1775,6 +1781,10 @@ fn beside_shapes(
             let after = signature.paragraph.space_after.unwrap_or(0);
             signature.paragraph.space_after = Some(after + below);
         }
+    }
+    for (last, rest) in rest {
+        let after = &mut signatures[last].paragraph.space_after;
+        *after = after.map(|after| after.saturating_sub(rest));
     }
 }
 

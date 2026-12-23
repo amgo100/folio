@@ -53,6 +53,7 @@ pub(super) fn ruled(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && block.table.is_none()
         && block.run_in.is_none()
         && cx.over.is_empty()
+        && cx.exports.is_none_or(|e| e.get(&block.location).is_none())
         && !super::sections::spans(cx, block)
         && !super::rounded::boxed_in(cx, block)
 }

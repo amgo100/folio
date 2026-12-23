@@ -1100,7 +1100,14 @@ fn space_above_lines(rules: &str) -> i64 {
     let rules = format!("{FILLED}{rules}paragraph {{ space-after: 7pt; }}\n");
     let (document, sheet) = compile(&world(&rules, "#outer[One.]\n\nAfter.\n"));
     let (one, style) = paragraph(&document, &sheet, "One.");
-    said(one, style, "after")
+    // A style leaves out what it has from `Normal`.
+    let normal = sheet
+        .split("<w:style ")
+        .find(|s| s.contains(r#"w:styleId="Normal""#));
+    match style.contains(" w:after=") {
+        true => said(one, style, "after"),
+        false => said(one, normal.unwrap(), "after"),
+    }
 }
 
 #[test]
@@ -1114,7 +1121,11 @@ fn shapes_frame_ruled_lines_below_text() {
     // Half the leading of its line, 3pt, is above it instead: with the space
     // of a paragraph, 7pt, so that the lines stand where layout has them.
     let apart = space_above_lines(rules);
-    assert_eq!(apart, 140 - 65);
+    assert_eq!(apart, 140 - 60);
+    // A frame of one side has nothing more above the text.
+    let bar = "outer { border: none; border-left: 2pt solid #112233; background: none; \
+               padding: 0pt 0pt 0pt 8pt; rule-lines: 2; rule-spacing: 20pt; }\n";
+    assert_eq!(space_above_lines(bar), 140);
     let lines = ruled(&document);
     assert_eq!(lines.len(), 2, "{document}");
     for line in lines {
@@ -1183,6 +1194,17 @@ fn ruled_lines_around_a_float_do_not_join() {
         .collect();
     let ends: Vec<i64> = own.iter().map(|p| said(p, "", "right")).collect();
     assert!(ends.contains(&0) && ends.contains(&1), "{ends:?}");
+}
+
+#[test]
+fn a_footnotes_ruled_line_leaves_the_bodys_apart() {
+    let rules = "inner { display: space; rule-lines: 1; rule-spacing: 20pt; }\n";
+    let text = "#inner[A.]\n\nOne#footnote[Note. #inner[B.]].\n\n#inner[C.]\n";
+    let (document, _) = compile(&world(rules, text));
+    let ends: Vec<i64> = (ruled(&document).iter())
+        .map(|p| said(p, "", "right"))
+        .collect();
+    assert_eq!(ends, [0, 1], "{document}");
 }
 
 #[test]

@@ -789,7 +789,10 @@ impl<'a> Cx<'a> {
                 _ => line,
             };
             let flow = self.body_flow(frame.clone());
-            let story = flow.as_ref().map(styles::Flow::story).unwrap_or_default();
+            // A footnote's are in none of the body's stories.
+            let story = flow
+                .as_ref()
+                .map_or((usize::MAX, None), styles::Flow::story);
             let shifted = self.shifted.entry(story).or_insert(true);
             *shifted = !*shifted;
             let shifted = *shifted;
