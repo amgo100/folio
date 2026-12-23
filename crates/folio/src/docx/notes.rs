@@ -116,9 +116,9 @@ struct Level {
     first: Option<usize>,
     /// How far below the box's top layout sets its first baseline.
     start: Abs,
-    /// Whether layout sets the paragraph it is anchored at at the top of a
-    /// page, where Word leaves out the space before it.
-    page_top: bool,
+    /// Where it starts on a later page than the first: how far its top is
+    /// below the body's.
+    page_top: Option<Abs>,
 }
 
 /// How Word sets the lines of a paragraph.
@@ -814,7 +814,7 @@ pub(super) fn take(
                 Some(_) => starts.get(&host),
                 None => note.anchor.and_then(|anchor| paragraphs.get(&anchor)),
             };
-            let page_top = start.is_some_and(|s| s.page > 0 && s.at.y.to_pt() < 0.01);
+            let page_top = start.filter(|s| s.page > 0).map(|s| s.at.y);
             let host = (!by_lines).then_some(host);
             let level = Level {
                 host,
@@ -937,7 +937,12 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
         }
         let text = super::styles::line_height(cx.props, &paragraph.style, cx.faces);
         let Some(line) = laid(index, at) else {
-            return Some(text);
+            // Nor are larger words, which may stand on it.
+            let larger = segments.filter(|(_, s, _)| is_text(s)).any(|(_, _, own)| {
+                let own = super::styles::line_height(cx.props, &own.style, cx.faces);
+                own.baseline() > text.baseline() + 1.0
+            });
+            return (!larger).then_some(text);
         };
         let on_it = segments.filter(|(range, s, _)| {
             is_text(s) && range.start < line.range.end && range.end > line.range.start
@@ -960,9 +965,12 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             Some(Block::Paragraph(set)) => set,
             _ => paragraph,
         };
-        if !known {
-            return f64::from(space_before(set));
-        }
+        let space = f64::from(space_before(set));
+        // Its frame is as tall in layout, which measures from above it.
+        let first = level.first.and_then(|first| text(first, 0));
+        let Some((line, text)) = line(set).zip(first).filter(|_| known) else {
+            return space;
+        };
         let mut shown = (paragraph.content.iter())
             .filter(|inline| !matches!(inline, Inline::Mark(_) | Inline::Anchored(_)));
         let alone = match (shown.next(), shown.next()) {
@@ -971,27 +979,24 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             _ => None,
         };
         let ours = level.start.to_pt() * 20.0;
-        let first = level.first.and_then(|first| text(first, 0));
-        let lower = line(set)
-            .zip(first)
-            .map_or(0.0, |(line, text)| match alone {
-                // On the foot of its line.
-                Some(tall) => {
-                    let tall = tall as f64 / EMU_PER_TWIP;
-                    let height = match line {
-                        Lines::Exact(height) | Lines::Loose(LineHeight::AtLeast(height)) => {
-                            f64::from(height)
-                        }
-                        Lines::Loose(LineHeight::Multiple(_)) => 0.0,
-                    };
-                    // Its top, which a baseline of its own does not move.
-                    let up = (level.first.and_then(|first| laid(first, 0)))
-                        .map_or(tall, |l| (l.ascent.to_pt() * 20.0).min(tall));
-                    (height - tall).max(0.0) - (ours - up)
-                }
-                None => line.baseline(text) - ours,
-            });
-        f64::from(space_before(set)) + frame(set) + lower
+        let lower = match alone {
+            // On the foot of its line.
+            Some(tall) => {
+                let tall = tall as f64 / EMU_PER_TWIP;
+                let height = match line {
+                    Lines::Exact(height) | Lines::Loose(LineHeight::AtLeast(height)) => {
+                        f64::from(height)
+                    }
+                    Lines::Loose(LineHeight::Multiple(_)) => 0.0,
+                };
+                // Its top, which a baseline of its own does not move.
+                let up = (level.first.and_then(|first| laid(first, 0)))
+                    .map_or(tall, |l| (l.ascent.to_pt() * 20.0).min(tall));
+                (height - tall).max(0.0) - (ours - up)
+            }
+            None => line.baseline(text) - ours,
+        };
+        space + frame(set) + lower
     };
     // How much lower Word sets the lines the boxes are level with.
     let mut lower = HashMap::new();
@@ -1040,13 +1045,16 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
                             Some(Block::Paragraph(above)) if !starts_page => Some(above),
                             _ => None,
                         };
+                        // Below no more than its own frame.
+                        let at_top =
+                            (level.page_top).is_some_and(|y| y.to_pt() * 20.0 < frame(set) + 0.2);
                         // Word measures from below the space after the
                         // paragraph before, of which and the space before
                         // it takes the larger (#1730). A paragraph that
                         // breaks the page itself has none (#1893), nor has
                         // one that starts a page, but where a section or the
                         // document starts.
-                        let before = match breaks || body && level.page_top && !starts_page {
+                        let before = match breaks || body && at_top && !starts_page {
                             true => 0,
                             false => space_before(set),
                         };

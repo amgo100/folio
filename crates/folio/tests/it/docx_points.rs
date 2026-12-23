@@ -662,6 +662,20 @@ fn a_margin_box_counts_larger_words_and_spaces_word_keeps() {
     close(spaced("20pt", 1), spaced("0pt", 1) + 20.0, 0.3);
     let at_top = (2..12).any(|n| (spaced("20pt", n) - spaced("0pt", n)).abs() < 0.3);
     assert!(at_top);
+    // So does a framed block, whose first paragraph is below its padding.
+    let boxed = |space: &str, before: usize| {
+        let styles = format!(
+            "section.box {{ border: 1pt solid #000000; padding: 8pt; space-before: {space}; }}\n"
+        );
+        let text = format!(
+            "{}#section(class: \"box\")[Boxed#sidenote[A note.] words.]\n",
+            words.repeat(before)
+        );
+        offsets(&styles, &text)[0]
+    };
+    close(boxed("20pt", 1), boxed("0pt", 1) + 20.0, 0.3);
+    let at_top = (2..12).any(|n| (boxed("20pt", n) - boxed("0pt", n)).abs() < 0.3);
+    assert!(at_top);
 }
 
 /// What runs in to a note's paragraph stands on its line, a page break of a
@@ -746,4 +760,31 @@ fn a_margin_box_stands_by_titles_page_breaks_and_floats() {
         )
     };
     close(unknown("0pt"), unknown("20pt") + 20.0, 0.06);
+    // Nor is a line there that may hold larger words: the note keeps
+    // layout's place for them.
+    let large = |figure: &str| {
+        offset(
+            "strong { font-size: 24pt; }\nfigure { placement: wrap; }\nimage { width: 30mm; }\n",
+            &format!(
+                "Words.\n\n*Large* words#sidenote[A note.] go on. {figure}{}\n",
+                "More words. ".repeat(40)
+            ),
+        )
+    };
+    assert!(
+        (large(figure) - large("")).abs() < 9.0,
+        "{} {}",
+        large(figure),
+        large("")
+    );
+    // A frame above a formula that starts a note is as tall in both: the
+    // box moves up by it, as in layout, and by no more.
+    let formula = |frame: &str| {
+        offset(
+            &format!("sidenote {{ {frame} }}\n"),
+            "Words.\n\nThe line#sidenote[$ x^2 $] of the note.\n",
+        )
+    };
+    let framed = formula("border: 1pt solid #000000; padding: 8pt;");
+    close(framed + 9.0, formula(""), 0.06);
 }
