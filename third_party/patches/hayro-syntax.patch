@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-23 00:10:08.805463192 +0000
++++ b/Cargo.toml	2026-12-23 00:55:23.818070008 +0000
 @@ -48,12 +48,14 @@
      "dep:rustc-hash",
      "zune-jpeg?/std",
@@ -19,7 +19,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  ]
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 00:10:08.805642542 +0000
++++ b/FOLIO.md	2026-12-23 00:55:23.818358622 +0000
 @@ -0,0 +1,101 @@
 +# hayro-syntax 0.7.2, patched for Folio
 +
@@ -124,7 +124,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 --- a/src/byte_reader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/byte_reader.rs	2026-12-23 00:10:08.806115914 +0000
++++ b/src/byte_reader.rs	2026-12-23 00:55:23.821206388 +0000
 @@ -9,19 +9,73 @@
      pub data: &'a [u8],
      /// The current byte-offset.
@@ -222,7 +222,7 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
  
 diff -ruN a/src/content/mod.rs b/src/content/mod.rs
 --- a/src/content/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/content/mod.rs	2026-12-23 00:10:08.806236083 +0000
++++ b/src/content/mod.rs	2026-12-23 00:55:23.821951056 +0000
 @@ -30,9 +30,12 @@
  ```
  */
@@ -254,7 +254,7 @@ diff -ruN a/src/content/mod.rs b/src/content/mod.rs
 +
 +/// What reading an operator or a dictionary in that search counts as, in
 +/// bytes, besides its own (Folio).
-+const LOOK_COST: u64 = 256;
++const LOOK_COST: u64 = 4096;
 +
 +/// Searches of a content stream from ever later offsets, each of which reads
 +/// a byte only once (Folio).
@@ -656,7 +656,7 @@ diff -ruN a/src/content/mod.rs b/src/content/mod.rs
      }
 diff -ruN a/src/data.rs b/src/data.rs
 --- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/data.rs	2026-12-23 00:10:08.806478426 +0000
++++ b/src/data.rs	2026-12-23 00:55:23.823793976 +0000
 @@ -1,6 +1,8 @@
 +use crate::limits::MAX_OBJECTS;
  use crate::object::ObjectIdentifier;
@@ -759,7 +759,7 @@ diff -ruN a/src/data.rs b/src/data.rs
 +}
 diff -ruN a/src/filter/ascii_85.rs b/src/filter/ascii_85.rs
 --- a/src/filter/ascii_85.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/ascii_85.rs	2026-12-23 00:10:08.806516468 +0000
++++ b/src/filter/ascii_85.rs	2026-12-23 00:55:23.823995960 +0000
 @@ -1,10 +1,21 @@
  // Keep in sync with `hayro-postscript/src/string/ascii_85.rs`.
  
@@ -831,7 +831,7 @@ diff -ruN a/src/filter/ascii_85.rs b/src/filter/ascii_85.rs
          }
 diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
 --- a/src/filter/ccitt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/ccitt.rs	2026-12-23 00:10:08.806549605 +0000
++++ b/src/filter/ccitt.rs	2026-12-23 00:55:23.824311782 +0000
 @@ -8,6 +8,18 @@
  use core::iter;
  use hayro_ccitt::{DecodeSettings, Decoder, DecoderContext, EncodingMode};
@@ -866,7 +866,7 @@ diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
          rows,
 diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
 --- a/src/filter/jbig2.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jbig2.rs	2026-12-23 00:10:08.806588639 +0000
++++ b/src/filter/jbig2.rs	2026-12-23 00:55:23.824562961 +0000
 @@ -8,6 +8,25 @@
  use alloc::vec::Vec;
  use core::iter;
@@ -908,7 +908,7 @@ diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
      // into an RGBA8 image.
 diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
 --- a/src/filter/jpx.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jpx.rs	2026-12-23 00:10:08.806604258 +0000
++++ b/src/filter/jpx.rs	2026-12-23 00:55:23.824690833 +0000
 @@ -18,6 +18,26 @@
      }
  }
@@ -950,7 +950,7 @@ diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
      let (mut data, mut alpha) = if !has_alpha {
 diff -ruN a/src/filter/lzw_flate.rs b/src/filter/lzw_flate.rs
 --- a/src/filter/lzw_flate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lzw_flate.rs	2026-12-23 00:10:08.806625625 +0000
++++ b/src/filter/lzw_flate.rs	2026-12-23 00:55:23.824860146 +0000
 @@ -7,54 +7,75 @@
  pub(crate) mod flate {
      use super::*;
@@ -1254,7 +1254,7 @@ diff -ruN a/src/filter/lzw_flate.rs b/src/filter/lzw_flate.rs
      
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-12-23 00:10:08.806657302 +0000
++++ b/src/filter/mod.rs	2026-12-23 00:55:23.825073977 +0000
 @@ -13,6 +13,7 @@
  mod lzw_flate;
  mod run_length;
@@ -1316,7 +1316,7 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
                  ccitt::decode(data, params, image_params).ok_or(DecodeFailure::ImageDecode)
 diff -ruN a/src/filter/run_length.rs b/src/filter/run_length.rs
 --- a/src/filter/run_length.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/run_length.rs	2026-12-23 00:10:08.806675522 +0000
++++ b/src/filter/run_length.rs	2026-12-23 00:55:23.825197012 +0000
 @@ -1,13 +1,28 @@
 +use crate::limits::Room;
 +use crate::object::stream::DecodeFailure;
@@ -1381,7 +1381,7 @@ diff -ruN a/src/filter/run_length.rs b/src/filter/run_length.rs
      }
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-23 00:10:08.806693027 +0000
++++ b/src/lib.rs	2026-12-23 00:55:23.825313320 +0000
 @@ -93,6 +93,7 @@
  
  pub mod content;
@@ -1407,7 +1407,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +pub const MAX_NESTING: u32 = 256;
 diff -ruN a/src/limits.rs b/src/limits.rs
 --- a/src/limits.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/limits.rs	2026-12-23 00:10:08.806748571 +0000
++++ b/src/limits.rs	2026-12-23 00:55:23.825447951 +0000
 @@ -0,0 +1,218 @@
 +//! What reading one untrusted file may take (Folio #376, #382; see
 +//! FOLIO.md).
@@ -1629,7 +1629,7 @@ diff -ruN a/src/limits.rs b/src/limits.rs
 +}
 diff -ruN a/src/math.rs b/src/math.rs
 --- a/src/math.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/math.rs	2026-12-23 00:10:08.806794450 +0000
++++ b/src/math.rs	2026-12-23 00:55:23.825843905 +0000
 @@ -40,11 +40,8 @@
  
  #[inline(always)]
@@ -1646,7 +1646,7 @@ diff -ruN a/src/math.rs b/src/math.rs
          let mut base = x;
 diff -ruN a/src/object/array.rs b/src/object/array.rs
 --- a/src/object/array.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/array.rs	2026-12-23 00:10:08.806860663 +0000
++++ b/src/object/array.rs	2026-12-23 00:55:23.826201171 +0000
 @@ -48,6 +48,11 @@
          FlexArrayIter::new(self.data, &self.ctx)
      }
@@ -1753,7 +1753,7 @@ diff -ruN a/src/object/array.rs b/src/object/array.rs
  
 diff -ruN a/src/object/dict.rs b/src/object/dict.rs
 --- a/src/object/dict.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/dict.rs	2026-12-23 00:10:08.806930001 +0000
++++ b/src/object/dict.rs	2026-12-23 00:55:23.826853955 +0000
 @@ -83,9 +83,7 @@
  
      /// Get the object reference linked to a key.
@@ -1857,7 +1857,7 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
  ) -> Option<&'a [u8]>
 diff -ruN a/src/object/mod.rs b/src/object/mod.rs
 --- a/src/object/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/mod.rs	2026-12-23 00:10:08.806975507 +0000
++++ b/src/object/mod.rs	2026-12-23 00:55:23.827168524 +0000
 @@ -189,13 +189,19 @@
              b'<' => match r.peek_bytes(2)? {
                  b"<<" => {
@@ -1882,7 +1882,7 @@ diff -ruN a/src/object/mod.rs b/src/object/mod.rs
                      }
 diff -ruN a/src/object/stream.rs b/src/object/stream.rs
 --- a/src/object/stream.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/stream.rs	2026-12-23 00:10:08.807088930 +0000
++++ b/src/object/stream.rs	2026-12-23 00:55:23.827825302 +0000
 @@ -2,6 +2,7 @@
  
  use crate::crypto::DecryptionTarget;
@@ -2023,7 +2023,7 @@ diff -ruN a/src/object/stream.rs b/src/object/stream.rs
  
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-23 00:10:08.807157106 +0000
++++ b/src/page.rs	2026-12-23 00:55:23.828334416 +0000
 @@ -18,6 +18,12 @@
  use alloc::vec::Vec;
  use core::ops::Deref;
@@ -2114,7 +2114,7 @@ diff -ruN a/src/page.rs b/src/page.rs
                          collected.push(b' ');
 diff -ruN a/src/pdf.rs b/src/pdf.rs
 --- a/src/pdf.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/pdf.rs	2026-12-23 00:10:08.807179146 +0000
++++ b/src/pdf.rs	2026-12-23 00:55:23.828448046 +0000
 @@ -1,6 +1,7 @@
  //! The starting point for reading PDF files.
  
@@ -2171,7 +2171,7 @@ diff -ruN a/src/pdf.rs b/src/pdf.rs
              },
 diff -ruN a/src/reader.rs b/src/reader.rs
 --- a/src/reader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/reader.rs	2026-12-23 00:10:08.807197912 +0000
++++ b/src/reader.rs	2026-12-23 00:55:23.828566679 +0000
 @@ -34,7 +34,7 @@
          let old_offset = self.offset;
  
@@ -2192,7 +2192,7 @@ diff -ruN a/src/reader.rs b/src/reader.rs
  
 diff -ruN a/src/xref.rs b/src/xref.rs
 --- a/src/xref.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/xref.rs	2026-12-23 00:10:08.807288536 +0000
++++ b/src/xref.rs	2026-12-23 00:55:23.829139211 +0000
 @@ -1,14 +1,15 @@
  //! Reading and querying the xref table of a PDF file.
  

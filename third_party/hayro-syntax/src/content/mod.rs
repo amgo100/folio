@@ -99,7 +99,7 @@ const MAX_LOOK_AHEAD: u32 = 8;
 
 /// What reading an operator or a dictionary in that search counts as, in
 /// bytes, besides its own (Folio).
-const LOOK_COST: u64 = 256;
+const LOOK_COST: u64 = 4096;
 
 /// Searches of a content stream from ever later offsets, each of which reads
 /// a byte only once (Folio).
