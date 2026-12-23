@@ -681,10 +681,19 @@ pub(super) fn take(
         let mut vertical = place
             .zip(note.anchor.and_then(|anchor| paragraphs.get(&anchor)))
             .filter(|(place, paragraph)| place.page == paragraph.page)
-            .map_or(Position::Offset(Relative::Line, 0), |(place, paragraph)| {
+            .map(|(place, paragraph)| {
                 let top = cx.notes.tops.get(&note.provenance);
                 let top = paragraph.at.y + top.copied().unwrap_or(Abs::zero());
                 Position::Offset(Relative::Paragraph, emu(place.at.y - top))
+            })
+            // A paragraph that began on an earlier page: as far from the
+            // top of its anchor's line as layout sets it (D-965-4).
+            .unwrap_or_else(|| {
+                let line = set
+                    .and_then(|set| set.line)
+                    .filter(|_| !set.is_some_and(|s| s.moved));
+                let from = place.zip(line).map(|(place, line)| place.at.y - line);
+                Position::Offset(Relative::Line, from.map_or(0, emu))
             });
         // A note layout sets on another page than its anchor's line,
         // moved on from a full column (SPEC §7.6), goes to a paragraph that
@@ -848,6 +857,9 @@ struct NotePlace {
     moved: bool,
     /// The paragraphs of the text stage that start on its page, in order.
     starting: Vec<usize>,
+    /// The top of its anchor's line, where the paragraph began on an
+    /// earlier page ([`anchor_line`]).
+    line: Option<Abs>,
 }
 
 /// What layout says of a build's margin notes.
@@ -905,6 +917,46 @@ fn anchor_page(
         .map_or(Some(first), |(page, _)| Some(*page))
 }
 
+/// The top of the line of text that anchors `note` on page `page`, from the
+/// top of the page's body, where the paragraph began on an earlier page:
+/// its box there starts with the first of its lines on the page, and they
+/// are as far apart as the build's lines. As a paragraph's box does, it
+/// starts with half of its `leading`, which the first line on a page drops.
+/// `None` where layout broke it at another width, sets it in a container,
+/// or sets its lines on a baseline grid.
+fn anchor_line(
+    pages: &folio_core::layout::Pages,
+    leading: Abs,
+    lines: Option<&folio_core::layout::Lines>,
+    note: &Note,
+    page: usize,
+) -> Option<Abs> {
+    let (paragraph, offset) = note.paragraph?;
+    let on = |page: usize| {
+        let lines = pages.pages[page].lines.iter();
+        lines.filter(|l| l.paragraph == paragraph).map(|l| l.line)
+    };
+    let broken = lines?.paragraphs.get(paragraph)?;
+    let count: usize = (0..pages.pages.len()).map(|p| on(p).count()).sum();
+    let elsewhere = pages.pages.iter().any(|p| p.rebroken.contains(&paragraph));
+    let on_page = &pages.pages[page];
+    if count != broken.lines.len()
+        || elsewhere
+        || on_page.contained.contains(&paragraph)
+        || on_page.master.grid.is_some()
+    {
+        return None;
+    }
+    let first = on(page).next()?;
+    let line = broken.lines.iter().position(|l| offset < l.range.end)?;
+    if !on(page).any(|l| l == line) {
+        return None;
+    }
+    let boxed = super::drawing::place_on(pages, page, note.anchor?)?;
+    let top = |line: usize| broken.lines[line].baseline - broken.lines[line].ascent;
+    Some(boxed.at.y + top(line) - top(first) - leading / 2.0)
+}
+
 /// The places layout gives margin notes, and the places of the
 /// paragraphs that anchor them and of those that start their pages, of
 /// the paragraphs not `shared` with others (by how many share each
@@ -938,6 +990,12 @@ fn places(
         .filter_map(|n| n.anchor)
         .filter_map(|anchor| Some((anchor, *found.get(&anchor)?)))
         .collect();
+    let leading = |n: &Note| {
+        let paragraph = n
+            .paragraph
+            .and_then(|(p, _)| cx.collected.paragraphs.get(p));
+        paragraph.map_or(Abs::zero(), |p| super::styles::leading(cx.props, &p.style))
+    };
     let notes = boxes
         .iter()
         .filter_map(|n| {
@@ -971,6 +1029,7 @@ fn places(
                     enters,
                     moved,
                     starting,
+                    line: anchor_line(pages, leading(n), lines.as_ref(), n, place.page),
                 },
             ))
         })
@@ -1002,7 +1061,7 @@ fn places(
 }
 
 /// Whether the document's left-hand pages mirror its right-hand ones.
-fn mirrored(cx: &Cx<'_>) -> bool {
+pub(super) fn mirrored(cx: &Cx<'_>) -> bool {
     let Some(styled) = folio_core::pipeline::step_styled(cx.db, cx.build) else {
         return false;
     };

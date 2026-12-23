@@ -81,6 +81,27 @@ pub struct JsBuilt {
     /// The export report of a DOCX or PPTX build that wrote its file, as
     /// a JSON object (`items` and a deck's `coverage`), or `null`.
     pub report: Option<String>,
+    /// Every file the build read, or tried to read (API 0.2.52, #1826).
+    pub files: Vec<JsReadFile>,
+}
+
+/// A file a build read, or tried to read (`host::ReadFile`).
+#[napi(object, js_name = "ReadFile")]
+pub struct JsReadFile {
+    /// Its path in the project.
+    pub path: String,
+    /// What it was read as: `content`, `stylesheet`, `data`, `image` or
+    /// `template`, a Word or PowerPoint template.
+    pub kind: String,
+}
+
+impl From<host::ReadFile> for JsReadFile {
+    fn from(file: host::ReadFile) -> Self {
+        Self {
+            path: file.path,
+            kind: file.kind.to_owned(),
+        }
+    }
 }
 
 impl From<host::Built> for JsBuilt {
@@ -93,6 +114,7 @@ impl From<host::Built> for JsBuilt {
             has_errors: built.has_errors,
             diagnostics: built.diagnostics,
             report: built.report,
+            files: built.files.into_iter().map(JsReadFile::from).collect(),
         }
     }
 }

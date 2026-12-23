@@ -212,6 +212,13 @@ fn checks() -> Vec<(&'static str, Ends)> {
          #assert(not (a < b))\n#assert(calc.max(a, b) == a)\n#let s = (a, b).sorted()\n",
         Ends::Fine,
     ));
+    // A string that a closure captured and a field's sum then copies: the
+    // evaluation keeps the copies it read within the limit (#1838).
+    out.push((
+        "#let d = (x: \"x\" * 1000000)\n\
+         #for i in range(500) { let c() = d; d.x += \"y\" }\n",
+        Ends::Fine,
+    ));
     out
 }
 

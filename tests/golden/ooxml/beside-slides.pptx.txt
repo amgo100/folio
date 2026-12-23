@@ -17,6 +17,10 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide3.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide4.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide5.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide6.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide7.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide8.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide9.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml" PartName="/ppt/tableStyles.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -37,6 +41,10 @@
     <p:sldId id="258" r:id="rId4"/>
     <p:sldId id="259" r:id="rId5"/>
     <p:sldId id="260" r:id="rId6"/>
+    <p:sldId id="261" r:id="rId7"/>
+    <p:sldId id="262" r:id="rId8"/>
+    <p:sldId id="263" r:id="rId9"/>
+    <p:sldId id="264" r:id="rId10"/>
   </p:sldIdLst>
   <p:sldSz cx="9144000" cy="5143500"/>
   <p:notesSz cx="6858000" cy="9144000"/>
@@ -50,8 +58,12 @@
   <Relationship Id="rId4" Target="slides/slide3.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
   <Relationship Id="rId5" Target="slides/slide4.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
   <Relationship Id="rId6" Target="slides/slide5.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
-  <Relationship Id="rId7" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId8" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
+  <Relationship Id="rId7" Target="slides/slide6.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId8" Target="slides/slide7.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId9" Target="slides/slide8.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId10" Target="slides/slide9.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId11" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId12" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -284,7 +296,7 @@
       </a:lvl9pPr>
     </p:titleStyle>
     <p:bodyStyle>
-      <a:lvl1pPr algn="l" indent="-228600" marL="228600">
+      <a:lvl1pPr algn="l" indent="-342900" marL="685800">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -299,7 +311,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl1pPr>
-      <a:lvl2pPr algn="l" indent="-228600" marL="685800">
+      <a:lvl2pPr algn="l" indent="-342900" marL="1371600">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -314,7 +326,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl2pPr>
-      <a:lvl3pPr algn="l" indent="-228600" marL="1143000">
+      <a:lvl3pPr algn="l" indent="-342900" marL="2057400">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -329,7 +341,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl3pPr>
-      <a:lvl4pPr algn="l" indent="-228600" marL="1600200">
+      <a:lvl4pPr algn="l" indent="-342900" marL="2743200">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -344,7 +356,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl4pPr>
-      <a:lvl5pPr algn="l" indent="-228600" marL="2057400">
+      <a:lvl5pPr algn="l" indent="-342900" marL="3429000">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -359,7 +371,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl5pPr>
-      <a:lvl6pPr algn="l" indent="-228600" marL="2514600">
+      <a:lvl6pPr algn="l" indent="-342900" marL="4114800">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -374,7 +386,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl6pPr>
-      <a:lvl7pPr algn="l" indent="-228600" marL="2971800">
+      <a:lvl7pPr algn="l" indent="-342900" marL="4800600">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -389,7 +401,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl7pPr>
-      <a:lvl8pPr algn="l" indent="-228600" marL="3429000">
+      <a:lvl8pPr algn="l" indent="-342900" marL="5486400">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -404,7 +416,7 @@
           <a:cs typeface="+mn-cs"/>
         </a:defRPr>
       </a:lvl8pPr>
-      <a:lvl9pPr algn="l" indent="-228600" marL="3886200">
+      <a:lvl9pPr algn="l" indent="-342900" marL="6172200">
         <a:spcBef>
           <a:spcPts val="2070"/>
         </a:spcBef>
@@ -1041,8 +1053,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="457200" y="2719060"/>
-            <a:ext cx="8229600" cy="2012960"/>
+            <a:off x="365760" y="1270022"/>
+            <a:ext cx="8321040" cy="3461998"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1052,16 +1064,29 @@
           <a:lstStyle/>
           <a:p>
             <a:pPr algn="ctr" indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="14733"/>
+              </a:lnSpc>
               <a:buNone/>
             </a:pPr>
             <a:r>
+              <a:rPr lang="en-GB" spc="25470"/>
+              <a:t> </a:t>
+            </a:r>
+            <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>The lamp is dim.</a:t>
+              <a:t> The lamp is dim.</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr algn="ctr" indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="3638"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="0"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -1072,8 +1097,11 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="3638"/>
+              </a:lnSpc>
               <a:spcBef>
-                <a:spcPts val="2970"/>
+                <a:spcPts val="1800"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -1133,6 +1161,177 @@
 == ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 8100 bytes, sha256 ccb1142a7cff0be4bb803b0f4e46adc2a377b36c359713accf24d618aafe64be
 == ppt/slides/slide3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="2520"/>
+              <a:t>A picture at its own size</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="2520"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="365760" y="1075712"/>
+            <a:ext cx="8321040" cy="3656308"/>
+          </a:xfrm>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="10773"/>
+              </a:lnSpc>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB" spc="17550"/>
+              <a:t> </a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> It is a transverse wave.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr>
+              <a:lnSpc>
+                <a:spcPts val="9198"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="506"/>
+              </a:spcBef>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB" spc="14400"/>
+              <a:t> </a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> It is a series circuit.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="A sine wave over one and a half wavelengths" id="4" name="Picture 3"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
+          <p:nvPr/>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2"/>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="457200" y="1004560"/>
+            <a:ext cx="2286000" cy="1143000"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="A cell, a resistor and a lamp in series" id="5" name="Picture 4"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
+          <p:nvPr/>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId3">
+            <a:extLst>
+              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId4"/>
+              </a:ext>
+            </a:extLst>
+          </a:blip>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="1143000" y="2487031"/>
+            <a:ext cx="1885950" cy="942975"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sld>
+== ppt/slides/_rels/slide3.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== ppt/slides/slide4.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <p:cSld>
@@ -1259,13 +1458,13 @@
     <a:masterClrMapping/>
   </p:clrMapOvr>
 </p:sld>
-== ppt/slides/_rels/slide3.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/slides/_rels/slide4.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
   <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
-== ppt/slides/slide4.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/slides/slide5.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <p:cSld>
@@ -1470,7 +1669,7 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="4122000" y="1649440"/>
+            <a:off x="4365421" y="1649440"/>
             <a:ext cx="413158" cy="206579"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
@@ -1529,7 +1728,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marR="6974630"/>
                 </a:tc>
               </a:tr>
               <a:tr h="343039">
@@ -1562,7 +1761,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marR="6974630"/>
                 </a:tc>
               </a:tr>
             </a:tbl>
@@ -1575,13 +1774,13 @@
     <a:masterClrMapping/>
   </p:clrMapOvr>
 </p:sld>
-== ppt/slides/_rels/slide4.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/slides/_rels/slide5.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
   <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
-== ppt/slides/slide5.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/slides/slide6.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <p:cSld>
@@ -1855,12 +2054,555 @@
     </p:bldLst>
   </p:timing>
 </p:sld>
-== ppt/slides/_rels/slide5.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/slides/_rels/slide6.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
   <Relationship Id="rId2" Target="../media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId3" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== ppt/slides/slide7.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="2520"/>
+              <a:t>Between paragraphs</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="2520"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="457200" y="988378"/>
+            <a:ext cx="8229600" cy="3743642"/>
+          </a:xfrm>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit fontScale="95000" lnSpcReduction="10000"/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Look at the wave:</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="9060"/>
+              </a:spcBef>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Its shape repeats.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr>
+              <a:spcBef>
+                <a:spcPts val="1970"/>
+              </a:spcBef>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>a transverse wave</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr>
+              <a:spcBef>
+                <a:spcPts val="8288"/>
+              </a:spcBef>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>a longitudinal wave</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="A sine wave over one and a half wavelengths" id="4" name="Picture 3"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
+          <p:nvPr/>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2"/>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="457200" y="1580860"/>
+            <a:ext cx="1080000" cy="540000"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="A sine wave over one and a half wavelengths" id="5" name="Picture 4"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
+          <p:nvPr/>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2"/>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="1143000" y="3513492"/>
+            <a:ext cx="1080000" cy="540000"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sld>
+== ppt/slides/_rels/slide7.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== ppt/slides/slide8.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="2520"/>
+              <a:t>A caption between paragraphs</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="2520"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="457200" y="988378"/>
+            <a:ext cx="8229600" cy="3743642"/>
+          </a:xfrm>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>The wave starts at a trough:</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr algn="ctr" indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="11377"/>
+              </a:spcBef>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Three halves of a wave</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="2970"/>
+              </a:spcBef>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Count the crests.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="A sine wave over one and a half wavelengths" id="4" name="Picture 3"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
+          <p:nvPr/>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2"/>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="3852000" y="1695160"/>
+            <a:ext cx="1440000" cy="720000"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sld>
+== ppt/slides/_rels/slide8.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== ppt/slides/slide9.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="2520"/>
+              <a:t>Pictures in a table</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="2520"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="457200" y="3307090"/>
+            <a:ext cx="8229600" cy="1424930"/>
+          </a:xfrm>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr algn="ctr" indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Two kinds of wave</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:graphicFrame>
+        <p:nvGraphicFramePr>
+          <p:cNvPr id="4" name="Table 3"/>
+          <p:cNvGraphicFramePr>
+            <a:graphicFrameLocks noGrp="1"/>
+          </p:cNvGraphicFramePr>
+          <p:nvPr/>
+        </p:nvGraphicFramePr>
+        <p:xfrm>
+          <a:off x="457200" y="998845"/>
+          <a:ext cx="8229600" cy="2021531"/>
+        </p:xfrm>
+        <a:graphic>
+          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+            <a:tbl>
+              <a:tblPr bandRow="1" firstRow="0">
+                <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
+              </a:tblPr>
+              <a:tblGrid>
+                <a:gridCol w="4114800"/>
+                <a:gridCol w="4114800"/>
+              </a:tblGrid>
+              <a:tr h="2021531">
+                <a:tc>
+                  <a:txBody>
+                    <a:bodyPr/>
+                    <a:lstStyle/>
+                    <a:p>
+                      <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:buNone/>
+                      </a:pPr>
+                      <a:r>
+                        <a:rPr lang="en-GB" sz="1800">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="+mn-lt"/>
+                          <a:ea typeface="+mn-ea"/>
+                          <a:cs typeface="+mn-cs"/>
+                        </a:rPr>
+                        <a:t>Along a rope</a:t>
+                      </a:r>
+                      <a:endParaRPr lang="en-GB" sz="1800">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="+mn-lt"/>
+                        <a:ea typeface="+mn-ea"/>
+                        <a:cs typeface="+mn-cs"/>
+                      </a:endParaRPr>
+                    </a:p>
+                    <a:p>
+                      <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:spcBef>
+                          <a:spcPts val="9060"/>
+                        </a:spcBef>
+                        <a:buNone/>
+                      </a:pPr>
+                      <a:r>
+                        <a:rPr lang="en-GB" sz="1800">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="+mn-lt"/>
+                          <a:ea typeface="+mn-ea"/>
+                          <a:cs typeface="+mn-cs"/>
+                        </a:rPr>
+                        <a:t>is transverse.</a:t>
+                      </a:r>
+                      <a:endParaRPr lang="en-GB" sz="1800">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="+mn-lt"/>
+                        <a:ea typeface="+mn-ea"/>
+                        <a:cs typeface="+mn-cs"/>
+                      </a:endParaRPr>
+                    </a:p>
+                  </a:txBody>
+                  <a:tcPr marT="160983"/>
+                </a:tc>
+                <a:tc>
+                  <a:txBody>
+                    <a:bodyPr/>
+                    <a:lstStyle/>
+                    <a:p>
+                      <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:buNone/>
+                      </a:pPr>
+                      <a:r>
+                        <a:rPr lang="en-GB" sz="1800">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="+mn-lt"/>
+                          <a:ea typeface="+mn-ea"/>
+                          <a:cs typeface="+mn-cs"/>
+                        </a:rPr>
+                        <a:t>Sound in air is longitudinal.</a:t>
+                      </a:r>
+                      <a:endParaRPr lang="en-GB" sz="1800">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="+mn-lt"/>
+                        <a:ea typeface="+mn-ea"/>
+                        <a:cs typeface="+mn-cs"/>
+                      </a:endParaRPr>
+                    </a:p>
+                  </a:txBody>
+                  <a:tcPr/>
+                </a:tc>
+              </a:tr>
+            </a:tbl>
+          </a:graphicData>
+        </a:graphic>
+      </p:graphicFrame>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="A sine wave over one and a half wavelengths" id="5" name="Picture 4"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
+          <p:nvPr/>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2"/>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="1974600" y="1716750"/>
+            <a:ext cx="1080000" cy="540000"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sld>
+== ppt/slides/_rels/slide9.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

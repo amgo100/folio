@@ -592,6 +592,19 @@ fn a_full_slide_makes_the_box_smaller() {
     assert_eq!(words, same);
 }
 
+/// In Word the box is level with its line by its `align-point`, as a picture.
+#[test]
+fn a_box_in_a_line_keeps_its_alignment_point() {
+    let main = "Press #image(\"a.png\", alt: \"switch\", width: 60pt) now.\n";
+    let position = |sheet: &str| {
+        let xml = part(&world(main, sheet), Target::Docx, DOCUMENT);
+        assert!(xml.contains("missing image"), "{xml}");
+        xml.contains("<w:position w:val=\"-")
+    };
+    assert!(!position(""));
+    assert!(position("image { align-point: center; }"));
+}
+
 /// An answer that a paper only measures is not in its file, nor is the text
 /// of a missing image in it.
 #[test]

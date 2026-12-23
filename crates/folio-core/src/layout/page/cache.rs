@@ -88,6 +88,8 @@ pub(super) struct Entry {
     /// figure that reaches into the body. A page that does not is found
     /// on either side, so that a mirrored page keeps its body (§2.3).
     sided: Option<(bool, bool)>,
+    /// Whether it ends its spread ([`PageRequest::ends_spread`]).
+    ends_spread: bool,
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
@@ -228,7 +230,9 @@ impl PageCache {
         let (out, run, read, at_break) = layout_page(page);
         let out = Arc::new(out);
         let n = flow.items.len();
-        let stop = run.leaves.get(read).map_or(n, |leaf| leaf.item + 1);
+        // With what earlier attempts at the page read.
+        let (before, past) = run.before;
+        let stop = (run.leaves.get(read)).map_or(n, |leaf| before.max(leaf.item + 1));
         let views = container_views(&run.leaves, &run.dropped, state.item, stop);
         let reserves = page.reserve.map(|f| {
             run.leaves[..read]
@@ -253,16 +257,14 @@ impl PageCache {
             grid: page.grid,
             note_grid: page.note_grid,
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
+            ends_spread: page.ends_spread,
             body: page.body,
             align: page.align,
             area_tops: page.area_tops.clone(),
             at_break: at_break && stop > state.item && breaks_before(&flow.items[stop - 1]),
             items: flow.items[state.item..stop].to_vec(),
             views,
-            end: run
-                .leaves
-                .get(read)
-                .is_none()
+            end: (past || run.leaves.get(read).is_none())
                 .then(|| (flow.end.clone(), flow.floats.clone(), flow.beside.clone())),
             reserves,
             out: out.clone(),
@@ -373,6 +375,7 @@ impl Entry {
             || self.margin != page.margin
             || self.margin_gap != page.margin_gap
             || self.margin_outer != page.margin_outer
+            || self.ends_spread != page.ends_spread
             || self.grid != page.grid
             || self.align != page.align
             || self.area_tops != page.area_tops
@@ -499,6 +502,7 @@ fn same_within(a: &Item, b: &Item, view: ContainerRead) -> bool {
         && a.stack == b.stack
         && a.inside == b.inside
         && a.floats == b.floats
+        && a.wraps == b.wraps
         && a.beside == b.beside
         && a.clears == b.clears
         && a.blank == b.blank

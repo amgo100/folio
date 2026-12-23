@@ -31,7 +31,7 @@
 //! interface. Nothing here reads a clock or depends on hash order (SPEC
 //! §2.4).
 
-mod accent;
+pub(crate) mod accent;
 pub(crate) mod alphabet;
 mod enclose;
 mod fenced;
@@ -105,6 +105,9 @@ pub struct MathOptions {
     /// Whether an inline formula is set in display style, its fractions
     /// and large operators as tall as a display's (D-1333-1).
     pub display_style: bool,
+    /// Whether the limits of a sum stand beside its sign in display style
+    /// too, as Word and PowerPoint set them in a line (D-1333-3).
+    pub limits_beside: bool,
 }
 
 /// How a vector is set (SPEC §8.1, the `math-style` of a `math` element's
@@ -443,6 +446,8 @@ pub(crate) struct Ctx {
     /// The font size of the text around the formula, in points.
     pub base: f64,
     pub leading: f64,
+    /// Whether a sum's limits stand beside it ([`MathOptions`]).
+    pub limits_beside: bool,
     id: FontId,
     fill: Paint,
     vector: VectorStyle,
@@ -455,6 +460,7 @@ impl Ctx {
         Self {
             font: options.font.clone(),
             base: options.size.to_pt(),
+            limits_beside: options.limits_beside,
             leading: options.leading.to_pt(),
             id: options.font.id(),
             fill: options.fill.clone(),
@@ -1098,7 +1104,7 @@ fn spacing(l: &mut Prepared, r: &mut Prepared, script: bool) {
 /// spaces of Unicode at their widths, a thin or narrow no-break space as
 /// TeX's thin space, a medium mathematical space as its medium one, and
 /// other spaces as a word space.
-fn space_width(c: char) -> f64 {
+pub(crate) fn space_width(c: char) -> f64 {
     match c {
         '\u{2001}' | '\u{2003}' | '\u{3000}' => 1.0,
         '\u{2000}' | '\u{2002}' => 0.5,

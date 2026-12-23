@@ -156,6 +156,7 @@ fn compile(world: &World, key: &BuildKey) -> HostResult<Built> {
         key,
         compiled.output.map(|b| b.to_vec()),
         &compiled.diagnostics,
+        &compiled.files,
     ))
 }
 

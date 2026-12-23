@@ -79,6 +79,7 @@ mod reference;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
@@ -103,10 +104,11 @@ use crate::model::collected;
 use crate::model::listed::{self, LIST_VALUE};
 use crate::model::{document, schema};
 use crate::style::{
-    Child, ComputedStyle, PropId, Properties, Styled, StyledNode, content_elements, styled_children,
+    Child, ComputedStyle, Languages, PropId, Properties, Styled, StyledNode, TextPlace,
+    content_elements, languages, styled_children,
 };
 use crate::variants::collect::{Link, Numbered};
-use crate::variants::select::{Measure, Space};
+use crate::variants::select::{Measure, Space, WithheldTitle};
 
 /// The no-break space between a word and its number, and after a marker,
 /// so that neither is left alone at the end of a line.
@@ -266,6 +268,9 @@ pub struct Resolution {
     /// What entries of lists show that a layout pass may change, whose text
     /// is written again with the pages ([`Resolution::set_pages`]).
     paged_values: EcoVec<PagedValue>,
+    /// The quotation marks of the build's texts, where text is written again
+    /// with the pages.
+    languages: Option<Arc<Languages>>,
     index: Index,
 }
 
@@ -330,6 +335,7 @@ impl PartialEq for Resolution {
             && self.reference_elements == other.reference_elements
             && self.nested == other.nested
             && self.paged_values == other.paged_values
+            && self.languages == other.languages
     }
 }
 
@@ -352,6 +358,7 @@ impl Hash for Resolution {
         self.reference_elements.hash(state);
         self.nested.hash(state);
         self.paged_values.hash(state);
+        self.languages.hash(state);
     }
 }
 
@@ -367,8 +374,17 @@ struct PagedValue {
 enum PagedSource {
     /// The number of a footnote, which its page may give.
     Counter(Location),
-    /// Content that holds references, whose text may give a page.
-    Content(Content, NumberFormat),
+    /// Content of a field of an element that holds references, whose text
+    /// may give a page.
+    Content(Content, NumberFormat, Location, EcoString),
+}
+
+/// The quotation marks at a place, of the languages a resolution keeps.
+fn written_quotes(languages: &Option<Arc<Languages>>, at: &TextPlace<'_>) -> folio_text::Quotes {
+    match languages {
+        Some(languages) => languages.quotes(at),
+        None => Lang::english().quotes(),
+    }
 }
 
 /// Text as the pieces of a value; none for empty text.
@@ -551,13 +567,14 @@ impl Resolution {
                 PagedSource::Counter(target) => {
                     text_pieces(self.counter_text(*target).unwrap_or_default())
                 }
-                PagedSource::Content(content, number) => {
+                PagedSource::Content(content, number, location, field) => {
                     let shown = |element: &Element| shown_text(self, element);
                     let reader = query::TitleReader {
                         shown: &shown,
                         number: *number,
+                        quotes: &|at| written_quotes(&self.languages, at),
                     };
-                    query::read(content.nodes(), &reader)
+                    query::read(content.nodes(), &TextPlace::new(*location, field), &reader)
                         .pieces
                         .into_iter()
                         .collect()
@@ -591,7 +608,9 @@ impl Resolution {
             .collect();
         let mut nested = std::mem::take(&mut self.nested);
         for n in nested.make_mut().iter_mut().rev() {
-            let (text, _) = supplement_text(&n.content, n.format, &texts, self);
+            let at = self.references[n.index].location;
+            let quotes = |at: &TextPlace<'_>| written_quotes(&self.languages, at);
+            let (text, _) = supplement_text(&n.content, at, n.format, &texts, self, &quotes);
             if text == n.text {
                 continue;
             }
@@ -925,6 +944,9 @@ fn resolve_with(
     walk.out.reindex();
     walk.queries(root, &styled.root);
     let mut out = walk.out;
+    if !out.nested.is_empty() || !out.paged_values.is_empty() {
+        out.languages = Some(Arc::new(languages(db, build).clone()));
+    }
     out.reindex();
     if moved {
         out.number_footnotes(&PageNumbers::default());
@@ -1518,7 +1540,15 @@ impl Walk<'_> {
             kept || role == crate::text::LayoutRole::Float || element.kind == ElementKind::Float;
         self.in_float += usize::from(float);
         self.held += usize::from(holds);
+        // What a block of its template measures is counted before the
+        // fields after it (D-880-1).
+        let mut kept = self.kept_nodes(element.location, node);
         for (child, child_node) in styled_children(element, node) {
+            let field = match child {
+                Child::Element(_) => folio_component::BODY,
+                Child::Part(name, _) => name,
+            };
+            self.measured_nodes(&mut kept, Some(field));
             match child {
                 Child::Element(child) => self.element(child, child_node),
                 Child::Part(name, content) => {
@@ -1536,6 +1566,7 @@ impl Walk<'_> {
                 }
             }
         }
+        self.measured_nodes(&mut kept, None);
         self.in_float -= usize::from(float);
         self.held -= usize::from(holds);
         self.measured(element.location, None);
@@ -1545,14 +1576,55 @@ impl Walk<'_> {
         self.close_scopes(scoped);
     }
 
+    /// The blocks of an element's render template that keep a space and
+    /// measure what they place, by the location and part of each.
+    fn kept_nodes(&self, element: Location, node: &StyledNode) -> Vec<(Location, Option<Name>)> {
+        let Some(expansion) = node.template.as_ref().filter(|t| t.withheld.is_some()) else {
+            return Vec::new();
+        };
+        self.kept_blocks(element, &expansion.spaces())
+    }
+
+    fn kept_blocks(
+        &self,
+        element: Location,
+        blocks: &[crate::style::TemplateBlock],
+    ) -> Vec<(Location, Option<Name>)> {
+        let key = |block: &crate::style::TemplateBlock| {
+            let at = block.space?.location(element);
+            Some((at, Name::new(block.kind.part())))
+        };
+        let keys = blocks.iter().filter_map(key);
+        keys.filter(|key| self.spaces.contains_key(key)).collect()
+    }
+
+    /// Resolves what the blocks `kept` measure that comes before the field
+    /// `field` of their element, or all that is left with `None`, and takes
+    /// them off `kept`.
+    fn measured_nodes(&mut self, kept: &mut Vec<(Location, Option<Name>)>, field: Option<&str>) {
+        let due = |key: &(Location, Option<Name>)| {
+            let Some(Measure::Node(node)) = self.spaces.get(key).and_then(|s| s.measure.as_ref())
+            else {
+                return true;
+            };
+            field.is_none_or(|field| node.before.iter().any(|f| f == field))
+        };
+        let (now, later) = std::mem::take(kept).into_iter().partition(due);
+        *kept = later;
+        let now: Vec<_> = now;
+        for (location, part) in now {
+            self.measured(location, part);
+        }
+    }
+
     /// Resolves the content that the space of an element instance, or of
     /// its part, measures (SPEC §6.3), as where it is shown: its counters
     /// go on from those of the space, so that its markers and references
     /// have the text they would have there. The rest of the document does
     /// not count it: the counters, lists and labels are restored after
-    /// it, its footnotes are not numbered and its queries not answered,
-    /// its labels are seen only by references in measured content, and it
-    /// reports nothing.
+    /// it, its footnotes are not numbered and of its queries only those of
+    /// entries answered, its labels are seen only by references in measured
+    /// content, and it reports nothing.
     fn measured(&mut self, location: Location, part: Option<Name>) {
         // A numbering group's common tree holds the content where a
         // variant shows it, so it is counted there already.
@@ -1579,10 +1651,28 @@ impl Walk<'_> {
         let measuring = std::mem::replace(&mut self.measuring, true);
         // The space's own element was counted where it stands; only what
         // it held is walked.
-        let (content, node): (Vec<&Element>, &StyledNode) = match measure {
-            Measure::Element(shown, node) => {
+        let whole = match measure {
+            Measure::Element(shown, node) => Some((shown, node)),
+            Measure::Node(measured) => Some((&measured.element, &measured.node)),
+            Measure::Part(..) => None,
+        };
+        let (content, node): (Vec<&Element>, &StyledNode) = match (measure, whole) {
+            (_, Some((shown, node))) => {
+                let mut kept = match measure {
+                    Measure::Node(measured) => {
+                        let mut inner = Vec::new();
+                        crate::style::spaces_in(&measured.block.children, &mut inner);
+                        self.kept_blocks(shown.location, &inner)
+                    }
+                    _ => self.kept_nodes(shown.location, node),
+                };
                 let children = styled_children(shown, node);
                 for (child, child_node) in children {
+                    let field = match child {
+                        Child::Element(_) => folio_component::BODY,
+                        Child::Part(name, _) => name,
+                    };
+                    self.measured_nodes(&mut kept, Some(field));
                     match child {
                         Child::Element(child) => self.element(child, child_node),
                         Child::Part(name, content) => {
@@ -1596,9 +1686,11 @@ impl Walk<'_> {
                         }
                     }
                 }
+                self.measured_nodes(&mut kept, None);
                 (Vec::new(), node)
             }
-            Measure::Part(content, node) => (content_elements(content).collect(), node),
+            (Measure::Part(content, node), _) => (content_elements(content).collect(), node),
+            _ => return,
         };
         let mut kids = StyledChildren::new(node);
         for child in content {
@@ -1612,8 +1704,17 @@ impl Walk<'_> {
         self.out.labels.truncate(labels);
         self.out.footnotes.truncate(footnotes);
         // Its queries are not answered: their text is left out of what
-        // layout measures.
-        self.pending_queries.truncate(queries);
+        // layout measures. But those of the entry of a list or a collection
+        // are, which read only what the entry is of, as a hidden line
+        // *Question 3(b)* takes the room of its number.
+        let measured = self.pending_queries.split_off(queries);
+        self.pending_queries
+            .extend(measured.into_iter().filter(|q| {
+                matches!(
+                    q.kind,
+                    query::Kind::Value { .. } | query::Kind::FullNumber { .. }
+                )
+            }));
         for r in &mut self.refs[refs..] {
             r.quiet = true;
         }
@@ -1863,6 +1964,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: target.clone(),
             kind,
         });
@@ -1899,6 +2001,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target,
             kind: query::Kind::Value {
                 instance,
@@ -1933,6 +2036,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: EcoString::new(),
             kind: query::Kind::FullNumber {
                 word: word.map(|(word, _)| capitalise(&word)),
@@ -1990,6 +2094,23 @@ impl Walk<'_> {
             query::ListValue::Term(word) => return (text_pieces(word.clone()), None),
             query::ListValue::Field(field) => field,
         };
+        // What the nodes of its own template hide (D-880-1).
+        let selected = crate::pipeline::select(self.db, self.build.base(self.db)).as_ref();
+        let withheld = selected.into_iter().flat_map(|s| &s.withheld);
+        for of in withheld.filter(|of| of.location == element.location) {
+            if of.fields.iter().any(|name| name.as_str() == field.as_str()) {
+                return Default::default();
+            }
+            let title = match written.field("caption") {
+                Some(Value::Content(_)) => "caption",
+                _ => folio_component::BODY,
+            };
+            if let WithheldTitle::Replaced(text) = &of.title
+                && field == title
+            {
+                return (text_pieces(text.clone()), None);
+            }
+        }
         let project = self.build.project(self.db);
         let value = match element.field(field) {
             Some(value) => value.clone(),
@@ -2042,9 +2163,11 @@ impl Walk<'_> {
             let shown = |element: &Element| shown_text(&self.out, element);
             query::read(
                 content.nodes(),
+                &TextPlace::new(element.location, field),
                 &query::TitleReader {
                     shown: &shown,
                     number,
+                    quotes: &|at| languages(self.db, self.build).quotes(at),
                 },
             )
         };
@@ -2054,8 +2177,9 @@ impl Walk<'_> {
                 query::image_without_alt(image),
             );
         }
-        let paged =
-            query::holds_reference(content).then(|| PagedSource::Content(content.clone(), number));
+        let paged = query::holds_reference(content).then(|| {
+            PagedSource::Content(content.clone(), number, element.location, field.clone())
+        });
         (title.pieces.into_iter().collect(), paged)
     }
 
@@ -2076,6 +2200,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: element.name.to_string().into(),
             kind: query::Kind::Aggregate {
                 namespace: namespace.clone(),
@@ -2112,6 +2237,7 @@ impl Walk<'_> {
         // Only the instances the build styled are shown, so only they are
         // listed.
         let mut shown = HashSet::new();
+        let mut stands: HashMap<Location, EcoString> = HashMap::new();
         if pending
             .iter()
             .any(|q| matches!(q.kind, query::Kind::List { .. }))
@@ -2135,8 +2261,28 @@ impl Walk<'_> {
                 {
                     shown.remove(&space.location);
                 }
+                // So has one whose title a node of its template withholds,
+                // unless a placeholder's text stands for it (D-880-1).
+                for of in &selected.withheld {
+                    match &of.title {
+                        WithheldTitle::Shown => {}
+                        WithheldTitle::Hidden => {
+                            shown.remove(&of.location);
+                        }
+                        WithheldTitle::Replaced(text) => {
+                            stands.insert(of.location, text.clone());
+                        }
+                    }
+                }
             }
         }
+        // What the entries of the document's lists and collections hold,
+        // which those made here add to, and whether that is too much, so
+        // that none shows anything (D-1803-1).
+        let mut size = crate::pipeline::select(self.db, self.build.base(self.db))
+            .as_ref()
+            .map_or_else(Default::default, |selected| selected.entries);
+        let mut too_long = false;
         // The instances that the entries of lists name, by their numbers in
         // the whole document, as the variant shows them.
         let wanted: HashSet<EcoString> = pending
@@ -2180,6 +2326,9 @@ impl Walk<'_> {
             else {
                 continue;
             };
+            if too_long {
+                break;
+            }
             // An instance the variant does not show has no entry but in
             // content that is only measured.
             let written = listed.get(&q.target).and_then(|list| match instance {
@@ -2188,7 +2337,9 @@ impl Walk<'_> {
             });
             let pieces = match written.and_then(|w| Some((*in_root.get(&w.location)?, *w))) {
                 Some(pair) => {
+                    let measuring = std::mem::replace(&mut self.measuring, q.quiet);
                     let (pieces, paged) = self.list_value(pair, q.span, show, *number, lang);
+                    self.measuring = measuring;
                     self.out
                         .paged_values
                         .extend(paged.map(|source| PagedValue { query: i, source }));
@@ -2196,68 +2347,90 @@ impl Walk<'_> {
                 }
                 None => EcoVec::new(),
             };
+            if !size.add(query::placed_size(&pieces)) {
+                self.report_once("entries-too-long".into(), listed::too_long(q.span));
+                too_long = true;
+            }
             values.insert(q.location, pieces);
         }
         // An outline lists what is printed, in the order it is printed in.
         let printed = crate::pipeline::selected_root(self.db, self.build).unwrap_or(root);
         let mut out = Vec::with_capacity(pending.len());
+        // The entries of each list, made once for all that are alike, and
+        // what they hold.
+        let mut lists: HashMap<_, (EcoVec<Entry>, u64)> = HashMap::new();
         for q in pending {
             let result = match &q.kind {
+                query::Kind::List { .. } if too_long => QueryResult::List(EcoVec::new()),
                 query::Kind::List { drop_stop, number } => {
-                    let resolution = &self.out;
-                    let text = |element: &Element| {
-                        values
-                            .get(&element.location)
-                            .map(|pieces| pieces_text(pieces))
-                            .or_else(|| shown_text(resolution, element))
-                    };
-                    let reader = query::TitleReader {
-                        shown: &text,
-                        number: *number,
-                    };
-                    let mut no_alt = Vec::new();
-                    let entries = query::instances(printed, &q.target)
-                        .into_iter()
-                        .filter(|element| shown.contains(&element.location))
-                        .filter_map(|element| {
-                            let marker = resolution.marker(element.location).and_then(|m| {
-                                // A marker in a part other than the caption
-                                // is not the entry's.
-                                (m.part.is_none()
-                                    || m.part.as_ref().is_some_and(|p| p.as_str() == "caption"))
-                                .then(|| m.text.clone())
-                            });
-                            let query::Title {
-                                pieces: title,
-                                no_alt: images,
-                            } = query::title(element, &reader);
-                            let title = if *drop_stop {
-                                query::drop_stop(title)
-                            } else {
-                                title
-                            };
-                            // An instance with neither, such as a figure
-                            // without a caption, has nothing to list.
-                            if marker.is_none() && title.is_empty() {
-                                return None;
-                            }
-                            no_alt.extend(images);
-                            Some(Entry {
-                                target: element.location,
-                                level: query::level(element),
-                                marker,
-                                title: title.into(),
-                                page: UNRESOLVED.into(),
+                    let key = (q.target.clone(), *drop_stop, *number);
+                    if !lists.contains_key(&key) {
+                        let resolution = &self.out;
+                        let text = |element: &Element| {
+                            values
+                                .get(&element.location)
+                                .map(|pieces| pieces_text(pieces))
+                                .or_else(|| shown_text(resolution, element))
+                        };
+                        let reader = query::TitleReader {
+                            shown: &text,
+                            number: *number,
+                            quotes: &|at| languages(self.db, self.build).quotes(at),
+                        };
+                        let mut no_alt = Vec::new();
+                        let entries: EcoVec<Entry> = query::instances(printed, &q.target)
+                            .into_iter()
+                            .filter(|element| shown.contains(&element.location))
+                            .filter_map(|element| {
+                                let marker = resolution.marker(element.location).and_then(|m| {
+                                    // A marker in a part other than the caption
+                                    // is not the entry's.
+                                    (m.part.is_none()
+                                        || m.part.as_ref().is_some_and(|p| p.as_str() == "caption"))
+                                    .then(|| m.text.clone())
+                                });
+                                let query::Title {
+                                    pieces: title,
+                                    no_alt: images,
+                                } = match stands.get(&element.location) {
+                                    Some(text) => query::Title::of_text(text),
+                                    None => query::title(element, &reader),
+                                };
+                                let title = if *drop_stop {
+                                    query::drop_stop(title)
+                                } else {
+                                    title
+                                };
+                                // An instance with neither, such as a figure
+                                // without a caption, has nothing to list.
+                                if marker.is_none() && title.is_empty() {
+                                    return None;
+                                }
+                                no_alt.extend(images);
+                                Some(Entry {
+                                    target: element.location,
+                                    level: query::level(element),
+                                    marker,
+                                    title: title.into(),
+                                    page: UNRESOLVED.into(),
+                                })
                             })
-                        })
-                        .collect();
-                    for span in no_alt {
-                        self.report_once(
-                            eco_format!("image-without-alt:{span:?}"),
-                            query::image_without_alt(span),
-                        );
+                            .collect();
+                        for span in no_alt {
+                            self.report_once(
+                                eco_format!("image-without-alt:{span:?}"),
+                                query::image_without_alt(span),
+                            );
+                        }
+                        let bytes = entries.iter().map(Entry::placed_size).sum();
+                        lists.insert(key.clone(), (entries, bytes));
                     }
-                    QueryResult::List(entries)
+                    let (entries, bytes) = &lists[&key];
+                    if !size.add(*bytes) {
+                        self.report_once("entries-too-long".into(), listed::too_long(q.span));
+                        too_long = true;
+                    }
+                    QueryResult::List(entries.clone())
                 }
                 query::Kind::Value { .. } | query::Kind::FullNumber { .. } => {
                     QueryResult::Value(values.get(&q.location).cloned().unwrap_or_default())
@@ -2306,6 +2479,16 @@ impl Walk<'_> {
                 location: q.location,
                 result,
             });
+        }
+        if too_long {
+            for query in &mut out {
+                match &mut query.result {
+                    QueryResult::List(entries) => entries.clear(),
+                    QueryResult::Value(pieces) => pieces.clear(),
+                    QueryResult::Total(_) => {}
+                }
+            }
+            self.out.paged_values = Default::default();
         }
         self.out.queries = out.into_iter().collect();
     }
@@ -2625,7 +2808,9 @@ impl Walk<'_> {
         silent: bool,
     ) -> (Reference, Option<EcoString>) {
         if let Some((content, format)) = &r.written {
-            let (text, no_alt) = supplement_text(content, *format, texts, &self.out);
+            let quotes = |at: &TextPlace<'_>| languages(self.db, self.build).quotes(at);
+            let (text, no_alt) =
+                supplement_text(content, r.location, *format, texts, &self.out, &quotes);
             r.supplement = Some(text);
             if !silent && !r.quiet {
                 for span in no_alt {
@@ -3109,13 +3294,16 @@ pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool 
 /// its text, from `texts`, a citation its text, a formula its reading, and
 /// notes and floats, which Resolve leaves out with a warning (D-350-1,
 /// D-495-1), nothing, the spaces around them making one. A number a
-/// script shows is written in `format`. Also gives the images without
+/// script shows is written in `format`, and a quotation mark as `quotes`
+/// gives those of its place, for the reference at `location`. Also gives the images without
 /// `alt` text it shows nothing for.
 fn supplement_text(
     content: &Content,
+    location: Location,
     format: NumberFormat,
     texts: &HashMap<Location, EcoString>,
     resolution: &Resolution,
+    quotes: &dyn Fn(&TextPlace<'_>) -> folio_text::Quotes,
 ) -> (EcoString, Vec<Span>) {
     let shown = |element: &Element| {
         if let Some(text) = resolution.reference_text(element) {
@@ -3131,8 +3319,10 @@ fn supplement_text(
     let reader = query::TitleReader {
         shown: &shown,
         number: format,
+        quotes,
     };
-    query::plain_title(content.nodes(), &reader)
+    let at = TextPlace::new(location, "supplement");
+    query::plain_title(content.nodes(), &at, &reader)
 }
 
 /// Whether content holds a reference, at any depth.

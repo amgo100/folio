@@ -274,6 +274,19 @@ pub struct Paragraph {
     /// positive `indent`: its marker then stands where the lines after
     /// start, as PowerPoint sets a bullet no further in than they do.
     pub hang: Option<(i64, i64)>,
+    /// The [`Self::hang`] its level has in the body placeholder's own
+    /// style ([`level_hang`]): in a placeholder, a hang that is the same is
+    /// left to the master, whose change then reaches it.
+    pub level_hang: Option<(i64, i64)>,
+}
+
+/// Where the text of a list's `level`, from 0, starts in body text of
+/// `size` hundredths of a point, and the gutter before it that holds the
+/// marker, in EMU: as Folio's base stylesheet sets lists (SPEC §5.1), each
+/// a gutter as wide as the list is indented, an em and a half.
+pub fn level_hang(level: u8, size: u32) -> (i64, i64) {
+    let gutter = i64::from(size) * crate::content::EMU_PER_PT * 3 / 200;
+    (gutter * 2 * (i64::from(level) + 1), gutter)
 }
 
 impl Paragraph {
@@ -292,6 +305,7 @@ impl Paragraph {
             inset: (0, 0),
             line_spacing: None,
             hang: None,
+            level_hang: None,
         }
     }
 }
@@ -440,6 +454,10 @@ pub struct DeckPicture {
     pub clip: Option<crate::content::PictureClip>,
 }
 
+/// How far in from a cell's left and right edges PowerPoint sets its text
+/// where the cell does not say (0.1in), in EMU.
+pub const CELL_INSET: i64 = 91_440;
+
 /// A cell of a table.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TableCell {
@@ -451,6 +469,12 @@ pub enum TableCell {
         colspan: u32,
         /// The rows it spans, at least 1.
         rowspan: u32,
+        /// How far below its top its text starts, in EMU (`marT`), where
+        /// not as far as PowerPoint's own inset.
+        top: Option<i64>,
+        /// How far in from its right edge its text ends, in EMU (`marR`),
+        /// likewise.
+        right: Option<i64>,
     },
     /// A place covered by a cell that starts to its left or above.
     Covered {
@@ -554,6 +578,10 @@ pub enum Shape {
         /// The element's backdrop (SPEC §5.3), behind its panels, at the
         /// group's frame; [`crate::shapes::coverage`] accepts it.
         backdrop: Option<Box<crate::shapes::Drawing>>,
+        /// The ruled lines of the answer space in it (SPEC §6.3), at the
+        /// group's frame, and how many of its panels, from the first, they
+        /// stand in front of; [`crate::shapes::coverage`] accepts them.
+        ruled: Option<(usize, Box<crate::shapes::Drawing>)>,
     },
 }
 
@@ -806,12 +834,16 @@ impl DeckSlide {
                     }
                 }
                 Shape::Group {
-                    panels, backdrop, ..
+                    panels,
+                    backdrop,
+                    ruled,
+                    ..
                 } => {
                     for panel in panels {
                         body(&mut panel.body, f);
                     }
-                    if let Some(drawing) = backdrop {
+                    let ruled = ruled.iter_mut().map(|(_, drawing)| drawing);
+                    for drawing in backdrop.iter_mut().chain(ruled) {
                         drawing.provenances_mut(f);
                     }
                 }
@@ -863,8 +895,12 @@ pub struct Deck {
     /// The slide master.
     pub master: Master,
     /// The layouts, in the order the master lists them. A deck without a
-    /// layout gets one, "Title and Content", with the master's frames.
+    /// layout gets one, "Title and Content", with [`Deck::frames`].
     pub layouts: Vec<Layout>,
+    /// Where the title and the body of a deck without a layout are on each
+    /// master's slides, in the order of the masters; PowerPoint's own
+    /// frames where it holds none for a master.
+    pub frames: Vec<[Frame; 2]>,
     /// The slides.
     pub slides: Vec<DeckSlide>,
     /// The title and subject of the core properties (`docProps/core.xml`),
@@ -990,6 +1026,7 @@ impl Default for Deck {
             size: (12_192_000, 6_858_000),
             master: Master::default(),
             layouts: Vec::new(),
+            frames: Vec::new(),
             slides: Vec::new(),
             metadata: Metadata::default(),
             footer: Vec::new(),
@@ -1444,23 +1481,24 @@ struct GroupShapes<'a> {
     panels: &'a [Panel],
     lines: &'a [Line],
     backdrop: Option<&'a crate::shapes::Drawing>,
+    ruled: Option<(usize, &'a crate::shapes::Drawing)>,
 }
 
 /// How many ids a shape takes beside its own: a group's panels and lines
-/// and its backdrop's shapes, a drawing's shapes.
+/// and the shapes of its backdrop and its ruled lines, a drawing's shapes.
 fn shape_ids(shape: &Shape) -> usize {
     match shape {
         Shape::Group {
             panels,
             lines,
             backdrop,
+            ruled,
             ..
         } => {
-            panels.len()
-                + lines.len()
-                + backdrop
-                    .as_deref()
-                    .map_or(0, |b| crate::shapes::id_count(b) + 1)
+            let ruled = ruled.iter().map(|(_, drawing)| drawing);
+            let drawings = backdrop.iter().chain(ruled);
+            let drawn = drawings.map(|d| crate::shapes::id_count(d) + 1);
+            panels.len() + lines.len() + drawn.sum::<usize>()
         }
         Shape::Drawing { drawing, .. } => crate::shapes::id_count(drawing),
         _ => 0,
@@ -1521,6 +1559,7 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         italic: font.then_some(look.italic),
         caps: (font && look.caps).then_some(true),
         baseline: (look.baseline != 0).then_some(look.baseline),
+        spacing: (font && look.spacing != 0).then_some(look.spacing),
         hidden: look.hidden,
         ..TextStyle::default()
     };
@@ -1651,7 +1690,7 @@ fn write_math(
     let size = math.style.size.unwrap_or(1800);
     let text = crate::omml::write(w, &math.math, &|w, look| {
         let style = TextStyle {
-            size: Some(size),
+            size: Some(look.size.of(size)),
             italic: Some(look.italic),
             bold: look.bold.then_some(true),
             font: Some(FontRef::Family(MATH_FONT.into())),
@@ -1725,22 +1764,31 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900 + from).to_string();
     // In a placeholder, what stands in a box is as far in from its level's
     // indent on the master ([`write_levels`]).
-    let inside = (i64::from(paragraph.level.min(8)) * 457_200 + 228_600 + from).to_string();
+    let level_start = paragraph.level_hang.map_or_else(
+        || level_hang(paragraph.level.min(8), 1800).0,
+        |(start, _)| start,
+    );
+    let inside = (level_start + from).to_string();
     let right = to.to_string();
     // A hanging marker hangs its gutter back from where the text starts,
     // and one in the line stands where the lines after it do, in a
-    // placeholder too.
-    let hang = paragraph.hang.map(|(start, gutter)| {
-        let start = (start.max(0) + from).to_string();
-        (start, (-gutter).to_string())
-    });
+    // placeholder too. Only a paragraph PowerPoint marks takes its level's: one whose marker
+    // is text is written as prose, which the master's hang does not reach.
+    let of_master = !own && paragraph.bullet != Bullet::None;
+    let near =
+        |(a, b): (i64, i64), (c, d): (i64, i64)| (a - c).abs() <= 100 && (b - d).abs() <= 100;
+    let hang = paragraph
+        .hang
+        .map(|(start, gutter)| (start.max(0) + from, gutter))
+        .filter(|hang| !of_master || !paragraph.level_hang.is_some_and(|level| near(*hang, level)))
+        .map(|(start, gutter)| (start.to_string(), (-gutter).to_string()));
     if let Some((start, indent)) = &hang {
         attrs.push(("marL", start));
         attrs.push(("indent", indent));
     } else if own && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
-    } else if from > 0 && paragraph.bullet != Bullet::None {
+    } else if from > 0 && paragraph.hang.is_none() && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &inside));
     }
     if to > 0 {
@@ -1866,11 +1914,12 @@ const LEVELS: u8 = 9;
 fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullets: bool) {
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
-        let margin = (i64::from(level) * 457_200 - 228_600).to_string();
+        let (start, gutter) = level_hang(level - 1, style.size.unwrap_or(1800));
+        let (margin, indent) = (start.to_string(), (-gutter).to_string());
         let mut attrs: Vec<(&str, &str)> = vec![("algn", "l")];
         if bullets {
             attrs.push(("marL", &margin));
-            attrs.push(("indent", "-228600"));
+            attrs.push(("indent", &indent));
         } else {
             attrs.push(("marL", "0"));
             attrs.push(("indent", "0"));
@@ -1922,22 +1971,25 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
 }
 
 impl Deck {
-    /// The layouts the deck writes: its own, or "Title and Content" with
-    /// the default frames.
-    fn written_layouts(&self) -> Vec<Layout> {
+    /// The layouts the deck writes under its `master`th master: its own, or
+    /// "Title and Content" with the master's frames.
+    fn written_layouts(&self, master: usize) -> Vec<Layout> {
         if !self.layouts.is_empty() {
             return self.layouts.clone();
         }
+        let [title, body] = self.frames.get(master).copied().unwrap_or_else(|| {
+            [PlaceholderKind::Title, PlaceholderKind::Body].map(|kind| self.default_frame(&kind))
+        });
         vec![Layout {
             name: "Title and Content".to_owned(),
             placeholders: vec![
                 LayoutPlaceholder {
                     kind: PlaceholderKind::Title,
-                    frame: self.default_frame(&PlaceholderKind::Title),
+                    frame: title,
                 },
                 LayoutPlaceholder {
                     kind: PlaceholderKind::Body,
-                    frame: self.default_frame(&PlaceholderKind::Body),
+                    frame: body,
                 },
             ],
         }]
@@ -1970,7 +2022,7 @@ impl Deck {
 
     /// Writes the presentation.
     pub fn write(&self, options: &ZipOptions) -> Result<Written, Error> {
-        let layouts = self.written_layouts();
+        let layouts = self.written_layouts(0);
         let mut pkg = Package::new();
         let presentation = pkg.add_part(
             "/ppt/presentation.xml",
@@ -2001,6 +2053,7 @@ impl Deck {
                 let mut first_theme = None;
                 let mut layout_number = 0;
                 for (m, master_style) in self.masters().enumerate() {
+                    let layouts = self.written_layouts(m);
                     let master = pkg.add_part(
                         &format!("/ppt/slideMasters/slideMaster{}.xml", m + 1),
                         content_type::PPTX_SLIDE_MASTER,
@@ -3159,6 +3212,7 @@ impl Deck {
                 panels,
                 lines,
                 backdrop,
+                ruled,
             } => {
                 let math = panels.iter().any(|p| p.body.has_math())
                     || backdrop.as_deref().is_some_and(crate::shapes::has_math);
@@ -3167,6 +3221,7 @@ impl Deck {
                         panels,
                         lines,
                         backdrop: backdrop.as_deref(),
+                        ruled: ruled.as_ref().map(|(at, drawing)| (*at, &**drawing)),
                     };
                     self.write_group(w, id, ids, *frame, name, group, cx, fallback);
                 });
@@ -3286,7 +3341,8 @@ impl Deck {
     }
 
     /// A group of panels and lines, whose child coordinates are the
-    /// slide's, with the element's backdrop behind them.
+    /// slide's, with the element's backdrop behind them and its ruled lines
+    /// between them.
     #[allow(clippy::too_many_arguments)]
     fn write_group(
         &self,
@@ -3303,6 +3359,7 @@ impl Deck {
             panels,
             lines,
             backdrop,
+            ruled,
         } = group;
         w.start("p:grpSp", &[]);
         w.start("p:nvGrpSpPr", &[]);
@@ -3321,11 +3378,19 @@ impl Deck {
         w.end("a:xfrm");
         w.end("p:grpSpPr");
         // The backdrop first, behind the panels, in ids of its own.
-        let taken = backdrop.map_or(0, |b| crate::shapes::id_count(b) + 1);
-        let (own, ids) = ids.split_at(taken.min(ids.len()));
-        if let Some(drawing) = backdrop
-            && let Some((&group_id, rest)) = own.split_first()
-        {
+        let split = |ids: &'_ [u32], drawing: Option<&crate::shapes::Drawing>| {
+            let taken = drawing.map_or(0, |d| crate::shapes::id_count(d) + 1);
+            taken.min(ids.len())
+        };
+        let (own, ids) = ids.split_at(split(ids, backdrop));
+        let (ruled_ids, ids) = ids.split_at(split(ids, ruled.map(|(_, d)| d)));
+        let draw = |w: &mut XmlWriter,
+                    drawing: &crate::shapes::Drawing,
+                    own: &[u32],
+                    cx: &mut SlideCx<'_>| {
+            let Some((&group_id, rest)) = own.split_first() else {
+                return;
+            };
             let placed = crate::shapes::Placed {
                 x: frame.x,
                 y: frame.y,
@@ -3338,9 +3403,17 @@ impl Deck {
                 log: &mut cx.log,
             };
             crate::shapes::write_slide_group(w, drawing, placed, group_id, &mut host, fallback);
+        };
+        if let Some(drawing) = backdrop {
+            draw(w, drawing, own, cx);
         }
+        // The ruled lines before the first panel in front of them.
+        let ruled = ruled.map(|(at, drawing)| (at.min(panels.len()), drawing));
         let mut ids = ids.iter();
-        for panel in panels {
+        for (n, panel) in panels.iter().enumerate() {
+            if let Some((_, drawing)) = ruled.filter(|(at, _)| *at == n) {
+                draw(w, drawing, ruled_ids, cx);
+            }
             let id = ids.next().copied().unwrap_or(id);
             w.start("p:sp", &[]);
             w.start("p:nvSpPr", &[]);
@@ -3405,6 +3478,9 @@ impl Deck {
             write_paragraphs(w, &panel.body, &self.language, &mut cx.log, own, fallback);
             w.end("p:txBody");
             w.end("p:sp");
+        }
+        if let Some((_, drawing)) = ruled.filter(|(at, _)| *at == panels.len()) {
+            draw(w, drawing, ruled_ids, cx);
         }
         for line in lines {
             let id = ids.next().copied().unwrap_or(id);
@@ -3579,12 +3655,15 @@ impl Deck {
                     body: empty.clone(),
                     colspan: 1,
                     rowspan: 1,
+                    top: None,
+                    right: None,
                 });
                 let (body, attrs) = match &cell {
                     TableCell::Cell {
                         body,
                         colspan,
                         rowspan,
+                        ..
                     } => {
                         let mut attrs = Vec::new();
                         if *colspan > 1 {
@@ -3617,8 +3696,18 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let anchor: Vec<_> = Anchor::attr(body.anchor).into_iter().collect();
-                w.empty("a:tcPr", &anchor);
+                let (top, right) = match &cell {
+                    TableCell::Cell { top, right, .. } => (*top, *right),
+                    TableCell::Covered { .. } => (None, None),
+                };
+                let margins: Vec<(&str, String)> = [("marR", right), ("marT", top)]
+                    .into_iter()
+                    .filter_map(|(name, by)| Some((name, by?.max(0).to_string())))
+                    .collect();
+                let attrs: Vec<_> = (margins.iter().map(|(name, by)| (*name, by.as_str())))
+                    .chain(Anchor::attr(body.anchor))
+                    .collect();
+                w.empty("a:tcPr", &attrs);
                 w.end("a:tc");
             }
             w.end("a:tr");

@@ -273,6 +273,6 @@ page 5 419.53 × 595.28, 3 line(s)
             text (227.16, 10.93) NewCMMath-Regular 7.70 w 3.85 1 glyph(s) fill #a4402fff "2"
           box (0.00, 68.07) 334.49 × 22.64 main.fol:57:1 baselines 17.35..17.35
             box (16.50, 0.00) 317.99 × 22.64 main.fol:57:1 baselines 17.35..17.35
-              box (0.00, 0.00) 317.99 × 22.64 main.fol:57:3 baselines 17.35..17.35
-                text (0.00, 17.35) SourceSerif4-Regular 11.00 w 5.92 2 glyph(s) fill #a4402fff "•\u{a0}"
-                text (5.92, 17.35) SourceSerif4-Regular 11.00 w 257.48 57 glyph(s) fill #a4402fff "There is no friction, so the pull is the resultant force."
+              box (16.50, 0.00) 301.49 × 22.64 main.fol:57:3 baselines 17.35..17.35
+                text (-16.50, 17.35) SourceSerif4-Regular 11.00 w 5.92 2 glyph(s) fill #a4402fff "•\u{a0}"
+                text (0.00, 17.35) SourceSerif4-Regular 11.00 w 257.48 57 glyph(s) fill #a4402fff "There is no friction, so the pull is the resultant force."

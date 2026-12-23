@@ -45,6 +45,20 @@ pub struct Segment {
     pub lang: Option<Lang>,
     /// Whether its words may be hyphenated.
     pub hyphenate: bool,
+    /// Whether it is the anchor of a note or float, which belongs to the
+    /// text before it (SPEC §7.2, D-1833-1). An anchor that is an
+    /// [`Object`](SegmentKind::Object) draws nothing and takes no part in
+    /// line breaking: a line breaks as if it were not there, and it stays
+    /// with the text before the break. One that is text, a note's marker,
+    /// starts a line only after a space.
+    pub anchor: bool,
+}
+
+impl Segment {
+    /// Whether it is an anchor that draws nothing.
+    pub fn is_hidden(&self) -> bool {
+        self.anchor && matches!(self.kind, SegmentKind::Object)
+    }
 }
 
 /// What a segment holds.
@@ -135,6 +149,41 @@ impl Paragraph {
             .iter()
             .find_map(|s| s.lang.as_ref())
             .map_or(Dir::Ltr, Lang::dir)
+    }
+
+    /// The end of the text before `offset` without the anchors that draw
+    /// nothing ([`Segment::is_hidden`]) it ends with.
+    pub fn before_anchors(&self, offset: usize) -> usize {
+        // An anchor that draws nothing is an [`OBJECT`]: line breaking asks
+        // this at every break, and most stand after text.
+        let mut object = [0; OBJECT.len_utf8()];
+        let object = OBJECT.encode_utf8(&mut object).as_bytes();
+        if !self.text.as_bytes()[..offset].ends_with(object) {
+            return offset;
+        }
+        let mut end = offset;
+        let after = self.segments.partition_point(|s| s.range.start < offset);
+        for segment in self.segments[..after].iter().rev() {
+            if !segment.is_hidden() || segment.range.end != end {
+                break;
+            }
+            end = segment.range.start;
+        }
+        end
+    }
+
+    /// Where what stands at `offset` starts, past the anchors that draw
+    /// nothing there ([`Segment::is_hidden`]).
+    pub fn after_anchors(&self, offset: usize) -> usize {
+        let mut start = offset;
+        let from = self.segments.partition_point(|s| s.range.end <= offset);
+        for segment in &self.segments[from..] {
+            if !segment.is_hidden() || segment.range.start != start {
+                break;
+            }
+            start = segment.range.end;
+        }
+        start
     }
 
     /// Checks that the segments cover the text at character boundaries.
@@ -241,7 +290,11 @@ pub fn shape(paragraph: &Paragraph) -> Shaped {
             hyphenate: s.hyphenate,
         })
         .collect();
-    let breaks = breaks::breaks(text, &spans).into();
+    let breaks = if paragraph.segments.iter().any(|s| s.anchor) {
+        breaks::breaks_past_anchors(paragraph, &spans).into()
+    } else {
+        breaks::breaks(text, &spans).into()
+    };
     Shaped {
         paragraph: paragraph.clone(),
         level,

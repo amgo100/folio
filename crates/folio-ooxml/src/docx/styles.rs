@@ -75,6 +75,11 @@ pub struct RunFormat {
     /// Space added after every character, in twentieths of a point
     /// (`w:spacing`): negative for text set tighter.
     pub tracking: Option<i32>,
+    /// How far what the run holds is raised above the baseline, in
+    /// half-points (`w:position`), or lowered where negative: a picture in
+    /// its line (SPEC §7.1, D-965-4). Word lowers a picture by its own
+    /// height at most.
+    pub position: Option<i32>,
     /// The border around the text (`w:bdr`), with the space between it and
     /// the text in points: the border of the inline element's box it is
     /// in, or of a piece of page furniture (D-1331-1). Word draws one
@@ -102,6 +107,7 @@ impl RunFormat {
             border: self.border.or(base.border),
             caps: self.caps.or(base.caps),
             tracking: self.tracking.or(base.tracking),
+            position: self.position.or(base.position),
         }
     }
 
@@ -122,6 +128,7 @@ impl RunFormat {
             border: alike(&self.border, &other.border),
             caps: alike(&self.caps, &other.caps),
             tracking: alike(&self.tracking, &other.tracking),
+            position: alike(&self.position, &other.position),
         }
     }
 
@@ -152,6 +159,7 @@ impl RunFormat {
             border: differs(&self.border, &base.border),
             caps: flag(self.caps, base.caps),
             tracking: differs(&self.tracking, &base.tracking),
+            position: differs(&self.position, &base.position),
         }
     }
 
@@ -188,6 +196,9 @@ impl RunFormat {
         }
         if self.tracking.is_some() {
             out.push("tracking");
+        }
+        if self.position.is_some() {
+            out.push("align-point");
         }
         out
     }
@@ -238,6 +249,9 @@ impl RunFormat {
         }
         if let Some(tracking) = self.tracking {
             w.empty("w:spacing", &[("w:val", &tracking.to_string())]);
+        }
+        if let Some(position) = self.position {
+            w.empty("w:position", &[("w:val", &position.to_string())]);
         }
         if let Some(size) = self.size {
             let size = size.to_string();

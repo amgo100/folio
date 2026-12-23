@@ -20,15 +20,15 @@ use super::grid;
 use super::library;
 use super::ops::{self, a_type};
 use super::value::{
-    Angle, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, ITEM, Length, Module, NODE,
-    Scope, Value,
+    Angle, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, ITEM, KeepTexts, Length,
+    Module, NODE, Scope, Value,
 };
 use super::{
     Calls, Cost, Limits, MAX_NESTING, Memo, Mode, eval_file_for, globals, reachable, today,
 };
 use crate::component::{Kind, Reason};
 use crate::db::{Db, Project, component_host, missing_source, source_file};
-use crate::locate::{Frame, Origin, item_key};
+use crate::locate::{Frame, ItemKeys, Origin};
 use crate::project::{Date, ProjectPath};
 use crate::variants::condition;
 
@@ -45,6 +45,10 @@ const CANCEL_BYTES: u64 = 64 * 1024;
 /// for the frames between two expressions, a call through its query
 /// included, in a debug build.
 pub(super) const STACK_RED_ZONE: usize = 256 * 1024;
+
+/// How much stack must be left before a LaTeX formula is read: enough for
+/// one nested [`MAX_NESTING`] deep, which takes 1 MB in a debug build.
+pub(super) const TEX_RED_ZONE: usize = 1536 * 1024;
 
 /// The size of a new stack segment.
 pub(super) const STACK_SEGMENT: usize = 4 * 1024 * 1024;
@@ -182,6 +186,9 @@ pub(crate) struct Vm<'a> {
     /// their own ([`super::eval_item`]). [`Vm::markup_labelled`] takes it,
     /// so the markup nested in those items is not.
     top_items: bool,
+    /// Long strings are read once while an evaluation runs, however many
+    /// calls and closures hold them (D-1838-1).
+    _texts: KeepTexts,
 }
 
 /// How deeply the syntax of a markup item may nest for its query to be
@@ -391,6 +398,7 @@ impl<'a> Vm<'a> {
             list_call: None,
             peek_args: false,
             top_items: false,
+            _texts: KeepTexts::evaluation(project.limits(db).memory),
         }
     }
 
@@ -3491,6 +3499,7 @@ impl<'a> Vm<'a> {
         let body = for_loop.body();
         let span = for_loop.span();
         let outer = self.origin;
+        let mut keys = ItemKeys::default();
         for (index, item) in items.into_iter().enumerate() {
             self.step(span)?;
             // What the iteration makes takes its frame, so that iteration
@@ -3498,7 +3507,7 @@ impl<'a> Vm<'a> {
             self.origin = outer.within(Frame::Iteration {
                 span,
                 index: index as u64,
-                item: item_key(&item),
+                item: keys.key(&item),
             });
             self.enter();
             let result = self

@@ -13,7 +13,8 @@ use std::path::PathBuf;
 use ecow::EcoVec;
 use folio_fonts::{FontOrigin, bundled};
 use folio_text::{
-    BreakKind, Cache, Feature, Lang, Paragraph, Segment, SegmentKind, Shaped, TextFont, shape,
+    BreakKind, Cache, Feature, Lang, Paragraph, Segment, SegmentKind, Shaped, TextFont,
+    mark_breaks, shape,
 };
 
 /// A bundled font, by file name.
@@ -36,6 +37,7 @@ fn seg(range: Range<usize>, font: Option<&TextFont>, lang: &str, hyphenate: bool
         },
         lang: Lang::new(lang),
         hyphenate,
+        anchor: false,
     }
 }
 
@@ -140,6 +142,7 @@ fn objects_of_a_segment_keep_their_order_in_rtl() {
         kind: SegmentKind::Object,
         lang: Lang::new("he"),
         hyphenate: false,
+        anchor: false,
     };
     let paragraph = |objects: Vec<Segment>| Paragraph {
         text: t.as_str().into(),
@@ -289,11 +292,80 @@ fn objects_and_forced_breaks() {
                 kind: SegmentKind::Object,
                 lang: Lang::new("en"),
                 hyphenate: false,
+                anchor: false,
             },
             seg(obj + 3..t.len(), Some(&serif), "en", false),
         ]),
     };
     check("objects-and-breaks", &paragraph);
+}
+
+/// The text with `¤` at its anchors that draw nothing and `|` where a line
+/// may break; `*` in `text` is a note's marker, `¤` such an anchor.
+fn anchored(font: &TextFont, lang: &str, hyphenate: bool, text: &str) -> String {
+    let text = text.replace('¤', "\u{FFFC}");
+    let mut segments = Vec::new();
+    let mut from = 0;
+    for (at, c) in text
+        .char_indices()
+        .filter(|(_, c)| "\u{FFFC}*".contains(*c))
+    {
+        if from < at {
+            segments.push(seg(from..at, Some(font), lang, hyphenate));
+        }
+        from = at + c.len_utf8();
+        let mut anchor = seg(at..from, Some(font), lang, hyphenate);
+        anchor.anchor = true;
+        if c != '*' {
+            anchor.kind = SegmentKind::Object;
+        }
+        segments.push(anchor);
+    }
+    if from < text.len() {
+        segments.push(seg(from..text.len(), Some(font), lang, hyphenate));
+    }
+    let shaped = shape(&Paragraph {
+        text: text.as_str().into(),
+        segments: segments.into_iter().collect(),
+    });
+    mark_breaks(&text, &shaped.breaks).replace('\u{FFFC}', "¤")
+}
+
+/// An anchor takes no part in line breaking (SPEC §7.2, D-1833-1): a line
+/// breaks where it would without it, and after it.
+#[test]
+fn anchors_stay_with_the_text_before_them() {
+    let cache = Cache::new();
+    let serif = font(&cache, "SourceSerif4-Regular.otf");
+    let en = |text: &str| anchored(&serif, "en", false, text);
+    assert_eq!(en("Here¤ and on"), "Here¤ |and |on¶");
+    assert_eq!(en("Here ¤and on"), "Here ¤|and |on¶");
+    assert_eq!(en("Here¤¤, and"), "Here¤¤, |and¶");
+    assert_eq!(en("in¤side"), "in¤side¶");
+    assert_eq!(en("well-¤known"), "well-¤|known¶");
+    // At the ends of the paragraph, and alone in it.
+    assert_eq!(en("¤Here on¤"), "¤Here |on¤¶");
+    assert_eq!(en("Here on ¤"), "Here |on ¤¶");
+    assert_eq!(en("¤¤"), "¤¤¶");
+    // After a forced break it starts the next line.
+    assert_eq!(en("one¤\u{2028}¤two"), "one¤⏎¶¤two¶");
+    // Words are hyphenated around it, and Polish keeps its rules.
+    assert_eq!(
+        anchored(&serif, "en", true, "An exten¤sive¤ test"),
+        "An |ex-ten¤-sive¤ |test¶"
+    );
+    assert_eq!(
+        anchored(&serif, "pl", false, "Kot i¤ pies"),
+        "Kot |i¤ pies¶"
+    );
+    assert_eq!(
+        anchored(&serif, "pl", false, "biało-¤czerwony"),
+        "biało-¤=czerwony¶"
+    );
+    // A marker does not start a line, but after a space.
+    assert_eq!(en("Really!* And"), "Really!* |And¶");
+    assert_eq!(en("Really! * And"), "Really! |* |And¶");
+    assert_eq!(en("so—¤* and"), "so|—¤* |and¶");
 }
 
 #[test]

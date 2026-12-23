@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use ecow::EcoVec;
-use folio_component::{Abs, Ratio};
+use folio_component::{Abs, Ratio, Scalar};
 use folio_text::{BreakKind, ItemKind, Paragraph, Segment, SegmentKind, Shaped};
 
 use super::linebreak::{self, Breakable, Candidate, Deadline, Measure, Params, Totals};
@@ -81,6 +81,12 @@ pub struct SegmentMetrics {
     /// How far its text is raised above the baseline (`baseline-shift`),
     /// or lowered where it is negative. `ascent` and `descent` include it.
     pub shift: Abs,
+    /// How tall its face's capitals are at this size, which `align-point:
+    /// top` is measured by (SPEC §7.1).
+    pub cap_height: Abs,
+    /// How tall its face's "x" is, which `align-point: center` is measured
+    /// by.
+    pub x_height: Abs,
     /// How wide the segment is set where it is a horizontal space (SPEC
     /// §4.2): one space character, without tracking, that no line
     /// stretches or shrinks.
@@ -109,6 +115,53 @@ pub struct ObjectMetrics {
     /// breaks before or after it only at a space, or after a dash before
     /// it. Inline maths binds; an object without a size does not.
     pub binds: bool,
+    /// Where a picture's own points are, where it has some or an
+    /// `align-point`: what `shift` was set by ([`ObjectMetrics::placed`]),
+    /// where its line has no text (`ObjectMetrics::beside`).
+    pub place: Option<PicturePlace>,
+}
+
+/// A place in a picture along one of its sides: a share of the side and a
+/// length, together.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct PicturePoint {
+    /// The share of the side.
+    pub share: Scalar,
+    /// The length added to it.
+    pub by: Abs,
+}
+
+impl PicturePoint {
+    /// Where it is on a side as long as `side`.
+    fn on(self, side: Abs) -> Abs {
+        side * self.share.get() + self.by
+    }
+}
+
+/// Where a picture's own points are in its box, whatever its size (SPEC
+/// §7.1): what places it in its line.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct PicturePlace {
+    /// Its centre, from its left edge, where it has one of its own.
+    pub center: Option<PicturePoint>,
+    /// Its own baseline, above its foot.
+    pub baseline: PicturePoint,
+    /// What its `align-point` makes level in a line of text, if not its own
+    /// baseline with the line's: a point of it, above its foot, and the
+    /// height of the line's text it is level with.
+    pub beside_text: Option<(PicturePoint, TextLevel)>,
+}
+
+/// A height of a line's text that a point of a picture is level with (SPEC
+/// §7.1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum TextLevel {
+    /// The top of its capitals.
+    Capitals,
+    /// Half the height of its "x".
+    Middle,
+    /// Its baseline.
+    Baseline,
 }
 
 /// A place where a line may break between two chunks of an inline formula.
@@ -122,6 +175,44 @@ pub struct ObjectBreak {
 }
 
 impl ObjectMetrics {
+    /// The metrics of a picture whose foot is on its baseline, raised or
+    /// lowered so that the baseline `place` gives it is on its line's.
+    pub fn placed(self, place: Option<PicturePlace>) -> Self {
+        Self {
+            shift: place.map_or(self.shift, |p| -p.baseline.on(self.ascent)),
+            place,
+            ..self
+        }
+    }
+
+    /// The metrics in a line whose text has capitals and an "x" as tall as
+    /// `heights`, or that has no text.
+    pub(super) fn beside(self, heights: Option<(Abs, Abs)>) -> Self {
+        let place = self.place.and_then(|p| p.beside_text);
+        let (Some((point, level)), Some((cap_height, x_height))) = (place, heights) else {
+            return self;
+        };
+        let level = match level {
+            TextLevel::Capitals => cap_height,
+            TextLevel::Middle => x_height / 2.0,
+            TextLevel::Baseline => Abs::zero(),
+        };
+        Self {
+            shift: level - point.on(self.ascent),
+            ..self
+        }
+    }
+
+    /// Whether the text of its line moves it.
+    fn follows_text(&self) -> bool {
+        self.place.is_some_and(|p| p.beside_text.is_some())
+    }
+
+    /// Its own centre from its left edge, where it has one.
+    pub(super) fn center(&self) -> Option<Abs> {
+        Some(self.place?.center?.on(self.width))
+    }
+
     /// How far it reaches above and below the line's baseline.
     fn extent(&self) -> (Abs, Abs) {
         (self.ascent + self.shift, self.descent - self.shift)
@@ -228,6 +319,13 @@ pub struct Line {
     /// Whether its spaces are stretched so far that the line looks loose
     /// (TeX's `\hbadness`): only in justified paragraphs.
     pub underfull: bool,
+    /// How far from the middle of the slot the centre of a picture alone on
+    /// the line is, where the slot has no room to move it there (SPEC
+    /// §7.1), or zero.
+    pub off_center: Abs,
+    /// How tall the capitals and the "x" of its text are, where a picture
+    /// on it stands by them (`ObjectMetrics::beside`).
+    pub heights: Option<(Abs, Abs)>,
 }
 
 impl Line {
@@ -343,7 +441,10 @@ pub fn measure_paragraph(input: &ParagraphInput<'_>) -> Measures {
     let (mut line, mut lines) = (&breakable.start, 0);
     for candidate in &breakable.candidates {
         let divides = match candidate.kind {
-            BreakKind::Hyphenate => text[..candidate.offset].ends_with('\u{ad}'),
+            BreakKind::Hyphenate => {
+                let end = input.shaped.paragraph.before_anchors(candidate.offset);
+                text[..end].ends_with('\u{ad}')
+            }
             _ => true,
         };
         if divides {
@@ -407,14 +508,17 @@ impl Prepared {
                 ItemKind::Missing => {}
             }
         }
-        // Tracking after every character but a forced break.
-        let mut segment = 0;
-        for (i, c) in text.char_indices() {
-            while segments[segment].range.end <= i {
-                segment += 1;
+        // Tracking after every character but a forced break and an anchor
+        // that draws nothing.
+        for (segment, metrics) in segments.iter().zip(&input.segments) {
+            let tracking = metrics.tracking.to_pt();
+            if tracking == 0.0 || segment.is_hidden() {
+                continue;
             }
-            if c != '\u{2028}' {
-                advance[i] += input.segments[segment].tracking.to_pt();
+            for (i, c) in text[segment.range.clone()].char_indices() {
+                if c != '\u{2028}' {
+                    advance[segment.range.start + i] += tracking;
+                }
             }
         }
         // A horizontal space is as wide as it says, tracking or not.
@@ -509,7 +613,9 @@ impl Prepared {
         let mut candidates = Vec::with_capacity(shaped.breaks.len());
         for b in &shaped.breaks {
             let offset = b.offset;
-            let content_end = content_end(text, offset);
+            let content_end = content_end(&shaped.paragraph, offset);
+            // Where the text before the break ends, before its anchors.
+            let text_end = shaped.paragraph.before_anchors(offset);
             let before = text[..content_end].chars().next_back();
             let after_dash = before.is_some_and(is_dash);
             let (penalty, flagged) = match b.kind {
@@ -519,14 +625,17 @@ impl Prepared {
                 BreakKind::Normal => (0.0, false),
             };
             let end_extra = if b.kind == BreakKind::Hyphenate {
-                hyphen_width(offset)
+                hyphen_width(text_end)
             } else {
                 0.0
             };
             let start_extra = if b.kind == BreakKind::RepeatHyphen {
                 // The explicit hyphen before the break, of any length.
-                let hyphen = text[..offset].chars().next_back().map_or(0, char::len_utf8);
-                char_width(offset - hyphen)
+                let hyphen = text[..text_end]
+                    .chars()
+                    .next_back()
+                    .map_or(0, char::len_utf8);
+                char_width(text_end - hyphen)
             } else {
                 0.0
             };
@@ -576,7 +685,7 @@ impl Prepared {
                 c.kind == BreakKind::Mandatory
                     || gaps.binary_search(&c.offset).is_err()
                     || !text[c.offset..].starts_with('\u{a0}')
-                    || text[..c.offset].ends_with(' ')
+                    || text[..shaped.paragraph.before_anchors(c.offset)].ends_with(' ')
             });
         }
 
@@ -587,8 +696,10 @@ impl Prepared {
             if c.kind != BreakKind::Normal || o >= len {
                 return true;
             }
+            // What stands before the break, past its anchors.
+            let end = shaped.paragraph.before_anchors(o);
             let after_object = offsets
-                .binary_search(&(o - len_obj.min(o)))
+                .binary_search(&(end - len_obj.min(end)))
                 .ok()
                 .and_then(|i| input.objects.get(i))
                 .is_some_and(|m| m.binds);
@@ -597,7 +708,7 @@ impl Prepared {
                 .ok()
                 .and_then(|i| input.objects.get(i))
                 .is_some_and(|m| m.binds);
-            let prev = text[..o].chars().next_back();
+            let prev = text[..end].chars().next_back();
             let next = text[o..].chars().next();
             let spaced_after = next.is_some_and(char::is_whitespace);
             let spaced_before = prev.is_some_and(|c| c.is_whitespace() || is_dash(c));
@@ -682,15 +793,22 @@ impl Prepared {
                 extent(segments, &input.segments, start.offset..content_end);
             // Objects reach as far as they do from the line's baseline.
             let first = offsets.partition_point(|&at| at < start.offset);
-            for (i, &at) in offsets.iter().enumerate().skip(first) {
-                if at >= content_end {
-                    break;
-                }
-                if let Some(m) = input.objects.get(i) {
-                    let (up, down) = m.extent();
-                    ascent = ascent.max(up);
-                    descent = descent.max(down);
-                }
+            let past = offsets.partition_point(|&at| at < content_end);
+            let on_line = first.min(input.objects.len())..past.min(input.objects.len());
+            let objects = input.objects.get(on_line).unwrap_or_default();
+            let heights = (objects.iter().any(ObjectMetrics::follows_text))
+                .then(|| {
+                    let text = &input.shaped.paragraph.text;
+                    let range = start.offset..content_end;
+                    let on = |raised| text_heights(text, segments, &input.segments, &range, raised);
+                    // Raised or lowered text only where there is no other.
+                    on(false).or_else(|| on(true))
+                })
+                .flatten();
+            for m in objects {
+                let (up, down) = m.beside(heights).extent();
+                ascent = ascent.max(up);
+                descent = descent.max(down);
             }
             y = match prev_descent {
                 Some(d) => y + d + input.style.leading + ascent,
@@ -712,10 +830,49 @@ impl Prepared {
             } else {
                 input.style.align
             };
+            // A picture alone on its line is centred by its own centre, as
+            // far as the slot has room (SPEC §7.1, D-965-3). Text hung in
+            // the margin takes no room beside it, nor do anchors.
+            let paragraph = &input.shaped.paragraph;
+            let shown = paragraph.after_anchors(start.offset);
+            let shown_end = (input.style.hung_from)
+                .filter(|_| !self.rtl)
+                .map_or(content_end, |from| {
+                    paragraph.before_anchors(content_end.min(from))
+                });
+            let own = (align == Align::Center && end.kind != BreakKind::Hyphenate)
+                .then(|| offsets.binary_search(&shown).ok())
+                .flatten()
+                .filter(|_| shown_end == shown + folio_text::OBJECT.len_utf8())
+                .and_then(|i| input.objects.get(i)?.center());
+            // What stands before it on the line: the indent, and the start
+            // of the boxes around it.
+            let before = match (own, self.rtl) {
+                (None, _) => 0.0,
+                (Some(_), false) => {
+                    let indent = if index == 0 { params.indent } else { 0.0 };
+                    let boxes = (input.boxes.iter())
+                        .filter(|b| b.range.start == shown)
+                        .map(|b| b.start.to_pt());
+                    indent + start.start_extra + boxes.sum::<f64>()
+                }
+                (Some(_), true) => {
+                    let boxes = (input.boxes.iter())
+                        .filter(|b| b.range.end == content_end)
+                        .map(|b| b.end.to_pt());
+                    end.end_extra + boxes.sum::<f64>()
+                }
+            };
+            let mut off_center = 0.0;
             // The offset of the fitted line within its slot.
             let shift = match (align, self.rtl) {
                 (Align::Start, false) | (Align::End, true) => 0.0,
-                (Align::Center, _) => free / 2.0,
+                (Align::Center, _) => own.map_or(free / 2.0, |own| {
+                    let wanted = slot / 2.0 - own.to_pt() - before;
+                    let shift = wanted.clamp(free.min(0.0), free.max(0.0));
+                    off_center = (shift - wanted).abs();
+                    shift
+                }),
                 (Align::End, false) | (Align::Start, true) => free,
             };
             // Characters at the left edge hang out of it.
@@ -743,6 +900,12 @@ impl Prepared {
                     0.0
                 }),
                 underfull: filled && ratio > 0.0 && measure.badness() > UNDERFULL_BADNESS,
+                heights,
+                off_center: Abs::pt(if off_center > OVERFULL_FUZZ {
+                    off_center
+                } else {
+                    0.0
+                }),
             });
             start = end;
         }
@@ -839,16 +1002,52 @@ fn extent(segments: &[Segment], metrics: &[SegmentMetrics], range: Range<usize>)
     (ascent, descent)
 }
 
-/// Where the content of a line that ends at a break ends: before a forced
-/// break and the spaces before the break.
-fn content_end(text: &str, offset: usize) -> usize {
-    let mut end = offset;
-    let head = &text[..end];
-    if let Some(stripped) = head.strip_suffix('\u{2028}') {
-        end = stripped.len();
+/// How tall the capitals and the "x" of the text in a range are: those of
+/// the tallest of its segments, of raised and lowered text where `raised`
+/// and of the rest where not. `None` where it holds no such text, but only
+/// objects, such as a picture, and spaces.
+pub(super) fn text_heights(
+    text: &str,
+    segments: &[Segment],
+    metrics: &[SegmentMetrics],
+    range: &Range<usize>,
+    raised: bool,
+) -> Option<(Abs, Abs)> {
+    let mut tallest: Option<&SegmentMetrics> = None;
+    for (segment, m) in segments.iter().zip(metrics) {
+        let part = segment.range.start.max(range.start)..segment.range.end.min(range.end);
+        if !matches!(segment.kind, SegmentKind::Object)
+            && text.get(part).is_some_and(|t| !t.trim().is_empty())
+            && (m.shift != Abs::zero()) == raised
+            && tallest.is_none_or(|t| m.ascent > t.ascent)
+        {
+            tallest = Some(m);
+        }
     }
-    let trimmed = text[..end].trim_end_matches(|c: char| c.is_whitespace() && !is_fixed_space(c));
-    trimmed.len()
+    tallest.map(|m| (m.cap_height, m.x_height))
+}
+
+/// Where the content of a line that ends at a break ends: before a forced
+/// break, and the spaces and the anchors that draw nothing before the
+/// break.
+fn content_end(paragraph: &Paragraph, offset: usize) -> usize {
+    let text = paragraph.text.as_str();
+    let mut end = paragraph.before_anchors(offset);
+    if let Some(stripped) = text[..end].strip_suffix('\u{2028}') {
+        end = paragraph.before_anchors(stripped.len());
+    }
+    loop {
+        let trimmed = text[..end]
+            .trim_end_matches(|c: char| c.is_whitespace() && !is_fixed_space(c))
+            .len();
+        if trimmed == end {
+            return end;
+        }
+        end = paragraph.before_anchors(trimmed);
+        if end == trimmed {
+            return end;
+        }
+    }
 }
 
 /// Whether a character is an interword space, which stretches and shrinks
@@ -922,6 +1121,7 @@ pub(super) fn hyphen_glyphs(
             },
             lang: segment.lang.clone(),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let shaped = folio_text::shape(&hyphen);

@@ -7,7 +7,7 @@ use kurbo::{ParamCurve, ParamCurveArclen};
 use svgtypes::{FontFamily, Length, LengthUnit, parse_font_families};
 
 use super::svgtree::{AId, EId, FromValue, SvgNode};
-use super::{OptionLog, converter, style};
+use super::{OptionLog, converter, folio_work, style};
 use crate::*;
 
 impl<'a, 'input: 'a> FromValue<'a, 'input> for TextAnchor {
@@ -364,6 +364,10 @@ fn collect_text_chunks_impl(
 
 fn resolve_text_flow(node: SvgNode, state: &converter::State) -> Option<TextFlow> {
     let linked_node = node.attribute::<SvgNode>(AId::Href)?;
+    // Folio: each text along the path reads it again (#1865).
+    if !folio_work::element(&linked_node) {
+        return None;
+    }
     let path = super::shapes::convert(linked_node, state)?;
 
     // The reference path's transform needs to be applied
@@ -445,6 +449,13 @@ fn convert_font(node: SvgNode, state: &converter::State) -> Font {
     let font_families = if let Some(n) = node.ancestors().find(|n| n.has_attribute(AId::FontFamily))
     {
         n.attribute(AId::FontFamily).unwrap_or("")
+    } else {
+        ""
+    };
+
+    // Folio: the list is read again for each text that inherits it (#1814).
+    let font_families = if folio_work::value(font_families) {
+        font_families
     } else {
         ""
     };

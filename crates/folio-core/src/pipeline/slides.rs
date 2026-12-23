@@ -862,7 +862,10 @@ pub(crate) fn split(
             .map(|&i| {
                 let heading = elements.get(&plan.sections[i].heading);
                 let text = match heading.and_then(|h| h.field("body")) {
-                    Some(crate::eval::Value::Content(body)) => body.plain_text(),
+                    Some(crate::eval::Value::Content(body)) => {
+                        let at = crate::style::TextPlace::new(plan.sections[i].heading, "body");
+                        body.shown_text(crate::style::languages(db, build), &at)
+                    }
                     _ => EcoString::new(),
                 };
                 let words: Vec<&str> = text.split_whitespace().collect();

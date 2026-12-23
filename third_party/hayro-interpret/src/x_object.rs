@@ -153,7 +153,7 @@ fn draw_form_xobject_inner<'a, 'b>(
         return;
     }
 
-    let iter = TypedIter::new(x_object.decoded.as_ref());
+    let iter = TypedIter::limited(x_object.decoded.as_ref(), x_object.dict.limits());
 
     context.path_mut().truncate(0);
     context.save_state();
@@ -261,7 +261,13 @@ pub(crate) fn draw_image_xobject<'a, 'b>(
 
     let image = if x_object.is_mask {
         Image::Stencil(StencilImage {
-            paint: get_paint(context, false),
+            // Folio: unless it is a shading too large to draw.
+            paint: context.bounded_paint(
+                get_paint(context, false),
+                || Rect::new(0.0, 0.0, width, height),
+                transform,
+                None,
+            ),
             image_xobject: x_object.clone(),
         })
     } else {

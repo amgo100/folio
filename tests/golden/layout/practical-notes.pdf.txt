@@ -44,18 +44,18 @@ page 1 419.53 × 595.28, 15 line(s)
         text (0.00, 11.95) SourceSerif4-Regular 8.55 w 37.54 9 glyph(s) "You need:"
       box (5.50, 31.95) 102.39 × 71.92 main.fol:19:3 baselines 11.95..69.06
         box (12.83, 0.00) 89.56 × 17.90 main.fol:19:3 baselines 11.95..11.95
-          box (0.00, 0.00) 89.56 × 17.90 main.fol:19:5 baselines 11.95..11.95
-            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
-            text (4.60, 11.95) SourceSerif4-Regular 8.55 w 68.90 17 glyph(s) "a stand and clamp"
+          box (12.83, 0.00) 76.74 × 17.90 main.fol:19:5 baselines 11.95..11.95
+            text (-12.83, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 68.90 17 glyph(s) "a stand and clamp"
         box (12.83, 19.61) 89.56 × 35.79 main.fol:20:3 baselines 11.95..29.84
-          box (0.00, 0.00) 89.56 × 35.79 main.fol:20:5 baselines 11.95..29.84
-            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 7.89 2 glyph(s) "•\u{a0}"
-            text (7.89, 11.95) SourceSerif4-Regular 8.55 w 81.67 17 glyph(s) "a bob on 1.5 m of"
+          box (12.83, 0.00) 76.74 × 35.79 main.fol:20:5 baselines 11.95..29.84
+            text (-12.83, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 76.74 17 glyph(s) "a bob on 1.5 m of"
             text (0.00, 29.84) SourceSerif4-Regular 8.55 w 24.92 6 glyph(s) "thread"
         box (12.83, 57.11) 89.56 × 14.81 main.fol:21:3 baselines 11.95..11.95
-          box (0.00, 0.00) 89.56 × 14.81 main.fol:21:5 baselines 11.95..11.95
-            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
-            text (4.60, 11.95) SourceSerif4-Regular 8.55 w 45.17 11 glyph(s) "a stopwatch"
+          box (12.83, 0.00) 76.74 × 14.81 main.fol:21:5 baselines 11.95..11.95
+            text (-12.83, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 45.17 11 glyph(s) "a stopwatch"
     box (0.00, 174.61) 113.39 × 32.71 main.fol:25:37 baselines 11.95..29.84
       text (0.00, 11.95) SourceSerif4-It 8.55 w 113.39 29 glyph(s) "The length of a pendulum ends"
       text (0.00, 29.84) SourceSerif4-It 8.55 w 107.95 33 glyph(s) "at the centre of mass of its bob."
@@ -91,11 +91,11 @@ page 1 419.53 × 595.28, 15 line(s)
         text (0.00, 11.95) SourceSerif4-Regular 8.55 w 46.57 13 glyph(s) "For the plot:"
       box (5.50, 31.95) 102.39 × 52.31 main.fol:50:3 baselines 11.95..49.45
         box (12.83, 0.00) 89.56 × 17.90 main.fol:50:3 baselines 11.95..11.95
-          box (0.00, 0.00) 89.56 × 17.90 main.fol:50:5 baselines 11.95..11.95
-            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
-            text (4.60, 11.95) SourceSerif4-Regular 8.55 w 46.29 11 glyph(s) "graph paper"
+          box (12.83, 0.00) 76.74 × 17.90 main.fol:50:5 baselines 11.95..11.95
+            text (-12.83, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 46.29 11 glyph(s) "graph paper"
         box (12.83, 19.61) 89.56 × 32.71 main.fol:51:3 baselines 11.95..29.84
-          box (0.00, 0.00) 89.56 × 32.71 main.fol:51:5 baselines 11.95..29.84
-            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 6.30 2 glyph(s) "•\u{a0}"
-            text (6.30, 11.95) SourceSerif4-Regular 8.55 w 83.26 20 glyph(s) "a sharp pencil and a"
+          box (12.83, 0.00) 76.74 × 32.71 main.fol:51:5 baselines 11.95..29.84
+            text (-12.83, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 76.74 20 glyph(s) "a sharp pencil and a"
             text (0.00, 29.84) SourceSerif4-Regular 8.55 w 19.13 5 glyph(s) "ruler"

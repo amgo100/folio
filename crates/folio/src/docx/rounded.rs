@@ -301,7 +301,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
 fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     // A backdrop and a grid are drawn behind the text, below the shading; a
     // block that opens columns is a section, which no table holds.
-    if block.backdrop.is_some() || super::sections::column_set(cx.props, &block.style).is_some() {
+    if block.backdrop.is_some() || super::sections::opens(cx, block).is_some() {
         return None;
     }
     let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
@@ -592,7 +592,11 @@ pub(super) fn cap(
         clip: None,
     };
     Some(Anchored {
-        content: Floated::Drawing(Box::new(InlineDrawing { drawing, fallback })),
+        content: Floated::Drawing(Box::new(InlineDrawing {
+            drawing,
+            fallback,
+            position: None,
+        })),
         width,
         height,
         horizontal: Position::Offset(Relative::Column, -inset),
@@ -779,6 +783,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
             column,
         },
         space,
+        framed: true,
         look: Some(Box::new(look)),
     });
     if let Some(tab) = tab {
@@ -792,6 +797,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
                 size: tab.size,
             },
             space: (Abs::zero(), Abs::zero()),
+            framed: true,
             look: Some(Box::new(tab.look)),
         });
     }

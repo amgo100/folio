@@ -29,7 +29,7 @@ use self::resolved::{
 use std::sync::Arc;
 
 use super::super::Cache;
-use super::{Images, LaidImage, LaidMath, Maths};
+use super::{Images, LaidImage, LaidMath, LineFit, Maths, Places, drawing_place};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::fonts;
@@ -41,7 +41,7 @@ use crate::span_map::source_ref;
 use crate::style::{BoxGeometry, BoxLen, BoxPoint, Properties};
 use crate::text::{
     BackdropItem, Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt,
-    LegendCorner, Look, Text, TextBackdrop, TextDrawing, TextParagraph,
+    LegendCorner, Look, PicturePoints, Text, TextBackdrop, TextDrawing, TextParagraph,
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
@@ -55,12 +55,12 @@ pub(super) fn drawings(
     images: &Images,
 ) -> Images {
     let mut out = HashMap::new();
-    let found: Vec<(usize, Location, &TextDrawing)> = collected
+    let found: Vec<(usize, Location, &Arc<TextDrawing>)> = collected
         .paragraphs
         .iter()
         .enumerate()
         .flat_map(|(i, p)| p.objects.iter().map(move |o| (i, o)))
-        .filter_map(|(i, o)| Some((i, o.location, o.drawing.as_deref()?)))
+        .filter_map(|(i, o)| Some((i, o.location, o.drawing.as_ref()?)))
         .collect();
     if found.is_empty() {
         return Images(out);
@@ -95,41 +95,17 @@ pub(super) fn drawings(
         )
         .0
     });
-    /// How a drawing whose `width` is a part of its line is sized.
-    enum Fit {
-        /// Its whole box that wide.
-        Part(Abs),
-        /// At a generated drawing's own width, where it has no line.
-        Default,
-    }
-    let wanted: Vec<(Location, &TextDrawing, Option<Fit>)> = found
+    // Each with the width of its line, where its width is a part of it.
+    let wanted: Vec<(Location, &Arc<TextDrawing>, Option<Abs>)> = found
         .into_iter()
         .map(|(i, location, drawing)| {
             let line = slots.as_ref().and_then(|s| s.get(i)).map(|s| s.width);
-            let target = drawing.fraction.map(|fraction| match line {
-                Some(line) => Fit::Part(
-                    (line * fraction.of_line.get())
-                        .max(Abs::zero())
-                        .min(Abs::pt(MAX_SIDE)),
-                ),
-                // No line to take a part of: a generated drawing at its own
-                // width, as one without `width` is (SPEC §13.3).
-                None => Fit::Default,
-            });
-            (location, drawing, target)
+            (location, drawing, line)
         })
         .collect();
-    // The drawing with its geometry `width` wide, its height by its shape.
-    let sized = |drawing: &TextDrawing, width: Abs| {
-        let mut sized = drawing.clone();
-        sized.width = Some(width.max(Abs::zero()));
-        if let Some(h) = drawing.fraction.and_then(|f| f.height) {
-            sized.height = Some(drawing.height.unwrap_or(width.max(Abs::zero()) * h.get()));
-        }
-        sized
-    };
     let fonts = fonts(db, build.project(db));
     let mut metrics = FaceMetrics::new(fonts);
+    let places = Places::new(collected);
     let maths = Maths {
         formulas: formulas.clone(),
         images: images.clone(),
@@ -137,60 +113,117 @@ pub(super) fn drawings(
     };
     let cache = db.layout_cache();
     for (location, drawing, target) in &wanted {
-        let (location, drawing) = (*location, *drawing);
+        let location = *location;
         db.unwind_if_revision_cancelled();
         // The drawing is laid out again only where its labels or it changed
         // (SPEC §9.4).
         let labels = set_labels(drawing, text, props, &mut metrics, &maths, cache);
-        let lay = |drawing: &TextDrawing| lay_cached(drawing, &labels, cache);
-        let (laid, problems) = match target {
-            None => lay(drawing),
-            Some(Fit::Default) => lay(&sized(drawing, Abs::cm(crate::text::GENERATED_WIDTH_CM))),
-            // Its geometry as wide as the part, then narrowed by what its
-            // labels and lines add, which scaling leaves about the same;
-            // never to nothing.
-            Some(Fit::Part(target)) => {
-                let target = *target;
-                let least = (target * 0.1).max(Abs::pt(1.0));
-                let mut geometry = target;
-                let mut laid = lay(&sized(drawing, geometry));
-                for _ in 0..3 {
-                    let over = laid.0.metrics.width - target;
-                    if over.to_pt().abs() < 0.01 {
-                        break;
-                    }
-                    let next = (geometry - over).max(least);
-                    if (next - geometry).to_pt().abs() < 0.01 {
-                        break;
-                    }
-                    geometry = next;
-                    laid = lay(&sized(drawing, geometry));
-                }
-                let (laid, mut problems) = laid;
-                if laid.metrics.width - target > Abs::pt(0.5) {
-                    let span = drawing
-                        .items
-                        .first()
-                        .map_or(folio_syntax::Span::detached(), |i| i.span);
-                    problems.push(Diagnostic::warning(
-                        span,
-                        eco_format!(
-                            "this drawing is {:.1}pt wider than the part of its line its \
-                             `width` gives it: its labels and lines leave its geometry too \
-                             little room",
-                            (laid.metrics.width - target).to_pt()
-                        ),
-                    ));
-                }
-                (laid, problems)
+        let fit = drawing.fraction.is_some().then(|| DrawingFit {
+            drawing: Arc::clone(drawing),
+            labels: labels.clone(),
+            points: places.points(location),
+        });
+        let (laid, problems) = match (&fit, target) {
+            (Some(fit), Some(line)) => fit.at(*line, cache),
+            // No line to take a part of: a generated drawing at its own
+            // width, as one without `width` is (SPEC §13.3).
+            (Some(_), None) => {
+                let width = Abs::cm(crate::text::GENERATED_WIDTH_CM);
+                lay_cached(&geometry_wide(drawing, width), &labels, cache)
             }
+            (None, _) => lay_cached(drawing, &labels, cache),
         };
-        for problem in problems {
-            diag::report(db, problem);
+        // Those of a drawing sized by its line are reported at the size its
+        // page has it in ([`super::super::check_fitted`]).
+        if fit.is_none() || target.is_none() {
+            for problem in problems {
+                diag::report(db, problem);
+            }
         }
-        out.insert(location, laid);
+        let place =
+            (laid.drawing.as_deref()).and_then(|resolved| places.drawing(location, resolved));
+        out.insert(
+            location,
+            LaidImage {
+                metrics: laid.metrics.placed(place),
+                fit: fit.map(|fit| Arc::new(LineFit::Drawing(fit))),
+                ..laid
+            },
+        );
     }
     Images(out)
+}
+
+/// A drawing whose `width` is a part of its line's (D-1141-1), with its
+/// labels set: what lays it out in lines of any width (SPEC §7.2,
+/// D-1866-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct DrawingFit {
+    drawing: Arc<TextDrawing>,
+    labels: Vec<(usize, Option<Alone>)>,
+    /// Its own points, where it has any (SPEC §7.1).
+    points: Option<PicturePoints>,
+}
+
+impl DrawingFit {
+    /// The part of its line's width it takes.
+    pub(in crate::layout) fn of_line(&self) -> f64 {
+        self.drawing.fraction.map_or(0.0, |f| f.of_line.get())
+    }
+
+    /// The drawing in a line `line` wide, from the world's cache where it
+    /// was laid out before, with the warnings its layout gives: its whole
+    /// box as wide as its part, its geometry narrowed by what its labels
+    /// and lines add, which scaling leaves about the same; never to
+    /// nothing.
+    pub(in crate::layout) fn at(&self, line: Abs, cache: &Cache) -> (LaidImage, Vec<Diagnostic>) {
+        let lay = |width| lay_cached(&geometry_wide(&self.drawing, width), &self.labels, cache);
+        let target = (line * self.of_line())
+            .max(Abs::zero())
+            .min(Abs::pt(MAX_SIDE));
+        let least = (target * 0.1).max(Abs::pt(1.0));
+        let mut geometry = target;
+        let mut laid = lay(geometry);
+        for _ in 0..3 {
+            let over = laid.0.metrics.width - target;
+            if over.to_pt().abs() < 0.01 {
+                break;
+            }
+            let next = (geometry - over).max(least);
+            if (next - geometry).to_pt().abs() < 0.01 {
+                break;
+            }
+            geometry = next;
+            laid = lay(geometry);
+        }
+        let (mut laid, mut problems) = laid;
+        if laid.metrics.width - target > Abs::pt(0.5) {
+            let first = self.drawing.items.first();
+            problems.push(Diagnostic::warning(
+                first.map_or(folio_syntax::Span::detached(), |i| i.span),
+                eco_format!(
+                    "this drawing is {:.1}pt wider than the part of its line its `width` gives \
+                     it: its labels and lines leave its geometry too little room",
+                    (laid.metrics.width - target).to_pt()
+                ),
+            ));
+        }
+        let place = (self.points.zip(laid.drawing.as_deref()))
+            .map(|(points, resolved)| drawing_place(points, resolved));
+        laid.metrics = laid.metrics.placed(place);
+        (laid, problems)
+    }
+}
+
+/// `drawing` with its geometry `width` wide, its height by its shape.
+fn geometry_wide(drawing: &TextDrawing, width: Abs) -> TextDrawing {
+    let mut sized = drawing.clone();
+    let width = width.max(Abs::zero());
+    sized.width = Some(width);
+    if let Some(h) = drawing.fraction.and_then(|f| f.height) {
+        sized.height = Some(drawing.height.unwrap_or(width * h.get()));
+    }
+    sized
 }
 
 /// The labels of a drawing by their paragraphs, set, whose lines come from
@@ -1207,6 +1240,7 @@ pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         shift: Abs::zero(),
         binds: false,
         after: None,
+        place: None,
     };
     LaidImage {
         metrics,
@@ -1214,6 +1248,7 @@ pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         placeholder: None,
         drawing: Some(Arc::new(resolved)),
         states: EcoVec::new(),
+        fit: None,
     }
 }
 

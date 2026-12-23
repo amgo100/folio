@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.52
+
+What a host must not write an output over (#1826). Each `Built` has
+`files`, every file the build read or tried to read, `{ path, kind }` with
+`kind` one of `content`, `stylesheet`, `data`, `image` and `template`, and
+`Project.filesRead()` answers the same for the evaluation of every build,
+for a host that exports one build at a time (without the images and Office
+templates that only a stylesheet names, which are in that build's `files`). A PDF that the leak check
+could not read back whole now has a `leak-unsearched` error, not a pass
+(#1841). Breaks nothing.
+
 ## 0.2.51
 
 Adds switches on variants (SPEC §6.1, #1329). `Project.settings()` gives

@@ -327,6 +327,21 @@ pub fn splice(
         return None;
     }
 
+    // Spaces on both sides of an anchor that draws nothing, or of a
+    // `#pause`, are one, as the full compile makes them (SPEC §7.2,
+    // D-1833-1): typing or deleting one beside it is not for the fast path.
+    let removed = &text[range.clone()];
+    let starts = removed.starts_with(' ') != inserted.starts_with(' ');
+    let ends = removed.ends_with(' ') != inserted.ends_with(' ');
+    let anchors = old.segments.iter().filter(|s| s.is_hidden());
+    if anchors
+        .map(|s| s.range.clone())
+        .chain(paragraph.pauses.iter().map(|&at| at..at))
+        .any(|s| starts && s.end == range.start || ends && s.start == range.end)
+    {
+        return None;
+    }
+
     // The sources: those before the range, the pieces, those after it.
     // The range is the text of whole sources, which run on without a gap.
     let first = paragraph
@@ -431,6 +446,11 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
+        pauses: paragraph
+            .pauses
+            .iter()
+            .map(|&at| if at >= range.end { moved(at) } else { at })
+            .collect(),
         hung_from,
         boxes,
         run_ins: EcoVec::new(),
@@ -465,7 +485,8 @@ pub fn retype(
         return None;
     }
     let mut metrics = FaceMetrics::new(fonts);
-    let objects = inline_objects(old, maths);
+    let indent = paragraph_style(old, props).indent;
+    let objects = inline_objects(old, maths, (slot.width, indent), cache);
     // The old lines as they were set, total fit's or, after a keystroke
     // past the budget, greedy ones: what the page shows is checked against
     // them below, so nothing is broken again here.
@@ -538,28 +559,21 @@ pub fn retype(
     })
 }
 
-/// The inline objects of a paragraph as the page builder sizes them in the
-/// body (`Builder::paragraph_info`), or none where none has a size.
-fn inline_objects(paragraph: &TextParagraph, maths: &Maths) -> EcoVec<InlineObject> {
+/// The inline objects of a paragraph as the page builder sizes them in
+/// lines `line` wide (`Builder::paragraph_info`), or none where none has a size.
+fn inline_objects(
+    paragraph: &TextParagraph,
+    maths: &Maths,
+    (line, indent): (Abs, Abs),
+    cache: &Cache,
+) -> EcoVec<InlineObject> {
     if !paragraph.objects.iter().any(super::math::sized) {
         return EcoVec::new();
     }
     paragraph
         .objects
         .iter()
-        .map(|o| {
-            let math = maths.object(o);
-            InlineObject {
-                at: o.at,
-                location: o.location,
-                metrics: math.as_ref().map(|(m, _)| *m),
-                content: math.map(|(_, items)| items.clone()),
-                image: o.image.clone(),
-                placeholder: maths.placeholder(o),
-                drawing: o.drawing.is_some(),
-                decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
-            }
-        })
+        .map(|o| InlineObject::of(o, maths).resized(line, indent, cache))
         .collect()
 }
 

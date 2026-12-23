@@ -686,6 +686,9 @@ pub struct Look {
     /// its size, below it where negative: a quantity's powers. Word raises
     /// or lowers it as a superscript or subscript.
     pub baseline: i32,
+    /// The space added after each character, in hundredths of a point:
+    /// what makes a horizontal space as wide as it is (D-1345-4).
+    pub spacing: i32,
     /// Hidden: it keeps its place and shows nothing, as text a step hides
     /// does (SPEC §10.4). Only a deck's step slides hide a label's text;
     /// the Word writer, which has no steps, does not read it.

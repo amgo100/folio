@@ -20,6 +20,13 @@
 //! elements they are in content, with their classes (`example shape.dot`). Expansions are memoised per
 //! build by template, element context, style and the values of the fields
 //! the template reads.
+//!
+//! The display modes apply to the nodes a template makes as they do to
+//! elements (SPEC §6.3, D-880-1): expansion leaves out what `display: none`
+//! hides and puts a placeholder's text in place of what a node holds, and
+//! marks each block that `hidden` or `space` keeps ([`NodeSpace`]), whose
+//! content the Select stage then takes out of the trees
+//! ([`Expansion::emptied`]).
 
 use std::sync::Arc;
 
@@ -35,6 +42,7 @@ use super::selector::NodeName;
 use super::value::{Declared, Values};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Element, ops};
+use crate::variants::select::SpaceKind;
 
 /// The names of the primitives of templates (SPEC §5.3), as messages list
 /// them.
@@ -2512,6 +2520,62 @@ pub struct Expansion {
     /// Its backdrop, drawn in the element's border box behind its content
     /// (SPEC §5.3); `None` where the template has none, or none shows.
     pub backdrop: Option<Arc<Backdrop>>,
+    /// What the display modes of its nodes withhold; `None` where they
+    /// withhold nothing, as in most.
+    pub withheld: Option<Arc<Withheld>>,
+    /// The plain fields its nodes show.
+    pub shown_fields: EcoVec<Name>,
+}
+
+/// What a template places of an element: a content field, whole or only
+/// the instances of one element in it (`slot(s, element)`, D-478-1).
+pub type Placement = (Name, Option<QualifiedName>);
+
+/// What the display modes of a template's nodes withhold from an output
+/// (SPEC §6.3, D-880-1).
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct Withheld {
+    /// What nodes shown as a placeholder place, which no other node does,
+    /// with the text that stands for it.
+    pub replaced: EcoVec<(Placement, EcoString)>,
+    /// What nodes in a line that ask for a space place, and placeholders
+    /// inside a block that keeps one, which no later node does.
+    pub held: EcoVec<Placement>,
+    /// Whether a placeholder's text is shown.
+    pub says: bool,
+    /// The text of the plain fields in the nodes left out, a space or a
+    /// placeholder in their place or not.
+    pub text: EcoVec<EcoString>,
+    /// The plain fields that only such nodes show.
+    pub fields: EcoVec<Name>,
+    /// The element's parts shown as a space, which a field in a line does
+    /// not place ([`placements`]).
+    pub kept: EcoVec<Name>,
+    /// Nodes in a line, which has no block to keep, that ask for a space,
+    /// and are left out: the name of each and the mode.
+    pub spaceless: EcoVec<(EcoString, SpaceKind)>,
+}
+
+/// The space that `display: hidden` or `space` keeps of a block a template
+/// makes (SPEC §6.3, D-880-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct NodeSpace {
+    /// What keeps it.
+    pub kind: SpaceKind,
+    /// Its number among those of its expansion.
+    pub index: u32,
+}
+
+impl NodeSpace {
+    /// The location of the block in the instance at `element`: one of its
+    /// own, by which layout and the Office writers find its space.
+    pub fn location(self, element: folio_component::Location) -> folio_component::Location {
+        folio_component::Location {
+            source: element.source,
+            instance: element.instance
+                ^ 0x517c_c1b7_2722_0a95_u64.wrapping_mul(u64::from(self.index) + 1),
+        }
+    }
 }
 
 /// A template's backdrop expanded for an element (SPEC §5.3).
@@ -2579,6 +2643,110 @@ impl Expansion {
         walk(body, &mut out);
         self.placed = Some(out);
     }
+
+    /// The blocks whose space it keeps, outermost ones first; those inside
+    /// another are not among them.
+    pub fn spaces(&self) -> Vec<Block> {
+        let mut out = Vec::new();
+        if let Some(header) = &self.header {
+            spaces_in(&header.items, &mut out);
+        }
+        spaces_in(self.body.as_deref().unwrap_or_default(), &mut out);
+        out
+    }
+
+    /// What its nodes place outside every space.
+    pub fn shown_placements(&self) -> Vec<Placement> {
+        let kept = self.withheld.as_ref().map_or(&[][..], |w| &w.kept[..]);
+        let mut out = Vec::new();
+        if let Some(header) = &self.header {
+            placements(&header.items, kept, &mut out);
+        }
+        placements(self.body.as_deref().unwrap_or_default(), kept, &mut out);
+        out
+    }
+
+    /// The expansion with the blocks whose space it keeps empty: what the
+    /// stages after Select read.
+    pub fn emptied(&self) -> Self {
+        fn empty(pieces: &mut EcoVec<Piece>) {
+            for piece in pieces.make_mut() {
+                if let Piece::Block(block) = piece {
+                    match block.space {
+                        Some(_) => block.children = EcoVec::new(),
+                        None => empty(&mut block.children),
+                    }
+                }
+            }
+        }
+        let mut out = self.clone();
+        if let Some(header) = &mut out.header {
+            empty(&mut header.items);
+        }
+        if let Some(body) = &mut out.body {
+            empty(body);
+        }
+        out
+    }
+}
+
+/// The blocks among pieces whose space is kept, but those inside another.
+pub fn spaces_in(pieces: &[Piece], out: &mut Vec<Block>) {
+    for piece in pieces {
+        if let Piece::Block(block) = piece {
+            match block.space {
+                Some(_) => out.push(block.clone()),
+                None => spaces_in(&block.children, out),
+            }
+        }
+    }
+}
+
+/// What pieces place outside the blocks whose space is kept. A field in a
+/// line places nothing of a part in `kept`, which is shown as a space: the
+/// space stands where a slot places it.
+pub fn placements(pieces: &[Piece], kept: &[Name], out: &mut Vec<Placement>) {
+    for piece in pieces {
+        match piece {
+            Piece::Slot { name, only, .. } => out.push((name.clone(), only.clone())),
+            Piece::Field { name, .. } if !kept.contains(name) => out.push((name.clone(), None)),
+            Piece::Block(block) if block.space.is_none() => {
+                placements(&block.children, kept, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What pieces place, those in blocks whose space is kept included.
+fn all_placements(pieces: &[Piece], out: &mut Vec<Placement>) {
+    for piece in pieces {
+        match piece {
+            Piece::Slot { name, only, .. } => out.push((name.clone(), only.clone())),
+            Piece::Field { name, .. } => out.push((name.clone(), None)),
+            Piece::Block(block) => all_placements(&block.children, out),
+            _ => {}
+        }
+    }
+}
+
+/// Takes the labels that show a content field in `held` off the primitives
+/// among pieces.
+fn unlabel(pieces: &mut EcoVec<Piece>, held: &[Name]) {
+    for piece in pieces.make_mut() {
+        match piece {
+            Piece::Block(block) => unlabel(&mut block.children, held),
+            Piece::Drawing(drawing) => {
+                let shows = |drawn: &Drawn| drawn.reads.as_ref().is_some_and(|n| held.contains(n));
+                if drawing.items.iter().any(shows) {
+                    for drawn in drawing.items.make_mut().iter_mut().filter(|d| shows(d)) {
+                        drawn.label = None;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A block of pieces in a style.
@@ -2586,8 +2754,22 @@ impl Expansion {
 pub struct Arranged {
     /// The block's computed style.
     pub style: ComputedStyle,
-    /// What it holds, in order.
+    /// What it holds, in order: for a header whose space is kept, the one
+    /// block that keeps it, in the header's style, so that the header is
+    /// still the element's to the Office writers.
     pub items: EcoVec<Piece>,
+}
+
+impl Arranged {
+    /// The header as a block of its own.
+    pub fn block(&self) -> Block {
+        Block {
+            kind: BlockKind::Header,
+            style: self.style.clone(),
+            children: self.items.clone(),
+            space: None,
+        }
+    }
 }
 
 /// A piece of an expanded template. Text, numbers, inline fields and
@@ -2684,6 +2866,8 @@ pub struct Drawn {
     /// decoration, places none of its content (D-960-1). The element's
     /// number or marker is resolved after styling (D-1644-1).
     pub label: Option<(LabelText, ComputedStyle)>,
+    /// The content field whose text the label shows.
+    pub reads: Option<Name>,
     /// Its fields, as content's call of it would give them.
     pub fields: eval::Dict,
     /// Its computed style.
@@ -2703,11 +2887,16 @@ pub struct Block {
     pub style: ComputedStyle,
     /// What it holds.
     pub children: EcoVec<Piece>,
+    /// The space `hidden` or `space` keeps in its place: Select measures
+    /// what it holds and leaves it empty ([`Expansion::emptied`]).
+    pub space: Option<NodeSpace>,
 }
 
 /// What a block of a template is.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub enum BlockKind {
+    /// The header ([`Arranged::block`]).
+    Header,
     /// A row: a grid of one row, whose blocks are its cells.
     Row,
     /// A grid, whose blocks are its cells.
@@ -2726,6 +2915,7 @@ impl BlockKind {
     /// The part name the text stage gives the block.
     pub fn part(self) -> &'static str {
         match self {
+            Self::Header => HEADER_PART,
             Self::Row => "row",
             Self::Grid => "grid",
             Self::Cell => "cell",
@@ -2810,12 +3000,48 @@ pub(super) fn displays_none(style: &ComputedStyle, props: &Properties) -> bool {
     }
 }
 
+/// How a node a template makes is shown (SPEC §6.3).
+enum Mode {
+    /// As it is.
+    Shown,
+    /// Left out.
+    None,
+    /// Its content left out, its space kept.
+    Space(SpaceKind),
+    /// Its content replaced by a text.
+    Placeholder(EcoString),
+}
+
+/// How the display mode of a style shows a node a template makes, as Select
+/// reads that of an element's part.
+fn mode(style: &ComputedStyle, props: &Properties) -> Mode {
+    use folio_component::Value as V;
+    let display = style.value(props, props.builtin("display"));
+    match display {
+        Some(V::None) => Mode::None,
+        Some(V::Keyword(k)) if k.as_str() == "none" => Mode::None,
+        Some(V::Keyword(k)) if k.as_str() == "hidden" => Mode::Space(SpaceKind::Hidden),
+        Some(V::Call(name, args)) if name.as_str() == "placeholder" => match &args[..] {
+            [V::Str(text)] => Mode::Placeholder(text.clone()),
+            // The declaration was reported.
+            _ => Mode::None,
+        },
+        // No state shows a part that `visibility: hidden` hides.
+        _ if super::is_invisible(style, props, props.builtin("visibility")) => {
+            Mode::Space(SpaceKind::Hidden)
+        }
+        Some(V::Keyword(k)) if k.as_str() == "space" => Mode::Space(SpaceKind::Sized),
+        _ => Mode::Shown,
+    }
+}
+
 /// Whether a piece holds nothing: a block, other than a rule or a space,
 /// whose children all hold nothing.
 fn holds_nothing(piece: &Piece) -> bool {
     match piece {
         Piece::Block(block) => {
-            !matches!(block.kind, BlockKind::Rule | BlockKind::Space)
+            block.space.is_none()
+                && !matches!(block.kind, BlockKind::Rule | BlockKind::Space)
                 && block.children.iter().all(holds_nothing)
         }
         _ => false,
@@ -2838,13 +3064,15 @@ pub(super) fn read_fields(template: &Template, fields: &Fields<'_>) -> EcoVec<ev
 }
 
 /// Expands a template for an element whose style is `style` and whose
-/// context, as its parts see it, is `cx`.
+/// context, as its parts see it, is `cx`; `in_line` for a trailer, whose
+/// pieces stand in a line, as an inline element's do.
 pub(super) fn expand<R: Restyle>(
     restyle: &mut R,
     template: &Template,
     element: &Fields<'_>,
     style: &ComputedStyle,
     cx: R::Cx,
+    in_line: bool,
 ) -> Expansion {
     // Its graphic primitives as editable shapes, its text staying text,
     // with `export-as: native` on the element (SPEC §5.3, §9.4).
@@ -2856,32 +3084,55 @@ pub(super) fn expand<R: Restyle>(
         restyle,
         element,
         name: &element.element.name,
+        // The template of a note is set in blocks, in the margin.
+        in_line: in_line || element.element.kind == ElementKind::Inline,
         hidden: 0,
+        spaces: 0,
+        placeholders: Vec::new(),
+        withheld: Withheld::default(),
+        holding: 0,
+        shown_fields: Vec::new(),
+        placed: Vec::new(),
         seam: true,
         native,
     };
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
+        let outer = style;
         let (style, cx) = ex.restyle.restyle(part, cx, style, EcoVec::new());
         // A header that `display: none` hides, or whose items hiding
         // leaves with nothing, holds nothing.
         let before = ex.hidden;
-        if ex.hides(&style) {
-            return Arranged {
-                items: EcoVec::new(),
-                style,
-            };
-        }
+        let nothing = |style| Arranged {
+            items: EcoVec::new(),
+            style,
+        };
+        let Some(space) = ex.opens(HEADER_PART, &style) else {
+            ex.leaves_out(items, &style);
+            return nothing(style);
+        };
         let at = At {
             cx,
             block: style.clone(),
             inline: style.clone(),
         };
-        let mut items = ex.items(items, &at);
-        if ex.hidden > before && items.iter().all(holds_nothing) {
-            items = EcoVec::new();
+        let items = ex.items(items, &at);
+        ex.closes(space);
+        if ex.empties(before, space, &items) {
+            return nothing(style);
         }
-        Arranged { items, style }
+        match space {
+            None => Arranged { items, style },
+            Some(_) => Arranged {
+                style: ex.restyle.plain(outer, EcoVec::new()),
+                items: EcoVec::from([Piece::Block(Block {
+                    kind: BlockKind::Header,
+                    style,
+                    children: items,
+                    space,
+                })]),
+            },
+        }
     });
     let body = template.body.as_ref().map(|items| {
         let at = At {
@@ -2895,13 +3146,18 @@ pub(super) fn expand<R: Restyle>(
     let backdrop = template.backdrop.as_ref().and_then(|items| {
         let part = NodeName::Part(Name::new(BACKDROP_PART).expect("an identifier"));
         let (style, cx) = ex.restyle.restyle(part, cx, style, EcoVec::new());
-        if displays_none(&style, ex.restyle.props()) {
+        // It stands behind the block and takes no space of its own.
+        if !matches!(mode(&style, ex.restyle.props()), Mode::Shown) {
             return None;
         }
         let mut out = EcoVec::new();
         ex.box_items(items, cx, &style, &mut 0, &mut out);
         (!out.is_empty()).then(|| Arc::new(Backdrop { items: out }))
     });
+    let placeholders = std::mem::take(&mut ex.placeholders);
+    let mut withheld = std::mem::take(&mut ex.withheld);
+    let shown_fields = EcoVec::from(std::mem::take(&mut ex.shown_fields));
+    withheld.fields.retain(|name| !shown_fields.contains(name));
     let mut expansion = trim(Expansion {
         name: template.name.clone(),
         span: template.span,
@@ -2913,8 +3169,30 @@ pub(super) fn expand<R: Restyle>(
         body,
         placed: None,
         backdrop,
+        withheld: None,
+        shown_fields,
     });
     fill_except(&mut expansion);
+    // The rule that hides a part `header`, as an entry's of a collection
+    // is named, hides the template's header too, which keeps the space of
+    // both where it shows that part.
+    let own = expansion.header.as_ref().is_some_and(|header| {
+        let mut all = Vec::new();
+        all_placements(&header.items, &mut all);
+        matches!(&header.items[..], [Piece::Block(block)] if block.space.is_some())
+            && all.iter().any(|(name, _)| name.as_str() == HEADER_PART)
+    });
+    let kept: EcoVec<Name> = element
+        .spaces
+        .iter()
+        .filter(|name| !own || name.as_str() != HEADER_PART)
+        .cloned()
+        .collect();
+    withhold(&mut expansion, &placeholders, &kept, &mut withheld);
+    if withheld != Withheld::default() || !expansion.spaces().is_empty() {
+        withheld.kept = kept;
+        expansion.withheld = Some(Arc::new(withheld));
+    }
     expansion.find_placed();
     expansion
 }
@@ -2967,6 +3245,152 @@ fn trim(mut expansion: Expansion) -> Expansion {
     expansion
 }
 
+/// Settles what the display modes of an expansion's nodes withhold
+/// (D-880-1). What a node shown as a space or a placeholder places is
+/// placed there, as content placed twice is shown where it is first placed,
+/// so no node after it shows it. The nodes numbered in `placeholders` then
+/// hold their text alone. `kept` are the parts shown as a space, which a
+/// field in a line does not place.
+fn withhold(
+    expansion: &mut Expansion,
+    placeholders: &[(u32, EcoString)],
+    kept: &[Name],
+    withheld: &mut Withheld,
+) {
+    struct Walk<'a> {
+        kept: &'a [Name],
+        /// What is placed so far, and whether a space or a placeholder
+        /// holds it.
+        placed: Vec<(Placement, bool)>,
+    }
+    impl Walk<'_> {
+        fn pieces(&mut self, pieces: &mut EcoVec<Piece>, held: bool) {
+            let mut out = EcoVec::with_capacity(pieces.len());
+            for mut piece in std::mem::take(pieces) {
+                let placement = match &mut piece {
+                    Piece::Slot { name, only, .. } => Some((name.clone(), only.clone())),
+                    // It places nothing: the part's own space stands
+                    // elsewhere.
+                    Piece::Field { name, .. } if held && self.kept.contains(name) => continue,
+                    Piece::Field { name, .. } if !self.kept.contains(name) => {
+                        Some((name.clone(), None))
+                    }
+                    Piece::Block(block) => {
+                        let held = held || block.space.is_some();
+                        self.pieces(&mut block.children, held);
+                        None
+                    }
+                    _ => None,
+                };
+                if let Some(placement) = placement {
+                    match self.placed.iter().find(|(p, _)| *p == placement) {
+                        Some((_, before)) if *before || held => continue,
+                        Some(_) => {}
+                        None => self.placed.push((placement, held)),
+                    }
+                }
+                out.push(piece);
+            }
+            *pieces = out;
+        }
+    }
+    /// The text that replaces what the block of `space` holds, with what
+    /// the block places noted in `replaced`.
+    fn text(
+        space: Option<NodeSpace>,
+        holds: &[Piece],
+        placeholders: &[(u32, EcoString)],
+        replaced: &mut EcoVec<(Placement, EcoString)>,
+    ) -> Option<EcoString> {
+        let index = space?.index;
+        let (_, text) = placeholders.iter().find(|(i, _)| *i == index)?;
+        let mut places = Vec::new();
+        all_placements(holds, &mut places);
+        replaced.extend(places.into_iter().map(|p| (p, text.clone())));
+        Some(text.clone())
+    }
+    /// Puts the text of each placeholder in place of what its block holds.
+    fn replace(
+        pieces: &mut EcoVec<Piece>,
+        placeholders: &[(u32, EcoString)],
+        replaced: &mut EcoVec<(Placement, EcoString)>,
+        held: &mut EcoVec<Placement>,
+    ) {
+        for piece in pieces.make_mut() {
+            let Piece::Block(block) = piece else {
+                continue;
+            };
+            let Some(text) = text(block.space, &block.children, placeholders, replaced) else {
+                let before = replaced.len();
+                replace(&mut block.children, placeholders, replaced, held);
+                // A text inside a block whose space is kept is not shown.
+                if block.space.is_some() {
+                    held.extend(replaced.iter().skip(before).map(|(p, _)| p.clone()));
+                    replaced.truncate(before);
+                }
+                continue;
+            };
+            block.space = None;
+            block.children = EcoVec::from([Piece::Text {
+                text,
+                style: block.style.clone(),
+            }]);
+            if !matches!(block.kind, BlockKind::Cell | BlockKind::Header) {
+                // A text is no row of cells, and no rule.
+                block.kind = BlockKind::Box;
+            }
+        }
+    }
+
+    let mut walk = Walk {
+        kept,
+        placed: Vec::new(),
+    };
+    if let Some(header) = &mut expansion.header {
+        walk.pieces(&mut header.items, false);
+    }
+    if let Some(body) = &mut expansion.body {
+        walk.pieces(body, false);
+    }
+    // A label shows the text of a content field, and so none of one that a
+    // node holds.
+    let held: Vec<Name> = walk
+        .placed
+        .into_iter()
+        .filter_map(|(placement, held)| held.then_some(placement))
+        .chain(withheld.held.iter().cloned())
+        .chain(withheld.replaced.iter().map(|(p, _)| p.clone()))
+        .map(|(name, _)| name)
+        .collect();
+    if !held.is_empty() {
+        let header = expansion.header.as_mut().map(|h| &mut h.items);
+        for pieces in header.into_iter().chain(&mut expansion.body) {
+            unlabel(pieces, &held);
+        }
+    }
+    if placeholders.is_empty() {
+        return;
+    }
+    withheld.says = true;
+    let Withheld { replaced, held, .. } = withheld;
+    if let Some(header) = &mut expansion.header {
+        replace(&mut header.items, placeholders, replaced, held);
+        // A header that shows a text is the header itself.
+        if let [Piece::Block(block)] = &header.items[..]
+            && block.kind == BlockKind::Header
+            && block.space.is_none()
+        {
+            *header = Arranged {
+                style: block.style.clone(),
+                items: block.children.clone(),
+            };
+        }
+    }
+    if let Some(body) = &mut expansion.body {
+        replace(body, placeholders, replaced, held);
+    }
+}
+
 struct Expander<'r, 'e, R: Restyle> {
     restyle: &'r mut R,
     element: &'e Fields<'e>,
@@ -2983,6 +3407,22 @@ struct Expander<'r, 'e, R: Restyle> {
     /// Whether the element's drawings go to Office files as editable
     /// shapes (`export-as: native`).
     native: bool,
+    /// Whether what the template makes stands in a line, where no block
+    /// keeps a space.
+    in_line: bool,
+    /// How many spaces it keeps so far, those of placeholders included.
+    spaces: u32,
+    /// The text of each node shown as a placeholder, by the number of the
+    /// space that holds its place until [`withhold`].
+    placeholders: Vec<(u32, EcoString)>,
+    /// What the nodes withhold, so far.
+    withheld: Withheld,
+    /// How many of the nodes open are shown as a space or a placeholder.
+    holding: usize,
+    /// The plain fields shown outside those.
+    shown_fields: Vec<Name>,
+    /// What the nodes place so far.
+    placed: Vec<Placement>,
 }
 
 /// Where items are expanded: the context of their nodes, the style of the
@@ -3004,6 +3444,24 @@ impl<C: Copy> At<C> {
 }
 
 impl<R: Restyle> Expander<'_, '_, R> {
+    /// The text of a field of the element, with the quotation marks of the
+    /// language of `style`.
+    fn shown_text(
+        &self,
+        field: &Name,
+        content: &eval::Content,
+        style: &ComputedStyle,
+    ) -> EcoString {
+        let props = self.restyle.props();
+        let lang = match style.value(props, props.builtin("lang")) {
+            Some(folio_component::Value::Str(tag)) => folio_text::Lang::new(tag),
+            _ => None,
+        };
+        let quotes = lang.unwrap_or_else(folio_text::Lang::english).quotes();
+        let at = super::TextPlace::new(self.element.element.location, field.as_str());
+        content.shown_text(&super::Languages::one(quotes), &at)
+    }
+
     fn items(&mut self, items: &[Item], at: &At<R::Cx>) -> EcoVec<Piece> {
         let mut out = EcoVec::new();
         for item in items {
@@ -3026,15 +3484,20 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 Some(eval::Value::Content(content)) if content.is_empty() => {}
                 // Content that a dynamic element's fallback shows.
                 Some(eval::Value::Array(items)) if items.is_empty() => {}
-                Some(eval::Value::Content(_)) => out.push(Piece::Field {
-                    name: name.clone(),
-                    style: at.inline.clone(),
-                }),
+                Some(eval::Value::Content(_)) => {
+                    if self.element.spaces.contains(name) || self.places((name.clone(), None)) {
+                        out.push(Piece::Field {
+                            name: name.clone(),
+                            style: at.inline.clone(),
+                        });
+                    }
+                }
                 Some(value) => {
                     let text = match value {
                         eval::Value::Str(s) => s.clone(),
                         other => other.repr(),
                     };
+                    self.shows_field(name);
                     out.push(Piece::Text {
                         text,
                         style: at.inline.clone(),
@@ -3062,20 +3525,35 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }
             // What a plain slot leaves out is known once the expansion is:
             // [`fill_except`].
-            Item::Slot(name, only) => out.push(Piece::Slot {
-                name: name.clone(),
-                style: at.inline.clone(),
-                only: only.clone(),
-                except: EcoVec::new(),
-            }),
+            Item::Slot(name, only) => {
+                if self.places((name.clone(), only.clone())) {
+                    out.push(Piece::Slot {
+                        name: name.clone(),
+                        style: at.inline.clone(),
+                        only: only.clone(),
+                        except: EcoVec::new(),
+                    });
+                }
+            }
             Item::Inline(kind, items) => {
                 let name = match kind {
                     Inline::Strong => element_name("strong"),
                     Inline::Emph => element_name("emph"),
                     Inline::Badge => part_name("badge"),
                 };
+                let part = match kind {
+                    Inline::Strong => "strong",
+                    Inline::Emph => "emph",
+                    Inline::Badge => "badge",
+                };
                 let (style, cx) = self.restyle.restyle(name, at.cx, &at.inline, EcoVec::new());
-                if self.hides(&style) {
+                if self.hides(part, &style) {
+                    self.leaves_out(items, &style);
+                    return;
+                }
+                if let Mode::Placeholder(text) = mode(&style, self.restyle.props()) {
+                    self.leaves_out(items, &style);
+                    out.push(Piece::Text { text, style });
                     return;
                 }
                 let inner = At {
@@ -3096,18 +3574,21 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (style, cx) =
                     self.restyle
                         .restyle(part_name("box"), at.cx, &at.block, EcoVec::new());
-                if self.hides(&style) {
+                let Some(space) = self.opens("box", &style) else {
+                    self.leaves_out(items, &style);
                     return;
-                }
+                };
                 let before = self.hidden;
                 let children = self.items(items, &at.with(cx, &style));
-                if self.hidden > before && children.iter().all(holds_nothing) {
+                self.closes(space);
+                if self.empties(before, space, &children) {
                     return;
                 }
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Box,
                     style,
                     children,
+                    space,
                 }));
             }
             Item::Align(align, items, span) => {
@@ -3122,6 +3603,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     kind: BlockKind::Box,
                     style,
                     children,
+                    space: None,
                 }));
             }
             Item::Rule(stroke, span) => {
@@ -3132,13 +3614,15 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (style, _) = self
                     .restyle
                     .restyle(part_name("rule"), at.cx, &at.block, extra);
-                if self.hides(&style) {
+                let Some(space) = self.opens("rule", &style) else {
                     return;
-                }
+                };
+                self.closes(space);
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Rule,
                     style,
                     children: EcoVec::new(),
+                    space,
                 }));
             }
             Item::Space(length, span) => {
@@ -3148,6 +3632,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     kind: BlockKind::Space,
                     style,
                     children: EcoVec::new(),
+                    space: None,
                 }));
             }
             Item::Image(path, width, alt, span) => {
@@ -3226,7 +3711,14 @@ impl<R: Restyle> Expander<'_, '_, R> {
         let (style, cx) =
             self.restyle
                 .restyle_classed(name, graphic.classes.clone(), cx, parent, EcoVec::new());
-        if self.hides(&style) {
+        // A primitive has no block, nor text to replace.
+        if self.hides(graphic.name.as_str(), &style) {
+            self.discards_graphic(graphic);
+            return false;
+        }
+        if matches!(mode(&style, self.restyle.props()), Mode::Placeholder(_)) {
+            self.hidden += 1;
+            self.discards_graphic(graphic);
             return false;
         }
         if graphic.name.as_str() == "group" {
@@ -3244,7 +3736,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 eval::Value::None => None,
                 // Content that a dynamic element's fallback shows.
                 eval::Value::Array(items) if items.is_empty() => None,
-                eval::Value::Content(content) => Some(content.plain_text())
+                eval::Value::Content(content) => Some(self.shown_text(name, content, &style))
                     .filter(|t| !t.trim().is_empty())
                     .map(LabelText::Text),
                 eval::Value::Str(s) => Some(LabelText::Text(s.clone())),
@@ -3264,14 +3756,28 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (part_style, _) =
                     self.restyle
                         .restyle_classed(part, EcoVec::new(), cx, &style, EcoVec::new());
-                // A label `display: none` hides draws nothing.
-                (!displays_none(&part_style, self.restyle.props())).then_some((text, part_style))
+                // A label that a display mode hides draws nothing: it takes
+                // no space.
+                matches!(mode(&part_style, self.restyle.props()), Mode::Shown)
+                    .then_some((text, part_style))
             }
             None => None,
         };
+        match &label {
+            Some(_) => self.shows_label(graphic),
+            None => self.discards_label(graphic),
+        }
         out.push(Drawn {
             name: graphic.name.clone(),
             label,
+            reads: match &graphic.label {
+                Some(LabelSource::Field(name))
+                    if matches!(self.element.get(name), Some(eval::Value::Content(_))) =>
+                {
+                    Some(name.clone())
+                }
+                _ => None,
+            },
             fields: graphic.fields.clone(),
             style,
             nth,
@@ -3320,7 +3826,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 .restyle_classed(name, graphic.classes.clone(), cx, parent, EcoVec::new());
         let place = *nth;
         *nth += 1;
-        if displays_none(&style, self.restyle.props()) {
+        if !matches!(mode(&style, self.restyle.props()), Mode::Shown) {
             return;
         }
         if matches!(graphic.geometry, BoxGeometry::Group) {
@@ -3341,11 +3847,216 @@ impl<R: Restyle> Expander<'_, '_, R> {
         });
     }
 
-    /// Whether a style computes `display: none`, counting it as hidden.
-    fn hides(&mut self, style: &ComputedStyle) -> bool {
-        let none = displays_none(style, self.restyle.props());
-        self.hidden += usize::from(none);
-        none
+    /// Whether the display mode of the node `name`, which stands in a line,
+    /// leaves it out, counting it as hidden: `none` does, and so do the
+    /// modes that would keep its space, as only blocks keep theirs, which
+    /// Select warns of ([`Withheld::spaceless`]).
+    fn hides(&mut self, name: &str, style: &ComputedStyle) -> bool {
+        match mode(style, self.restyle.props()) {
+            Mode::Shown | Mode::Placeholder(_) => return false,
+            Mode::None => {}
+            Mode::Space(kind) => {
+                let asks = (EcoString::from(name), kind);
+                if !self.withheld.spaceless.contains(&asks) {
+                    self.withheld.spaceless.push(asks);
+                }
+            }
+        }
+        self.hidden += 1;
+        true
+    }
+
+    /// Opens the block `name`: `None` where its display mode leaves it out,
+    /// else the space kept in its place, if any. A placeholder's text takes
+    /// the place of what the block holds once all is placed ([`withhold`]);
+    /// until then a space holds it.
+    fn opens(&mut self, name: &str, style: &ComputedStyle) -> Option<Option<NodeSpace>> {
+        let kind = match mode(style, self.restyle.props()) {
+            Mode::Shown => return Some(None),
+            Mode::Space(kind) if !self.in_line => kind,
+            Mode::Placeholder(text) => {
+                self.placeholders.push((self.spaces, text));
+                SpaceKind::Sized
+            }
+            _ => {
+                self.hides(name, style);
+                return None;
+            }
+        };
+        let index = self.spaces;
+        self.spaces += 1;
+        self.holding += 1;
+        Some(Some(NodeSpace { kind, index }))
+    }
+
+    /// Closes a block that [`Self::opens`] opened.
+    fn closes(&mut self, space: Option<NodeSpace>) {
+        self.holding -= usize::from(space.is_some());
+    }
+
+    /// Whether hiding left a block with nothing, so that it is left out: it
+    /// removed something since `before`, and what is left, `children`,
+    /// holds nothing. The space of `space` and a placeholder's text are
+    /// there whatever the block holds.
+    fn empties(&self, before: usize, space: Option<NodeSpace>, children: &[Piece]) -> bool {
+        self.hidden > before
+            && !space.is_some_and(|space| space.kind == SpaceKind::Sized)
+            && children.iter().all(holds_nothing)
+    }
+
+    /// Whether a node shows what it places: not where a node in a line
+    /// before it held it, as content placed twice is shown where it is
+    /// first placed.
+    fn places(&mut self, placement: Placement) -> bool {
+        let held = &self.withheld;
+        if held.held.contains(&placement) || held.replaced.iter().any(|(p, _)| *p == placement) {
+            return false;
+        }
+        if !self.placed.contains(&placement) {
+            self.placed.push(placement);
+        }
+        true
+    }
+
+    /// What the items of a node in a line place first.
+    fn holds_in_line<'i>(&self, items: impl IntoIterator<Item = &'i Item>) -> Vec<Placement> {
+        fn walk<'i>(
+            items: impl IntoIterator<Item = &'i Item>,
+            element: &Fields<'_>,
+            out: &mut Vec<Placement>,
+        ) {
+            for item in items {
+                match item {
+                    Item::Field(name)
+                        if !element.spaces.contains(name)
+                            && matches!(element.get(name), Some(eval::Value::Content(_))) =>
+                    {
+                        out.push((name.clone(), None));
+                    }
+                    Item::Slot(name, only) => out.push((name.clone(), only.clone())),
+                    Item::Inline(_, items) | Item::Box(items) | Item::Align(_, items, _) => {
+                        walk(items.iter(), element, out);
+                    }
+                    Item::Layout(_, cells, ..) => {
+                        cells
+                            .iter()
+                            .for_each(|cell| walk(cell.iter(), element, out));
+                    }
+                    Item::If(cond, then, otherwise) => {
+                        let holds = truthy(&cond.eval(element));
+                        walk(
+                            if holds { then.iter() } else { otherwise.iter() },
+                            element,
+                            out,
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(items, self.element, &mut out);
+        out.retain(|placement| !self.placed.contains(placement));
+        out
+    }
+
+    /// Notes that a node shows the plain field `name`.
+    fn shows_field(&mut self, name: &Name) {
+        let shown = match self.holding {
+            0 => &mut self.shown_fields,
+            _ => return self.discards_field(name),
+        };
+        if !shown.contains(name) {
+            shown.push(name.clone());
+        }
+    }
+
+    /// Notes what the items of a node hold that the display mode of its
+    /// style leaves out where no block keeps its space: one that asks for a
+    /// space or shows a placeholder places them, so that no later node
+    /// shows them.
+    fn leaves_out<'i>(
+        &mut self,
+        items: impl IntoIterator<Item = &'i Item> + Clone,
+        style: &ComputedStyle,
+    ) {
+        match mode(style, self.restyle.props()) {
+            Mode::Shown | Mode::None => {}
+            Mode::Placeholder(text) if self.holding == 0 => {
+                let held = self.holds_in_line(items.clone());
+                let held = held.into_iter().map(|p| (p, text.clone()));
+                self.withheld.replaced.extend(held);
+                self.withheld.says = true;
+            }
+            // The text of a placeholder in a block that is held is not
+            // shown either.
+            Mode::Space(_) | Mode::Placeholder(_) => {
+                let held = self.holds_in_line(items.clone());
+                self.withheld.held.extend(held);
+            }
+        }
+        self.discards(items);
+    }
+
+    /// Notes the plain fields of items that a node left out holds, for the
+    /// leak check ([`Withheld`]). The template's own words are no secret of
+    /// an element's.
+    fn discards<'i>(&mut self, items: impl IntoIterator<Item = &'i Item>) {
+        for item in items {
+            match item {
+                Item::Field(name) => self.discards_field(name),
+                Item::Inline(_, items) | Item::Box(items) | Item::Align(_, items, _) => {
+                    self.discards(items);
+                }
+                Item::Layout(_, cells, ..) => self.discards(cells.iter().flatten()),
+                Item::If(cond, then, otherwise) => {
+                    let holds = truthy(&cond.eval(self.element));
+                    self.discards(if holds { then } else { otherwise });
+                }
+                Item::Graphic(graphic) => self.discards_graphic(graphic),
+                Item::Text(_)
+                | Item::Counter
+                | Item::Term
+                | Item::Word(..)
+                | Item::Slot(..)
+                | Item::Rule(..)
+                | Item::Space(..)
+                | Item::Image(..) => {}
+            }
+        }
+    }
+
+    fn discards_graphic(&mut self, graphic: &Graphic) {
+        self.discards_label(graphic);
+        for child in &graphic.children {
+            self.discards_graphic(child);
+        }
+    }
+
+    fn discards_label(&mut self, graphic: &Graphic) {
+        if let Some(LabelSource::Field(name)) = &graphic.label {
+            self.discards_field(name);
+        }
+    }
+
+    /// A plain field, which Select does not take out of the element as it
+    /// does the content of a content field, with its text where it is one.
+    fn discards_field(&mut self, name: &Name) {
+        match self.element.get(name) {
+            None | Some(eval::Value::None | eval::Value::Content(_)) => return,
+            Some(eval::Value::Str(text)) => self.withheld.text.push(text.clone()),
+            Some(_) => {}
+        }
+        if !self.withheld.fields.contains(name) {
+            self.withheld.fields.push(name.clone());
+        }
+    }
+
+    /// Notes that a primitive's label shows its field.
+    fn shows_label(&mut self, graphic: &Graphic) {
+        if let Some(LabelSource::Field(name)) = &graphic.label {
+            self.shows_field(name);
+        }
     }
 
     /// A row, a stack or a grid.
@@ -3409,9 +4120,15 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Layout::Stack => EcoVec::new(),
         };
         let (style, cx) = self.restyle.restyle(name, at.cx, &at.block, extra);
-        if self.hides(&style) {
+        let part = match layout {
+            Layout::Row => "row",
+            Layout::Stack => "stack",
+            Layout::Grid => "grid",
+        };
+        let Some(space) = self.opens(part, &style) else {
+            self.leaves_out(shown.iter().flatten().copied(), &style);
             return None;
-        }
+        };
         let start = self.hidden;
         // A template's cells flow row by row across the grid's columns: as
         // many tracks as its computed `column-tracks` give, or one. A cell
@@ -3456,14 +4173,16 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     // again: it has no column to be shown in.
                     if columns[i] == 0 {
                         self.hidden += 1;
+                        self.discards(cell.iter().copied());
                         return None;
                     }
                     let (cell_style, cell_cx) =
                         self.restyle
                             .restyle_cell(cx, &style, columns[i], &columns[..i]);
-                    if self.hides(&cell_style) {
+                    let Some(space) = self.opens("cell", &cell_style) else {
+                        self.leaves_out(cell.iter().copied(), &cell_style);
                         return None;
-                    }
+                    };
                     let mut children = EcoVec::new();
                     let inner = At {
                         cx: cell_cx,
@@ -3473,11 +4192,13 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     for item in cell {
                         self.item(item, &inner, &mut children);
                     }
+                    self.closes(space);
                     Some((
                         Piece::Block(Block {
                             kind: BlockKind::Cell,
                             style: cell_style,
                             children,
+                            space,
                         }),
                         true,
                     ))
@@ -3503,6 +4224,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                             kind: BlockKind::Box,
                             style: item_style,
                             children,
+                            space: None,
                         }),
                         true,
                     ))
@@ -3513,7 +4235,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
         // cell left with nothing in its column, but one whose cells, a
         // row's `space(..)` cells aside, hiding leaves with nothing is no
         // block either.
+        self.closes(space);
         if self.hidden > start
+            && !space.is_some_and(|space| space.kind == SpaceKind::Sized)
             && cells
                 .iter()
                 .all(|(piece, counts)| !counts || holds_nothing(piece))
@@ -3525,6 +4249,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             kind,
             style,
             children,
+            space,
         })
     }
 
@@ -3550,6 +4275,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 kind: BlockKind::Cell,
                 style: self.restyle.plain(row, extra),
                 children: EcoVec::new(),
+                space: None,
             });
         }
         if let [Item::Inline(Inline::Badge, items)] = inner[..] {
@@ -3557,23 +4283,27 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 self.restyle
                     .restyle(part_name("badge"), cx, row, extra.clone());
             // A hidden badge leaves its cell, which keeps its column, empty.
-            if self.hides(&style) {
+            let Some(space) = self.opens("badge", &style) else {
+                self.leaves_out(items, &style);
                 return Piece::Block(Block {
                     kind: BlockKind::Cell,
                     style: self.restyle.plain(row, extra),
                     children: EcoVec::new(),
+                    space: None,
                 });
-            }
+            };
             let at = At {
                 cx: badge_cx,
                 block: style.clone(),
                 inline: style.clone(),
             };
             let children = self.items(items, &at);
+            self.closes(space);
             return Piece::Block(Block {
                 kind: BlockKind::Cell,
                 style,
                 children,
+                space,
             });
         }
         let style = self.restyle.plain(row, extra);
@@ -3590,6 +4320,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             kind: BlockKind::Cell,
             style,
             children,
+            space: None,
         })
     }
 
