@@ -86,6 +86,9 @@ pub struct Selected {
     /// copy in an entry that is printed
     /// ([`Selection::copies`](crate::variants::select::Selection::copies)).
     pub copies: EcoVec<(folio_component::Location, folio_component::Location)>,
+    /// What the entries of lists and collections hold so far
+    /// ([`Selection::entries`](crate::variants::select::Selection::entries)).
+    pub(crate) entries: Option<crate::model::listed::EntrySize>,
 }
 
 impl Selected {
@@ -232,6 +235,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         counted: selection.counted,
         numbered: selection.numbered,
         copies: selection.copies,
+        entries: selection.entries,
     })
 }
 

@@ -284,13 +284,19 @@ impl Frame {
 /// elements keep the locations they were made with. Functions, arguments
 /// and modules
 /// count by their kind alone, since a closure may capture what a variant
-/// sets. It walks at most a few hundred values of the item, so that a
-/// large item costs little, and is compared within one process, never
-/// written out.
+/// sets. It walks at most a few hundred values of the item, and the start
+/// and the length of a long string, so that a large item costs little, and
+/// is compared within one process, never written out.
 pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
     use std::hash::{Hash, Hasher};
 
     use crate::eval::Value;
+
+    fn text(text: &str, hasher: &mut impl Hasher) {
+        let start = text.len().min(1024);
+        text.len().hash(hasher);
+        text.as_bytes()[..start].hash(hasher);
+    }
 
     fn walk(value: &Value, hasher: &mut impl Hasher, budget: &mut u32) {
         if *budget == 0 {
@@ -310,13 +316,17 @@ pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
                 2u8.hash(hasher);
                 dict.len().hash(hasher);
                 for (key, item) in dict.iter() {
-                    key.hash(hasher);
+                    text(key, hasher);
                     walk(item, hasher, budget);
                 }
             }
             Value::Func(_) | Value::Args(_) | Value::Module(_) => {
                 4u8.hash(hasher);
                 value.type_name().hash(hasher);
+            }
+            Value::Str(s) => {
+                5u8.hash(hasher);
+                text(s, hasher);
             }
             other => {
                 3u8.hash(hasher);

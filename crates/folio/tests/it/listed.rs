@@ -354,3 +354,54 @@ fn an_entry_follows_the_references_of_what_it_shows() {
     assert_ne!(before, after);
     assert_eq!(after, shown(&build("body")));
 }
+
+/// The entries of outlines and lists count together, by their text, and
+/// too much of it is one error, with nothing listed (#1803, D-1803-1).
+#[test]
+fn the_entries_of_a_document_are_limited_by_their_text() {
+    let message = "the entries of the document's outlines, lists and collections hold more than \
+                   16 MiB";
+    let long = "#let s = \"xy z\" * 4000\n= T #s\n\n";
+    let question = "#exam.question[#s]\n\n";
+    for (name, text) in [
+        (
+            "outlines",
+            format!("{long}#for i in range(1200) [#outline(heading)\n\n]\n"),
+        ),
+        (
+            "a long body",
+            format!(
+                "{long}#for i in range(1200) [#exam.question[A.]\n\n]\n\
+                 #list-of(exam.question)[Look: #s]\n"
+            ),
+        ),
+        // Neither the list, which the exam leaves out, nor the outlines are
+        // too long alone.
+        (
+            "lists and outlines",
+            format!(
+                "{long}#for i in range(600) [#exam.question[A.]\n\n]\n\
+                 #list-of(exam.question, class: \"scheme-only\")[Look: #s]\n\n\
+                 #for i in range(600) [#outline(heading)\n\n]\n"
+            ),
+        ),
+        (
+            "fields",
+            format!(
+                "{long}{question}#for i in range(1200) \
+                 [#list-of(exam.question)[#field(\"body\")]\n\n]\n"
+            ),
+        ),
+    ] {
+        let world = world(&text);
+        let mut found = diagnostics(&world, Target::Pdf, "exam");
+        found.retain(|(severity, _)| *severity == Severity::Error);
+        assert_eq!(found, [(Severity::Error, message.into())], "{name}");
+        let shown = paragraphs(&world, Target::Pdf, "exam");
+        let long = shown.iter().filter(|p| p.len() > 1000).count();
+        assert!(long <= 2, "{name}: {long}");
+    }
+    // Many outlines of an ordinary document are not.
+    let text = "= Forces\n\n#for i in range(200) [#outline(heading)\n\n]\n";
+    assert_eq!(diagnostics(&world(text), Target::Pdf, "exam"), []);
+}

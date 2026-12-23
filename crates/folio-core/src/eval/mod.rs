@@ -176,6 +176,7 @@ pub(crate) use self::graphic::{
     geometry_value, is_primitive as is_graphic_primitive, number as graphic_number, template_fields,
 };
 pub use self::library::from_json;
+pub(crate) use self::value::NODE;
 pub use self::value::{
     Angle, Applied, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, Length, Module,
     NativeFunc, Scope, Value,

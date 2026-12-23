@@ -7,7 +7,9 @@ use folio_component::Scalar;
 
 use super::content::{Content, Node};
 use super::error::StrResult;
-use super::value::{Angle, Duration, Equality, Fraction, Length, Value as V, compare_once};
+use super::value::{
+    Angle, Duration, Equality, Fraction, LONG, Length, Value as V, compare_once, same_text,
+};
 
 fn mismatch(op: &str, lhs: &V, rhs: &V) -> EcoString {
     let message = eco_format!(
@@ -405,7 +407,7 @@ pub(crate) fn equal(lhs: &V, rhs: &V) -> bool {
         (V::Int(a), V::Float(b)) | (V::Float(b), V::Int(a)) => *a as f64 == b.get(),
         (V::Array(a), V::Array(b)) => {
             let compare = || a.len() == b.len() && a.iter().zip(b).all(|(a, b)| equal(a, b));
-            if a.depth() < 2 {
+            if !a.caches_hash() {
                 return compare();
             }
             compare_once(a.storage(), b.storage(), Equality::Loose, compare)
@@ -416,7 +418,7 @@ pub(crate) fn equal(lhs: &V, rhs: &V) -> bool {
                     && a.iter()
                         .all(|(key, value)| b.get(key).is_some_and(|other| equal(value, other)))
             };
-            if a.depth() < 2 {
+            if !a.caches_hash() {
                 return compare();
             }
             compare_once(a.storage(), b.storage(), Equality::Loose, compare)
@@ -443,6 +445,8 @@ pub(crate) fn compare(lhs: &V, rhs: &V) -> StrResult<Ordering> {
         (V::Ratio(a), V::Ratio(b)) => a.cmp(b),
         (V::Fraction(a), V::Fraction(b)) => a.cmp(b),
         (V::Duration(a), V::Duration(b)) => a.cmp(b),
+        // Equal long strings are compared once, or not at all.
+        (V::Str(a), V::Str(b)) if a.len() as u64 >= LONG && same_text(a, b) => Ordering::Equal,
         (V::Str(a), V::Str(b)) => a.cmp(b),
         (V::Date(a), V::Date(b)) => a.cmp(b),
         (V::Array(a), V::Array(b)) => {
@@ -455,7 +459,7 @@ pub(crate) fn compare(lhs: &V, rhs: &V) -> StrResult<Ordering> {
                 }
                 Ok(a.len().cmp(&b.len()))
             };
-            if a.depth() < 2 {
+            if !a.caches_hash() {
                 return walk();
             }
             // Arrays that hold one part many times are compared once per

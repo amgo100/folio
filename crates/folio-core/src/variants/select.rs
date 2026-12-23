@@ -88,6 +88,10 @@ pub struct Selection {
     /// The elements in the body of a `#collected` that the variant prints,
     /// each with its copy in an entry, once for each entry.
     pub copies: EcoVec<(Location, Location)>,
+    /// What the entries of the document's lists with a body and of the
+    /// collections printed hold together, or `None` where nothing is
+    /// collected or printed.
+    pub(crate) entries: Option<crate::model::listed::EntrySize>,
     /// The problems of what is collected, and
     /// a warning for each mode that would keep the space of inline content,
     /// which is left out, as only blocks keep their space. Whoever selects
@@ -543,6 +547,7 @@ impl<'a> Select<'a> {
                 counted: None,
                 numbered: EcoVec::new(),
                 copies: EcoVec::new(),
+                entries: None,
             },
             // A variant that hides the whole document shows an empty one.
             Out::Removed => {
@@ -571,6 +576,7 @@ impl<'a> Select<'a> {
                     counted: None,
                     numbered: EcoVec::new(),
                     copies: EcoVec::new(),
+                    entries: None,
                 }
             }
             Out::Changed(changed) => {
@@ -585,6 +591,7 @@ impl<'a> Select<'a> {
                     counted: None,
                     numbered: EcoVec::new(),
                     copies: EcoVec::new(),
+                    entries: None,
                 }
             }
         }
