@@ -637,8 +637,8 @@ the limits of SPEC §14.1 and §15:
   one frame;
 - among the scenarios, the other rows of SPEC §14.1 (#165, D-165-1;
   workloads in `folio_testkit::targets`), reported only: a structural edit
-  in the editor to all the core lays out for its pages, before it is
-  handed to the window (`structural-question`, a
+  in the editor to all the core lays out for its pages, with the caret
+  maps of two of them, before it is handed to the window (`structural-question`, a
   question inserted into the acceptance exam; `structural-figure`, a figure
   dragged in the reference document); a paragraph inserted near the start
   of the reference document, which reflows every page after it, to its own
@@ -764,3 +764,13 @@ with the pages before still held: the caret map of 100 pages, whose JSON
 is 41 MB as text and far more as the tree the core keeps, is most of the
 memory and of the time of `structural-figure` (#1906). The PowerPoint
 export, 1,055 to 1,210 ms before #1907, was measured again after it.
+
+With #1906 (23 December 2026, in another container), an
+editor's caret maps are made for the pages it shows alone. Three runs of 20
+iterations give `structural-figure` 80 to 84 ms at the median and 88 to
+89 ms at the 95th percentile, over the target and within the limit, where
+the code before took 7,347 and 9,722 ms there (5 iterations);
+`structural-question` 20 and 23 ms; and the peak memory of the session
+233 MB, within the target. About half of `structural-figure`'s time is the
+compile of the pages, a fifth the index of the places they show, a tenth
+each their display lists and the caret maps of the two pages in view.

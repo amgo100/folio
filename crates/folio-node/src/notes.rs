@@ -64,7 +64,7 @@ impl Host {
     ) -> Option<Value> {
         self.current(pages).ok()?;
         let frame = pages.frames().get(page)?;
-        let caret = pages.caret_map();
+        let caret = pages.caret_map(page)?;
         let point = Point::new(Abs::pt(x), Abs::pt(y));
         let stop = match element {
             Some(element) => {
@@ -113,14 +113,14 @@ impl Host {
                  the project can insert empty, not `{kind}`"
             )));
         };
-        let Some(frame) = pages.frames().get(page) else {
+        let (Some(frame), Some(caret)) = (pages.frames().get(page), pages.caret_map(page)) else {
             return Ok(None);
         };
         let point = Point::new(Abs::pt(x), Abs::pt(y));
         match margin_note::add_place(
             self.world(),
             pages.handles(),
-            pages.caret_map(),
+            caret,
             frame,
             page,
             point,
@@ -156,14 +156,14 @@ impl Host {
         y: f64,
     ) -> HostResult<Option<Drop>> {
         self.current(pages)?;
-        let Some(frame) = pages.frames().get(page) else {
+        let (Some(frame), Some(caret)) = (pages.frames().get(page), pages.caret_map(page)) else {
             return Ok(None);
         };
         let point = Point::new(Abs::pt(x), Abs::pt(y));
         let found = margin_note::move_place(
             self.world(),
             pages.handles(),
-            pages.caret_map(),
+            caret,
             frame,
             element,
             page,

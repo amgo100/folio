@@ -1185,20 +1185,29 @@ impl<'a> LinkedNode<'a> {
         // descendants. Therefore, we can bail out early if the target span's
         // number is smaller than our number.
         if self.node.is_inner() && number < target.0 {
-            // Use `self.children()`, not `inner.children()` to preserve being
-            // in a `LinkedNode`.
-            let mut children = self.children().peekable();
-            while let Some(child) = children.next() {
+            // The children are read as plain nodes, and only one that may
+            // hold the target is linked: a long file has thousands (#1906).
+            let mut children = self.node.children().enumerate().peekable();
+            let mut offset = self.offset;
+            while let Some((index, node)) = children.next() {
                 // Every node in this child's subtree has a smaller span number than
                 // the next sibling. Therefore we only need to recurse if the next
                 // sibling's span number is larger than the target span's number.
                 if children
                     .peek()
-                    .is_none_or(|next| next.span().number() > target.0)
-                    && let Some(found) = child.find_number(target)
+                    .is_none_or(|(_, next)| next.span().number() > target.0)
                 {
-                    return Some(found);
+                    let child = Self {
+                        node,
+                        parent: Some(Rc::new(self.clone())),
+                        index,
+                        offset,
+                    };
+                    if let Some(found) = child.find_number(target) {
+                        return Some(found);
+                    }
                 }
+                offset += node.len();
             }
         }
 
