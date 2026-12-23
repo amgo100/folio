@@ -453,3 +453,38 @@ fn a_table_in_a_note_of_an_extended_table_keeps_its_columns() {
     assert!((ay - by).abs() < 0.01, "{ay} and {by}");
     assert!(((bx - ax) * 2.0 - BODY).abs() < 0.01);
 }
+
+/// A table that goes on in the next column sets its header again there, as
+/// wide as the column.
+#[test]
+fn a_header_set_again_in_the_next_column_is_as_wide_as_it() {
+    let rows: String = (0..30)
+        .map(|n| format!("  | Row{n:02} | End{n:02} |\n"))
+        .collect();
+    let world = world(
+        "",
+        &format!(
+            "#section(class: \"two\")[\n#grid(column-tracks: (1fr, 1fr))[\n  \
+             | Left | Right |\n  |---|---|\n{rows}]\n]\n"
+        ),
+    );
+    fn walk(fragment: &Fragment, x: f64, out: &mut Vec<f64>) {
+        for (pos, item) in fragment.items.iter() {
+            let x = x + pos.x.to_pt() * 25.4 / 72.0;
+            match item {
+                FragmentItem::Text(run) if run.text.as_str() == "Right" => out.push(x),
+                FragmentItem::Group(group) => walk(group, x, out),
+                _ => {}
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&pages(&world).pages[0].fragment, 0.0, &mut found);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        (found[1] - found[0] - COLUMN - 10.0).abs() < 0.01,
+        "{found:?}"
+    );
+    let track = found[0] - LEFT - COLUMN / 2.0;
+    assert!((0.0..5.0).contains(&track), "{found:?}");
+}
