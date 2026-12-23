@@ -67,7 +67,7 @@ use super::master::{
     AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
     Rules, Sides, length, space_allowance, space_scale, stroke,
 };
-use super::math::{Display, Lead, LineFit, Maths, display_content, laid_image};
+use super::math::{Display, InRow, Lead, LineFit, Maths, display_content, in_row_with, laid_image};
 use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
 use super::page::{Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
@@ -1348,6 +1348,10 @@ pub(super) struct BlockObject {
     pub baselines: Option<(Abs, Abs)>,
     /// For a display, what lays it out again in a region of another width.
     pub display: Option<DisplayAt>,
+    /// For a display, and for a blank leaf at an end of hidden content that
+    /// one stands at: the room it takes above it and below it where another
+    /// is next to it there (SPEC §8.2, D-1981-1).
+    pub in_row: (Option<InRow>, Option<InRow>),
     /// For a ruled line of a block (SPEC §6.3), the rule drawn at its foot
     /// across the content of its block.
     pub rule: Option<Stroke>,
@@ -2413,6 +2417,7 @@ impl Flow {
             stack: EcoVec::new(),
             pending: Vec::new(),
             prev: None,
+            row_above: None,
             items: Vec::new(),
             origins: Vec::new(),
             in_note: false,
@@ -3230,6 +3235,9 @@ pub(super) struct Blank {
     /// Whether that leaf is followed by its template's closing line
     /// ([`Item::closed`]).
     closed: bool,
+    /// Where it is the first or the last and stands for a display:
+    /// [`BlockObject::in_row`] there.
+    in_row: (Option<InRow>, Option<InRow>),
 }
 
 impl Blank {
@@ -3245,6 +3253,7 @@ impl Blank {
             content: Some(EcoVec::new()),
             baselines: None,
             display: None,
+            in_row: self.in_row,
             rule: None,
             notes: self.notes.clone(),
             spare: None,
@@ -3335,6 +3344,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         master: None,
                         item: 0,
                         closed: false,
+                        in_row: (None, None),
                     });
                 }
                 for (l, line) in lines.iter().enumerate() {
@@ -3366,6 +3376,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             master: None,
                             item: 0,
                             closed: false,
+                            in_row: (None, None),
                         });
                     } else {
                         let between = item.between(paragraph, l);
@@ -3383,6 +3394,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             master: None,
                             item: 0,
                             closed: false,
+                            in_row: (None, None),
                         });
                     }
                 }
@@ -3407,6 +3419,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         master: None,
                         item: 0,
                         closed: false,
+                        in_row: (None, None),
                     });
                     (Abs::zero(), Abs::zero(), GLUED)
                 } else {
@@ -3426,6 +3439,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     master: None,
                     item: 0,
                     closed: false,
+                    in_row: (None, None),
                 });
             }
             leaf => {
@@ -3445,6 +3459,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     master: None,
                     item: 0,
                     closed: false,
+                    in_row: (None, None),
                 });
             }
         }
@@ -3469,7 +3484,33 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             master: None,
             item: 0,
             closed: false,
+            in_row: (None, None),
         });
+    }
+    // A display at an end of the content stands in a row with one next to
+    // the content, as it would be shown.
+    let end = |item: Option<&Item>| match item.map(|item| &item.leaf) {
+        Some(Leaf::Box(object)) => object.in_row,
+        _ => (None, None),
+    };
+    let framed = |parts: &mut dyn Iterator<Item = &Part>| {
+        // The display's own padding and border come first.
+        let mut insets = parts.filter_map(|part| match part {
+            Part::Solid(inset) => Some(*inset),
+            _ => None,
+        });
+        insets.next();
+        insets.any(|inset| inset != Abs::zero())
+    };
+    if !framed(&mut flow.boundary(0).parts.iter().rev())
+        && let Some(first) = out.first_mut()
+    {
+        first.in_row.0 = end(flow.items.first()).0;
+    }
+    if !framed(&mut flow.end.parts.iter())
+        && let Some(last) = out.last_mut()
+    {
+        last.in_row.1 = end(flow.items.last()).1;
     }
     // What lies inside the flow's box above its first leaf and below its
     // last: its padding and borders, the spaces and leading inside them,
@@ -3671,6 +3712,7 @@ fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks {
                 master: None,
                 item: 0,
                 closed: false,
+                in_row: (None, None),
             }
         })
         .collect();
@@ -3804,6 +3846,9 @@ struct Builder<'a> {
     pending: Vec<Event>,
     /// The last leaf.
     prev: Option<Leaf>,
+    /// What the last leaf, where it is a display with at most empty
+    /// paragraphs below it, takes below it beside another.
+    row_above: Option<InRow>,
     items: Vec<Item>,
     origins: Vec<Origin>,
     /// Whether it builds a footnote's note, whose own footnotes are not
@@ -3954,6 +3999,7 @@ pub(super) struct Segment {
     spaces: Vec<SpaceHeight>,
     pending: Vec<Event>,
     prev: Option<Leaf>,
+    row_above: Option<InRow>,
     anchored: EcoVec<Arc<Float>>,
     beside: EcoVec<Beside>,
 }
@@ -3983,6 +4029,7 @@ struct SegmentKey {
     block: TextBlock,
     pending: Vec<Event>,
     prev: Option<Leaf>,
+    row_above: Option<InRow>,
     last: Option<EcoVec<(Arc<BlockBox>, Location)>>,
     anchored: EcoVec<Arc<Float>>,
     beside: EcoVec<Beside>,
@@ -4238,6 +4285,7 @@ impl Builder<'_> {
                 .extend(segment.spaces.iter().cloned());
             self.pending = segment.pending.clone();
             self.prev = segment.prev.clone();
+            self.row_above = segment.row_above;
             self.anchored = segment.anchored.clone();
             self.beside = segment.beside.clone();
             return;
@@ -4269,6 +4317,7 @@ impl Builder<'_> {
             spaces: self.spaces.borrow()[spaces..].to_vec(),
             pending: self.pending.clone(),
             prev: self.prev.clone(),
+            row_above: self.row_above,
             anchored: self.anchored.clone(),
             beside: self.beside.clone(),
         };
@@ -4292,6 +4341,7 @@ impl Builder<'_> {
             block: block.clone(),
             pending: self.pending.clone(),
             prev: self.prev.clone(),
+            row_above: self.row_above,
             last: self.items.last().map(|item| item.stack.clone()),
             anchored: self.anchored.clone(),
             beside: self.beside.clone(),
@@ -4521,6 +4571,7 @@ impl Builder<'_> {
             stack: EcoVec::new(),
             pending: Vec::new(),
             prev: None,
+            row_above: None,
             items: Vec::new(),
             origins: Vec::new(),
             in_note: true,
@@ -4759,6 +4810,7 @@ impl Builder<'_> {
             stack: EcoVec::new(),
             pending: Vec::new(),
             prev: None,
+            row_above: None,
             items: Vec::new(),
             origins: Vec::new(),
             in_note: false,
@@ -5191,6 +5243,7 @@ impl Builder<'_> {
                     content: None,
                     baselines: None,
                     display: None,
+                    in_row: (None, None),
                     rule: None,
                     notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                     spare: None,
@@ -5212,6 +5265,7 @@ impl Builder<'_> {
                         content: Some(EcoVec::new()),
                         baselines: None,
                         display: None,
+                        in_row: (None, None),
                         rule: None,
                         notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                         spare: None,
@@ -5750,6 +5804,7 @@ impl Builder<'_> {
             stack: EcoVec::new(),
             pending: Vec::new(),
             prev: None,
+            row_above: None,
             items: Vec::new(),
             origins: Vec::new(),
             in_note: self.in_note,
@@ -6016,6 +6071,7 @@ impl Builder<'_> {
             stack: EcoVec::new(),
             pending: Vec::new(),
             prev: None,
+            row_above: None,
             items: Vec::new(),
             origins: Vec::new(),
             in_note: self.in_note,
@@ -6251,6 +6307,8 @@ impl Builder<'_> {
         let width = boxed.content().1;
         let lead = self.lead(index);
         let content = display_content(display, width, size, lead.as_deref());
+        let (above, below) =
+            in_row_with(&mut self.metrics, &block.style, self.props, content.reach());
         Some(BlockObject {
             size: content.size,
             location: block.location,
@@ -6262,6 +6320,7 @@ impl Builder<'_> {
                 width,
                 lead,
             }),
+            in_row: (Some(above), Some(below)),
             rule: None,
             notes: EcoVec::new(),
             spare: None,
@@ -6669,6 +6728,7 @@ impl Builder<'_> {
             stack: EcoVec::new(),
             pending: Vec::new(),
             prev: None,
+            row_above: None,
             items: Vec::new(),
             origins: Vec::new(),
             in_note: self.in_note,
@@ -6818,6 +6878,7 @@ impl Builder<'_> {
             content: rules.stroke.is_none().then(EcoVec::new),
             baselines: None,
             display: None,
+            in_row: (None, None),
             rule: rules.stroke.clone(),
             notes: EcoVec::new(),
             spare: None,
@@ -7064,6 +7125,7 @@ impl Builder<'_> {
                 content: Some(EcoVec::new()),
                 baselines: None,
                 display: None,
+                in_row: (None, None),
                 rule: None,
                 notes: EcoVec::new(),
                 spare: None,
@@ -7507,6 +7569,13 @@ impl Builder<'_> {
             closed: false,
         });
         self.origins.push(origin);
+        // An empty paragraph, such as that of a `#pause`, leaves two
+        // displays in a row.
+        self.row_above = match &leaf {
+            Leaf::Box(object) => object.in_row.1,
+            Leaf::Empty => self.row_above,
+            _ => None,
+        };
         self.prev = Some(leaf);
         let item = self.items.len() - 1;
         if self.wrappable(item) {
@@ -7530,6 +7599,7 @@ impl Builder<'_> {
     fn boundary(&mut self, next: Option<&Leaf>) -> Boundary {
         let events = std::mem::take(&mut self.pending);
         let mut out = Boundary::default();
+        let mut in_row = self.in_row(&events, next);
         let prev = self.prev.as_ref();
 
         if let Some(Leaf::Paragraph(paragraph)) = prev {
@@ -7540,6 +7610,10 @@ impl Builder<'_> {
                 Event::Close(b) => {
                     out.parts.push(Part::Solid(b.inset().bottom));
                     out.parts.push(Part::Close);
+                    if let Some(row) = in_row.take() {
+                        out.parts.push(Part::Lead(row.lead));
+                        out.parts.push(Part::Space(row.space));
+                    }
                     out.parts.push(Part::Space(b.space_after));
                     if b.keep_with_next && next.is_some() {
                         out.penalty += KEEP;
@@ -7574,6 +7648,31 @@ impl Builder<'_> {
             self.keeps(&mut out);
         }
         out
+    }
+
+    /// What stands between the boxes of the last leaf and of `next`, but for
+    /// the spaces around their blocks, where both are displays, shown or
+    /// hidden, and `events` lie between them (SPEC §8.2, D-1981-1): nothing
+    /// where another block's padding or border does, nor over the lines of
+    /// a space, which place each display themselves.
+    fn in_row(&mut self, events: &[Event], next: Option<&Leaf>) -> Option<InRow> {
+        let above = self.row_above?;
+        let below = match next? {
+            Leaf::Box(object) => object.in_row.0,
+            Leaf::Empty => None,
+            _ => return None,
+        };
+        // The first to close and the last to open are the leaves' own.
+        let framed = events.iter().enumerate().any(|(i, event)| match event {
+            Event::Close(b) => i > 0 && b.inset().bottom != Abs::zero(),
+            Event::Open(b, _) => i + 1 < events.len() && b.inset().top != Abs::zero(),
+            Event::Parts(_) | Event::Float(_) | Event::RunIn(_) => false,
+        });
+        if framed || self.over.is_some() {
+            self.row_above = None;
+            return None;
+        }
+        Some(above.beside(below?))
     }
 
     /// Adds the break a block opened at a boundary asks for before it.

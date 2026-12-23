@@ -620,7 +620,9 @@ fn formula_items_in_a_row_keep_the_space_between_them() {
     let (between, _) = rest.split_once("<w:tbl>").unwrap();
     assert_eq!(
         value(between, "w:before") + value(between, "w:line"),
-        120,
+        // The items' 6pt and, as between lines of text, the leading of
+        // 0.65em (D-1981-1).
+        264,
         "{between}"
     );
 }
@@ -791,7 +793,8 @@ fn a_frame_of_formula_items_goes_on_to_the_next_page() {
         let world = world(&styles, &text);
         let parts = compile(&world, "markscheme");
         assert_eq!(rows(&parts.document).len(), 45);
-        assert_eq!(parts.document.matches("<wp:anchor").count(), 2, "{after}");
+        // A group of shapes and its picture on each of the two pages.
+        assert_eq!(parts.document.matches("<wp:anchor").count(), 4, "{after}");
     }
 }
 

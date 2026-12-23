@@ -143,8 +143,8 @@ page 1 481.89 × 680.31, 14 line(s)
         text (0.00, 12.11) SourceSerif4-Regular 8.40 w 107.72 27 glyph(s) "Figure\u{a0}1: A wave beside the"
         text (0.00, 30.46) SourceSerif4-Regular 8.40 w 16.68 5 glyph(s) "text."
 page 2 481.89 × 680.31, 16 line(s)
-  box (51.02, 51.02) 277.80 × 578.27 main.fol:1:2 baselines 17.72..448.78
-    box (0.00, 0.00) 277.80 × 452.30 main.fol:1:2 baselines 17.72..448.78
+  box (51.02, 51.02) 277.80 × 578.27 main.fol:1:2 baselines 17.72..457.57
+    box (0.00, 0.00) 277.80 × 461.09 main.fol:1:2 baselines 17.72..457.57
       box (0.00, 0.00) 277.80 × 73.22 main.fol:6:1 baselines 17.72..64.28
         box (0.00, 0.00) 277.80 × 73.22 main.fol:16:1 baselines 17.72..64.28
           box (0.00, 0.00) 277.80 × 73.22 main.fol:25:2 baselines 17.72..64.28
@@ -180,7 +180,7 @@ page 2 481.89 × 680.31, 16 line(s)
               box (5.25, 2.62) 128.40 × 17.33 main.fol:29:15 baselines 11.81..11.81
                 box (0.00, 4.64) 7.15 × 7.17 main.fol:29:15
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 7.15 1 glyph(s) "𝐿"
-      box (0.00, 83.72) 277.80 × 368.58 main.fol:32:1 baselines 18.41..365.06
+      box (0.00, 83.72) 277.80 × 377.37 main.fol:32:1 baselines 18.41..373.85
         box (0.00, 0.00) 277.80 × 26.72 main.fol:32:1 baselines 18.41..18.41 keep penalty 10000
           text (0.00, 18.41) SourceSans3-Bold 15.00 w 91.05 12 glyph(s) "Adding waves"
         box (0.00, 31.97) 277.80 × 42.44 main.fol:34:1 baselines 14.29..35.51
@@ -264,7 +264,7 @@ page 2 481.89 × 680.31, 16 line(s)
           text (215.38, 56.42) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "0"
           box (264.38, 24.83) 13.42 × 10.46 baselines 7.85..7.85
             text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(5)"
-        box (0.00, 201.63) 277.80 × 22.34 main.fol:43:1 baselines 8.91..8.91
+        box (0.00, 210.42) 277.80 × 22.34 main.fol:43:1 baselines 8.91..8.91
           box (0.00, 8.91) 0.00 × 0.00
           text (27.03, 8.91) NewCMMath-Regular 10.50 w 5.44 1 glyph(s) "𝑦"
           text (27.86, 8.91) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "\u{302}"
@@ -301,7 +301,7 @@ page 2 481.89 × 680.31, 16 line(s)
           text (250.85, 8.91) NewCMMath-Regular 10.50 w 0.00 1 glyph(s) "\u{304}"
           box (264.38, 1.06) 13.42 × 10.46 baselines 7.85..7.85
             text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(6)"
-        box (0.00, 229.97) 277.80 × 115.55 main.fol:45:1 baselines 14.29..108.62
+        box (0.00, 238.76) 277.80 × 115.55 main.fol:45:1 baselines 14.29..108.62
           box (15.75, 0.00) 262.05 × 42.44 main.fol:45:1 baselines 14.29..35.51
             box (15.75, 0.00) 246.30 × 42.44 main.fol:45:3 baselines 14.29..35.51
               text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
@@ -335,7 +335,7 @@ page 2 481.89 × 680.31, 16 line(s)
                 box (15.75, 0.00) 214.80 × 21.22 main.fol:48:5 baselines 14.29..14.29
                   text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "2.\u{a0}"
                   text (0.00, 14.29) SourceSerif4-Regular 10.50 w 123.03 26 glyph(s) "It needs equal amplitudes."
-        box (0.00, 350.77) 277.80 × 17.81 main.fol:50:1 baselines 14.29..14.29
+        box (0.00, 359.56) 277.80 × 17.81 main.fol:50:1 baselines 14.29..14.29
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 124.66 28 glyph(s) "More is in the guide of the "
           text (124.66, 14.29) SourceSerif4-Regular 10.50 w 126.50 28 glyph(s) "Web Accessibility Initiative"
           text (251.16, 14.29) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."

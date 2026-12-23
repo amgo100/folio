@@ -76,7 +76,7 @@
                 <wp:positionV relativeFrom="paragraph">
                   <wp:posOffset>142875</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="4032000" cy="2541143"/>
+                <wp:extent cx="4032000" cy="2591943"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapNone/>
                 <wp:docPr descr="" id="1" name="method backdrop"/>
@@ -88,9 +88,9 @@
                       <wpg:grpSpPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="4032000" cy="2541143"/>
+                          <a:ext cx="4032000" cy="2591943"/>
                           <a:chOff x="0" y="0"/>
-                          <a:chExt cx="4032000" cy="2541143"/>
+                          <a:chExt cx="4032000" cy="2591943"/>
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wps:wsp>
@@ -99,7 +99,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="6350" y="6350"/>
-                            <a:ext cx="4019300" cy="2528443"/>
+                            <a:ext cx="4019300" cy="2579243"/>
                           </a:xfrm>
                           <a:custGeom>
                             <a:avLst/>
@@ -108,7 +108,7 @@
                             <a:cxnLst/>
                             <a:rect b="b" l="0" r="r" t="0"/>
                             <a:pathLst>
-                              <a:path fill="none" h="2528443" w="4019300">
+                              <a:path fill="none" h="2579243" w="4019300">
                                 <a:moveTo>
                                   <a:pt x="0" y="0"/>
                                 </a:moveTo>
@@ -116,10 +116,10 @@
                                   <a:pt x="4019300" y="0"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="4019300" y="2528443"/>
+                                  <a:pt x="4019300" y="2579243"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="0" y="2528443"/>
+                                  <a:pt x="0" y="2579243"/>
                                 </a:lnTo>
                                 <a:lnTo>
                                   <a:pt x="0" y="0"/>
@@ -157,7 +157,7 @@
                 <wp:positionV relativeFrom="paragraph">
                   <wp:posOffset>142875</wp:posOffset>
                 </wp:positionV>
-                <wp:extent cx="4032000" cy="2541143"/>
+                <wp:extent cx="4032000" cy="2591943"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:wrapNone/>
                 <wp:docPr descr="" id="1" name="method backdrop"/>
@@ -184,7 +184,7 @@
                       <pic:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="4032000" cy="2541143"/>
+                          <a:ext cx="4032000" cy="2591943"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>
@@ -550,7 +550,7 @@
         <w:bottom w:val="nil"/>
         <w:right w:val="nil"/>
       </w:pBdr>
-      <w:spacing w:line="240" w:lineRule="auto"/>
+      <w:spacing w:after="80" w:line="240" w:lineRule="auto"/>
       <w:ind w:left="140" w:right="140"/>
     </w:pPr>
   </w:style>
@@ -865,6 +865,6 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3126 bytes, sha256 740b7b9412ad25dc14440c722cfa4230c121646a7fb8e63370f1f903f7ce38a3
+3591 bytes, sha256 037fc6c66d9abaa8f1b1480451d168182b8c32569765843a7ce52a9951347db9
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-323 bytes, sha256 f972c9e4e41c24ba3003cf2a65c129b2f444a89b057c52fba91ebe6c765bb9b3
+323 bytes, sha256 20674e74bd1b7fab9d70b042d8555519d9aa0e07a82de51a3fa2336a0568c839

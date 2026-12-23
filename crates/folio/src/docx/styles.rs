@@ -33,6 +33,7 @@ use std::collections::{HashMap, HashSet};
 use ecow::EcoString;
 use folio_component::{Abs, Location, Name, Value};
 use folio_core::fonts::Fonts;
+use folio_core::layout::InRow;
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
 use folio_fonts::{FontStyle, FontVariant};
@@ -1033,6 +1034,9 @@ pub(super) struct Flow {
     /// Whether it holds lines of text, exact ones too, not a formula or a
     /// picture alone.
     text: bool,
+    /// For the table of a display that starts a list item, how it stands
+    /// above and below another display (D-1981-1).
+    item: Option<(Beside, Beside)>,
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
@@ -1076,6 +1080,43 @@ pub(super) struct FormulaLine {
     /// and below that than Folio, in twentieths of a point, negative where
     /// it leaves less.
     more: (i32, i32),
+    /// How it stands above and below another display (D-1981-1).
+    in_row: Option<(Beside, Beside)>,
+}
+
+/// One side of a display that another one stands next to, in twentieths of
+/// a point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Beside {
+    /// What Folio sets there past what it reaches, but for spaces.
+    lead: u32,
+    /// The space that `auto` gives it there.
+    space: u32,
+    /// How much further than in Folio it reaches there in Word.
+    past: i32,
+}
+
+impl Beside {
+    /// The side `of` a display, which reaches `past` further in Word.
+    fn new(of: InRow, past: i32) -> Self {
+        Self {
+            lead: twips(of.lead),
+            space: twips(of.space),
+            past,
+        }
+    }
+
+    /// The space Word needs between this one, below a display, and `over`,
+    /// above the next, where their blocks ask for `space`, for the two to
+    /// stand as far apart as in Folio; what Word leaves more itself is taken
+    /// off elsewhere where `whole`.
+    fn apart(self, over: Self, space: u32, whole: bool) -> u32 {
+        let apart = self.lead + over.lead + space.max(self.space).max(over.space);
+        match whole {
+            true => apart,
+            false => apart.saturating_add_signed(-(self.past + over.past)),
+        }
+    }
 }
 
 /// How far Word's line of a display formula reaches above and below its
@@ -1099,6 +1140,10 @@ pub(super) struct Reach {
     /// From its first baseline to its last in Folio's layout, with how many
     /// lines come after the first, where they are of text's height.
     pub(super) span: Option<(Abs, usize)>,
+    /// What Folio sets above and below it beside another display.
+    pub(super) in_row: (InRow, InRow),
+    /// Whether it is in a table's cell, whose height follows from it.
+    pub(super) in_cell: bool,
 }
 
 impl FormulaLine {
@@ -1114,7 +1159,7 @@ impl FormulaLine {
         let size = font_size(props, style);
         let above = above_formula(props, style);
         let signed = |length: Abs| (length.to_pt() * 20.0).round() as i32;
-        let more = reach.map_or((0, 0), |reach| {
+        let past = reach.map(|reach| {
             let least = match reach.array {
                 true => ARRAY_REACH,
                 false => FORMULA_REACH,
@@ -1131,7 +1176,15 @@ impl FormulaLine {
             let lines = reach
                 .span
                 .map_or(0, |(span, lines)| signed(line * lines as f64 - span));
-            (past.0 - above as i32, past.1 + lines)
+            (past.0, past.1 + lines)
+        });
+        let more = match (past, reach) {
+            (Some(past), Some(reach)) if reach.in_cell => (past.0 - above as i32, past.1),
+            _ => (0, 0),
+        };
+        let in_row = reach.zip(past).map(|(reach, past)| {
+            let (over, under) = reach.in_row;
+            (Beside::new(over, past.0), Beside::new(under, past.1))
         });
         let leading = match style.value(props, props.builtin("leading")) {
             Some(Value::Length(leading)) => twips((*leading).max(Abs::zero())),
@@ -1142,6 +1195,7 @@ impl FormulaLine {
             leading,
             text: height.at_least(),
             more,
+            in_row,
         }
     }
 }
@@ -1502,6 +1556,7 @@ pub(super) fn flow(
         least: None,
         lines: Lines::Other,
         text: false,
+        item: None,
         story: (cell, None),
     }
 }
@@ -1518,6 +1573,14 @@ impl Flow {
         self.lines = lines;
         self.text = text;
         self.extra = extra;
+        self
+    }
+
+    /// The same for the table of a display that starts a list item, which
+    /// stands so above and below another display.
+    pub(super) fn with_item(mut self, (over, under): (InRow, InRow)) -> Self {
+        // The row is as high as the display in Folio.
+        self.item = Some((Beside::new(over, 0), Beside::new(under, 0)));
         self
     }
 
@@ -2205,6 +2268,10 @@ fn beside_formulas(
         Some((frame.location, frame.block))
     };
     let block = |at: usize| Some(&paragraphs[at].flow.as_ref()?.blocks.last()?.key);
+    let in_row = |at: usize| match lines(at) {
+        Lines::Formula(line) => line.in_row,
+        _ => paragraphs[at].flow.as_ref()?.item,
+    };
     // How much less space each formula has above it than in Folio.
     let mut taken: HashMap<usize, u32> = HashMap::new();
     for &(before, i) in neighbours {
@@ -2212,6 +2279,7 @@ fn beside_formulas(
         let space = after.max(signatures[i].paragraph.space_before.unwrap_or(0));
         // Across a frame's edge the frame takes the text's share.
         let within = frame(before) == frame(i);
+        let row = in_row(before).zip(in_row(i));
         let changed = match (lines(before), lines(i)) {
             // The lines of one formula, each a paragraph.
             (Lines::Formula(_), Lines::Formula(line)) if block(before) == block(i) => {
@@ -2219,6 +2287,24 @@ fn beside_formulas(
                     taken.insert(i, less);
                 }
                 line.leading.saturating_sub(line.above)
+            }
+            // One display after another (D-1981-1).
+            _ if row.is_some() => {
+                let Some(((_, under), (over, _))) = row else {
+                    continue;
+                };
+                if !within || framed_between(paragraphs, before, i) {
+                    continue;
+                }
+                if let Lines::Formula(line) = lines(i) {
+                    taken.insert(i, line.above);
+                }
+                // In the pieces of a fill, the formula's takes it.
+                let pieced = |at: usize| {
+                    let frame = paragraphs[at].flow.as_ref().and_then(|f| f.frame.as_ref());
+                    frame.is_some_and(|frame| pieces(&paragraphs[at], frame))
+                };
+                under.apart(over, space, pieced(i))
             }
             (Lines::Text(_), Lines::Formula(line)) if within => {
                 let own = space.saturating_add_signed(leading[before].below.max(0));
@@ -2248,6 +2334,16 @@ fn beside_formulas(
         if changed.abs_diff(space) < LEAST_CHANGE {
             continue;
         }
+        // A table's space is on the paragraph beside it, or, between two, on
+        // the one that parts them ([`Made::table_gap`]).
+        if paragraphs[i].table && !paragraphs[before].table {
+            signatures[before].paragraph.space_after = Some(changed);
+            continue;
+        }
+        if paragraphs[before].table {
+            signatures[i].paragraph.space_before = Some(changed);
+            continue;
+        }
         // More space is the formula's own, so that text keeps its style.
         match changed > space && matches!(lines(before), Lines::Formula(_)) {
             true => signatures[before].paragraph.space_after = Some(changed),
@@ -2255,6 +2351,20 @@ fn beside_formulas(
         }
     }
     (cut, short)
+}
+
+/// Whether the padding or border of a block that ends or starts between
+/// displays `before` and `i`, but for their own, stands between them.
+fn framed_between(paragraphs: &[ParagraphUse], before: usize, i: usize) -> bool {
+    let around = |at: usize| {
+        let blocks = paragraphs[at].flow.as_ref().map(|f| &f.blocks[..]);
+        blocks.and_then(|b| b.split_last()).map_or(&[][..], |b| b.1)
+    };
+    let (above, below) = (around(before), around(i));
+    let shared = (above.iter().zip(below))
+        .take_while(|(a, b)| a.key == b.key)
+        .count();
+    above[shared..].iter().any(|b| b.inset.1 != 0) || below[shared..].iter().any(|b| b.inset.0 != 0)
 }
 
 /// Whether `frame`, that of paragraph `used`, is a fill without a border in

@@ -1,21 +1,21 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
 page 1 419.53 × 595.28, 13 line(s)
-  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 19.83..433.63
-    box (0.00, 0.00) 317.48 × 436.98 main.fol:1:2 baselines 19.83..433.63
+  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 19.83..442.13
+    box (0.00, 0.00) 317.48 × 445.48 main.fol:1:2 baselines 19.83..442.13
       box (0.00, 0.00) 317.48 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
         text (0.00, 19.83) SourceSerif4-Bold 16.00 w 148.70 19 glyph(s) "Equations of motion"
-      box (0.00, 45.24) 317.48 × 262.66 main.fol:16:1 baselines 17.75..255.80
+      box (0.00, 45.24) 317.48 × 271.16 main.fol:16:1 baselines 17.75..264.30
         box (0.00, 0.00) 317.48 × 25.69 main.fol:16:1 baselines 17.75..17.75 keep penalty 10000
           text (0.00, 17.75) SourceSerif4-Bold 14.00 w 91.48 13 glyph(s) "The equations"
         box (0.00, 32.69) 317.48 × 20.21 main.fol:18:1 baselines 13.61..13.61
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 177.33 40 glyph(s) "For a body with a constant acceleration:"
-        box (0.00, 57.90) 317.48 × 116.34 main.fol:20:1 baselines 13.61..109.74
+        box (0.00, 57.90) 317.48 × 124.84 main.fol:20:1 baselines 13.61..118.24
           box (15.00, 0.00) 302.48 × 20.21 main.fol:20:1 baselines 13.61..13.61
             box (18.00, 0.00) 284.48 × 20.21 main.fol:20:3 baselines 13.61..13.61
               text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 233.19 51 glyph(s) "The displacement grows with the square of the time."
-          box (15.00, 22.21) 302.48 × 20.29 main.fol:21:1 baselines 13.43..13.43
+          box (15.00, 22.21) 302.48 × 26.79 main.fol:21:1 baselines 13.43..13.43
             box (18.00, 0.00) 284.48 × 20.29 main.fol:21:3 baselines 13.43..13.43
               box (0.00, 3.07) 0.00 × 13.71 baselines 10.36..10.36
                 text (-18.00, 10.36) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
@@ -30,7 +30,7 @@ page 1 419.53 × 595.28, 13 line(s)
               text (159.05, 13.43) NewCMMath-Regular 10.00 w 5.29 1 glyph(s) "𝑎"
               text (164.34, 13.43) NewCMMath-Regular 10.00 w 3.61 1 glyph(s) "𝑡"
               text (167.95, 9.80) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "2"
-          box (15.00, 42.50) 302.48 × 13.71 main.fol:22:1 baselines 10.36..10.36
+          box (15.00, 51.00) 302.48 × 13.71 main.fol:22:1 baselines 10.36..10.36
             box (18.00, 0.00) 284.48 × 13.71 main.fol:22:3 baselines 10.36..10.36
               box (0.00, 0.00) 0.00 × 13.71 baselines 10.36..10.36
                 text (-18.00, 10.36) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "3.\u{a0}"
@@ -43,11 +43,11 @@ page 1 419.53 × 595.28, 13 line(s)
               text (156.93, 10.36) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) "2"
               text (161.93, 10.36) NewCMMath-Regular 10.00 w 5.29 1 glyph(s) "𝑎"
               text (167.22, 10.36) NewCMMath-Regular 10.00 w 4.69 1 glyph(s) "𝑠"
-          box (15.00, 58.21) 302.48 × 20.21 main.fol:23:1 baselines 13.61..13.61
+          box (15.00, 66.71) 302.48 × 20.21 main.fol:23:1 baselines 13.61..13.61
             box (18.00, 0.00) 284.48 × 20.21 main.fol:23:3 baselines 13.61..13.61
               text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "4.\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 171.73 40 glyph(s) "The velocity grows with the time itself."
-          box (15.00, 80.42) 302.48 × 35.92 main.fol:24:1 baselines 10.36..29.32
+          box (15.00, 88.92) 302.48 × 35.92 main.fol:24:1 baselines 10.36..29.32
             box (18.00, 0.00) 284.48 × 13.71 main.fol:24:3 baselines 10.36..10.36
               box (0.00, 0.00) 0.00 × 13.71 baselines 10.36..10.36
                 text (-18.00, 10.36) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "5.\u{a0}"
@@ -59,7 +59,7 @@ page 1 419.53 × 595.28, 13 line(s)
               text (161.20, 10.36) NewCMMath-Regular 10.00 w 3.61 1 glyph(s) "𝑡"
             box (18.00, 15.71) 284.48 × 20.21 main.fol:26:3 baselines 13.61..13.61
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 216.68 50 glyph(s) "It follows from the definition of the acceleration."
-        box (0.00, 179.24) 317.48 × 35.92 main.fol:28:1 baselines 10.36..29.32
+        box (0.00, 187.74) 317.48 × 35.92 main.fol:28:1 baselines 10.36..29.32
           box (15.00, 0.00) 302.48 × 13.71 main.fol:28:1 baselines 10.36..10.36
             box (15.00, 0.00) 287.48 × 13.71 main.fol:28:3 baselines 10.36..10.36
               box (0.00, 0.00) 0.00 × 13.71 baselines 10.36..10.36
@@ -72,7 +72,7 @@ page 1 419.53 × 595.28, 13 line(s)
             box (15.00, 0.00) 287.48 × 20.21 main.fol:29:3 baselines 13.61..13.61
               text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 138.77 32 glyph(s) "The force sets the acceleration."
-        box (0.00, 220.16) 317.48 × 42.50 main.fol:31:2 baselines 13.61..35.64
+        box (0.00, 228.66) 317.48 × 42.50 main.fol:31:2 baselines 13.61..35.64
           box (0.00, 0.00) 317.48 × 42.50 main.fol:32:1 baselines 13.61..35.64
             box (15.00, 0.00) 302.48 × 20.21 main.fol:32:1 baselines 13.61..13.61
               box (0.00, 0.00) 302.48 × 20.21 main.fol:32:3 baselines 13.61..13.61
@@ -90,7 +90,7 @@ page 1 419.53 × 595.28, 13 line(s)
                 text (156.47, 13.43) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
                 text (165.25, 13.43) NewCMMath-Regular 10.00 w 4.96 1 glyph(s) "𝑣"
                 text (170.21, 9.80) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "2"
-      box (0.00, 324.70) 317.48 × 112.28 main.fol:36:1 baselines 17.75..108.93
+      box (0.00, 333.20) 317.48 × 112.28 main.fol:36:1 baselines 17.75..108.93
         box (0.00, 0.00) 317.48 × 25.69 main.fol:36:1 baselines 17.75..17.75 keep penalty 10000
           text (0.00, 17.75) SourceSerif4-Bold 14.00 w 210.46 31 glyph(s) "Numbers wider than their gutter"
         box (0.00, 32.69) 317.48 × 79.59 main.fol:38:2 baselines 13.61..76.24

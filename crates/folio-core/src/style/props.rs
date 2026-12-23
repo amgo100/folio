@@ -698,8 +698,11 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         word("below"),
         Layout,
     );
-    prop("space-before", Length, pt(0.0), Layout);
-    prop("space-after", Length, pt(0.0), Layout);
+    // `auto` is no space, but between two displays in a row, which stand
+    // apart as paragraphs do (D-1981-1).
+    for side in ["space-before", "space-after"] {
+        prop(side, any_of([Auto, Length]), pt(0.0), Layout);
+    }
     prop("padding", any_of([Length, list(Length)]), pt(0.0), Layout);
     // The start and end sides by the block's direction (D-733-1, D-733-3):
     // `auto` takes the side from `padding`, and a `padding` declaration

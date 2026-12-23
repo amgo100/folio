@@ -1652,9 +1652,9 @@ page 6 595.28 × 841.89, 29 line(s)
               text (5.62, 8.56) STIXTwoText-Regular 8.80 w 344.32 96 glyph(s) "Values are given to three significant figures, which is enough for every question in this paper."
     shape (0.00, 703.51) M(0.00, 0.00) L(160.63, 0.00) stroke #000000ff 0.50 Butt Miter
 page 7 595.28 × 841.89, 4 line(s)
-  box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 8.38..324.75
-    box (0.00, 0.00) 481.89 × 336.92 main.fol:1:2 baselines 8.38..324.75
-      box (0.00, 0.00) 481.89 × 336.92 main.fol:249:1 baselines 8.38..324.75
+  box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 8.38..362.29
+    box (0.00, 0.00) 481.89 × 374.46 main.fol:1:2 baselines 8.38..362.29
+      box (0.00, 0.00) 481.89 × 374.46 main.fol:249:1 baselines 8.38..362.29
         box (0.00, 0.00) 481.89 × 101.64 main.fol:253:1 baselines 8.38..94.60
           box (0.00, 0.00) 481.89 × 14.57 main.fol:253:1 baselines 8.38..8.38 keep penalty 10000
             text (0.00, 8.38) STIXTwoText-Bold 11.00 w 155.43 28 glyph(s) "Uniformly accelerated motion"
@@ -1705,7 +1705,7 @@ page 7 595.28 × 841.89, 4 line(s)
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 13.30 3 glyph(s) "(3)"
             box (468.59, 66.43) 13.30 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 13.30 3 glyph(s) "(4)"
-        box (0.00, 107.14) 481.89 × 48.15 main.fol:260:1 baselines 11.96..46.00
+        box (0.00, 107.14) 481.89 × 56.05 main.fol:260:1 baselines 11.96..53.90
           box (0.00, 0.00) 481.89 × 18.15 main.fol:260:1 baselines 11.96..11.96 keep penalty 10000
             text (0.00, 11.96) STIXTwoText-Bold 11.00 w 84.73 15 glyph(s) "Forces and work"
           box (0.00, 23.65) 481.89 × 10.25 main.fol:262:1 baselines 8.10..8.10
@@ -1716,7 +1716,7 @@ page 7 595.28 × 841.89, 4 line(s)
             text (253.02, 8.10) STIXTwoMath-Regular 11.00 w 5.81 1 glyph(s) "𝐚"
             box (468.59, 0.00) 13.30 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 13.30 3 glyph(s) "(5)"
-          box (0.00, 37.90) 481.89 × 10.25 main.fol:264:1 baselines 8.10..8.10
+          box (0.00, 45.80) 481.89 × 10.25 main.fol:264:1 baselines 8.10..8.10
             box (0.00, 8.10) 0.00 × 0.00
             text (210.42, 8.10) STIXTwoMath-Regular 11.00 w 11.14 1 glyph(s) "𝑊"
             text (224.62, 8.10) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -1726,7 +1726,7 @@ page 7 595.28 × 841.89, 4 line(s)
             text (265.54, 8.10) STIXTwoMath-Regular 11.00 w 5.93 1 glyph(s) "𝜃"
             box (468.59, 0.00) 13.30 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 13.30 3 glyph(s) "(6)"
-        box (0.00, 160.79) 481.89 × 73.79 main.fol:266:1 baselines 11.96..71.63
+        box (0.00, 168.69) 481.89 × 88.99 main.fol:266:1 baselines 11.96..86.84
           box (0.00, 0.00) 481.89 × 18.15 main.fol:266:1 baselines 11.96..11.96 keep penalty 10000
             text (0.00, 11.96) STIXTwoText-Bold 11.00 w 53.82 11 glyph(s) "Electricity"
           box (0.00, 23.65) 481.89 × 21.50 main.fol:268:1 baselines 14.47..14.47
@@ -1739,7 +1739,7 @@ page 7 595.28 × 841.89, 4 line(s)
             shape (245.31, 11.25) M(0.00, 0.00) L(12.28, 0.00) L(12.28, 0.75) L(0.00, 0.75) Z fill #000000ff NonZero main.fol:268:7
             box (468.59, 6.37) 13.30 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 13.30 3 glyph(s) "(7)"
-          box (0.00, 49.15) 481.89 × 10.38 main.fol:270:1 baselines 8.10..8.10
+          box (0.00, 56.59) 481.89 × 10.38 main.fol:270:1 baselines 8.10..8.10
             box (0.00, 8.10) 0.00 × 0.00
             text (213.54, 8.10) STIXTwoMath-Regular 11.00 w 4.33 1 glyph(s) "𝜀"
             text (220.93, 8.10) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -1751,7 +1751,7 @@ page 7 595.28 × 841.89, 4 line(s)
             text (264.42, 8.23) STIXTwoMath-Regular 11.00 w 3.93 1 glyph(s) ")"
             box (468.59, 0.00) 13.30 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 13.30 3 glyph(s) "(8)"
-          box (0.00, 63.54) 481.89 × 10.25 main.fol:272:1 baselines 8.10..8.10
+          box (0.00, 78.74) 481.89 × 10.25 main.fol:272:1 baselines 8.10..8.10
             box (0.00, 8.10) 0.00 × 0.00
             text (218.52, 8.10) STIXTwoMath-Regular 11.00 w 7.34 1 glyph(s) "Δ"
             text (225.86, 8.10) STIXTwoMath-Regular 11.00 w 8.00 1 glyph(s) "𝑄"
@@ -1761,7 +1761,7 @@ page 7 595.28 × 841.89, 4 line(s)
             text (259.49, 8.10) STIXTwoMath-Regular 11.00 w 3.88 1 glyph(s) "𝑡"
             box (468.59, 0.00) 13.30 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 13.30 3 glyph(s) "(9)"
-        box (0.00, 240.08) 481.89 × 96.84 main.fol:274:1 baselines 11.96..84.66
+        box (0.00, 263.18) 481.89 × 111.28 main.fol:274:1 baselines 11.96..99.11
           box (0.00, 0.00) 481.89 × 18.15 main.fol:274:1 baselines 11.96..11.96 keep penalty 10000
             text (0.00, 11.96) STIXTwoText-Bold 11.00 w 32.66 5 glyph(s) "Waves"
           box (0.00, 23.65) 481.89 × 10.57 main.fol:276:1 baselines 8.10..8.10
@@ -1772,7 +1772,7 @@ page 7 595.28 × 841.89, 4 line(s)
             text (251.21, 8.10) STIXTwoMath-Regular 11.00 w 5.78 1 glyph(s) "𝜆"
             box (463.15, 0.00) 18.74 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 18.74 4 glyph(s) "(10)"
-          box (0.00, 38.22) 481.89 × 21.96 main.fol:278:1 baselines 14.80..14.80
+          box (0.00, 45.51) 481.89 × 21.96 main.fol:278:1 baselines 14.80..14.80
             box (0.00, 14.80) 0.00 × 0.00
             text (221.89, 14.80) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "𝑤"
             text (233.11, 14.80) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -1782,7 +1782,7 @@ page 7 595.28 × 841.89, 4 line(s)
             shape (245.18, 11.58) M(0.00, 0.00) L(13.72, 0.00) L(13.72, 0.75) L(0.00, 0.75) Z fill #000000ff NonZero main.fol:278:7
             box (463.15, 6.70) 18.74 × 10.25 baselines 8.10..8.10
               text (0.00, 8.10) STIXTwoMath-Regular 11.00 w 18.74 4 glyph(s) "(11)"
-          box (0.00, 64.18) 481.89 × 32.66 main.fol:280:1 baselines 20.49..20.49
+          box (0.00, 78.62) 481.89 × 32.66 main.fol:280:1 baselines 20.49..20.49
             box (0.00, 20.49) 0.00 × 0.00
             text (212.45, 20.49) STIXTwoMath-Regular 11.00 w 6.57 1 glyph(s) "𝑓"
             text (222.07, 20.49) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="

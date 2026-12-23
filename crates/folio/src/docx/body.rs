@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use folio_component::{Abs, Fragment, FragmentItem, Location, Mapping, Point, Value};
-use folio_core::layout::{AlignContent, Room};
+use folio_core::layout::{AlignContent, InRow, Room};
 use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
@@ -1450,6 +1450,27 @@ impl<'a> Cx<'a> {
         self.styles.table_mark(&self.defaults, flow)
     }
 
+    /// [`Self::table_mark`] for the table of a display that starts a list
+    /// item, in the block `block`.
+    pub(super) fn item_mark(&mut self, block: &TextBlock) -> String {
+        let row = (!super::grid::gridded(self)).then(|| {
+            // Its marker reaches as far as its text.
+            self.in_row(block, (Abs::pt(f64::MAX), Abs::pt(f64::MAX)))
+        });
+        let flow = self.body_flow(None).map(|flow| match row {
+            Some(row) => flow.with_item(row),
+            None => flow,
+        });
+        self.styles.table_mark(&self.defaults, flow)
+    }
+
+    /// What Folio sets above and below the display of `block` beside another,
+    /// where it reaches as far as `reach` says.
+    fn in_row(&self, block: &TextBlock, reach: (Abs, Abs)) -> (InRow, InRow) {
+        let fonts = folio_core::fonts::fonts(self.db, self.build.project(self.db));
+        folio_core::layout::in_row(fonts, &block.style, self.props, reach)
+    }
+
     /// Notes a paragraph that is written in the style `style_for` gave,
     /// and returns the id its draft takes.
     fn note_paragraph(&mut self, noted: Option<Noted>, mask: Mask) -> String {
@@ -2492,7 +2513,7 @@ impl<'a> Cx<'a> {
         self.styled_run(items, reading, &run, location, context, provenance);
     }
 
-    /// How far a display formula in a table's cell reaches, `split` where its
+    /// How far a display formula reaches, `split` where its
     /// lines are paragraphs of their own.
     fn reach(
         &mut self,
@@ -2500,9 +2521,6 @@ impl<'a> Cx<'a> {
         block: &TextBlock,
         split: bool,
     ) -> Option<styles::Reach> {
-        if self.cell.1 == 0 {
-            return None;
-        }
         let at = (self.collected.maths.iter()).position(|m| std::ptr::eq(m, math))?;
         // The width of its block's content, in which its numbers stand.
         let inset = |b: &TextBlock| {
@@ -2528,6 +2546,8 @@ impl<'a> Cx<'a> {
             // Only lines of text alone are known to stand as far apart in
             // Word as its text's do.
             span: (past.is_none() && !split).then(|| (last - first, lines.saturating_sub(1))),
+            in_row: self.in_row(block, (above, below)),
+            in_cell: self.cell.1 != 0,
         })
     }
 
