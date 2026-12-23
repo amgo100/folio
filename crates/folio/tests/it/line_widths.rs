@@ -277,7 +277,7 @@ fn in_blocks_as_wide_as_their_content() {
             "{found:?} for {picture}"
         );
         // In a float in it, and in a block as wide as the body in it.
-        let float = format!("#box(class: \"card\")[#figure[{picture}]]\n\nAfter\n");
+        let float = format!("#box(class: \"card\")[#figure[\nAbove\n\n{picture}\n]]\n\nAfter\n");
         let floating = format!("{sheet}figure {{ placement: top; }}\n");
         let found = widths(&floating, &float);
         assert!(near(&found, &[380.0 * part]), "{found:?} for {picture}");

@@ -6621,9 +6621,10 @@ impl Builder<'_> {
         // (SPEC §7.2, D-1866-1).
         let follows = !hooked && objects.iter().any(InlineObject::follows_line);
         // The lines query broke the others with these sizes.
-        let resized = follows && (self.in_cell || reslotted || self.sized > 0);
+        let beyond = self.beyond();
+        let resized =
+            follows && (self.in_cell || reslotted || self.sized > 0 || beyond > Abs::zero());
         if follows {
-            let beyond = self.beyond();
             for object in objects.make_mut() {
                 if object.drawing && object.fit.is_some() {
                     object.beyond = beyond;
