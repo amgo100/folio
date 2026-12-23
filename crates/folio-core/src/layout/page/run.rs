@@ -94,8 +94,8 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// Whether the flow's start drops the spaces before its first leaf, as
     /// a page's top does, where the page starts there: the child flow of a
     /// layout container whose leaf starts a page whose top drops the spaces
-    /// before it (SPEC §3.3), and the first slide of a deck (§7.2,
-    /// D-1957-1).
+    /// before it (SPEC §3.3), the first slide of a deck (§7.2, D-1957-1),
+    /// and an area of a slide (§11.3, D-1977-1).
     pub(in crate::layout) drops_start: bool,
     /// For a region of a layout container's child flow, the float areas
     /// the container offers in it: the floats they cannot take are handed
@@ -884,7 +884,9 @@ impl<'a> Run<'a> {
         // to measure: a container there has the height of its content as
         // one column, and is set as one column if it breaks in it.
         if !self.main {
-            let laid = lay_alone(leaf, page.caches, width, false);
+            // One that starts an area of a slide starts as at a page's top.
+            let top = page.drops_start && self.leaves.is_empty();
+            let laid = lay_alone(leaf, page.caches, width, false, top);
             self.leaves.push(Placed {
                 before,
                 item: k,
@@ -1022,12 +1024,21 @@ impl<'a> Run<'a> {
     }
 
     /// The regions the cells of `band` are laid out in: one for them all
-    /// ([`Self::cell_page`]), or, on a page with a baseline grid, one for
-    /// each area of a slide, whose lines stand on the page's grid as it
-    /// runs from the area's top (SPEC §7.3, §11.3).
+    /// ([`Self::cell_page`]). The areas of a slide start as a page does,
+    /// without the spaces and leading before their first line (D-1977-1);
+    /// on a page with a baseline grid, each has a region of its own, whose
+    /// lines stand on the page's grid as it runs from the area's top (SPEC
+    /// §7.3, §11.3).
     pub(super) fn band_pages(&self, band: &Band) -> Vec<PageRequest<'a>> {
-        let Some((grid, (_, areas))) = self.page.grid.zip(band.areas.as_ref()) else {
+        let Some((_, areas)) = band.areas.as_ref() else {
             return vec![self.cell_page()];
+        };
+        let area_page = || PageRequest {
+            drops_start: true,
+            ..self.cell_page()
+        };
+        let Some(grid) = self.page.grid else {
+            return vec![area_page()];
         };
         let step = grid.step.to_pt();
         areas
@@ -1044,7 +1055,7 @@ impl<'a> Run<'a> {
                             offset
                         }),
                     }),
-                    ..self.cell_page()
+                    ..area_page()
                 }
             })
             .collect()
@@ -1799,7 +1810,7 @@ impl<'a> Run<'a> {
                     };
                     parts.unwrap_or_else(|| {
                         let width = (leaf.width + placing.dw()).max(Abs::zero());
-                        let laid = lay_alone(leaf, page.caches, width, self.main);
+                        let laid = lay_alone(leaf, page.caches, width, self.main, false);
                         laid.fragment.size.height
                     })
                 }
@@ -2145,19 +2156,20 @@ impl<'a> Run<'a> {
 
     /// Snaps the first `len` leaves of an area of a slide, whose flow the
     /// run reads from its start, to its grid, and returns how tall they
-    /// are, with what ends after them.
+    /// are, with what ends after them: without the spaces and leading at
+    /// its ends, as a page is (D-1977-1).
     pub(super) fn snap_area(&mut self, len: usize) -> Abs {
         let mut y = Abs::zero();
         for i in 0..len {
             if self.get(i).is_none() {
                 break;
             }
-            let how = if i == 0 { Walk::Start } else { Walk::Through };
+            let how = if i == 0 { Walk::Top } else { Walk::Through };
             y += self.leaves[i].before.walk(how, |_, _| {});
             y += self.snap(i, y, true);
             y += self.leaves[i].height();
         }
-        y + self.boundary(len).walk(Walk::End, |_, _| {})
+        y + self.boundary(len).walk(Walk::Bottom, |_, _| {})
     }
 
     /// How leaf `i`, whose top stands `top` below the top of the body,
