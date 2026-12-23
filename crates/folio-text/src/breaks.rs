@@ -265,6 +265,10 @@ fn binds<'a>(
 /// to keep both parts on one line.
 const SHORT_PART: usize = 2;
 
+/// The most they may have beside a unit's sign: a single letter or digit,
+/// as in `rad/s`, or a part with a raised digit, as in `mol/dm³`.
+const SHORT_UNIT: usize = 4;
+
 /// The most other characters, such as brackets and punctuation, that such a
 /// part may have beside them.
 const SHORT_PART_MARKS: usize = 4;
@@ -274,35 +278,58 @@ const SHORT_PART_MARKS: usize = 4;
 const SHORT_RUN_SLASHES: usize = 2;
 
 /// Whether the break at `offset` follows a slash between two short parts,
-/// as in `m/s`, `N/kg` or `w/o`, which stay on one line (D-1954-1). A part
-/// reaches to the next space or slash; one that holds an inline object is
-/// not short, as its length is not known here. A chain of more slashes
-/// breaks after each, so that what stays whole is always short.
+/// as in `m/s`, `rad/s`, `mol/dm³` or `w/o`, which stay on one line
+/// (D-1954-1). A part reaches to the next space or slash; one that holds an
+/// inline object is not short, as its length is not known here. A chain of
+/// more slashes breaks after each, so that what stays whole is always short.
 fn in_short_slash(text: &str, offset: usize) -> bool {
     let Some(before) = text[..offset].strip_suffix('/') else {
         return false;
     };
     let after = &text[offset..];
-    is_short_part(before.chars().rev())
-        && is_short_part(after.chars())
+    let (Some(left), Some(right)) = (short_part(before.chars().rev()), short_part(after.chars()))
+    else {
+        return false;
+    };
+    let most = match left.is_sign() || right.is_sign() {
+        true => SHORT_UNIT,
+        false => SHORT_PART,
+    };
+    left.letters.max(right.letters) <= most
         && slashes(before.chars().rev()) + slashes(after.chars()) < SHORT_RUN_SLASHES
 }
 
-/// Whether the part of a text that `chars` walks, away from a slash, is not
-/// empty and is short.
-fn is_short_part(chars: impl Iterator<Item = char>) -> bool {
-    let (mut letters, mut marks) = (0, 0);
+/// A part of a text beside a slash.
+struct Part {
+    /// Its letters and digits.
+    letters: usize,
+    /// Whether one of them is a raised digit.
+    raised: bool,
+}
+
+impl Part {
+    /// Whether it can only be read as the sign of a unit or a number.
+    fn is_sign(&self) -> bool {
+        self.letters == 1 || self.raised
+    }
+}
+
+/// The part of a text that `chars` walks, away from a slash, unless it is
+/// empty, holds an object or is longer than any short part.
+fn short_part(chars: impl Iterator<Item = char>) -> Option<Part> {
+    let (mut letters, mut marks, mut raised) = (0, 0, false);
     for c in chars.take_while(|&c| c != '/' && !c.is_whitespace()) {
         if c.is_alphanumeric() {
             letters += 1;
+            raised |= matches!(c, '¹' | '²' | '³' | '⁰' | '⁴'..='⁹');
         } else {
             marks += 1;
         }
-        if letters > SHORT_PART || marks > SHORT_PART_MARKS || c == OBJECT {
-            return false;
+        if letters > SHORT_UNIT || marks > SHORT_PART_MARKS || c == OBJECT {
+            return None;
         }
     }
-    letters + marks > 0
+    (letters + marks > 0).then_some(Part { letters, raised })
 }
 
 /// The slashes that `chars` walks up to the next space, counted no further
@@ -407,6 +434,7 @@ mod tests {
         for lang in [Lang::english(), Lang::polish()] {
             for whole in [
                 "m/s", "(km/h),", "N/kg", "kg/m³", "m/s/s", "°C/s", "%/K", "1/2", "w/o", "J/(kg",
+                "rad/s", "J/mol", "mol/dm³", "g/cm³", "kPa/m",
             ] {
                 assert_eq!(marked(whole, &lang, true), format!("{whole}¶"));
             }
