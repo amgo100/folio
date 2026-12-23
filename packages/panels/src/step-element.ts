@@ -186,10 +186,7 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
         const v = row.get(p);
         return v === undefined || v === "" ? [] : [[p, v]];
       })).filter((s) => s.length > 0);
-      // Where the region is now: a cell left for a button writes first.
-      const now = model.live?.region;
-      const moved = now && now.path === place.path && now.range.start === place.offset;
-      void model.setSamples(moved ? { ...place, end: now.range.end } : place, samples);
+      void model.setSamples(place, samples);
     };
     const table = el("table");
     const head = el("tr");

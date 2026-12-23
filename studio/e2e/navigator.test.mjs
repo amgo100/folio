@@ -76,6 +76,24 @@ test("an entry and a file pressed while their lists are made again still have th
     window.evaluate(() => window.folioStudio.docOutline.refresh()));
   await window.waitForFunction(() =>
     document.querySelector("#doc-outline [aria-current=location]")?.textContent?.includes("A ball is kicked"));
+  // An entry dragged stays the one dragged until it is dropped: here back
+  // where it was, which moves nothing.
+  const entry = tree.getByRole("treeitem", { name: /^2 A ball is kicked/u });
+  const at = await entry.boundingBox();
+  await window.evaluate(() => {
+    window.dragged = null;
+    window.addEventListener("dragstart", (e) => { window.dragged = e.target.closest("[role=treeitem]"); }, { once: true, capture: true });
+  });
+  await window.mouse.move(at.x + 20, at.y + at.height / 2);
+  await window.mouse.down();
+  await window.mouse.move(at.x + 40, at.y + at.height / 2, { steps: 5 });
+  await window.waitForFunction(() => window.dragged !== null);
+  assert.ok(await window.evaluate(async () => {
+    await window.folioStudio.docOutline.refresh();
+    return window.dragged.isConnected;
+  }), "the entry dragged stays");
+  await window.mouse.up();
+  await window.waitForFunction(() => !window.dragged.isConnected);
   await window.getByRole("tab", { name: "Files" }).click();
   const files = window.getByRole("tree", { name: "Project files" });
   await window.waitForFunction(() => document.querySelectorAll("#files .files-item").length > 0);

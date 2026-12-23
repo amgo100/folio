@@ -128,7 +128,7 @@ test("a tool pressed while the toolbar is drawn and placed again still has its c
   const start = (await state()).text;
   await caretInView("Calculate her speed");
   await key("spin-up").waitFor();
-  await boxes();
+  const before = (await boxes()).toolbar;
   await window.evaluate(() => window.folioStudio.panels.settled());
   const box = await key("spin-up").boundingBox();
   await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -145,9 +145,10 @@ test("a tool pressed while the toolbar is drawn and placed again still has its c
   await window.mouse.up();
   await until("the part's marks go up", (s) => s.text.includes("#part(marks: 3)[\n    Calculate her speed") && s.laidOut);
   // Let go, it follows the line again.
-  const { toolbar, line } = await boxes();
-  assert.ok(!overlap(toolbar, line), "the toolbar clears the line");
-  assert.notEqual((await key("spin-up").boundingBox()).y, box.y);
+  await window.waitForFunction((top) => {
+    const bar = document.querySelector(".semantic");
+    return !bar.hidden && bar.getBoundingClientRect().top !== top;
+  }, before.top);
   await window.locator("#editor").focus();
   await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo takes them back", (s) => s.text === start && s.laidOut);

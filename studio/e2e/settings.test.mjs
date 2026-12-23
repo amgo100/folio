@@ -59,6 +59,24 @@ test("settings change folio.toml through a form", { skip }, async () => {
   await dialog.getByLabel("notes: docx").check();
   await until("the target is added", (s) => s.settings?.variants.includes("notes: pdf docx"));
 
+  // A group's counters typed, then its box for the variant pressed: leaving
+  // the field writes the counters while the box is down, and the box still
+  // has its click, which keeps them (#1880).
+  const counters = dialog.getByLabel("paper: shared counters");
+  const box = dialog.locator('[data-key="group:paper:notes"]');
+  await counters.fill("question, part, figure");
+  await box.scrollIntoViewIfNeeded();
+  const at = await box.boundingBox();
+  await window.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await window.mouse.down();
+  await until("the counters are written", (s) => s.settings?.groups.includes("paper: exam markscheme / question part figure"));
+  await window.mouse.up();
+  await until("the variant joins the group", (s) => s.settings?.groups.includes("paper: exam markscheme notes / question part figure"));
+  await box.uncheck();
+  await counters.fill("question, part");
+  await counters.press("Enter");
+  await until("the group is as it was", (s) => s.settings?.groups.includes("paper: exam markscheme / question part"));
+
   // The language.
   // The target's change redraws the form, which may land while "pl" is
   // typed and leave it after the old value: type it again until it stands.

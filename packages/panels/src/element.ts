@@ -279,12 +279,13 @@ export class FolioDiagnosticsElement extends PanelElement<DiagnosticsPanel> {
  * pressed while the inspector moves on stays until its click (`PressGate`),
  * and acts only on the element it was drawn for.
  */
-function onShown(model: Inspector): (act: () => void) => void {
+function shownNow(model: Inspector): () => boolean {
   const path = model.path;
   const { node, name, range } = model.inspection?.element ?? { node: null, name: "", range: { start: 0 } };
-  return (act) => {
+  return () => {
     const now = model.inspection?.element;
-    if (now && model.path === path && now.node === node && (node !== null || (now.name === name && now.range.start === range.start))) act();
+    return now !== undefined && model.path === path && now.node === node
+      && (node !== null || (now.name === name && now.range.start === range.start));
   };
 }
 
@@ -298,7 +299,7 @@ function onShown(model: Inspector): (act: () => void) => void {
  */
 function fieldControl(model: Inspector, f: FormField, id: string, key: string): HTMLElement {
   const wrap = el("div", "control");
-  const shownElement = onShown(model);
+  const still = shownNow(model);
   wrap.setAttribute("part", `field field-${f.widget.kind}`);
   const kind = controlKind(f);
   const asWritten = kind === "source" || kind === "expression";
@@ -309,7 +310,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     box.id = id;
     box.dataset.key = key;
     box.checked = (f.written?.text ?? f.default ?? "false").trim() === "true";
-    box.addEventListener("change", () => shownElement(() => void model.setInput(f.name, box.checked)));
+    box.addEventListener("change", () => { if (still()) void model.setInput(f.name, box.checked); });
     wrap.append(box);
     return wrap;
   }
@@ -326,7 +327,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       select.append(option);
     }
     select.value = shown;
-    select.addEventListener("change", () => void model.setInput(f.name, select.value));
+    select.addEventListener("change", () => { if (still()) void model.setInput(f.name, select.value); });
     wrap.append(select);
     return wrap;
   }
@@ -353,7 +354,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
   input.placeholder = f.default ?? f.type;
   let made: string | null = null;
   const commit = () => {
-    if (!input.isConnected) return;
+    if (!input.isConnected || !still()) return;
     const value = input.value;
     if (value === shown || value === made) return;
     made = value;
@@ -390,7 +391,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       const b = el("button", "step", text);
       b.setAttribute("part", "step");
       b.setAttribute("aria-label", `${name} ${f.label}`);
-      b.addEventListener("click", () => shownElement(() => void model.step(f.name, direction)));
+      b.addEventListener("click", () => { if (still()) void model.step(f.name, direction); });
       wrap.append(b);
     }
   }
@@ -432,9 +433,10 @@ function itemsControl(model: Inspector, f: FormField,
     });
   };
   const was = itemsSource(w.items, w.dict);
+  const still = shownNow(model);
   let made: string | null = null;
   const commit = () => {
-    if (!inputs[0]?.isConnected) return;
+    if (!inputs[0]?.isConnected || !still()) return;
     // An emptied item gives the items back; one that is not one value
     // stays, flagged, to be fixed (#160).
     if (inputs.some((input) => input.value.trim() === "")) {
@@ -498,6 +500,7 @@ function dataFileControl(model: Inspector, f: FormField,
   wrap.classList.add("data-file");
   // Paths as the project holds them; the call's own read from its file.
   const file = model.path ?? "";
+  const still = shownNow(model);
   const current = w.path === null ? null : resolvedPath(file, w.path);
   const select = el("select");
   select.id = id;
@@ -516,7 +519,7 @@ function dataFileControl(model: Inspector, f: FormField,
   }
   select.value = current ?? "";
   select.addEventListener("change", () => {
-    if (select.value === (current ?? "")) return;
+    if (select.value === (current ?? "") || !still()) return;
     if (select.value === "") {
       if (f.written !== null && !f.written.positional && !f.required) void model.removeField(f.name);
       else select.value = current ?? "";
@@ -529,6 +532,7 @@ function dataFileControl(model: Inspector, f: FormField,
   choose.dataset.key = `${key}:import`;
   choose.title = "Bring a data file into the project and read it here";
   choose.addEventListener("click", () => {
+    if (!still()) return;
     wrap.dispatchEvent(new CustomEvent("folio-import-data", { bubbles: true, composed: true,
       detail: { field: f.name, file, reader: w.reader, rest: w.rest, fixed: w.fixed } }));
   });
@@ -575,6 +579,7 @@ function functionControl(model: Inspector, f: FormField, w: { params: string | n
     wrap.append(body);
   }
   let made: string | null = null;
+  const still = shownNow(model);
   const inputs = body ? [params, body] : [params];
   for (const input of inputs) {
     input.dataset.written = f.written?.text ?? "";
@@ -586,7 +591,7 @@ function functionControl(model: Inspector, f: FormField, w: { params: string | n
     for (const each of inputs) delete each.dataset.pending;
   };
   const commit = () => {
-    if (!params.isConnected || w.content) return;
+    if (!params.isConnected || w.content || !still()) return;
     // What was typed stays pending until the core takes it.
     const settled = () => { for (const input of inputs) delete input.dataset.pending; };
     if (f.written !== null && params.value.trim() === "" && body !== null && body.value.trim() === "") {
@@ -697,7 +702,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     const whose = found.element.node !== null
       ? `n${found.element.node}`
       : `${found.element.name}@${found.element.range.start}`;
-    const shownElement = onShown(model);
+    const still = shownNow(model);
     const fields = el("div", "fields");
     fields.setAttribute("part", "fields");
     for (const f of model.form?.fields ?? []) {
@@ -712,7 +717,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       remove.setAttribute("aria-label", `Remove ${f.label}`);
       // A value given by position is edited, not removed.
       remove.hidden = !f.written || f.written.positional;
-      remove.addEventListener("click", () => shownElement(() => void model.removeField(f.name)));
+      remove.addEventListener("click", () => { if (still()) void model.removeField(f.name); });
       fields.append(label, control, remove);
       if (f.help) {
         const help = el("div", "help muted", f.help);
@@ -733,7 +738,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     input.placeholder = "none";
     let made: string | null = null;
     const commit = () => {
-      if (!input.isConnected) return;
+      if (!input.isConnected || !still()) return;
       const next = input.value.split(/\s+/).filter(Boolean);
       const text = next.join(" ");
       if (text === found.classes.join(" ") || text === made) return;

@@ -54,6 +54,10 @@ export class SettingsDialog {
   private readonly error: HTMLElement;
   private readonly core: SettingsCore;
   private shown: Settings | null = null;
+  /** The last change asked for, which the next waits for; it never fails. */
+  private queue: Promise<unknown> = Promise.resolve();
+  /** How many changes the core has refused. */
+  private refused = 0;
   /** How many changes have been made since the dialog opened. */
   changes = 0;
 
@@ -89,16 +93,31 @@ export class SettingsDialog {
     };
   }
 
-  /** Makes a change; shows why where the core refuses it. */
-  async change(change: SettingsChange): Promise<boolean> {
+  /**
+   * Makes a change; shows why where the core refuses it. Changes are made
+   * one after another: one given as a function is read from the settings
+   * the changes before it left, null where it has nothing left to change.
+   */
+  change(change: SettingsChange | ((now: Settings) => SettingsChange | null)): Promise<boolean> {
+    const refused = this.refused;
+    const made = this.queue.then(() => this.make(change, refused));
+    this.queue = made;
+    return made;
+  }
+
+  private async make(change: SettingsChange | ((now: Settings) => SettingsChange | null), refused: number): Promise<boolean> {
     try {
-      const settings = await this.core.editSettings(change);
-      this.error.textContent = "";
+      const asked = typeof change !== "function" ? change : this.shown && change(this.shown);
+      if (!asked) return false;
+      const settings = await this.core.editSettings(asked);
+      // Why a change before it was refused, since it was asked for, stays.
+      if (refused === this.refused) this.error.textContent = "";
       this.changes += 1;
       this.draw(settings);
       return true;
     } catch (e) {
       // The controls go back to what the manifest holds.
+      this.refused += 1;
       if (this.shown) this.draw(this.shown);
       this.error.textContent = e instanceof Error ? e.message.replace(/^Error: /u, "") : String(e);
       return false;
@@ -207,8 +226,12 @@ export class SettingsDialog {
         box.dataset.key = `target:${v.name}:${target}`;
         box.setAttribute("aria-label", `${v.name}: ${target}`);
         box.addEventListener("change", () => {
-          const targets = s.targets.filter((t) => (t === target ? box.checked : v.targets.includes(t)));
-          void this.change({ op: "setTargets", variant: v.name, targets });
+          const on = box.checked;
+          void this.change((now) => {
+            const had = now.variants.find((x) => x.name === v.name)?.targets;
+            return had ? { op: "setTargets", variant: v.name,
+              targets: now.targets.filter((t) => (t === target ? on : had.includes(t))) } : null;
+          });
         });
         row.insertCell().append(box);
       }
@@ -263,16 +286,22 @@ export class SettingsDialog {
         box.checked = g.variants.includes(v.name);
         box.dataset.key = `group:${g.name}:${v.name}`;
         box.addEventListener("change", () => {
-          const variants = s.variants.map((x) => x.name)
-            .filter((x) => (x === v.name ? box.checked : g.variants.includes(x)));
-          void this.change({ op: "setGroup", name: g.name, variants, counters: g.counters });
+          const on = box.checked;
+          void this.change((now) => {
+            const had = now.groups.find((x) => x.name === g.name);
+            return had ? { op: "setGroup", name: g.name, counters: had.counters,
+              variants: now.variants.map((x) => x.name).filter((x) => (x === v.name ? on : had.variants.includes(x))) } : null;
+          });
         });
         label.append(box, ` ${v.name}`);
         group.append(label);
       }
       const counters = input(g.counters.join(", "), `counters:${g.name}`, `${g.name}: shared counters`);
       onCommit(counters, (value) =>
-        this.change({ op: "setGroup", name: g.name, variants: g.variants, counters: items(value) }));
+        this.change((now) => {
+          const had = now.groups.find((x) => x.name === g.name);
+          return had ? { op: "setGroup", name: g.name, variants: had.variants, counters: items(value) } : null;
+        }));
       const label = document.createElement("label");
       label.append("Shared counters ", counters);
       group.append(label, button("Remove", `Remove the numbering group ${g.name}`,
@@ -286,7 +315,7 @@ export class SettingsDialog {
       name.placeholder = "New group";
       add.append(name, button("Add Group", "Add a group of every variant, sharing no counters yet", () => {
         const n = name.value.trim();
-        if (n) void this.change({ op: "setGroup", name: n, variants: s.variants.map((v) => v.name), counters: [] });
+        if (n) void this.change({ op: "setGroup", name: n, variants: (this.shown ?? s).variants.map((v) => v.name), counters: [] });
       }));
       field.append(add);
     }

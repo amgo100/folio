@@ -8,6 +8,9 @@
 /** The controls that Space presses and its release clicks. */
 const KEYED = "button, summary, input[type=checkbox], input[type=radio]";
 
+/** How long a tap's click may follow the finger leaving the screen, in milliseconds. */
+const TAP = 500;
+
 /** Holds the redraws of some elements while one of their controls is pressed. */
 export class PressGate {
   /** What ends the press: the window's listeners; null while nothing is pressed. */
@@ -22,7 +25,7 @@ export class PressGate {
       host.addEventListener("pointerdown", (e) => {
         // Only the main button clicks. A menu's own list takes the release,
         // so a press on one would not be seen to end.
-        if (e.button === 0 && !matches(e, "select, option")) this.start("pointer");
+        if (e.button === 0 && !matches(e, "select, option")) this.start("pointer", e.pointerType === "mouse" ? 0 : TAP);
       }, { capture: true });
       host.addEventListener("keydown", (e) => {
         if (e.key === " " && !e.repeat && matches(e, KEYED)) this.start("key");
@@ -54,15 +57,18 @@ export class PressGate {
     this.timer = null;
   }
 
-  private start(by: "pointer" | "key"): void {
+  /** A press by `by`, whose click comes at most `wait` ms after the task of its release. */
+  private start(by: "pointer" | "key", wait = 0): void {
     this.press?.abort();
     this.press = new AbortController();
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     const options = { capture: true, signal: this.press.signal };
-    // The click follows the release in the same task, so the press ends in
-    // the next one.
-    const released = () => { this.timer ??= setTimeout(() => this.end()); };
+    // A mouse's or a key's click follows the release in the same task, so
+    // the press ends in the next one; a tap's comes later.
+    const released = () => { this.timer ??= setTimeout(() => this.end(), wait); };
+    // A drag takes the pointer over, and lasts until it is dropped.
+    let dragging = false;
     const ended = () => this.end();
     if (by === "key") {
       window.addEventListener("keyup", (e) => { if (e.key === " ") released(); }, options);
@@ -72,7 +78,9 @@ export class PressGate {
       // A release that was never seen, as one that a system menu took.
       window.addEventListener("pointermove", (e) => { if (e.buttons === 0) released(); }, options);
       // Taken over by a scroll, a drag or a menu.
-      window.addEventListener("pointercancel", ended, options);
+      window.addEventListener("dragstart", () => { dragging = true; }, options);
+      window.addEventListener("dragend", ended, options);
+      window.addEventListener("pointercancel", () => { if (!dragging) ended(); }, options);
       window.addEventListener("contextmenu", ended, options);
     }
     // The click itself ends it, so that what its handler draws is drawn at once.
@@ -80,6 +88,8 @@ export class PressGate {
       if (this.timer === null) return;
       this.press?.abort();
       this.press = null;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.end());
     }, options);
     // Another window took the pointer and the keys.
     window.addEventListener("blur", (e) => { if (e.target === window) ended(); }, options);

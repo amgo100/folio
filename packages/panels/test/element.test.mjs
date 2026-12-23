@@ -455,7 +455,7 @@ test("a control pressed while its panel is drawn again still has its click (#188
       assert.equal(await redraw(), false, `released at ${x}, ${y}`);
     }
 
-    // Cancelled, as by a scroll, a drag or another window.
+    // Cancelled, as by a scroll or another window.
     for (const type of ["pointercancel", "blur"]) {
       await press();
       assert.equal(await redraw(), true);
@@ -475,12 +475,24 @@ test("a control pressed while its panel is drawn again still has its click (#188
     assert.equal(await marks(), "5");
     assert.equal(await redraw(), false);
 
+    // A tap's click comes after the finger has left the screen: the
+    // redraw waits for it.
+    const cdp = await tab.context().newCDPSession(tab);
+    const at = await more.boundingBox();
+    const touchPoints = [{ x: at.x + at.width / 2, y: at.y + at.height / 2 }];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+    assert.equal(await redraw(), true);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    assert.equal(await marks(), "6");
+    await tab.waitForTimeout(0);
+    assert.equal(await redraw(), false, "drawn again once tapped");
+
     // The inspector shows another element by the release: its marks, or
     // the question's, are not stepped by a button drawn for the question.
     await press();
     await select("Find");
     await tab.mouse.up();
-    assert.equal(await marks(), "5");
+    assert.equal(await marks(), "6");
     assert.equal(await tab.locator("#inspector .crumbs .current").textContent(), "part");
   } finally {
     await browser.close();

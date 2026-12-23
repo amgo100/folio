@@ -296,6 +296,21 @@ export class StyleEditor extends Model {
     this.changed();
   }
 
+  /**
+   * What keeps an action to the element shown now: run once another is
+   * shown, as by a button pressed while the caret moved, it is refused.
+   */
+  forShown(): (run: () => Promise<boolean>) => Promise<boolean> {
+    const at = () => this.element && `${this.panels.inspector.path}:${this.element.name}@${this.element.range.start}`;
+    const shown = at();
+    return async (run) => {
+      if (at() === shown) return run();
+      this.error = "The caret moved to another element before the edit was made.";
+      this.changed();
+      return false;
+    };
+  }
+
   /** Sets a property in a rule (or takes it away with null); whether it was made. */
   setProperty(rule: SheetRule | RuleRef, property: string, value: string | null): Promise<boolean> {
     const ref = "range" in rule ? ruleRef(rule) : rule;

@@ -310,7 +310,12 @@ export class StepEditor extends Model {
   /** Writes a live region's samples, or takes them away with `[]`; whether it was made. */
   async setSamples(place: { path: string; offset: number; end?: number }, samples: Sample[]): Promise<boolean> {
     const made = await this.make(samples.length === 0 ? "Remove samples" : "Set samples",
-      () => this.core.setSamples(this.panels.build, place.path, place.offset, place.end, samples));
+      () => {
+        // Where the region ends once the edits before have been made.
+        const now = this.livePlace();
+        const end = now?.path === place.path && now.offset === place.offset ? now.end : place.end;
+        return this.core.setSamples(this.panels.build, place.path, place.offset, end, samples);
+      });
     if (made) await this.readLive();
     return made;
   }
@@ -326,7 +331,8 @@ export class StepEditor extends Model {
   }
 
   private make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
-    const made = this.edit(label, ask);
+    // One at a time, each asked once the one before is read back.
+    const made = Promise.allSettled([...this.pending]).then(() => this.edit(label, ask));
     this.pending.add(made);
     void made.finally(() => this.pending.delete(made));
     return made;

@@ -144,12 +144,7 @@ export class LocalFormatting extends Model {
    * shows another, the action is refused.
    */
   forShown(): (run: () => Promise<boolean>) => Promise<boolean> {
-    const at = () => {
-      const element = this.editor.element;
-      return element && `${this.panels.inspector.path}:${element.name}@${element.range.start}`;
-    };
-    const shown = at();
-    return async (run) => (at() === shown ? run() : this.refuse("The caret moved to another element before the edit was made."));
+    return this.editor.forShown();
   }
 
   /** Whether the element's own override sets a property. */
