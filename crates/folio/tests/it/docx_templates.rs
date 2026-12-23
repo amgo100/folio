@@ -484,6 +484,25 @@ fn empty_list_items_keep_their_marker() {
     assert_eq!(texts, ["1.Mass", "2.", "3.Weight"], "{blocks:#?}");
 }
 
+/// The items of a component's list are a level in from the text around them,
+/// inside its owner's frame and padding too, which count once.
+#[test]
+fn a_components_list_is_a_level_inside_its_frame() {
+    let left = |style: &str| {
+        let text = format!("#widgets.points(override: ({style}))[Ignored.]\n");
+        let (document, _, _) = compile(&widgets(&text));
+        let item = top_level(&document)[0].to_owned();
+        let (_, rest) = item.split_once("w:left=\"").unwrap();
+        rest.split('"').next().unwrap().parse::<i32>().unwrap()
+    };
+    assert_eq!(left(":"), 360);
+    assert_eq!(left("padding: 12pt"), 360 + 240);
+    assert_eq!(left("border: (1pt, \"solid\"), padding: 12pt"), 360 + 260);
+    // The side of a fill's padding is a hairline, a quarter of a point.
+    let filled = left("background: rgb(\"eeeeee\"), padding: 12pt");
+    assert_eq!(filled, 360 + 240 + 5);
+}
+
 /// An element laid out across pages is a picture of all of it.
 #[test]
 fn pictures_span_the_pages_of_their_element() {

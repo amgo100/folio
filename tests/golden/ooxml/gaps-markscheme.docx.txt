@@ -76,7 +76,6 @@
             <w:pPr>
               <w:pStyle w:val="Part2"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -93,7 +92,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="403" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -158,7 +156,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -223,7 +220,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -288,7 +284,6 @@
             <w:pPr>
               <w:pStyle w:val="Part2"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -305,7 +300,6 @@
             <w:pPr>
               <w:pStyle w:val="Part2"/>
               <w:tabs>
-                <w:tab w:pos="403" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -322,7 +316,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="379" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -387,7 +380,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -452,7 +444,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -517,7 +508,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -710,9 +700,6 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="3"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="1381" w:val="left"/>
-        </w:tabs>
         <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:r>
@@ -726,9 +713,6 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="3"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="1393" w:val="left"/>
-        </w:tabs>
         <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:r>

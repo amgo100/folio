@@ -253,12 +253,20 @@ pub(super) fn first_line(props: &Properties, style: &ComputedStyle) -> Option<i3
 pub(super) struct TextLine {
     /// As Folio's layout sets it.
     height: u32,
+    /// The `leading` in it.
+    leading: u32,
     /// As Word sets it at the single spacing of its face, where the
     /// project has the face.
     single: Option<f64>,
 }
 
 impl TextLine {
+    /// As high as Folio's without its `leading`, as a formula of one line
+    /// on a line of its own is.
+    pub(super) fn solid(self) -> u32 {
+        self.height.saturating_sub(self.leading)
+    }
+
     /// Lines at least as high as Folio's.
     pub(super) fn at_least(self) -> LineHeight {
         LineHeight::AtLeast(self.height)
@@ -345,8 +353,10 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
     let shift = length("baseline-shift");
     let ascent = (size * ascent + shift).max(Abs::zero());
     let descent = (size * descent - shift).max(Abs::zero());
+    let leading = length("leading").max(Abs::zero());
     TextLine {
-        height: twips(ascent + descent + length("leading").max(Abs::zero())).max(20),
+        height: twips(ascent + descent + leading).max(20),
+        leading: twips(leading),
         single: (single.map(|s| size.to_pt() * s * 20.0)).filter(|s| *s > 0.0),
     }
 }

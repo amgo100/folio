@@ -1371,6 +1371,14 @@ impl<'a> Cx<'a> {
         self.note_paragraph(noted, mask)
     }
 
+    /// The indent of such a paragraph where it is written now, in twentieths
+    /// of a point, from its frame where its style has one.
+    pub(super) fn text_indent(&mut self, style: &ComputedStyle) -> i32 {
+        let (noted, _) = self.style_for(style, true);
+        let (bordered, framed) = framed(noted.as_ref());
+        self.place.indent(bordered, framed).unwrap_or(0)
+    }
+
     /// Writes a paragraph of the text stage, then the footnotes anchored
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
@@ -1399,17 +1407,17 @@ impl<'a> Cx<'a> {
         }
         // A number wider than its gutter has gone past the text's place,
         // where Word would take the tab after it to the next default stop:
-        // one where the number and its space end (D-1751-1).
+        // one where the number and its space end (D-1751-1). One whose space
+        // alone is past it ends before the text's place, where Word goes:
+        // a stop after that would hold the tab to an item's marks.
         if let Some(gutter) = format.hanging.filter(|_| start.numbered)
-            && let Some(width) = (match start.lead {
-                Some(lead) => {
-                    let text = &self.collected.paragraphs[lead].paragraph.text;
-                    self.marker_width(lead, text.len())
-                }
-                None => at
-                    .filter(|_| start.skip > 0)
-                    .and_then(|at| self.marker_width(at, start.skip)),
+            && let Some((index, end)) = (match start.lead {
+                Some(lead) => Some((lead, self.collected.paragraphs[lead].paragraph.text.len())),
+                None => at.filter(|_| start.skip > 0).map(|at| (at, start.skip)),
             })
+            && let number = self.collected.paragraphs[index].paragraph.text[..end].trim_end()
+            && (self.marker_width(index, number.len())).is_some_and(|width| width >= gutter)
+            && let Some(width) = self.marker_width(index, end)
             && width > gutter
         {
             format.text_tab = Some(format.indent_start.unwrap_or(0) - gutter + width);

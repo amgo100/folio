@@ -82,7 +82,6 @@
             <w:pPr>
               <w:pStyle w:val="Part"/>
               <w:tabs>
-                <w:tab w:pos="391" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>
@@ -99,7 +98,6 @@
             <w:pPr>
               <w:pStyle w:val="Part2"/>
               <w:tabs>
-                <w:tab w:pos="403" w:val="left"/>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
               <w:ind w:hanging="360" w:left="360"/>

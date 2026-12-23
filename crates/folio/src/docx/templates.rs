@@ -114,7 +114,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     let first = cx.drafts.len();
                     let place = cx.place;
                     cx.place.deeper();
-                    let indent = cx.place.text().0;
+                    let indent = cx.text_indent(&owner.style);
                     export_blocks(cx, item, owner);
                     cx.place = place;
                     // A nested list's items keep their own, deeper indent.

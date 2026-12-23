@@ -999,9 +999,6 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="721" w:val="left"/>
-        </w:tabs>
         <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048582" w:name="part_band"/>
@@ -1017,9 +1014,6 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="733" w:val="left"/>
-        </w:tabs>
         <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
@@ -1033,9 +1027,6 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="1332" w:val="left"/>
-        </w:tabs>
         <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048583" w:name="part_match"/>
@@ -1051,9 +1042,6 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="1393" w:val="left"/>
-        </w:tabs>
         <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048584" w:name="part_note"/>
@@ -1069,9 +1057,6 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:tabs>
-          <w:tab w:pos="709" w:val="left"/>
-        </w:tabs>
         <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048585" w:name="part_record"/>

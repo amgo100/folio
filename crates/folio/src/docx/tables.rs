@@ -1074,14 +1074,16 @@ pub(super) fn formula_item<'a>(
     // level with the formula: at least as high as the text's lines, Word
     // would put what they have beyond their text above it, more for the
     // number than for a tall formula. Word leaves room above a formula,
-    // which the number has as its space before.
+    // which the number has as its space before beside one taller than a line
+    // of text; beside a lower one it would stand low by half of it (measured).
+    let line = super::styles::line_height(cx.props, &paragraph.style, cx.faces).solid();
+    let tall = min_height.is_none_or(|height| height > line + 1);
     let single = step.is_none().then(|| {
         let size = block.style.value(cx.props, cx.props.builtin("font-size"));
-        let size = match size {
-            Some(Value::Length(size)) => *size,
-            _ => Abs::zero(),
-        };
-        twips(size * ABOVE_FORMULA)
+        match size {
+            Some(Value::Length(size)) if tall => twips(*size * ABOVE_FORMULA),
+            _ => 0,
+        }
     });
     let style = cx.table_mark();
     cx.drafts.push(Draft {

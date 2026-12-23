@@ -839,11 +839,10 @@ fn a_part_that_starts_with_a_formula_is_numbered_at_its_marks() {
     let marks = above.rsplit("<w:p>").nth(1).unwrap();
     assert!(marks.contains("<w:numPr>"), "{marks}");
     assert!(marks.contains("[2]"), "{marks}");
-    // The tab after the number stops before the one to the marks.
-    assert!(
-        value(marks, "<w:tab w:val=\"left\" w:pos") < 1000,
-        "{marks}"
-    );
+    // The number ends before the text's place, where Word takes the tab
+    // after it: no stop but the marks' is left for the tab before them.
+    assert!(!marks.contains("<w:tab w:val=\"left\""), "{marks}");
+    assert!(marks.contains("<w:tab w:val=\"right\""), "{marks}");
     assert_eq!(numbered(&parts.document).len(), 2, "{}", parts.document);
 }
 
@@ -871,6 +870,18 @@ fn a_formula_items_number_is_level_with_it() {
     let number = row.split("</w:p>").next().unwrap();
     assert_eq!(value(number, "w:before"), 60, "{number}");
     assert!(value(row, "<w:trHeight w:val") > 200, "{row}");
+}
+
+/// Beside a formula no taller than a line of text the number has no such
+/// room above it.
+#[test]
+fn the_number_of_a_low_formula_has_no_space_above_it() {
+    let styles = format!("doc {{ font-size: 10pt; }}\n{HUNG}");
+    let parts = compile(&world(&styles, "+ $ v = u + a t $\n"), "markscheme");
+    let row = rows(&parts.document)[0];
+    assert_eq!(row.matches(r#"w:line="240" w:lineRule="auto""#).count(), 2);
+    let number = row.split("</w:p>").next().unwrap();
+    assert!(!number.contains("w:before=\"6"), "{number}");
 }
 
 /// Whether the mark scheme's export report says an item's number is left out.
