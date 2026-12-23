@@ -48,12 +48,17 @@ fn compile(world: &World) -> (String, Vec<String>, Vec<String>) {
     (document, names, messages)
 }
 
-/// The paragraphs of a document, in order.
+/// The paragraphs of a document, in order, without the properties of those
+/// that have some: a display formula's line spacing is a style of its own.
 fn paragraphs(document: &str) -> Vec<&str> {
     document
         .split("<w:p>")
         .skip(1)
         .map(|p| &p[..p.find("</w:p>").unwrap()])
+        .map(|p| match p.starts_with("<w:pPr>") {
+            true => &p[p.find("</w:pPr>").unwrap() + 8..],
+            false => p,
+        })
         .collect()
 }
 
@@ -362,8 +367,8 @@ fn displays_are_paragraphs_of_their_block_style() {
     assert_eq!(paragraphs.len(), 3, "{document}");
     let display = paragraphs[1];
     assert!(
-        display.starts_with(r#"<w:pPr><w:pStyle w:val="Equation"/></w:pPr><m:oMathPara "#),
-        "{display}"
+        document.contains(r#"<w:pPr><w:pStyle w:val="Equation"/></w:pPr><m:oMathPara "#),
+        "{document}"
     );
     assert!(
         display.contains(r#"<m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr><m:oMath>"#),

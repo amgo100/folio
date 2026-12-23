@@ -1480,6 +1480,7 @@ dependencies = [
  "libm",
  "pdf-writer",
  "png",
+ "rayon",
  "rustc-hash",
  "rustybuzz",
  "siphasher",

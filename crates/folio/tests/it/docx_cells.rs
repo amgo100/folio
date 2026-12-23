@@ -1,0 +1,448 @@
+//! Text in Word table cells and the spaces around display formulas in DOCX
+//! builds (SPEC §11.2, D-1780-1, #1780, #1785): Word sets what a line has
+//! beyond its text on one side of it, Folio half on each, so the cells'
+//! margins and the spaces around a formula make up for it.
+
+use std::io::{Cursor, Read};
+
+use folio::{BuildKey, Name, ReportItem, Target, World};
+
+/// Text of 10 pt whose lines are 23.7 pt high, 10.2 pt (204 twentieths)
+/// more than Word's at single spacing, of which `HALF` goes to each side.
+const TEXT: &str = "doc { font: \"Source Serif 4\"; font-size: 10pt; leading: 10pt; }\n\
+                    paragraph { space-before: 0pt; space-after: 0pt; }\n";
+const HALF: u32 = 100;
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{TEXT}{styles}"))
+        .unwrap();
+    let elements = "#element card(title: str) { kind: block\n body: blocks }\n\
+                    #element frame() { kind: block\n body: blocks }\n\n";
+    world
+        .set_source("main.fol", &format!("{elements}{text}"))
+        .unwrap();
+    world
+}
+
+/// The document and styles parts of the compiled file.
+fn compile(styles: &str, text: &str) -> (String, String) {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(&world(styles, text), Target::Docx, Some(&variant)).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        let mut text = String::new();
+        (archive.by_name(name).unwrap())
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    (read("word/document.xml"), read("word/styles.xml"))
+}
+
+/// The value of `attribute` in the first `tag` of `xml`.
+fn value<'a>(xml: &'a str, tag: &str, attribute: &str) -> Option<&'a str> {
+    let rest = xml.split(&format!("<w:{tag} ")).nth(1)?;
+    let rest = rest[..rest.find("/>").unwrap()]
+        .split(&format!("w:{attribute}=\""))
+        .nth(1)?;
+    Some(&rest[..rest.find('"').unwrap()])
+}
+
+/// What the paragraph that holds `text` says of its spacing, itself or
+/// through its styles.
+fn spacing(document: &str, styles: &str, text: &str, attribute: &str) -> String {
+    let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
+    let start = document[..at].rfind("<w:p>").unwrap();
+    let paragraph = &document[start..at + document[at..].find("</w:p>").unwrap()];
+    if let Some(own) = value(paragraph, "spacing", attribute) {
+        return own.to_owned();
+    }
+    let mut id = value(paragraph, "pStyle", "val").unwrap_or("Normal");
+    loop {
+        let at = (styles.find(&format!("w:styleId=\"{id}\""))).unwrap_or_else(|| panic!("{id}"));
+        let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+        if let Some(found) = value(style, "spacing", attribute) {
+            return found.to_owned();
+        }
+        match value(style, "basedOn", "val") {
+            Some(base) => id = base,
+            None => {
+                return value(styles, "spacing", attribute)
+                    .unwrap_or("0")
+                    .to_owned();
+            }
+        }
+    }
+}
+
+fn twips(document: &str, styles: &str, text: &str, attribute: &str) -> u32 {
+    (spacing(document, styles, text, attribute).parse()).unwrap()
+}
+
+/// The top and bottom margins that the cell of `text` says.
+fn margins(document: &str, text: &str) -> Option<(u32, u32)> {
+    let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
+    let start = document[..at].rfind("<w:tc>").unwrap();
+    let cell = document[start..at].split("<w:tcMar>").nth(1)?;
+    let side = |side| value(cell, side, "w").unwrap().parse().unwrap();
+    Some((side("top"), side("bottom")))
+}
+
+/// Whether two lengths agree within a twentieth of a point of rounding.
+#[track_caller]
+fn near(a: u32, b: u32) {
+    assert!(a.abs_diff(b) <= 3, "{a} against {b}");
+}
+
+#[test]
+fn a_cell_with_room_above_its_text_keeps_its_lines() {
+    let (document, styles) = compile(
+        "cell { padding: 8pt; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n| Left | Right |\n]\n",
+    );
+    for text in ["Left", "Right"] {
+        let (top, bottom) = margins(&document, text).unwrap();
+        near(top, 160 - HALF);
+        near(bottom, 160 + HALF);
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+        assert_eq!(spacing(&document, &styles, text, "before"), "0");
+    }
+}
+
+#[test]
+fn a_cell_without_room_above_its_text_has_multiple_lines() {
+    let (document, styles) = compile(
+        "render card { header: field(title); body: slot(); }\ncard { padding: 8pt; }\n",
+        "Before.\n\n#card(title: \"Head\")[First.\n\nLast.]\n\nAfter.\n",
+    );
+    let (top, bottom) = margins(&document, "Head").unwrap();
+    near(top, 160 - HALF);
+    near(bottom, HALF);
+    assert_eq!(spacing(&document, &styles, "Head", "lineRule"), "atLeast");
+    let (top, bottom) = margins(&document, "First.").unwrap();
+    near(top, HALF);
+    near(bottom, 160 - HALF);
+    for text in ["First.", "Last."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "auto");
+        assert!(twips(&document, &styles, text, "line") > 400);
+    }
+    for text in ["Before.", "After."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+    }
+}
+
+/// A multiple would make a line with a fraction higher than Folio's, so that
+/// a long text ran out of the shapes behind it.
+#[test]
+fn a_cell_whose_text_has_a_fraction_keeps_its_lines() {
+    let card = "render card { header: field(title); body: slot(); }\n";
+    let of = |styles: &str, formula: &str| {
+        compile(
+            &format!("{card}{styles}"),
+            &format!("#card(title: \"Head\")[First.\n\nSo {formula} here.\n\nLast.]\n"),
+        )
+    };
+    // The room its text needs comes off the foot of the header above it.
+    let (document, styles) = of("card { padding: 8pt; }\n", "$a = b / c$");
+    for text in ["First.", "here.", "Last."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+    }
+    let (top, bottom) = margins(&document, "Head").unwrap();
+    near(top, 160 - HALF);
+    assert_eq!(bottom, 0);
+    let (top, bottom) = margins(&document, "First.").unwrap();
+    assert_eq!(top, 0);
+    near(bottom, 160 + HALF);
+    let (document, styles) = of("card { padding: 8pt; }\n", "$a =^\"def\" b$");
+    assert_eq!(spacing(&document, &styles, "First.", "lineRule"), "atLeast");
+    // A header with a fill of its own keeps its height.
+    let filled = "card { padding: 8pt; }\ncard header { background: #eee; }\n";
+    let (document, styles) = of(filled, "$a = b / c$");
+    assert_eq!(spacing(&document, &styles, "First.", "lineRule"), "atLeast");
+    let (_, bottom) = margins(&document, "First.").unwrap();
+    assert_eq!(bottom, 160);
+    // A formula no higher than the text leaves the lines a multiple.
+    for formula in ["$a = b^2$", "$v = 3 x_1$"] {
+        let (document, styles) = of("card { padding: 8pt; }\n", formula);
+        assert_eq!(spacing(&document, &styles, "First.", "lineRule"), "auto");
+    }
+}
+
+#[test]
+fn a_cell_without_padding_or_leading_moves_nothing() {
+    let grid = "#grid(column-tracks: (1fr, 1fr))[\n| Left | Right |\n]\n";
+    let (document, styles) = compile("cell { padding: 0pt; }\n", grid);
+    assert!(margins(&document, "Left").is_none_or(|m| m == (0, 0)));
+    assert_eq!(spacing(&document, &styles, "Left", "lineRule"), "atLeast");
+    let (document, _) = compile("doc { leading: 0pt; }\ncell { padding: 8pt; }\n", grid);
+    assert!(margins(&document, "Left").is_none_or(|m| m == (160, 160)));
+}
+
+/// Word gives every cell of a row the largest of their top margins.
+#[test]
+fn the_cells_of_a_row_share_the_smallest_top_margin() {
+    let (document, styles) = compile(
+        "cell { padding: 8pt; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[Text]\n#cell[$ a = b $]\n]\n",
+    );
+    let (text, _) = margins(&document, "Text").unwrap();
+    let (formula, bottom) = margins(&document, "<m:oMathPara").unwrap();
+    near(text, 160 - HALF);
+    assert_eq!(text, formula);
+    // The formula has nothing beyond it to share: all its padding stays.
+    assert_eq!(bottom, 160);
+    assert_eq!(
+        text + twips(&document, &styles, "<m:oMathPara", "before"),
+        160
+    );
+    assert_eq!(twips(&document, &styles, "Text", "before"), 0);
+}
+
+/// Of 10 pt text, a formula stands 3 pt lower in Word's line than in
+/// Folio's.
+const ABOVE: u32 = 60;
+
+#[test]
+fn a_formula_between_text_has_folios_spaces() {
+    let (document, styles) = compile(
+        "math { space-before: 6pt; space-after: 6pt; }\n",
+        "Above.\n\n$ a = b $\n\nBelow.\n",
+    );
+    let formula = |attribute| spacing(&document, &styles, "<m:oMathPara", attribute);
+    assert_eq!(
+        (formula("line"), formula("lineRule")),
+        ("240".into(), "auto".into())
+    );
+    near(formula("before").parse().unwrap(), 120 + HALF - ABOVE);
+    near(formula("after").parse().unwrap(), 120 - HALF);
+    // The text keeps its style.
+    for text in ["Above.", "Below."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+        assert_eq!(twips(&document, &styles, text, "before"), 0);
+        assert_eq!(twips(&document, &styles, text, "after"), 0);
+    }
+}
+
+#[test]
+fn a_formula_in_a_frame_has_folios_spaces() {
+    let frame = "frame { border: 0.5pt solid #112233; padding: 8pt; }\n";
+    let text = "#frame[Above.\n\n$ a = b $\n\nBelow.]\n";
+    let (document, styles) = compile(
+        &format!("{frame}math {{ space-before: 9pt; space-after: 9pt; }}\n"),
+        text,
+    );
+    near(
+        twips(&document, &styles, "<m:oMathPara", "before"),
+        180 - HALF - ABOVE,
+    );
+    near(
+        twips(&document, &styles, "<m:oMathPara", "after"),
+        180 + HALF,
+    );
+    // Without room above it, no more goes below than was taken there.
+    let (document, styles) = compile(
+        &format!("{frame}math {{ space-before: 2pt; space-after: 2pt; }}\n"),
+        text,
+    );
+    assert_eq!(twips(&document, &styles, "<m:oMathPara", "before"), 0);
+    assert_eq!(twips(&document, &styles, "<m:oMathPara", "after"), 80);
+}
+
+/// A frame that starts with a formula has an empty paragraph as tall as its
+/// border and padding above. The room Word leaves above the formula comes
+/// off the formula's own space, and the rest of it off that paragraph.
+#[test]
+fn a_formula_that_starts_a_frame_has_folios_space() {
+    let spaces = |space: u32| {
+        let rules = format!(
+            "frame {{ border: 0.5pt solid #112233; padding: 8pt; }}\n\
+             math {{ space-before: {space}pt; }}\n"
+        );
+        let (document, styles) = compile(&rules, "#frame[$ a = b $\n\nBelow.]\n");
+        let strut = document.split("w:lineRule=\"exact\"").next().unwrap();
+        let strut = strut.rsplit("w:line=\"").next().unwrap();
+        let strut: u32 = strut[..strut.find('"').unwrap()].parse().unwrap();
+        (strut, twips(&document, &styles, "<m:oMathPara", "before"))
+    };
+    let (strut, before) = spaces(9);
+    assert_eq!(strut, 170);
+    near(before, 180 - ABOVE);
+    assert_eq!(spaces(1), (170 - (ABOVE - 20), 0));
+}
+
+/// The greater of the two spaces that meet is what Word sets, so the text's
+/// is cut too.
+#[test]
+fn a_texts_own_space_beside_a_formula_is_cut_too() {
+    let (document, styles) = compile(
+        "paragraph { space-before: 7pt; space-after: 0pt; }\n\
+         math { space-before: 0pt; space-after: 0pt; }\n",
+        "Above.\n\n$ a = b $\n\nBelow.\n",
+    );
+    near(twips(&document, &styles, "Below.", "before"), 140 - HALF);
+}
+
+/// A drawing behind a cell's text stays where the box is when the margins
+/// around the text move.
+#[test]
+fn a_backdrop_in_a_cell_stays_at_the_boxs_top() {
+    let (document, styles) = compile(
+        "card { padding: 8pt; }\n\
+         render card { header: field(title); body: slot();\n\
+           backdrop: shape(rect((0%, 0%), (100%, 100%))); }\n",
+        "#card(title: \"Head\")[Body.]\n",
+    );
+    let (top, _) = margins(&document, "Head").unwrap();
+    near(top, 160 - HALF);
+    // As far above the paragraph as the cell's margin is high.
+    assert_eq!(offsets(&document).1, -i64::from(top), "{document}");
+    assert_eq!(spacing(&document, &styles, "Head", "lineRule"), "atLeast");
+}
+
+/// The offsets of the first group, in twentieths of a point, from its
+/// paragraph's column and top.
+fn offsets(document: &str) -> (i64, i64) {
+    let offset = |position: &str| {
+        let at = document.find(position).unwrap();
+        let offset = document[at..].split("<wp:posOffset>").nth(1).unwrap();
+        offset[..offset.find('<').unwrap()].parse::<i64>().unwrap() / 635
+    };
+    (
+        offset("<wp:positionH relativeFrom=\"column\">"),
+        offset("<wp:positionV relativeFrom=\"paragraph\">"),
+    )
+}
+
+/// A box whose first text stands in a table's cell: its backdrop is anchored
+/// there, and stands at the box's top left over the margins of both cells.
+/// The box's own margin stays, since no text of its own stands below it.
+#[test]
+fn a_backdrop_anchored_in_a_nested_cell_stays_at_the_boxs_top() {
+    let rules = "card { padding: 8pt; border-radius: 6pt; background: #ffffff; }\n\
+                 cell { padding: 3pt; }\n\
+                 render card { body: slot();\n\
+                   backdrop: shape(rect((0%, 0%), (100%, 100%))); }\n";
+    let table = "#grid(column-tracks: (1fr,))[\n| Inner |\n]";
+    let text = format!("#card(title: \"\")[\n{table}\n\nLast.\n]\n");
+    let (document, _) = compile(rules, &text);
+    // Less padding than half the leading: all of it goes.
+    assert_eq!(margins(&document, "Inner").unwrap(), (0, 120));
+    assert_eq!(offsets(&document), (-(160 + 60), -160), "{document}");
+}
+
+/// Word anchors nothing for a box in another box's cell, and the outer
+/// box's backdrop moves by its own cell's margin only.
+#[test]
+fn a_box_in_a_boxs_cell_does_not_move_the_outer_backdrop() {
+    let rules = "card { padding: 8pt; }\n\
+                 card card { padding: 3pt; }\n\
+                 render card { header: field(title); body: slot();\n\
+                   backdrop: shape(rect((0%, 0%), (100%, 100%))); }\n";
+    let text = "#card(title: \"Outer\")[\n#card(title: \"Inner\")[Text.]\n]\n";
+    let (document, _) = compile(rules, text);
+    let groups = document.matches("<mc:Choice").count();
+    assert_eq!(groups, 1, "{document}");
+    let (top, _) = margins(&document, "Outer").unwrap();
+    near(top, 160 - HALF);
+    assert_eq!(margins(&document, "Inner").unwrap().0, 0);
+    assert_eq!(offsets(&document).1, -i64::from(top));
+}
+
+/// A table whose cells' margins move says so in the export report, once:
+/// its style's no longer reach them.
+#[test]
+fn moved_margins_are_reported_as_direct() {
+    let reported = |padding: &str| {
+        let world = world(
+            &format!("cell {{ padding: {padding}; }}\n"),
+            "#grid(column-tracks: (1fr, 1fr))[\n| Left | Right |\n]\n",
+        );
+        let key = BuildKey {
+            variant: Some(Name::new("notes").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let padding = |item: &&ReportItem| {
+            matches!(item, ReportItem::Direct { property, element, .. }
+                if property == "padding" && element == "grid")
+        };
+        (reports[0].items.iter().map(|i| &i.item))
+            .filter(padding)
+            .count()
+    };
+    assert_eq!(reported("8pt"), 1);
+    assert_eq!(reported("0pt"), 0);
+}
+
+/// Kept space has no text in lines, so the space between it and the text
+/// of its cell makes up for the text's share.
+#[test]
+fn text_beside_another_thing_in_a_cell_keeps_its_distance() {
+    let grid = |cell: &str| format!("#grid(column-tracks: (1fr,))[\n#cell[{cell}]\n]\n");
+    let rules = "cell { padding: 8pt; }\nsection.room { min-height: 30pt; }\n";
+    let (document, styles) = compile(rules, &grid("Text\n\n#section(class: \"room\")[]"));
+    let (top, bottom) = margins(&document, "Text").unwrap();
+    near(top, 160 - HALF);
+    assert_eq!(bottom, 160);
+    let after = twips(&document, &styles, "Text", "after");
+    let before = twips(&document, &styles, "w:lineRule=\"exact\"", "before");
+    near(after.max(before), HALF);
+}
+
+/// The lines of a formula that are numbered one by one stand the leading
+/// apart, and the spaces around the formula only at its ends.
+#[test]
+fn a_formulas_numbered_lines_stand_the_leading_apart() {
+    let (document, styles) = compile(
+        "math { space-before: 6pt; space-after: 6pt; numbering: \"(1)\"; }\n",
+        "Above.\n\n$ a = b <one> \\\n c = d <two> $\n\nBelow.\n",
+    );
+    let formulas: Vec<&str> = (document.split("<w:p>"))
+        .filter(|p| p.contains("<m:oMathPara"))
+        .collect();
+    assert_eq!(formulas.len(), 2, "{document}");
+    let of = |paragraph: &str, attribute| {
+        let one = format!("<w:p>{paragraph}");
+        twips(&one, &styles, "<m:oMathPara", attribute)
+    };
+    near(of(formulas[0], "before"), 120 + HALF - ABOVE);
+    let between = of(formulas[0], "after").max(of(formulas[1], "before"));
+    near(between, 200 - ABOVE);
+    near(of(formulas[1], "after"), 120 - HALF);
+}
+
+/// A formula gives an export name's style its formatting where all its text
+/// is changed by overrides, but not its lines.
+#[test]
+fn an_override_beside_a_formula_stays_direct() {
+    let (document, styles) = compile(
+        "frame { export-name: \"Note\"; }\n",
+        "#frame[#styled(color: rgb(\"#c00000\"))[\n\nRed.\n\n]\n\n$ a = b $]\n",
+    );
+    let at = (styles.find("w:styleId=\"Note\"")).unwrap_or_else(|| panic!("{styles}"));
+    let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+    assert!(!style.contains("C00000"), "{style}");
+    assert!(!style.contains("w:line=\"240\""), "{style}");
+    assert!(document.contains("C00000"), "{document}");
+}
+
+/// The space above a line that starts with a run-in element is cut below a
+/// formula as another line's is.
+#[test]
+fn a_run_in_below_a_formula_has_folios_space() {
+    let (document, styles) = compile(
+        "paragraph { space-before: 7pt; }\nmath { space-before: 0pt; space-after: 0pt; }\n\
+         heading { display: run-in; space-before: 7pt; space-after: 0pt; \
+         font-size: 10pt; }\n",
+        "Above.\n\n$ a = b $\n\n= Lead\n\nBelow.\n",
+    );
+    near(twips(&document, &styles, "Lead", "before"), 140 - HALF);
+}

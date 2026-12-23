@@ -1444,6 +1444,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2855"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1457,6 +1463,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1470,6 +1482,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1488,6 +1506,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2855"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1501,6 +1525,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1522,6 +1552,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1554,6 +1590,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2855"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1567,6 +1609,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1624,6 +1672,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1698,6 +1752,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2855"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1711,6 +1771,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1762,6 +1828,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="7213"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="200"/>
+              <w:bottom w:type="dxa" w:w="200"/>
+              <w:right w:type="dxa" w:w="200"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -1938,7 +2010,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048578" w:name="eq_land"/>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -2029,6 +2101,9 @@
       <w:bookmarkEnd w:id="1048578"/>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">so, other than at </w:t>
       </w:r>
@@ -2052,7 +2127,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -2141,7 +2216,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048580" w:name="eq_range"/>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -2337,6 +2412,9 @@
       <w:bookmarkEnd w:id="1048580"/>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Where is </w:t>
       </w:r>
@@ -2514,7 +2592,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal11"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">​</w:t>
@@ -2596,7 +2674,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal11"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">​</w:t>
@@ -2654,7 +2732,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal11"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -2971,7 +3049,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal10"/>
+        <w:pStyle w:val="Normal12"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -5843,7 +5921,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal11"/>
+        <w:pStyle w:val="Normal13"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048581" w:name="fig_angles"/>
       <w:r>
@@ -8550,7 +8628,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal11"/>
+        <w:pStyle w:val="Normal13"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048582" w:name="fig_measured"/>
       <w:r>
@@ -10981,7 +11059,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal10"/>
+        <w:pStyle w:val="Normal12"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -12907,7 +12985,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal11"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">​</w:t>
@@ -12970,7 +13048,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal11"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">​</w:t>
@@ -13001,7 +13079,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal11"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -13407,12 +13485,30 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="400" w:before="400"/>
-      <w:jc w:val="center"/>
+      <w:spacing w:after="0" w:before="210" w:line="240" w:lineRule="auto"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal10" w:type="paragraph">
     <w:name w:val="Normal 10"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="70"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal11" w:type="paragraph">
+    <w:name w:val="Normal 11"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="400" w:before="400"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal12" w:type="paragraph">
+    <w:name w:val="Normal 12"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -13424,8 +13520,8 @@
       <w:szCs w:val="18"/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal11" w:type="paragraph">
-    <w:name w:val="Normal 11"/>
+  <w:style w:styleId="Normal13" w:type="paragraph">
+    <w:name w:val="Normal 13"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

@@ -653,6 +653,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2296"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="90"/>
+              <w:bottom w:type="dxa" w:w="90"/>
+              <w:right w:type="dxa" w:w="90"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -669,6 +675,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2296"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="90"/>
+              <w:bottom w:type="dxa" w:w="90"/>
+              <w:right w:type="dxa" w:w="90"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -688,6 +700,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2296"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="90"/>
+              <w:bottom w:type="dxa" w:w="90"/>
+              <w:right w:type="dxa" w:w="90"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -702,6 +720,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2296"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="90"/>
+              <w:bottom w:type="dxa" w:w="90"/>
+              <w:right w:type="dxa" w:w="90"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -721,6 +745,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2296"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="90"/>
+              <w:bottom w:type="dxa" w:w="90"/>
+              <w:right w:type="dxa" w:w="90"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -735,6 +765,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2296"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="90"/>
+              <w:bottom w:type="dxa" w:w="90"/>
+              <w:right w:type="dxa" w:w="90"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
