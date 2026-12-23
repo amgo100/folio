@@ -299,13 +299,13 @@ page 8 960.00 × 540.00, 3 line(s)
               text (464.65, 26.86) NewCMMath-Regular 20.00 w 15.56 1 glyph(s) "="
               text (485.77, 26.86) NewCMMath-Regular 20.00 w 10.00 1 glyph(s) "0"
             box (0.00, 162.28) 864.00 × 40.42 main.fol:144:4 baselines 27.22..27.22
-              text (0.00, 27.22) SourceSerif4-Regular 20.00 w 153.92 19 glyph(s) " so, other than at "
-              box (153.92, 14.70) 33.89 × 12.74 main.fol:144:28
+              text (0.00, 27.22) SourceSerif4-Regular 20.00 w 149.26 18 glyph(s) "so, other than at "
+              box (149.26, 14.70) 33.89 × 12.74 main.fol:144:28
                 text (0.00, 12.52) NewCMMath-Regular 20.00 w 7.22 1 glyph(s) "𝑡"
                 text (12.78, 12.52) NewCMMath-Regular 20.00 w 15.56 1 glyph(s) "="
-              box (187.81, 13.90) 10.00 × 13.76 main.fol:144:28
+              box (183.15, 13.90) 10.00 × 13.76 main.fol:144:28
                 text (0.00, 13.32) NewCMMath-Regular 20.00 w 10.00 1 glyph(s) "0"
-              text (197.81, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) ","
+              text (193.15, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) ","
             box (0.00, 212.70) 864.00 × 45.46 main.fol:146:3 baselines 27.64..27.64
               text (381.82, 27.64) NewCMMath-Regular 20.00 w 7.22 1 glyph(s) "𝑡"
               text (394.60, 27.64) NewCMMath-Regular 20.00 w 15.56 1 glyph(s) "="
@@ -357,22 +357,22 @@ page 9 960.00 × 540.00, 4 line(s)
                 text (38.03, 14.10) NewCMMath-Regular 20.00 w 9.66 1 glyph(s) "𝜃"
               text (131.57, 27.22) SourceSerif4-Regular 20.00 w 83.66 10 glyph(s) " greatest?"
             box (0.00, 220.06) 864.00 × 33.92 main.fol:163:4 baselines 27.22..27.22
-              text (0.00, 27.22) SourceSerif4-Regular 20.00 w 247.20 28 glyph(s) " The range is greatest when "
-              box (247.20, 13.12) 74.36 × 14.32 main.fol:163:37
+              text (0.00, 27.22) SourceSerif4-Regular 20.00 w 242.94 27 glyph(s) "The range is greatest when "
+              box (242.94, 13.12) 74.36 × 14.32 main.fol:163:37
                 text (0.00, 14.10) NewCMMath-Regular 20.00 w 24.70 3 glyph(s) "sin"
                 text (28.03, 14.10) NewCMMath-Regular 20.00 w 10.00 1 glyph(s) "2"
                 text (38.03, 14.10) NewCMMath-Regular 20.00 w 9.66 1 glyph(s) "𝜃"
                 text (53.25, 14.10) NewCMMath-Regular 20.00 w 15.56 1 glyph(s) "="
-              box (321.56, 13.90) 10.00 × 13.32 main.fol:163:37
+              box (317.30, 13.90) 10.00 × 13.32 main.fol:163:37
                 text (0.00, 13.32) NewCMMath-Regular 20.00 w 10.00 1 glyph(s) "1"
-              text (331.56, 27.22) SourceSerif4-Regular 20.00 w 91.16 13 glyph(s) ", that is at "
-              box (422.72, 13.12) 36.33 × 14.32 main.fol:163:67
+              text (327.30, 27.22) SourceSerif4-Regular 20.00 w 91.16 13 glyph(s) ", that is at "
+              box (418.46, 13.12) 36.33 × 14.32 main.fol:163:67
                 text (0.00, 14.10) NewCMMath-Regular 20.00 w 9.66 1 glyph(s) "𝜃"
                 text (15.22, 14.10) NewCMMath-Regular 20.00 w 15.56 1 glyph(s) "="
-              box (459.06, 13.56) 27.50 × 14.10 main.fol:163:67
+              box (454.80, 13.56) 27.50 × 14.10 main.fol:163:67
                 text (0.00, 13.66) NewCMMath-Regular 20.00 w 20.00 2 glyph(s) "45"
                 text (20.00, 13.66) NewCMMath-Regular 20.00 w 7.50 1 glyph(s) "°"
-              text (486.56, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
+              text (482.30, 27.22) SourceSerif4-Regular 20.00 w 6.00 1 glyph(s) "."
 page 10 960.00 × 540.00, 9 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 30.00..447.66
     box (0.00, 0.00) 864.00 × 454.87 main.fol:1:2 baselines 30.00..447.66

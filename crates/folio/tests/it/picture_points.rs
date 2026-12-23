@@ -347,3 +347,34 @@ fn a_picture_is_level_with_the_tallest_text_of_its_own_line() {
     let second = "#styled(class: \"big\")[Tall] \\ IMG low.\n";
     close(top(second, "low"), 9.0 * 0.67);
 }
+
+#[test]
+fn a_note_beside_a_centred_picture_does_not_move_it() {
+    let column = "page { margin-inner: 10mm; margin-outer: 60mm; \
+                  margin-column: outer, width 40mm, gap 5mm; }\n";
+    let at = |style: &str, before: &str, after: &str| {
+        let text =
+            format!("{before}#image(\"a.svg\", alt: \"A box.\", center: (20%, 50%)){after}\n");
+        picture(&pages(&format!("{CENTRED}{column}{style}"), &text))
+    };
+    let note = "#sidenote[A note.]";
+    let boxed = "image { padding: 0pt 4pt 0pt 12pt; }\n";
+    let hung = "paragraph { trailer: align-end(\"(2)\"); trailer-position: margin; }\n";
+    for style in ["", boxed, hung, "paragraph { indent: 20pt; }\n"] {
+        let alone = at(style, "", "");
+        for (before, after) in [(note, ""), ("", note), (note, note)] {
+            assert_eq!(at(style, before, after), alone, "{style} {before} {after}");
+        }
+    }
+    // The warning of a picture without room still names it.
+    let world = world(
+        &format!("{CENTRED}{column}image {{ width: 90%; }}\n"),
+        &format!("{note}#image(\"a.svg\", alt: \"A box.\", center: (0%, 50%))\n"),
+    );
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    assert!(
+        (checked.diagnostics.iter()).any(|d| d.code.as_deref() == Some("align-center-limited")),
+        "{:?}",
+        checked.diagnostics
+    );
+}

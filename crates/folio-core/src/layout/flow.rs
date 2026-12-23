@@ -1709,7 +1709,8 @@ fn starts_with_text(flow: &Flow) -> bool {
     flow.items.first().is_some_and(|item| match &item.leaf {
         Leaf::Paragraph(info) => {
             let text = info.shaped.text();
-            let words = text.len() - text.trim_start().len();
+            // Anchors before them draw nothing.
+            let words = (info.shaped.paragraph).after_anchors(text.len() - text.trim_start().len());
             let first = info.objects.iter().find(|o| o.at >= words);
             !first.is_some_and(|o| o.at == words && o.is_picture())
         }
@@ -7119,10 +7120,11 @@ pub(super) fn paints(
         if line.hyphen {
             need(line.content_end, '-');
         }
-        if line.repeated_hyphen
-            && let Some(c) = text[..line.range.start].chars().next_back()
-        {
-            need(line.range.start, c);
+        if line.repeated_hyphen {
+            let end = shaped.paragraph.before_anchors(line.range.start);
+            if let Some(c) = text[..end].chars().next_back() {
+                need(end, c);
+            }
         }
     }
     base.iter()

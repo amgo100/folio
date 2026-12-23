@@ -5,6 +5,8 @@ use std::fmt::{self, Debug, Display, Formatter};
 
 use ecow::EcoString;
 
+use crate::paragraph::OBJECT;
+
 /// A BCP 47 language tag, such as `en`, `pl` or `en-GB`.
 ///
 /// Tags compare without regard to case, as BCP 47 says: the tag is stored
@@ -157,11 +159,13 @@ impl Quotes {
     /// The mark for a quote in markup, given the character before it and
     /// the one after it: an apostrophe for `'` between two letters, an
     /// opening mark at the start, after a space or an opening bracket, dash
-    /// or quotation mark, and a closing mark otherwise.
+    /// or quotation mark, and a closing mark otherwise. An object of the
+    /// line, such as a formula, is before a mark as a letter is: the mark
+    /// after it closes.
     pub fn mark(&self, double: bool, before: Option<char>, after: Option<char>) -> char {
         let (open, close) = if double { self.double } else { self.single };
         if !double
-            && before.is_some_and(char::is_alphanumeric)
+            && before.is_some_and(|c| c.is_alphanumeric() || c == OBJECT)
             && after.is_some_and(char::is_alphabetic)
         {
             return '’';
@@ -170,18 +174,19 @@ impl Quotes {
             None => true,
             Some(c) => {
                 c.is_whitespace()
-                    || matches!(c, '(' | '[' | '{' | '\u{FFFC}' | '–' | '—' | '-' | '/')
+                    || matches!(c, '(' | '[' | '{' | '–' | '—' | '-' | '/')
                     || c == open
-                    || is_opening_quote(c)
+                    || self.opens_quotation(c)
             }
         };
         if opens { open } else { close }
     }
-}
 
-/// Whether a character is an opening quotation mark in some language.
-fn is_opening_quote(c: char) -> bool {
-    matches!(c, '“' | '‘' | '„' | '‚' | '«')
+    /// Whether a character is an opening quotation mark in some language,
+    /// and not one that closes in this one, as `“` does in German.
+    fn opens_quotation(&self, c: char) -> bool {
+        matches!(c, '“' | '‘' | '„' | '‚' | '«') && c != self.double.1 && c != self.single.1
+    }
 }
 
 /// A language's hyphenation patterns, with the fewest letters a
@@ -250,6 +255,19 @@ mod tests {
         assert_eq!(en.mark(false, Some('“'), Some('a')), '‘');
         assert_eq!(en.mark(false, Some('n'), Some('t')), '’');
         assert_eq!(en.mark(false, Some('s'), Some(' ')), '’');
+        // Straight after an opening bracket or dash.
+        assert_eq!(en.mark(true, Some('('), Some(OBJECT)), '“');
+        assert_eq!(pl.mark(true, Some('—'), Some('a')), '„');
+        // After a formula, an image or another object.
+        assert_eq!(en.mark(true, Some(OBJECT), Some(' ')), '”');
+        assert_eq!(en.mark(false, Some(OBJECT), Some('"')), '’');
+        assert_eq!(pl.mark(true, Some(OBJECT), None), '”');
+        // One quotation closed inside another.
+        assert_eq!(en.mark(true, Some('’'), None), '”');
+        let de = Lang::new("de").unwrap().quotes();
+        assert_eq!(de.mark(true, Some('‘'), None), '“');
+        assert_eq!(de.mark(true, Some('‚'), None), '„');
+        assert_eq!(de.mark(false, Some(OBJECT), Some('s')), '’');
     }
 
     #[test]

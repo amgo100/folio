@@ -12,6 +12,7 @@ mod aggregates;
 mod align_box;
 mod align_content;
 mod align_point;
+mod anchors;
 mod animate;
 mod answer_space;
 mod base_style;
