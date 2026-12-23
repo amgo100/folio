@@ -601,7 +601,8 @@ fn a_margin_box_counts_larger_words_and_spaces_word_keeps() {
         let document = document(&world(
             &format!(
                 "doc {{ font: \"STIX Two Text\"; }}\n\
-                 page {{ page-size: 200mm 60mm; margin: 10mm; margin-outer: 60mm; \
+                 page {{ page-size: 200mm 60mm; margin-top: 10mm; margin-bottom: 10mm; \
+                 margin-inner: 10mm; margin-outer: 60mm; \
                  margin-column: outer, width 40mm, gap 5mm; }}\n\
                  paragraph {{ space-before: 0pt; space-after: 0pt; }}\n{styles}"
             ),
@@ -620,7 +621,7 @@ fn a_margin_box_counts_larger_words_and_spaces_word_keeps() {
     assert!(plain > level + 3.0, "{plain} {level}");
     // A heading at the top of a page, where Word drops the space before it.
     let spaced = |space: &str, before: usize| {
-        let styles = format!("heading {{ space-before: {space}; break-after: auto; }}\n");
+        let styles = format!("heading {{ space-before: {space}; }}\n");
         let text = format!(
             "{}= Title#sidenote[A note.]\n\nWords.\n",
             words.repeat(before)
