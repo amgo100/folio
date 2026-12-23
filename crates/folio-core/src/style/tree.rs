@@ -1905,7 +1905,7 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &chosen, &fields, style, cx));
+        let expansion = Arc::new(template::expand(self, &chosen, &fields, style, cx, false));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }
@@ -2021,7 +2021,7 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx));
+        let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx, true));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }

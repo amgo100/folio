@@ -403,6 +403,15 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - **Folio's own files**, nine of them, among them the corpora `answers`, `practical`, `fitted`, `bodybox`, `callouts` and `acceptance`, open without a repair and cut nothing off. Down a page, the baselines of boxes, fills and text keep the PDF's distances to within 1pt; text beside a rule at the left stands 3.5pt higher in its frame, and in a box with 2pt of padding 2pt higher. Only exported PDFs were measured, not Word's screen. A formula on a line of its own takes no notice of its paragraph's indents, so its piece of a box is wider by the padding (known since #1730).
 - **LibreOffice differs:** it leaves the first line's extra of a multiple out of the frame. Judge frames in Word.
 
+### Horizontal space (§4.2, #1345): confirmed
+
+One space whose character spacing makes it 2, 6, 18 or 60pt wide, in 12pt and 24pt Arial, measured from PDFs that Word and PowerPoint (16.0.20527, 22 Dec 2026) exported, and through COM; no repair in either.
+
+- **Width.** In lines that are not justified both draw it within 0.1pt at 12pt and 0.3pt at 24pt (0.05pt through COM), at a paragraph's start and narrower than a plain space too.
+- **Justified lines.** Word stretches or shrinks a breakable one in proportion to its width, not by as much as the other spaces: 6pt became 7.6 in a loose line, 18pt 17.0 and 60pt 56.1 in lines it shrank. A no-break one keeps its width. PowerPoint keeps both, to within 0.4pt.
+- **Line ends.** One that ends a line takes no room, right-aligned and justified lines included, and with a no-break one the words on both sides go to the next line together.
+- **LibreOffice** draws one narrower than a plain space as a plain space.
+
 ## Notes for the writers
 
 What a writer must do that the specification does not spell out:

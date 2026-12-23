@@ -125,6 +125,9 @@ pub(super) struct Pending {
     /// The element it reads, by qualified name.
     pub target: EcoString,
     pub kind: Kind,
+    /// Whether it stands in content that is only measured, so that it
+    /// reports nothing.
+    pub quiet: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -236,6 +239,18 @@ pub(super) struct Title {
 }
 
 impl Title {
+    /// The text of a placeholder that stands for the title.
+    pub(super) fn of_text(text: &EcoString) -> Self {
+        let pieces = match text.trim() {
+            "" => Vec::new(),
+            text => vec![TitlePiece::Text(text.into())],
+        };
+        Title {
+            pieces,
+            no_alt: Vec::new(),
+        }
+    }
+
     fn empty() -> Self {
         Title {
             pieces: Vec::new(),

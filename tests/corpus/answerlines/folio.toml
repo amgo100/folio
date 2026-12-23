@@ -1,0 +1,20 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/lines.fsty"]
+
+# Display modes on the nodes of a render template (SPEC §5.3, §6.3): the
+# paper hides single cells, boxes and headers of its templates, and the key
+# shows them, each on the same lines.
+[variants.paper]
+targets = ["pdf", "docx", "pptx"]
+styles = ["styles/paper.fsty"]
+
+[variants.key]
+targets = ["pdf", "docx", "pptx"]
+
+[numbering-groups.sheet]
+variants = ["paper", "key"]
+shared-counters = ["heading"]
