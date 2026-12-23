@@ -7,7 +7,7 @@
 
 import { type FSWatcher, watch } from "node:fs";
 import { link, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import type { ProjectFile } from "../shared/messages.js";
 
@@ -37,17 +37,25 @@ export function diskPath(root: string, path: string): string | null {
   return join(root, ...parts);
 }
 
+/** Whether a real path is a real folder or inside it, a drive's root among them. */
+export function within(folder: string, target: string): boolean {
+  const rel = relative(folder, target);
+  return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
+}
+
 /**
  * Every file of a project folder, by project path, in a stable order.
  * Links are followed where they stay inside the folder, as Folio's loader
  * follows them, except a link to a directory the walk is inside of. The
  * paths of what is left out but there (a file over `MAX_FILE`, a link out
- * of the folder) go into `held`, where one is given.
+ * of the folder) go into `held`, where one is given. `root` may be a
+ * folder inside the project's, which `project` names: links may lead
+ * anywhere in that.
  */
-export async function readProject(root: string, held?: string[]): Promise<ProjectFile[]> {
+export async function readProject(root: string, held?: string[], project = root): Promise<ProjectFile[]> {
   const out: ProjectFile[] = [];
-  const real = await realpath(root);
-  const inside = (target: string) => target === real || target.startsWith(real + sep);
+  const real = await realpath(project);
+  const inside = (target: string) => within(real, target);
   // The real directories the walk is inside of, so that a link back up ends.
   const walking = new Set<string>();
   const walk = async (dir: string) => {
@@ -144,10 +152,16 @@ export class ProjectWatcher {
       const file = diskPath(this.root, path);
       if (!file) continue;
       try {
+        // A link that leads out of the project is left out, as when it is
+        // opened: gone, for what stood there before.
+        if (!within(await realpath(this.root), await realpath(file))) {
+          files.push({ path, bytes: null });
+          continue;
+        }
         const info = await stat(file);
         if (info.isDirectory()) {
           // A directory that appeared: its files, as a fresh read finds them.
-          for (const inner of await readProject(file)) {
+          for (const inner of await readProject(file, undefined, this.root)) {
             files.push({ path: `${path}/${inner.path}`, bytes: inner.bytes });
           }
         } else if (!(await readdir(dirname(file))).some((n) => n.normalize("NFC") === basename(file).normalize("NFC"))) {
@@ -195,7 +209,7 @@ async function checkInside(root: string, file: string): Promise<void> {
   let at = dirname(file);
   while (at !== root && !(await lstat(at).then(() => true, () => false))) at = dirname(at);
   const reached = await realpath(at);
-  if (reached !== real && !reached.startsWith(real + sep)) throw new Error(`${relative(root, file)} would be outside the project`);
+  if (!within(real, reached)) throw new Error(`${relative(root, file)} would be outside the project`);
 }
 
 /** Where a file goes: its folder made, and refused outside the project (`checkInside`). */

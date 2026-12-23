@@ -10,7 +10,7 @@ import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
-  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, writeProjectFile, writeTemplate,
+  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, within, writeProjectFile, writeTemplate,
 } from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
@@ -116,6 +116,47 @@ test("a folder is read, written and watched", async () => {
     await assert.rejects(writeProjectFile(root, "../outside.fol", new Uint8Array()));
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a folder holds what is under it, a file system's root too", () => {
+  assert.equal(within("/p", "/p"), true);
+  assert.equal(within("/p", "/p/a"), true);
+  assert.equal(within("/p", "/p/..a"), true);
+  assert.equal(within("/p", "/pq"), false);
+  assert.equal(within("/p", "/"), false);
+  assert.equal(within("/", "/a"), true);
+});
+
+test("the watcher does not follow a link out of the folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-watch-"));
+  const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
+  try {
+    await writeFile(join(outside, "secret.csv"), "x");
+    await mkdir(join(root, "data"));
+    await writeFile(join(root, "data", "own.csv"), "own");
+    const reports = [];
+    const changed = new Promise((resolve) => {
+      const watcher = new ProjectWatcher(root, (files) => {
+        reports.push(...files);
+        if (!reports.some((f) => f.path === "last.fol")) return;
+        watcher.close();
+        resolve();
+      });
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    await symlink(join(outside, "secret.csv"), join(root, "file.csv"));
+    await symlink(outside, join(root, "folder"));
+    // One that stays inside the project is followed, in a new folder too.
+    await mkdir(join(root, "new"));
+    await symlink(join(root, "data"), join(root, "new", "data"));
+    await writeFile(join(root, "last.fol"), "");
+    await changed;
+    const read = reports.filter((f) => f.bytes !== null).map((f) => f.path);
+    assert.deepEqual([...new Set(read.filter((p) => p.endsWith(".csv")))], ["new/data/own.csv"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
   }
 });
 

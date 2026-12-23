@@ -386,15 +386,17 @@ export class Studio {
         if (root) this.queue(message.path, () => removeProjectFile(root, message.path));
         break;
       case "create":
+      case "export":
       case "rename": {
         // Answered either way, so that the core knows whether to take it.
         const { id } = message;
         const answer = (error: string | null) => this.send({ type: "done", id, error });
         if (!root) {
           answer("no project is open");
-        } else if (message.type === "create") {
+        } else if (message.type === "create" || message.type === "export") {
           const { path, bytes } = message;
-          this.queue(path, () => createProjectFile(root, path, bytes).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
+          const write = message.type === "create" ? createProjectFile : writeProjectFile;
+          this.queue(path, () => write(root, path, bytes).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
         } else {
           const { from, to } = message;
           this.queueBoth(from, to, () => renameProjectFile(root, from, to).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));

@@ -82,11 +82,12 @@ export type CoreMessage =
   | { type: "remove"; path: string }
   /**
    * Steps on disk the core waits for (#1568), answered by `done` with the
-   * same id: a new file, which must not replace one, and a file moved to
-   * another path in one step.
+   * same id: a new file, which must not replace one, a file moved to
+   * another path in one step, and a build's output, written as a save is.
    */
   | { type: "create"; id: number; path: string; bytes: Uint8Array }
   | { type: "rename"; id: number; from: string; to: string }
+  | { type: "export"; id: number; path: string; bytes: Uint8Array }
   /** A presentation ended in the core (another project opened, or its session failed): its windows close. */
   | { type: "presentation-ended"; id: number };
 
