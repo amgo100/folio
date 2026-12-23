@@ -982,6 +982,7 @@ pub(super) fn anchor(
                     Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
                         drawing: shapes,
                         fallback: picture,
+                        position: None,
                     })),
                     Err(uncovered) => {
                         cx.pictures.push(folio_ooxml::shapes::Fallback {
@@ -1211,7 +1212,7 @@ pub(super) fn settle(
 /// What `get` reads of a paragraph's formatting as Word will have it: its
 /// own, or else its style's, which is `template`'s where that has one of
 /// its name.
-fn in_word<T>(
+pub(super) fn in_word<T>(
     paragraph: &Paragraph,
     styles: &[ParagraphStyle],
     template: Option<&Dotx>,

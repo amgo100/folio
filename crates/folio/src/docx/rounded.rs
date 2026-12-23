@@ -592,7 +592,11 @@ pub(super) fn cap(
         clip: None,
     };
     Some(Anchored {
-        content: Floated::Drawing(Box::new(InlineDrawing { drawing, fallback })),
+        content: Floated::Drawing(Box::new(InlineDrawing {
+            drawing,
+            fallback,
+            position: None,
+        })),
         width,
         height,
         horizontal: Position::Offset(Relative::Column, -inset),
@@ -782,6 +786,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
             column,
         },
         space,
+        framed: true,
         look: Some(Box::new(look)),
     });
     if let Some(tab) = tab {
@@ -795,6 +800,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
                 size: tab.size,
             },
             space: (Abs::zero(), Abs::zero()),
+            framed: true,
             look: Some(Box::new(tab.look)),
         });
     }

@@ -52,6 +52,7 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
             Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
                 drawing: piece.drawing,
                 fallback: picture,
+                position: None,
             })),
             Err(uncovered) => {
                 cx.pictures.push(folio_ooxml::shapes::Fallback {

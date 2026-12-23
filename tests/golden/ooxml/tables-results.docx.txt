@@ -315,6 +315,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:r>
+              <w:t xml:space="preserve">​</w:t>
+            </w:r>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:sSup>
                 <m:e>
@@ -3769,7 +3772,7 @@
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="80"/>
                     <w:bottom w:type="dxa" w:w="80"/>
-                    <w:right w:type="dxa" w:w="80"/>
+                    <w:right w:type="dxa" w:w="68"/>
                   </w:tcMar>
                 </w:tcPr>
                 <w:p>
