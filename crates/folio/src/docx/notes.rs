@@ -1437,6 +1437,13 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
 fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSeparator {
     use folio_core::layout::{NOTE_RULE_ABOVE, NOTE_SKIP, note_rule_length};
     let lines = super::grid::lines(cx);
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let note_grid = (docx.sections.iter().any(|s| s.grid.is_some()))
+        .then(|| folio_core::layout::pages(cx.db, pass).as_ref())
+        .flatten()
+        .and_then(|pages| pages.master.note_grid)
+        .filter(|step| *step > Abs::pt(1.0));
     let run_ins = &cx.run_ins;
     let template = docx.template.as_ref();
     // How far the text of line `line` of note `at` reaches above and below
@@ -1468,7 +1475,13 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<usize>], docx: &Docx) -> NoteSepar
         let (exact, least) = spaced.unwrap_or_default();
         let extra = text(at, line).map_or(0, |text| {
             let (baseline, _) = super::drawing::word_line(text, exact, least);
-            twips((baseline - text.0).max(Abs::zero()))
+            // On a grid of notes, which exact lines carry, Folio's first
+            // baseline is a grid line.
+            let ascent = match note_grid.filter(|_| exact.is_some()) {
+                Some(step) => step * (text.0.to_pt() / step.to_pt() - 1e-6).ceil(),
+                None => text.0,
+            };
+            twips((baseline - ascent).max(Abs::zero()))
         });
         let before = |f: &ParagraphFormat| f.space_before;
         match line {
