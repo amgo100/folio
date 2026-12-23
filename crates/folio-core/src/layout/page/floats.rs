@@ -634,12 +634,14 @@ impl<'a> FloatSet<'a> {
 
     /// Notes the line float `i`, placed beside its paragraph at item `item`
     /// of the flow, whose first line is leaf `k`, is level with, where the
-    /// lines of the paragraph, broken for good, stand as `line_at` says.
+    /// lines of the paragraph, broken for good, stand as `line_at` says; it
+    /// was line `before` until the text wrapped around the float.
     pub(in crate::layout) fn note_line(
         &mut self,
         i: usize,
         item: usize,
         k: usize,
+        before: usize,
         line_at: &dyn Fn(usize) -> Option<LineAt>,
     ) {
         let e = &mut self.entries[i];
@@ -654,6 +656,7 @@ impl<'a> FloatSet<'a> {
             location: e.float.location,
             paragraph: item,
             line: leaf - k,
+            pushed: (leaf - k).saturating_sub(before),
             top: y - line.level.baseline,
             below: y - first.top,
             ascent: line.level.baseline - line.top,

@@ -49,14 +49,14 @@
               <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="margin">
-                  <wp:align>outside</wp:align>
+                  <wp:align>right</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
                   <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1152000" cy="981994"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="largest"/>
+                <wp:wrapSquare wrapText="left"/>
                 <wp:docPr descr="" id="1" name="figure"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
@@ -79,6 +79,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="160" w:before="65"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -126,6 +129,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -188,14 +192,14 @@
               <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658243" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="margin">
-                  <wp:align>outside</wp:align>
+                  <wp:align>right</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
                   <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1152000" cy="981994"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="largest"/>
+                <wp:wrapSquare wrapText="left"/>
                 <wp:docPr descr="" id="3" name="figure"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
@@ -218,6 +222,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="160" w:before="65"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -265,6 +272,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -390,7 +398,7 @@
                   <wp:align>left</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
-                  <wp:posOffset>-307164</wp:posOffset>
+                  <wp:posOffset>-50624</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1152000" cy="981994"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -417,6 +425,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="160" w:before="65"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -464,6 +475,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -526,14 +538,14 @@
               <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="76200" layoutInCell="1" locked="0" relativeHeight="251658248" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="margin">
-                  <wp:align>outside</wp:align>
+                  <wp:align>right</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
-                  <wp:posOffset>-692688</wp:posOffset>
+                  <wp:posOffset>-436148</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1152000" cy="981994"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="largest"/>
+                <wp:wrapSquare wrapText="left"/>
                 <wp:docPr descr="" id="8" name="figure"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
@@ -556,6 +568,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="160" w:before="65"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -603,6 +618,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -649,14 +665,14 @@
               <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658250" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="margin">
-                  <wp:align>outside</wp:align>
+                  <wp:align>right</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
                   <wp:posOffset>159639</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1152000" cy="981994"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="largest"/>
+                <wp:wrapSquare wrapText="left"/>
                 <wp:docPr descr="" id="10" name="figure"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
@@ -679,6 +695,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="160" w:before="65"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -726,6 +745,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -793,14 +813,14 @@
               <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658252" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="margin">
-                  <wp:align>outside</wp:align>
+                  <wp:align>right</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
                   <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1152000" cy="1203837"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="largest"/>
+                <wp:wrapSquare wrapText="left"/>
                 <wp:docPr descr="" id="12" name="figure"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
@@ -823,6 +843,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="160" w:before="65"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -870,6 +893,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -948,14 +972,14 @@
               <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658254" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="margin">
-                  <wp:align>outside</wp:align>
+                  <wp:align>right</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="margin">
                   <wp:posOffset>0</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="3168000" cy="940719"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="largest"/>
+                <wp:wrapSquare wrapText="left"/>
                 <wp:docPr descr="" id="14" name="figure"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
@@ -978,6 +1002,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="128" w:before="33"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -1025,6 +1052,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>

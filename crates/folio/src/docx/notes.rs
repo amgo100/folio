@@ -997,7 +997,7 @@ fn places(
 }
 
 /// Whether the document's left-hand pages mirror its right-hand ones.
-fn mirrored(cx: &Cx<'_>) -> bool {
+pub(super) fn mirrored(cx: &Cx<'_>) -> bool {
     let Some(styled) = folio_core::pipeline::step_styled(cx.db, cx.build) else {
         return false;
     };

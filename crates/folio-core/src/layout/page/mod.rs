@@ -485,6 +485,10 @@ pub struct BesideLine {
     pub paragraph: usize,
     /// The line of the paragraph.
     pub line: usize,
+    /// How many lines the text that wraps around the float moved the line
+    /// down by: where it stood before the float joined the page is the line
+    /// `pushed` above it.
+    pub pushed: usize,
     /// How far the top of the float is below the line's baseline: negative
     /// above it.
     pub top: Abs,

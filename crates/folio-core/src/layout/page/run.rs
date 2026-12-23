@@ -2524,6 +2524,10 @@ fn wrap_own<'a>(
         };
         let left = space - floats.top - floats.bottom;
         let space = space - notes.place(left - y, false).height;
+        // The line its anchor is in as the floats before it leave the text.
+        let before = (run.leaves[k].line.as_ref())
+            .and_then(|(info, _)| anchor_line(info, wrapped.at))
+            .unwrap_or(0);
         floats.add(float, rules, k);
         let leveled = floats.at_line(float, rules)
             && level_with_anchor(run, floats, rules, k, &whole, wrapped.at, y, space, &bleeds);
@@ -2534,7 +2538,7 @@ fn wrap_own<'a>(
             beside_first_line(run, floats, rules, k, &whole, &mut y, space, &bleeds)
         };
         if placed {
-            beside.push(floats.len() - 1);
+            beside.push((floats.len() - 1, if leveled { before } else { 0 }));
             notes.beside(&float.notes, k, index, wrapped.at);
         }
     }
@@ -2547,8 +2551,8 @@ fn wrap_own<'a>(
             floats.hold(i, k + n);
         }
     }
-    for i in beside {
-        floats.note_line(i, index, k, &|n| line_at(run, k, n, y));
+    for (i, before) in beside {
+        floats.note_line(i, index, k, before, &|n| line_at(run, k, n, y));
     }
     y - top
 }

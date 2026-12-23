@@ -273,7 +273,8 @@ fn a_wrap_float_stands_against_its_side_beside_the_text() {
          Wrapped again. {FILLER}\n"
     );
     let world = world(
-        "figure { placement: wrap; }\nfigure.left { side: left; wrap-gap: 12pt; }\n",
+        "page { sides: two; }\nfigure { placement: wrap; }\n\
+         figure.left { side: left; wrap-gap: 12pt; }\n",
         &text,
     );
     let (xml, messages) = compile(&world);
@@ -551,7 +552,9 @@ fn a_wrap_float_level_with_its_line_is_anchored_there() {
     assert!((8.5..10.0).contains(&offset), "{offset}");
     assert!(top.contains(r#"distT="0" distB="114300""#), "{top}");
 
-    // By its foot: higher by its height, less that of the capitals.
+    // By its foot: higher by its height, less that of the capitals. The
+    // shorter lines beside it push its line down by one of 18pt, and Word
+    // sets it from where that line stood before.
     let (foot, before, _) = written_in("wrap-align: anchor-line; align-point: bottom;");
     assert!(before.ends_with(" Here"), "{before}");
     let (from, raised) = line_offset(&foot);
@@ -564,10 +567,53 @@ fn a_wrap_float_level_with_its_line_is_anchored_there() {
         .parse::<f64>()
         .unwrap()
         / 12_700.0;
-    let capitals = raised + height - offset;
+    let capitals = raised - 18.0 + height - offset;
     assert!((5.0..7.0).contains(&capitals), "{capitals}");
     // The lines above it keep the gap.
     assert!(foot.contains(r#"distT="114300""#), "{foot}");
+}
+
+/// Word swaps `outside` on every second page, so a one-sided document names
+/// the right (D-1778-2).
+#[test]
+fn a_wrap_float_keeps_its_side_in_a_one_sided_document() {
+    let side = |style: &str| {
+        let text = "Its own text. Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+                    width: 30mm)][A box] and on.\n";
+        let (xml, _) = compile(&world(
+            &format!("figure {{ placement: wrap; }}\n{style}"),
+            text,
+        ));
+        position(&xml, 'H').1
+    };
+    assert_eq!(side(""), "align=right");
+    assert_eq!(side("figure { side: inner; }\n"), "align=left");
+    assert_eq!(side("page { sides: two; }\n"), "align=outside");
+}
+
+/// The first paragraph of a figure's text box has no more above it than half
+/// the leading of the picture's line, as in layout, whatever its style says,
+/// and the box ends as far below its caption (D-1778-2).
+#[test]
+fn a_wrap_float_is_spaced_in_its_box_as_layout_spaces_it() {
+    let text = "Its own text. Here#figure[#image(\"box-60.svg\", alt: \"A box\", \
+                width: 30mm)][A box] and on.\n";
+    let style = "figure { placement: wrap; space-before: 12pt; space-after: 12pt; }\n\
+                 doc { leading: 6pt; }\ncaption { space-before: 5pt; }\n";
+    let (xml, _) = compile(&world(style, text));
+    let boxed = &xml[xml.find("<w:txbxContent>").unwrap()..xml.find("</w:txbxContent>").unwrap()];
+    let paragraphs = paragraphs(boxed);
+    let twips = |paragraph: &str, name: &str| -> i32 {
+        let from = &paragraph[paragraph.find(name).expect(paragraph) + name.len()..];
+        from[..from.find('"').unwrap()].parse().unwrap()
+    };
+    let (picture, caption) = (paragraphs[0], paragraphs[1]);
+    assert_eq!(twips(picture, "w:before=\""), 60, "{picture}");
+    // The picture's line ends 1.8pt and half its leading below it, 5pt above
+    // the caption's line, whose leading Word sets above the text.
+    assert_eq!(twips(picture, "w:after=\""), 36 + 100, "{picture}");
+    assert_eq!(twips(caption, "w:before=\""), 0, "{caption}");
+    assert_eq!(twips(caption, "w:after=\""), 60, "{caption}");
 }
 
 /// A paragraph with no room beside its figures stands below them, which stand
