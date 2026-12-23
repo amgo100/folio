@@ -1020,6 +1020,7 @@ fn shape(
             // The language decides only the case mappings here.
             lang: (case != folio_text::Case::AsWritten).then(|| lang.clone()),
             hyphenate: false,
+            anchor: false,
         }]),
     };
     let shaped = folio_text::shape(&paragraph);

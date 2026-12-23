@@ -593,6 +593,7 @@ impl MathFont {
                 },
                 lang: None,
                 hyphenate: false,
+                anchor: false,
             }]),
         };
         let shaped = folio_text::shape(&paragraph);

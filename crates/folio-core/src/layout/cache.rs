@@ -929,6 +929,7 @@ mod tests {
                 kind: SegmentKind::Object,
                 lang: None,
                 hyphenate: false,
+                anchor: false,
             }]),
         })
     }
@@ -1095,6 +1096,7 @@ mod tests {
                 kind: SegmentKind::Object,
                 lang: None,
                 hyphenate: false,
+                anchor: false,
             }]),
         });
         let input = |ascent: f64| ParagraphInput {
@@ -1156,6 +1158,7 @@ mod tests {
             kind: SegmentKind::Object,
             lang: None,
             hyphenate: true,
+            anchor: false,
         };
         cache.hyphen(&segment(()), '-');
         cache.hyphen(&segment(()), '\u{2010}');

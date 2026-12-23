@@ -7107,10 +7107,11 @@ pub(super) fn paints(
         if line.hyphen {
             need(line.content_end, '-');
         }
-        if line.repeated_hyphen
-            && let Some(c) = text[..line.range.start].chars().next_back()
-        {
-            need(line.range.start, c);
+        if line.repeated_hyphen {
+            let end = shaped.paragraph.before_anchors(line.range.start);
+            if let Some(c) = text[..end].chars().next_back() {
+                need(end, c);
+            }
         }
     }
     base.iter()

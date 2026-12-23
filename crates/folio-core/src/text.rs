@@ -1099,8 +1099,13 @@ struct Piece {
 enum PieceKind {
     /// Text.
     Text,
+    /// The marker of a note: text that a line does not break before.
+    Marker,
     /// The object character of an element or image.
     Object,
+    /// The object character of an anchor that draws nothing, such as an
+    /// unmarked note's or a float's (SPEC §7.2, D-1833-1).
+    Anchor,
     /// The object characters of the chunks of an inline formula, as an
     /// index into [`Text::maths`]: they are one piece and one object
     /// segment, which runs left to right as a unit in right-to-left text
@@ -1109,6 +1114,13 @@ enum PieceKind {
     /// The space character of a horizontal space of this width (SPEC
     /// §4.2), a segment of its own.
     Gap(Abs),
+}
+
+impl PieceKind {
+    /// Whether it is text, which has a font.
+    fn is_text(self) -> bool {
+        matches!(self, Self::Text | Self::Marker | Self::Gap(_))
+    }
 }
 
 impl Collector<'_> {
@@ -2891,11 +2903,14 @@ impl Collector<'_> {
                 Node::Text { text, span: own } => out.push(text, style, *own),
                 // A space next to a forced line break would start or end a
                 // line, so it is dropped; one next to a horizontal space
-                // is that space (SPEC §4.2, D-1345-2).
+                // is that space (SPEC §4.2, D-1345-2). Spaces on both sides
+                // of what draws nothing, such as a note's unmarked anchor,
+                // are one (SPEC §7.2, D-1833-1).
                 Node::Space(own) | Node::Parbreak(own) => {
-                    let doubled =
-                        after_left_out && (out.text.is_empty() || out.text.ends_with(' '));
-                    if !out.text.ends_with('\u{2028}') && !doubled && !out.ends_in_gap() {
+                    let shown = out.shown();
+                    let doubled = (after_left_out || out.ends_unseen())
+                        && (shown.len() <= out.starts || shown.ends_with(' '));
+                    if !shown.ends_with('\u{2028}') && !doubled && !out.ends_in_gap() {
                         out.push_implied(" ", style, own.or(span));
                     }
                 }
@@ -3074,10 +3089,8 @@ impl Collector<'_> {
                 ));
                 let start = out.text.len();
                 match marker {
-                    Some(text) => {
-                        out.push_part(text, style, element.span, TextSource::WHOLE, false);
-                    }
-                    None => out.object(style, element, node.location),
+                    Some(text) => out.marker(text, style, element.span),
+                    None => out.anchor(style, element, node.location),
                 }
                 out.anchors.push(TextAnchor {
                     range: start..out.text.len(),
@@ -3088,7 +3101,7 @@ impl Collector<'_> {
             }
             // A note or float anchored here: its content is blocks.
             _ => {
-                out.object(style, element, node.location);
+                out.anchor(style, element, node.location);
                 anchored.push((element, node, None));
                 return;
             }
@@ -3215,7 +3228,7 @@ impl Collector<'_> {
             return;
         }
         self.not_laid_out(element);
-        out.object(style, element, node.location);
+        out.anchor(style, element, node.location);
     }
 
     /// Collects a horizontal space (`#h(18pt)`, SPEC §4.2): one space
@@ -3728,7 +3741,7 @@ impl Collector<'_> {
         if out
             .pieces
             .iter()
-            .any(|p| p.range.end > start && !matches!(p.kind, PieceKind::Text | PieceKind::Gap(_)))
+            .any(|p| p.range.end > start && !p.kind.is_text() && p.kind != PieceKind::Anchor)
         {
             return None;
         }
@@ -3739,6 +3752,9 @@ impl Collector<'_> {
         for piece in &out.pieces {
             let from = piece.range.start.max(start);
             if from >= piece.range.end {
+                continue;
+            }
+            if piece.kind == PieceKind::Anchor {
                 continue;
             }
             if let PieceKind::Gap(width) = piece.kind {
@@ -4000,12 +4016,14 @@ impl Collector<'_> {
                 PieceKind::Gap(width) => Some(width),
                 _ => None,
             };
-            if !matches!(piece.kind, PieceKind::Text | PieceKind::Gap(_)) {
+            let anchor = matches!(piece.kind, PieceKind::Anchor | PieceKind::Marker);
+            if !piece.kind.is_text() {
                 segments.push(Segment {
                     range: piece.range.clone(),
                     kind: SegmentKind::Object,
                     lang,
                     hyphenate: settings.hyphenate,
+                    anchor,
                 });
                 styles.push(SegmentStyle {
                     style: piece.style.clone(),
@@ -4030,6 +4048,7 @@ impl Collector<'_> {
                     },
                     lang: lang.clone(),
                     hyphenate: settings.hyphenate,
+                    anchor,
                 });
                 styles.push(SegmentStyle {
                     style: piece.style.clone(),
@@ -4229,6 +4248,41 @@ impl Builder {
         self.extend(start..end, style, PieceKind::Text, report);
     }
 
+    /// Appends the marker of a note, `text`, which stands for the whole
+    /// element at `span`. A line does not break before it, but at a space.
+    fn marker(&mut self, text: &str, style: &ComputedStyle, span: Span) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        let end = self.text.len();
+        if !span.is_detached() {
+            self.sources.push(TextSource {
+                range: start..end,
+                span,
+                within: TextSource::WHOLE,
+                location: self.within,
+            });
+        }
+        self.extend(start..end, style, PieceKind::Marker, span);
+    }
+
+    /// The text without the anchors that draw nothing at its end.
+    fn shown(&self) -> &str {
+        let anchors = self.pieces.iter().rev();
+        let end = anchors
+            .take_while(|p| p.kind == PieceKind::Anchor)
+            .last()
+            .map_or(self.text.len(), |p| p.range.start);
+        &self.text[..end]
+    }
+
+    /// Whether what was collected last draws nothing: an unmarked anchor,
+    /// or a `#pause`.
+    fn ends_unseen(&self) -> bool {
+        self.quote.is_none()
+            && (matches!(self.pieces.last(), Some(p) if p.kind == PieceKind::Anchor)
+                || matches!(self.pauses.last(), Some((at, _)) if *at == self.text.len()))
+    }
+
     /// Appends the text of a `raw` element, `text`, with its line breaks as
     /// forced ones. Each line is the same part of the element's text, and
     /// each break stands for the newline it replaces.
@@ -4243,11 +4297,33 @@ impl Builder {
         }
     }
 
-    /// The boxes of the paragraph: each without the spaces at its ends,
+    /// The boxes of the paragraph: each without the spaces, and the
+    /// anchors that draw nothing, at its ends,
     /// within the text as it ends, and none that holds nothing; outer
     /// boxes before those inside them, in the order of the text.
     fn boxes(&mut self) -> EcoVec<TextBox> {
         let text = self.text.as_str();
+        // The bytes of `range` that show something, from its first to its
+        // last.
+        let pieces = &self.pieces;
+        let seen = |range: Range<usize>| {
+            let mut seen = range.start..range.start;
+            let first = pieces.partition_point(|p| p.range.end <= range.start);
+            for piece in pieces[first..]
+                .iter()
+                .take_while(|p| p.range.start < range.end)
+                .filter(|p| p.kind != PieceKind::Anchor)
+            {
+                let from = piece.range.start.max(range.start);
+                let part = text.get(from..piece.range.end.min(range.end))?;
+                let start = from + part.len() - part.trim_start().len();
+                let end = from + part.trim_end().len();
+                if start < end {
+                    seen = if seen.is_empty() { start } else { seen.start }..end;
+                }
+            }
+            (!seen.is_empty()).then_some(seen)
+        };
         // An element's box is pushed as it closes, after those inside it:
         // reversed, an outer box comes first of boxes that hold the same
         // text, which the stable sort keeps.
@@ -4257,11 +4333,8 @@ impl Builder {
             .filter_map(|mut b| {
                 let end = b.range.end.min(text.len());
                 let start = b.range.start.min(end);
-                let inner = text.get(start..end)?;
-                let lead = inner.len() - inner.trim_start().len();
-                let trail = inner.len() - inner.trim_end().len();
-                b.range = start + lead..end - trail.min(inner.len() - lead);
-                (!b.range.is_empty()).then_some(b)
+                b.range = seen(start..end)?;
+                Some(b)
             })
             .collect();
         boxes.sort_by(|a, b| {
@@ -4279,11 +4352,10 @@ impl Builder {
         // A space that starts a line was put there on purpose, so no line
         // breaks after it, and the markers or run-in elements before it
         // keep the space they end with.
-        let mut starts = self.quote.is_none() && self.text.len() == self.starts;
+        let mut starts = self.quote.is_none() && self.shown().len() <= self.starts;
         if !starts {
-            // One on each side of a pause, which writes nothing.
-            while self.text.len() > self.starts && self.trim_space() {}
-            starts = self.quote.is_none() && self.text.ends_with('\u{2028}');
+            while self.shown().len() > self.starts && self.trim_space() {}
+            starts = self.quote.is_none() && self.shown().ends_with('\u{2028}');
         }
         let space = if breakable && !starts { ' ' } else { '\u{a0}' };
         self.flush_quote(Some(space));
@@ -4308,40 +4380,51 @@ impl Builder {
     /// Whether the text ends in a horizontal space.
     fn ends_in_gap(&self) -> bool {
         self.quote.is_none()
-            && matches!(self.pieces.last(), Some(p) if matches!(p.kind, PieceKind::Gap(_)))
+            && matches!(
+                self.pieces.iter().rev().find(|p| p.kind != PieceKind::Anchor),
+                Some(p) if matches!(p.kind, PieceKind::Gap(_))
+            )
     }
 
-    /// Removes a space that ends the text, which markup's spaces give. A
-    /// horizontal space stays. Whether there was one.
+    /// Removes a space that ends the text, but for the anchors that draw
+    /// nothing after it, which markup's spaces give. A horizontal space
+    /// stays. Whether there was one.
     fn trim_space(&mut self) -> bool {
-        if self.quote.is_some() || !self.text.ends_with(' ') || self.ends_in_gap() {
+        let shown = self.shown();
+        if self.quote.is_some() || !shown.ends_with(' ') || self.ends_in_gap() {
             return false;
         }
-        let end = self.text.len() - 1;
-        self.text.truncate(end);
-        // What stands after the space or holds it ends before it.
+        let end = shown.len() - 1;
+        self.text.remove(end);
+        // What stands after the space, or holds it, moves with the text.
+        let moved = |at: usize| if at > end { at - 1 } else { at };
+        let moved_range = |range: &mut Range<usize>| {
+            *range = moved(range.start)..moved(range.end);
+        };
         for held in &mut self.boxes {
-            held.range = held.range.start.min(end)..held.range.end.min(end);
+            moved_range(&mut held.range);
         }
-        for at in self
-            .pauses
-            .iter_mut()
-            .map(|(at, _)| at)
+        for at in (self.pauses.iter_mut().map(|(at, _)| at))
             .chain(&mut self.open)
+            .chain(self.objects.iter_mut().rev().map(|o| &mut o.at))
         {
-            *at = (*at).min(end);
+            *at = moved(*at);
         }
-        if let Some(last) = self.pieces.last_mut() {
-            last.range.end = end;
-            if last.range.is_empty() {
-                self.pieces.pop();
-            }
+        for anchor in self.anchors.iter_mut().rev() {
+            moved_range(&mut anchor.range);
+        }
+        let first = self.pieces.partition_point(|p| p.range.end <= end);
+        for piece in &mut self.pieces[first..] {
+            moved_range(&mut piece.range);
+        }
+        if self.pieces.get(first).is_some_and(|p| p.range.is_empty()) {
+            self.pieces.remove(first);
         }
         if let Some(last) = self.sources.last_mut()
             && last.range.end > end
         {
             if last.range.len() == last.within.len() {
-                last.within.end -= last.range.end - end;
+                last.within.end -= 1;
             }
             last.range.end = end;
             if last.range.is_empty() {
@@ -4351,10 +4434,13 @@ impl Builder {
         true
     }
 
-    /// Appends an object in a style, standing for the instance `location`
-    /// of `element`.
-    fn object(&mut self, style: &ComputedStyle, element: &Element, location: Location) {
+    /// Appends the anchor of `element`, an object that draws nothing, in a
+    /// style, standing for its instance `location`.
+    fn anchor(&mut self, style: &ComputedStyle, element: &Element, location: Location) {
         self.object_with(style, element, location, None, None);
+        if let Some(last) = self.pieces.last_mut() {
+            last.kind = PieceKind::Anchor;
+        }
     }
 
     /// An object character for an element, for a chunk of its formula, or
@@ -4405,7 +4491,7 @@ impl Builder {
     /// style, or both are chunks of one formula.
     fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, kind: PieceKind, span: Span) {
         if let Some(last) = self.pieces.last_mut()
-            && !matches!(kind, PieceKind::Object | PieceKind::Gap(_))
+            && matches!(kind, PieceKind::Text | PieceKind::Formula(_))
             && last.kind == kind
             && last.range.end == range.start
             && (last.style.ptr_eq(style) || last.style == *style)
@@ -4437,9 +4523,9 @@ impl Builder {
         let Some(quote) = self.quote.take() else {
             return;
         };
-        let before = match self.text.len() == self.fresh {
+        let before = match self.shown().len() <= self.fresh {
             true => None,
-            false => self.text.chars().next_back(),
+            false => self.shown().chars().next_back(),
         };
         let mark = quote.lang.quotes().mark(quote.double, before, after);
         let mut buf = [0; 4];

@@ -327,6 +327,18 @@ pub fn splice(
         return None;
     }
 
+    // Spaces on both sides of an anchor that draws nothing are one, as the
+    // full compile makes them (SPEC §7.2, D-1833-1): typing or deleting one
+    // beside it is not for the fast path.
+    let removed = &text[range.clone()];
+    let respaced = old.segments.iter().filter(|s| s.is_hidden()).any(|s| {
+        s.range.start == range.end && removed.ends_with(' ') != inserted.ends_with(' ')
+            || s.range.end == range.start && removed.starts_with(' ') != inserted.starts_with(' ')
+    });
+    if respaced {
+        return None;
+    }
+
     // The sources: those before the range, the pieces, those after it.
     // The range is the text of whole sources, which run on without a gap.
     let first = paragraph
