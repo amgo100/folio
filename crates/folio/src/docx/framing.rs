@@ -56,7 +56,7 @@ pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && !holds_table(cx, block)
         && !holds_backdrop(cx, block)
         && !templated(cx, block)
-        && !super::sections::spans_columns(cx.props, &block.style)
+        && !super::sections::spans(cx, block)
         && !holds_columns(cx, block)
         && !super::rounded::boxed_in(cx, block)
         && ends(cx, block, false)
@@ -88,9 +88,9 @@ fn holds_table(cx: &Cx<'_>, block: &TextBlock) -> bool {
 }
 
 /// Whether `block`, or something it holds in the flow, sets its text in
-/// columns, whose paragraphs Word sets in from the columns' sides.
+/// columns in Word, whose paragraphs Word sets in from the columns' sides.
 fn holds_columns(cx: &Cx<'_>, block: &TextBlock) -> bool {
-    super::sections::column_set(cx.props, &block.style).is_some()
+    super::sections::opens(cx, block).is_some()
         || (block.children.iter()).any(|child| match child {
             TextFlow::Block(child) => !leaves(cx, child) && holds_columns(cx, child),
             TextFlow::Paragraph(_) => false,

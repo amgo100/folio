@@ -5,6 +5,8 @@
 // store; new sources and stylesheets made, and images and data files
 // imported as Studio already brings them in.
 
+import { PressGate } from "@folio/panels";
+
 /** What the Files tab calls of the window's core. */
 export interface FilesCalls {
   filePaths(): Promise<string[]>;
@@ -60,6 +62,7 @@ export class FilesView {
   private entry: string | null = null;
   private asking: Promise<void> | null = null;
   private again = false;
+  private readonly press: PressGate;
   private readonly calls: FilesCalls;
   private readonly host: FilesHost;
 
@@ -90,6 +93,7 @@ export class FilesView {
     this.list.setAttribute("role", "tree");
     this.list.setAttribute("aria-label", "Project files");
     container.replaceChildren(actions, this.list);
+    this.press = new PressGate(this.list);
     this.list.addEventListener("click", (e) => {
       const path = this.pathOf(e.target);
       if (path !== null) void this.open(path);
@@ -132,7 +136,12 @@ export class FilesView {
     this.render();
   }
 
+  /** Makes the list again, once a file pressed in it has had its click (#1880). */
   private render(): void {
+    this.press.run(() => this.draw());
+  }
+
+  private draw(): void {
     const groups = GROUPS.map((group) => [group, this.paths.filter((p) => groupOf(p) === group)] as const)
       .filter(([, paths]) => paths.length > 0);
     // The focus stays on its file when the items are made again, wherever a
