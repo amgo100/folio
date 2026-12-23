@@ -26,7 +26,7 @@ use quick_xml::reader::NsReader;
 
 use crate::ns;
 use crate::template::{
-    Archive, Limits, TemplateError, TemplatePart, TemplateRel, parse_rels, walk,
+    Archive, Limits, TemplateError, TemplatePart, TemplateRel, attr, parse_rels, walk,
 };
 
 /// The fields that read a file, an address or another program.
@@ -288,11 +288,7 @@ impl Check {
                         self.markup(&inner, true)?;
                         let dir = source.rsplit_once('/').map_or("", |(dir, _)| dir);
                         let rels = parse_rels(&inner.bytes, dir, &name, limits, &mut 0)?;
-                        // Each is read, and one of the package names a part
-                        // it holds: a reader could take any other name for
-                        // an address.
-                        let held = |r: &TemplateRel| r.external || names.contains(&r.target);
-                        if relationships(&inner, limits)? != rels.len() || !rels.iter().all(held) {
+                        if relationships(&inner, limits)? != rels.len() {
                             return Err(TemplateError::Malformed(name));
                         }
                         check_rels(&TemplatePart { rels, ..inner })?;
@@ -315,7 +311,8 @@ impl Check {
 }
 
 /// How many relationships a part holds that is copied as it is. They must
-/// read the same to every reader: with no attribute of another namespace.
+/// read the same to every reader: with no attribute of another namespace,
+/// and no address given as the name of a part.
 fn relationships(part: &TemplatePart, limits: Limits) -> Result<usize, TemplateError> {
     let mut plain = true;
     let mut count = 0;
@@ -326,6 +323,10 @@ fn relationships(part: &TemplatePart, limits: Limits) -> Result<usize, TemplateE
             .with_checks(false)
             .flatten()
             .all(|a| a.key.prefix().is_none() || a.key.as_namespace_binding().is_some());
+        if attr(start, "TargetMode").as_deref() != Some("External") {
+            let target = attr(start, "Target").unwrap_or_default();
+            plain &= !target.contains([':', '\\']) && !target.trim_start().starts_with("//");
+        }
     })?;
     match plain {
         true => Ok(count),
@@ -735,7 +736,12 @@ impl Cx<'_> {
                 _ if space == Space::Rels || name == "relid" => {
                     let link = matches!(
                         element.name.as_str(),
-                        "hyperlink" | "hlinkClick" | "hlinkHover" | "hlinkMouseOver"
+                        "hyperlink"
+                            | "hlinkClick"
+                            | "hlinkHover"
+                            | "hlinkMouseOver"
+                            // The page an online picture came from.
+                            | "picAttrSrcUrl"
                     );
                     if !link && let Some(target) = self.external.get(&*value) {
                         return Err(linked(target));
@@ -1033,7 +1039,7 @@ fn field_name(code: &str) -> Result<(String, &str), String> {
 }
 
 /// The addresses in the code of a `HYPERLINK` field after its name: what is
-/// neither a switch nor the text of one (`\l`, `\o` and `\t` take some).
+/// neither a switch nor the text of one (`\l`, `\o`, `\t` and a format's take some).
 fn link_addresses(code: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut chars = code.chars().peekable();
@@ -1057,9 +1063,11 @@ fn link_addresses(code: &str) -> Vec<String> {
         } else {
             if c == '\\' && !of_switch {
                 chars.next();
-                match chars.next_if(char::is_ascii_alphabetic) {
+                // The field's own switches, and those of every field's
+                // format (`\* MERGEFORMAT`).
+                match chars.next_if(|c| c.is_ascii_alphabetic() || "*#@!".contains(*c)) {
                     Some(switch) => {
-                        of_switch = matches!(switch.to_ascii_lowercase(), 'l' | 'o' | 't');
+                        of_switch = "lot*#@".contains(switch.to_ascii_lowercase());
                         continue;
                     }
                     None => word.push('\\'),
@@ -1145,6 +1153,7 @@ mod tests {
             " HYPERLINK \\l &quot;top&quot; \\o &quot;file: up&quot; ",
             " HYPERLINK &quot;https://school.org/a&quot; \\t &quot;_blank&quot; ",
             " hyperlink mailto:office@school.org ",
+            r" HYPERLINK &quot;https://a.org&quot; \* MERGEFORMAT ",
             r" HYPERLINK &quot;https://a.org&quot; \o &quot;the \&quot;new\&quot; site&quot; ",
             "",
         ] {
@@ -1245,6 +1254,7 @@ mod tests {
             r"HYPERLINK \\server\share",
             r#"HYPERLINK \l "a" "javascript:x""#,
             r#"HYPERLINK "notes.docx""#,
+            r"HYPERLINK \* MERGEFORMAT file:///C:/x.exe",
             r#"HYPERLINK \o "a\" \l " file:///C:/x.exe"#,
             r#"HYPERLINK "https:///x""#,
         ] {
@@ -1286,6 +1296,7 @@ mod tests {
     fn a_link_s_relationship_is_only_a_link() {
         assert_eq!(refusal(r#"<w:hyperlink r:id="rId1"/>"#), None);
         assert_eq!(refusal(r#"<a:hlinkClick r:id="rId1"/>"#), None);
+        assert_eq!(refusal(r#"<x:picAttrSrcUrl r:id="rId1"/>"#), None);
         assert_eq!(refusal(r#"<a:blip r:embed="rId9"/>"#), None);
         assert!(refusal(r#"<a:blip r:link="rId1"/>"#).is_some());
         assert!(refusal(r#"<v:imagedata r:href="rId1"/>"#).is_some());
@@ -1403,7 +1414,7 @@ mod tests {
                 ("drs/shapexml.xml", blip),
                 ("drs/_rels/SHAPEXML.xml.rels", &web),
             ],
-            // A part the package lacks, whose name is an address.
+            // An address given as the name of a part.
             vec![
                 ("drs/shapexml.xml", "<a/>"),
                 (name, &web.replace(r#" TargetMode="External""#, "")),
