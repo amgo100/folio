@@ -79,7 +79,7 @@ impl std::fmt::Display for Error {
             Error::TooMuchWork => {
                 write!(
                     f,
-                    "its masks, patterns, clip paths, filters or markers use each other too often or too deeply"
+                    "its masks, patterns, clip paths, filters or markers use each other too often or too deeply, or its text is set in too many ways"
                 )
             }
             Error::ParsingFailed(ref e) => {

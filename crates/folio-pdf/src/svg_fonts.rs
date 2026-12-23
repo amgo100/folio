@@ -13,7 +13,7 @@
 //! has it. The text is drawn as outlines, as the figure's alt text carries
 //! its meaning.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -347,7 +347,7 @@ pub fn svg_families(svg: &[u8]) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let mut families = Vec::new();
+    let mut families = Families::default();
     for node in document.descendants().filter(|node| node.is_element()) {
         if let Some(list) = node.attribute("font-family") {
             family_list(list, &mut families);
@@ -356,16 +356,33 @@ pub fn svg_families(svg: &[u8]) -> Vec<String> {
             declared_families(style, &mut families);
         }
         if node.tag_name().name() == "style" {
-            for text in node.descendants().filter_map(|n| n.text()) {
-                declared_families(text, &mut families);
+            // Its own text only: a `<style>` inside it is met by itself.
+            for text in node.children().filter(|n| n.is_text()) {
+                declared_families(text.text().unwrap_or_default(), &mut families);
             }
         }
     }
-    families
+    families.names
+}
+
+/// Family names, each once, in the order they are added.
+#[derive(Default)]
+struct Families {
+    names: Vec<String>,
+    seen: HashSet<String>,
+}
+
+impl Families {
+    fn add(&mut self, name: &str) {
+        if !self.seen.contains(name) {
+            self.seen.insert(name.to_owned());
+            self.names.push(name.to_owned());
+        }
+    }
 }
 
 /// Adds the families of the `font-family` declarations in CSS.
-fn declared_families(css: &str, out: &mut Vec<String>) {
+fn declared_families(css: &str, out: &mut Families) {
     let css = without_font_faces(&strip_comments(css));
     let lower = css.to_ascii_lowercase();
     let mut from = 0;
@@ -378,14 +395,13 @@ fn declared_families(css: &str, out: &mut Vec<String>) {
             .chars()
             .next_back()
             .is_none_or(|c| c.is_whitespace() || c == ';' || c == '{');
-        let Some(value) = css[start..]
-            .trim_start()
-            .strip_prefix(':')
-            .filter(|_| starts)
-        else {
+        let after = css[start..].trim_start();
+        let Some(value) = after.strip_prefix(':').filter(|_| starts) else {
             continue;
         };
         let end = outside_quotes(value, |c| c == ';' || c == '}').unwrap_or(value.len());
+        // On from the end of the value, so that each is read once.
+        from = css.len() - value.len() + end;
         let mut value = value[..end].trim();
         if let Some(bang) = value.rfind('!')
             && value[bang + 1..].trim().eq_ignore_ascii_case("important")
@@ -466,7 +482,7 @@ fn comment_start(css: &str) -> Option<usize> {
 
 /// Adds the families of a comma-separated list, where a quoted name may
 /// hold commas.
-fn family_list(list: &str, out: &mut Vec<String>) {
+fn family_list(list: &str, out: &mut Families) {
     let mut names = Vec::new();
     let mut name = String::new();
     let mut quote = None;
@@ -486,8 +502,8 @@ fn family_list(list: &str, out: &mut Vec<String>) {
     names.push(name);
     for name in names {
         let name = name.trim();
-        if !name.is_empty() && !out.iter().any(|f| f == name) {
-            out.push(name.to_owned());
+        if !name.is_empty() {
+            out.add(name);
         }
     }
 }
@@ -832,5 +848,148 @@ mod tests {
                 .missing(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
                 .is_empty()
         );
+    }
+    /// The bundled faces, in a document in Source Serif 4.
+    fn bundled_fonts() -> SvgFonts {
+        SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Source Serif 4"),
+        )
+    }
+
+    /// The text of a drawing's glyphs, in the order they are set.
+    fn glyph_text(fonts: &SvgFonts, text: &str) -> String {
+        fn read(group: &usvg::Group, out: &mut String) {
+            for node in group.children() {
+                match node {
+                    usvg::Node::Group(inner) => read(inner, out),
+                    usvg::Node::Text(text) => out.extend(
+                        text.layouted()
+                            .iter()
+                            .flat_map(|span| &span.positioned_glyphs)
+                            .map(|glyph| glyph.text.as_str()),
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+             <text y='8' font-family='New Computer Modern'>{text}</text></svg>"
+        );
+        let tree = usvg::Tree::from_data(svg.as_bytes(), &fonts.options()).unwrap();
+        let mut out = String::new();
+        read(tree.root(), &mut out);
+        out
+    }
+
+    /// A span's font may join letters that the font of the text around it
+    /// does not, or the other way round: each letter is set once (#1865).
+    #[test]
+    fn spans_in_other_fonts_keep_their_letters() {
+        let fonts = bundled_fonts();
+        let families = [
+            "New Computer Modern",
+            "Source Serif 4",
+            "Source Sans 3",
+            "STIX Two Text",
+            "Source Code Pro",
+        ];
+        for text in [
+            "office",
+            "e\u{301}",
+            "ffi",
+            "xe\u{301}\u{323}",
+            "fi e\u{301} fl",
+        ] {
+            for family in families {
+                for other in families {
+                    let spans = format!(
+                        "{text}<tspan font-family='{family}'>{text}</tspan>{text}\
+                         <tspan font-family='{other}'>{text}</tspan>"
+                    );
+                    let set = glyph_text(&fonts, &spans);
+                    assert_eq!(set, text.repeat(4), "{family}, {other}");
+                }
+            }
+        }
+        // A span that ends inside letters another font joins.
+        let set = glyph_text(&fonts, "of<tspan font-family='Source Sans 3'>fi</tspan>ce");
+        assert_eq!(set, "office");
+    }
+
+    /// Families are read in time that grows with the drawing, however its
+    /// style sheets are nested, end or repeat (#1865).
+    #[test]
+    fn families_of_long_drawings() {
+        let start = std::time::Instant::now();
+        let families = |body: &str| {
+            svg_families(format!("<svg xmlns='http://www.w3.org/2000/svg'>{body}</svg>").as_bytes())
+        };
+        let nested = format!(
+            "{}*{{font-family:A}}{}",
+            "<style>".repeat(80_000),
+            "</style>".repeat(80_000)
+        );
+        assert_eq!(families(&nested), ["A"]);
+        assert_eq!(
+            families(
+                "<style>a{font-family:A}<style>b{font-family:B}</style>c{font-family:C}</style>"
+            ),
+            ["A", "C", "B"]
+        );
+        let endless = format!("<style>a{{{}</style>", "font-family:".repeat(80_000));
+        assert_eq!(families(&endless).len(), 1);
+        let many: String = (0..80_000)
+            .map(|i| format!("<g font-family='F{i}'/>"))
+            .collect();
+        assert_eq!(families(&many).len(), 80_000);
+        assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+    }
+
+    /// Long texts are laid out in time that grows with their length, in one
+    /// span or many, along a path or not; texts whose every span shapes all
+    /// of a long text again are refused (#1865).
+    #[test]
+    fn long_texts() {
+        let start = std::time::Instant::now();
+        let fonts = bundled_fonts();
+        let refuses = |defs: &str, body: &str| {
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                 <defs>{defs}</defs>{body}</svg>"
+            );
+            fonts.refuses(svg.as_bytes())
+        };
+        let words = "Lorem ipsum ".repeat(40_000);
+        assert_eq!(refuses("", &format!("<text>{words}</text>")), None);
+        let words = "Lorem ipsum ".repeat(10_000);
+        let stretched = format!("<text textLength='900'>{words}</text>");
+        assert_eq!(refuses("", &stretched), None);
+        let path = format!("<path id='p' d='M0 0{}'/>", "l9 9l9-9".repeat(10_000));
+        let along = format!("<text><textPath href='#p'>{words}</textPath></text>");
+        assert_eq!(refuses(&path, &along), None);
+
+        let families = ["Source Serif 4", "Source Sans 3", "STIX Two Text"];
+        let spans: String = (0..10_000)
+            .map(|i| {
+                let (family, size) = (families[i % 3], 10 + i % 7);
+                format!("<tspan font-family='{family}' font-size='{size}'>Lorem ipsum </tspan>")
+            })
+            .collect();
+        let decorated = format!("<text text-decoration='underline'>{spans}</text>");
+        assert_eq!(refuses("", &decorated), None);
+
+        let shifted: String = (0..10_000)
+            .map(|i| format!("<tspan baseline-shift='{i}'>Lorem ipsum </tspan>"))
+            .collect();
+        assert_eq!(refuses("", &format!("<text>{shifted}</text>")), None);
+        // Down the page, the bounds of the text are found again for each.
+        let down = format!("<text writing-mode='tb'>{shifted}</text>");
+        assert!(refuses("", &down).is_some_and(|why| why.contains("set in too many ways")));
+        assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
     }
 }

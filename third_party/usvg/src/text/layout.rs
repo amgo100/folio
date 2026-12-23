@@ -1,8 +1,9 @@
 // Copyright 2022 the Resvg Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroU16;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use fontdb::{Database, ID};
@@ -10,9 +11,10 @@ use kurbo::{ParamCurve, ParamCurveArclen, ParamCurveDeriv};
 use rustybuzz::ttf_parser;
 use rustybuzz::ttf_parser::{GlyphId, Tag};
 use strict_num::NonZeroPositiveF32;
-use tiny_skia_path::{NonZeroRect, Transform};
+use tiny_skia_path::{NonZeroRect, Rect, Transform};
 use unicode_script::UnicodeScript;
 
+use crate::parser::folio_work;
 use crate::tree::{BBox, IsValidLength};
 use crate::{
     AlignmentBaseline, ApproxZeroUlps, BaselineShift, DominantBaseline, Fill, FillRule, Font,
@@ -253,13 +255,17 @@ pub(crate) fn layout_text(
             }
         }
 
-        for span in &chunk.spans {
+        // Folio: found once for the chunk and not for each span (#1865).
+        let span_clusters = clusters_of_spans(chunk, &clusters);
+        let mut bounds = ClusterBounds::new(&clusters);
+
+        for (span, own) in chunk.spans.iter().zip(&span_clusters) {
             let font = match fonts_cache.get(&span.font) {
                 Some(v) => v,
                 None => continue,
             };
 
-            let decoration_spans = collect_decoration_spans(span, &clusters);
+            let decoration_spans = collect_decoration_spans(own, &clusters);
 
             let mut span_ts = text_ts;
             span_ts = span_ts.pre_translate(x, y);
@@ -332,7 +338,9 @@ pub(crate) fn layout_text(
                 fill.rule = FillRule::NonZero;
             }
 
-            if let Some((span_fragments, span_bbox)) = convert_span(span, &clusters, span_ts) {
+            if let Some((span_fragments, span_bbox)) =
+                convert_span(own, &clusters, &mut bounds, span_ts)
+            {
                 bbox = bbox.expand(span_bbox);
 
                 let positioned_glyphs = span_fragments
@@ -380,67 +388,123 @@ pub(crate) fn layout_text(
     Some((spans, bbox))
 }
 
-fn convert_span(
-    span: &TextSpan,
-    clusters: &[GlyphCluster],
-    text_ts: Transform,
-) -> Option<(Vec<GlyphCluster>, NonZeroRect)> {
-    let mut span_clusters = vec![];
-    let mut bboxes_builder = tiny_skia_path::PathBuilder::new();
-
-    for cluster in clusters {
-        if !cluster.visible {
-            continue;
+/// Folio: the clusters of each span of a chunk, by index, in the order they
+/// are set (#1865).
+fn clusters_of_spans(chunk: &TextChunk, clusters: &[GlyphCluster]) -> Vec<Vec<usize>> {
+    let mut spans = vec![Vec::new(); chunk.spans.len()];
+    for (i, cluster) in clusters.iter().enumerate() {
+        if let Some(span) = chunk_span_index_at(chunk, cluster.byte_idx) {
+            spans[span].push(i);
         }
+    }
+    spans
+}
 
-        if span_contains(span, cluster.byte_idx) {
-            span_clusters.push(cluster.clone());
-        }
+/// Folio: the bounds of a chunk's visible clusters, which every span of the
+/// chunk has, transformed as each span is (#1865).
+struct ClusterBounds {
+    path: Option<tiny_skia_path::Path>,
+    /// The bounds before any transform.
+    plain: Option<Rect>,
+    /// The bounds under the last transform that is no translation.
+    last: Option<(Transform, Option<NonZeroRect>)>,
+}
 
-        let mut advance = cluster.advance;
-        if advance <= 0.0 {
-            advance = 1.0;
-        }
-
-        // We have to calculate text bbox using font metrics and not glyph shape.
-        if let Some(r) = NonZeroRect::from_xywh(0.0, -cluster.ascent, advance, cluster.height()) {
-            if let Some(r) = r.transform(cluster.transform()) {
-                bboxes_builder.push_rect(r.to_rect());
+impl ClusterBounds {
+    fn new(clusters: &[GlyphCluster]) -> Self {
+        let mut builder = tiny_skia_path::PathBuilder::new();
+        for cluster in clusters.iter().filter(|cluster| cluster.visible) {
+            let mut advance = cluster.advance;
+            if advance <= 0.0 {
+                advance = 1.0;
             }
+
+            // We have to calculate text bbox using font metrics and not glyph shape.
+            if let Some(r) = NonZeroRect::from_xywh(0.0, -cluster.ascent, advance, cluster.height())
+            {
+                if let Some(r) = r.transform(cluster.transform()) {
+                    builder.push_rect(r.to_rect());
+                }
+            }
+        }
+        let path = builder.finish();
+        let plain = path.as_ref().and_then(|path| path.compute_tight_bounds());
+        ClusterBounds {
+            path,
+            plain,
+            last: None,
         }
     }
 
-    let mut bboxes = bboxes_builder.finish()?;
-    bboxes = bboxes.transform(text_ts)?;
-    let bbox = bboxes.compute_tight_bounds()?.to_non_zero_rect()?;
+    fn transformed(&mut self, ts: Transform) -> Option<NonZeroRect> {
+        // Moving the bounds gives the bounds of what is moved, to the bit:
+        // rounding keeps the order of numbers.
+        if ts.is_identity() || ts.is_translate() {
+            let path = tiny_skia_path::PathBuilder::from_rect(self.plain?);
+            let path = path.transform(ts)?;
+            return path.compute_tight_bounds()?.to_non_zero_rect();
+        }
+        if let Some((last, bbox)) = self.last {
+            if last == ts {
+                return bbox;
+            }
+        }
+        // Spans of a vertical text that are each shifted otherwise.
+        let path = self.path.as_ref()?;
+        let bbox = if folio_work::step(path.points().len() as u64) {
+            path.clone()
+                .transform(ts)
+                .and_then(|path| path.compute_tight_bounds())
+                .and_then(|bounds| bounds.to_non_zero_rect())
+        } else {
+            None
+        };
+        self.last = Some((ts, bbox));
+        bbox
+    }
+}
+
+fn convert_span(
+    own: &[usize],
+    clusters: &[GlyphCluster],
+    bounds: &mut ClusterBounds,
+    text_ts: Transform,
+) -> Option<(Vec<GlyphCluster>, NonZeroRect)> {
+    let bbox = bounds.transformed(text_ts)?;
+    let span_clusters = own
+        .iter()
+        .map(|&i| &clusters[i])
+        .filter(|cluster| cluster.visible)
+        .cloned()
+        .collect();
 
     Some((span_clusters, bbox))
 }
 
-fn collect_decoration_spans(span: &TextSpan, clusters: &[GlyphCluster]) -> Vec<DecorationSpan> {
+// Folio: from the span's own clusters, not all of the chunk's (#1865).
+fn collect_decoration_spans(own: &[usize], clusters: &[GlyphCluster]) -> Vec<DecorationSpan> {
     let mut spans = Vec::new();
 
     let mut started = false;
     let mut width = 0.0;
     let mut transform = Transform::default();
+    let mut next = 0;
 
-    for cluster in clusters {
-        if span_contains(span, cluster.byte_idx) {
-            if started && cluster.has_relative_shift {
-                started = false;
-                spans.push(DecorationSpan { width, transform });
-            }
-
-            if !started {
-                width = cluster.advance;
-                started = true;
-                transform = cluster.transform;
-            } else {
-                width += cluster.advance;
-            }
-        } else if started {
-            spans.push(DecorationSpan { width, transform });
+    for &i in own {
+        let cluster = &clusters[i];
+        // Clusters of other spans come between, or the cluster is moved.
+        if started && (i != next || cluster.has_relative_shift) {
             started = false;
+            spans.push(DecorationSpan { width, transform });
+        }
+        next = i + 1;
+
+        if !started {
+            width = cluster.advance;
+            started = true;
+            transform = cluster.transform;
+        } else {
+            width += cluster.advance;
         }
     }
 
@@ -551,9 +615,10 @@ fn resolve_clusters_positions_horizontal(
 ) -> (f32, f32) {
     let mut x = process_anchor(chunk.anchor, clusters_length(clusters));
     let mut y = 0.0;
+    let code_points = CodePoints::new(&chunk.text);
 
     for cluster in clusters {
-        let cp = offset + cluster.byte_idx.code_point_at(&chunk.text);
+        let cp = offset + code_points.at(cluster.byte_idx);
         if let (Some(dx), Some(dy)) = (text.dx.get(cp), text.dy.get(cp)) {
             if writing_mode == WritingMode::LeftToRight {
                 x += dx;
@@ -647,7 +712,15 @@ fn resolve_clusters_positions_path(
     let start_offset =
         chunk_offset + path.start_offset + process_anchor(chunk.anchor, clusters_length(clusters));
 
-    let normals = collect_normals(text, chunk, clusters, &path.path, char_offset, start_offset);
+    let code_points = CodePoints::new(&chunk.text);
+    let normals = collect_normals(
+        text,
+        &code_points,
+        clusters,
+        &path.path,
+        char_offset,
+        start_offset,
+    );
     for (cluster, normal) in clusters.iter_mut().zip(normals) {
         let (x, y, angle) = match normal {
             Some(normal) => (normal.x, normal.y, normal.angle),
@@ -669,7 +742,7 @@ fn resolve_clusters_positions_path(
         cluster.transform = cluster.transform.pre_translate(x - half_width, y);
         cluster.transform = cluster.transform.pre_rotate_at(angle, half_width, 0.0);
 
-        let cp = char_offset + cluster.byte_idx.code_point_at(&chunk.text);
+        let cp = char_offset + code_points.at(cluster.byte_idx);
         dy += text.dy.get(cp).cloned().unwrap_or(0.0);
 
         let baseline_shift = chunk_span_at(chunk, cluster.byte_idx)
@@ -723,7 +796,7 @@ pub(crate) struct PathNormal {
 
 fn collect_normals(
     text: &Text,
-    chunk: &TextChunk,
+    code_points: &CodePoints,
     clusters: &[GlyphCluster],
     path: &tiny_skia_path::Path,
     char_offset: usize,
@@ -738,7 +811,7 @@ fn collect_normals(
             let half_width = cluster.width / 2.0;
 
             // Include relative position.
-            let cp = char_offset + cluster.byte_idx.code_point_at(&chunk.text);
+            let cp = char_offset + code_points.at(cluster.byte_idx);
             advance += text.dx.get(cp).cloned().unwrap_or(0.0);
 
             let offset = advance + half_width;
@@ -752,6 +825,10 @@ fn collect_normals(
             advance += cluster.advance;
         }
     }
+
+    // Folio: whether the offsets only grow, so that those past a segment need
+    // not be compared with it (#1865).
+    let ordered = offsets.is_sorted();
 
     let mut prev_mx = path.points()[0].x;
     let mut prev_my = path.points()[0].y;
@@ -815,7 +892,17 @@ fn collect_normals(
 
         let curve_len = curve.arclen(arclen_accuracy as f64);
 
-        for offset in &offsets[normals.len()..] {
+        // Folio: each segment is compared with every offset left otherwise.
+        let left = &offsets[normals.len()..];
+        if !ordered && !folio_work::step(left.len() as u64 / 4) {
+            break;
+        }
+
+        for offset in left {
+            if ordered && *offset > length + curve_len {
+                break;
+            }
+
             if *offset >= length && *offset <= length + curve_len {
                 let mut offset = curve.inv_arclen(offset - length, arclen_accuracy as f64);
                 // some rounding error may occur, so we give offset a little tolerance
@@ -893,75 +980,30 @@ fn process_chunk(
     // but some can use `ﬁ` (U+FB01) instead.
     // Meaning that during merging we have to overwrite not individual glyphs, but clusters.
 
-    // Glyph splitting assigns distinct glyphs to the same index in the original text, we need to
-    // store previously used indices to make sure we do not re-use the same index while overwriting
-    // span glyphs.
-    let mut positions = HashSet::new();
-
-    let mut glyphs = Vec::new();
+    // Folio: the text is shaped once for all the spans that shape it alike, and
+    // only the clusters of each span are looked at, not the whole chunk for each
+    // span, which took time that grew with the square of the text (#1865).
+    let mut shapings = Shapings::default();
+    let mut glyphs: Option<MergedGlyphs> = None;
     for span in &chunk.spans {
-        let font = match fonts_cache.get(&span.font) {
-            Some(v) => v.clone(),
-            None => continue,
+        let Some(font) = fonts_cache.get(&span.font) else {
+            continue;
+        };
+        let Some(shaped) = shapings.find(&chunk.text, font, span, resolver, fontdb) else {
+            // Past a limit: the drawing is refused.
+            return Vec::new();
         };
 
-        let tmp_glyphs = shape_text(
-            &chunk.text,
-            font,
-            span.small_caps,
-            span.apply_kerning,
-            &span.font.variations,
-            span.font_size.get(),
-            span.font_optical_sizing,
-            resolver,
-            fontdb,
-        );
-
-        // Do nothing with the first run.
-        if glyphs.is_empty() {
-            glyphs = tmp_glyphs;
-            continue;
-        }
-
-        positions.clear();
-
-        // Overwrite span's glyphs.
-        let mut iter = tmp_glyphs.into_iter();
-        while let Some(new_glyph) = iter.next() {
-            if !span_contains(span, new_glyph.byte_idx) {
-                continue;
-            }
-
-            let Some(idx) = glyphs
-                .iter()
-                .position(|g| g.byte_idx == new_glyph.byte_idx)
-                .filter(|pos| !positions.contains(pos))
-            else {
-                continue;
-            };
-
-            positions.insert(idx);
-
-            let prev_cluster_len = glyphs[idx].cluster_len;
-            if prev_cluster_len < new_glyph.cluster_len {
-                // If the new font represents the same cluster with fewer glyphs
-                // then remove remaining glyphs.
-                for _ in 1..new_glyph.cluster_len {
-                    glyphs.remove(idx + 1);
-                }
-            } else if prev_cluster_len > new_glyph.cluster_len {
-                // If the new font represents the same cluster with more glyphs
-                // then insert them after the current one.
-                for j in 1..prev_cluster_len {
-                    if let Some(g) = iter.next() {
-                        glyphs.insert(idx + j, g);
-                    }
-                }
-            }
-
-            glyphs[idx] = new_glyph;
+        match &mut glyphs {
+            Some(glyphs) => glyphs.overwrite(span, &shaped),
+            // Do nothing with the first run.
+            None if shaped.glyphs.is_empty() => {}
+            None => glyphs = Some(MergedGlyphs::new(shaped)),
         }
     }
+    // Only `glyphs` holds the first shaping then, and does not copy it.
+    drop(shapings);
+    let glyphs = glyphs.map_or_else(Vec::new, |glyphs| glyphs.finish(&chunk.text));
 
     // Convert glyphs to clusters.
     let mut clusters = Vec::new();
@@ -978,8 +1020,262 @@ fn process_chunk(
     clusters
 }
 
+/// Folio: the most shapings of a chunk kept at once, for spans that shape the
+/// text alike.
+const MAX_SHAPINGS: usize = 16;
+
+/// Folio: what the shaping of a text depended on, besides the text and what is
+/// always compared.
+#[derive(Clone, Copy, Default)]
+struct ShapedBy {
+    /// Some font tried has variations.
+    variations: bool,
+    /// Some font tried was varied by the font size.
+    size: bool,
+    /// How many fonts were tried.
+    fonts: u64,
+}
+
+/// Folio: the glyphs of a shaped text and the clusters they form.
+struct Clusters {
+    /// The glyphs in the order they are set.
+    glyphs: Vec<Glyph>,
+    /// The glyphs by their byte position, those of one position in order.
+    order: Vec<usize>,
+    /// Where each cluster starts, in the text and in `order`, by position.
+    starts: Vec<(usize, usize)>,
+    text_len: usize,
+}
+
+impl Clusters {
+    fn new(glyphs: Vec<Glyph>, text_len: usize) -> Self {
+        let mut order: Vec<usize> = (0..glyphs.len()).collect();
+        order.sort_by_key(|&i| glyphs[i].byte_idx.value());
+        let mut starts: Vec<(usize, usize)> = Vec::new();
+        for (at, &i) in order.iter().enumerate() {
+            let byte = glyphs[i].byte_idx.value();
+            if starts.last().is_none_or(|last| last.0 != byte) {
+                starts.push((byte, at));
+            }
+        }
+        Clusters {
+            glyphs,
+            order,
+            starts,
+            text_len,
+        }
+    }
+
+    /// Where a cluster ends in the text.
+    fn end(&self, cluster: usize) -> usize {
+        self.starts.get(cluster + 1).map_or(self.text_len, |c| c.0)
+    }
+
+    /// The glyphs of a cluster.
+    fn glyphs(&self, cluster: usize) -> impl Iterator<Item = &Glyph> {
+        let start = self.starts[cluster].1;
+        let end = self
+            .starts
+            .get(cluster + 1)
+            .map_or(self.order.len(), |c| c.1);
+        self.order[start..end].iter().map(|&i| &self.glyphs[i])
+    }
+}
+
+/// Folio: a chunk's text shaped for one of its spans, or several.
+struct Shaping {
+    font: ID,
+    small_caps: bool,
+    apply_kerning: bool,
+    font_optical_sizing: crate::FontOpticalSizing,
+    variations: Vec<crate::FontVariation>,
+    font_size: f32,
+    by: ShapedBy,
+    clusters: Rc<Clusters>,
+}
+
+impl Shaping {
+    /// Whether it is what shaping the text for a span gives.
+    fn suits(&self, font: ID, span: &TextSpan) -> bool {
+        let same = |a: &[crate::FontVariation], b: &[crate::FontVariation]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(a, b)| a.tag == b.tag && a.value.to_bits() == b.value.to_bits())
+        };
+        self.font == font
+            && self.small_caps == span.small_caps
+            && self.apply_kerning == span.apply_kerning
+            && self.font_optical_sizing == span.font_optical_sizing
+            && (!self.by.size || self.font_size == span.font_size.get())
+            && (!self.by.variations || same(&self.variations, &span.font.variations))
+    }
+}
+
+/// Folio: the shapings of a chunk's text, the last [`MAX_SHAPINGS`] of them.
+#[derive(Default)]
+struct Shapings {
+    kept: VecDeque<Shaping>,
+}
+
+impl Shapings {
+    /// The text shaped as a span asks; `None` past the limit of `folio_work`.
+    /// The first shaping of a text is free, and each other counts for its
+    /// length.
+    fn find(
+        &mut self,
+        text: &str,
+        font: &Arc<ResolvedFont>,
+        span: &TextSpan,
+        resolver: &FontResolver,
+        fontdb: &mut Arc<fontdb::Database>,
+    ) -> Option<Rc<Clusters>> {
+        if let Some(shaping) = self.kept.iter().find(|s| s.suits(font.id, span)) {
+            return Some(shaping.clusters.clone());
+        }
+        let mut by = ShapedBy::default();
+        let glyphs = shape_text(
+            text,
+            font.clone(),
+            span.small_caps,
+            span.apply_kerning,
+            &span.font.variations,
+            span.font_size.get(),
+            span.font_optical_sizing,
+            resolver,
+            fontdb,
+            &mut by,
+        );
+        if !self.kept.is_empty() && !folio_work::take(by.fonts * (text.len() as u64 / 4)) {
+            return None;
+        }
+
+        let clusters = Rc::new(Clusters::new(glyphs, text.len()));
+        if self.kept.len() == MAX_SHAPINGS {
+            self.kept.pop_front();
+        }
+        self.kept.push_back(Shaping {
+            font: font.id,
+            small_caps: span.small_caps,
+            apply_kerning: span.apply_kerning,
+            font_optical_sizing: span.font_optical_sizing,
+            variations: span.font.variations.clone(),
+            font_size: span.font_size.get(),
+            by,
+            clusters: clusters.clone(),
+        });
+        Some(clusters)
+    }
+}
+
+/// Folio: the glyphs of a chunk, whose clusters come from the shapings of its
+/// spans.
+struct MergedGlyphs {
+    first: Rc<Clusters>,
+    /// The cluster that starts at each byte position: where it ends in the
+    /// text, and its glyphs in `pool`. Empty while all are of `first`.
+    at: Vec<Option<(usize, std::ops::Range<usize>)>>,
+    pool: Vec<Glyph>,
+}
+
+impl MergedGlyphs {
+    fn new(first: Rc<Clusters>) -> Self {
+        MergedGlyphs {
+            first,
+            at: Vec::new(),
+            pool: Vec::new(),
+        }
+    }
+
+    /// Puts a cluster at its place; gives where the one that was there ended.
+    fn put(&mut self, from: &Clusters, cluster: usize) -> Option<usize> {
+        let start = self.pool.len();
+        self.pool.extend(from.glyphs(cluster).cloned());
+        let glyphs = start..self.pool.len();
+        self.at[from.starts[cluster].0]
+            .replace((from.end(cluster), glyphs))
+            .map(|old| old.0)
+    }
+
+    /// Overwrites a span's glyphs with those of its shaping, cluster by
+    /// cluster. Where the clusters of the two shapings differ, as `fi` can be
+    /// one glyph in one font and two in another, whole clusters are exchanged
+    /// up to the next place where one starts in both.
+    fn overwrite(&mut self, span: &TextSpan, from: &Rc<Clusters>) {
+        if self.at.is_empty() {
+            if Rc::ptr_eq(from, &self.first) {
+                return;
+            }
+            self.at = vec![None; self.first.text_len];
+            let first = self.first.clone();
+            for cluster in 0..first.starts.len() {
+                self.put(&first, cluster);
+            }
+        }
+
+        let starts = &from.starts;
+        let mut next = starts.partition_point(|c| c.0 < span.start);
+        while next < starts.len() && starts[next].0 < span.end {
+            // A cluster of a span before goes on here: it is kept.
+            if self.at[starts[next].0].is_none() {
+                next += 1;
+                continue;
+            }
+            let mut old_end = 0;
+            loop {
+                old_end = old_end.max(self.put(from, next).unwrap_or(0));
+                let end = from.end(next);
+                for old in &mut self.at[starts[next].0 + 1..end] {
+                    old_end = old_end.max(old.take().map_or(0, |old| old.0));
+                }
+                next += 1;
+                if old_end <= end || next == starts.len() {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// The glyphs in the order they are set.
+    fn finish(self, text: &str) -> Vec<Glyph> {
+        if self.at.is_empty() {
+            return match Rc::try_unwrap(self.first) {
+                Ok(first) => first.glyphs,
+                Err(first) => first.glyphs.clone(),
+            };
+        }
+        let bidi_info = unicode_bidi::BidiInfo::new(text, Some(unicode_bidi::Level::ltr()));
+        let paragraph = &bidi_info.paragraphs[0];
+        let (levels, runs) = bidi_info.visual_runs(paragraph, paragraph.range.clone());
+        let mut glyphs = Vec::with_capacity(self.pool.len());
+        for run in runs {
+            let mut push = |at: usize| {
+                if let Some((_, range)) = &self.at[at] {
+                    glyphs.extend_from_slice(&self.pool[range.clone()]);
+                }
+            };
+            if levels[run.start].is_ltr() {
+                run.for_each(&mut push);
+            } else {
+                run.rev().for_each(&mut push);
+            }
+        }
+        glyphs
+    }
+}
+
 fn apply_length_adjust(chunk: &TextChunk, clusters: &mut [GlyphCluster]) {
     let is_horizontal = matches!(chunk.text_flow, TextFlow::Linear);
+
+    if chunk.spans.iter().all(|span| span.text_length.is_none()) {
+        return;
+    }
+
+    // Folio: the first cluster at each byte position, found once (#1865).
+    let mut first = vec![None; chunk.text.len()];
+    for (i, cluster) in clusters.iter().enumerate() {
+        first[cluster.byte_idx.value()].get_or_insert(i);
+    }
 
     for span in &chunk.spans {
         let target_width = match span.text_length {
@@ -989,11 +1285,7 @@ fn apply_length_adjust(chunk: &TextChunk, clusters: &mut [GlyphCluster]) {
 
         let mut width = 0.0;
         let mut cluster_indexes = Vec::new();
-        for i in span.start..span.end {
-            if let Some(index) = clusters.iter().position(|c| c.byte_idx.value() == i) {
-                cluster_indexes.push(index);
-            }
-        }
+        cluster_indexes.extend(first[span.start..span.end].iter().flatten().copied());
         // Complex scripts can have multi-codepoint clusters therefore we have to remove duplicates.
         cluster_indexes.sort();
         cluster_indexes.dedup();
@@ -1290,7 +1582,7 @@ impl DatabaseExt for Database {
 }
 
 /// Text shaping with font fallback.
-pub(crate) fn shape_text(
+fn shape_text(
     text: &str,
     font: Arc<ResolvedFont>,
     small_caps: bool,
@@ -1300,6 +1592,7 @@ pub(crate) fn shape_text(
     font_optical_sizing: crate::FontOpticalSizing,
     resolver: &FontResolver,
     fontdb: &mut Arc<fontdb::Database>,
+    by: &mut ShapedBy,
 ) -> Vec<Glyph> {
     let mut glyphs = shape_text_with_font(
         text,
@@ -1310,6 +1603,7 @@ pub(crate) fn shape_text(
         font_size,
         font_optical_sizing,
         fontdb,
+        by,
     )
     .unwrap_or_default();
 
@@ -1344,6 +1638,7 @@ pub(crate) fn shape_text(
                 font_size,
                 font_optical_sizing,
                 fontdb,
+                by,
             )
             .unwrap_or_default();
 
@@ -1404,9 +1699,12 @@ fn shape_text_with_font(
     font_size: f32,
     font_optical_sizing: crate::FontOpticalSizing,
     fontdb: &fontdb::Database,
+    by: &mut ShapedBy,
 ) -> Option<Vec<Glyph>> {
+    by.fonts += 1;
     fontdb.with_face_data(font.id, |font_data, face_index| -> Option<Vec<Glyph>> {
         let mut rb_font = rustybuzz::Face::from_slice(font_data, face_index)?;
+        by.variations |= rb_font.tables().fvar.is_some();
 
         // Build the list of variations to apply
         let mut final_variations: Vec<rustybuzz::Variation> = variations
@@ -1430,6 +1728,7 @@ fn shape_text_with_font(
                         .into_iter()
                         .any(|axis| axis.tag == ttf_parser::Tag::from_bytes(b"opsz"));
                     if has_opsz_axis {
+                        by.size = true;
                         final_variations.push(rustybuzz::Variation {
                             tag: Tag::from_bytes(b"opsz"),
                             value: font_size,
@@ -1499,7 +1798,6 @@ fn shape_text_with_font(
 
                 glyphs.push(Glyph {
                     byte_idx: ByteIndex::new(idx),
-                    cluster_len: end.checked_sub(start).unwrap_or(0), // TODO: can fail?
                     text: sub_text[start..end].to_string(),
                     id: GlyphId(info.glyph_id as u16),
                     dx: pos.x_offset,
@@ -1593,9 +1891,6 @@ pub(crate) struct Glyph {
     /// We use it to match a glyph with a character in the text chunk and therefore with the style.
     pub(crate) byte_idx: ByteIndex,
 
-    // The length of the cluster in bytes.
-    pub(crate) cluster_len: usize,
-
     /// The text from the original string that corresponds to that glyph.
     pub(crate) text: String,
 
@@ -1644,14 +1939,17 @@ pub(crate) struct ResolvedFont {
 }
 
 pub(crate) fn chunk_span_at(chunk: &TextChunk, byte_offset: ByteIndex) -> Option<&TextSpan> {
-    chunk
-        .spans
-        .iter()
-        .find(|&span| span_contains(span, byte_offset))
+    chunk_span_index_at(chunk, byte_offset).map(|i| &chunk.spans[i])
 }
 
-pub(crate) fn span_contains(span: &TextSpan, byte_offset: ByteIndex) -> bool {
-    byte_offset.value() >= span.start && byte_offset.value() < span.end
+/// Folio: the span at a byte position by a binary search, as the spans of a
+/// chunk follow each other in its text (#1865).
+fn chunk_span_index_at(chunk: &TextChunk, byte_offset: ByteIndex) -> Option<usize> {
+    let i = chunk
+        .spans
+        .partition_point(|span| span.end <= byte_offset.value());
+    let span = chunk.spans.get(i)?;
+    (byte_offset.value() >= span.start).then_some(i)
 }
 
 /// Checks that the selected character is a word separator.
@@ -1800,15 +2098,28 @@ impl ByteIndex {
         self.0
     }
 
-    /// Converts byte position into a code point position.
-    pub(crate) fn code_point_at(&self, text: &str) -> usize {
-        text.char_indices()
-            .take_while(|(i, _)| *i != self.0)
-            .count()
-    }
-
     /// Converts byte position into a character.
     pub(crate) fn char_from(&self, text: &str) -> char {
         text[self.0..].chars().next().unwrap()
+    }
+}
+
+/// Folio: the code point position of each byte position that starts a
+/// character of a text, counted once: counting to each cluster took time that
+/// grew with the square of the text (#1865).
+struct CodePoints(Vec<usize>);
+
+impl CodePoints {
+    fn new(text: &str) -> Self {
+        let mut positions = Vec::with_capacity(text.len());
+        for (i, c) in text.chars().enumerate() {
+            positions.extend(std::iter::repeat_n(i, c.len_utf8()));
+        }
+        CodePoints(positions)
+    }
+
+    /// Converts byte position into a code point position.
+    fn at(&self, index: ByteIndex) -> usize {
+        self.0[index.value()]
     }
 }

@@ -77,6 +77,17 @@ carries a comment that starts with `Folio:`.
   inherit and how deep texts are nested, a level as 8, count too; a drawing has at most
   4,000,000 XML nodes and, with the copies of `use`, 2^24 attributes; and one
   nested in another is refused with it for its XML (#1851).
+- `src/text/layout.rs`, `src/parser/text.rs`, `src/parser/mod.rs`: a text is laid out in time that grows
+  with its length and not with its square (#1865). The place of each
+  character, the clusters of each span and the bounds of the text are found
+  once; the text is shaped once for all the spans that shape it alike, where
+  usvg shaped all of it for each `tspan`; and a segment of a path is compared
+  only with the clusters that may be on it. Shaping a text again, reading a
+  path again for each text along it, and what can still take the square of a
+  text (`dx` that goes back along a path, spans shifted each otherwise in a
+  vertical text) count with the meter above. Glyphs of a span in
+  another font take the place of whole clusters: where one font joins
+  letters that another does not, usvg lost or repeated letters, or panicked.
 - `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
   collect its paint servers, clip paths, masks and filters) visit what
   several nodes share once, and look up what they found by address, with the
