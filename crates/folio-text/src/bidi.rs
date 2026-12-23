@@ -36,10 +36,12 @@ pub(crate) fn levels(text: &str, fallback: Dir) -> (u8, Vec<u8>) {
 /// formatting character.
 fn is_rtl_or_explicit(c: char) -> bool {
     use BidiClass::*;
-    matches!(
-        bidi_class(c),
-        R | AL | AN | RLE | RLO | RLI | LRE | LRO | LRI | FSI | PDF | PDI
-    )
+    // None of ASCII can.
+    !c.is_ascii()
+        && matches!(
+            bidi_class(c),
+            R | AL | AN | RLE | RLO | RLI | LRE | LRO | LRI | FSI | PDF | PDI
+        )
 }
 
 /// The runs of one line in visual order, left to right, each with its
@@ -141,6 +143,11 @@ fn reset_ranges(text: &str, line: Range<usize>) -> Vec<Range<usize>> {
     let mut pending: Option<usize> = None;
     for (i, c) in text[line.clone()].char_indices() {
         let i = line.start + i;
+        // Most of a line, without a search of the class tables.
+        if c.is_ascii_graphic() {
+            pending = None;
+            continue;
+        }
         match bidi_class(c) {
             WS | FSI | LRI | RLI | PDI | BN => {
                 pending.get_or_insert(i);

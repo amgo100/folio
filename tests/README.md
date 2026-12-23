@@ -592,7 +592,7 @@ and Valgrind 3.22 cannot always read the symbols of a binary LLD lays out
 without it (#662). Rustflags in Cargo's config files do not apply to the
 gate's builds.
 
-`folio-wall` (`scripts/bench.sh --wall`) prints three tables, each against
+`folio-wall` (`scripts/bench.sh --wall`) prints four reports, each against
 the limits of SPEC §14.1 and §15:
 
 - scenarios, each run 20 times after a warm-up and judged by its 95th
@@ -635,6 +635,23 @@ the limits of SPEC §14.1 and §15:
   page (`live-slider`, against one frame, limit three), reported only;
   the window's drawing of a step in Chromium is `present.cjs`'s check of
   one frame;
+- among the scenarios, the other rows of SPEC §14.1 (#165, D-165-1;
+  workloads in `folio_testkit::targets`), reported only: a structural edit
+  in the editor to all the core lays out for its pages, before it is
+  handed to the window (`structural-question`, a
+  question inserted into the acceptance exam; `structural-figure`, a figure
+  dragged in the reference document); a paragraph inserted near the start
+  of the reference document, which reflows every page after it, to its own
+  page's display list (`reflow-first`); a word added in the multicol
+  project's balanced column set, the page stage alone (`rebalance`) and
+  from the edit (`columns-edit`); the reference document built from disk by
+  a new process, from its start to its exit, with the font cache and the
+  system's file cache warm (`cold-full`); and the first Office export of a
+  project that is open and laid out, the reference document to Word
+  (`docx-export`) and a deck of 40 slides to PowerPoint (`pptx-export`),
+  with the same in a fresh world beside them (`docx-full`, `pptx-full`).
+  Unless `--iterations` is given, a scenario whose runs have taken 20
+  seconds stops there, after five runs at least, and says so;
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full
@@ -642,7 +659,28 @@ the limits of SPEC §14.1 and §15:
   public queries in pipeline order;
 - typing: one character every 100 ms into a paragraph in the middle of the
   reference document (40 by default, `--keystrokes N`), each timed from
-  the edit to the pages, against the M1 exit check's 80 ms.
+  the edit to the pages, against the M1 exit check's 80 ms;
+- peak memory (Linux only; `--only memory`): an editing session on the
+  reference document in three processes, one after another, and the most
+  any of them held after each part: compiled, laid out for the editor, 40
+  letters typed, a figure dragged and the font size changed, and exported
+  to PDF and Word. It is the core alone, without the memory Node.js and
+  Electron add in Studio's core process.
+
+The keystroke to the painted page is measured in Folio Studio, not here:
+
+```bash
+npm ci --ignore-scripts && node node_modules/electron/install.js
+npm run check                         # builds the packages and Studio
+cargo build --release -p folio-node
+cp target/release/libfolio_node.so /tmp/folio_node.node
+FOLIO_DICTIONARIES=$PWD/dictionaries FOLIO_NODE_ADDON=/tmp/folio_node.node \
+    xvfb-run -a node_modules/electron/dist/electron \
+    --no-sandbox studio/dist/main/smoke.js tests/corpus/acceptance exam
+```
+
+`typing.keyPressToPaint` in the JSON it prints has the median and the 95th
+percentile, against two frames (33 ms).
 
 ### Figures at milestone close
 
@@ -692,3 +730,37 @@ The typing session pauses 100 ms between keystrokes, and on this machine an
 edit after a pause takes 10–15 ms longer than the same edit back to back,
 with the same instruction count: the machine's caches or clock go cold
 while it idles. Its figures carry that.
+
+For #165, 23 December 2026, on the same machine (`d3dfb584` with the
+scenarios of #165): every row of SPEC §14.1. Runs 1 and 2 are full runs
+back to back, run 3 the new scenarios alone; the structural edits and the
+peak memory were run alone, apart from these. The 95th percentiles:
+
+| Row of §14.1 | Measured by | Run 1 / 2 / 3 | Target | Limit | Status |
+| --- | --- | --- | --- | --- | --- |
+| Typing, the core's display list | `typing-fast` | 2.3 / 2.0 ms | 5 ms | 10 ms | met |
+| Typing, keystroke to the painted page | Studio's smoke test, three runs | 24.6 / 26.2 / 24.2 ms | 33 ms | 50 ms | met |
+| Structural edit, a question in the exam | `structural-question` | 40.1 / 48.1 / 54.5 ms | 50 ms | 120 ms | at the target: over it in run 3 |
+| Structural edit, a figure in 100 pages | `structural-figure` | **6,073 / 6,939 / 6,198 ms** | 50 ms | 120 ms | **over the limit** |
+| Edit in a paragraph, preview repaint | `watch-paint` | 43.9 / 40.7 ms | 30 ms | 80 ms | over the target |
+| Reflowing edit, first visible page | `reflow-first` | 74.7 / 72.5 / 55.1 ms | 150 ms | 600 ms | met |
+| Re-balance of one column set | `rebalance` | 2.4 / 2.3 / 1.6 ms | 2 ms | 10 ms | at the target: 1.5 to 2.0 ms when run alone |
+| Live: next step | `live-step` | 0.1 / 0.1 ms | 16.7 ms | 33.3 ms | met, in process |
+| Live: continuous animation, a frame | `live-animate` | 1.4 / 1.5 ms | 16.7 ms | 33.3 ms | met, in process |
+| Live: slider | `live-slider` | 5.8 / 7.5 ms | 16.7 ms | 50 ms | met |
+| Cold full compile | `cold-full` | 513 / 480 / 468 ms | 1,500 ms | 4,000 ms | met |
+| Warm full compile | `reference-full` | 410.8 / 427.7 ms | 400 ms | 1,000 ms | over the target |
+| Stylesheet edit | `stylesheet-edit` | 308.7 / 275.0 ms | 400 ms | 1,000 ms | met |
+| Word export, 100 pages | `docx-export` | 223.2 / 216.0 / 203.5 ms | 150 ms | 500 ms | over the target |
+| PowerPoint export, 40 slides | `pptx-export` | **1,129 / 1,055 / 1,210 ms** | 150 ms | 500 ms | **over the limit** |
+| Three variants against three apart | `variants-three` | 1.18× / 1.09× | 1.2× | 2× one variant | met |
+| Peak memory, an editing session | `memory` | **1,675 / 1,675 MB** | 300 MB | 600 MB | **over the limit** |
+
+Medians of one scenario differed by up to 40% between runs, and a 95th
+percentile by up to half (`rebalance`); peak memory did not differ. The
+session holds 110 MB once the reference document is compiled, 1,080 MB
+once it is laid out for the editor and 1,630 MB once it is laid out again
+with the pages before still held: the caret map of 100 pages, whose JSON
+is 41 MB as text and far more as the tree the core keeps, is most of the
+memory and of the time of `structural-figure` (#1906). The PowerPoint
+export is #1907.

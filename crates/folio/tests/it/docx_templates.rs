@@ -484,6 +484,25 @@ fn empty_list_items_keep_their_marker() {
     assert_eq!(texts, ["1.Mass", "2.", "3.Weight"], "{blocks:#?}");
 }
 
+/// The items of a component's list are a level in from the text around them,
+/// inside its owner's frame and padding too, which count once.
+#[test]
+fn a_components_list_is_a_level_inside_its_frame() {
+    let left = |style: &str| {
+        let text = format!("#widgets.points(override: ({style}))[Ignored.]\n");
+        let (document, _, _) = compile(&widgets(&text));
+        let item = top_level(&document)[0].to_owned();
+        let (_, rest) = item.split_once("w:left=\"").unwrap();
+        rest.split('"').next().unwrap().parse::<i32>().unwrap()
+    };
+    assert_eq!(left(":"), 360);
+    assert_eq!(left("padding: 12pt"), 360 + 240);
+    assert_eq!(left("border: (1pt, \"solid\"), padding: 12pt"), 360 + 260);
+    // The side of a fill's padding is a hairline, a quarter of a point.
+    let filled = left("background: rgb(\"eeeeee\"), padding: 12pt");
+    assert_eq!(filled, 360 + 240 + 5);
+}
+
 /// An element laid out across pages is a picture of all of it.
 #[test]
 fn pictures_span_the_pages_of_their_element() {
@@ -748,6 +767,56 @@ fn normal_is_not_framed_by_most_paragraphs() {
     assert!(framed.contains("<w:pBdr>"), "{framed}");
 }
 
+/// A template's rule is as wide as the text around it: in padding, beside a
+/// frame's side, and in padding inside that, which moves no side.
+#[test]
+fn a_rule_is_as_wide_as_the_text_around_it() {
+    for style in [
+        "note { padding-start: 40pt; padding-end: 30pt; }",
+        "note { border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt; }",
+        "note { border-left: 1pt solid #000000; padding: 0pt 0pt 0pt 9pt; }\n\
+         note > box { padding-start: 30pt; }",
+    ] {
+        let (document, styles, _) = compile(&world(
+            &format!("{style}\nrender note {{ body: box(slot(a) rule(0.4pt) slot(b)); }}\n"),
+            "#element note() { kind: block\n body: slots(a: blocks, b: blocks) }\n\n\
+             #note[#a[Above.] #b[Below.]]\n",
+        ));
+        let indent = |xml: &str| {
+            let (_, rest) = xml.split_once("<w:ind w:left=\"").unwrap();
+            let (left, rest) = rest.split_once('"').unwrap();
+            let right = rest.strip_prefix(" w:right=\"");
+            let right = right.map_or("0", |rest| rest.split('"').next().unwrap());
+            (left.to_owned(), right.to_owned())
+        };
+        let blocks = top_level(&document);
+        let rule = (blocks.iter())
+            .find(|b| text(b).is_empty() && b.contains("<w:bottom "))
+            .unwrap_or_else(|| panic!("no rule: {blocks:#?}"));
+        let above = blocks.iter().find(|b| text(b) == "Above.").unwrap();
+        let framed = style_of(&styles, paragraph_styles(above)[0]);
+        assert_eq!(
+            indent(rule),
+            indent(framed),
+            "{style}: {rule}\n{above}\n{framed}"
+        );
+    }
+}
+
+/// A trailer hung in the padding of a block around its paragraph takes the
+/// lines as far into it as itself, not to the end of the column.
+#[test]
+fn a_trailer_hung_in_padding_ends_the_lines_with_it() {
+    let (document, ..) = compile(&world(
+        ".in { padding-end: 80pt; }\n\
+         .in paragraph { trailer: align-end(\"(2)\"); trailer-position: margin; }\n",
+        "#section(class: \"in\")[Say why.]\n",
+    ));
+    let (_, right) = document.split_once("w:right=\"").unwrap();
+    let right: i32 = right.split('"').next().unwrap().parse().unwrap();
+    assert!((800..1600).contains(&right), "{document}");
+}
+
 /// A rule in a box framed on every side does not take the frame, which
 /// Word would draw as boxes of their own; a header-and-body element whose
 /// header is hidden is framed as a block.
@@ -840,7 +909,8 @@ fn a_float_in_a_template_grid_stays_in_its_cell() {
 /// The element's padding is its cells' margins only where it is in
 /// Folio's layout, above the header and below the body, and the space
 /// between them is the greater of the two that meet, not their sum
-/// (#1241).
+/// (#1241), but for half of what a line has beyond its text, which moves
+/// between each cell's own margins (D-1780-1).
 #[test]
 fn a_header_and_a_body_keep_the_padding_at_the_box_edges() {
     let (document, styles, _) = compile(&world(
@@ -859,8 +929,8 @@ fn a_header_and_a_body_keep_the_padding_at_the_box_edges() {
     assert_eq!(
         margins,
         [
-            r#"<w:top w:w="180" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
-            r#"<w:top w:w="0" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
+            r#"<w:top w:w="109" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="71" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
+            r#"<w:top w:w="71" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="49" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
         ],
         "{document}"
     );
@@ -903,4 +973,31 @@ fn a_header_is_kept_with_its_body() {
     assert!(head.contains("<w:keepNext/>"), "{head}");
     assert!(head.contains("<w:cantSplit/>"), "{head}");
     assert!(!body.contains("<w:keepNext/>"), "{body}");
+}
+
+/// A picture of an element shows its padding, so its paragraph takes only
+/// that of the blocks around it (D-1752-1).
+#[test]
+fn a_picture_is_not_moved_in_by_its_own_padding() {
+    let sides = |styles: &str| {
+        let styles =
+            format!("render note {{ body: slot() shape(rect((0, 0), (1, 1))); }}\n{styles}");
+        let text = "#element note() { kind: block }\n#element outer() { kind: block }\n\n\
+                    Before.\n\n#outer[#note[Drawn.]]\n\nAfter.\n";
+        let (document, sheet, _) = compile(&world(&styles, text));
+        let drawn = top_level(&document)[1];
+        assert!(drawn.contains("<w:drawing>"), "{drawn}");
+        assert!(!drawn.contains("<w:ind "), "{drawn}");
+        let id = drawn.split_once("<w:pStyle w:val=\"");
+        let id = id.map_or("Normal", |(_, id)| id.split('"').next().unwrap());
+        let style = sheet.split_once(&format!("w:styleId=\"{id}\"")).unwrap().1;
+        let style = style.split("</w:style>").next().unwrap();
+        let left = style.split_once("w:left=\"");
+        left.map_or(0, |(_, l)| l.split('"').next().unwrap().parse().unwrap())
+    };
+    assert_eq!(sides("note { padding: 12pt; }\n"), 0);
+    assert_eq!(
+        sides("note { padding: 12pt; }\nouter { padding-start: 20pt; }\n"),
+        400
+    );
 }

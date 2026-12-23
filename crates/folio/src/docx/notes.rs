@@ -93,6 +93,11 @@ impl State {
             .map(|b| b.drafts.clone())
             .collect()
     }
+
+    /// The drafts of the footnotes, where Word has no text boxes.
+    pub(super) fn footnoted(&self) -> Vec<Range<usize>> {
+        self.footnotes.iter().map(|f| f.drafts.clone()).collect()
+    }
 }
 
 /// What a placed text box is level with: paragraphs as indices into the text
@@ -1346,7 +1351,7 @@ fn places(
 }
 
 /// Whether the document's left-hand pages mirror its right-hand ones.
-fn mirrored(cx: &Cx<'_>) -> bool {
+pub(super) fn mirrored(cx: &Cx<'_>) -> bool {
     let Some(styled) = folio_core::pipeline::step_styled(cx.db, cx.build) else {
         return false;
     };

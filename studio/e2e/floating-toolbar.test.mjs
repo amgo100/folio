@@ -7,7 +7,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { launch, missing } from "./harness.mjs";
+import { launch, missing, steadyBox } from "./harness.mjs";
 
 const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
@@ -121,4 +121,35 @@ test("an image is offered its width and its alt text", { skip }, async () => {
   await dialog.locator("input").fill("wide");
   await dialog.locator("input").press("Enter");
   await window.waitForFunction(() => document.getElementById("status")?.textContent?.includes("is not a width"));
+});
+
+test("a tool pressed while the toolbar is drawn and placed again still has its click (#1880)", { skip }, async () => {
+  const { window, until, state } = studio;
+  const start = (await state()).text;
+  await caretInView("Calculate her speed");
+  await key("spin-up").waitFor();
+  const before = (await boxes()).toolbar;
+  await window.evaluate(() => window.folioStudio.panels.settled());
+  const box = await steadyBox(key("spin-up"));
+  await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await window.mouse.down();
+  // The inspector answers again, which draws the toolbar, and the pages
+  // scroll, which places it, before the button comes up.
+  await window.evaluate(async () => {
+    await window.folioStudio.panels.refreshAround();
+    document.getElementById("semantic").model.changed();
+    document.getElementById("pages").scrollTop += 60;
+    for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+  });
+  assert.deepEqual(await key("spin-up").boundingBox(), box, "the tool stays under the pointer");
+  await window.mouse.up();
+  await until("the part's marks go up", (s) => s.text.includes("#part(marks: 3)[\n    Calculate her speed") && s.laidOut);
+  // Let go, it follows the line again.
+  await window.waitForFunction((top) => {
+    const bar = document.querySelector(".semantic");
+    return !bar.hidden && bar.getBoundingClientRect().top !== top;
+  }, before.top);
+  await window.locator("#editor").focus();
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await until("undo takes them back", (s) => s.text === start && s.laidOut);
 });

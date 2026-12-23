@@ -799,7 +799,8 @@ fn write_boxed_paragraph(
 ) -> Result<(), Error> {
     w.start("w:p", &[]);
     write_paragraph_props(w, paragraph);
-    for inline in &paragraph.content {
+    let alone = super::body::alone_on_lines(&paragraph.content);
+    for (at, inline) in paragraph.content.iter().enumerate() {
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
@@ -825,6 +826,9 @@ fn write_boxed_paragraph(
                 parts.run_logged(mark.text.clone(), mark.provenance);
             }
             Inline::Math(math) => {
+                if alone.contains(&at) {
+                    super::body::write_beside(w, math);
+                }
                 if let Some(text) = super::body::write_math(w, math) {
                     parts.run_logged(text, math.provenance);
                 }
@@ -871,9 +875,12 @@ impl shapes::Host for WordHost<'_, '_> {
         // Lines as tall as their text, which its box holds: at the
         // document's own line height, which may be taller, Word would not
         // show them.
-        paragraph.format.line = Some(LineHeight::AtLeast(20));
+        let line = u32::try_from(label.line / 635).unwrap_or(0).max(20);
+        paragraph.format.line = Some(LineHeight::AtLeast(line));
         paragraph.format.align = match align {
-            shapes::TextAlign::Start => None,
+            // Of a text on several lines, said: the document's own style may
+            // justify them.
+            shapes::TextAlign::Start => label.wraps.then_some(super::styles::Align::Start),
             shapes::TextAlign::Center => Some(super::styles::Align::Center),
             shapes::TextAlign::End => Some(super::styles::Align::End),
         };

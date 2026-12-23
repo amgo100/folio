@@ -119,7 +119,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal4"/>
         <w:ind w:left="690"/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -384,6 +384,23 @@
         <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:spacing w:after="135" w:before="145" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="90" w:right="90"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="808080" w:space="12" w:sz="4" w:val="single"/>
+        <w:left w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+        <w:bottom w:color="808080" w:space="6" w:sz="4" w:val="single"/>
+        <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:spacing w:after="135" w:before="145"/>
       <w:ind w:left="90" w:right="90"/>
       <w:jc w:val="center"/>
     </w:pPr>

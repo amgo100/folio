@@ -65,12 +65,24 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3517"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p/>
         </w:tc>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="452"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="35"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -92,9 +104,16 @@
             <w:tcBorders>
               <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal3"/>
               <w:keepLines/>
               <w:spacing w:line="404" w:lineRule="exact"/>
             </w:pPr>
@@ -103,6 +122,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="1020"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -117,7 +142,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -139,12 +164,24 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3512"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p/>
         </w:tc>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="456"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="34"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -166,9 +203,16 @@
             <w:tcBorders>
               <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal3"/>
               <w:keepLines/>
               <w:spacing w:line="404" w:lineRule="exact"/>
             </w:pPr>
@@ -177,6 +221,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="1020"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -188,7 +238,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
       </w:pPr>
       <w:r>
@@ -197,6 +247,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal5"/>
         <w:keepNext/>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -207,7 +258,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal6"/>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
@@ -240,7 +291,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal7"/>
               <w:keepNext/>
               <w:spacing w:line="404" w:lineRule="exact"/>
             </w:pPr>
@@ -252,15 +303,15 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
+              <w:top w:type="dxa" w:w="65"/>
               <w:left w:type="dxa" w:w="113"/>
-              <w:bottom w:type="dxa" w:w="113"/>
+              <w:bottom w:type="dxa" w:w="48"/>
               <w:right w:type="dxa" w:w="113"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Name the law that gives the force which stops the trolley.</w:t>
@@ -274,7 +325,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -294,6 +345,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3154"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -304,6 +361,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="914"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -318,7 +381,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -338,6 +401,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2212"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -348,9 +417,16 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="956"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal3"/>
               <w:spacing w:line="504" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
@@ -359,7 +435,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The force that stops it in 4.0 s is found the same way.</w:t>
@@ -384,12 +460,24 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="3461"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p/>
         </w:tc>
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="508"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="29"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -411,9 +499,16 @@
             <w:tcBorders>
               <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
             </w:tcBorders>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="50"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal3"/>
               <w:keepLines/>
               <w:spacing w:line="404" w:lineRule="exact"/>
             </w:pPr>
@@ -422,6 +517,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="1020"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="100"/>
+              <w:bottom w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="100"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -527,7 +628,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="200"/>
+      <w:spacing w:before="50"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
@@ -536,7 +637,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120"/>
+      <w:spacing w:after="100" w:before="200"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -545,7 +646,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="80"/>
+      <w:ind w:left="123" w:right="123"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -554,11 +655,30 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="20"/>
+      <w:spacing w:after="120"/>
+      <w:ind w:left="123" w:right="123"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
     <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="80"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100" w:before="20" w:line="354" w:lineRule="auto"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
