@@ -1060,6 +1060,10 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
         vector: math.settings.vector,
         line: None,
         display,
+        // As the DOCX writer has it: the size does not change the text.
+        enlarge: math
+            .display_style()
+            .then_some(folio_ooxml::omml::Enlarge::Word(20)),
         paragraph: display,
         provenance: folio_ooxml::provenance::ProvenanceId(0),
     };

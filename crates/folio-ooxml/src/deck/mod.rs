@@ -1689,7 +1689,7 @@ fn write_math(
     let size = math.style.size.unwrap_or(1800);
     let text = crate::omml::write(w, &math.math, &|w, look| {
         let style = TextStyle {
-            size: Some(size),
+            size: Some(look.size.of(size)),
             italic: Some(look.italic),
             bold: look.bold.then_some(true),
             font: Some(FontRef::Family(MATH_FONT.into())),

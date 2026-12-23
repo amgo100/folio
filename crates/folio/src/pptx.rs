@@ -10858,6 +10858,10 @@ fn omml(
         vector: math.settings.vector,
         line,
         display,
+        // An inline formula in display style (SPEC §8.3, D-1333-3).
+        enlarge: math
+            .display_style()
+            .then_some(folio_ooxml::omml::Enlarge::PowerPoint),
         paragraph: false,
         provenance,
     }
