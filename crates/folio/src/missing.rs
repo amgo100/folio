@@ -124,6 +124,7 @@ impl Missing {
                 true => emu(apart),
                 false => 0,
             },
+            stands: shapes::Stands::Beside,
             provenance: self.id,
         };
         let mut items = vec![Item::Shape(Shape {

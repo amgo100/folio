@@ -60,5 +60,6 @@ disallowed-methods = [
 
 # A computed style keeps what layout derives from it in a cell
 # (`ComputedStyle::derived`), which its hash and equality leave out, so
-# it is a sound key.
-ignore-interior-mutability = ["folio_core::style::ComputedStyle"]
+# it is a sound key. A picture's fallback is made when it is first read and
+# never changed after; its hash and equality are its bytes'.
+ignore-interior-mutability = ["folio_core::style::ComputedStyle", "folio_ooxml::media::Fallback"]

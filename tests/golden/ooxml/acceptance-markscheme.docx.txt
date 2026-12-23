@@ -5127,19 +5127,15 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Heading22"/>
       </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Uniformly accelerated motion</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -5440,19 +5436,15 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Heading2"/>
       </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Forces and work</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -5572,7 +5564,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -5701,19 +5693,15 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Heading2"/>
       </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Electricity</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -5833,7 +5821,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -5963,7 +5951,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -6071,19 +6059,15 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Heading2"/>
       </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:b/>
-          <w:bCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Waves</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -6191,7 +6175,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -6311,7 +6295,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -6567,29 +6551,11 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="88"/>
+      <w:spacing w:after="66" w:before="80" w:line="240" w:lineRule="auto"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
     <w:name w:val="Normal 6"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="66" w:before="80" w:line="240" w:lineRule="auto"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal7" w:type="paragraph">
-    <w:name w:val="Normal 7"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="88" w:before="66"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal8" w:type="paragraph">
-    <w:name w:val="Normal 8"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -6847,6 +6813,30 @@
       <w:bCs/>
       <w:sz w:val="26"/>
       <w:szCs w:val="26"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading22" w:type="paragraph">
+    <w:name w:val="Heading 2 2"/>
+    <w:basedOn w:val="Heading2"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="110"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Heading2" w:type="paragraph">
+    <w:name w:val="heading 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="88" w:before="66"/>
+      <w:outlineLvl w:val="1"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
     </w:rPr>
   </w:style>
   <w:style w:styleId="MarkCode" w:type="character">
@@ -7117,7 +7107,7 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-19275 bytes, sha256 00051b3821f4c595599295b39b3dde8344e08ab67613b3d9bf779e3c8153a0c0
+9631 bytes, sha256 b0cb3f68100f0799b821dcb246f657ba362d849cf1b72ecd2db8ea99fde19cb2
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 27056 bytes, sha256 7717b423c457cdb118923150f12e35462cdcf7533eb9487b97d4630e9605a232
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)

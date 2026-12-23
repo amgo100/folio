@@ -1431,18 +1431,18 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1189 bytes, sha256 845969f303f90bba583f5f5bf07469e491239b678cf8bbd65e4c45224524b04b
+658 bytes, sha256 7dcac7f4107f9390db2d2a4c17e49b6a8c192d8ee24f7074182ae94a64d0e69a
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 769 bytes, sha256 ba7661eca14ca0e22102ed72e2009dbd3aea645de552963639e8497713b530c5
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1438 bytes, sha256 1c8460706ac297a8ecbf238063fdeb44d96ca6afd7501ee90737498dd5358150
+781 bytes, sha256 9a0dd3ecf246bc68339379fcc478ab08c5b0cf355842572d9dd72eb0a3c93f0d
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 905 bytes, sha256 8b66af7c2d4d338d1f6c6ad3f8eb9428e2487c0cc09ced89a920a50e26bc78ac
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1751 bytes, sha256 debf0f07227e5bb1f7ced3f341c41ee08ec6f061960a39905e35b95b115c5bb6
+867 bytes, sha256 708deee349ae2cdaf5dc98446b701c6967a0589c50c8ed3f4398981dec0aaf10
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 577 bytes, sha256 2b8c1fba28aafe4b7d8811fade6eb3a08d0203298153f43bd0196c457de238c8
 == word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1884 bytes, sha256 571a18e61c4bb094303374cc5835e288f66c5a0fefe535b5eaf08e0780559ec9
+901 bytes, sha256 1bce39473bb31ecab1ce712154c6a3ceb3a4cce83324169514eee750d1f7ea3b
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 750 bytes, sha256 ae2a8650d77a9bc045fbc402cc98bdbc37c755dd40a2d68061371362bdf5c763

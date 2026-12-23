@@ -4,8 +4,8 @@
 
 use folio_component::Fragment;
 
-use crate::list::DisplayList;
-use crate::raster::{Fonts, MAX_SIDE, Options, Outlines, RenderError, render};
+use crate::list::{Command, DisplayList, Item};
+use crate::raster::{Fonts, MAX_SIDE, Outlines, RenderError, render_png, size};
 use crate::svg::{Style, write};
 
 /// How [`export`] exports a fragment.
@@ -81,7 +81,7 @@ impl From<RenderError> for ExportError {
 ///
 /// The SVG draws what [`crate::svg`] draws, standalone: each glyph as a
 /// path, no `<use>`, and the alternative text as its `<title>`. The PNG is
-/// what [`render`] draws at `options.dpi`, without a background. Both
+/// what [`render`](crate::render) draws at `options.dpi`, without a background. Both
 /// depend only on the fragment, the fonts' bytes and the options, so the
 /// same drawing gives the same bytes on every platform (SPEC §2.4), and a
 /// writer may keep them by the fragment, which is `Hash`, for as long as
@@ -101,6 +101,68 @@ pub fn export(
     outlines: &mut Outlines,
     options: &ExportOptions,
 ) -> Result<Exported, ExportError> {
+    let (svg, fallback) = export_svg(fragment, alt, fonts, outlines, options)?;
+    Ok(Exported {
+        svg,
+        png: fallback.png(fonts, outlines)?,
+        png_width: fallback.width,
+        png_height: fallback.height,
+        alt: fallback.alt,
+    })
+}
+
+/// The PNG fallback of an exported fragment, not yet drawn
+/// ([`export_svg`]).
+#[derive(Debug, Clone)]
+pub struct Fallback {
+    list: DisplayList,
+    scale: f32,
+    width: u32,
+    height: u32,
+    alt: Option<String>,
+}
+
+impl Fallback {
+    /// How many pixels it has, each of which takes four bytes and more
+    /// while it is drawn.
+    pub fn pixels(&self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+
+    /// Whether it shows an image, which is decoded to draw it: at up to
+    /// four bytes for each of the image's own pixels, however small it is
+    /// drawn, and kept in the [`Outlines`] for the next that shows it.
+    pub fn shows_image(&self) -> bool {
+        let image = |item: &Item| matches!(item.command, Command::Image(_));
+        self.list.items.iter().any(image)
+    }
+
+    /// Draws and compresses the fallback: [`Exported::png`]. `fonts` are
+    /// those the SVG file was written with.
+    ///
+    /// # Errors
+    ///
+    /// When the encoder fails, which it does not for the image drawn here:
+    /// [`export_svg`] has checked its size.
+    pub fn png(&self, fonts: &dyn Fonts, outlines: &mut Outlines) -> Result<Vec<u8>, RenderError> {
+        render_png(&self.list, fonts, outlines, self.scale)
+    }
+}
+
+/// The SVG file of [`export`], and what makes its PNG fallback, which
+/// takes most of an export's time and which a writer may leave to another
+/// thread.
+///
+/// # Errors
+///
+/// As [`export`], a fallback that cannot be drawn among them.
+pub fn export_svg(
+    fragment: &Fragment,
+    alt: Option<&str>,
+    fonts: &dyn Fonts,
+    outlines: &mut Outlines,
+    options: &ExportOptions,
+) -> Result<(Vec<u8>, Fallback), ExportError> {
     let alt = alt.map(str::trim).filter(|alt| !alt.is_empty());
     if alt.is_none() && options.require_alt {
         return Err(ExportError::NoAlt);
@@ -117,25 +179,15 @@ pub fn export(
     // transparent pixel, so that every drawing exports.
     list.width = list.width.max(1.0 / scale);
     list.height = list.height.max(1.0 / scale);
-    let image = render(
-        &list,
-        fonts,
-        outlines,
-        &Options {
-            scale,
-            background: None,
-        },
-    )?;
-    Ok(Exported {
-        svg,
-        // Balanced, not High: a fresh Office export spent most of its
-        // time compressing these fallbacks (D-1033-1); the rasters an SVG
-        // embeds are re-encoded only for WebP and GIF, at High.
-        png: image.png_at(png::Compression::Balanced)?,
-        png_width: image.width,
-        png_height: image.height,
+    let (width, height) = size(&list, scale)?;
+    let fallback = Fallback {
+        list,
+        scale,
+        width,
+        height,
         alt: alt.map(str::to_owned),
-    })
+    };
+    Ok((svg, fallback))
 }
 
 /// The most pixels a fallback has, about: 256 MB of RGBA, the most the
