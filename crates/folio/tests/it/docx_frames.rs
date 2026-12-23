@@ -1309,6 +1309,23 @@ fn a_frame_that_breaks_the_page_stands_at_its_top() {
 }
 
 #[test]
+fn a_frame_of_ruled_lines_in_front_of_a_backdrop_is_reported() {
+    let rules = "render inner { backdrop: path((0%, 0%), (100%, 100%)); \
+                 body: slot(); }\n";
+    let world = world(
+        &format!("{FILLED}{LINES}{rules}"),
+        "#inner[One.\n\n#outer[Yes.]\n\nTwo.]\n",
+    );
+    let (document, _) = compile(&world);
+    assert!(document.contains("inner backdrop"), "{document}");
+    assert!(!document.contains("outer backdrop"), "{document}");
+    assert_eq!(
+        left_out(&world),
+        ["background project.outer", "border project.outer"]
+    );
+}
+
+#[test]
 fn a_frame_of_ruled_lines_in_a_cell_is_reported() {
     let world = world(
         &format!("{FILLED}{LINES}"),

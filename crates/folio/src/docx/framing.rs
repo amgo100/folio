@@ -55,15 +55,22 @@ pub(super) fn ruled(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && cx.over.is_empty()
         && cx.exports.is_none_or(|e| e.get(&block.location).is_none())
         && !super::sections::spans(cx, block)
+        && !on_shapes(cx, block)
         && !super::rounded::boxed_in(cx, block)
+}
+
+/// Whether shapes behind the text of an element around `block`, such as its
+/// backdrop, are placed from layout, which finds no box of `block` in it.
+fn on_shapes(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    (cx.enclosing.iter()).any(|b| !std::ptr::eq(*b, block) && cx.backgrounds.contains(&b.location))
 }
 
 /// Whether shapes behind its text draw the frame of `block`: it holds a
 /// display formula in the body's flow or has ruled lines of its own, starts
 /// and ends with text, a formula or those lines, which take its padding, and
-/// Word's frame would be its own alone. Where they do not, as in a cell, a float or a note, in which Word
-/// anchors no drawing, the frame stays Word's, broken at the formula, with
-/// an export-report entry.
+/// Word's frame would be its own alone. Where they do not, as in a cell, a
+/// float or a note, in which Word anchors no drawing, the frame stays Word's,
+/// broken at the formula, with an export-report entry.
 pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
     if block.part.is_some()
         || block.table.is_some()
@@ -90,6 +97,7 @@ pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && !templated(cx, block)
         && !super::sections::spans(cx, block)
         && !holds_columns(cx, block)
+        && !on_shapes(cx, block)
         && !super::rounded::boxed_in(cx, block)
         && match rules {
             // Its lines are the last in it, and all where it holds nothing.
