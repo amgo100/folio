@@ -397,6 +397,13 @@ fn a_table_in_a_set_is_reported_overfull_in_the_columns_the_page_has() {
     let figure = set("two", &format!("Words.\n\n#figure[\n{grid}\n]"));
     assert_eq!(overfull(&world("", &figure)), 1);
     assert_eq!(overfull(&world(short, &figure)), 0);
+    // Of a page in columns, and of one it goes on to without.
+    let columns = "page { columns: 2; column-gap: 10mm; }\npage.plain { columns: 1; }\n\
+                   section.plain { break-before: page(plain); }\n";
+    assert_eq!(overfull(&world(columns, grid)), 1);
+    assert_eq!(overfull(&world(columns, &set("plain", grid))), 0);
+    let wide_grid = grid.replace("25mm", "55mm");
+    assert_eq!(overfull(&world(columns, &set("plain", &wide_grid))), 1);
     // A set nested in one, and one in a cell.
     assert_eq!(overfull(&world("", &set("two", &two))), 1);
     let cell = format!("#grid(column-tracks: 1fr)[\n#cell[\n{two}\n]\n]\n");

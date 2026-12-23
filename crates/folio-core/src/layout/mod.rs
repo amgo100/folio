@@ -363,16 +363,26 @@ pub(super) struct Extended {
 /// Where a block stands, for [`Extended`].
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum Around {
-    /// In the body's own flow.
-    Body,
+    /// In the body's own flow, whose page opens a layout container for it
+    /// where `columns` (#1120).
+    Body { columns: bool },
     /// In the flow of a layout container.
     Container,
+}
+
+impl Around {
+    /// Whether the page builder sets it in a container's region.
+    fn contained(self) -> bool {
+        self != Self::Body { columns: false }
+    }
 }
 
 impl Extended {
     pub(super) fn of(text: &Text, props: &Properties, containers: &Containers) -> Self {
         let mut out = Self::default();
-        out.add(&text.root, props, containers, false, Around::Body);
+        let columns = containers.on_master(None).is_some();
+        let body = Around::Body { columns };
+        out.add(&text.root, props, containers, false, body);
         out
     }
 
@@ -390,7 +400,7 @@ impl Extended {
         // A float for the page's areas, or outside a container, keeps the
         // body's width.
         if block.float {
-            if around != Around::Container || flow::for_page(block, props) {
+            if !around.contained() || flow::for_page(block, props) {
                 return;
             }
             for child in &block.children {
@@ -400,17 +410,29 @@ impl Extended {
             }
             return;
         }
+        // A block that names its master is on pages of its own.
+        let around = match (
+            around,
+            block.style.value(props, builtin(props, "break-before")),
+        ) {
+            (Around::Body { .. }, Some(Value::Call(name, args))) if name.as_str() == "page" => {
+                let on = |name: &Name| containers.on_master(Some(&name.as_str().into()));
+                let columns = matches!(args.first(), Some(Value::Keyword(k)) if on(k).is_some());
+                Around::Body { columns }
+            }
+            _ => around,
+        };
         let extended = extended
             || matches!(
                 block.style.value(props, builtin(props, "extend")),
                 Some(Value::Keyword(_))
             );
         if block.table.is_some() {
-            if !extended && around != Around::Container {
+            if !extended && !around.contained() {
                 return;
             }
             // What a container inside a cell holds is reported as the body's.
-            let extended = extended && around != Around::Container;
+            let extended = extended && !around.contained();
             self.cell(block, props, containers, extended);
             return;
         }
