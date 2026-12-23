@@ -313,16 +313,16 @@ fn a_line_with_an_inline_formula_stands_on_layouts_baseline() {
 
 #[test]
 fn a_list_item_that_starts_with_a_pill_counts_the_pills_side_once() {
-    let slide = parts(
-        &world("pptx", "#slide[\n- #pill[Higher] first\n]\n"),
-        Target::Pptx,
-        "ppt/slides/slide1.xml",
-    );
+    let world = world("pptx", "#slide[\n- #pill[Higher] first\n]\n");
+    let slide = parts(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    let master = parts(&world, Target::Pptx, "ppt/slideMasters/slideMaster1.xml");
     let content = &slide[slide.find("name=\"Content\"").unwrap()..];
     let text = numbers(content, "<a:off ", "x=\"")[0] + 91_440.0;
-    let start = text
-        + numbers(content, "<a:pPr", "marL=\"")[0]
-        + numbers(content, "<a:pPr", "indent=\"")[0];
+    // The item takes the master's indents (#1896), whose text starts at the
+    // level's margin, its bullet hung back from there.
+    assert!(!content.contains("marL="), "{slide}");
+    let levels = &master[master.find("<p:bodyStyle>").unwrap()..];
+    let start = text + numbers(levels, "<a:lvl1pPr ", "marL=\"")[0];
     let pill = numbers(&slide, "<a:off ", "x=\"")[1];
     // The words' zero-width space, as wide as the pill's side, starts at
     // the pill's left.
