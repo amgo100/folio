@@ -710,7 +710,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="518160" y="297180"/>
-            <a:ext cx="11155680" cy="757891"/>
+            <a:ext cx="11155680" cy="490524"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -748,8 +748,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1009351"/>
-            <a:ext cx="11155680" cy="5551469"/>
+            <a:off x="518160" y="741984"/>
+            <a:ext cx="11155680" cy="5818836"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -770,7 +770,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="38184"/>
+                <a:spcPts val="40184"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -804,8 +804,8 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1373063"/>
-            <a:ext cx="6658477" cy="4521747"/>
+            <a:off x="609600" y="1105697"/>
+            <a:ext cx="7032500" cy="4775745"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -826,9 +826,9 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-134101 bytes, sha256 ad8011a7dfd4392a3b68e8a7a73a6ec4aae3288ad84f6b5e4a0e6fa71d6e9069
+133539 bytes, sha256 3f44049e2fd75a70839bda3c5dbcc57f70a3a3380a60606dedd5632618393684
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-34012 bytes, sha256 99898e7e6b6e343c2e0ce33e4f39a142ba2089843ed48ad4cfc6996964f00155
+33983 bytes, sha256 b1cdd2952ed9a9dfdac2e11c991bb5719e59f014079a2222f00994668b46fc84
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

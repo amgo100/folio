@@ -1,18 +1,18 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 3 page(s)
 page 1 960.00 × 540.00, 4 line(s)
-  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 73.58..323.16
-    box (0.00, 36.00) 864.00 × 293.86 main.fol:1:2 baselines 37.58..287.16
-      box (0.00, 0.00) 864.00 × 293.86 main.fol:3:2 baselines 37.58..287.16
-        box (0.00, 0.00) 864.00 × 293.86 main.fol:4:1 baselines 37.58..287.16
-          box (0.00, 0.00) 864.00 × 54.13 main.fol:4:1 baselines 37.58..37.58 keep penalty 10000
-            text (0.00, 37.58) SourceSerif4-Bold 30.00 w 248.76 17 glyph(s) "Text and an image"
-          box (0.00, 69.13) 864.00 × 40.42 main.fol:6:1 baselines 27.22..27.22
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.08..280.66
+    box (0.00, 0.00) 864.00 × 287.36 main.fol:1:2 baselines 31.08..280.66
+      box (0.00, 0.00) 864.00 × 287.36 main.fol:3:2 baselines 31.08..280.66
+        box (0.00, 0.00) 864.00 × 287.36 main.fol:4:1 baselines 31.08..280.66
+          box (0.00, 0.00) 864.00 × 47.63 main.fol:4:1 baselines 31.08..31.08 keep penalty 10000
+            text (0.00, 31.08) SourceSerif4-Bold 30.00 w 248.76 17 glyph(s) "Text and an image"
+          box (0.00, 62.63) 864.00 × 40.42 main.fol:6:1 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 574.98 64 glyph(s) "A progressive wave transfers energy without transferring matter."
-          box (0.00, 119.55) 864.00 × 130.39 main.fol:8:2 baselines 119.89..119.89
+          box (0.00, 113.05) 864.00 × 130.39 main.fol:8:2 baselines 119.89..119.89
             box (0.00, 6.50) 226.77 × 113.39 main.fol:8:2
               image (0.00, 0.00) 226.77 × 113.39 PNG 5ec2ff3884fea4d9 main.fol:8:2
-          box (0.00, 259.94) 864.00 × 33.92 main.fol:10:1 baselines 27.22..27.22
+          box (0.00, 253.44) 864.00 × 33.92 main.fol:10:1 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 326.48 35 glyph(s) "The graph repeats every wavelength."
 page 2 960.00 × 540.00, 3 line(s)
   box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.08..134.27

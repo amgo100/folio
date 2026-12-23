@@ -1,11 +1,11 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 4 page(s)
 page 1 960.00 × 540.00, 1 line(s)
-  box (96.00, 108.00) 768.00 × 324.00 main.fol:1:2 baselines 87.00..87.00
-    box (0.00, 43.20) 768.00 × 55.86 main.fol:1:2 baselines 43.80..43.80
-      box (0.00, 0.00) 768.00 × 55.86 main.fol:5:1 baselines 43.80..43.80
-        box (0.00, 0.00) 768.00 × 55.86 main.fol:5:1 baselines 43.80..43.80 keep penalty 10000
-          text (0.00, 43.80) SourceSerif4-Bold 36.00 w 187.99 10 glyph(s) "Kinematics"
+  box (96.00, 108.00) 768.00 × 324.00 main.fol:1:2 baselines 37.30..37.30
+    box (0.00, 0.00) 768.00 × 49.36 main.fol:1:2 baselines 37.30..37.30
+      box (0.00, 0.00) 768.00 × 49.36 main.fol:5:1 baselines 37.30..37.30
+        box (0.00, 0.00) 768.00 × 49.36 main.fol:5:1 baselines 37.30..37.30 keep penalty 10000
+          text (0.00, 37.30) SourceSerif4-Bold 36.00 w 187.99 10 glyph(s) "Kinematics"
 page 2 960.00 × 540.00, 4 line(s)
   box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.15..182.43
     box (0.00, 0.00) 864.00 × 189.13 main.fol:1:2 baselines 33.15..182.43

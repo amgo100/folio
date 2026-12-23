@@ -437,7 +437,7 @@ fn lines_cut_by_a_page_in_a_cell_are_reported() {
 #[test]
 fn the_lines_of_a_split_slide_go_with_their_question() {
     // Four questions, whose text alone needs more than its placeholder.
-    let long = "word ".repeat(60);
+    let long = "word ".repeat(70);
     let question = |n: u32| format!("Question {n} {long}\n\n#answer[SECRET]\n\n");
     let text: String = (1..=4).map(question).collect();
     let styles = "doc { slide-overflow: split; }\nanswer { rule-lines: 1; }\n";
@@ -503,7 +503,7 @@ fn a_full_area_keeps_the_lines_of_another() {
 fn a_box_loses_only_its_lines() {
     // Too full to keep its room.
     let styles = "answer { rule-spacing: 10pt; rule-lines: 10; background: #eeeeff; }\n";
-    let text = "= Title\n\nQuestion\n\n#answer[SECRET]\n\n".to_owned() + &"word ".repeat(120);
+    let text = "= Title\n\nQuestion\n\n#answer[SECRET]\n\n".to_owned() + &"word ".repeat(150);
     let of = world(styles, &text);
     let slide = slides(&of).remove(0);
     assert!(drawn(&slide).is_empty(), "{slide}");

@@ -3159,7 +3159,7 @@ struct Input<'a> {
     /// `field(doc.<name>)` prints (D-1331-1).
     doc: &'a [(EcoString, EcoString)],
     /// The deck sections of a deck, which `section-number()` and
-    /// `section-count()` print (#1638).
+    /// `section-count()` print (#1638); `None` for a document of pages.
     deck: Option<&'a super::furniture::DeckSections>,
 }
 
@@ -3791,6 +3791,10 @@ fn build_pages(
                 })
             }
         });
+        // The first slide of a deck starts as the slides after it do, whose
+        // page break drops the space above them (D-1957-1).
+        let drops_start =
+            deck.is_some() && *state == State::START && queue.is_empty() && floats.is_empty();
         let page = PageRequest {
             flow,
             caches,
@@ -3823,7 +3827,7 @@ fn build_pages(
             places_notes: true,
             outer_right: !page_master.inner_right,
             ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
-            drops_start: false,
+            drops_start,
             container_floats: None,
             column_breaks: false,
             until: None,
