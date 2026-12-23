@@ -19,6 +19,19 @@ let studio;
 before(async () => { if (!skip) studio = await launch("acceptance"); });
 after(async () => { await studio?.close(); });
 
+/** Has the window keep every message its status bar shows, in `window.said`. */
+const hear = (window) => window.evaluate(() => {
+  const status = document.getElementById("status");
+  window.hearing?.disconnect();
+  window.said = [];
+  window.hearing = new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) window.said.push(n.textContent);
+  });
+  window.hearing.observe(status, { childList: true });
+});
+/** Waits until a message with `text` was shown, even if another followed it. */
+const heard = (window, text) => window.waitForFunction((t) => window.said.some((m) => m.includes(t)), text);
+
 const entries = () => studio.window.locator("#doc-outline [role=treeitem]");
 
 test("the outline lists the questions and parts and goes to one", { skip }, async () => {
@@ -111,6 +124,7 @@ test("files are listed by kind, made, renamed and deleted", { skip }, async () =
   await window.getByRole("tab", { name: "Files" }).click();
   const tree = window.getByRole("tree", { name: "Project files" });
   await window.waitForFunction(() => document.querySelectorAll("#files .files-item").length > 0);
+  await hear(window);
   const main = tree.getByRole("treeitem", { name: /main\.fol/u });
   assert.match(await main.textContent(), /entry/u);
   assert.ok(await tree.getByRole("treeitem", { name: "Stylesheets" }).count() === 1);
@@ -123,6 +137,7 @@ test("files are listed by kind, made, renamed and deleted", { skip }, async () =
     .some((i) => i.dataset.path === "styles/extra.fsty"));
   await waitFor(() => existsSync(join(root, "styles/extra.fsty")));
   await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "styles/extra.fsty");
+  await heard(window, "Made styles/extra.fsty");
   // Renamed by F2, the source pane following it.
   const extra = tree.locator("[data-path='styles/extra.fsty']");
   await extra.focus();
@@ -131,6 +146,7 @@ test("files are listed by kind, made, renamed and deleted", { skip }, async () =
   await dialog.getByRole("button", { name: "OK" }).click();
   await waitFor(() => existsSync(join(root, "styles/more.fsty")) && !existsSync(join(root, "styles/extra.fsty")));
   await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "styles/more.fsty");
+  await heard(window, "Renamed styles/extra.fsty to styles/more.fsty");
   // Deleted, once confirmed.
   await tree.locator("[data-path='styles/more.fsty']").focus();
   await window.keyboard.press("Delete");
@@ -139,13 +155,74 @@ test("files are listed by kind, made, renamed and deleted", { skip }, async () =
   await window.waitForFunction(() => ![...document.querySelectorAll("#files .files-item")]
     .some((i) => i.dataset.path?.startsWith("styles/m")));
   await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "main.fol");
-  assert.doesNotMatch(await window.locator("#status").textContent(), /removed from disk/u);
+  await heard(window, "Deleted styles/more.fsty.");
+  assert.ok(!await window.evaluate(() => window.said.some((m) => /removed from disk/u.test(m))));
   // The entry file is not deleted.
   await main.focus();
   await window.keyboard.press("Delete");
   await dialog.getByRole("button", { name: "Delete" }).click();
-  await window.waitForFunction(() => document.getElementById("status")?.textContent?.includes("entry file"));
+  await heard(window, "entry file");
   assert.ok(existsSync(join(root, "main.fol")));
+});
+
+test("a step of the Files tab that ends late does not cover a newer message (#1930)", { skip }, async () => {
+  const { window, root } = studio;
+  await window.getByRole("tab", { name: "Files" }).click();
+  const tree = window.getByRole("tree", { name: "Project files" });
+  const dialog = window.locator("#ask");
+  const listed = (path, there) => window.waitForFunction(([p, want]) => want
+    === [...document.querySelectorAll("#files .files-item")].some((i) => i.dataset.path === p), [path, there]);
+  /**
+   * Runs `step`, whose end waits for the list, and has the entry file's
+   * deletion refused before it ends; answers what was said from the refusal on.
+   */
+  const late = async (step) => {
+    await hear(window);
+    await window.evaluate(() => {
+      const { files } = window.folioStudio;
+      window.ended = false;
+      const held = new Promise((r) => { window.release = r; });
+      files.refresh = async (...args) => {
+        delete files.refresh;
+        await held;
+        await files.refresh(...args);
+        // Past the step's own end, which waits for this call.
+        setTimeout(() => { window.ended = true; }, 0);
+      };
+    });
+    await step();
+    await tree.locator("[data-path='main.fol']").focus();
+    await window.keyboard.press("Delete");
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await heard(window, "entry file");
+    await window.evaluate(() => window.release());
+    await window.waitForFunction(() => window.ended);
+    return window.evaluate(() => window.said.slice(window.said.findIndex((m) => m.includes("entry file")) + 1));
+  };
+  const made = await late(async () => {
+    await window.getByRole("button", { name: "+ Stylesheet" }).click();
+    await dialog.locator("input").fill("styles/late.fsty");
+    await dialog.getByRole("button", { name: "OK" }).click();
+    await listed("styles/late.fsty", true);
+  });
+  assert.ok(!made.some((m) => m.startsWith("Made")), made.join("\n"));
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "styles/late.fsty");
+  const renamed = await late(async () => {
+    await tree.locator("[data-path='styles/late.fsty']").focus();
+    await window.keyboard.press("F2");
+    await dialog.locator("input").fill("styles/later.fsty");
+    await dialog.getByRole("button", { name: "OK" }).click();
+    await listed("styles/later.fsty", true);
+  });
+  assert.ok(!renamed.some((m) => m.startsWith("Renamed")), renamed.join("\n"));
+  const deleted = await late(async () => {
+    await tree.locator("[data-path='styles/later.fsty']").focus();
+    await window.keyboard.press("Delete");
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await listed("styles/later.fsty", false);
+  });
+  assert.ok(!deleted.some((m) => m.startsWith("Deleted")), deleted.join("\n"));
+  assert.ok(!existsSync(join(root, "styles/later.fsty")));
 });
 
 test("files made and deleted outside Studio come into the list and leave it", { skip }, async () => {

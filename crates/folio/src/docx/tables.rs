@@ -261,6 +261,28 @@ impl CellLook {
             fill: boxed.background.as_ref().map(paint),
         }
     }
+
+    /// The sides of a cell at `place` where the grid draws a line of its
+    /// own, by top, left, bottom and right: its outer `borders`, or the
+    /// `header_rule` below its `header_rows`. The PDF has both lines there,
+    /// the grid's outside the cell's; Word draws one, and a cell's own
+    /// border would win over the table's (D-1926-1).
+    fn meets(
+        borders: &CellLook,
+        header_rule: Option<Line>,
+        header_rows: usize,
+        (rows, columns): (usize, usize),
+        place: &Place,
+    ) -> [bool; 4] {
+        let (bottom, right) = (place.row + place.rowspan, place.column + place.colspan);
+        let ruled = |row: usize| header_rows > 0 && row == header_rows && header_rule.is_some();
+        [
+            (place.row == 0 && borders.top.is_some()) || ruled(place.row),
+            place.column == 0 && borders.left.is_some(),
+            (bottom >= rows && borders.bottom.is_some()) || ruled(bottom),
+            right >= columns && borders.right.is_some(),
+        ]
+    }
 }
 
 /// Where Word sets the content of a cell or of a block written as one, for
@@ -321,6 +343,8 @@ fn rule(value: &Value) -> Option<Line> {
         };
         match item {
             Value::Length(l) => thickness = *l,
+            // A line that cannot be seen is none, as a border is.
+            Value::Color(c) if c.a == 0 => return None,
             Value::Color(c) => color = Rgb(c.r, c.g, c.b),
             Value::None => return None,
             Value::Keyword(_) | Value::Str(_) => match word {
@@ -492,16 +516,36 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let reaches = |look: &CellLook| {
         look.top.is_some() || look.right.is_some() || look.bottom.is_some() || look.fill.is_some()
     };
+    let meets = |place: &Place| {
+        CellLook::meets(&grid_look, header_rule, header_rows, (rows, columns), place)
+    };
     // The room is the right margin of the last column's cells, so that text
     // breaks where the track ends and the grid's lines go on. Where nothing
     // of the grid's own is drawn there, or lines or a fill of those cells
-    // would be drawn too far, the table ends with its tracks.
+    // would be drawn too far, the table ends with its tracks. A line above
+    // or below such a cell that gives way to the grid's is not drawn.
     let over = reaches(&grid_look) || (header_rows > 0 && header_rule.is_some());
     let padded = room > 0
         && over
-        && !owner.iter().any(|row| match row[columns - 1] {
-            Some(k) => reaches(&cells[k].2),
-            None => reaches(&common),
+        && !owner.iter().enumerate().any(|(r, row)| {
+            let (place, look) = match row[columns - 1] {
+                Some(k) => (cells[k].1, &cells[k].2),
+                None => (
+                    Place {
+                        row: r,
+                        column: columns - 1,
+                        rowspan: 1,
+                        colspan: 1,
+                    },
+                    &common,
+                ),
+            };
+            let [top, _, bottom, _] = meets(&place);
+            reaches(&CellLook {
+                top: look.top.filter(|_| !top),
+                bottom: look.bottom.filter(|_| !bottom),
+                ..look.clone()
+            })
         });
     // What the table's column in Word has beyond the grid's box, such as its
     // borders' width, too: the table is as wide as that column.
@@ -576,13 +620,26 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let mut c = 0;
         while c < columns {
             let Some(k) = owners[c] else {
+                // The rule below the last of several header rows runs below
+                // an empty place too.
+                let mut format = CellFormat::default();
+                if let Some(rule) = header_rule
+                    && header_rows > 1
+                    && r + 1 == header_rows
+                {
+                    format.borders = Some(CellBorders {
+                        bottom: Some(Some(rule)),
+                        ..CellBorders::default()
+                    });
+                    header_rule_direct = true;
+                }
                 row.cells.push(CellDraft {
                     low: false,
                     cap: None,
                     span: 1,
                     merge: RowMerge::None,
                     width: widths[c],
-                    format: CellFormat::default(),
+                    format,
                     content: cx.drafts.len()..cx.drafts.len(),
                 });
                 c += 1;
@@ -597,13 +654,17 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             let mut direct = Vec::new();
             // Only the sides that differ from the look the style gives: the
             // others keep the style's, the table's outer borders and the
-            // header rule among them.
-            let side = |own: Option<Line>, shared: Option<Line>| (own != shared).then_some(own);
+            // header rule among them, also where the cell has a line of its
+            // own beside the grid's.
+            let side = |own: Option<Line>, shared: Option<Line>, meets: bool| {
+                (own != shared && !meets).then_some(own)
+            };
+            let [top, left, bottom, right] = meets(place);
             borders = CellBorders {
-                top: side(cell_look.top, common.top),
-                left: side(cell_look.left, common.left),
-                bottom: side(cell_look.bottom, common.bottom),
-                right: side(cell_look.right, common.right),
+                top: side(cell_look.top, common.top, top),
+                left: side(cell_look.left, common.left, left),
+                bottom: side(cell_look.bottom, common.bottom, bottom),
+                right: side(cell_look.right, common.right, right),
             };
             if borders != CellBorders::default() {
                 direct.push("border");

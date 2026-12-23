@@ -1394,6 +1394,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
             }
         }
     }
+    let cells = cell_ends(paragraphs);
     let mut master: Option<&Option<EcoString>> = None;
     // Each table's spaces before and after, by its mark.
     let mut tables: Vec<(usize, u32, u32)> = Vec::new();
@@ -1468,7 +1469,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         );
         // At a frame's edge, the spaces inside it are the frame's.
         if let Some(frame) = &flow.frame {
-            let (above, below) = inside_frame(flow, frame, i, &ends);
+            let (above, below) = inside_frame(flow, frame, i, &ends, &cells);
             let most = frame.borders.most_space();
             held[i].top = frame.holds.0 && flow.blocks.get(frame.block).is_some_and(first);
             // The blocks from the innermost cell's first to the framed one.
@@ -1551,7 +1552,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
             *space = Some(space.unwrap_or(0).max(after));
         }
     }
-    cell_edges(paragraphs, signatures);
+    cell_edges(paragraphs, signatures, &cells);
     for (used, signature) in paragraphs.iter().zip(signatures.iter_mut()) {
         if used.lowered > 0 {
             let space = &mut signature.paragraph.space_before;
@@ -1565,7 +1566,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     beside_others(paragraphs, signatures, &neighbours);
     let moved = beside_high(paragraphs, signatures, &neighbours, &leading);
     let cut = beside_formulas(paragraphs, signatures, &neighbours, &leading);
-    let (edges, runs) = frame_edges(paragraphs, &ends, &leading);
+    let (edges, runs) = frame_edges(paragraphs, &ends, &cells, &leading);
     for Whole { frame, paragraphs } in &runs {
         // The spaces of its paragraphs hold what one that shapes draw does.
         if frame.borders.behind {
@@ -1605,15 +1606,42 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
 /// The first and last paragraph of each block, by its instance and part.
 type Ends<'a> = HashMap<&'a (Location, Option<Name>), (usize, usize)>;
 
+/// The first and last paragraph (or table) of each Word table cell, by its
+/// number.
+type CellEnds = HashMap<usize, (usize, usize)>;
+
+fn cell_ends(paragraphs: &[ParagraphUse]) -> CellEnds {
+    let mut ends = CellEnds::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        if let Some(flow) = used.flow.as_ref().filter(|f| f.cell != 0) {
+            ends.entry(flow.cell)
+                .and_modify(|(_, last)| *last = i)
+                .or_insert((i, i));
+        }
+    }
+    ends
+}
+
 /// The spaces inside `frame` above and below the paragraph `i` in it: where
 /// it is the framed block's first or last, the greatest of those of the
 /// blocks inside it that it starts or ends, unless they collapse through
-/// its edge.
-fn inside_frame(flow: &Flow, frame: &Framed, i: usize, ends: &Ends<'_>) -> (u32, u32) {
+/// its edge. At the top and foot of a grid's cell there are none, as layout
+/// drops them there inside a box too (#1891).
+fn inside_frame(
+    flow: &Flow,
+    frame: &Framed,
+    i: usize,
+    ends: &Ends<'_>,
+    cells: &CellEnds,
+) -> (u32, u32) {
     let Some(block) = flow.blocks.get(frame.block) else {
         return (0, 0);
     };
     let (first, last) = ends[&block.key];
+    let (starts_cell, ends_cell) = cells
+        .get(&flow.cell)
+        .filter(|_| flow.edges == CellEdges::Dropped)
+        .map_or((false, false), |&(first, last)| (first == i, last == i));
     let inside = || flow.blocks.iter().skip(frame.block + 1);
     let above = inside()
         .filter(|b| ends[&b.key].0 == i)
@@ -1622,11 +1650,11 @@ fn inside_frame(flow: &Flow, frame: &Framed, i: usize, ends: &Ends<'_>) -> (u32,
         .filter(|b| ends[&b.key].1 == i)
         .map(|b| b.space_after);
     (
-        match frame.holds.0 && first == i {
+        match frame.holds.0 && first == i && !starts_cell {
             true => above.max().unwrap_or(0),
             false => 0,
         },
-        match frame.holds.1 && last == i {
+        match frame.holds.1 && last == i && !ends_cell {
             true => below.max().unwrap_or(0),
             false => 0,
         },
@@ -1641,6 +1669,7 @@ fn inside_frame(flow: &Flow, frame: &Framed, i: usize, ends: &Ends<'_>) -> (u32,
 fn frame_edges(
     paragraphs: &[ParagraphUse],
     ends: &Ends<'_>,
+    cells: &CellEnds,
     leading: &[Leading],
 ) -> (Vec<FrameEdges>, Vec<Whole>) {
     /// Consecutive paragraphs in the frame of one block.
@@ -1683,7 +1712,7 @@ fn frame_edges(
             }
         };
         *last = Some(at);
-        let (above, below) = inside_frame(flow, frame, i, ends);
+        let (above, below) = inside_frame(flow, frame, i, ends, cells);
         let run = &mut runs[at];
         run.paragraphs.push(i);
         run.edges.above = run.edges.above.max(above);
@@ -2282,16 +2311,7 @@ fn beside_shapes(
 /// Folio's layout has them ([`CellEdges`]): none at the top and foot of a
 /// grid's cell, and the space between a template's header and its body
 /// the greater of the two that meet there, not their sum.
-fn cell_edges(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
-    // The first and last paragraph (or table) of each cell.
-    let mut ends: HashMap<usize, (usize, usize)> = HashMap::new();
-    for (i, used) in paragraphs.iter().enumerate() {
-        if let Some(flow) = used.flow.as_ref().filter(|f| f.cell != 0) {
-            ends.entry(flow.cell)
-                .and_modify(|(_, last)| *last = i)
-                .or_insert((i, i));
-        }
-    }
+fn cell_edges(paragraphs: &[ParagraphUse], signatures: &mut [Signature], ends: &CellEnds) {
     let mut cells: Vec<(usize, usize)> = ends.values().copied().collect();
     cells.sort_unstable();
     for (first, last) in cells {
