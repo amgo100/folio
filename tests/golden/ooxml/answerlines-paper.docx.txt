@@ -117,7 +117,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -204,7 +204,7 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="510" w:lineRule="exact"/>
-        <w:ind w:left="130" w:right="130"/>
+        <w:ind w:left="123"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -347,7 +347,7 @@
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="387" w:lineRule="exact"/>
-        <w:ind w:left="130" w:right="131"/>
+        <w:ind w:left="123" w:right="124"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -409,7 +409,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -453,7 +453,7 @@
         <w:keepNext w:val="0"/>
         <w:keepLines w:val="0"/>
         <w:pageBreakBefore w:val="0"/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:spacing w:after="0" w:before="180" w:line="20" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -674,6 +674,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="165"/>
+      <w:ind w:left="123" w:right="123"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -683,6 +684,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="250"/>
+      <w:ind w:left="123" w:right="123"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">

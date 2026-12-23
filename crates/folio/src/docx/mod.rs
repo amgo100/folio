@@ -221,6 +221,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         reported_boxes: HashSet::new(),
         furniture_looks: Vec::new(),
         width: sections::body_width(styled),
+        shifts: HashMap::new(),
         direct: Vec::new(),
         place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
@@ -247,7 +248,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .collect(),
         lined: Default::default(),
         shifted: Default::default(),
-        set_in: Vec::new(),
+        apart: Vec::new(),
         displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
@@ -310,7 +311,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
     // Paragraphs' own indents in framed styles, inset by the frame.
-    templates::inset_direct_indents(&mut docx);
+    templates::inset_direct_indents(&mut docx, &cx.shifts);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -616,15 +617,18 @@ struct Cx<'a> {
     one_column: OneColumn<'a>,
     /// What Word cannot express, for the export report.
     omitted: Vec<folio_ooxml::docx::Omitted>,
-    /// The inline boxes whose dropped padding or border is reported.
+    /// The boxes whose dropped padding or border is reported.
     reported_boxes: HashSet<(Span, Location)>,
     /// The looks of headers and footers given a style so far.
     furniture_looks: sections::Looks,
     /// The width between the margins, as layout has it.
     width: folio_component::Abs,
+    /// How much further in from the end than its frame's side each style
+    /// stands that does, by its id ([`styles::Made::shifts`]).
+    shifts: HashMap<String, i32>,
     /// What is formatted directly, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
-    /// Where the blocks being written stand in lists.
+    /// Where the blocks being written stand in what is around them.
     place: numbering::Place,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's
@@ -671,10 +675,9 @@ struct Cx<'a> {
     /// The names of the Word template's paragraph styles, in lower case,
     /// which stand for Folio's of the same name.
     template_styles: HashSet<String>,
-    /// The ruled lines, by their drafts, with how far a frame around them that
-    /// shapes draw sets them in at the start and the end, every other one a
-    /// little further ([`styles::SHIFT`]).
-    set_in: Vec<(usize, (i32, i32))>,
+    /// The drafts of the ruled lines that end a little earlier than those
+    /// beside them ([`styles::SHIFT`]).
+    apart: Vec<usize>,
     /// Whether the last ruled line of each story so far ends that much
     /// earlier.
     shifted: HashMap<styles::Story, bool>,

@@ -1,0 +1,13 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/insets.fsty"]
+
+# What Word sets by its own rules: list items that hold only a formula,
+# each a table row beside its number (D-1750-1), numbers wider than the
+# gutter they hang in (D-1751-1), and padding outside lists and frames, as
+# indents of the paragraphs' styles (D-1752-1).
+[variants.notes]
+targets = ["pdf", "docx"]

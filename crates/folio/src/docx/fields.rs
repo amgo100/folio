@@ -780,12 +780,14 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     };
     let provenance = cx.id(block.span, block.location);
     let last = entries.len() - 1;
+    let sides = cx.place.sides(false);
     // The page numbers' tab stop, at the end of the text: in a table's
     // cell, the cell's width, as Word measures tab stops from the margin.
     let tab = cx
         .page
         .text_width()
         .min(super::styles::twips(cx.width))
+        .saturating_sub(u32::try_from(sides.1).unwrap_or(0))
         .max(1);
     let first_draft = cx.drafts.len();
     // The entries' styles are Word's for them, in the outline's look, among
@@ -797,6 +799,8 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         align: super::styles::paragraph_format(cx.props, &block.style).align,
         line: Some(super::styles::line_height(cx.props, &block.style, cx.faces).at_least()),
         first_line: super::styles::first_line(cx.props, &block.style),
+        indent_start: Some(sides.0),
+        indent_end: Some(sides.1),
         ..ParagraphFormat::default()
     };
     for (k, entry) in entries.iter().enumerate() {
