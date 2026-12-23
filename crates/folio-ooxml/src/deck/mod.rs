@@ -472,6 +472,9 @@ pub enum TableCell {
         /// How far below its top its text starts, in EMU (`marT`), where
         /// not as far as PowerPoint's own inset.
         top: Option<i64>,
+        /// How far in from its left edge its text starts, in EMU (`marL`),
+        /// likewise.
+        left: Option<i64>,
         /// How far in from its right edge its text ends, in EMU (`marR`),
         /// likewise.
         right: Option<i64>,
@@ -1704,7 +1707,11 @@ fn write_math(
         let style = TextStyle {
             size: Some(look.size.of(size)),
             italic: Some(look.italic),
-            bold: look.bold.then_some(true),
+            // Bold text around it makes no symbol bold.
+            bold: match look.bold {
+                true => Some(true),
+                false => math.style.bold.filter(|bold| !bold),
+            },
             font: Some(FontRef::Family(MATH_FONT.into())),
             ..math.style.clone()
         };
@@ -3668,6 +3675,7 @@ impl Deck {
                     colspan: 1,
                     rowspan: 1,
                     top: None,
+                    left: None,
                     right: None,
                 });
                 let (body, attrs) = match &cell {
@@ -3708,11 +3716,13 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let (top, right) = match &cell {
-                    TableCell::Cell { top, right, .. } => (*top, *right),
-                    TableCell::Covered { .. } => (None, None),
+                let (top, left, right) = match &cell {
+                    TableCell::Cell {
+                        top, left, right, ..
+                    } => (*top, *left, *right),
+                    TableCell::Covered { .. } => (None, None, None),
                 };
-                let margins: Vec<(&str, String)> = [("marR", right), ("marT", top)]
+                let margins: Vec<(&str, String)> = [("marL", left), ("marR", right), ("marT", top)]
                     .into_iter()
                     .filter_map(|(name, by)| Some((name, by?.max(0).to_string())))
                     .collect();
