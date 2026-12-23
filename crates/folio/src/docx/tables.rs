@@ -174,6 +174,9 @@ struct TableDraft {
     /// The first draft of the line that closes its template, which its last
     /// cell takes in after its own content ([`take_closing`]).
     closing: Option<usize>,
+    /// How wide a grid's place is, and whether the padding of the blocks
+    /// around it sets that in.
+    place: Option<(u32, bool)>,
     /// Whether it keeps with what follows it (`keep-with-next`), as Word
     /// keeps a table: every paragraph in its rows kept with the next, and
     /// its rows whole (#1116).
@@ -729,6 +732,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         rows: rows_out,
         end: cx.drafts.len(),
         closing: None,
+        place: Some((twips(inside), at + beside > Abs::zero())),
         keep_next,
     });
 }
@@ -1363,6 +1367,7 @@ pub(super) fn formula_item<'a>(
         }],
         end: cx.drafts.len(),
         closing: None,
+        place: None,
         keep_next,
     });
     true
@@ -1509,8 +1514,9 @@ fn blocks(
             columns: draft.columns,
             rows,
         }));
-        if let Some(below) = below {
+        if let Some((below, kept)) = below {
             let mut parting = super::body::low(false);
+            parting.format.keep_next = Some(kept);
             let line = parting.format.line_exact.unwrap_or(0);
             parting.format.space_before = Some(below.saturating_sub(line));
             out.push(Block::Paragraph(parting));
@@ -1523,8 +1529,13 @@ fn blocks(
 /// Puts the line that closes a table's template after the `content` of its
 /// last cell, whose last paragraph, or the last row of a table there, is
 /// kept with it, and returns the space below the line, which moves below
-/// the table: in the cell, Word would want room for it on the page.
-fn close(content: &mut Vec<Block>, mut closing: Vec<Block>, styles: &[ParagraphStyle]) -> u32 {
+/// the table, as in the cell Word would want room for it on the page, and
+/// whether the line keeps with what follows it.
+fn close(
+    content: &mut Vec<Block>,
+    mut closing: Vec<Block>,
+    styles: &[ParagraphStyle],
+) -> (u32, bool) {
     match content.last_mut() {
         Some(Block::Paragraph(paragraph)) => paragraph.format.keep_next = Some(true),
         Some(Block::Table(table)) => {
@@ -1541,42 +1552,56 @@ fn close(content: &mut Vec<Block>, mut closing: Vec<Block>, styles: &[ParagraphS
         }
         _ => {}
     }
-    let mut below = 0;
+    let (mut below, mut kept) = (0, false);
     if let Some(Block::Paragraph(last)) = closing.last_mut() {
+        kept = super::body::in_effect(last, styles, |f| f.keep_next) == Some(true);
         below = super::body::space_after(last, styles);
         last.format.space_after = Some(0);
     }
     content.extend(closing);
-    below
+    (below, kept)
 }
 
-/// Has the empty paragraph below a table take no room at the end of a page
-/// the document ends itself: where the table fills the page, Word would set
-/// the paragraph on a page of its own (#1923). Before a block that starts a
-/// page, it starts the page in its place. `ends` are the places in the body
-/// where a section on a new page starts, and its end.
-pub(super) fn end_pages(body: &mut [Block], ends: &[usize], styles: &[ParagraphStyle]) {
+/// Settles the empty paragraph below a table that took its template's last
+/// line in ([`take_closing`]) with what follows it. Its space and that above
+/// the next paragraph are one, the greater of the two, as they were below the
+/// line. At the end of a page the document ends itself, it takes no room:
+/// where the table fills the page, Word would set it on a page of its own.
+/// Before a block that starts a page, it starts the page in its place. `ends`
+/// are the places in the body where a section on a new page starts, and its
+/// end.
+pub(super) fn settle_partings(body: &mut [Block], ends: &[usize], styles: &[ParagraphStyle]) {
+    let low = super::body::low(false).format.line_exact;
+    let is_low = |p: &folio_ooxml::docx::Paragraph| {
+        p.format.line_exact == low && p.format.page_break_before == Some(false)
+    };
     for at in 1..body.len() {
+        // Past the paragraphs that only anchor floats.
+        let past = body[at + 1..].iter().take_while(|b| {
+            matches!(b, Block::Paragraph(p) if is_low(p)
+                && p.content.iter().all(|i| matches!(i, Inline::Anchored(_))))
+        });
+        let ends_page = ends.contains(&(at + 1 + past.count()));
         let (before, rest) = body.split_at_mut(at);
         let (Some(Block::Table(_)), [Block::Paragraph(parting), rest @ ..]) = (before.last(), rest)
         else {
             continue;
         };
-        let low = super::body::low(false).format.line_exact;
-        if !parting.content.is_empty()
-            || parting.format.line_exact != low
-            || parting.format.page_break_before != Some(false)
-        {
+        if !parting.content.is_empty() || !is_low(parting) {
             continue;
         }
-        if ends.contains(&(at + 1)) {
+        if ends_page {
             parting.format.space_before = Some(0);
-        } else if let Some(Block::Paragraph(next)) = rest.first_mut()
-            && super::body::in_effect(next, styles, |f| f.page_break_before) == Some(true)
-        {
-            parting.format.space_before = Some(0);
-            parting.format.page_break_before = Some(true);
-            next.format.page_break_before = Some(false);
+        } else if let Some(Block::Paragraph(next)) = rest.first_mut() {
+            let breaks = super::body::in_effect(next, styles, |f| f.page_break_before);
+            if breaks == Some(true) {
+                parting.format.space_before = Some(0);
+                parting.format.page_break_before = Some(true);
+                next.format.page_break_before = Some(false);
+            } else if let Some(space) = &mut parting.format.space_before {
+                let next = super::body::in_effect(next, styles, |f| f.space_before);
+                *space = space.saturating_sub(next.unwrap_or(0));
+            }
         }
     }
 }
@@ -2083,7 +2108,8 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
 /// `closing` is the block written from the draft `first` on, and `before`
 /// the one before it. Only where the line stands in the cell where it stands
 /// below the grid: set at the end, without a box of its own, and the grid
-/// without lines or a fill, its last cell at its end. In a grid whose rows
+/// without lines or a fill, as wide as its place, its last cell at least half
+/// of that. In a grid whose rows
 /// have set heights, the line stays below.
 pub(super) fn take_closing(cx: &mut Cx<'_>, before: &TextBlock, closing: &TextBlock, first: usize) {
     fn grid(block: &TextBlock) -> Option<&TextBlock> {
@@ -2142,8 +2168,21 @@ pub(super) fn take_closing(cx: &mut Cx<'_>, before: &TextBlock, closing: &TextBl
     if !breaks || !open || table.look.borders != TableBorders::default() {
         return;
     }
+    let wide: u32 = table.columns.iter().sum();
+    let last = row.cells.last().map_or(0, |cell| cell.width);
+    let Some((place, inset)) = table.place else {
+        return;
+    };
+    if wide + 2 < place || last * 2 < place {
+        return;
+    }
     table.closing = Some(first);
     table.end = first + 1;
+    // The table stands inside the padding of the blocks around it already.
+    if inset {
+        cx.drafts[first].format.indent_start = Some(0);
+        cx.drafts[first].format.indent_end = Some(0);
+    }
     let id = cx.id(closing.span, closing.location);
     cx.report_direct(
         "keep-with-next",
@@ -2655,6 +2694,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         rows,
         end: cx.drafts.len(),
         closing: None,
+        place: None,
         keep_next: false,
     });
 }

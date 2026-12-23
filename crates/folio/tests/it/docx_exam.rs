@@ -832,7 +832,9 @@ fn a_question_s_total_ends_its_table_and_keeps_with_its_last_lines() {
             assert!(rest.starts_with("</w:tc></w:tr></w:tbl><w:p>"), "{variant}");
             let below = all[at + 1];
             assert_eq!(text_of(below), "");
-            assert!(!below.contains("w:before=\"0\""), "{below}");
+            // The last one's is part of the space above the heading after it.
+            let none = below.contains("w:before=\"0\"");
+            assert_eq!(none, totals == 7, "{below}");
             assert!(!below.contains("<w:keepNext/>"), "{below}");
         }
         assert_eq!(totals, 7, "{variant}");
@@ -904,5 +906,71 @@ fn nothing_below_a_question_s_table_fills_a_page_of_its_own() {
     assert!(
         heading.contains("<w:pageBreakBefore w:val=\"0\"/>"),
         "{heading}"
+    );
+}
+
+/// The exam's document for a source and a stylesheet of its own.
+fn styled_exam(source: &str, sheet: &str) -> Built {
+    let mut world = project("acceptance");
+    world.set_source("main.fol", source).unwrap();
+    world.set_source("styles/paper.fsty", sheet).unwrap();
+    build(&world, "exam")
+}
+
+#[test]
+fn a_total_stays_below_a_grid_whose_last_column_is_not_the_text_s() {
+    // #1923: in a narrow last column, or a table that ends before the
+    // text does, the total would not stand at the right margin.
+    for grid in [
+        "grid(strong(counter()), slot(), strong(field(marks)), columns: 8mm 1fr 10mm)",
+        "grid(strong(counter()), slot(), columns: 8mm 60mm)",
+    ] {
+        let sheet = format!(
+            "render question {{ body: stack({grid}) box(\"Total \" field(total)) if field(total); }}"
+        );
+        let built = styled_exam("#question(marks: 2)[One.]\n", &sheet);
+        let document = built.document();
+        let table = document.find("</w:tbl>").unwrap();
+        assert!(document.find("Total ").unwrap() > table, "{document}");
+    }
+}
+
+#[test]
+fn a_total_keeps_its_spacing_keep_and_place_in_the_table() {
+    // #1923: the space below the total and that above what follows are
+    // one, the greater of the two, as between two paragraphs.
+    let source = "#question(marks: 2)[One.]\n\nAfter.\n";
+    let below = |built: &Built| -> String {
+        let (_, below) = built.document().split_once("</w:tbl>").unwrap();
+        below.split("</w:p>").next().unwrap().to_owned()
+    };
+    let built = styled_exam(source, "paragraph { space-before: 20pt; }");
+    assert!(
+        below(&built).contains("w:before=\"0\""),
+        "{}",
+        below(&built)
+    );
+    let built = styled_exam(
+        source,
+        "question { space-after: 30pt; } paragraph { space-before: 0pt; }",
+    );
+    assert!(
+        below(&built).contains("w:before=\"580\""),
+        "{}",
+        below(&built)
+    );
+    // A question kept with what follows it.
+    let built = styled_exam(source, "question { keep-with-next: true; }");
+    assert!(below(&built).contains("<w:keepNext/>"), "{}", below(&built));
+    // The table stands inside the question's padding, and the total with it.
+    let built = styled_exam(source, "question { background: #ddeeff; padding: 10pt; }");
+    let all = paragraphs(built.document());
+    let total = all
+        .iter()
+        .find(|p| text_of(p).starts_with("(Total"))
+        .unwrap();
+    assert!(
+        total.contains("<w:ind w:left=\"0\" w:right=\"0\""),
+        "{total}"
     );
 }

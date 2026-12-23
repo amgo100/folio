@@ -34,7 +34,7 @@ fn pages_with_their_caret_map() {
             .any(|(_, glyphs)| !glyphs.is_empty())
     );
 
-    let caret = &pages.caret;
+    let caret = &pages.caret();
     assert_eq!(caret["paths"], serde_json::json!(["main.fol"]));
     let offsets: Vec<u64> = caret["stops"]
         .as_array()
@@ -45,6 +45,18 @@ fn pages_with_their_caret_map() {
     // `Title`'s first letter, and the end of `force`.
     assert!(offsets.contains(&2));
     assert!(offsets.contains(&(9 + "A field of force".len() as u64)));
+
+    // The same map asked for by page, with the pages it is of.
+    let answer = pages.caret_pages(&folio::caret::CaretRequest {
+        file: Some("main.fol".into()),
+        ..Default::default()
+    });
+    let mut answer: serde_json::Value = serde_json::from_str(&answer).expect("JSON");
+    let of = answer.as_object_mut().expect("an object").remove("pages");
+    assert_eq!(of, Some(serde_json::json!([0])));
+    // Read back as the answer was: reading a number may round it.
+    let whole: serde_json::Value = serde_json::from_str(&caret.to_string()).expect("JSON");
+    assert!(answer == whole);
 
     // The glyphs the lists name are rasterised.
     let font = list
@@ -105,7 +117,7 @@ fn handles_and_marks_over_the_pages() {
     let (width, height) = pages.sizes[0];
 
     // A click in the first paragraph's line makes it the active block.
-    let caret = &pages.caret;
+    let caret = &pages.caret();
     let stop = caret["stops"]
         .as_array()
         .expect("stops")

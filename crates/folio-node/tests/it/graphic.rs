@@ -120,6 +120,37 @@ fn the_free_body_diagram_dragged_through_the_host() {
     assert_eq!(editing.text("main.fol").unwrap(), FBD);
 }
 
+/// The own centre and baseline (API 0.2.54, #965).
+#[test]
+fn the_own_points_set_through_the_host() {
+    let mut host = Host::new(MANIFEST, None).unwrap();
+    host.set_source("main.fsty", "").unwrap();
+    host.set_source("main.fol", FBD).unwrap();
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let read = |host: &Host| host.graphic("pdf", None, "main.fol", 3).unwrap();
+    assert_eq!(read(&host)["center"]["written"], false);
+    for edit in [
+        json!({"op": "setCenter", "draw": {"start": 1, "end": 1}, "x": 1.5, "y": 0}),
+        json!({"op": "setBaseline", "draw": {"start": 1, "end": 1}, "y": 0.5}),
+    ] {
+        editing
+            .graphic_edit(&mut host, "main.fol", "Move", None, &op(edit))
+            .unwrap();
+    }
+    let g = read(&host);
+    assert_eq!(g["center"]["at"], json!([1.5, 0.0]));
+    assert_eq!(g["center"]["written"], true);
+    assert_eq!(g["baseline"]["at"][1], 0.5);
+    assert_eq!(g["baseline"]["draggable"], true);
+    assert!(
+        editing
+            .text("main.fol")
+            .unwrap()
+            .starts_with("#draw(unit: 1cm, center: (1.5, 0), baseline: 0.5)[")
+    );
+}
+
 #[test]
 fn a_drawing_is_read_on_the_pages_of_each_version() {
     let versions = ["A", "B", "C", "D"];

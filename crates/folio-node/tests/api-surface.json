@@ -1,5 +1,5 @@
 {
-  "api": "0.2.52",
+  "api": "0.2.54",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -55,6 +55,7 @@
     "Pages": [
       "blockAt",
       "caret",
+      "caretPages",
       "element",
       "elementOf",
       "figure",

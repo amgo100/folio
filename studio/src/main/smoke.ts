@@ -662,6 +662,18 @@ async function run(): Promise<void> {
       const s = (await state(window))!;
       return s.text !== boxed && s.text?.includes("#shape") === false && s.laidOut;
     }, 30_000), "Delete takes the selected part away");
+    // Its own baseline (#965): the toolbar's Baseline, a click at the arrow's height.
+    await page(window, `(async () => { ${pointer}
+      const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
+      const tail = g.parts.find((p) => p.element === "arrow").points[0].page;
+      document.querySelector('.drawing-tools button[data-tool="baseline"]').click();
+      send("pointerdown", g.page, tail.x, tail.y);
+      send("pointerup", g.page, tail.x, tail.y);
+    })()`);
+    check(await until("the baseline is written", async () => {
+      const s = (await state(window))!;
+      return s.text?.includes("#draw(unit: 1cm, baseline: 0)[") === true && s.laidOut;
+    }, 30_000), "a click with the Baseline tool writes the drawing's baseline");
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
     check(await page<boolean>(window, "window.folioStudio.drawing?.open === false"), "Escape closes the drawing");
@@ -681,8 +693,10 @@ async function run(): Promise<void> {
     const s = (await state(window))!;
     return s.text === before + formula && s.laidOut;
   }, 30_000), "a formula added to the source is laid out");
-  const glyph = await page<{ page: number; x: number; y: number } | null>(window, `(() => {
+  const glyph = await page<{ page: number; x: number; y: number } | null>(window, `(async () => {
     const studio = window.folioStudio;
+    // The formula may stand on a page out of view.
+    await studio.session.showRange("main.fol", ${formulaAt}, ${formulaAt + Buffer.byteLength(formula)});
     const map = studio.session.caretMap;
     const file = map.paths.indexOf("main.fol");
     const s = map.segments.find((s) => s.file === file && s.start >= ${formulaAt + Buffer.byteLength("\nThe sum $")}

@@ -15,7 +15,7 @@
 
 import { Connection } from "@folio/client";
 import {
-  type BlockDrop, byteLength, type Chosen, type NoteCaret, type NoteRect, type TableColumns, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+  type BlockDrop, byteLength, type Chosen, type NoteCaret, type NoteRect, type TableColumns, type FloatTarget, type StyleChange as FloatChange, type CaretData, type CaretPages, type CaretRequest, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
@@ -173,6 +173,8 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
+  /** The caret maps of the pages the window needs, of the pages laid out last (#1906). */
+  carets(request: CaretRequest, token?: number) { return this.call<CaretPages | null>("carets", request, token); }
   /** The caret stops of the page the typing fast path set for the last edit. */
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
   // Block handles over the pages laid out last (#150).

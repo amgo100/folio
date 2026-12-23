@@ -216,6 +216,20 @@ struct BoxEntry {
     size: Size,
 }
 
+/// The files the pages show, as they were when the index was made.
+impl Files for Index {
+    fn path(&self, id: FileId) -> Option<EcoString> {
+        self.paths
+            .iter()
+            .find(|(_, file)| **file == id)
+            .map(|(path, _)| path.clone())
+    }
+
+    fn source(&self, id: FileId) -> Option<Source> {
+        self.sources.get(&id).cloned()
+    }
+}
+
 impl Index {
     /// Indexes what the pages show, against the files they were made from.
     pub fn new(files: &dyn Files, pages: &[&Fragment]) -> Self {
@@ -340,6 +354,41 @@ impl Index {
             true
         });
         index
+    }
+
+    /// How many files the pages name.
+    pub(crate) fn files(&self) -> usize {
+        self.sources.len()
+    }
+
+    /// Where the pages may show text of the file at `path`: each page with
+    /// the bytes of a node whose text it shows, or of an empty table cell.
+    /// A node may come several times, and boxes that are no cell may be
+    /// among them.
+    pub(crate) fn shown<'a>(
+        &'a self,
+        path: &str,
+    ) -> impl Iterator<Item = (usize, Range<usize>)> + 'a {
+        let file = self.paths.get(path).copied();
+        let text = file
+            .and_then(|file| self.sources.get(&file))
+            .map_or("", |source| source.text());
+        let glyphs = self
+            .glyphs
+            .iter()
+            .filter(move |g| Some(g.file) == file)
+            .map(|g| (g.page, g.whole.clone()));
+        // An empty cell is a pipe row's blank or the call `cell`.
+        let cells = self
+            .boxes
+            .iter()
+            .filter(move |b| Some(b.file) == file)
+            .filter(move |b| {
+                text.get(b.whole.clone())
+                    .is_some_and(|t| t.starts_with("cell") || t.trim().is_empty())
+            })
+            .map(|b| (b.page, b.whole.clone()));
+        glyphs.chain(cells)
     }
 
     /// The parts of the pages that show the bytes `bytes` of the file at

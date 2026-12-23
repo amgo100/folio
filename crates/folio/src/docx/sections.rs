@@ -1013,7 +1013,7 @@ pub(super) fn finish(
         .map(|s| s.from)
         .chain([end])
         .collect();
-    super::tables::end_pages(body, &ends, styles);
+    super::tables::settle_partings(body, &ends, styles);
     sections
 }
 
