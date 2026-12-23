@@ -94,7 +94,7 @@
               <w:tabs>
                 <w:tab w:pos="6236" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Show that its speed is about </w:t>
@@ -119,7 +119,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer2"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:rPr>
@@ -132,13 +132,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -192,7 +193,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>
@@ -296,13 +297,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -354,7 +356,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>
@@ -432,13 +434,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -490,7 +493,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>
@@ -551,7 +554,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer6"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:rPr>
@@ -564,13 +567,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -622,7 +626,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>
@@ -747,13 +751,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -805,7 +810,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>
@@ -865,7 +870,7 @@
               <w:tabs>
                 <w:tab w:pos="6236" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Give two reasons why the measured speed is lower.</w:t>
@@ -878,7 +883,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer2"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:rPr>
@@ -891,13 +896,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -938,7 +944,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>
@@ -984,13 +990,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -1031,7 +1038,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>
@@ -1080,13 +1087,14 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="point"/>
-              <w:tblW w:type="dxa" w:w="6237"/>
+              <w:tblW w:type="dxa" w:w="5726"/>
+              <w:tblInd w:type="dxa" w:w="510"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="624"/>
               <w:gridCol w:w="1020"/>
-              <w:gridCol w:w="4139"/>
+              <w:gridCol w:w="3628"/>
               <w:gridCol w:w="454"/>
             </w:tblGrid>
             <w:tr>
@@ -1131,7 +1139,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="4139"/>
+                  <w:tcW w:type="dxa" w:w="3628"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="0"/>

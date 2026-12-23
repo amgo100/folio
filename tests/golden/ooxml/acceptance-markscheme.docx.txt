@@ -238,7 +238,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate her speed at the end of the acceleration.</w:t>
@@ -257,7 +257,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -389,7 +389,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Show that she travels about </w:t>
@@ -408,7 +408,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer2"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -578,7 +578,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="MarkerNote2"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Or </w:t>
@@ -665,7 +665,7 @@
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The combined mass of the cyclist and her bicycle is </w:t>
@@ -722,7 +722,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
@@ -735,7 +735,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="870"/>
+              <w:ind w:left="1170"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Force and acceleration have direction as well as size, and the acceleration is in the direction of the resultant force. </w:t>
@@ -759,7 +759,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
@@ -773,7 +773,7 @@
             <w:pPr>
               <w:pStyle w:val="Answer3"/>
               <w:keepNext/>
-              <w:ind w:left="870"/>
+              <w:ind w:left="1170"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -966,7 +966,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
@@ -979,7 +979,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Horizontal: </w:t>
@@ -1163,7 +1163,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Show that the ball is in the air for about </w:t>
@@ -1182,7 +1182,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer4"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The ball lands when its vertical displacement is zero: </w:t>
@@ -1332,7 +1332,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
@@ -1345,7 +1345,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer5"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -1407,7 +1407,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="MarkerNote"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Allow an error carried forward from (a) and (b).</w:t>
@@ -1423,7 +1423,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
@@ -1437,7 +1437,7 @@
             <w:pPr>
               <w:pStyle w:val="Answer3"/>
               <w:keepNext/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The distance would be smaller. </w:t>
@@ -1712,7 +1712,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
@@ -1725,7 +1725,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The sledge moves at a constant velocity, so its acceleration is zero, and by Newton’s second law so is the resultant force. </w:t>
@@ -1749,7 +1749,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the frictional force </w:t>
@@ -1773,7 +1773,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -1902,7 +1902,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the normal contact force </w:t>
@@ -1926,7 +1926,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer5"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2077,7 +2077,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="MarkerNote"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Do not award the A1 for </w:t>
@@ -2119,7 +2119,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the work done by the tension in the rope as the sledge moves </w:t>
@@ -2139,7 +2139,7 @@
             <w:pPr>
               <w:pStyle w:val="Answer3"/>
               <w:keepNext/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Work done </w:t>
@@ -2357,7 +2357,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Show that the resistance of the wire is about </w:t>
@@ -2376,7 +2376,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2583,7 +2583,7 @@
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The wire is connected across a cell of electromotive force </w:t>
@@ -2651,7 +2651,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
@@ -2664,7 +2664,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer4"/>
-              <w:ind w:left="870"/>
+              <w:ind w:left="1170"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2787,7 +2787,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
@@ -2800,7 +2800,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="870"/>
+              <w:ind w:left="1170"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2871,7 +2871,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the number of electrons that pass through the wire in </w:t>
@@ -2891,7 +2891,7 @@
             <w:pPr>
               <w:pStyle w:val="Answer3"/>
               <w:keepNext/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -3224,7 +3224,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
@@ -3237,7 +3237,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">One cycle spans four divisions, so the period is </w:t>
@@ -3357,7 +3357,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
@@ -3370,7 +3370,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -3426,7 +3426,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The speed of sound in air is </w:t>
@@ -3451,7 +3451,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer4"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -3562,7 +3562,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
@@ -3576,7 +3576,7 @@
             <w:pPr>
               <w:pStyle w:val="Answer3"/>
               <w:keepNext/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">In a progressive wave, the phase changes continuously from point to point along the wave, so neighbouring points within a wavelength are out of phase. </w:t>
@@ -3897,7 +3897,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the fringe separation </w:t>
@@ -3939,7 +3939,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer4"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -4092,7 +4092,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
@@ -4105,7 +4105,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The light from both slits comes from the same laser, so it has the same frequency, </w:t>
@@ -4140,7 +4140,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the percentage uncertainty in </w:t>
@@ -4176,7 +4176,7 @@
             <w:pPr>
               <w:pStyle w:val="Answer3"/>
               <w:keepNext/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:f>
@@ -4538,7 +4538,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
@@ -4551,7 +4551,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer4"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -4782,7 +4782,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
@@ -4795,7 +4795,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A node at each fixed end of the string. </w:t>
@@ -4830,7 +4830,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
@@ -4843,7 +4843,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer4"/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The frequency is proportional to </w:t>
@@ -4903,7 +4903,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Question </w:t>
@@ -4956,7 +4956,7 @@
             <w:pPr>
               <w:pStyle w:val="Answer3"/>
               <w:keepNext/>
-              <w:ind w:left="510"/>
+              <w:ind w:left="660"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The string is thin and moves through a small amplitude, so the drag of the air on it is small compared with the tension. </w:t>

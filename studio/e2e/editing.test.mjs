@@ -6,7 +6,7 @@
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { launch, missing } from "./harness.mjs";
@@ -105,4 +105,36 @@ test("a save writes the text that is shown", { skip }, async () => {
   const onDisk = () => readFile(join(root, "main.fol"), "utf8");
   for (const end = Date.now() + 10_000; await onDisk() !== shown && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
   assert.equal(await onDisk(), shown);
+});
+
+test("a file changed on disk under unsaved edits is said until it is saved (#1930)", { skip }, async () => {
+  const { window, root, until, caretBefore, state } = studio;
+  const kept = /^main\.fol changed on disk; your unsaved edits are kept/u;
+  await caretBefore("Calculate");
+  await window.keyboard.type("Mine ");
+  await until("the edit is laid out", (s) => s.text.includes("Mine Calculate") && s.laidOut);
+  const path = join(root, "main.fol");
+  await writeFile(path, `${await readFile(path, "utf8")}\n// Theirs.\n`);
+  await until("the conflict is said", (s) => kept.test(s.status));
+  // Neither what the window does with the change nor the next layout covers it.
+  await window.keyboard.type("too ");
+  await until("the next edit is laid out", (s) => s.text.includes("Mine too Calculate") && s.laidOut);
+  assert.match((await state()).status, kept);
+  await window.getByRole("button", { name: "Save" }).click();
+  await until("the save ends it", (s) => s.modified.length === 0 && !kept.test(s.status));
+  // The main process writes the file just after the core has the save.
+  for (const end = Date.now() + 10_000; /Theirs/u.test(await readFile(path, "utf8")) && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  // Said again by a second change, and ended by a save another window makes.
+  await caretBefore("Mine");
+  await window.keyboard.type("Still ");
+  await until("the edit is laid out", (s) => s.text.includes("Still Mine") && s.laidOut);
+  await writeFile(path, `${await readFile(path, "utf8")}\n// Theirs again.\n`);
+  await until("the conflict is said again", (s) => kept.test(s.status));
+  await window.evaluate(async () => {
+    const event = { state: await window.folioStudio.client.save("main.fol") };
+    await window.folioStudio.receive({ kind: "saved", path: "main.fol", event });
+  });
+  await caretBefore("Still");
+  await window.keyboard.type("And ");
+  await until("the next edit is said as usual", (s) => /unsaved changes$/u.test(s.status) && s.modified.length === 1);
 });

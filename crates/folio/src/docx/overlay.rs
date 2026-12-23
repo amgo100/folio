@@ -40,6 +40,8 @@ const SPACE: f64 = 0.3;
 #[derive(Debug)]
 pub(super) struct Over<'a> {
     block: &'a TextBlock,
+    /// Where the lines that nothing stands on start and end.
+    place: super::numbering::Place,
     /// How many blocks are open around what is directly in it.
     depth: usize,
     space: &'a SpaceHeight,
@@ -119,8 +121,13 @@ impl<'a> Cx<'a> {
     }
 
     /// Opens `block`, where its content lies over ruled lines, for
-    /// [`Self::close_over`] to close. Returns whether it does.
-    pub(super) fn open_over(&mut self, block: &'a TextBlock) -> bool {
+    /// [`Self::close_over`] to close, its lines at `place`. Returns whether
+    /// it does.
+    pub(super) fn open_over(
+        &mut self,
+        block: &'a TextBlock,
+        place: super::numbering::Place,
+    ) -> bool {
         let boxed = super::body::block_box(self.props, block);
         let Some(rules) = boxed.rules.as_ref().filter(|_| boxed.overlay) else {
             return false;
@@ -136,6 +143,7 @@ impl<'a> Cx<'a> {
         let breakable = rules.breakable || self.space_breakable(block);
         self.over.push(Over {
             block,
+            place,
             depth: self.enclosing.len(),
             bare: false,
             space,
@@ -199,11 +207,15 @@ impl<'a> Cx<'a> {
         let lines = above.saturating_sub(over.taken);
         over.taken += lines;
         let (block, breakable, bare) = (over.block, over.breakable, over.bare);
+        let lines_at = over.place;
         if bare || lines == 0 {
             return;
         }
         let first = self.drafts.len();
+        // Not where a list on the lines below them does.
+        let place = std::mem::replace(&mut self.place, lines_at);
         self.empty_lines(block, lines, breakable);
+        self.place = place;
         for draft in &mut self.drafts[first..] {
             // The spaces of the blocks in the space are not in it.
             draft.format.space_before = Some(0);

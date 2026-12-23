@@ -239,7 +239,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate her speed at the end of the acceleration.</w:t>
@@ -264,6 +264,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -275,7 +276,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -286,6 +287,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -299,7 +301,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Show that she travels about </w:t>
@@ -324,7 +326,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -336,6 +338,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -346,7 +349,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -356,7 +359,7 @@
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The combined mass of the cyclist and her bicycle is </w:t>
@@ -414,7 +417,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
@@ -433,6 +436,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="1050" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -443,7 +447,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="1050" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -457,7 +461,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
@@ -476,6 +480,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="1050" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -487,7 +492,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="1050" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -635,7 +640,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
@@ -654,6 +659,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -665,7 +671,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -676,6 +682,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -689,7 +696,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Show that the ball is in the air for about </w:t>
@@ -714,7 +721,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -726,6 +733,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -736,7 +744,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -750,7 +758,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
@@ -769,6 +777,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -780,7 +789,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -791,6 +800,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -804,7 +814,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
@@ -823,7 +833,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -835,6 +845,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -846,7 +857,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -858,6 +869,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1111,7 +1123,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
@@ -1130,6 +1142,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1140,7 +1153,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1154,7 +1167,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the frictional force </w:t>
@@ -1184,6 +1197,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1195,7 +1209,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1206,6 +1220,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1219,7 +1234,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the normal contact force </w:t>
@@ -1249,7 +1264,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1261,6 +1276,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1271,7 +1287,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1285,7 +1301,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the work done by the tension in the rope as the sledge moves </w:t>
@@ -1310,6 +1326,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1321,7 +1338,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1333,6 +1350,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1438,7 +1456,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Show that the resistance of the wire is about </w:t>
@@ -1463,6 +1481,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1474,7 +1493,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1485,6 +1504,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1494,7 +1514,7 @@
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The wire is connected across a cell of electromotive force </w:t>
@@ -1563,7 +1583,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
@@ -1582,7 +1602,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="1050" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1594,6 +1614,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="1050" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1604,7 +1625,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="1050" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1618,7 +1639,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
+              <w:ind w:hanging="510" w:left="1020"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
@@ -1637,6 +1658,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="1050" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1647,7 +1669,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="1050" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1661,7 +1683,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the number of electrons that pass through the wire in </w:t>
@@ -1686,6 +1708,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1697,7 +1720,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1709,6 +1732,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1884,7 +1908,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
@@ -1903,6 +1927,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1914,7 +1939,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1925,6 +1950,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1938,7 +1964,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
@@ -1957,7 +1983,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1968,6 +1994,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -1981,7 +2008,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The speed of sound in air is </w:t>
@@ -2012,7 +2039,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2024,6 +2051,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2034,7 +2062,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2048,7 +2076,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
@@ -2067,6 +2095,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2078,7 +2107,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2090,6 +2119,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2101,7 +2131,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2113,6 +2143,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2401,7 +2432,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the fringe separation </w:t>
@@ -2449,6 +2480,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2460,7 +2492,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2471,6 +2503,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2484,7 +2517,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
@@ -2503,7 +2536,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2515,6 +2548,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2525,7 +2559,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2539,7 +2573,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the percentage uncertainty in </w:t>
@@ -2580,6 +2614,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2591,7 +2626,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2603,6 +2638,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2873,7 +2909,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
@@ -2892,6 +2928,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2903,7 +2940,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2915,6 +2952,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2925,7 +2963,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2939,7 +2977,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
@@ -2958,6 +2996,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2969,7 +3008,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2980,6 +3019,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -2993,7 +3033,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
@@ -3012,7 +3052,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -3024,6 +3064,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -3034,7 +3075,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -3048,7 +3089,7 @@
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:hanging="510" w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Question </w:t>
@@ -3106,6 +3147,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
+              <w:ind w:left="540" w:right="30"/>
             </w:pPr>
           </w:p>
           <w:p>
@@ -3117,7 +3159,7 @@
                 <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
               </w:pBdr>
               <w:spacing w:line="444" w:lineRule="exact"/>
-              <w:ind w:right="1"/>
+              <w:ind w:left="540" w:right="31"/>
             </w:pPr>
           </w:p>
           <w:p>

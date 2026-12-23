@@ -3692,9 +3692,6 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2230"/>
-            <w:tcBorders>
-              <w:bottom w:color="808080" w:space="0" w:sz="3" w:val="single"/>
-            </w:tcBorders>
             <w:tcMar>
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
@@ -3714,9 +3711,6 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4460"/>
-            <w:tcBorders>
-              <w:bottom w:color="808080" w:space="0" w:sz="3" w:val="single"/>
-            </w:tcBorders>
             <w:tcMar>
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="80"/>
@@ -3735,12 +3729,12 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="grid"/>
-              <w:tblW w:type="dxa" w:w="1253"/>
+              <w:tblW w:type="dxa" w:w="4301"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="612"/>
-              <w:gridCol w:w="641"/>
+              <w:gridCol w:w="3689"/>
             </w:tblGrid>
             <w:tr>
               <w:trPr>
@@ -3767,12 +3761,12 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="641"/>
+                  <w:tcW w:type="dxa" w:w="3689"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="80"/>
                     <w:bottom w:type="dxa" w:w="80"/>
-                    <w:right w:type="dxa" w:w="68"/>
+                    <w:right w:type="dxa" w:w="3116"/>
                   </w:tcMar>
                 </w:tcPr>
                 <w:p>

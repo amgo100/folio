@@ -168,7 +168,8 @@ struct FramePlace {
     right: Abs,
     /// [`Place::outside`] where it starts.
     outside: Abs,
-    /// Its border and padding at each side.
+    /// Its border and padding at each side, without the gutter of its
+    /// marker.
     inset: (Abs, Abs),
 }
 
@@ -199,7 +200,10 @@ impl Place {
                 left: self.left,
                 right: self.right,
                 outside: self.outside,
-                inset: (inset.left, inset.right),
+                inset: (
+                    super::body::frame_box(props, block).inset().left,
+                    inset.right,
+                ),
             });
         }
         self.left += inset.left;

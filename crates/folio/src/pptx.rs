@@ -1536,7 +1536,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     Some(Value::Length(l)) => *l,
                     _ => Abs::zero(),
                 };
-                let lines = &lines.paragraphs.get(*index)?.lines;
+                let laid = lines;
+                let lines = &laid.paragraphs.get(*index)?.lines;
                 let (size, leading) = (length("font-size"), length("leading"));
                 let paragraph = text.paragraphs.get(*index)?;
                 let input = folio_core::layout::input(paragraph, props, cx.render.fonts);
@@ -1564,6 +1565,19 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     .find(|t| t.size == size.to_pt());
                 let mut set = LineSet::of(lines, on, own, size, leading, scale)?;
                 set.stretches = stretches(&collected.paragraphs.get(*index)?.paragraph.text, lines);
+                // Of all its paragraphs, such as those around a list in it.
+                let own = block.children.iter().filter_map(|child| match child {
+                    TextFlow::Paragraph(index) => Some(*index),
+                    TextFlow::Block(_) => None,
+                });
+                set.whole = Whole::most(own.filter_map(|i| {
+                    Whole::of(
+                        collected.paragraphs.get(i)?,
+                        &text.paragraphs.get(i)?.shaped.breaks,
+                        &laid.paragraphs.get(i)?.lines,
+                        laid.slots.get(i)?.width,
+                    )
+                }));
                 // An image on its first line leaves the text, whose line is
                 // no taller for it, as it is for a formula.
                 let first = lines.first()?.range.clone();
@@ -3558,6 +3572,77 @@ struct LineSet {
     lowered: f64,
     /// The widths of its lines, from one forced break to the next.
     stretches: Vec<Vec<f64>>,
+    /// Its line that needs the most room to stay whole.
+    whole: Option<Whole>,
+}
+
+/// A line of text that must not break where PowerPoint sets it wider, and
+/// how wide the line may be in Folio's layout.
+#[derive(Debug, Clone, Copy)]
+struct Whole {
+    text: Abs,
+    /// The room it needs beside it in PowerPoint.
+    wants: Abs,
+    slot: Abs,
+}
+
+impl Whole {
+    /// The one of `lines` that lacks the most room.
+    fn most(lines: impl Iterator<Item = Self>) -> Option<Self> {
+        let lacks = |w: &Self| w.text + w.wants - w.slot;
+        lines.reduce(|a, b| if lacks(&b) > lacks(&a) { b } else { a })
+    }
+
+    /// The one of a paragraph's `lines` that needs the most room: of those
+    /// that no width breaks in layout, and of the single words that stand
+    /// alone on a line of text it wraps, whose other lines may break
+    /// elsewhere. None for a paragraph with a trailer, which stands at the
+    /// other side of its line.
+    fn of(
+        paragraph: &CollectedParagraph,
+        breaks: &[folio_text::Break],
+        lines: &[folio_core::layout::Line],
+        slot: Abs,
+    ) -> Option<Self> {
+        if paragraph.trailer.is_some() {
+            return None;
+        }
+        let text = &paragraph.paragraph.text;
+        let ends = |line: &folio_core::layout::Line| {
+            line.range.end == text.len()
+                || (text.get(..line.range.end)).is_some_and(|t| t.ends_with('\u{2028}'))
+        };
+        let mut starts = true;
+        let mut hyphen = false;
+        let mut whole: Option<Self> = None;
+        for line in lines {
+            let (alone, part) = (starts && ends(line), hyphen || line.hyphen);
+            (starts, hyphen) = (ends(line), line.hyphen);
+            let inside = |b: &folio_text::Break| {
+                b.kind != folio_text::BreakKind::Hyphenate
+                    && line.range.start < b.offset
+                    && b.offset < line.content_end
+            };
+            let word = !part && line.range.start < line.content_end && !breaks.iter().any(inside);
+            if !alone && !word {
+                continue;
+            }
+            let formula = (paragraph.objects.iter())
+                .any(|object| object.math.is_some() && line.range.contains(&object.at));
+            let wants = match formula {
+                true => crate::office_shapes::formula_wants(line.width),
+                false => crate::office_shapes::line_wants(line.width),
+            };
+            if whole.is_none_or(|w| line.width + wants > w.text + w.wants) {
+                whole = Some(Self {
+                    text: line.width,
+                    wants,
+                    slot,
+                });
+            }
+        }
+        whole
+    }
 }
 
 /// The widths of a paragraph's lines, in points, from one forced break to
@@ -3646,6 +3731,7 @@ impl LineSet {
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
             stretches: Vec::new(),
+            whole: None,
         })
     }
 
@@ -3784,6 +3870,12 @@ impl Measured<'_> {
         let first = self.extents.first_lines.get(&owner)?;
         let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
         Some((set.pitch(reach, set.count(first)), first, set))
+    }
+
+    /// The line of the blocks `owners` that lacks the most room to stay
+    /// whole in PowerPoint.
+    fn whole(&self, owners: &[Location]) -> Option<Whole> {
+        Whole::most(owners.iter().filter_map(|o| self.line_sets.get(o)?.whole))
     }
 
     /// The exact line spacing of a block's text on a slide, in hundredths
@@ -9726,21 +9818,21 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                left: None,
                                 right: None,
                             });
                         }
                         table_rows.push((370_840, cells));
                     }
+                    let mut table = Table {
+                        columns: vec![0; columns],
+                        rows: table_rows,
+                        header: *header_rows > 0,
+                    };
+                    grid::own_weight(&mut table);
                     free.push(Free {
                         location: owner.location,
-                        kind: FreeKind::Table(
-                            Table {
-                                columns: vec![0; columns],
-                                rows: table_rows,
-                                header: *header_rows > 0,
-                            },
-                            grid::TableCells::default(),
-                        ),
+                        kind: FreeKind::Table(table, grid::TableCells::default()),
                     });
                     self.pending = pending;
                     self.owners = owners;
@@ -10892,6 +10984,7 @@ impl<'a> Cx<'a> {
                     colspan: place.colspan as u32,
                     rowspan: place.rowspan as u32,
                     top: None,
+                    left: None,
                     right: None,
                 });
             }
@@ -10903,13 +10996,18 @@ impl<'a> Cx<'a> {
                 folio_core::layout::BlockBox::for_office(&cell.style, self.props, cell.span);
             let ends = col + place.colspan >= columns;
             covered |= ends && grid::reaches(&boxed);
-            let sides = [&boxed.border.left, &boxed.border.right];
-            let borders = sides.into_iter().flatten().map(|s| s.thickness);
+            let border = |side: &Option<folio_component::Stroke>| {
+                side.as_ref().map_or(Abs::zero(), |s| s.thickness)
+            };
             placed.push(grid::TablePlace {
                 row,
                 col,
                 ends,
-                insets: borders.fold(boxed.padding.left + boxed.padding.right, |a, b| a + b),
+                insets: (
+                    boxed.padding.left + border(&boxed.border.left),
+                    boxed.padding.right + border(&boxed.border.right),
+                ),
+                whole: None,
                 at: cell.location,
                 owners: texts,
                 over,
@@ -10946,6 +11044,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                left: None,
                                 right: None,
                             })
                         })
@@ -10953,14 +11052,13 @@ impl<'a> Cx<'a> {
                 )
             })
             .collect();
-        (
-            Table {
-                columns: vec![0; columns],
-                rows,
-                header: header_rows > 0,
-            },
-            cells,
-        )
+        let mut table = Table {
+            columns: vec![0; columns],
+            rows,
+            header: header_rows > 0,
+        };
+        grid::own_weight(&mut table);
+        (table, cells)
     }
 }
 
