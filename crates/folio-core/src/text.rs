@@ -1097,8 +1097,12 @@ struct Builder {
     /// A quotation mark whose form waits for the character after it.
     quote: Option<Quote>,
     /// Where the paragraph's own text starts, after the run-in elements
-    /// before it: a quotation mark there opens (SPEC §7.2).
+    /// before it, or a field after what its template drew: a quotation
+    /// mark there opens (SPEC §7.2).
     fresh: usize,
+    /// Where the text ended after what a render template drew last: a
+    /// quotation mark that starts a field placed there opens (SPEC §7.2).
+    drawn: usize,
     /// Where the paragraph's own text starts, after its markers and run-in
     /// elements: a horizontal space there starts the paragraph (SPEC §4.2).
     starts: usize,
@@ -1713,6 +1717,7 @@ impl Collector<'_> {
                     let mut kids = StyledChildren::new(part);
                     if is_inline(content) {
                         let b = builder.get_or_insert_with(|| self.builder());
+                        b.start_field();
                         self.inline(content, style, element.span, &mut kids, b, &mut anchored);
                     } else {
                         self.flush(builder.take(), style, element, &mut anchored);
@@ -1729,10 +1734,12 @@ impl Collector<'_> {
                     let image = self.template_image(path, width, alt, style, *span);
                     let b = builder.get_or_insert_with(|| self.builder());
                     b.object_with(style, element, element.location, None, image);
+                    b.drawn = b.text.len();
                 }
                 TemplatePiece::Drawing(drawing) => {
                     let b = builder.get_or_insert_with(|| self.builder());
                     self.template_drawing(element, drawing, b);
+                    b.drawn = b.text.len();
                 }
                 TemplatePiece::Slot {
                     name, only, except, ..
@@ -1845,6 +1852,7 @@ impl Collector<'_> {
                         && is_inline(content)
                     {
                         let mut kids = StyledChildren::new(part);
+                        out.start_field();
                         self.inline(content, style, element.span, &mut kids, out, anchored);
                     }
                 }
@@ -1872,6 +1880,7 @@ impl Collector<'_> {
                         && is_inline(content)
                     {
                         let mut kids = StyledChildren::new(kids_node);
+                        out.start_field();
                         self.inline(content, style, element.span, &mut kids, out, anchored);
                     }
                 }
@@ -1884,8 +1893,12 @@ impl Collector<'_> {
                 } => {
                     let image = self.template_image(path, width, alt, style, *span);
                     out.object_with(style, element, element.location, None, image);
+                    out.drawn = out.text.len();
                 }
-                TemplatePiece::Drawing(drawing) => self.template_drawing(element, drawing, out),
+                TemplatePiece::Drawing(drawing) => {
+                    self.template_drawing(element, drawing, out);
+                    out.drawn = out.text.len();
+                }
                 TemplatePiece::Block(block) => {
                     self.inline_pieces(element, node, &block.children, out, anchored);
                 }
@@ -4625,6 +4638,15 @@ impl Builder {
             kind,
             span,
         });
+    }
+
+    /// Starts a field that a render template places: straight after what the
+    /// template drew, a quotation mark is at the start of the field's text.
+    /// One that waits for its form stands between the two.
+    fn start_field(&mut self) {
+        if self.quote.is_none() && self.drawn == self.text.len() {
+            self.fresh = self.drawn;
+        }
     }
 
     /// Adds a quotation mark, whose form waits for the character after it.
