@@ -17,6 +17,7 @@
 // fields), `samples`.
 
 import { el, PanelElement } from "./element.ts";
+import { slideNow } from "./models.ts";
 import { EFFECTS, type EffectProperty, type Sample, type StepControl, type StepEditor } from "./step-edit.ts";
 
 const STYLE = `
@@ -88,13 +89,18 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
 
   private columns(model: StepEditor, slide: number, steps: number): HTMLElement {
     const row = el("div", "steps");
+    const drawn = model.panels.steps.manifest;
     for (let step = 1; step <= Math.max(steps, 1); step++) {
       const column = el("div", "step");
       column.setAttribute("part", "step");
       column.dataset.step = String(step);
       const head = el("button", "head", `Step ${step}`);
       head.title = `Show step ${step}`;
-      head.addEventListener("click", () => model.preview(slide, step));
+      head.addEventListener("click", () => {
+        // The slide it was drawn for, wherever it stands by now.
+        const now = drawn && slideNow(drawn, slide, model.panels.steps.manifest);
+        if (now !== null) model.preview(now, step);
+      });
       column.append(head);
       for (const control of model.badges(slide, step)) column.append(this.badge(model, control, steps));
       column.addEventListener("dragover", (e) => {

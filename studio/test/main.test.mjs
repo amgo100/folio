@@ -103,6 +103,8 @@ test("a folder is read, written and watched", async () => {
     const changed = new Promise((resolve) => {
       const watcher = new ProjectWatcher(root, (files) => {
         reports.push(files);
+        // A report of the writes above alone may come first (#1882).
+        if (!files.some((f) => f.path === "main.fol")) return;
         watcher.close();
         resolve();
       });
@@ -112,7 +114,6 @@ test("a folder is read, written and watched", async () => {
     await changed;
     assert.equal(await readFile(join(root, "main.fol"), "utf8"), "Hello.\n");
     const paths = reports.flat().map((f) => f.path);
-    assert.ok(paths.includes("main.fol"), `the watcher reports the write (${paths})`);
     assert.ok(paths.every((p) => !p.startsWith(".")), "the temporary file is hidden from it");
     await assert.rejects(writeProjectFile(root, "../outside.fol", new Uint8Array()));
   } finally {
@@ -194,7 +195,9 @@ test("the watcher does not follow a link out of the folder", async () => {
     await symlink(root, join(root, "new", "up"));
     await writeFile(join(root, "last.fol"), "");
     await changed;
-    const read = reports.filter((f) => f.bytes !== null).map((f) => f.path);
+    // macOS may still report `data/own.csv`, written just before the watcher
+    // started (#1882): a file of the project, which may be heard of twice.
+    const read = reports.filter((f) => f.bytes !== null && f.path !== "data/own.csv").map((f) => f.path);
     assert.deepEqual([...new Set(read.filter((p) => p.endsWith(".csv")))], ["new/data/own.csv"]);
   } finally {
     await rm(root, { recursive: true, force: true });

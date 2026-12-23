@@ -1,0 +1,20 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/shortsets.fsty"]
+
+[components]
+multicol = {}
+
+# Column sets that `column-min-lines` makes one column where their columns
+# would be short, and the same sets in Word and PowerPoint (SPEC §13.2,
+# D-1344-3): short and long callouts, one with a picture, a list and a block
+# that spans its columns, a short set in a long one, and a page set in
+# columns whose text is short.
+[variants.notes]
+targets = ["pdf", "docx"]
+
+[variants.slides]
+targets = ["pdf", "pptx"]

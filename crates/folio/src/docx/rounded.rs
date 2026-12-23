@@ -301,7 +301,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
 fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     // A backdrop and a grid are drawn behind the text, below the shading; a
     // block that opens columns is a section, which no table holds.
-    if block.backdrop.is_some() || super::sections::column_set(cx.props, &block.style).is_some() {
+    if block.backdrop.is_some() || super::sections::opens(cx, block).is_some() {
         return None;
     }
     let boxed = BlockBox::for_office(&block.style, cx.props, block.span);

@@ -370,6 +370,9 @@ impl LayoutContainer for ColumnSet {
             geometry
         };
         let mut set = Fragment::new(Size::new(width, Abs::zero())).with_location(flow.location);
+        if short {
+            set = set.with_one_column();
+        }
         let mut y = Abs::zero();
         // Whether anything is placed in the region yet: the first part of
         // a fresh region must take something.
@@ -391,8 +394,13 @@ impl LayoutContainer for ColumnSet {
             }
             let room = (regions.size.height - y).max(Abs::zero());
             let force = regions.must_progress && !any;
-            // At, or inside, a block that spans the columns: across them.
-            if let Some(block) = cx.peek(flow, at.as_ref()).filter(spans) {
+            // At, or inside, a block that spans the columns: across them. In
+            // one column, it is a block as any other.
+            let block = match short {
+                true => None,
+                false => cx.peek(flow, at.as_ref()).filter(spans),
+            };
+            if let Some(block) = block {
                 let piece = cx.flow_block(flow, at.as_ref(), Size::new(width, room), force);
                 // A block that spans the columns is not broken below what
                 // the region holds already: where it does not fit whole, it
@@ -447,7 +455,10 @@ impl LayoutContainer for ColumnSet {
             let run = Run {
                 flow,
                 geometry,
-                before: next_span(cx, flow, at.as_ref()),
+                before: match short {
+                    true => None,
+                    false => next_span(cx, flow, at.as_ref()),
+                },
             };
             let Some(mut filled) = fill(cx, &run, at.clone(), room, force) else {
                 if !any {
@@ -502,8 +513,8 @@ impl LayoutContainer for ColumnSet {
 
 /// Whether the set of `flow` is short (`column-min-lines`, D-1344-1): the
 /// balanced columns of each of its segments, in a region tall enough for
-/// them, are all shorter than that many lines. A set that asks for a column
-/// break is not, as it asks for its columns.
+/// them, are all shorter than that many lines. A set with a forced
+/// break in it, such as a column break, is not: it asks for its columns.
 ///
 /// Each segment is laid out only as far as columns of about that many
 /// lines go, so a long set costs no more than a short one.
@@ -520,8 +531,7 @@ fn is_short(
         Some(Value::Int(n)) => n.min(MAX_MIN_LINES),
         _ => 1,
     };
-    // Word and PowerPoint keep the columns, and so does what is measured
-    // for them, and text whose lines were counted in columns.
+    // Text whose lines were counted in columns keeps them.
     if least <= 1 || geometry.count <= 1 || cx.keeps_width() {
         return false;
     }
@@ -545,11 +555,9 @@ fn is_short(
             return false;
         };
         // Its text's lines may be further apart than the set's own.
-        let mut room = probe;
         let apart = tall(line.pitch(filled.last_line, filled.last_leading, step));
         if !filled.ended && apart > probe {
-            room = apart;
-            let Some(again) = fill(cx, &run, at.clone(), room, false) else {
+            let Some(again) = fill(cx, &run, at.clone(), apart, false) else {
                 return false;
             };
             filled = again;
@@ -572,27 +580,21 @@ fn is_short(
         if below >= line.pitch(last, filled.last_leading, step) * (least - 1) as f64 {
             return false;
         }
-        // One column that ends before the segment does ends at a column
-        // break.
-        let one = Run {
-            geometry: geometry.one_column(),
-            ..run
-        };
-        // Room for all of it, which may be more than a page has: what the
-        // columns hold, one below the other, and as many times as tall
-        // where pictures grow with the width.
-        let room =
-            regions.full.max(regions.size.height) + room * (geometry.count * geometry.count) as f64;
-        if !fill(cx, &one, at, room, false).is_some_and(|f| f.ended) {
-            return false;
-        }
         any = true;
         at = filled.next;
         if at.is_none() {
             break;
         }
     }
-    any
+    // One column with room for any set, whose blocks across the columns may
+    // be many pages long, ends before the set does only at a forced break.
+    let whole = regions.full.max(regions.size.height) * 10_000.0;
+    let one = Run {
+        flow,
+        geometry: geometry.one_column(),
+        before: None,
+    };
+    any && fill(cx, &one, None, whole, false).is_some_and(|f| f.ended)
 }
 
 /// Whether a block spans the columns of its set: `column-span: all`.
