@@ -231,6 +231,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         redrawn: HashSet::new(),
         boxed_steps: HashSet::new(),
         ruled_steps: HashSet::new(),
+        relined: HashSet::new(),
         ruled_boxes: HashMap::new(),
         graphics: HashMap::new(),
         changes: false,
@@ -671,6 +672,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .into_iter()
             .flat_map(|s| s.steps.iter().flat_map(|step| &step.restyled))
             .filter(|(_, style)| ruled::has_lines(props, style, slide.span))
+            .map(|(location, _)| *location)
+            .collect();
+        cx.relined = step_styles
+            .as_ref()
+            .and_then(|s| s.slides.get(index))
+            .into_iter()
+            .flat_map(|s| s.steps.iter().flat_map(|step| &step.restyled))
+            .filter(|(location, style)| {
+                let block = cx.blocks.get(location);
+                block.is_some_and(|b| ruled::relines(props, [&b.style, style], b.span))
+            })
             .map(|(location, _)| *location)
             .collect();
         cx.boxed_steps = step_styles
@@ -1217,7 +1229,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // last step sets it (SPEC §11.3, D-1634-1).
         let aligned = slide.steps > 1 && slide.aligns();
         // And of one a step of which restyles ruled lines.
-        let ruled = !cx.ruled_steps.is_empty();
+        let ruled = !cx.relined.is_empty();
         if std::mem::take(&mut cx.changes) || aligned || ruled {
             changed.insert(index);
         }
@@ -5806,8 +5818,10 @@ struct Cx<'a> {
     redrawn: HashSet<Location>,
     /// The elements a step or moment of the slide gives a box of their own.
     boxed_steps: HashSet<Location>,
-    /// Those whose ruled lines some step's restyling shows.
+    /// Those whose ruled lines some step's restyling shows, and those it
+    /// gives other lines.
     ruled_steps: HashSet<Location>,
+    relined: HashSet<Location>,
     /// The blocks whose ruled lines the shapes behind an element's text
     /// draw, by the element.
     ruled_boxes: HashMap<Location, HashSet<ruled::RuledId>>,
@@ -6641,6 +6655,8 @@ struct Backdrop {
     corners: Option<grid::Corners>,
     /// Its blocks whose ruled lines it draws, over all the rest of it.
     ruled: Vec<ruled::Ruled>,
+    /// Whether the lines in its box change from step to step.
+    relined: bool,
 }
 
 impl Backdrop {
@@ -8613,6 +8629,7 @@ impl<'a> Cx<'a> {
             slots: self.slots.clone(),
             corners: None,
             ruled: Vec::new(),
+            relined: ruled::holds_relined(block, &self.relined),
         }
     }
 
@@ -11175,13 +11192,9 @@ fn place(
     for item in backdrops {
         if let FreeKind::Backdrop(backdrop) = &item.kind
             && let Some((origin, size, fragment)) = boxes.get(&item.location).map(|own| {
-                // Where its last step has the lines of this one, which a
-                // `:step` rule may change.
+                // Its own where a `:step` rule changes the lines in it.
                 let last = last_box(own, plain_boxes.get(&item.location));
-                let restyled = backdrop.ruled.iter().any(ruled::Ruled::stepped);
-                let lost = !backdrop.ruled.is_empty()
-                    && (restyled || ruled::shapes(&backdrop.ruled, &last.2).is_empty());
-                if lost { own } else { last }
+                if backdrop.relined { own } else { last }
             })
             && let Some(shape) = backdrop.placed(fragment, frame_of(*origin, *size), render)
         {

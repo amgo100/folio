@@ -402,6 +402,27 @@ fn a_step_shows_its_own_lines() {
     let slides = self::slides(&world(styles, text));
     let count: Vec<usize> = slides.iter().map(|s| drawn(s).len()).collect();
     assert!(count == [3, 5] || count == [8], "{count:?}");
+
+    // The box around them grows with them, and no other change of style
+    // changes a box that fills up.
+    let card = "card { background: #eeeeff; }\n";
+    let within = "#card[\nQuestion\n\n#answer[SECRET]\n]\n\n#pause\n\nAfter";
+    let of = world(&format!("{styles}{card}"), within);
+    let slides = self::slides(&of);
+    let all = slides.join("");
+    let deepest = drawn(slides.last().unwrap())
+        .iter()
+        .map(|l| l[1])
+        .fold(0.0, f64::max);
+    let foot = all
+        .match_indices("card backdrop")
+        .map(|(at, _)| number(&all[at..], "<a:off", "y") + number(&all[at..], "<a:ext cx", "cy"));
+    let foot = foot.fold(0.0, f64::max);
+    assert!(foot >= deepest - 0.5, "{foot} {deepest}");
+    let red = "card:step(2-) { color: #ff0000; }\n";
+    let grows = "#card[First\n\n#pause\n\nSecond]\n\nAfter";
+    let count = |lines: &str| self::slides(&world(&format!("{card}{red}{lines}"), grows)).len();
+    assert_eq!(count("card { rule-lines: 2; }\n"), count(""));
 }
 
 #[test]

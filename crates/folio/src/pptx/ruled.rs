@@ -21,8 +21,6 @@ pub(super) struct Ruled {
     /// Its element's name, which names the shape.
     name: String,
     id: ProvenanceId,
-    /// Whether a `:step` rule may change its lines.
-    stepped: bool,
 }
 
 impl<'a> Cx<'a> {
@@ -119,7 +117,6 @@ impl<'a> Cx<'a> {
                 boxed: Box::new(boxed),
                 name: block.element.name.to_string(),
                 id: self.id(block.span, block.location),
-                stepped: self.ruled_steps.contains(&block.location),
             });
         }
         for child in &block.children {
@@ -134,6 +131,25 @@ impl<'a> Cx<'a> {
     }
 }
 
+/// Whether the ruled lines of a block, or of one it holds, are not the same
+/// on every step: `relined` are the blocks a step gives others.
+pub(super) fn holds_relined(block: &TextBlock, relined: &HashSet<Location>) -> bool {
+    !relined.is_empty()
+        && (relined.contains(&block.location)
+            || block.children.iter().any(|child| match child {
+                TextFlow::Block(b) => holds_relined(b, relined),
+                TextFlow::Paragraph(_) => false,
+            }))
+}
+
+/// Whether two styles of a block give it other ruled lines.
+pub(super) fn relines(props: &Properties, styles: [&ComputedStyle; 2], span: Span) -> bool {
+    let [a, b] = styles.map(|style| {
+        folio_core::layout::BlockBox::of(style, props, span, Abs::zero(), Abs::zero()).rules
+    });
+    a != b
+}
+
 /// Whether a style has ruled lines that show.
 pub(super) fn has_lines(props: &Properties, style: &ComputedStyle, span: Span) -> bool {
     let boxed = folio_core::layout::BlockBox::of(style, props, span, Abs::zero(), Abs::zero());
@@ -143,10 +159,6 @@ pub(super) fn has_lines(props: &Properties, style: &ComputedStyle, span: Span) -
 impl Ruled {
     pub(super) fn id(&self) -> RuledId {
         (self.location, self.part.clone())
-    }
-
-    pub(super) fn stepped(&self) -> bool {
-        self.stepped
     }
 
     /// Its own location, at which layout has its box.
