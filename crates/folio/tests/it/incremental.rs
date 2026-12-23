@@ -1174,3 +1174,64 @@ fn a_layout_pass_does_not_style_the_document_again() {
     assert!(passes > once, "{passes} passes");
     assert_eq!((again, rematched), (blocks, nodes));
 }
+
+/// The line that closes a template keeps with the row above it (SPEC §5.3,
+/// D-1939-1): lines added and removed above the break, and the total
+/// itself, move it as a fresh cache does, and an edit after it leaves its
+/// pages alone.
+#[test]
+fn a_closing_line_is_kept_as_a_fresh_cache_keeps_it() {
+    let sheet = format!(
+        "{SHEET}render task {{ body: stack(grid(\"1\", slot(), columns: 8mm 1fr)) \
+         box(\"(Total)\") if field(total); }}\n\
+         task > stack > grid {{ row-breakable: true; }}\n"
+    );
+    let task = "#task(total: true)[First.\n\nSecond.\n\nThird.\n\nLast.]\n\n";
+    let main = format!(
+        "#element task(total: bool = false) {{ kind: block\n body: blocks }}\n\n\
+         Top.\n\n{}{}",
+        task.repeat(12),
+        document(1)
+    );
+    let (mut world, _) = counted(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let cache = folio::layout::PageCache::new();
+    let mut text = main.clone();
+    let mut moved = std::collections::HashSet::new();
+    let mut check = |world: &World, what: &str| {
+        let pages = paginate(world, &cache);
+        assert_eq!(
+            pages,
+            paginate(world, &folio::layout::PageCache::new()),
+            "{what}"
+        );
+        moved.insert(pages.hashes.clone());
+        pages
+    };
+    check(&world, "as written");
+    // Lines added above the breaks, one after another.
+    for n in 0..8 {
+        let at = find(&text, "Top.").end;
+        world.edit_source("main.fol", at..at, "\n\nMore.").unwrap();
+        text.insert_str(at, "\n\nMore.");
+        check(&world, &format!("line {n}"));
+        // A total less, and back.
+        for (from, to) in [
+            ("total: true", "total: false"),
+            ("total: false", "total: true"),
+        ] {
+            let at = text.rfind(from).or(text.find(from)).unwrap();
+            world
+                .edit_source("main.fol", at..at + from.len(), to)
+                .unwrap();
+            text.replace_range(at..at + from.len(), to);
+            check(&world, to);
+        }
+    }
+    let before = check(&world, "before");
+    let at = find(&text, "Sentence 9 of paragraph 2");
+    world.edit_source("main.fol", at, "Words").unwrap();
+    let after = check(&world, "an edit after the totals");
+    assert_eq!(before.hashes[0], after.hashes[0]);
+    assert!(moved.len() > 8);
+}

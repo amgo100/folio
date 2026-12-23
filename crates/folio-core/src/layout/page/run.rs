@@ -546,12 +546,44 @@ pub(in crate::layout) struct Piece {
     pub(super) total: EcoVec<usize>,
     /// Where each cell stands at the start of the part.
     at: EcoVec<CellAt>,
+    /// Whether the break before the part leaves no whole line of the band
+    /// below it, or parts lines that stand side by side ([`torn`]).
+    torn: bool,
     /// Whether it is a header band set again at the top of a page, which
     /// is drawn as a copy and anchors no footnotes.
     pub(in crate::layout) repeat: bool,
     /// The lines of the cells that the part places, so that their
     /// footnotes are placed at the page's foot (SPEC §7.4, §7.8).
     pub(in crate::layout) lines: EcoVec<CellLine>,
+}
+
+/// Whether a break of a band at `cut` below the top of its read leaves no
+/// whole line of it below the break, or parts lines that stand side by
+/// side, such as a number from the line it numbers: where a cell goes on
+/// with a leaf that mostly stands above the break. The cells' `runs` have
+/// placed `kept` leaves each by then, which reach `heights`.
+fn torn(runs: &[Run<'_>], heights: &[Vec<Abs>], kept: &[usize], cut: Abs) -> bool {
+    let mut left = false;
+    for ((run, heights), &m) in runs.iter().zip(heights).zip(kept) {
+        let (Some(leaf), Some(&foot)) = (run.leaves.get(m), heights.get(m)) else {
+            continue;
+        };
+        if leaf.piece.as_ref().is_some_and(|piece| piece.torn) {
+            return true;
+        }
+        let how = if m + 1 == heights.len() {
+            Walk::End
+        } else {
+            Walk::Bottom
+        };
+        let height = leaf.height();
+        let top = foot - run.boundary(m + 1).walk(how, |_, _| {}) - height;
+        if height > Abs::zero() && cut - top > height / 2.0 {
+            return true;
+        }
+        left |= (run.leaves[m..].iter()).any(|leaf| leaf.height().to_pt() > EPSILON);
+    }
+    !left
 }
 
 /// A line of a cell of a band: the cells and leaves that lead to it, the
@@ -1081,6 +1113,7 @@ impl<'a> Run<'a> {
         let mut kept_before: Vec<usize> = vec![0; heights.len()];
         let mut from = Abs::zero();
         let mut before = Some(before);
+        let mut parted = false;
         for (index, &cut) in cuts.iter().enumerate() {
             let last = index + 1 == cuts.len();
             let kept: EcoVec<usize> = heights
@@ -1146,6 +1179,7 @@ impl<'a> Run<'a> {
                     kept: kept.clone(),
                     total: total.clone(),
                     at: at.iter().cloned().collect(),
+                    torn: parted,
                     repeat,
                     lines,
                 }),
@@ -1159,6 +1193,13 @@ impl<'a> Run<'a> {
             if !band.breakable {
                 next.penalty += UNBREAKABLE;
                 next.constraints.push(Constraint::UnbreakableRow(band.span));
+            }
+            // The line that closes the grid's template keeps with a whole
+            // line of the band (D-1939-1).
+            parted = torn(&runs, &heights, &kept, cut);
+            if item.closed && parted {
+                next.penalty += KEEP;
+                next.constraints.push(Constraint::ClosingLine(band.span));
             }
             next.penalty += item.inside.penalty;
             next.spreads += item.inside.spreads;

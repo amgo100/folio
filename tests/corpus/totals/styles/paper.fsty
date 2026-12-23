@@ -1,0 +1,15 @@
+// Small pages, and a space of its own above each question that leaves it
+// all the room it needs but its total's.
+page { page-size: A5; margin-top: 12mm; margin-bottom: 12mm; margin-inner: 12mm; margin-outer: 12mm; }
+doc { font: "STIX Two Text"; font-size: 10pt; }
+
+room { break-before: page; }
+.words { space-after: 456pt; }
+.whole { space-after: 428pt; }
+.lines { space-after: 398pt; }
+
+// A part on one page with its answer lines, as in the acceptance exam.
+.whole-parts part > stack > grid { row-breakable: false; }
+// Answer lines that a page may break.
+.loose-lines answer { rule-breakable: true; }
+answer { rule-spacing: 6mm; }

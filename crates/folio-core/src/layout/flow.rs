@@ -30,7 +30,8 @@
 //! costs [`WIDOW`]; a break directly after a block with `keep-with-next`,
 //! or inside one with `keep-together`, costs [`KEEP`]; inside a block with
 //! `breakable: false`, [`UNBREAKABLE`]; inside one with `keep-on-spread`,
-//! [`KEEP`] where the page is the last of its spread. A block with `break-before: page`
+//! [`KEEP`] where the page is the last of its spread; before the line that
+//! closes a template's grid, [`KEEP`]. A block with `break-before: page`
 //! forces a break before it; `odd-page` and `even-page` also ask for a page
 //! of that parity, and `column` breaks nothing in a body of one column. Costs add up, and they are costs, not rules: the page
 //! builder takes the cheapest break and reports the constraints it had to
@@ -1479,6 +1480,9 @@ pub(super) enum Constraint {
     UnbreakableRow(Span),
     /// It falls inside a grid's header rows or directly after them.
     HeaderRows(Span),
+    /// It separates the line that closes a template from the last line of
+    /// the grid above it (SPEC §5.3, D-1939-1).
+    ClosingLine(Span),
 }
 
 /// What lies before a leaf, or after the last, and what a page break there
@@ -1688,6 +1692,10 @@ pub(super) struct Item {
     /// Where it lies over the lines of the innermost block around it whose
     /// content does (`display: overlay`, SPEC §6.3).
     pub over: Option<Over>,
+    /// For a grid's last band, whether a line that closes the grid's
+    /// template follows it (SPEC §5.3, D-1939-1): the band's last line
+    /// keeps with that line.
+    pub closed: bool,
 }
 
 impl Item {
@@ -3156,6 +3164,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 clears: false,
                 blank: None,
                 over: None,
+                closed: false,
             }
         })
         .collect();
@@ -4548,9 +4557,10 @@ impl Builder<'_> {
         // The last paragraph of the block's own text, in which the blocks
         // after it may be anchored: its leaf, and which it is.
         let mut own: Option<(usize, usize)> = None;
-        for child in block
+        for (n, child) in block
             .children
             .iter()
+            .enumerate()
             .filter(|_| grid.is_none() && !opens && !ran)
         {
             match child {
@@ -4571,6 +4581,10 @@ impl Builder<'_> {
                     }
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
+                    let closes = !child.shows()
+                        && n.checked_sub(1)
+                            .and_then(|n| block.children.get(n))
+                            .is_some_and(|above| closes_grid(above, b));
                     let start = self.items.len();
                     // One that joins a paragraph built before it is not a
                     // block of its own.
@@ -4578,6 +4592,9 @@ impl Builder<'_> {
                         self.segment(b, child);
                     } else {
                         self.block(b, child);
+                    }
+                    if closes {
+                        self.close_grid(start, b.span);
                     }
                     if let Some((of, name, found)) = &self.part
                         && b.part.as_ref() == Some(name)
@@ -4813,6 +4830,24 @@ impl Builder<'_> {
         }
         over.shift(leaves.len(), above, !nested);
         above
+    }
+
+    /// Keeps the line that closes a template, leaf `start`, with the last
+    /// line of the grid before it (SPEC §5.3, D-1939-1): a break between
+    /// them costs [`KEEP`], and the page builder breaks the grid's last
+    /// band where a line of it goes with the closing line.
+    fn close_grid(&mut self, start: usize, span: Span) {
+        let Some((above, [line, ..])) = self.items.split_at_mut_checked(start) else {
+            return;
+        };
+        let Some(band) = above.last_mut() else {
+            return;
+        };
+        if matches!(band.leaf, Leaf::Band(_)) {
+            band.closed = true;
+            line.before.penalty += KEEP;
+            line.before.constraints.push(Constraint::ClosingLine(span));
+        }
     }
 
     /// The bands of grid `block`, laid out as `layout` (SPEC §7.4): each
@@ -6813,6 +6848,7 @@ impl Builder<'_> {
             clears,
             blank: None,
             over: at,
+            closed: false,
         });
         self.origins.push(origin);
         self.prev = Some(leaf);
@@ -7072,6 +7108,33 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
         }
     }
     out.extend(std::mem::take(&mut flow.beside).into_iter().map(|b| b.note));
+}
+
+/// Whether `line` is a line that a render template sets right below a grid
+/// of its own that ends `above`, such as a question's total (SPEC §5.3,
+/// D-1939-1): both are blocks the template of one element makes, and `line`
+/// holds one paragraph.
+fn closes_grid(above: &TextFlow, line: &TextBlock) -> bool {
+    let mut above = above;
+    loop {
+        let TextFlow::Block(block) = above else {
+            return false;
+        };
+        if block.part.is_none()
+            || block.span != line.span
+            || block.location.source != line.location.source
+        {
+            return false;
+        }
+        if matches!(block.table, Some(TableRole::Grid { .. })) {
+            break;
+        }
+        let Some(last) = block.children.last() else {
+            return false;
+        };
+        above = last;
+    }
+    line.part.is_some() && matches!(line.children.as_slice(), [TextFlow::Paragraph(_)])
 }
 
 /// Adds the cost of a break inside block `b` to `out`.
