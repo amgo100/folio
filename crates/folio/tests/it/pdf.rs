@@ -3243,6 +3243,10 @@ fn a_slide_set_by_areas_has_the_structure_of_one_that_flows() {
     // Without a `body` area, the title and the text flow around the others.
     let around = "slide-layout \"L\" { aside: area(66%, 28%, 28%, 56%); \
                   foot: area(6%, 88%, 88%, 8%); }\n";
+    // The title is drawn after all else.
+    let last = "slide-layout \"L\" { aside: area(66%, 28%, 28%, 56%); \
+                foot: area(6%, 88%, 88%, 8%); body: area(6%, 20%, 56%, 66%); \
+                title: area(6%, 5%, 88%, 12%); }\n";
     let flows = "slide-layout \"L\" { title: area(6%, 5%, 88%, 10%); \
                  body: area(6%, 16%, 88%, 82%); }\n";
     let sheet = "slide-master \"M\" { slide-size: 16:9; }\n\
@@ -3268,6 +3272,10 @@ fn a_slide_set_by_areas_has_the_structure_of_one_that_flows() {
         (
             "two headings",
             format!("= Motion\n\nText.\n\n{aside}== Speed\n\nMore.\n\n{foot}"),
+        ),
+        (
+            "a heading in an area",
+            format!("= Motion\n\n#aside[\n== Speed\n\nBeside.\n]\n\nText.\n\n{foot}"),
         ),
         (
             "lists",
@@ -3335,9 +3343,8 @@ fn a_slide_set_by_areas_has_the_structure_of_one_that_flows() {
         for (what, body) in &bodies {
             let (pdf, _) = build_with(flows, body, standard);
             let flowing = structure_tree(&pdf);
-            let bookmarks = |pdf: &[u8]| String::from_utf8_lossy(pdf).matches("/Title").count();
             assert!(flowing.contains("H1 \"Motion"), "{what}: {flowing}");
-            for layout in [areas, around] {
+            for layout in [areas, around, last] {
                 let (set, diagnostics) = build_with(layout, body, standard);
                 let wrong: Vec<_> = diagnostics
                     .iter()
@@ -3349,7 +3356,11 @@ fn a_slide_set_by_areas_has_the_structure_of_one_that_flows() {
                     flowing,
                     "{what}, {standard}, {layout}"
                 );
-                assert_eq!(bookmarks(&set), bookmarks(&pdf), "{what}, {standard}");
+                assert_eq!(
+                    outline_tree(&set),
+                    outline_tree(&pdf),
+                    "{what}, {standard}, {layout}"
+                );
             }
         }
     }
