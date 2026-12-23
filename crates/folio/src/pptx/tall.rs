@@ -354,15 +354,17 @@ impl<'a> Fold<'a> {
         let origin = opens.into_iter().chain(first).min().unwrap_or(0);
         let whole = room + (start + above - origin) as f64;
         let ratio = whole / (reached - origin).max(1) as f64;
-        // Each block of the text with the pictures down to the next.
+        // Each block of the text with the pictures down to the next, and the
+        // first with those above it, which share its slide.
         let mut tops: Vec<i64> = of
             .texts
             .iter()
             .filter_map(|l| boxes(l).first().map(place))
             .map(|(top, _)| top)
-            .chain([origin, reached])
+            .chain([reached])
             .collect();
         tops.sort_unstable();
+        tops[0] = origin;
         let mut alone = 1.0_f64;
         for block in tops.windows(2) {
             let within = |(from, to): &(i64, i64)| (to.min(&block[1]) - from.max(&block[0])).max(0);

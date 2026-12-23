@@ -1413,6 +1413,27 @@ fn a_tall_slides_pictures_keep_their_shape_and_its_page() {
     }
 }
 
+/// A picture that fills the first page shares the first slide of a split one
+/// with the text's first block, which stands below it (#1797).
+#[test]
+fn a_picture_above_all_the_text_of_a_split_slide_leaves_it_room() {
+    let lines = (0..20).fold(String::new(), |out, i| out + &format!("  Line {i}\n\n"));
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 420pt)";
+    let slides = slides(&captioned(
+        WIDE,
+        &format!("  = Title\n\n  {image}\n\n{lines}"),
+    ));
+    assert!(slides.len() > 1);
+    let [_, top, _, height] = frame(slides[0].split("<p:pic>").nth(1).unwrap());
+    let body = slides[0]
+        .split("<p:sp>")
+        .find(|s| s.contains("Line 0"))
+        .unwrap();
+    let below = frame(body)[1] + 3.6;
+    assert!(top + height <= below + 1.0, "{top} + {height}, {below}");
+    assert!(slides[1..].iter().all(|s| !s.contains("<p:pic>")));
+}
+
 /// On a slide split around its pictures, a picture stands in one place on
 /// every step, those that leave out the text above it too (#1797).
 #[test]
