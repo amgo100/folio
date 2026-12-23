@@ -95,7 +95,10 @@ The PDF writer itself is `krilla`, whose 0.8.2 release cannot write page
 transitions, which slides need on the first page of each slide (SPEC
 §10.4, §11.1). As SPEC §16.2 provides, its copy adds them
 (`PageSettings::with_transition`, written with `pdf-writer`'s transition
-writer) until a release has them (#911). The copy also takes the angle of
+writer) until a release has them (#911), and in the same way what PDF/UA-2
+needs: the level itself, the namespaces of PDF 2.0 and MathML, files
+associated with structure elements and destinations that name elements
+(#162; `krilla/FOLIO.md` lists the steps). The copy also takes the angle of
 a PostScript shading's axis from `libm::atan2f`, as the other copies do.
 It limits the colour glyphs of a project's own fonts, which it paints
 through `skrifa` in ordinary text: a COLR glyph of more than 10,000 paints,
@@ -107,8 +110,12 @@ and a long PostScript name is cut between characters. krilla draws no SVG
 glyphs, as Folio gives it no function that does.
 
 cargo-deny matches RustSec advisories only against registry releases, so
-it does not check the copies: when a crate here gets an advisory, check by
-hand whether it reaches the copy.
+its checks of the workspaces do not see the copies.
+`scripts/third-party-advisories.sh`, part of `scripts/check.sh --only
+format`, checks the releases `crates.txt` names instead (#1827). When it
+reports one, check whether it reaches the copy: fix the copy, move to a
+release without it, or list it in `deny.toml` with the reason it does not
+apply.
 
 PDF figures that Folio converts to SVG (under PDF/A or PDF/UA, or when
 their PDF version is newer than the output's; SPEC §11.1) are read by
@@ -147,7 +154,9 @@ work, and decodes images only up to `MAX_IMAGE_BYTES` for a page, sending a
 warning for each limit reached. Read with `Pdf::new_limited`, a file's
 streams take at most `MAX_STREAM_BYTES` (256 MiB) decompressed and its
 reading at most `MAX_READ_BYTES` (2 GiB) in all (#376), and functions,
-colour spaces and page trees nest only so deep (#382). Folio's image reader
+colour spaces and page trees nest only so deep (#382). The rasters and points
+that shadings make, the entries of width tables and the search for the end of
+an inline image are bounded too (#1809). Folio's image reader
 (`folio_core::image::read_image`) converts every PDF figure's page once
 and refuses the figure on those warnings and limits, so that `folio check` and
 `folio build` give the same error.

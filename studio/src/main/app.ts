@@ -14,7 +14,7 @@ import {
 
 import { type CoreMessage, type DeclarableComponent, type MainMessage, slideStep, type Template } from "../shared/messages.js";
 import {
-  MAX_FILE, ProjectWatcher, readProject, createProjectFile, removeProjectFile, renameProjectFile, writeProjectFile, writeTemplate,
+  MAX_FILE, ProjectWatcher, readProject, createProjectFile, removeProjectFile, renameProjectFile, writeOutput, writeProjectFile, writeTemplate,
 } from "./project.js";
 import { registerScheme, serveApp } from "./protocol.js";
 import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
@@ -395,8 +395,10 @@ export class Studio {
           answer("no project is open");
         } else if (message.type === "create" || message.type === "export") {
           const { path, bytes } = message;
-          const write = message.type === "create" ? createProjectFile : writeProjectFile;
-          this.queue(path, () => write(root, path, bytes).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
+          const write = message.type === "create"
+            ? () => createProjectFile(root, path, bytes)
+            : () => writeOutput(root, path, bytes, message.read);
+          this.queue(path, () => write().then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
         } else {
           const { from, to } = message;
           this.queueBoth(from, to, () => renameProjectFile(root, from, to).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
