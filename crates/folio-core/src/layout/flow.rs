@@ -30,7 +30,8 @@
 //! costs [`WIDOW`]; a break directly after a block with `keep-with-next`,
 //! or inside one with `keep-together`, costs [`KEEP`]; inside a block with
 //! `breakable: false`, [`UNBREAKABLE`]; inside one with `keep-on-spread`,
-//! [`KEEP`] where the page is the last of its spread. A block with `break-before: page`
+//! [`KEEP`] where the page is the last of its spread; before the line that
+//! closes a template's grid, [`KEEP`]. A block with `break-before: page`
 //! forces a break before it; `odd-page` and `even-page` also ask for a page
 //! of that parity, and `column` breaks nothing in a body of one column. Costs add up, and they are costs, not rules: the page
 //! builder takes the cheapest break and reports the constraints it had to
@@ -1479,6 +1480,9 @@ pub(super) enum Constraint {
     UnbreakableRow(Span),
     /// It falls inside a grid's header rows or directly after them.
     HeaderRows(Span),
+    /// It separates the line that closes a template from the last line of
+    /// the grid above it (SPEC §5.3, D-1939-1).
+    ClosingLine(Span),
 }
 
 /// What lies before a leaf, or after the last, and what a page break there
@@ -1688,6 +1692,10 @@ pub(super) struct Item {
     /// Where it lies over the lines of the innermost block around it whose
     /// content does (`display: overlay`, SPEC §6.3).
     pub over: Option<Over>,
+    /// For a grid's last band, whether a line that closes the grid's
+    /// template follows it (SPEC §5.3, D-1939-1): the band's last line
+    /// keeps with that line.
+    pub closed: bool,
 }
 
 impl Item {
@@ -2794,6 +2802,9 @@ pub(super) struct Blank {
     master: Option<EcoString>,
     /// The leaf of the content it stands for, by its index there.
     item: usize,
+    /// Whether that leaf is followed by its template's closing line
+    /// ([`Item::closed`]).
+    closed: bool,
 }
 
 impl Blank {
@@ -2898,6 +2909,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         band: None,
                         master: None,
                         item: 0,
+                        closed: false,
                     });
                 }
                 for (l, line) in lines.iter().enumerate() {
@@ -2928,6 +2940,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             band: None,
                             master: None,
                             item: 0,
+                            closed: false,
                         });
                     } else {
                         let between = item.between(paragraph, l);
@@ -2944,6 +2957,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             band: None,
                             master: None,
                             item: 0,
+                            closed: false,
                         });
                     }
                 }
@@ -2967,6 +2981,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         band: None,
                         master: None,
                         item: 0,
+                        closed: false,
                     });
                     (Abs::zero(), Abs::zero(), GLUED)
                 } else {
@@ -2985,6 +3000,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     band: Some(blank_band(band, location, &mut headers)),
                     master: None,
                     item: 0,
+                    closed: false,
                 });
             }
             leaf => {
@@ -3003,12 +3019,14 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     band: None,
                     master: None,
                     item: 0,
+                    closed: false,
                 });
             }
         }
         for blank in &mut out[from..] {
             blank.item = i;
             blank.master = item.master().cloned();
+            blank.closed = item.closed;
         }
     }
     if out.is_empty() {
@@ -3025,6 +3043,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             band: None,
             master: None,
             item: 0,
+            closed: false,
         });
     }
     // What lies inside the flow's box above its first leaf and below its
@@ -3156,6 +3175,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 clears: false,
                 blank: None,
                 over: None,
+                closed: blank.closed,
             }
         })
         .collect();
@@ -3221,6 +3241,7 @@ fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks {
                 band: None,
                 master: None,
                 item: 0,
+                closed: false,
             }
         })
         .collect();
@@ -4548,9 +4569,10 @@ impl Builder<'_> {
         // The last paragraph of the block's own text, in which the blocks
         // after it may be anchored: its leaf, and which it is.
         let mut own: Option<(usize, usize)> = None;
-        for child in block
+        for (n, child) in block
             .children
             .iter()
+            .enumerate()
             .filter(|_| grid.is_none() && !opens && !ran)
         {
             match child {
@@ -4571,6 +4593,7 @@ impl Builder<'_> {
                     }
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
+                    let closes = self.closes_grid(&block.children[..n], b, &child);
                     let start = self.items.len();
                     // One that joins a paragraph built before it is not a
                     // block of its own.
@@ -4578,6 +4601,9 @@ impl Builder<'_> {
                         self.segment(b, child);
                     } else {
                         self.block(b, child);
+                    }
+                    if closes {
+                        self.close_grid(start, b.span);
                     }
                     if let Some((of, name, found)) = &self.part
                         && b.part.as_ref() == Some(name)
@@ -4813,6 +4839,42 @@ impl Builder<'_> {
         }
         over.shift(leaves.len(), above, !nested);
         above
+    }
+
+    /// Whether `line`, whose box is `boxed`, is a line that a render
+    /// template sets right below a grid of its own that ends `above`, such
+    /// as a question's total (SPEC §5.3, D-1939-1): both are blocks the
+    /// template of one element makes, and `line` holds one paragraph and
+    /// draws no box, or keeps the space of such a line.
+    fn closes_grid(&self, above: &[TextFlow], line: &TextBlock, boxed: &BlockBox) -> bool {
+        let Some(TextFlow::Block(above)) = above.last() else {
+            return false;
+        };
+        if line.part.is_none() || boxed.shows() || !ends_with_grid(above, line.span) {
+            return false;
+        }
+        let space = (self.space_at.get(&(line.location, line.part.clone())))
+            .and_then(|&index| self.text.spaces[index].measure.as_ref());
+        let shown = space.unwrap_or(line);
+        matches!(shown.children.as_slice(), [TextFlow::Paragraph(_)])
+    }
+
+    /// Keeps the line that closes a template, leaf `start`, with the last
+    /// line of the grid before it (SPEC §5.3, D-1939-1): a break between
+    /// them costs [`KEEP`], and the page builder breaks the grid's last
+    /// band where a line of it goes with the closing line.
+    fn close_grid(&mut self, start: usize, span: Span) {
+        let Some((above, [line, ..])) = self.items.split_at_mut_checked(start) else {
+            return;
+        };
+        let Some(band) = above.last_mut() else {
+            return;
+        };
+        if matches!(band.leaf, Leaf::Band(_)) {
+            band.closed = true;
+            line.before.penalty += KEEP;
+            line.before.constraints.push(Constraint::ClosingLine(span));
+        }
     }
 
     /// The bands of grid `block`, laid out as `layout` (SPEC §7.4): each
@@ -5428,14 +5490,19 @@ impl Builder<'_> {
         builder
             .pending
             .push(Event::Open(content.clone(), Location::DETACHED));
-        for child in block.children {
+        for (n, child) in block.children.iter().enumerate() {
             match child {
                 TextFlow::Paragraph(i) => builder.paragraph(*i),
                 TextFlow::Block(b) if self.leaves_flow(b) => {}
                 TextFlow::Block(b) => {
                     let child = builder.child_box(&content, b);
                     let child = self.shared.block(child, self.now);
+                    let closes = builder.closes_grid(&block.children[..n], b, &child);
+                    let start = builder.items.len();
                     builder.block(b, child);
+                    if closes {
+                        builder.close_grid(start, b.span);
+                    }
                 }
             }
         }
@@ -6051,6 +6118,7 @@ impl Builder<'_> {
             self.leaf(leaf, Origin::Empty);
             let item = self.items.last_mut().expect("a leaf was added");
             item.blank = Some(blank.item);
+            item.closed = blank.closed;
             // The leaf asks for the master its content's leaf asks for: the
             // hidden block, innermost in its stack, names it (#854).
             if let Some(master) = &blank.master
@@ -6813,6 +6881,7 @@ impl Builder<'_> {
             clears,
             blank: None,
             over: at,
+            closed: false,
         });
         self.origins.push(origin);
         self.prev = Some(leaf);
@@ -7072,6 +7141,19 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
         }
     }
     out.extend(std::mem::take(&mut flow.beside).into_iter().map(|b| b.note));
+}
+
+/// Whether `block` ends with a grid that the template of the element at
+/// `span` makes, in blocks of the template or not.
+fn ends_with_grid(block: &TextBlock, span: Span) -> bool {
+    if block.part.is_none() || block.span != span {
+        return false;
+    }
+    match (&block.table, block.children.last()) {
+        (Some(TableRole::Grid { .. }), _) => true,
+        (_, Some(TextFlow::Block(last))) => ends_with_grid(last, span),
+        _ => false,
+    }
 }
 
 /// Adds the cost of a break inside block `b` to `out`.

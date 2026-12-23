@@ -832,6 +832,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal11"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Height</w:t>
             </w:r>
@@ -848,6 +851,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal11"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Time</w:t>
             </w:r>
@@ -869,6 +875,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal11"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">1.20 m</w:t>
             </w:r>
@@ -885,6 +894,9 @@
             </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal11"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">0.49 s</w:t>
             </w:r>
@@ -894,7 +906,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal11"/>
+        <w:pStyle w:val="Normal12"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Set in twice.</w:t>
@@ -902,7 +914,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal12"/>
+        <w:pStyle w:val="Normal13"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A box at the margin.</w:t>
@@ -910,7 +922,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal13"/>
+        <w:pStyle w:val="Normal14"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A filled note.</w:t>
@@ -918,7 +930,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal14"/>
+        <w:pStyle w:val="Normal15"/>
         <w:ind w:hanging="600" w:left="705"/>
       </w:pPr>
       <w:r>
@@ -1106,12 +1118,21 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="160" w:before="200"/>
-      <w:ind w:left="1200" w:right="800"/>
+      <w:suppressAutoHyphens/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal12" w:type="paragraph">
     <w:name w:val="Normal 12"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160" w:before="200"/>
+      <w:ind w:left="1200" w:right="800"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal13" w:type="paragraph">
+    <w:name w:val="Normal 13"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -1127,8 +1148,8 @@
       <w:ind w:left="135" w:right="135"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Normal13" w:type="paragraph">
-    <w:name w:val="Normal 13"/>
+  <w:style w:styleId="Normal14" w:type="paragraph">
+    <w:name w:val="Normal 14"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -1144,8 +1165,8 @@
       <w:ind w:left="105" w:right="105"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Normal14" w:type="paragraph">
-    <w:name w:val="Normal 14"/>
+  <w:style w:styleId="Normal15" w:type="paragraph">
+    <w:name w:val="Normal 15"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

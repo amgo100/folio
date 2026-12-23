@@ -11101,6 +11101,14 @@ impl<'a> Cx<'a> {
         let (cells, places, columns, row_count) = self.grid_cells(block);
         let mut grid: Vec<Vec<Option<TableCell>>> = vec![vec![None; columns]; row_count];
         let mut placed = Vec::with_capacity(cells.len());
+        let outer = folio_core::layout::BlockBox::for_office(&block.style, self.props, block.span);
+        let ruled = header_rows > 0
+            && block
+                .style
+                .value(self.props, self.props.builtin("header-rule"))
+                .and_then(folio_core::layout::stroke)
+                .is_some();
+        let headers = grid::headers(&places, header_rows).min(row_count);
         // Whether a cell of the last column draws lines or a fill there.
         let mut covered = false;
         let base = TextStyle::default();
@@ -11178,7 +11186,15 @@ impl<'a> Cx<'a> {
             let boxed =
                 folio_core::layout::BlockBox::for_office(&cell.style, self.props, cell.span);
             let ends = col + place.colspan >= columns;
-            covered |= ends && grid::reaches(&boxed);
+            // A line above or below it that gives way to the grid's own goes
+            // on as that one does (D-1926-1).
+            let tracks = (row_count, columns);
+            let [top, _, bottom, _] =
+                crate::office_shapes::meets(&outer.border, ruled, headers, tracks, place);
+            let mut drawn = boxed.clone();
+            drawn.border.top.take_if(|_| top);
+            drawn.border.bottom.take_if(|_| bottom);
+            covered |= ends && grid::reaches(&drawn);
             let border = |side: &Option<folio_component::Stroke>| {
                 side.as_ref().map_or(Abs::zero(), |s| s.thickness)
             };
@@ -11197,16 +11213,11 @@ impl<'a> Cx<'a> {
             });
         }
         self.pending = pending;
-        let boxed = folio_core::layout::BlockBox::for_office(&block.style, self.props, block.span);
-        let rule = block
-            .style
-            .value(self.props, self.props.builtin("header-rule"))
-            .and_then(folio_core::layout::stroke);
         let cells = grid::TableCells {
             places: placed,
-            inset: boxed.padding.right
-                + (boxed.border.right.as_ref()).map_or(Abs::zero(), |s| s.thickness),
-            goes_on: !covered && (grid::reaches(&boxed) || (header_rows > 0 && rule.is_some())),
+            inset: outer.padding.right
+                + (outer.border.right.as_ref()).map_or(Abs::zero(), |s| s.thickness),
+            goes_on: !covered && (grid::reaches(&outer) || ruled),
             fitted: crate::office_shapes::ends_fitted(
                 self.props,
                 &block.style,

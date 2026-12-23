@@ -45,7 +45,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>282810</wp:posOffset>
+                  <wp:posOffset>336032</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1388970"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -158,7 +158,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>1277327</wp:posOffset>
+                  <wp:posOffset>1277296</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="415374"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -220,7 +220,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>900875</wp:posOffset>
+                  <wp:posOffset>951770</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="239008"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -357,7 +357,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>126640</wp:posOffset>
+                  <wp:posOffset>84419</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1250795"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -477,7 +477,7 @@
                   <wp:posOffset>3276000</wp:posOffset>
                 </wp:positionH>
                 <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>103081</wp:posOffset>
+                  <wp:posOffset>146902</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1139961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>

@@ -1144,3 +1144,212 @@ fn a_marker_with_nothing_to_start_is_reported() {
         "{diags:?}"
     );
 }
+
+/// A question's template: its number beside its body, in a row that may
+/// break, and its total below.
+const TASK: &str = "page { page-size: 100mm 60mm; margin-top: 5mm; margin-bottom: 5mm; }\n\
+                    doc { font-size: 10pt; }\n\
+                    render task { body: stack(grid(strong(\"1\"), slot(), columns: 8mm 1fr))\n\
+                    box(\"(Total)\") if field(total); }\n\
+                    task > stack > grid { row-breakable: true; border-top: none; \
+                    border-bottom: none; }\n\
+                    task > stack > grid > cell { padding: 0pt; }\n\
+                    task strong { font-size: 10.4pt; }\n";
+
+/// The pages of a task with `body` below a space of each of `heights`
+/// points, as what their lines say, by page.
+fn tasks(style: &str, body: &str, heights: std::ops::Range<usize>) -> Vec<Vec<Vec<String>>> {
+    heights
+        .step_by(2)
+        .map(|height| {
+            let world = world(
+                &format!("{TASK}{style}\nfill {{ space-after: {height}pt; }}"),
+                &format!(
+                    "#element task(total: bool = true) {{ kind: block\n body: blocks }}\n\
+                     #element fill() {{ kind: block\n body: blocks }}\n\n\
+                     #fill[Above]\n\n#task[{body}]"
+                ),
+            );
+            let errors: Vec<_> = (diagnostics(&world).into_iter())
+                .filter(|d| d.severity == Severity::Error)
+                .collect();
+            assert!(errors.is_empty(), "{errors:?}");
+            (pages(&world).pages.iter())
+                .map(|page| page_runs(page).into_iter().map(|(_, text)| text).collect())
+                .collect()
+        })
+        .collect()
+}
+
+/// The line a template sets below its grid keeps with the grid's last line
+/// (SPEC §5.3, D-1939-1): wherever the page ends, the total has the last
+/// line of its row above it, and a number stays with the line it numbers.
+#[test]
+fn a_line_that_closes_a_template_keeps_with_the_last_line_above_it() {
+    for (style, body, last) in [
+        ("", "One.", "One."),
+        ("", "One.\\\nTwo.\\\nThree.", "Three."),
+        ("", "One.\n\nTwo.\n\nThree.", "Three."),
+        ("doc { widows: 1; orphans: 1; }", "One.\\\nTwo.", "Two."),
+        ("", "One.\n\n#grid[\n| a | b |\n| c | Four. |\n]", "Four."),
+    ] {
+        let mut splits = 0;
+        for pages in tasks(style, body, 60..130) {
+            let with = pages.iter().find(|p| p.iter().any(|l| l == "(Total)"));
+            let with = with.expect("the total is set");
+            assert!(with.iter().any(|l| l == last), "{style} {body}: {pages:?}");
+            let one = pages.iter().find(|p| p.iter().any(|l| l == "1")).unwrap();
+            assert!(one.iter().any(|l| l == "One."), "{body}: {pages:?}");
+            splits += usize::from(!with.iter().any(|l| l == "One."));
+        }
+        // A row of more than a line breaks before its last ones, rather
+        // than move to the next page whole.
+        assert_eq!(splits > 0, body != "One.", "{style} {body}");
+    }
+}
+
+/// A break is no worse for the closing line where it falls in the empty
+/// foot of a table's row above more lines, and a number stays with a
+/// line much taller than it.
+#[test]
+fn a_closing_line_does_not_move_breaks_far_above_it_or_part_a_number() {
+    let tall = "task paragraph { min-height: 60pt; }";
+    for pages in tasks(tall, "One.", 40..130) {
+        let page = |line: &str| pages.iter().position(|p| p.iter().any(|l| l == line));
+        assert_eq!(page("1"), page("One."), "{pages:?}");
+        assert_eq!(page("One."), page("(Total)"), "{pages:?}");
+    }
+    let table = "task grid { row-tracks: 40pt; row-breakable: true; }";
+    let body = "One.\n\n#grid[\n| Row. |\n]\n\nTwo.\n\nThree.";
+    let with = tasks(table, body, 60..130);
+    let without = tasks(
+        &format!("{table} task > box {{ background: #ffffff; }}"),
+        body,
+        60..130,
+    );
+    for (with, without) in with.iter().zip(&without) {
+        // Where the page ends in or right after the table, the total has
+        // no say.
+        if without[0].last().is_some_and(|l| l == "Row.") {
+            assert_eq!(with[0], without[0]);
+        }
+    }
+    assert!(
+        without
+            .iter()
+            .any(|p| p[0].last().is_some_and(|l| l == "Row."))
+    );
+}
+
+/// A row whose cells' lines drift apart still breaks between them: only
+/// the last line keeps with the total.
+#[test]
+fn a_closing_line_leaves_the_other_breaks_of_its_row_free() {
+    let notes = "render task { body: stack(grid(strong(\"1\"), slot(), \
+                 \"n n n n n n n n n n n n n n n n n n n n n n n n n n n n n n\", \
+                 columns: 8mm 1fr 15mm)) box(\"(Total)\"); }\n\
+                 task { leading: 1.31em; }";
+    let body = "One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.";
+    for pages in tasks(notes, body, 10..60) {
+        assert!(pages[0].iter().any(|l| l == "One."), "{pages:?}");
+    }
+}
+
+/// A task that opens a column set keeps its total with its last line too.
+#[test]
+fn a_closing_line_is_kept_in_a_column_set() {
+    let main = "#element task(total: bool = true) { kind: block\n body: blocks }\n\n\
+                #task[One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.]";
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\n[components]\nmulticol = {}\n";
+    for height in (60..180).step_by(4) {
+        let mut world = World::new(manifest).unwrap();
+        let style = format!(
+            "{PAGE}{TASK}page {{ page-size: 100mm {height}mm; }}\n\
+             task {{ columns: 2; column-fill: auto; }}"
+        );
+        world.set_source("main.fsty", &style).unwrap();
+        world.set_source("main.fol", main).unwrap();
+        // The total, and what stands in its column on its page.
+        let pages = pages(&world);
+        let runs: Vec<_> = pages.pages.iter().map(page_runs).collect();
+        let with = (runs.iter())
+            .find(|runs| runs.iter().any(|(_, l)| l == "(Total)"))
+            .unwrap();
+        let (six, _) = (with.iter().find(|(_, l)| l == "Six."))
+            .unwrap_or_else(|| panic!("{height}: {runs:?}"));
+        let (total, _) = with.iter().find(|(_, l)| l == "(Total)").unwrap();
+        assert!(
+            (total.x - six.x).to_pt().abs() < 60.0 && total.y > six.y,
+            "{height}: {runs:?}"
+        );
+    }
+}
+
+/// A task, or its total, shown as hidden content breaks across pages as the task does
+/// where it is shown: what follows it is at the same place.
+#[test]
+fn hidden_content_keeps_its_closing_line() {
+    let after = |style: &str, height: usize| {
+        let world = world(
+            &format!("{TASK}{style}\nfill {{ space-after: {height}pt; }}"),
+            "#element task(total: bool = true) { kind: block\n body: blocks }\n\
+             #element fill() { kind: block\n body: blocks }\n\
+             #element whole() { kind: block\n body: blocks }\n\n\
+             #fill[Above]\n\n#whole[#task[One.\n\nTwo.\n\nThree.]]\n\nAfter.",
+        );
+        let pages = pages(&world);
+        (pages.pages.iter().enumerate())
+            .find_map(|(i, page)| {
+                let (at, _) = page_runs(page).into_iter().find(|(_, l)| l == "After.")?;
+                Some((i, (at.y.to_pt() * 100.0).round() as i64))
+            })
+            .unwrap()
+    };
+    for height in (60..130).step_by(2) {
+        assert_eq!(
+            after("", height),
+            after("whole { display: hidden; }", height),
+            "{height}"
+        );
+        assert_eq!(
+            after("", height),
+            after("task > box { display: hidden; }", height),
+            "{height}"
+        );
+    }
+}
+
+/// Where nothing else fits, the closing line starts a page alone, with a
+/// diagnostic on request.
+#[test]
+fn a_closing_line_with_no_room_for_a_line_above_it_is_reported() {
+    // The page's body is 50mm tall, which the row fills, and which may not
+    // break.
+    let world = world(
+        &format!(
+            "{TASK}task > stack > grid {{ row-breakable: false; }}\n\
+             task paragraph {{ min-height: 134pt; }}"
+        ),
+        "#element task(total: bool = true) { kind: block\n body: blocks }\n\n#task[One.]",
+    );
+    let pages = pages(&world);
+    let last = page_runs(pages.pages.last().unwrap());
+    assert!(last.iter().all(|(_, text)| text == "(Total)"), "{last:?}");
+    let found = (diagnostics(&world).iter())
+        .filter(|d| d.code.as_deref() == Some("broken-keep-with-next"))
+        .count();
+    assert_eq!(found, 1);
+}
+
+/// A line with a box of its own, as over a rule, is no closing line, and
+/// goes where the page leaves it.
+#[test]
+fn a_line_with_a_border_is_no_closing_line() {
+    let alone = |style: &str| {
+        (tasks(style, "One.\\\nTwo.", 60..130).iter().flatten())
+            .any(|page| matches!(page.as_slice(), [line] if line == "(Total)"))
+    };
+    assert!(!alone(""));
+    assert!(alone("task > box { border-top: 0.4pt solid; }"));
+}
