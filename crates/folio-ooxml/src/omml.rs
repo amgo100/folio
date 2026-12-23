@@ -911,7 +911,17 @@ impl Writer<'_, '_> {
     fn row(&mut self, nodes: &[Node], align: bool) {
         let flat = flat(nodes);
         let nodes = folio_math::number::format_numbers(&flat, &self.number);
-        let spaces = word_spaces(&nodes, self.script);
+        let mut spaces = word_spaces(&nodes, self.script);
+        if align {
+            // What an odd point aligns starts at it, so a space before that
+            // goes before the point, as in layout.
+            let points = (0..nodes.len()).filter(|&i| matches!(nodes[i], Node::AlignPoint(_)));
+            for point in points.step_by(2) {
+                if spaces.get(point + 1) == Some(&true) {
+                    spaces.swap(point, point + 1);
+                }
+            }
+        }
         let mut i = 0;
         while i < nodes.len() {
             let node = &nodes[i];

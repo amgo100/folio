@@ -104,9 +104,14 @@ fn quoted_text_and_cases_keep_their_spaces() {
         // place; not aligned lines.
         (
             r"\begin{cases} x & \text{if} y \\ 0 & z \end{cases}",
-            "&x\u{2003}&&\u{2004}if\u{2004}y&0\u{2003}&&z",
+            "&x\u{2004}\u{2003}&&if\u{2004}y&0\u{2003}&&z",
         ),
         (r"a &= b \\ c &= d", "a&=bc&=d"),
+        // What an odd point aligns starts at it.
+        (
+            r"a & \text{if} b & \text{or} \\ c & d",
+            "a\u{2004}&if\u{2004}b&\u{2004}orc&d",
+        ),
     ] {
         assert_eq!(text(latex), shown, "{latex}");
     }
