@@ -85,7 +85,7 @@ fn picture(fragment: &Fragment, out: &Exported) -> Picture {
     Picture {
         image: Image::Svg {
             svg: out.svg.clone(),
-            fallback: out.png.clone(),
+            fallback: out.png.clone().into(),
         },
         width: emu(fragment.size.width),
         height: emu(fragment.size.height),
@@ -169,8 +169,9 @@ fn the_free_body_diagram_exports_as_svg_and_png() {
         (info.info().width, info.info().height),
         (out.png_width, out.png_height)
     );
-    // The fallback is transparent around the drawing.
-    assert_eq!(info.info().color_type, png::ColorType::Rgba);
+    // The fallback has a palette, transparent around the drawing.
+    assert_eq!(info.info().color_type, png::ColorType::Indexed);
+    assert_eq!(info.info().trns.as_ref().map(|alpha| alpha[0]), Some(0));
 }
 
 /// The picture goes into a DOCX and a PPTX as an SVG part and its PNG

@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 960.00 × 540.00, 6 page(s)
+master 960.00 × 540.00, 7 page(s)
 page 1 960.00 × 540.00, 2 line(s)
   box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 38.50..285.39
     box (0.00, 0.00) 844.80 × 291.91 main.fol:1:2 baselines 38.50..285.39
@@ -113,3 +113,56 @@ page 6 960.00 × 540.00, 11 line(s)
               box (10.00, 5.00) 402.40 × 79.04 main.fol:66:11 baselines 26.50..66.02
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 402.40 44 glyph(s) "The same in grams and centimetres, a hundred"
                 text (0.00, 66.02) SourceSans3-Regular 20.00 w 369.66 43 glyph(s) "thousandth of a newton, met in older books."
+page 7 960.00 × 540.00, 7 line(s)
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..343.90
+    box (0.00, 0.00) 844.80 × 384.96 main.fol:1:2 baselines 32.00..343.90
+      box (0.00, 0.00) 844.80 × 384.96 main.fol:71:2 baselines 32.00..343.90
+        box (0.00, 0.00) 844.80 × 384.96 main.fol:72:3 baselines 32.00..343.90
+          box (0.00, 0.00) 844.80 × 48.93 main.fol:72:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 280.77 20 glyph(s) "Rows of a set height"
+          box (0.00, 165.84) 844.80 × 219.12 main.fol:74:4 baselines 34.30..178.06
+            shape (0.00, 0.00) M(0.00, 0.40) L(844.80, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:74:4
+            shape (0.00, 0.00) M(0.00, 218.72) L(844.80, 218.72) stroke #000000ff 0.80 Butt Miter main.fol:74:4
+            box (0.00, 0.80) 422.40 × 57.52 main.fol:75:7 baselines 33.50..33.50
+              shape (0.00, 0.00) M(0.00, 0.50) L(422.40, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:7
+              shape (0.00, 0.00) M(0.00, 57.02) L(422.40, 57.02) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:7
+              shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 57.52) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:7
+              shape (0.00, 0.00) M(421.90, 0.00) L(421.90, 57.52) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:7
+              box (11.00, 7.00) 400.40 × 39.52 main.fol:75:7 baselines 26.50..26.50
+                text (0.00, 26.50) SourceSans3-Regular 20.00 w 45.80 5 glyph(s) "Force"
+            box (422.40, 0.80) 422.40 × 57.52 main.fol:75:15 baselines 33.50..33.50
+              shape (0.00, 0.00) M(0.00, 0.50) L(422.40, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:15
+              shape (0.00, 0.00) M(0.00, 57.02) L(422.40, 57.02) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:15
+              shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 57.52) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:15
+              shape (0.00, 0.00) M(421.90, 0.00) L(421.90, 57.52) stroke #1f5fa8ff 1.00 Butt Miter main.fol:75:15
+              box (11.00, 7.00) 400.40 × 39.52 main.fol:75:15 baselines 26.50..26.50
+                text (0.00, 26.50) SourceSans3-Regular 20.00 w 41.38 4 glyph(s) "Mass"
+            shape (0.00, 58.12) M(0.00, 0.00) L(844.80, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:74:4
+            box (0.00, 58.32) 422.40 × 70.00 main.fol:77:7 baselines 39.74..39.74
+              shape (0.00, 0.00) M(0.00, 0.50) L(422.40, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:7
+              shape (0.00, 0.00) M(0.00, 69.50) L(422.40, 69.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:7
+              shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 70.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:7
+              shape (0.00, 0.00) M(421.90, 0.00) L(421.90, 70.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:7
+              box (11.00, 13.24) 400.40 × 39.52 main.fol:77:7 baselines 26.50..26.50
+                text (0.00, 26.50) SourceSans3-Regular 20.00 w 36.82 4 glyph(s) "10 N"
+            box (422.40, 58.32) 422.40 × 70.00 main.fol:77:14 baselines 39.74..39.74
+              shape (0.00, 0.00) M(0.00, 0.50) L(422.40, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:14
+              shape (0.00, 0.00) M(0.00, 69.50) L(422.40, 69.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:14
+              shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 70.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:14
+              shape (0.00, 0.00) M(421.90, 0.00) L(421.90, 70.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:77:14
+              box (11.00, 13.24) 400.40 × 39.52 main.fol:77:14 baselines 26.50..26.50
+                text (0.00, 26.50) SourceSans3-Regular 20.00 w 33.72 4 glyph(s) "2 kg"
+            box (0.00, 128.32) 422.40 × 90.00 main.fol:78:7 baselines 49.74..49.74
+              shape (0.00, 0.00) M(0.00, 0.50) L(422.40, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:7
+              shape (0.00, 0.00) M(0.00, 89.50) L(422.40, 89.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:7
+              shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 90.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:7
+              shape (0.00, 0.00) M(421.90, 0.00) L(421.90, 90.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:7
+              box (11.00, 23.24) 400.40 × 39.52 main.fol:78:7 baselines 26.50..26.50
+                text (0.00, 26.50) SourceSans3-Regular 20.00 w 36.82 4 glyph(s) "12 N"
+            box (422.40, 128.32) 422.40 × 90.00 main.fol:78:14 baselines 49.74..49.74
+              shape (0.00, 0.00) M(0.00, 0.50) L(422.40, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:14
+              shape (0.00, 0.00) M(0.00, 89.50) L(422.40, 89.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:14
+              shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 90.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:14
+              shape (0.00, 0.00) M(421.90, 0.00) L(421.90, 90.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:78:14
+              box (11.00, 23.24) 400.40 × 39.52 main.fol:78:14 baselines 26.50..26.50
+                text (0.00, 26.50) SourceSans3-Regular 20.00 w 33.72 4 glyph(s) "3 kg"

@@ -129,4 +129,27 @@ assert.ok(await editor.remove());
 assert.ok(!native.text("main.fol").includes("#arrow((0, 4)"), "the arrow is deleted with its line");
 for (let n = 0; n < 6; n++) native.undo(project, "main.fol");
 assert.equal(native.text("main.fol"), before, "each addition and the deletion is one step");
+
+// The drawing's own centre dragged by its cross, written once placed, and
+// its baseline placed by its tool (#965, API 0.2.54).
+g = editor.state.graphic;
+assert.equal(g.center.written, false);
+editor.setTool("center");
+editor.pointerDown(0, toPage(g, [1.5, 0]));
+await editor.pointerUp(toPage(g, [1.5, 0]));
+g = editor.state.graphic;
+assert.deepEqual(g.center.at, [1.5, 0]);
+editor.setTool("baseline");
+editor.pointerDown(0, toPage(g, [0, 0.5]));
+await editor.pointerUp(toPage(g, [0, 0.5]));
+assert.ok(native.text("main.fol").startsWith("#draw(unit: 1cm, center: (1.5, 0), baseline: 0.5)["));
+g = editor.state.graphic;
+const grip = { x: g.frame.x - 5, y: g.baseline.page.y };
+editor.select(null);
+assert.deepEqual(editor.pointerDown(0, grip)?.own, "baseline");
+await editor.pointerMove({ x: grip.x, y: grip.y - g.unit[1] });
+await editor.pointerUp();
+assert.ok(native.text("main.fol").includes("baseline: 1.5)["), native.text("main.fol"));
+for (let n = 0; n < 3; n++) native.undo(project, "main.fol");
+assert.equal(native.text("main.fol"), before, "each is one step");
 console.log("graphic editor on the addon: ok");
