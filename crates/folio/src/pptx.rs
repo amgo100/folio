@@ -12271,7 +12271,8 @@ pub(crate) fn export_box(
         };
         let (svg, fallback) =
             folio_render::export_svg(fragment, alt, &fonts, outlines, &options).ok()?;
-        let png = made_ahead(move || {
+        let ahead = fallback.pixels() <= MAX_AHEAD;
+        let png = later(ahead, move || {
             fallback
                 .png(&fonts, &mut folio_render::Outlines::default())
                 .expect("a fallback of a size checked is written")
@@ -12284,16 +12285,24 @@ pub(crate) fn export_box(
     })
 }
 
-/// Bytes made on another thread of the caller's `rayon` pool while the
-/// caller goes on, or by the first to read them where no thread has begun
+/// The most pixels of a fallback made ahead, a little more than an A4 page
+/// has at 300 dpi: larger ones are made one after another, when the file is
+/// written, so that their pixels are never in memory together.
+const MAX_AHEAD: u64 = 10_000_000;
+
+/// Bytes made when they are first read or, where `ahead`, already on
+/// another thread of the caller's `rayon` pool while the caller goes on
 /// (D-1907-2). `make` must be pure and wait for nothing, so that whoever
 /// reads the bytes waits for work that goes on. With one thread nothing is
 /// handed over, which also keeps the work on the thread that the
 /// instruction-count benchmarks measure.
-fn made_ahead(make: impl FnOnce() -> Vec<u8> + Send + 'static) -> folio_core::layout::LaterBytes {
+fn later(
+    ahead: bool,
+    make: impl FnOnce() -> Vec<u8> + Send + 'static,
+) -> folio_core::layout::LaterBytes {
     use std::sync::{Arc, LazyLock};
     let later: folio_core::layout::LaterBytes = Arc::new(LazyLock::new(Box::new(make)));
-    if rayon::current_num_threads() > 1 {
+    if ahead && rayon::current_num_threads() > 1 {
         let ahead = later.clone();
         rayon::spawn(move || {
             // A panic is for the reader, whose read panics too.

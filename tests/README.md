@@ -752,7 +752,7 @@ peak memory were run alone, apart from these. The 95th percentiles:
 | Warm full compile | `reference-full` | 410.8 / 427.7 ms | 400 ms | 1,000 ms | over the target |
 | Stylesheet edit | `stylesheet-edit` | 308.7 / 275.0 ms | 400 ms | 1,000 ms | met |
 | Word export, 100 pages | `docx-export` | 223.2 / 216.0 / 203.5 ms | 150 ms | 500 ms | over the target |
-| PowerPoint export, 40 slides | `pptx-export` | 358 / 396 / 440 ms, after #1907 | 150 ms | 500 ms | over the target |
+| PowerPoint export, 40 slides | `pptx-export` | 376 / 413 / 410 ms, after #1907 | 150 ms | 500 ms | over the target |
 | Three variants against three apart | `variants-three` | 1.18× / 1.09× | 1.2× | 2× one variant | met |
 | Peak memory, an editing session | `memory` | **1,675 / 1,675 MB** | 300 MB | 600 MB | **over the limit** |
 

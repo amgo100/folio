@@ -123,6 +123,12 @@ pub struct Fallback {
 }
 
 impl Fallback {
+    /// How many pixels it has, each of which takes four bytes and more
+    /// while it is drawn.
+    pub fn pixels(&self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+
     /// Draws and compresses the fallback: [`Exported::png`]. `fonts` are
     /// those the SVG file was written with.
     ///
