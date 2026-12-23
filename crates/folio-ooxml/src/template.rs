@@ -18,7 +18,7 @@ use std::io::{Cursor, Read};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 
-use crate::deck::Frame;
+use crate::deck::{Anchor, Frame};
 use crate::outside::Check;
 
 /// The limits a template is read within.
@@ -130,6 +130,9 @@ pub struct TemplatePlaceholder {
     pub name: String,
     /// Its frame, when the part gives one; otherwise it takes its master's.
     pub frame: Option<Frame>,
+    /// Where its text stands in it, when the part says; otherwise as its
+    /// master's.
+    pub anchor: Option<Anchor>,
 }
 
 /// A layout of a template.
@@ -248,6 +251,25 @@ impl Template {
     /// A layout placeholder's frame: its own, or that of the master's
     /// placeholder it inherits from.
     pub fn frame(&self, ph: &TemplatePlaceholder) -> Option<Frame> {
+        ph.frame.or_else(|| self.inherited(ph)?.frame)
+    }
+
+    /// Where the text of a layout's placeholder stands in it: as the
+    /// placeholder says, or the master's it inherits from. `idx` is its
+    /// index, or `None` for the one a slide's body fills.
+    pub fn anchor(&self, layout: &TemplateLayout, idx: Option<u32>) -> Option<Anchor> {
+        let texts = layout.placeholders.iter().filter(|p| {
+            matches!(p.kind.as_str(), "body" | "obj" | "subTitle") && self.frame(p).is_some()
+        });
+        let ph = match idx {
+            Some(idx) => texts.into_iter().find(|p| p.idx == idx),
+            None => texts.filter(|p| p.kind != "subTitle").min_by_key(|p| p.idx),
+        }?;
+        ph.anchor.or_else(|| self.inherited(ph)?.anchor)
+    }
+
+    /// The master's placeholder that a layout's inherits from.
+    fn inherited(&self, ph: &TemplatePlaceholder) -> Option<&TemplatePlaceholder> {
         // As PowerPoint inherits: a centred title from the master's title,
         // a subtitle and an untyped placeholder from its body, others from
         // the master's placeholder of their type.
@@ -256,12 +278,7 @@ impl Template {
             "obj" | "subTitle" => "body",
             kind => kind,
         };
-        ph.frame.or_else(|| {
-            self.master_placeholders
-                .iter()
-                .find(|m| m.kind == kind)
-                .and_then(|m| m.frame)
-        })
+        self.master_placeholders.iter().find(|m| m.kind == kind)
     }
 }
 
@@ -674,7 +691,13 @@ fn part_facts(
                     idx: attr(start, "idx").and_then(|v| v.parse().ok()).unwrap_or(0),
                     name: shape.clone(),
                     frame: None,
+                    anchor: None,
                 });
+            }
+            "bodyPr" if in_shape => {
+                if let Some(ph) = current.as_mut() {
+                    ph.anchor = attr(start, "anchor").and_then(|v| Anchor::read(&v));
+                }
             }
             "off" if in_shape && path.last().is_some_and(|p| p == "xfrm") => {
                 let n = |k| attr(start, k).and_then(|v| v.parse::<i64>().ok());

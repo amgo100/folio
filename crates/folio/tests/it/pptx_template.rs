@@ -87,7 +87,7 @@ const TEXT: &str = "#slide[\n== Waves\n\nDisplacements add.\n]\n\n\
                     #slide[\n#heading(level: 2, class: \"two\")[Beats]\n\nTwo frequencies.\n]\n";
 
 fn world(template: Option<Vec<u8>>) -> World {
-    let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\", \"pdf\"]\n";
     let mut world = World::new(manifest).unwrap();
@@ -258,6 +258,71 @@ fn a_template_outside_the_project_is_an_error() {
             .any(|(s, m, _)| *s == Severity::Error && m.contains("is not a file of the project")),
         "{diagnostics:?}"
     );
+}
+
+/// `file` with the body placeholder of `part` anchored in the middle.
+fn anchored(file: &[u8], part: &str) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    let mut xml = String::new();
+    let mut entry = archive.by_name(part).unwrap();
+    entry.read_to_string(&mut xml).unwrap();
+    let body = xml.find("type=\"body\"").or_else(|| xml.find("idx=\"1\""));
+    let body = body.expect("a body placeholder");
+    let at = body + xml[body..].find("<a:bodyPr").expect("its settings");
+    let end = at + xml[at..].find('>').unwrap();
+    let mut settings = xml[at..end].trim_end_matches('/').to_owned();
+    if let Some(from) = settings.find(" anchor=\"") {
+        let to = from + 9 + settings[from + 9..].find('"').unwrap();
+        settings.replace_range(from..=to, "");
+    }
+    let empty = if xml[at..end].ends_with('/') { "/" } else { "" };
+    let xml = format!(
+        "{}{settings} anchor=\"ctr\"{empty}{}",
+        &xml[..at],
+        &xml[end..]
+    );
+    with_part(file, part, xml.as_bytes())
+}
+
+#[test]
+fn a_text_box_in_columns_stays_where_the_template_sets_its_text() {
+    // The box is shorter than the template's (D-1902-1); a template that
+    // centres its body text keeps it in the middle.
+    let place = |template: Vec<u8>| {
+        let mut world = world(Some(template));
+        let sheet = format!("{STYLES}\ncols {{ columns: 2; column-gap: 10mm; }}\n");
+        world.set_source("styles/main.fsty", &sheet).unwrap();
+        let text = "#element cols() { kind: block }\n\n#slide[\n== Waves\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n]\n";
+        world.set_source("main.fol", text).unwrap();
+        let (parts, messages) = compile(&world);
+        let errors = messages.iter().filter(|(s, ..)| *s == Severity::Error);
+        assert_eq!(errors.collect::<Vec<_>>(), Vec::<&_>::new());
+        let slide = &parts
+            .iter()
+            .find(|(name, _)| name == "ppt/slides/slide1.xml")
+            .unwrap()
+            .1;
+        let shape = slide
+            .split("<p:sp>")
+            .find(|s| s.contains("numCol="))
+            .unwrap_or_else(|| panic!("{slide}"));
+        assert!(shape.contains("<a:spAutoFit/>"), "{shape}");
+        let number = |element: &str, name: &str| -> i64 {
+            let from = shape.find(element).expect(element);
+            let rest = shape[from..].split_once(&format!(" {name}=\"")).unwrap().1;
+            rest.split('"').next().unwrap().parse().unwrap()
+        };
+        (number("<a:off ", "y"), number("<a:ext ", "cy"))
+    };
+    let top = place(template());
+    for part in [
+        "ppt/slideMasters/slideMaster1.xml",
+        "ppt/slideLayouts/slideLayout2.xml",
+    ] {
+        let middle = place(anchored(&template(), part));
+        assert_eq!(top.1, middle.1);
+        assert!(middle.0 > top.0 + 1_000_000, "{part}: {top:?} {middle:?}");
+    }
 }
 
 #[test]

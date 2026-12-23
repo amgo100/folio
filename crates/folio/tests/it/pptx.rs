@@ -1954,6 +1954,255 @@ fn a_tall_block_that_starts_a_short_column_set_keeps_its_leading() {
     assert_eq!(short, slide(""));
 }
 
+/// The body's text box on a slide: its top, its height and its `a:bodyPr`.
+fn column_box(slide: &str) -> Option<(i64, i64, String)> {
+    let shape = slide
+        .split("<p:sp>")
+        .find(|shape| shape.contains("numCol="))?;
+    let settings = shape.split("<a:bodyPr").nth(1)?.split("</a:bodyPr>").next();
+    shape.contains("<a:off ").then(|| {
+        let (y, height) = (attr(shape, "<a:off ", "y"), attr(shape, "<a:ext ", "cy"));
+        (y, height, settings.unwrap_or_default().to_owned())
+    })
+}
+
+/// How tall a text box is, in EMU, that holds `lines` of the body's 20pt
+/// text in PowerPoint's single spacing.
+fn box_of(lines: i64) -> i64 {
+    lines * 24 * 12_700 + 2 * 45_720
+}
+
+const COLS: &str = "#element cols() { kind: block }\n\n";
+
+/// The slides of `body`, whose `cols` are in two columns, with lines and
+/// blocks that have no space between them.
+fn slides_in_columns(rules: &str, body: &str) -> Vec<String> {
+    let sheet = format!(
+        "{MASTER}\ndoc {{ font-size: 20pt; leading: 0pt; }}\n\
+         paragraph {{ space-before: 0pt; space-after: 0pt; }}\n\
+         cols {{ columns: 2; column-gap: 10mm; }}\n{rules}"
+    );
+    let (parts, messages) = compile(&world(&sheet, &format!("{COLS}{body}")));
+    assert!(messages.is_empty(), "{messages:?}");
+    let mut slides: Vec<(usize, String)> = parts
+        .iter()
+        .filter_map(|(name, text)| {
+            let n = name
+                .strip_prefix("ppt/slides/slide")?
+                .strip_suffix(".xml")?;
+            Some((n.parse().ok()?, text.clone()))
+        })
+        .collect();
+    slides.sort();
+    slides.into_iter().map(|(_, text)| text).collect()
+}
+
+#[test]
+fn a_text_box_in_columns_is_as_tall_as_its_columns_and_grows() {
+    // PowerPoint fills a column to the foot of its box, and shares text out
+    // over the columns of a box shorter than it (D-1902-1).
+    let slides = slides_in_columns(
+        "",
+        "== Four\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n\n\
+         == Five\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n\n\
+         == Plain\n\nOne\n",
+    );
+    for (slide, lines) in slides.iter().zip([2, 3]) {
+        let (_, height, settings) = column_box(slide).expect("a box of its own");
+        assert_eq!(height, box_of(lines), "{slide}");
+        assert!(settings.contains("<a:spAutoFit/>"), "{settings}");
+    }
+    assert!(!slides[2].contains("spAutoFit"), "{}", slides[2]);
+}
+
+#[test]
+fn text_filled_in_order_or_shrunk_keeps_its_tall_box() {
+    let long = "A paragraph of the set, which goes on.\n\n".repeat(60);
+    let slides = slides_in_columns(
+        ".order { column-fill: auto; }",
+        &format!(
+            "== Order\n\n#cols(class: \"order\")[\nOne\n\nTwo\n]\n\n\
+             == Long\n\n#cols[\n{long}\n]\n"
+        ),
+    );
+    for slide in &slides {
+        assert!(slide.contains("numCol=\"2\""), "{slide}");
+        assert!(!slide.contains("spAutoFit"), "{slide}");
+    }
+}
+
+#[test]
+fn a_text_box_in_columns_stays_where_its_slide_aligns_it() {
+    let body = "== Four\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n";
+    let at = |align: &str| {
+        let rule = format!("slide {{ align-content: {align}; }}");
+        column_box(&slides_in_columns(&rule, body)[0]).expect("a box of its own")
+    };
+    let (start, center, end) = (at("start"), at("center"), at("end"));
+    assert_eq!(start.1, box_of(2));
+    assert_eq!((start.1, start.1), (center.1, end.1));
+    // Half as far down in the middle as at the foot.
+    assert!(((center.0 - start.0) * 2 - (end.0 - start.0)).abs() <= 2);
+    assert!(center.2.contains("anchor=\"ctr\"") && end.2.contains("anchor=\"b\""));
+}
+
+#[test]
+fn the_steps_of_a_slide_in_columns_share_one_box() {
+    // Steps PowerPoint plays on one slide have the box of the fullest.
+    let steps = "== Steps\n\n#cols[\nOne\n\nTwo\n\n\
+                 #only(\"2-\")[Three\n\nFour]\n]\n";
+    let slides = slides_in_columns("", steps);
+    assert_eq!(slides.len(), 1);
+    assert_eq!(column_box(&slides[0]).map(|b| b.1), Some(box_of(2)));
+    assert!(slides[0].contains("<p:timing"), "{}", slides[0]);
+}
+
+#[test]
+fn a_set_that_enters_on_a_later_step_has_its_box() {
+    let steps = "== Steps\n\n#only(\"2-\")[#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]]\n";
+    let slides = slides_in_columns("", steps);
+    assert_eq!(slides.len(), 1);
+    assert_eq!(column_box(&slides[0]).map(|b| b.1), Some(box_of(2)));
+}
+
+#[test]
+fn steps_on_slides_of_their_own_have_boxes_of_their_own() {
+    // The drawing the second step changes has no native effect of its own,
+    // so each step is a slide.
+    let steps = "== Steps\n\n#cols[\nOne\n\nTwo\n\n\
+                 #only(\"2-\")[Three\n\nFour]\n]\n\n\
+                 #draw(unit: 1cm, alt: \"An arrow.\")[\n  #arrow((0, 0), (2, 0))\n  \
+                 #only(\"2-\")[#arrow((0, 0), (0, 2))]\n]\n";
+    let slides = slides_in_columns("", steps);
+    let heights: Vec<_> = slides.iter().map(|s| column_box(s).map(|b| b.1)).collect();
+    assert_eq!(heights, [Some(box_of(1)), Some(box_of(2))]);
+}
+
+#[test]
+fn text_beside_a_drawing_among_its_columns_keeps_its_tall_box() {
+    let draw = "#draw(unit: 1cm, alt: \"An arrow.\")[#arrow((0, 0), (2, 1))]";
+    let body = format!("== Drawing\n\n#cols[\nOne\n\n{draw}\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n");
+    let slides = slides_in_columns("", &body);
+    assert!(slides[0].contains("numCol=\"2\""), "{}", slides[0]);
+    assert!(!slides[0].contains("spAutoFit"), "{}", slides[0]);
+
+    // On every step of a slide, one of which shows it.
+    let body = format!(
+        "== Drawing\n\n#cols[\nOne\n\n#only(\"2-\")[{draw}]\n\nTwo\n\nThree\n\nFour\n\nFive\n]\n"
+    );
+    for slide in slides_in_columns("", &body) {
+        assert!(slide.contains("numCol=\"2\""), "{slide}");
+        assert!(!slide.contains("spAutoFit"), "{slide}");
+    }
+}
+
+#[test]
+fn an_area_in_columns_is_as_tall_as_its_columns() {
+    let slides = slides_in_columns(
+        "slide-layout \"Two\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 40%, 70%); \
+         aside: area(50%, 22%, 45%, 70%); }\nslide { slide-layout: \"Two\"; }\n\
+         .aside { slide-area: aside; }",
+        "== Area\n\nText.\n\n#cols(class: \"aside\")[\nOne\n\nTwo\n\nThree\n]\n",
+    );
+    let (_, height, settings) = column_box(&slides[0]).expect("a box of its own");
+    assert_eq!(height, box_of(2));
+    assert!(settings.contains("<a:spAutoFit/>"), "{settings}");
+}
+
+#[test]
+fn a_paragraph_that_starts_a_column_has_the_space_of_the_others() {
+    // PowerPoint drops it at the top of a column, and an edit may move the
+    // paragraph down one.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }",
+        "== Four\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n",
+    );
+    let above = |text: &str| properties_of(&slides[0], text);
+    assert_eq!(above("Three"), above("Four"));
+    assert_eq!(above("Two"), above("Three"));
+}
+
+/// What a slide writes before the text of the paragraph that holds `text`.
+fn properties_of(slide: &str, text: &str) -> String {
+    let mut paragraphs = slide.split("<a:p>");
+    let paragraph = paragraphs.find(|p| p.contains(&format!("<a:t>{text}<")));
+    let paragraph = paragraph.unwrap_or_else(|| panic!("{text}: {slide}"));
+    paragraph.split("<a:r>").next().unwrap_or("").to_owned()
+}
+
+#[test]
+fn a_paragraph_that_starts_a_column_on_one_step_has_its_space_on_all() {
+    // `Two` starts the second column on the first step only.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }\ngap { space-before: 20pt; }",
+        "#element gap() { kind: block }\n\n== Steps\n\n#cols[\nOne\n\n#gap[Two]\n\n\
+         #only(\"2-\")[Three\n\nFour\n\nFive]\n]\n",
+    );
+    assert_eq!(slides.len(), 1, "one slide with clicks");
+    assert!(slides[0].contains("<p:timing"), "{}", slides[0]);
+}
+
+#[test]
+fn room_kept_for_a_formula_is_not_the_space_of_a_column() {
+    // The space above `Two` holds the formula; `Four` starts a column.
+    let slides = slides_in_columns(
+        "paragraph { space-before: 6pt; }",
+        "== Formula\n\n#cols[\nOne\n\n$ x^2 $\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix\n\nSeven\n]\n",
+    );
+    let slide = &slides[0];
+    let two = properties_of(slide, "Two");
+    for text in ["Three", "Four", "Five", "Six", "Seven"] {
+        let properties = properties_of(slide, text);
+        assert!(
+            !properties.contains("spcBef") || properties != two,
+            "{text}: {properties}"
+        );
+    }
+}
+
+#[test]
+fn sets_one_below_the_other_share_a_box_as_tall_as_their_text_needs() {
+    // PowerPoint sets the two as one text: a tall line and one, then three.
+    let slides = slides_in_columns(
+        ".big { font-size: 30pt; }",
+        "== Sets\n\n#cols[\n#strong(class: \"big\")[One]\n\nTwo\n]\n\n\
+         #cols[\nThree\n\nFour\n\nFive\n]\n",
+    );
+    let (_, height, settings) = column_box(&slides[0]).expect("a box of its own");
+    assert_eq!(height, box_of(3), "{}", slides[0]);
+    assert!(settings.contains("<a:spAutoFit/>"), "{settings}");
+}
+
+#[test]
+fn larger_words_make_a_box_in_columns_taller() {
+    let slides = slides_in_columns(
+        ".big { font-size: 30pt; }",
+        "== Large\n\n#cols[\nA #strong(class: \"big\")[large] word\n\nTwo\n]\n",
+    );
+    let (_, height, _) = column_box(&slides[0]).expect("a box of its own");
+    // One line of 36pt.
+    assert_eq!(height, box_of(1) + 12 * 12_700);
+}
+
+#[test]
+fn areas_shown_on_different_steps_have_their_own_heights() {
+    let slides = slides_in_columns(
+        "slide-layout \"Two\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 25%, 70%); \
+         left: area(32%, 22%, 30%, 70%); right: area(65%, 22%, 30%, 70%); }\n\
+         slide { slide-layout: \"Two\"; }\n\
+         .left { slide-area: left; }\n.right { slide-area: right; }",
+        "== Areas\n\nText.\n\n\
+         #only(\"1\")[#cols(class: \"left\")[\nOne\n\nTwo\n]]\n\n\
+         #only(\"2-\")[#cols(class: \"right\")[\nThree\n\nFour\n\nFive\n]]\n",
+    );
+    let heights: Vec<i64> = slides
+        .iter()
+        .flat_map(|slide| slide.split("<p:sp>"))
+        .filter_map(|shape| column_box(&format!("<p:sp>{shape}")).map(|b| b.1))
+        .collect();
+    assert_eq!(heights, [box_of(1), box_of(2)]);
+}
+
 /// How wide the text in columns of each slide is that has a place of its
 /// own.
 fn widths_in_columns(parts: &[(String, String)]) -> Vec<i64> {
