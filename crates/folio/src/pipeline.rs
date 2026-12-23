@@ -714,6 +714,7 @@ pub(crate) fn pdf_check(db: &dyn Db, build: Build<'_>) -> Option<Preflight> {
     // A deck with steps shows each slide once per step (SPEC §10.4).
     let pages = deck_pages(db, build)?;
     let input = pdf_input(db, build).as_ref()?;
+    folio_core::layout::check_fitted(db, build);
     let fonts = FontTable(fonts(db, build.project(db)));
     // An edit stops the query between pages (SPEC §2.3).
     let check = &mut || db.unwind_if_revision_cancelled();
@@ -886,6 +887,7 @@ pub(crate) fn pptx_written(db: &dyn Db, build: Build<'_>) -> Office<Bytes> {
 /// play is in its static state in the next.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
+    folio_core::layout::check_fitted(db, build);
     let mut barred: Vec<Location> = Vec::new();
     let mut still: Vec<Location> = Vec::new();
     loop {
@@ -966,6 +968,7 @@ pub(crate) fn docx_package(
 /// and the leak check (SPEC §6.4, #114) make it once.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn docx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::docx::Made> {
+    folio_core::layout::check_fitted(db, build);
     crate::docx::document(db, build)
 }
 

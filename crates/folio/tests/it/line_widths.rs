@@ -225,6 +225,79 @@ fn in_floats() {
     let found = KINDS.map(|(picture, _)| widths(&whole, &figure(picture)));
     assert!(found[0][0] < 300.0, "{found:?}");
     assert!(found.iter().all(|f| near(f, &found[0])), "{found:?}");
+    // A figure that is itself a part of the body's width, wider than its
+    // picture or as wide.
+    for (part, expected) in [("60%", 120.0), ("75%", 150.0)] {
+        let sheet =
+            format!("{PAGE}figure {{ placement: wrap; width: {part}; }}\nplot {{ width: 50%; }}\n");
+        for (picture, _) in KINDS {
+            let found = widths(&sheet, &figure(picture));
+            assert!(near(&found, &[expected]), "{found:?} for {picture}");
+        }
+    }
+    let filled = format!(
+        "{PAGE}figure {{ placement: wrap; width: 60%; }}\nimage, draw {{ width: 100%; }}\n"
+    );
+    for (picture, _) in KINDS {
+        let found = widths(&filled, &figure(picture));
+        assert!(near(&found, &[240.0]), "{found:?} for {picture}");
+    }
+}
+
+/// A drawing whose label leaves it no room in a narrow line.
+const LABELLED: &str = "#draw(alt: \"a\")[\n#shape(rect((0, 0), (2, 1)))\n\
+     #label((1, 2))[a label of some length]\n]";
+
+fn warnings(world: &World, target: Target) -> usize {
+    let found = folio::compile(world, target, None).unwrap();
+    let wider = |m: &str| m.contains("wider than the part of its line");
+    (found.diagnostics.iter())
+        .filter(|d| wider(&d.message))
+        .count()
+}
+
+/// The warning for a drawing wider than its part is of the line it is set
+/// in, not of the default master's.
+#[test]
+fn a_drawing_too_wide_warns_at_its_own_line() {
+    let sheet = format!("{PAGE}draw {{ width: 30%; }}\n");
+    for target in [Target::Pdf, Target::Docx] {
+        assert_eq!(warnings(&world(&sheet, LABELLED), target), 0);
+        assert_eq!(warnings(&world(&sheet, &narrow(LABELLED)), target), 1);
+    }
+    // Too wide for the default master's lines alone.
+    let sheet = sheet
+        .replace(
+            "margin-inner: 50pt; margin-outer: 50pt",
+            "margin-inner: 200pt; margin-outer: 200pt",
+        )
+        .replace(
+            "page.narrow { margin-inner: 200pt; margin-outer: 200pt; }",
+            "page.narrow { margin-inner: 50pt; margin-outer: 50pt; }",
+        );
+    assert_eq!(warnings(&world(&sheet, &narrow(LABELLED)), Target::Pdf), 0);
+}
+
+/// Word writes a drawing whose labels keep it wider than its part as the
+/// page has it: its geometry in the room they leave, not as wide as they
+/// are.
+#[test]
+fn a_drawing_too_wide_is_the_same_in_word() {
+    let sheet = format!("{PAGE}draw {{ width: 30%; export-as: native; }}\n");
+    let world = world(&sheet, &narrow(LABELLED));
+    let (pictures, _) = seen(&world);
+    let xml = package(&world, Target::Docx, "word/document.xml");
+    let emu = |pt: f64| (pt * 12700.0).round();
+    let extent: Vec<f64> = (xml.split("<wp:extent ").nth(1).unwrap().split('"'))
+        .filter_map(|n| n.parse().ok())
+        .take(2)
+        .collect();
+    for (found, expected) in extent
+        .iter()
+        .zip([pictures[0].width, pictures[0].height].map(emu))
+    {
+        assert!((found - expected).abs() < 200.0, "{extent:?} {pictures:?}");
+    }
 }
 
 /// Slides whose layout `side` has a body 200pt wide, half that of the

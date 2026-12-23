@@ -132,16 +132,6 @@ impl LaidImage {
             _ => None,
         }
     }
-
-    /// It laid out for the lines that make its box `width` wide, as a page
-    /// has it, where that is another width than its own.
-    pub(super) fn of_width(&self, width: Abs, cache: &Cache) -> Option<Self> {
-        if (width - self.metrics.width).to_pt().abs() < 0.01 {
-            return None;
-        }
-        let fit = self.fit.as_ref()?;
-        Some(fit.at(fit.line_of(width)?, Abs::zero(), cache))
-    }
 }
 
 /// What sizes a drawing or a slide's picture whose size depends on the
@@ -163,19 +153,44 @@ pub(super) enum LineFit {
 impl LineFit {
     /// It in lines `line` wide, the first indented by `indent`.
     pub(super) fn at(&self, line: Abs, indent: Abs, cache: &Cache) -> LaidImage {
+        self.checked(line, indent, cache).0
+    }
+
+    /// It as [`Self::at`] lays it out, with the warnings its layout gives.
+    pub(super) fn checked(
+        &self,
+        line: Abs,
+        indent: Abs,
+        cache: &Cache,
+    ) -> (LaidImage, Vec<Diagnostic>) {
         match self {
-            Self::Drawing(fit) => fit.at(line, cache).0,
+            Self::Drawing(fit) => fit.at(line, cache),
             Self::Slide {
                 slide,
                 picture,
                 span,
                 location,
-            } => laid_slide(slide, picture.as_ref(), *span, *location, line, indent),
+            } => (
+                laid_slide(slide, picture.as_ref(), *span, *location, line, indent),
+                Vec::new(),
+            ),
         }
     }
 
-    /// The width of the lines that make its box `width` wide: `None` where
-    /// it is as wide as its lines or as no part of them.
+    /// The width that sizes it in lines `line` wide, the first indented by
+    /// `indent`, where [`Self::at`] is given no indent: a slide's picture
+    /// without a width is as wide as the first line leaves.
+    pub(super) fn unindented(&self, line: Abs, indent: Abs) -> Abs {
+        match self {
+            Self::Slide { slide, .. } if slide.width == Value::Auto => {
+                (line - indent.max(Abs::zero())).max(Abs::zero())
+            }
+            _ => line,
+        }
+    }
+
+    /// The width of the lines whose part it takes is `width`: `None` where it
+    /// takes no part of them.
     pub(super) fn line_of(&self, width: Abs) -> Option<Abs> {
         let part = match self {
             Self::Drawing(fit) => fit.of_line(),
@@ -801,6 +816,8 @@ pub fn scaled(fragment: &Fragment, k: f64) -> Fragment {
     let size = |s: Size| Size::new(s.width * k, s.height * k);
     let mut out = fragment.clone();
     out.size = size(fragment.size);
+    // Nothing sizes a scaled picture in its lines.
+    out.line = None;
     out.first_baseline = fragment.first_baseline * k;
     out.last_baseline = fragment.last_baseline * k;
     out.items = fragment

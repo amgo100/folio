@@ -995,6 +995,23 @@ impl BlockBox {
         })
     }
 
+    /// Whether its `width` is a part of the width around it.
+    pub(super) fn takes_part(&self) -> bool {
+        matches!(&self.fit, Some(fit) if matches!(fit.asked, FitWidth::Part(_)))
+    }
+
+    /// It asking for the width it has, not for the part it is of the width
+    /// around it.
+    pub(super) fn held(&self) -> Arc<Self> {
+        Arc::new(Self {
+            fit: self.fit.map(|fit| Fit {
+                asked: FitWidth::Length(self.width),
+                ..fit
+            }),
+            ..self.clone()
+        })
+    }
+
     /// It on a page where its parent's content starts `dx` further right
     /// and is `dw` wider than in the flow (#1649): a block that `width`
     /// sizes placed again in that content as `Fit::place` places it,

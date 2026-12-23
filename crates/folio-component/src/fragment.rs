@@ -58,6 +58,11 @@ pub struct Fragment {
     /// writers that tag output by meaning mark it as an artifact, not
     /// content, so its structure holds the content once (§11.1).
     pub artifact: bool,
+    /// For a picture whose width is a part of its lines' (SPEC §7.2,
+    /// D-1866-1), how wide the lines are that it was sized in, from which
+    /// a writer lays it out again as the page has it; `None` for any other
+    /// box.
+    pub line: Option<Abs>,
 }
 
 impl Fragment {
@@ -74,6 +79,7 @@ impl Fragment {
             keep_with_next: false,
             break_penalty_after: 0,
             artifact: false,
+            line: None,
         }
     }
 

@@ -133,8 +133,12 @@ pub(super) fn drawings(
             }
             (None, _) => lay_cached(drawing, &labels, cache),
         };
-        for problem in problems {
-            diag::report(db, problem);
+        // Those of a drawing sized by its line are reported at the size its
+        // page has it in ([`super::super::check_fitted`]).
+        if fit.is_none() || target.is_none() {
+            for problem in problems {
+                diag::report(db, problem);
+            }
         }
         let place =
             (laid.drawing.as_deref()).and_then(|resolved| places.drawing(location, resolved));

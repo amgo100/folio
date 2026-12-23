@@ -384,6 +384,7 @@ fn same_element(element: Location, at: Location) -> bool {
 /// lays them out, so that a check of the build reports what laying them out
 /// finds; a build without slides lays out its pages.
 pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) {
+    folio_core::layout::check_fitted(db, build);
     let slides = folio_core::pipeline::sequence(db, build)
         .as_ref()
         .and_then(|sequenced| sequenced.slides.clone());

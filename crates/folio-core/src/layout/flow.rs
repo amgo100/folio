@@ -724,10 +724,11 @@ fn content_width(flow: &Flow, body: Abs) -> Option<Abs> {
     widest
 }
 
-/// Keeps the pictures of a `wrap` float's `flow`, built for a body `body`
-/// wide, that take a part of their lines at the widths they have there, as
-/// the float is as wide as they are, `width` (D-1866-2): only where it is
-/// narrower than they are, for the text beside it, are they made to fit.
+/// Keeps the blocks and pictures of a `wrap` float's `flow`, built for a
+/// body `body` wide, that take a part of the width around them at the
+/// widths they have there, as the float is as wide as its pictures are,
+/// `width` (D-1866-2): only where it is narrower than they are, for the
+/// text beside it, are they made to fit.
 fn hold_widths(flow: &mut Flow, body: Abs, width: Abs, cache: &Cache) {
     let part = |o: &InlineObject| {
         o.fit.is_some()
@@ -735,22 +736,50 @@ fn hold_widths(flow: &mut Flow, body: Abs, width: Abs, cache: &Cache) {
                 matches!(i.width, Value::Ratio(_)) || crate::style::number(&i.width).is_some()
             })
     };
+    // Equal blocks become one again, as the flow shares each.
+    let mut held: HashMap<Arc<BlockBox>, Arc<BlockBox>> = HashMap::new();
+    let mut hold = |block: &mut Arc<BlockBox>| {
+        if block.takes_part() {
+            let kept = held.entry(block.clone()).or_insert_with(|| block.held());
+            *block = kept.clone();
+        }
+    };
+    let mut open = |parts: &mut EcoVec<Part>| {
+        if parts
+            .iter()
+            .any(|p| matches!(p, Part::Open(b, _) if b.takes_part()))
+        {
+            for part in parts.make_mut() {
+                if let Part::Open(block, _) = part {
+                    hold(block);
+                }
+            }
+        }
+    };
+    open(&mut flow.end.parts);
     for item in &mut flow.items {
+        open(&mut item.before.parts);
+    }
+    for item in &mut flow.items {
+        if item.stack.iter().any(|(b, _)| b.takes_part()) {
+            for (block, _) in item.stack.make_mut() {
+                hold(block);
+            }
+        }
         let Leaf::Paragraph(info) = &mut item.leaf else {
             continue;
         };
         if !info.objects.iter().any(part) {
             continue;
         }
-        // The lines left in the float, but in a block that `width` sizes,
-        // which is a part of the float's.
-        let left = info.slot.width + (width - body);
-        let most = if left > Abs::zero() { left } else { width };
+        // The width of its lines in the float.
+        let stack = item.stack.iter().map(|(b, _)| b);
+        let at = Placing::of(stack, width - body, Reach::default(), |_| false).1;
+        let most = (info.slot.width + at.dw()).max(Abs::pt(1.0));
         for object in Arc::make_mut(info).objects.make_mut() {
-            let Some(metrics) = object.metrics.filter(|_| part(object)) else {
-                continue;
-            };
-            object.hold(metrics.width.min(most), cache);
+            if part(object) {
+                object.hold(most, cache);
+            }
         }
     }
 }
@@ -862,6 +891,10 @@ pub(super) struct InlineObject {
     /// For a drawing or a slide's picture whose size its lines' width
     /// sets, what sizes it again as an image is (#1866).
     pub fit: Option<Arc<LineFit>>,
+    /// How wide the lines are that `fit` last sized it in
+    /// ([`LineFit::unindented`]); `None` before its paragraph's line is
+    /// known.
+    pub line: Option<Abs>,
     /// Whether it is a drawing (SPEC §9).
     pub drawing: bool,
     /// Whether it is a render template's drawing, which decorates its
@@ -883,6 +916,7 @@ impl InlineObject {
             image: object.image.clone(),
             placeholder: maths.placeholder(object),
             fit: maths.fit(object).cloned(),
+            line: None,
             drawing: object.drawing.is_some(),
             decorative: object.drawing.as_ref().is_some_and(|d| d.decorative),
         }
@@ -908,6 +942,7 @@ impl InlineObject {
             return Self {
                 metrics: Some(laid.metrics),
                 content: Some(laid.items),
+                line: Some(fit.unindented(line, indent)),
                 ..self.clone()
             };
         }
@@ -927,17 +962,22 @@ impl InlineObject {
 }
 
 impl InlineObject {
-    /// Makes a picture whose width is a part of its lines' `width` wide in
-    /// any lines.
-    fn hold(&mut self, width: Abs, cache: &Cache) {
+    /// Keeps a picture whose width is a part of its lines' at the size it
+    /// has, in any lines, or makes it `most` wide where it is wider.
+    fn hold(&mut self, most: Abs, cache: &Cache) {
+        let Some(width) = self.metrics.map(|m| m.width) else {
+            return;
+        };
         if let Some(image) = &mut self.image {
-            image.width = Value::Length(width);
+            image.width = Value::Length(width.min(most));
         } else if let Some(fit) = self.fit.take()
-            && let Some(line) = fit.line_of(width)
+            && width > most
+            && let Some(line) = fit.line_of(most)
         {
             let laid = fit.at(line, Abs::zero(), cache);
             self.metrics = Some(laid.metrics);
             self.content = Some(laid.items);
+            self.line = Some(line);
         }
     }
 }

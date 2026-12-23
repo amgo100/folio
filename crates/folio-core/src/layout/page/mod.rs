@@ -1394,56 +1394,98 @@ pub fn page_backdrop_pieces(
     .page_backdrop_pieces(text, master)
 }
 
+/// Calls `f` with each drawing and slide picture of `maths` whose size its
+/// lines' width sets, with the width of the lines `pages` have it in, once
+/// each where it is first drawn (D-1866-1).
+fn each_fitted<'m>(
+    pages: &Pages,
+    maths: &'m super::Maths,
+    mut f: impl FnMut(Location, &'m LaidImage, Abs),
+) {
+    fn walk<'m>(
+        fragment: &Fragment,
+        wanted: &mut HashMap<Location, &'m LaidImage>,
+        f: &mut dyn FnMut(Location, &'m LaidImage, Abs),
+    ) {
+        for (_, item) in &fragment.items {
+            let FragmentItem::Group(group) = item else {
+                continue;
+            };
+            if let Some(line) = group.line {
+                if let Some(laid) = wanted.remove(&group.location()) {
+                    f(group.location(), laid, line);
+                }
+            } else {
+                walk(group, wanted, f);
+            }
+        }
+    }
+    let mut wanted: HashMap<Location, &LaidImage> = maths.fitted().collect();
+    for page in &pages.pages {
+        if wanted.is_empty() {
+            break;
+        }
+        walk(&page.fragment, &mut wanted, &mut f);
+    }
+}
+
+/// Reports the problems of the drawings of `build` whose size their lines'
+/// width sets, at the sizes its pages have them in (D-1866-1), for every
+/// target: a drawing on no page has none.
+pub fn check_fitted(db: &dyn Db, build: Build<'_>) {
+    // Only a build that has one is laid out for this.
+    let collected = crate::text::collect_text(db, build);
+    let fitted = collected.as_ref().is_some_and(|text| {
+        let mut objects = text.paragraphs.iter().flat_map(|p| &p.objects);
+        objects.any(|o| o.drawing.as_ref().is_some_and(|d| d.fraction.is_some()))
+    });
+    if !fitted {
+        return;
+    }
+    // The pages that the target's writer reads: Word's and PowerPoint's
+    // reads those of the layout pass that settled.
+    let read = match build.target(db) {
+        folio_component::Target::Pdf | folio_component::Target::Live => build,
+        folio_component::Target::Docx | folio_component::Target::Pptx => {
+            let settled = crate::pipeline::settle(db, build).clone();
+            build.pass_of(db, settled)
+        }
+    };
+    if let (Some(lines), Some(pages)) = (lines(db, read), pages(db, read)) {
+        each_fitted(pages, &lines.maths, |_, laid, line| {
+            if let Some(fit) = &laid.fit {
+                for problem in fit.checked(line, Abs::zero(), db.layout_cache()).1 {
+                    diag::report(db, problem);
+                }
+            }
+        });
+    }
+}
+
 /// The drawings and slide pictures of a build whose size their lines' width
 /// sets, as [`pages()`] set them where that is another size than
 /// [`Maths`] has them in, which is that of the default master's body
 /// (D-1866-1): empty where there are none, and without those on no page.
 #[salsa::tracked(returns(ref))]
 fn placed_fits(db: &dyn Db, build: Build<'_>) -> Images {
+    let mut placed = Images::default();
     let Some(lines) = lines(db, build) else {
-        return Images::default();
+        return placed;
     };
-    let mut wanted: HashMap<Location, &LaidImage> = lines.maths.fitted().collect();
-    if wanted.is_empty() {
-        return Images::default();
+    if lines.maths.fitted().next().is_none() {
+        return placed;
     }
     let Some(pages) = pages(db, build) else {
-        return Images::default();
+        return placed;
     };
-    // A drawing's box is the innermost of its instance, as a block of its
-    // own is one too; a slide's picture is the outermost of the slide's
-    // shape, as it holds the boxes of the slide itself.
-    fn walk(
-        fragment: &Fragment,
-        wanted: &mut HashMap<Location, &LaidImage>,
-        found: &mut dyn FnMut(Location, &LaidImage, Abs),
-    ) {
-        for (_, item) in &fragment.items {
-            let FragmentItem::Group(group) = item else {
-                continue;
-            };
-            let location = group.location();
-            let slide = |laid: &LaidImage| {
-                let (own, size) = (laid.metrics, group.size);
-                let tall = size.width.to_pt() * own.ascent.to_pt() / own.width.to_pt();
-                laid.drawing.is_none() && (size.height.to_pt() - tall).abs() < 0.01
-            };
-            if !wanted.get(&location).is_some_and(|laid| slide(laid)) {
-                walk(group, wanted, found);
-            }
-            if let Some(laid) = wanted.remove(&location) {
-                found(location, laid, group.size.width);
-            }
-        }
-    }
-    let mut placed = Images::default();
-    for page in &pages.pages {
-        walk(&page.fragment, &mut wanted, &mut |location, laid, width| {
-            if let Some(again) = laid.of_width(width, db.layout_cache()) {
+    each_fitted(pages, &lines.maths, |location, laid, line| {
+        if let Some(fit) = &laid.fit {
+            let again = fit.at(line, Abs::zero(), db.layout_cache());
+            if again.metrics != laid.metrics {
                 placed.insert(location, again);
             }
-        });
-    }
+        }
+    });
     placed
 }
 
