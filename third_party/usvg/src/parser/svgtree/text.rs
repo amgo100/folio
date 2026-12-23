@@ -22,12 +22,9 @@ pub(crate) fn parse_svg_text_element<'input>(
     let space = if doc.get(parent_id).has_attribute(AId::Space) {
         get_xmlspace(doc, parent_id, XmlSpace::Default)
     } else {
-        if let Some(node) = doc
-            .get(parent_id)
-            .ancestors()
-            .find(|n| n.has_attribute(AId::Space))
-        {
-            get_xmlspace(doc, node.id, XmlSpace::Default)
+        // Folio: within limits (#1851).
+        if let Some(id) = super::parse::nearest(doc, parent_id, AId::Space) {
+            get_xmlspace(doc, id, XmlSpace::Default)
         } else {
             XmlSpace::Default
         }
@@ -47,7 +44,11 @@ fn parse_svg_text_element_impl<'input>(
     space: XmlSpace,
     doc: &mut Document<'input>,
 ) -> Result<(), Error> {
-    for node in parent.children() {
+    // Folio: within limits, as each level takes stack (#1851).
+    let Some(_inside) = folio_work::inside(1) else {
+        return Ok(());
+    };
+    for node in parent.children().take_while(|_| folio_work::step(1)) {
         if node.is_text() {
             let text = node.text().unwrap();
             // Folio: each `use` copies the text (#1851).

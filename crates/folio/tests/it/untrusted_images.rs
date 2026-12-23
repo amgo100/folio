@@ -1714,12 +1714,29 @@ fn attributes_and_entities_without_end() {
     let references = "<tref href='#none'/>".repeat(20_000);
     entangled(svg("", &format!("<text>{references}</text>")));
 
-    // One past the limit nested in another, which is not drawn without it.
-    let inner = base64(&svg("", &format!("<g{}/>", attributes(9_000))));
+    // Texts nested deeper than the stack.
+    let spans = |depth: usize| {
+        let (open, close) = ("<tspan>".repeat(depth), "</tspan>".repeat(depth));
+        svg("", &format!("<text>{open}x{close}</text>"))
+    };
+    entangled(spans(100_000));
+    // Values inherited from far up, by copies.
+    let inherit = "<g fill='inherit' stroke='inherit' opacity='inherit'/>".repeat(1_000);
+    let (open, close) = ("<g x='' y=''>".repeat(900), "</g>".repeat(900));
     entangled(svg(
-        "",
-        &format!("<image width='9' height='9' href='data:image/svg+xml;base64,{inner}'/>"),
+        &format!("<g id='u'>{inherit}</g>"),
+        &format!("{open}{}{close}", "<use href='#u'/>".repeat(300)),
     ));
+
+    // One past a limit nested in another, which is not drawn without it.
+    let uris: String = (0..66_000).map(|i| format!("<g xmlns:a='{i}'/>")).collect();
+    for inner in [format!("<g{}/>", attributes(9_000)), uris] {
+        let inner = base64(&svg("", &inner));
+        entangled(svg(
+            "",
+            &format!("<image width='9' height='9' href='data:image/svg+xml;base64,{inner}'/>"),
+        ));
+    }
     // Drawings nested in one, each within the limit, malformed or not.
     let nested = |inner: &[u8]| {
         let inner = base64(inner);

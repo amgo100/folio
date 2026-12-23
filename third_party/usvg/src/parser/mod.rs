@@ -215,6 +215,7 @@ fn past_limit(error: roxmltree::Error) -> Error {
         roxmltree::Error::WorkLimitReached
             | roxmltree::Error::NodesLimitReached
             | roxmltree::Error::AttributesLimitReached
+            | roxmltree::Error::NamespacesLimitReached
     ) {
         folio_work::step(u64::MAX);
     }

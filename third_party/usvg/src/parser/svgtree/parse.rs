@@ -466,14 +466,20 @@ fn append_attribute<'input>(
     true
 }
 
+/// Folio: the nearest element that has an attribute, from `id` up, within
+/// limits (#1851).
+pub(super) fn nearest(doc: &Document, id: NodeId, aid: AId) -> Option<NodeId> {
+    doc.get(id)
+        .ancestors()
+        .take_while(|n| folio_work::step(1 + n.attributes().len() as u64 / 8))
+        .find(|n| n.has_attribute(aid))
+        .map(|n| n.id)
+}
+
 fn resolve_inherit(parent_id: NodeId, aid: AId, doc: &mut Document) -> bool {
     if aid.is_inheritable() {
         // Inheritable attributes can inherit a value from an any ancestor.
-        let node_id = doc
-            .get(parent_id)
-            .ancestors()
-            .find(|n| n.has_attribute(aid))
-            .map(|n| n.id);
+        let node_id = nearest(doc, parent_id, aid);
         if let Some(node_id) = node_id {
             if let Some(attr) = doc
                 .get(node_id)
