@@ -250,6 +250,7 @@ fn deck() -> Deck {
                 ..TextStyle::default()
             },
             space_before: None,
+            title_raise: 0,
         },
         layouts,
         frames: Vec::new(),
@@ -585,6 +586,7 @@ fn slides_on_several_masters() {
         },
         body: TextStyle::default(),
         space_before: None,
+        title_raise: 12_700,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -604,6 +606,14 @@ fn slides_on_several_masters() {
     assert!(second.contains(r#"name="Recap""#), "{second}");
     assert!(second.contains("102030"), "{second}");
     assert!(second.contains(r#"sz="4000""#), "{second}");
+    // Its titles start a point higher than the first master's.
+    let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    let top = |xml: &str| -> i64 {
+        let title = xml.split("type=\"title\"").nth(1).unwrap();
+        let y = title.split(" y=\"").nth(1).unwrap();
+        y.split('"').next().unwrap().parse().unwrap()
+    };
+    assert_eq!(top(&first) - top(&second), 12_700);
     let rels = part(&entries, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
     assert!(rels.contains("theme3.xml"), "{rels}");
     // The ids of the masters and their layouts are unique.
@@ -712,6 +722,7 @@ fn each_masters_footer_reads_on_its_background() {
             ..TextStyle::default()
         },
         space_before: None,
+        title_raise: 0,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();

@@ -463,6 +463,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         body: body_master.clone(),
         // Read from its slides once they are made.
         space_before: None,
+        title_raise: 0,
     };
     // The other slide masters the slides are on (SPEC §11.3, #1321), in
     // the order the stylesheets define them, each with the styles the
@@ -515,6 +516,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
                     body: fonts.refer(&slide_base),
                     space_before: None,
+                    title_raise: 0,
                 },
             ));
         }
@@ -1970,6 +1972,23 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     while let Some(first) = drafts.next() {
         let (moved_title, shared_title) = first.title_in.unwrap_or_default();
         let title_at = first.own_title;
+        // A title at the top of its box stands where layout sets it
+        // (D-1969-1); one its area's rule aligns stands where PowerPoint's
+        // anchor puts it, as on a template, whose placeholder is its own.
+        let title_starts = !on_template
+            && first.out.title.as_ref().is_some_and(|title| {
+                matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
+            });
+        let title_line = title_at.or(first.title).filter(|_| title_starts);
+        // Text stands where layout sets it, but in its placeholder on a
+        // template and beside the placeholder of a picture, which layout set
+        // in the text.
+        let beside_picture = (slides.slides.get(first.group))
+            .is_some_and(|s| s.areas.is_none() && !s.pictures.is_empty())
+            && layouts.get(first.out.layout).is_some_and(|l| {
+                (l.placeholders.iter()).any(|p| p.kind == PlaceholderKind::Picture)
+            });
+        let alone = !on_template && !beside_picture;
         let (first_frame, title_frame, fitting, span, group, text) = (
             first.body_frame,
             first.title_frame,
@@ -2107,6 +2126,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     sides: sides.get(&(group, None)).copied(),
                     align,
                     moved: moved_in(None),
+                    alone,
                     least: LEAST_BODY,
                 };
                 own_lift = Some(part.set(body, body_frame, measured, scale));
@@ -2126,6 +2146,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     sides: sides.get(&(group, Some(part.area))).copied(),
                     align,
                     moved: moved_in(Some(part.area)),
+                    alone,
                     least: LEAST_AREA,
                 };
                 let lift = seat.set(&mut text.body, text.frame, measured, scale);
@@ -2232,6 +2253,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let highest = shapes.chain(highest).min();
         // As tall as layout sets it, where it takes several lines.
         let least = laid_title.map_or(0, |(_, height)| height + 2 * INSET_Y);
+        // PowerPoint sets a title down from the top of its box, clear of what
+        // follows it without a shorter one.
+        let highest = highest.filter(|_| !title_starts);
         if let Some(title) = highest.and_then(|top| title_above(title_frame, top, least)) {
             for (out, ..) in &mut steps {
                 if out.title.is_some() {
@@ -2346,9 +2370,26 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 }
             })
             .or(moved_title);
+        // Its first line on layout's baseline, down to its box's foot. A
+        // slide that needs no box of its own for that follows its master
+        // ([`common_title`]).
+        let set_title = title_line
+            .and_then(|title| measured.on_first_line(title))
+            .map(|(_, top, _)| {
+                let within = own_title.unwrap_or(title_frame);
+                let y = y(top) - INSET_Y;
+                Frame {
+                    y,
+                    height: (within.y + within.height - y).max(least).max(2 * INSET_Y),
+                    ..within
+                }
+            });
+        let own_title = set_title.or(own_title);
         if let Some(own_title) = own_title {
             for (out, ..) in &mut steps {
-                if out.title.is_some() && (shared_title.is_some() || out.title_frame.is_none()) {
+                if out.title.is_some()
+                    && (set_title.is_some() || shared_title.is_some() || out.title_frame.is_none())
+                {
                     out.title_frame = Some(own_title);
                 }
             }
@@ -2756,6 +2797,10 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .enumerate()
         {
             master.space_before = common_space(&mut deck_slides, &layouts, n);
+            if !on_template {
+                let own = frames.get(n).map(|[title, _]| *title);
+                master.title_raise = common_title(&mut deck_slides, &layouts, own, n);
+            }
         }
     }
     // Each slide's page furniture, as Folio sets it (SPEC §7.8, #1638).
@@ -4525,6 +4570,10 @@ struct Seat<'a> {
     /// How far down layout moves it to align it, if it does, and whether
     /// PowerPoint's own anchor would not set it there on every step.
     moved: Option<(i64, bool)>,
+    /// Whether text with nothing beside it stands where layout sets it too
+    /// (D-1969-1), not where its placeholder starts, as on a template and
+    /// beside a picture in its placeholder.
+    alone: bool,
     /// How tall its frame must be inside its insets.
     least: i64,
 }
@@ -4558,7 +4607,11 @@ impl Seat<'_> {
             (self.laid, self.lined.then_some(self.sides)),
             measured,
             scale,
-            self.moved,
+            // Text that PowerPoint's own anchor aligns keeps its placeholder.
+            match self.moved {
+                None => (0, self.alone),
+                Some(moved) => moved,
+            },
             self.least,
         );
         // Text in columns spans its column set, which PowerPoint divides.
@@ -4727,9 +4780,10 @@ type Sides = Option<(i64, i64)>;
 /// boxes do (SPEC §7.2), or behind them, which the text must then start
 /// where layout starts it to meet: where layout sets the text across the
 /// slide.
-/// On a slide whose content layout aligns (`align-content`), `aligned` is
-/// how far down it moved it and whether text alone is placed too; the frame
-/// is then as tall as before the move, as far as the slide's body can be.
+/// `moved` is how far down layout moved it on a slide whose content it aligns
+/// (`align-content`), whose frame is then as tall as before the move, as far
+/// as the slide's body can be, and `alone` whether text with nothing beside it
+/// is placed too.
 /// `least` is how tall the frame must be inside its insets.
 #[allow(clippy::too_many_arguments)]
 fn body_at_text(
@@ -4738,12 +4792,11 @@ fn body_at_text(
     (laid, sides): (&[Location], Option<Sides>),
     measured: Measured<'_>,
     scale: (f64, f64),
-    aligned: Option<(i64, bool)>,
+    (moved, alone): (i64, bool),
     least: i64,
 ) -> Lift {
     let laid = measured.laid(owners, laid);
     let lined = sides.is_some();
-    let (moved, alone) = aligned.unwrap_or_default();
     if laid.is_empty() && !lined && !alone {
         return Lift::Nothing;
     }
@@ -4940,14 +4993,16 @@ fn across(a: Frame, b: Frame) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width
 }
 
-/// The title's frame on a slide whose body ([`body_at_text`]), or a shape
-/// layout sets below the title, starts above the foot of the room of its
-/// title placeholder's text: the placeholder's frame, its text's room ending
-/// where that starts, so that the title, centred in it, keeps clear of it as
-/// on the PDF slide, and starting higher where it would be thinner than a
-/// line or than `least`. Only the inset below its text reaches further, as
-/// the boxes of areas one below the other reach into each other (#1903).
-/// `None` where the body starts below that room or above the frame's top.
+/// The frame of a title that PowerPoint may not set at the top of it, a
+/// template's or one its area's rule aligns, on a slide whose body
+/// ([`body_at_text`]), or a shape layout sets below the title, starts above
+/// the foot of the room of its title placeholder's text: the placeholder's
+/// frame, its text's room ending where that starts, so that the title,
+/// wherever in it, keeps clear of it as on the PDF slide, and starting higher
+/// where it would be thinner than a line or than `least`. Only the inset below
+/// its text reaches further, as the boxes of areas one below the other reach
+/// into each other (#1903). `None` where the body starts below that room or
+/// above the frame's top.
 fn title_above(title: Frame, body_top: i64, least: i64) -> Option<Frame> {
     // Never thinner than a line of a large title with its insets: a frame
     // that would be starts higher, as far as the slide's top.
@@ -7101,6 +7156,44 @@ fn inline_parts(
         });
     }
     out
+}
+
+/// How much higher than its layout says the title starts on most slides of
+/// the `master`th master, in EMU, whose slides follow the master then: the
+/// others keep boxes of their own. `own` is where titles stand in a deck
+/// without layouts.
+fn common_title(
+    slides: &mut [DeckSlide],
+    layouts: &[Layout],
+    own: Option<Frame>,
+    master: usize,
+) -> i64 {
+    let foot = |f: Frame| f.y + f.height;
+    let raise = |slide: &DeckSlide| {
+        let set = slide.title_frame.filter(|_| slide.master == master)?;
+        let laid = match layouts.get(slide.layout) {
+            Some(layout) => layout.frame(&PlaceholderKind::Title)?,
+            None => own?,
+        };
+        // Not a title in another place, such as another area.
+        let alike = (set.x, set.width, foot(set)) == (laid.x, laid.width, foot(laid));
+        alike.then_some(laid.y - set.y)
+    };
+    let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
+    for raise in slides.iter().filter_map(raise) {
+        *counts.entry(raise).or_default() += 1;
+    }
+    // The least of those as common.
+    let common = counts
+        .into_iter()
+        .max_by_key(|(raise, count)| (*count, std::cmp::Reverse(raise.abs())))
+        .map_or(0, |(raise, _)| raise);
+    for slide in slides {
+        if raise(slide).is_some_and(|own| (own - common).abs() <= TEXT_SLACK) {
+            slide.title_frame = None;
+        }
+    }
+    common
 }
 
 /// The space above most paragraphs of the body text on the slides of the

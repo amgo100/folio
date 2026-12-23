@@ -345,7 +345,7 @@
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr anchor="ctr" vert="horz">
+          <a:bodyPr anchor="t" vert="horz">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
@@ -990,7 +990,12 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="640080" y="538367"/>
+            <a:ext cx="10668000" cy="5336653"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -1152,7 +1157,12 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="640080" y="538367"/>
+            <a:ext cx="10668000" cy="5336653"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>

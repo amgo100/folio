@@ -116,7 +116,7 @@
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr anchor="ctr" vert="horz">
+          <a:bodyPr anchor="t" vert="horz">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
@@ -1082,7 +1082,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="576245"/>
+                <a:ext cx="11155680" cy="5984575"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -1825,7 +1830,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="576245"/>
+                <a:ext cx="11155680" cy="5984575"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -2470,7 +2480,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="576245"/>
+                <a:ext cx="11155680" cy="5984575"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -3182,7 +3197,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="576245"/>
+                <a:ext cx="11155680" cy="5984575"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -3805,12 +3825,7 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="225724"/>
-            <a:ext cx="11155680" cy="396240"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -5507,7 +5522,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="576245"/>
+                <a:ext cx="11155680" cy="5984575"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -6564,7 +6584,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="518160" y="576245"/>
+                <a:ext cx="11155680" cy="5984575"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -7140,12 +7165,7 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="225724"/>
-            <a:ext cx="11155680" cy="396240"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -8291,12 +8311,7 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="225724"/>
-            <a:ext cx="11155680" cy="396240"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -9959,12 +9974,7 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="225725"/>
-            <a:ext cx="11155680" cy="396240"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>

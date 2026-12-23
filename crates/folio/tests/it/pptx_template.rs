@@ -434,3 +434,27 @@ fn a_backdrop_is_left_out_on_a_template() {
             if property == "backdrop" && element == "slide-master"
     )));
 }
+
+#[test]
+fn a_title_on_a_template_ends_above_what_layout_sets_below_it() {
+    // The template sets its titles in their placeholder its own way, so the
+    // placeholder stays where the template has it (D-1969-1), its foot raised
+    // where layout starts the table above it.
+    let mut world = world(Some(template()));
+    let text = "#slide[\n== Waves\n\n#grid[\n#cell[One]\n#cell[Two]\n]\n]\n\n#slide[\n== Beats\n\nText.\n]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world);
+    let title = |n: usize| {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let title = slide.split("<p:sp>").find(|s| s.contains("type=\"title\""));
+        title.unwrap().split("</p:sp>").next().unwrap().to_owned()
+    };
+    let (above, alone) = (title(1), title(2));
+    assert!(alone.contains("<p:spPr/>"), "{alone}");
+    let number = |tag: &str| -> i64 {
+        let rest = above.split(tag).nth(1).unwrap_or_else(|| panic!("{above}"));
+        rest.split('"').next().unwrap().parse().unwrap()
+    };
+    assert_eq!(number(" y=\""), 274_638);
+    assert!(number(" cy=\"") < 1_143_000, "{above}");
+}

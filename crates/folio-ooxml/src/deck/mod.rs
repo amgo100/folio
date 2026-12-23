@@ -105,6 +105,22 @@ pub struct Master {
     /// The space before each paragraph of its body text, in hundredths of a
     /// point, where it has one ([`Paragraph::own_space`]).
     pub space_before: Option<u32>,
+    /// How much higher than its layouts say the boxes of its titles start,
+    /// in EMU, their feet staying where they are: what sets the first line
+    /// of a title, at the top of its box, where the caller wants it
+    /// (D-1969-1).
+    pub title_raise: i64,
+}
+
+impl Master {
+    /// The box of a title whose layout puts it at `frame`.
+    pub fn title_box(&self, frame: Frame) -> Frame {
+        Frame {
+            y: frame.y - self.title_raise,
+            height: frame.height + self.title_raise,
+            ..frame
+        }
+    }
 }
 
 impl Default for Master {
@@ -126,6 +142,7 @@ impl Default for Master {
                 ..TextStyle::default()
             },
             space_before: None,
+            title_raise: 0,
         }
     }
 }
@@ -2107,7 +2124,12 @@ impl Deck {
                         let part = pkg.add_part(
                             &name,
                             content_type::PPTX_SLIDE_LAYOUT,
-                            self.layout_xml(layout, backdrops.map_or(&[], Vec::as_slice), &mut log),
+                            self.layout_xml(
+                                master_style,
+                                layout,
+                                backdrops.map_or(&[], Vec::as_slice),
+                                &mut log,
+                            ),
                         )?;
                         layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
                         pkg.relate(part, rel_type::SLIDE_MASTER, master);
@@ -2510,7 +2532,7 @@ impl Deck {
             // After the ids of the placeholders below.
             self.write_backdrops(&mut w, &backdrops.master, 6, log);
         }
-        let title = self.master_frame(layouts, &PlaceholderKind::Title);
+        let title = master.title_box(self.master_frame(layouts, &PlaceholderKind::Title));
         let body = self.master_frame(layouts, &PlaceholderKind::Body);
         write_placeholder_shape(
             &mut w,
@@ -2519,7 +2541,7 @@ impl Deck {
             &[("type", "title")],
             Some(title),
             PlaceholderText::Prompt {
-                anchor: "ctr",
+                anchor: "t",
                 lines: &["Click to edit Master title style"],
                 language: &self.language,
             },
@@ -2591,6 +2613,7 @@ impl Deck {
 
     fn layout_xml(
         &self,
+        master: &Master,
         layout: &Layout,
         backdrops: &[BackdropShape],
         log: &mut Log<'_>,
@@ -2620,7 +2643,10 @@ impl Deck {
                 id,
                 &name,
                 &attrs,
-                Some(placeholder.frame),
+                Some(match placeholder.kind {
+                    PlaceholderKind::Title => master.title_box(placeholder.frame),
+                    _ => placeholder.frame,
+                }),
                 PlaceholderText::Empty(&self.language),
             );
         }
