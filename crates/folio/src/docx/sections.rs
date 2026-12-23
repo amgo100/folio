@@ -925,7 +925,8 @@ pub(super) fn make(
     let blank = styled.master(Some("blank"), false, false);
     let multiple =
         matches!(value(&default.page, "page-count-multiple"), Some(Value::Int(n)) if n > 1);
-    let breaks = plans.iter().any(|p| p.start != SectionStart::NextPage);
+    let breaks =
+        (plans.iter()).any(|p| matches!(p.start, SectionStart::OddPage | SectionStart::EvenPage));
     if multiple {
         omit(cx, "page-count-multiple", "page");
     }

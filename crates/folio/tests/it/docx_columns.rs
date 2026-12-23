@@ -347,6 +347,21 @@ fn columns_of_a_page_above_a_spanning_block_on_an_odd_page_are_balanced() {
 }
 
 #[test]
+fn columns_alone_make_no_blank_page_to_report() {
+    // Only a section on an odd or even page can leave one.
+    let text = format!("{ELEMENT}{}\n\n#notes(class: \"wide\")[Wide.]\n", words(80));
+    let of = |start: &str| {
+        let styles = format!(
+            "page {{ columns: 2; }}\npage.blank {{ content: \"Blank\"; }}\n\
+             .wide {{ break-before: {start}; }}\npage.wide {{ page-size: A5 landscape; }}\n"
+        );
+        columns_of(&styles, &text).1.contains(&"content".to_owned())
+    };
+    assert!(!of("page(wide)"));
+    assert!(of("odd-page"));
+}
+
+#[test]
 fn a_set_that_goes_on_from_an_odd_page_is_not_ended_before_it() {
     let (found, document) = before("", "#notes(class: \"odd\")[Odd.]", "Next.");
     let found: Vec<_> = found.iter().map(|(s, c)| (s.as_str(), *c)).collect();
