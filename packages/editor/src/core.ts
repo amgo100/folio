@@ -6,7 +6,7 @@
 // MessagePort (`serveEditorCore`); the page's end is `EditorCoreClient`.
 
 import { Connection, serve } from "@folio/client";
-import type { CaretData } from "./caret.ts";
+import type { CaretData, CaretPages, CaretRequest } from "./caret.ts";
 import type { Replacement } from "./text.ts";
 
 /** The state of a buffer that a host's interface shows (`folio-node`'s `BufferState`). */
@@ -107,13 +107,24 @@ export type EmphasisStyle = "strong" | "emph";
 /** The kinds of block that `setBlockKind` makes. */
 export type BlockKind = "paragraph" | "heading" | "list" | "enum";
 
+/** How a session asks for a layout. */
+export interface LayoutOptions {
+  /** That it asks for the caret maps of the pages it needs (`EditorCore.carets`), so the layout may leave the whole map out. */
+  byPage?: boolean;
+}
+
 /**
  * The pages of the build being edited: display lists in the wire format
  * of SPEC §12.2 with their span maps, and the caret map of the same pages.
  */
 export interface Layout {
   lists: Uint8Array[];
-  caret: CaretData;
+  /**
+   * The caret map of all the pages. A core that has `EditorCore.carets`
+   * leaves it out where it was asked to (`LayoutOptions.byPage`): the map of
+   * a long document takes long to make and to send.
+   */
+  caret?: CaretData;
   /**
    * Names these pages for `glyphs`, so that a glyph asked for while a newer
    * layout is made comes from the fonts of the pages that show it.
@@ -135,13 +146,19 @@ export interface EditorCore {
   undo(path: string): EditEvent | Promise<EditEvent>;
   redo(path: string): EditEvent | Promise<EditEvent>;
   /** The pages and caret map of the build as the sources stand. */
-  layout(): Layout | Promise<Layout>;
+  layout(options?: LayoutOptions): Layout | Promise<Layout>;
   /**
    * Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them, of the
    * fonts of the pages a layout's `token` names, or of the pages laid out
    * last without one (`KeptPages`).
    */
   glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null | Promise<Uint8Array | null>;
+  /**
+   * The caret maps of the pages `request` asks for, of the layout `token`
+   * names (the last without one); null where it is no longer kept. A
+   * session whose core has it asks for layouts without `caret`.
+   */
+  carets?(request: CaretRequest, token?: number): CaretPages | null | Promise<CaretPages | null>;
   /**
    * The caret map of the page the typing fast path set for the last edit
    * (`EditEvent.page`), its stops at page 0 and at offsets of the text
@@ -244,8 +261,9 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
     transact: (path: string, label: string, ops: Op[], group: number | null) => core.transact(path, label, ops, group),
     undo: (path: string) => core.undo(path),
     redo: (path: string) => core.redo(path),
-    layout: () => core.layout(),
+    layout: (options?: LayoutOptions) => core.layout(options),
     glyphs: (font: number, size: number, glyphs: string[], token?: number) => core.glyphs(font, size, glyphs, token),
+    carets: (request: CaretRequest, token?: number) => core.carets?.(request, token) ?? null,
     typedCaret: () => core.typedCaret?.() ?? null,
     blockAt: (page: number, x: number, y: number) => core.blockAt?.(page, x, y) ?? null,
     handles: (page: number, request: HandleRequest) => {
@@ -291,10 +309,11 @@ export class EditorCoreClient implements EditorCore {
   }
   undo(path: string) { return this.call<EditEvent>("undo", path); }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
-  layout() { return this.call<Layout>("layout"); }
+  layout(options?: LayoutOptions) { return this.call<Layout>("layout", options); }
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
+  carets(request: CaretRequest, token?: number) { return this.call<CaretPages | null>("carets", request, token); }
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
   blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
   handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
@@ -317,7 +336,10 @@ export class EditorCoreClient implements EditorCore {
 /** The parts of `folio-node`'s `Pages` (API 0.2.2) the addon's core uses. */
 export interface AddonPages {
   lists: Uint8Array[];
-  caret: unknown;
+  /** The caret map of all the pages, made when it is read. */
+  readonly caret: unknown;
+  /** The caret maps of some pages, as JSON text (API 0.2.53 or later, #1906). */
+  caretPages?(request: CaretRequest): string;
   /** A key of the faces the lists' font ids name (API 0.2.5 or later). */
   fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
@@ -336,14 +358,16 @@ export interface AddonPages {
 }
 
 /**
- * The pages of a core's layouts, by token, for their glyphs: pages whose
- * font ids name the same faces (`AddonPages.fonts`) answer for each
- * other, so only the latest of each font key is kept.
+ * The pages of a core's layouts, by token, for their glyphs and caret
+ * maps: pages whose font ids name the same faces (`AddonPages.fonts`)
+ * answer for each other's glyphs, so only the latest of each font key is
+ * kept, and the last two layouts.
  */
 export class KeptPages {
   private readonly fonts = new Map<number, string>();
   private readonly byFonts = new Map<string, AddonPages>();
   private last: AddonPages | null = null;
+  private before: AddonPages | null = null;
   private token = 0;
 
   /** Keeps a layout's pages; answers their token. */
@@ -356,8 +380,18 @@ export class KeptPages {
     this.byFonts.delete(key);
     this.byFonts.set(key, pages);
     if (this.byFonts.size > 4) this.byFonts.delete(this.byFonts.keys().next().value!);
+    this.before = this.last;
     this.last = pages;
     return this.token;
+  }
+
+  /**
+   * The pages of the layout a token names, or of the last without one: of
+   * the last two layouts, so that two sessions on one core each have
+   * theirs; null for an older one.
+   */
+  pages(token: number = this.token): AddonPages | null {
+    return token === this.token ? this.last : token === this.token - 1 ? this.before : null;
   }
 
   /**
@@ -572,7 +606,7 @@ export function addonCore(
     },
     undo: (path) => editor.undo(project, path),
     redo: (path) => editor.redo(project, path),
-    layout() {
+    layout(options) {
       const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
       const token = kept.keep(pages);
       last = pages;
@@ -591,8 +625,14 @@ export function addonCore(
           }
         }
       }
+      const lists = pages.lists.map((l) => new Uint8Array(l));
+      if (options?.byPage && pages.caretPages) return { lists, token };
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData, token };
+      return { lists, caret: caret as CaretData, token };
+    },
+    carets(request, token) {
+      const answer = kept.pages(token)?.caretPages?.(request);
+      return answer === undefined ? null : JSON.parse(answer) as CaretPages;
     },
     glyphs: (font, size, glyphs, token) => kept.glyphs(font, size, glyphs, token),
     typedCaret() {

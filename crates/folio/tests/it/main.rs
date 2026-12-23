@@ -20,6 +20,7 @@ mod baseline_grid;
 mod border_color;
 mod bundled;
 mod caret;
+mod caret_pages;
 mod cascade_origins;
 mod check;
 mod citations;
