@@ -901,6 +901,9 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
         caps: (font && look.caps).then_some(true),
+        // To twentieths of a point.
+        tracking: (font && look.spacing != 0)
+            .then_some((f64::from(look.spacing) / 5.0).round() as i32),
         vert: match look.baseline {
             0 => None,
             1.. => Some(VertAlign::Superscript),

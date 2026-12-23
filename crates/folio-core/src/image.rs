@@ -106,6 +106,7 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
         }
         ImageFormat::Svg => {
             let tree = usvg::Tree::from_data(&bytes, &svg_options()).map_err(|e| broken(&e))?;
+            svg_filters_fit(&tree).map_err(|e| broken(&e))?;
             svg_rasters_fit(&tree).map_err(|e| broken(&e))?;
             text = svg_has_text(&bytes);
             let size = tree.size();
@@ -202,6 +203,20 @@ fn raster_bytes(format: ImageFormat, bytes: &[u8]) -> Result<u64, String> {
     Ok((size.width as u64)
         .saturating_mul(size.height as u64)
         .saturating_mul(per_pixel))
+}
+
+/// Checks that the filters of an SVG drawing take a bounded amount of work
+/// ([`resvg::MAX_FILTER_WORK`]) drawn with few pixels, as the PDF writer and
+/// the renderer rasterise them. A drawing whose masks, patterns or filters
+/// draw each other again and again fails too, so this check comes before
+/// any other walk of the tree. Text, which has no fonts here, is counted by
+/// the PDF writer and the renderer, which check the drawing again.
+fn svg_filters_fit(tree: &usvg::Tree) -> Result<(), &'static str> {
+    if resvg::TreeFilterWork::fits(tree) {
+        Ok(())
+    } else {
+        Err(resvg::TOO_MUCH_WORK)
+    }
 }
 
 /// Checks the rasters an SVG drawing holds (as `data:` URLs, in it or in
@@ -386,6 +401,7 @@ fn pdf_page_fits(
     // copies take too much to draw, is reported here too.
     let tree = usvg::Tree::from_data(svg.as_bytes(), &svg_options())
         .map_err(|e| format!("its page converts to a drawing that cannot be read: {e}"))?;
+    svg_filters_fit(&tree)?;
     svg_rasters_fit(&tree)
 }
 

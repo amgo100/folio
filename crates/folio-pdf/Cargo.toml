@@ -17,6 +17,7 @@ ecow.workspace = true
 krilla.workspace = true
 krilla-svg.workspace = true
 usvg.workspace = true
+resvg.workspace = true
 hayro-svg.workspace = true
 kurbo = "0.13.1"
 gif.workspace = true

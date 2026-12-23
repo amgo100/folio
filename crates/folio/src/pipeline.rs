@@ -105,6 +105,8 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
         // (SPEC §11.4), or the pages of a document without slides.
         Target::Live => {
             crate::live::check(db, build);
+            // What the text of SVG images is drawn in, or why it is not.
+            build_svg_fonts(db, build);
             false
         }
         Target::Pptx => {
@@ -451,10 +453,24 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     let key = SvgFontsKey::new(db, build.project(db), families);
     // Text that is not drawn: a warning at each image that has some.
     for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
-        let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
+        let Some(image) = object.image.as_ref() else {
             continue;
         };
+        if image.loaded.image.format() != folio_component::ImageFormat::Svg {
+            continue;
+        }
         let at = DiagSpan::from(span(source_ref(object.span)));
+        // Also in a drawing without text of its own, as a drawing inside it
+        // may have some.
+        let drawing = SvgImageText::new(db, image.loaded.image.clone(), key);
+        if let Some(why) = svg_refused(db, drawing) {
+            let message = eco_format!("this SVG file cannot be read: {why}");
+            diag::report(db, Diagnostic::error(at, message));
+            continue;
+        }
+        if !image.loaded.text {
+            continue;
+        }
         if svg_fonts(db, key).is_empty() {
             diag::report(
                 db,
@@ -465,7 +481,7 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             );
             continue;
         }
-        let missing = svg_missing(db, SvgImageText::new(db, image.loaded.image.clone(), key));
+        let missing = svg_missing(db, drawing);
         if missing.is_empty() {
             continue;
         }
@@ -509,6 +525,13 @@ struct SvgImageText<'db> {
     image: folio_component::Image,
     #[returns(copy)]
     fonts: SvgFontsKey<'db>,
+}
+
+/// Why an SVG image cannot be drawn with its text in its fonts: the core,
+/// which reads it without fonts, does not see the filters on its text.
+#[salsa::tracked(returns(ref))]
+fn svg_refused<'db>(db: &'db dyn Db, key: SvgImageText<'db>) -> Option<EcoString> {
+    svg_fonts(db, key.fonts(db)).refuses(key.image(db).bytes())
 }
 
 /// The characters of an SVG image's text that are not drawn in its fonts

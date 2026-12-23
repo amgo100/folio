@@ -29,9 +29,9 @@ const MAX_DEPTH: u32 = 256;
 /// for both, so in practice only a long chain reaches it; math that deep is
 /// past the evaluator's limit of 100 rows in any case. The bound depends on
 /// nothing around the chain, only on its operands. A cut chain is an error,
-/// and the reparser parses in full an edit to a tree with an error or one
-/// that makes one (`reparser::reusable`), so an incremental reparse decides
-/// as a full parse does.
+/// and the reparser parses whole paragraphs from the top level after an edit
+/// to a tree with an error or one that makes one (`reparser::reusable`), so
+/// an incremental reparse decides as a full parse does.
 const MAX_CHAIN_HEIGHT: usize = 8 * MAX_DEPTH as usize;
 
 /// Parses a source file as top-level markup.
@@ -112,6 +112,34 @@ pub(super) fn reparse_markup(
         *at_start = p.had_newline();
     }
     (p.balanced && p.current_start() == range.end).then(|| p.finish())
+}
+
+/// Reparses top-level markup from `start`, where a paragraph break starts,
+/// until `stop` says to or to the end of the text. `nesting` is the number
+/// of brackets of the text open at `start`.
+///
+/// `stop` is asked where an expression starts after a paragraph break, with
+/// that place and the number of brackets open there. There the parser's
+/// state is that of any parse of the same text that starts an expression at
+/// the same place, but for the brackets. Unlike [`reparse_markup`], this
+/// makes no demand on the text: it may hold errors.
+pub(super) fn reparse_paragraphs(
+    text: &str,
+    start: usize,
+    mut nesting: usize,
+    mut stop: impl FnMut(usize, usize) -> bool,
+) -> Vec<SyntaxNode> {
+    let mut p = Parser::new(text, start, SyntaxMode::Markup);
+    // As in `markup_exprs` at the start of the text.
+    let mut at_start = start == 0 || p.had_newline();
+    while !p.end() {
+        if p.after_parbreak() && !p.after_empty_error() && stop(p.current_start(), nesting) {
+            break;
+        }
+        markup_expr(&mut p, at_start, &mut nesting);
+        at_start = p.had_newline();
+    }
+    p.finish()
 }
 
 /// Parses a single markup expression. This includes markup elements like text,
@@ -3069,6 +3097,24 @@ impl Parser<'_> {
     fn after_error(&mut self) -> bool {
         let m = self.before_trivia();
         m.0 > 0 && self.nodes[m.0 - 1].kind().is_error()
+    }
+
+    /// Whether a paragraph break stands before the current token at the level
+    /// of the nodes parsed so far, not in the markup of a node, where an
+    /// unclosed `*` or `_` keeps the one it stops at.
+    fn after_parbreak(&self) -> bool {
+        self.nodes
+            .iter()
+            .rev()
+            .take_while(|node| node.kind().is_trivia())
+            .any(|node| node.kind() == SyntaxKind::Parbreak)
+    }
+
+    /// Whether the last non-trivia node is an empty error, which an
+    /// unexpected token after it would remove ([`Self::trim_errors`]).
+    fn after_empty_error(&self) -> bool {
+        let end = self.before_trivia().0;
+        end > 0 && self.nodes[end - 1].kind().is_error() && self.nodes[end - 1].is_empty()
     }
 
     /// Produce an error that the given `thing` was expected at the position
