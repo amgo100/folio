@@ -150,6 +150,7 @@ mod pptx_flipbook;
 mod pptx_grid;
 mod pptx_placement;
 mod pptx_refit;
+mod pptx_ruled;
 mod pptx_template;
 mod promote;
 mod quantities;

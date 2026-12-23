@@ -510,13 +510,15 @@ impl Prepared {
         }
         // Tracking after every character but a forced break and an anchor
         // that draws nothing.
-        let mut segment = 0;
-        for (i, c) in text.char_indices() {
-            while segments[segment].range.end <= i {
-                segment += 1;
+        for (segment, metrics) in segments.iter().zip(&input.segments) {
+            let tracking = metrics.tracking.to_pt();
+            if tracking == 0.0 || segment.is_hidden() {
+                continue;
             }
-            if c != '\u{2028}' && !segments[segment].is_hidden() {
-                advance[i] += input.segments[segment].tracking.to_pt();
+            for (i, c) in text[segment.range.clone()].char_indices() {
+                if c != '\u{2028}' {
+                    advance[segment.range.start + i] += tracking;
+                }
             }
         }
         // A horizontal space is as wide as it says, tracking or not.
@@ -1042,6 +1044,9 @@ fn content_end(paragraph: &Paragraph, offset: usize) -> usize {
             return end;
         }
         end = paragraph.before_anchors(trimmed);
+        if end == trimmed {
+            return end;
+        }
     }
 }
 

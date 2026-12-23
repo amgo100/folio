@@ -470,6 +470,7 @@ impl Cells {
             panels,
             lines,
             backdrop: None,
+            ruled: None,
         })
     }
 }
@@ -696,6 +697,7 @@ impl<'a> Cx<'a> {
         let name = |block: &TextBlock| Some(block.element.name.to_string());
         if matches!(block.table, Some(TableRole::Grid { .. }))
             || (block.part.is_none() && block.backdrop.is_some())
+            || self.ruled_ever(block)
         {
             return name(block);
         }
@@ -758,6 +760,8 @@ impl<'a> Cx<'a> {
         fonts: &ThemeFonts,
         free: &mut Vec<Free>,
     ) {
+        // Its own, below its last row.
+        self.rules_left_out(block);
         let (blocks, places, columns, rows) = self.grid_cells(block);
         let apart = self.changed.inside(block);
         if self.grids_seen.insert(block.location) {
@@ -869,6 +873,18 @@ impl<'a> Cx<'a> {
             let away = self.away.len();
             let mut body = TextBody::default();
             let mut inside = Vec::new();
+            // The lines of a template's cell, which is no element that
+            // draws its own.
+            if cell.part.is_some() && self.hiding == 0 {
+                let ruled = self.ruled(cell);
+                if !ruled.is_empty() {
+                    self.draws_lines(&ruled);
+                    inside.push(Free {
+                        location: cell.location,
+                        kind: FreeKind::Backdrop(Box::new(self.lines_of(cell, ruled))),
+                    });
+                }
+            }
             let (spacers, behind) = (self.in_text_spacers, self.behind);
             self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
             // Icons among the cell's words keep their room in its lines,

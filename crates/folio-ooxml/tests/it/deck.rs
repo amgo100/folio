@@ -1079,6 +1079,7 @@ fn a_group_of_panels_and_lines() {
             },
         ],
         backdrop: None,
+        ruled: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);
@@ -1169,6 +1170,7 @@ fn rounded_panels() {
             ],
         }],
         backdrop: None,
+        ruled: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);
@@ -1225,6 +1227,7 @@ fn a_panel_in_the_masters_styles_repeats_its_levels() {
         panels: vec![panel(true), panel(false)],
         lines: Vec::new(),
         backdrop: None,
+        ruled: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);

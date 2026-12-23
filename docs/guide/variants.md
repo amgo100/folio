@@ -73,6 +73,10 @@ under it, and the empty lines follow, so the key has the paper's line count.
 The words do not wrap again if you edit them in Word: change the source and
 build again instead. `folio build --report export` lists these answers.
 
+In PowerPoint, the ruled lines are one shape behind the text, where the PDF has
+them. They stay where they are if you edit the text in PowerPoint: change the
+source and build again to move them.
+
 These values also work on one piece of an element's render template: a cell,
 a row, a box or the header. An answer line set as a grid can hide its value and
 keep its symbol, its line and its unit where they are, as in the
