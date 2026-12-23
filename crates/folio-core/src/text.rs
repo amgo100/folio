@@ -445,6 +445,8 @@ pub struct TextParagraph {
     /// §5.2): an `align-end` trailer, which the line it is on sets flush
     /// with the end of the line's slot.
     pub trailer: Option<usize>,
+    /// Where the `#pause`s written in it stand in its text, in order.
+    pub pauses: EcoVec<usize>,
     /// Where text that hangs past the end of its line starts: the gap
     /// before a trailer with `trailer-position: margin` (D-1343-1).
     pub hung_from: Option<usize>,
@@ -652,6 +654,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             objects: p.objects.clone(),
             notes: p.notes.clone(),
             trailer: p.trailer,
+            pauses: p.pauses.iter().map(|(at, _)| *at).collect(),
             boxes: p.boxes.clone(),
             run_ins: p.run_ins.clone(),
             hang: p.hang,
@@ -898,6 +901,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             objects: p.objects,
             notes: p.notes,
             trailer: p.trailer,
+            pauses: p.pauses.iter().map(|(at, _)| *at).collect(),
             boxes: p.boxes,
             run_ins: p.run_ins,
             hang: p.hang,
@@ -2768,7 +2772,7 @@ impl Collector<'_> {
         // separator.
         out.flush_quote(None);
         // Not into the separator of the one before it.
-        if out.text.len() > start {
+        if out.shown().len() > start {
             out.trim_space();
         }
         let separator = out.text.len();
@@ -2908,8 +2912,8 @@ impl Collector<'_> {
                 // are one (SPEC §7.2, D-1833-1).
                 Node::Space(own) | Node::Parbreak(own) => {
                     let shown = out.shown();
-                    let doubled = (after_left_out || out.ends_unseen())
-                        && (shown.len() <= out.starts || shown.ends_with(' '));
+                    let doubled = after_left_out && (shown.is_empty() || shown.ends_with(' '))
+                        || out.ends_unseen() && out.ends_in_own_space();
                     if !shown.ends_with('\u{2028}') && !doubled && !out.ends_in_gap() {
                         out.push_implied(" ", style, own.or(span));
                     }
@@ -4270,6 +4274,20 @@ impl Builder {
             .last()
             .map_or(self.text.len(), |p| p.range.start);
         &self.text[..end]
+    }
+
+    /// Whether a space would follow another of the element that text
+    /// appended now is in, past the anchors that draw nothing, or start the
+    /// paragraph. A space inside an element that has closed is that
+    /// element's, which a slide's step may leave out.
+    fn ends_in_own_space(&self) -> bool {
+        let end = self.shown().len();
+        end <= self.starts
+            || self.shown().ends_with(' ')
+                && matches!(
+                    self.sources.last(),
+                    Some(s) if s.range.end == end && s.location == self.within
+                )
     }
 
     /// Whether what was collected last draws nothing: an unmarked anchor,

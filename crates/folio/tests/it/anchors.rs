@@ -168,6 +168,42 @@ fn spaces_around_anchors_are_those_without_them() {
     }
 }
 
+/// A run-in element that holds only an anchor leaves the separator of the
+/// one before it as it is.
+#[test]
+fn a_run_in_element_of_an_anchor_alone() {
+    let sheet = "heading { display: run-in; run-in-separator: \". \"; font-size: 10pt; }\n";
+    let text = |second: &str| format!("= One\n\n{second}Text after.\n");
+    let plain = world("en", sheet, &text(""));
+    let anchored = world("en", sheet, &text("#heading(level: 1)[#sidenote[1]]\n\n"));
+    let shown = |world: &World| -> String { body(world).into_iter().map(|g| g.0).collect() };
+    assert!(
+        shown(&anchored).starts_with("One. "),
+        "{}",
+        shown(&anchored)
+    );
+    assert!(shown(&plain).starts_with("One. "));
+    folio::compile(&anchored, Target::Docx, None).unwrap();
+}
+
+/// A space that an element some steps leave out ends with is not the space
+/// after it.
+#[test]
+fn a_step_that_leaves_text_out_keeps_the_space_after_it() {
+    let text = "#slide[\n  The wave#only(\"2\")[ slowly ]#pause moves.\n]\n";
+    let compiled = folio::compile(&world("en", "", text), Target::Pptx, None).unwrap();
+    let output = compiled.output.expect("a file");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
+    let mut slides = String::new();
+    for i in 0..zip.len() {
+        let mut file = zip.by_index(i).unwrap();
+        if file.name().unwrap().starts_with("ppt/slides/slide") {
+            std::io::Read::read_to_string(&mut file, &mut slides).unwrap();
+        }
+    }
+    assert!(slides.contains("> moves"), "{slides}");
+}
+
 /// The box of an inline element ends with its text, not with an anchor
 /// after it.
 #[test]
@@ -244,4 +280,19 @@ fn typing_beside_an_anchor() {
         .edit(&mut world, "main.fol", at..at, " ", &Stopped)
         .unwrap();
     let _: Slow = slow.unwrap_err();
+}
+
+/// Nor is a space beside a pause for the fast path, which cannot know the
+/// other.
+#[test]
+fn deleting_a_space_beside_a_pause() {
+    let text = "#slide[\n  Alpha beta #pause gamma.\n]\n";
+    let mut world = world("en", "doc { animation: flatten; }\n", text);
+    let mut typist = Typist::new(Target::Pdf, None);
+    assert!(typist.settle(&world).unwrap());
+    let at = text.find(" #pause").unwrap();
+    let edited = typist
+        .edit(&mut world, "main.fol", at..at + 1, "", &Stopped)
+        .unwrap();
+    let _: Slow = edited.unwrap_err();
 }
