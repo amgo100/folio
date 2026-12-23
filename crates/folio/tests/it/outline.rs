@@ -210,3 +210,22 @@ fn a_title_never_shows_what_the_build_leaves_out() {
         "the mark scheme's own section is listed there only: {out:#?}"
     );
 }
+
+/// A title's quotation marks are those its heading shows on the page, after
+/// a formula too (D-1853-1).
+#[test]
+fn a_title_quotes_a_formula_as_its_heading_does() {
+    for (lang, title) in [("en", "On “the x” and ‘y’"), ("pl", "On „the x” and ‚y’")]
+    {
+        let mut world = World::new(&format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+             lang = \"{lang}\"\n"
+        ))
+        .unwrap();
+        world
+            .set_source("main.fol", "= On \"the $x$\" and '$y$'\n\nText.\n")
+            .unwrap();
+        let (entries, _) = entries(&world, Target::Pdf, None);
+        assert_eq!(entries[0].title, title);
+    }
+}

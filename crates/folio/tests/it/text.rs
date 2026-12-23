@@ -118,6 +118,94 @@ fn english_quotation_marks_and_apostrophes() {
     assert_eq!(paragraph_texts(&text(&world)), ["Er sagte: „Ja.“"]);
 }
 
+/// A mark after a formula, a quantity, an image or an icon closes, and one
+/// after a space, an opening bracket or a dash opens, in nested quotations
+/// too (D-1853-1).
+#[test]
+fn quotation_marks_beside_objects() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">\
+               <rect width=\"10\" height=\"10\"/></svg>";
+    let sources = [
+        "He said \"maths $x$\" and on.",
+        "\"$x$\"",
+        "A \"$x$ and $y$\", (\"$x$\") or—\"$x$\".",
+        "Of \"$qty(5, \"kg\")$\" now.",
+        "The \"#image(\"dot.svg\", alt: \"dot\")\" mark.",
+        "Say \"they wrote '$x$'\" and \"'$x$' first\".",
+        "Half of $x$ \"or so\".",
+        "Bold \"*$x$*\" text.",
+        "Noted \"$x$#footnote[Why.]\" here.",
+    ];
+    let english = [
+        "He said “maths ¤” and on.",
+        "“¤”",
+        "A “¤ and ¤”, (“¤”) or—“¤”.",
+        "Of “¤” now.",
+        "The “¤” mark.",
+        "Say “they wrote ‘¤’” and “‘¤’ first”.",
+        "Half of ¤ “or so”.",
+        "Bold “¤” text.",
+        "Noted “¤1” here.",
+    ];
+    let polish = [
+        "He said „maths ¤” and on.",
+        "„¤”",
+        "A „¤ and ¤”, („¤”) or—„¤”.",
+        "Of „¤” now.",
+        "The „¤” mark.",
+        "Say „they wrote ‚¤’” and „‚¤’ first”.",
+        "Half of ¤ „or so”.",
+        "Bold „¤” text.",
+        "Noted „¤1” here.",
+    ];
+    for (lang, expected) in [("en", english), ("pl", polish)] {
+        let manifest = format!("{}\n[components]\nunits = {{}}\n", manifest(lang));
+        let mut world = World::new(&manifest).unwrap();
+        world.set_source("styles/main.fsty", SERIF).unwrap();
+        world.set_file("dot.svg", svg.as_bytes().to_vec()).unwrap();
+        world
+            .set_source("main.fol", &format!("{}\n", sources.join("\n\n")))
+            .unwrap();
+        // The chunks of one formula are as many objects.
+        let shown: Vec<String> = paragraph_texts(&text(&world))
+            .into_iter()
+            .map(|t| {
+                let mut t = t.replace('\u{FFFC}', "¤");
+                while t.contains("¤¤") {
+                    t = t.replace("¤¤", "¤");
+                }
+                t
+            })
+            .collect();
+        assert_eq!(shown[..expected.len()], expected, "{lang}");
+    }
+    // A letter after a formula makes `'` an apostrophe, in every language.
+    let world = world("de", SERIF, "$x$'s \"'$x$'\"\n");
+    assert_eq!(paragraph_texts(&text(&world)), ["\u{FFFC}’s „‚\u{FFFC}‘“"]);
+}
+
+/// What a render template draws before a field is no part of its text: a
+/// mark that starts the field opens, and one after the element closes.
+#[test]
+fn quotation_marks_after_what_a_template_draws() {
+    let style = format!(
+        "{SERIF}render strong {{ body: shape(rect((0, 0), (1, 1))) slot(body) \
+         shape(rect((0, 0), (1, 1))); }}\n\
+         render example {{ body: shape(rect((0, 0), (1, 1))) field(title); }}\n"
+    );
+    let text_of = |source: &str| paragraph_texts(&text(&world("en", &style, source)));
+    assert_eq!(
+        text_of("See \"*\"one\" two*\" now.\n"),
+        ["See “\u{FFFC}“one” two\u{FFFC}” now."]
+    );
+    assert_eq!(
+        text_of(
+            "#element example(title: content) { kind: block }\n\n#example(title: [\"One\" two.])\n"
+        ),
+        ["\u{FFFC}“One” two."]
+    );
+}
+
 #[test]
 fn fallback_and_bidi() {
     let world = world("en", SERIF, "Peace is שלום in Hebrew.\n");
