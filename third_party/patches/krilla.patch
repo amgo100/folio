@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-23 00:38:17.922351579 +0000
++++ b/Cargo.toml	2026-12-23 00:44:51.792062537 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,7 +15,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 00:38:17.922439316 +0000
++++ b/FOLIO.md	2026-12-23 00:44:51.792177721 +0000
 @@ -0,0 +1,28 @@
 +# krilla 0.8.2, patched for Folio
 +
@@ -45,9 +45,24 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 +release and the patch, and `third_party/README.md` says how to move to a new
 +release.
+diff -ruN a/src/graphics/image.rs b/src/graphics/image.rs
+--- a/src/graphics/image.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/graphics/image.rs	2026-12-23 00:44:51.793968262 +0000
+@@ -515,6 +515,11 @@
+ 
+ const PNG_TRANSFORMATIONS: Transformations = Transformations::EXPAND;
+ 
++/// Folio: the width and height of a PNG by its header, before it is decoded.
++pub(crate) fn png_size(data: &[u8]) -> Option<(u32, u32)> {
++    png_metadata(data).ok().map(|metadata| metadata.size)
++}
++
+ fn png_metadata(data: &[u8]) -> Result<ImageMetadata, String> {
+     let cursor = Cursor::new(data);
+     let mut decoder = png::Decoder::new(cursor);
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-23 00:38:17.925090960 +0000
++++ b/src/graphics/shading_function.rs	2026-12-23 00:44:51.794210444 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -61,7 +76,7 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
          Transform::from_rotate_at(angle, start.x, start.y),
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-23 00:38:17.927493020 +0000
++++ b/src/page.rs	2026-12-23 00:44:51.795475117 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -228,28 +243,32 @@ diff -ruN a/src/page.rs b/src/page.rs
          }
 diff -ruN a/src/serialize.rs b/src/serialize.rs
 --- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/serialize.rs	2026-12-23 00:38:17.927687851 +0000
-@@ -242,6 +242,9 @@
++++ b/src/serialize.rs	2026-12-23 00:44:51.795605659 +0000
+@@ -242,6 +242,12 @@
  pub(crate) struct SerializeContext {
      /// The ref of the page tree.
      page_tree_ref: Ref,
 +    /// Folio: what the document's colour glyphs have painted so far
 +    /// (`text::glyph::colr`).
 +    pub(crate) colr_work: usize,
++    /// Folio: the pixels of the document's bitmap glyphs so far
++    /// (`text::glyph::bitmap`).
++    pub(crate) bitmap_pixels: u64,
      /// PDF 2.0 namespaces.
      pub(crate) pdf2_ns: Pdf2Namespaces,
      /// All global objects, such as PDF fonts, that are populated over time.
-@@ -299,6 +302,7 @@
+@@ -299,6 +305,8 @@
              global_objects: GlobalObjects::default(),
              cur_ref,
              page_tree_ref,
 +            colr_work: 0,
++            bitmap_pixels: 0,
              page_infos: vec![],
              location: None,
              validation_errors: vec![],
 diff -ruN a/src/text/cid.rs b/src/text/cid.rs
 --- a/src/text/cid.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/cid.rs	2026-12-23 00:38:17.927873989 +0000
++++ b/src/text/cid.rs	2026-12-23 00:44:51.795812467 +0000
 @@ -427,7 +427,8 @@
  
      let postscript_name = font.postscript_name().unwrap_or("unknown");
@@ -262,7 +281,7 @@ diff -ruN a/src/text/cid.rs b/src/text/cid.rs
      format!("{subset_tag}+{trimmed}")
 diff -ruN a/src/text/font.rs b/src/text/font.rs
 --- a/src/text/font.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/font.rs	2026-12-23 00:38:17.927970160 +0000
++++ b/src/text/font.rs	2026-12-23 00:44:51.795902196 +0000
 @@ -279,6 +279,10 @@
          let weight = FiniteF32::new(font_ref.attributes().weight.value())?;
          let stretch = FiniteF32::new(font_ref.attributes().stretch.ratio())?;
@@ -276,32 +295,46 @@ diff -ruN a/src/text/font.rs b/src/text/font.rs
              .bounds
 diff -ruN a/src/text/glyph/bitmap.rs b/src/text/glyph/bitmap.rs
 --- a/src/text/glyph/bitmap.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/glyph/bitmap.rs	2026-12-23 00:38:17.928188083 +0000
-@@ -7,6 +7,9 @@
++++ b/src/text/glyph/bitmap.rs	2026-12-23 00:44:51.796080177 +0000
+@@ -2,11 +2,19 @@
+ use skrifa::MetadataProvider;
+ 
+ use crate::geom::{Size, Transform};
+-use crate::graphics::image::Image;
++use crate::graphics::image::{png_size, Image};
+ use crate::surface::Surface;
  use crate::text::Font;
  use crate::text::GlyphId;
  
-+/// Folio: the pixels a bitmap glyph may have, 2,048 × 2,048: 16 MB decoded.
++/// Folio: the pixels a bitmap glyph may have, 2,048 × 2,048: 32 MB decoded
++/// at most.
 +const MAX_PIXELS: u64 = 1 << 22;
++
++/// Folio: the pixels a document's bitmap glyphs may have together, each
++/// glyph once however often it is set.
++const MAX_DOCUMENT_PIXELS: u64 = 1 << 27;
 +
  pub(crate) fn has_bitmap_data(font: &Font, glyph: GlyphId) -> bool {
      // We only support PNG.
      get_bitmap_glyph(font, glyph).is_some_and(|b| matches!(b.data, BitmapData::Png(_)))
-@@ -32,6 +35,11 @@
+@@ -31,6 +39,14 @@
+ 
      match bitmap_glyph.data {
          BitmapData::Png(data) => {
-             let image = Image::from_png(data.to_vec().into(), false).ok()?;
-+            // Folio: a larger strike is not drawn, since a small file can
++            // Folio: a larger strike is not decoded, since a small file can
 +            // hold a PNG that takes gigabytes decoded.
-+            if u64::from(image.size().0) * u64::from(image.size().1) > MAX_PIXELS {
++            let (width, height) = png_size(data)?;
++            let pixels = u64::from(width) * u64::from(height);
++            if pixels > MAX_PIXELS || surface.sc.bitmap_pixels + pixels > MAX_DOCUMENT_PIXELS {
 +                return None;
 +            }
++            surface.sc.bitmap_pixels += pixels;
+             let image = Image::from_png(data.to_vec().into(), false).ok()?;
              let size = Size::from_wh(image.size().0 as f32, image.size().1 as f32).unwrap();
  
-             // Adapted from vello.
 diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
 --- a/src/text/glyph/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/glyph/colr.rs	2026-12-23 00:38:17.928026714 +0000
++++ b/src/text/glyph/colr.rs	2026-12-23 00:44:51.795953440 +0000
 @@ -1,7 +1,8 @@
  use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode};
  use skrifa::outline::DrawSettings;
@@ -513,7 +546,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          }
      }
  
-@@ -240,6 +407,20 @@
+@@ -240,6 +407,24 @@
  }
  
  impl ColrBuilder {
@@ -526,6 +559,10 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
 +
 +    /// Folio: counts segments that are read or painted.
 +    fn add_segments(&mut self, count: usize) -> bool {
++        // After an error nothing is read or painted.
++        if self.error {
++            return false;
++        }
 +        self.segments = self.segments.saturating_add(count);
 +        self.error |= self.segments > MAX_SEGMENTS;
 +        !self.error
@@ -534,7 +571,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
      fn palette_index_to_color(
          &self,
          palette_index: u16,
-@@ -252,7 +433,9 @@
+@@ -252,7 +437,9 @@
                  .cpal()
                  .ok()?
                  .color_records_array()?
@@ -545,7 +582,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
  
              Some((
                  rgb::Color::new(color.red, color.green, color.blue),
-@@ -321,6 +504,11 @@
+@@ -321,6 +508,11 @@
      }
  
      fn push_clip_glyph(&mut self, glyph_id: skrifa::GlyphId) {
@@ -557,7 +594,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          let Some(mut old) = self.clips.last().cloned() else {
              self.error = true;
              return;
-@@ -349,12 +537,21 @@
+@@ -349,12 +541,21 @@
              return;
          };
  
@@ -579,7 +616,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          let Some(mut old) = self.clips.last().cloned() else {
              self.error = true;
              return;
-@@ -387,6 +584,11 @@
+@@ -387,6 +588,11 @@
      }
  
      fn fill(&mut self, brush: Brush<'_>) {
@@ -591,7 +628,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          if let Some(fill) = match brush {
              Brush::Solid {
                  palette_index,
-@@ -528,7 +730,13 @@
+@@ -528,7 +734,13 @@
              // whole "visible" area with the fill. However, this seems to produce artifacts in
              // Google Chrome when zooming. So instead, what we do is that we apply all clip paths except
              // for the last one, and the last one we use to actually perform the fill.
@@ -608,7 +645,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
              };
 diff -ruN a/src/text/type3.rs b/src/text/type3.rs
 --- a/src/text/type3.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/type3.rs	2026-12-23 00:38:17.928520796 +0000
++++ b/src/text/type3.rs	2026-12-23 00:44:51.796295063 +0000
 @@ -480,7 +480,8 @@
  
      let max_len = 127 - REST_LEN;

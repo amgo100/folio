@@ -560,7 +560,8 @@ fn a_font_of_no_units_is_left_out() {
 }
 
 /// A bitmap glyph is drawn as an image, and one of more pixels than Folio
-/// decodes for a glyph as its outline (SPEC §14.3, #166).
+/// decodes for a glyph as its outline, as is each after a document's have
+/// their limit together (SPEC §14.3, #166).
 #[test]
 fn large_bitmap_glyphs_are_outlines() {
     let font = include_bytes!("../../../folio-pdf/tests/data/bitmap-large.ttf");
@@ -572,6 +573,9 @@ fn large_bitmap_glyphs_are_outlines() {
     };
     assert_eq!(images("A\n"), 1);
     assert_eq!(images("B\n"), 0);
+    assert_eq!(images("C\n"), 0);
+    let many: String = (0x4E00..0x4E28).filter_map(char::from_u32).collect();
+    assert_eq!(images(&many), 32);
 }
 
 /// Changing an image's bytes at the same size changes its page's hash, so

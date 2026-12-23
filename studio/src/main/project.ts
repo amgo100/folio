@@ -194,9 +194,17 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
   const file = diskPath(root, path);
   if (!file) throw new Error(`not a path in the project: ${path}`);
   await folderInside(root, file);
-  const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}-${++written}.tmp`);
-  await writeFile(temporary, bytes);
-  await rename(temporary, file);
+  for (;;) {
+    const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}-${++written}.tmp`);
+    try {
+      // Only a new file: a link planted at the name is not followed.
+      await writeFile(temporary, bytes, { flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    return rename(temporary, file);
+  }
 }
 
 /**

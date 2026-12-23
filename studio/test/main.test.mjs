@@ -234,6 +234,15 @@ test("a file is renamed in one step, never over another (#1568)", async () => {
     await writeFile(join(outside, "theirs.pdf"), "theirs");
     await assert.rejects(writeProjectFile(root, "out/theirs.pdf", new Uint8Array()), /outside the project/);
     await assert.rejects(writeProjectFile(root, "out/new/a.pdf", new Uint8Array()), /outside the project/);
+    // Links at the names a save's temporary file may take are left alone.
+    const planted = [];
+    for (let n = 1; n <= 200; n++) {
+      planted.push(symlink(join(outside, "theirs.pdf"), join(root, `.last.fol.folio-${process.pid}-${n}.tmp`)));
+    }
+    await Promise.all(planted);
+    await writeProjectFile(root, "last.fol", new TextEncoder().encode("mine"));
+    assert.equal(await readFile(join(root, "last.fol"), "utf8"), "mine");
+    assert.equal(await readFile(join(outside, "theirs.pdf"), "utf8"), "theirs");
     await assert.rejects(renameProjectFile(root, "out/theirs.pdf", "mine.pdf"), /outside the project/);
     await assert.rejects(renameProjectFile(root, "gone/a.fsty", "b.fsty"));
     await assert.rejects(readdir(join(root, "gone")));

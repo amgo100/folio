@@ -416,6 +416,10 @@ impl ColrBuilder {
 
     /// Folio: counts segments that are read or painted.
     fn add_segments(&mut self, count: usize) -> bool {
+        // After an error nothing is read or painted.
+        if self.error {
+            return false;
+        }
         self.segments = self.segments.saturating_add(count);
         self.error |= self.segments > MAX_SEGMENTS;
         !self.error

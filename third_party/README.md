@@ -101,10 +101,10 @@ It limits the colour glyphs of a project's own fonts, which it paints
 through `skrifa` in ordinary text: a COLR glyph of more than 10,000 paints,
 the limit of `ttf-parser`'s copy, or 2²⁰ path segments, every COLR glyph
 after a document's have taken 2²² of both together, and a bitmap glyph of
-more than 2,048 × 2,048 pixels are drawn as their outlines (SPEC §14.3,
-#166). A font of no units per em is refused, and a long PostScript name is
-cut between characters. krilla draws no SVG glyphs, as Folio gives it no
-function that does.
+more than 2,048 × 2,048 pixels, or past 2²⁷ in a document, are drawn as
+their outlines (SPEC §14.3, #166). A font of no units per em is refused,
+and a long PostScript name is cut between characters. krilla draws no SVG
+glyphs, as Folio gives it no function that does.
 
 cargo-deny matches RustSec advisories only against registry releases, so
 it does not check the copies: when a crate here gets an advisory, check by
