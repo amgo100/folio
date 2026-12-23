@@ -56,8 +56,8 @@
                 <wp:positionH relativeFrom="margin">
                   <wp:align>outside</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1143000" cy="1173937"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -86,6 +86,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
+                              <w:spacing w:after="120" w:before="65"/>
                             </w:pPr>
                             <w:r>
                               <w:drawing>
@@ -134,6 +135,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -226,8 +228,8 @@
                 <wp:positionH relativeFrom="margin">
                   <wp:align>left</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1682437"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -256,6 +258,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
+                              <w:spacing w:after="120" w:before="65"/>
                             </w:pPr>
                             <w:r>
                               <w:drawing>
@@ -304,6 +307,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -386,8 +390,8 @@
                 <wp:positionH relativeFrom="margin">
                   <wp:align>inside</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="paragraph">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>128905</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1440000" cy="1460594"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -416,6 +420,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
+                              <w:spacing w:after="120" w:before="65"/>
                             </w:pPr>
                             <w:r>
                               <w:drawing>
@@ -464,6 +469,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
@@ -592,6 +598,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
+                              <w:spacing w:after="88" w:before="33"/>
                             </w:pPr>
                             <w:r>
                               <w:drawing>
@@ -640,6 +647,7 @@
                           <w:p>
                             <w:pPr>
                               <w:pStyle w:val="Normal3"/>
+                              <w:spacing w:after="65" w:before="0"/>
                             </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>

@@ -327,7 +327,8 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], parts: &mut Parts<'_>) -> Resul
         parts.paragraph = index as u32;
         w.start("w:p", &[]);
         write_paragraph_props(&mut w, paragraph);
-        for inline in &paragraph.content {
+        let alone = super::body::alone_on_lines(&paragraph.content);
+        for (at, inline) in paragraph.content.iter().enumerate() {
             match inline {
                 Inline::Run(run) => {
                     write_run(&mut w, &run.text, &run.format);
@@ -339,6 +340,9 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], parts: &mut Parts<'_>) -> Resul
                 }
                 Inline::Mark(mark) => super::fields::write_mark(&mut w, mark),
                 Inline::Math(math) => {
+                    if alone.contains(&at) {
+                        super::body::write_beside(&mut w, math);
+                    }
                     if let Some(text) = super::body::write_math(&mut w, math) {
                         parts.run_logged(text, math.provenance);
                     }

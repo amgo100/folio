@@ -6,4 +6,4 @@ lang = "en-GB"
 styles = ["styles/notes.fsty"]
 
 [variants.notes]
-targets = ["pdf"]
+targets = ["pdf", "docx"]

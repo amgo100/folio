@@ -10,8 +10,8 @@
 //!   family and its faces as `w:embedRegular`, `w:embedBold`,
 //!   `w:embedItalic` and `w:embedBoldItalic`, each an obfuscated font part
 //!   in `word/fonts/` with the `w:fontKey` it is obfuscated with
-//!   (§17.8.1), and `w:embedTrueTypeFonts` and `w:saveSubsetFonts` in the
-//!   settings ([`docx_settings`]).
+//!   (§17.8.1), and `w:embedTrueTypeFonts`, with `w:saveSubsetFonts` where
+//!   a face is a subset, in the settings ([`docx_settings`]).
 //! - **PPTX** (§19.2.1.9): `p:embeddedFontLst` in `presentation.xml`, a
 //!   `p:embeddedFont` per family with its faces as `p:regular`, `p:bold`,
 //!   `p:italic` and `p:boldItalic`, each a font part in `ppt/fonts/` in the

@@ -110,6 +110,7 @@ fn every_font_sets_the_corpus() {
             vector: folio_math::layout::VectorStyle::default(),
             number: folio_math::NumberFormat::POINT,
             display_style: false,
+            limits_beside: false,
         };
         let (dump, page) = lay_out(&options);
         let dir = manifest().join("tests/golden");
@@ -157,6 +158,7 @@ fn mathml_tokens_are_in_drawing_order() {
             vector: folio_math::layout::VectorStyle::default(),
             number: folio_math::NumberFormat::POINT,
             display_style: false,
+            limits_beside: false,
         };
         for src in DISPLAYS.iter().chain([&ALIGNED]).chain(ORDERED) {
             let formula = formula(src);

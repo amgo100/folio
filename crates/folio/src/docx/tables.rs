@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Place, Sides};
+use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Lines, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
@@ -43,7 +43,7 @@ use folio_ooxml::theme::Rgb;
 use super::Cx;
 use super::body::{Draft, Hang, Item};
 use super::styles::{CellEdges, twips};
-use crate::office_shapes::{ends_fitted, line_wants};
+use crate::office_shapes::{ends_fitted, formula_wants, line_wants};
 
 /// What the tables of a document keep track of while it is written.
 #[derive(Default)]
@@ -470,7 +470,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     // tracks of a grid in a column set in the body's width.
     let (at, beside) = cx.place.edge();
     let inside = cx.width - at - beside - grid_box.padding.left - grid_box.padding.right;
-    let tracks = lengths.iter().fold(Abs::zero(), |a, b| a + *b);
+    let tracks = total(&lengths);
     let mut room = twips(layout.width.min(inside) - tracks);
     // The lines of a track as wide as its content just fit, where Word,
     // which sets text a little wider, would break them ([`line_room`]).
@@ -523,6 +523,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let id = cx.id(block.span, block.location);
         cx.report_direct("keep-with-next", block, DirectReason::NoStyleEquivalent, id);
     }
+    let laid = laid_lines(cx);
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
     let (width, lists) = (cx.width, cx.place);
@@ -571,9 +572,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             let (child, place, cell_look) = &cells[k];
             let span = place.colspan;
             let cell_width: u32 = widths[c..(c + span).min(columns)].iter().sum();
-            let cell_length = lengths[c..(c + span).min(columns)]
-                .iter()
-                .fold(Abs::zero(), |a, b| a + *b);
+            let cell_length = total(&lengths[c..(c + span).min(columns)]);
             let mut format = CellFormat::default();
             let mut borders;
             let mut direct = Vec::new();
@@ -616,6 +615,26 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             if cell_look.fill != common.fill {
                 format.shading = Some(cell_look.fill);
                 direct.push("background");
+            }
+            // A line with a formula, which Word sets wider than Folio, takes
+            // the room it lacks from the cell's margins (D-1883-1).
+            let within = place.column..(place.column + span).min(layout.columns.len());
+            let track = total(&layout.columns[within]);
+            let sides = cell_look.margins;
+            let content = track - super::styles::points(sides.left + sides.right);
+            if let Some((lacking, open)) = laid
+                .filter(|_| place.row == r)
+                .and_then(|lines| formula_room(cx, lines, child, content))
+            {
+                let mut margins = format.margins.unwrap_or(sides);
+                let lacking = lacking.saturating_sub(twips(cell_length - track));
+                take_padding(lacking, open, &mut margins.left, &mut margins.right);
+                if margins != format.margins.unwrap_or(sides) {
+                    format.margins = Some(margins);
+                    if !direct.contains(&"padding") {
+                        direct.push("padding");
+                    }
+                }
             }
             // Its content in a row taller than it (SPEC §7.4, D-1634-2).
             if let TextFlow::Block(cell) = child {
@@ -805,17 +824,148 @@ fn location_of(cx: &Cx<'_>, child: &TextFlow) -> Location {
     }
 }
 
+/// The lines of the build's paragraphs in the last layout pass of the
+/// page-number fixpoint, which lays the build out for measurement and
+/// reports nothing (SPEC §2.3).
+fn laid_lines<'a>(cx: &Cx<'a>) -> Option<&'a Lines> {
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    folio_core::layout::lines(cx.db, pass).as_ref()
+}
+
+/// The sum of lengths.
+fn total(lengths: &[Abs]) -> Abs {
+    lengths.iter().fold(Abs::zero(), |sum, l| sum + *l)
+}
+
+/// The room, in twentieths of a point, that the lines with a formula in a
+/// grid's cell, its content `width` wide, lack to stay whole in Word, whose formula font is wider than
+/// Folio's (#1883), and the sides of the cell its text can take it on
+/// without moving ([`room_sides`]). `None` where they lack none, and for a
+/// cell whose margins cannot give way unseen: one with a line that breaks
+/// at its width, with text on different sides, or with a block that is as
+/// wide as the cell (a frame, a nested table, ruled lines) or has a
+/// `width`, which finds its own room.
+fn formula_room(
+    cx: &Cx<'_>,
+    lines: &Lines,
+    cell: &TextFlow,
+    width: Abs,
+) -> Option<(u32, (bool, bool))> {
+    /// Notes the room a line `width` wide lacks in its slot.
+    struct Needs {
+        lacking: u32,
+        open: Option<(bool, bool)>,
+    }
+    impl Needs {
+        /// `None` where its sides are not those of the lines before it.
+        /// A display, which Word centres, has none of its own (`open`): it
+        /// goes with the text beside it.
+        fn line(&mut self, lacking: u32, open: Option<(bool, bool)>) -> Option<()> {
+            self.lacking = self.lacking.max(lacking);
+            open.is_none_or(|open| *self.open.get_or_insert(open) == open)
+                .then_some(())
+        }
+    }
+    fn lacks(width: Abs, slot: Abs) -> u32 {
+        twips(formula_wants(width) + width - slot)
+    }
+    /// What the cell holds: its own block, or one inside it.
+    fn walk(
+        cx: &Cx<'_>,
+        lines: &Lines,
+        flow: &TextFlow,
+        own: bool,
+        width: Abs,
+        needs: &mut Needs,
+    ) -> Option<()> {
+        let block = match flow {
+            TextFlow::Paragraph(index) => return paragraph(cx, lines, *index, needs),
+            TextFlow::Block(block) => block,
+        };
+        let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
+        let border = &boxed.border;
+        let framed = [&border.top, &border.right, &border.bottom, &border.left]
+            .iter()
+            .any(|side| side.is_some())
+            || boxed.background.is_some()
+            || block.table.is_some();
+        let sized = !matches!(
+            block.style.value(cx.props, cx.props.builtin("width")),
+            None | Some(Value::Auto)
+        );
+        if (!own && framed)
+            || sized
+            || boxed.rules.is_some()
+            || block.backdrop.is_some()
+            || block.margin
+            || block.float
+        {
+            return None;
+        }
+        let inner = match own {
+            true => width,
+            false => width - boxed.padding.left - boxed.padding.right,
+        };
+        let shown = |m: &folio_core::text::TextMath| m.display && m.location == block.location;
+        if block.part.is_none()
+            && let Some(index) = cx.collected.maths.iter().position(shown)
+        {
+            // Word centres it in the cell, beside its number.
+            let display = lines.maths.display(index)?;
+            if display.whole.is_some() || display.lines.iter().any(Option::is_some) {
+                return None;
+            }
+            needs.line(lacks(display.math.width, inner), None)?;
+        }
+        block
+            .children
+            .iter()
+            .try_for_each(|child| walk(cx, lines, child, false, inner, needs))
+    }
+    fn paragraph(cx: &Cx<'_>, lines: &Lines, index: usize, needs: &mut Needs) -> Option<()> {
+        let paragraph = &cx.collected.paragraphs[index];
+        let (laid, slot) = (lines.paragraphs.get(index)?, lines.slots.get(index)?);
+        // One that runs in to others, or whose trailer ends the line, has
+        // text at both sides.
+        if cx.run_ins.laid(index) != (index, 0) || paragraph.trailer.is_some() {
+            return None;
+        }
+        let text = &paragraph.paragraph.text;
+        let open = room_sides(super::styles::paragraph_format(cx.props, &paragraph.style).align);
+        for (i, line) in laid.lines.iter().enumerate() {
+            let ended =
+                i + 1 == laid.lines.len() || text.get(line.range.clone())?.ends_with('\u{2028}');
+            if !ended || line.overflow > Abs::zero() {
+                return None;
+            }
+            let formula = (paragraph.objects.iter())
+                .any(|object| object.math.is_some() && line.range.contains(&object.at));
+            needs.line(
+                if formula {
+                    lacks(line.width, slot.width)
+                } else {
+                    0
+                },
+                Some(open),
+            )?;
+        }
+        Some(())
+    }
+    let mut needs = Needs {
+        lacking: 0,
+        open: None,
+    };
+    walk(cx, lines, cell, true, width, &mut needs)?;
+    Some((needs.lacking, needs.open.unwrap_or((true, true)))).filter(|(lacking, _)| *lacking > 0)
+}
+
 /// The columns, cells' places, rows and header rows of a grid, as the
 /// last layout pass lays it out; where layout has no grid, its places as
 /// layout counts them and columns of equal widths.
 fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
     if cx.tables.grids.is_none() {
-        // The last layout pass of the page-number fixpoint, which lays
-        // the build out for measurement and reports nothing (SPEC §2.3).
-        let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
-        let pass = cx.build.pass_of(cx.db, settled);
-        let grids = folio_core::layout::lines(cx.db, pass)
-            .as_ref()
+        let grids = laid_lines(cx)
             .map(|lines| {
                 lines
                     .grids
@@ -1523,7 +1673,11 @@ pub(super) fn high_line(draft: &Draft) -> bool {
             Inline::Picture(_) | Inline::FormattedPicture(..) | Inline::Drawing(_) => true,
             _ => false,
         },
-        Item::Laid { .. } | Item::Native(_) | Item::Dynamic(..) | Item::Slide { .. } => true,
+        Item::Laid { .. }
+        | Item::Native(_)
+        | Item::Missing(..)
+        | Item::Dynamic(..)
+        | Item::Slide { .. } => true,
         Item::Space { .. } | Item::Line(_) | Item::Table(_) => false,
     })
 }
