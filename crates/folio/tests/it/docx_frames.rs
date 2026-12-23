@@ -755,6 +755,45 @@ fn lines_no_higher_than_single_spacing_and_formulas_have_none_to_share() {
     assert!(after(text, "8pt", "One.") < 200 + 140);
 }
 
+/// A multiple would make a line with a fraction higher than Folio's
+/// (D-1780-1): it adds the leading to it. The leading of 10 pt is all beyond
+/// single spacing, 5 pt on each side of a line.
+#[test]
+fn a_framed_paragraph_with_a_fraction_keeps_its_lines() {
+    let rules = format!(
+        "doc {{ leading: 10pt; }}\nparagraph {{ space-before: 8pt; space-after: 8pt; }}\n{BOX}"
+    );
+    let text = "#outer[One $a / b$.\n\nTwo $a / b$.\n\nThree.\n\nFour.]\n";
+    let (document, styles) = compile(&world(&rules, text));
+    let style = |text| paragraph(&document, &styles, text).1;
+    for text in ["One ", "Two "] {
+        assert_ne!(spacing(style(text), "lineRule"), Some("auto"), "{text}");
+    }
+    for text in ["Three.", "Four."] {
+        assert_eq!(spacing(style(text), "lineRule"), Some("auto"), "{text}");
+    }
+    let space = |before: &str, after: &str| {
+        let (own, style) = paragraph(&document, &styles, before);
+        let above = said(own, style, "after");
+        let (own, style) = paragraph(&document, &styles, after);
+        above.max(said(own, style, "before"))
+    };
+    // Text alone has half its leading above it, which Word sets below.
+    assert_eq!(space("One ", "Two "), 160);
+    assert_eq!(space("Two ", "Three."), 160 + 100);
+    assert_eq!(space("Three.", "Four."), 160);
+
+    // A script is no higher than the text.
+    let (document, styles) = compile(&world(&rules, "#outer[One $a^2$.]\n"));
+    let (_, style) = paragraph(&document, &styles, "One ");
+    assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    // Word leaves the leading of a first line of text alone out of the frame.
+    let text = "#outer[One \\ two $a / b$.]\n";
+    let (document, styles) = compile(&world(&rules, text));
+    let (_, style) = paragraph(&document, &styles, "One");
+    assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+}
+
 #[test]
 fn framed_lines_on_a_baseline_grid_stay_exact() {
     let world = world(

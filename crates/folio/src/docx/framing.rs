@@ -275,6 +275,51 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
     });
 }
 
+/// Notes the paragraphs of text in a frame with a line that a formula or a
+/// picture makes higher than its text, before the styles are made: they keep
+/// lines at least as high as Folio's ([`super::styles::Styles::high`]).
+/// `paragraphs` holds the paragraph of the text stage each draft was made
+/// from, whose lines layout sets.
+pub(super) fn high_lines(
+    cx: &mut Cx<'_>,
+    drafts: &[Draft],
+    paragraphs: &std::collections::HashMap<usize, usize>,
+) {
+    for (at, draft) in drafts.iter().enumerate() {
+        let Some(height) = cx.styles.framed_line(&draft.style) else {
+            continue;
+        };
+        if !super::tables::high_line(draft) {
+            continue;
+        }
+        let Some(&index) = paragraphs.get(&at) else {
+            continue;
+        };
+        let laid = super::grid::lines(cx).and_then(|l| l.paragraphs.get(index).cloned());
+        let (Some(laid), Some(text)) = (laid, cx.collected.paragraphs.get(index)) else {
+            continue;
+        };
+        // Where a fraction or the like stands in it.
+        let tall: Vec<usize> = (text.objects.iter())
+            .filter(|object| {
+                let formula = object.math.map(|m| &cx.collected.maths[m.formula].formula);
+                formula.is_some_and(folio_ooxml::omml::tall)
+            })
+            .map(|object| object.at)
+            .collect();
+        // Past what rounding makes of a line of text, for a picture.
+        let high = |line: &folio_core::layout::Line| {
+            twips(line.ascent + line.descent) > height + 1
+                || tall.iter().any(|at| line.range.contains(at))
+        };
+        if let (Some(first), Some(last)) = (laid.lines.first(), laid.lines.last())
+            && laid.lines.iter().any(high)
+        {
+            cx.styles.high(&draft.style, (high(first), high(last)));
+        }
+    }
+}
+
 /// How far a side that shapes draw holds the text off: its `padding` and
 /// its border, or a hairline of the padding's own; in the colour of the
 /// `fill` behind it, or white.

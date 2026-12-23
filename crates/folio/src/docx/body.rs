@@ -1191,7 +1191,8 @@ impl<'a> Cx<'a> {
         let Some((source, block, above)) = found else {
             let flow = self
                 .flow(None, frame)
-                .with_lines(lines, holds == Holds::Text, extra);
+                .with_lines(lines, holds == Holds::Text, extra)
+                .with_least(line);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -1220,7 +1221,8 @@ impl<'a> Cx<'a> {
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
         let flow = self
             .flow(at, frame)
-            .with_lines(lines, holds == Holds::Text, extra);
+            .with_lines(lines, holds == Holds::Text, extra)
+            .with_least(line);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
@@ -2855,6 +2857,7 @@ pub(super) fn finish(
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
     super::tables::share_leading(cx, &drafts);
+    super::framing::high_lines(cx, &drafts, &floats.paragraphs);
     let made = cx.styles.make(&cx.defaults);
     // The space inside a frame that Word cannot set there.
     for styles::Unheld { top, frame } in &made.frames.unheld {
@@ -3043,6 +3046,9 @@ pub(super) fn finish(
             let end = cx.tables.end(k).unwrap_or(index + 1);
             let whole = pages.is_none_or(|p| drawing::pages_holding(p, *location) <= 1);
             kept = Some((end, whole));
+        }
+        if let Some(k) = mark {
+            cx.tables.part(k, made.apart(&draft.style));
         }
         if let Some(k) = mark
             && gridded
@@ -4070,7 +4076,7 @@ fn anchor_floats(
 }
 
 /// The height of the line of a [`low`] paragraph, in twentieths of a point.
-const LOW: u32 = 20;
+pub(super) const LOW: u32 = 20;
 
 /// EMU of a twentieth of a point.
 const TWIP: i64 = folio_ooxml::content::EMU_PER_PT / 20;

@@ -322,6 +322,36 @@ pub(super) fn slices<'p>(
     out
 }
 
+/// How much more room Word leaves above the first line of text that `page`
+/// has of the element of drafts `range`, broken across pages, than Folio,
+/// which drops half the leading of a line at the top of a page (D-1780-1):
+/// all of it above lines at least as high as Folio's, and none above a
+/// multiple of single spacing. At the element's own start (`first`), where
+/// the margin of its cell or its frame's edge makes up for the side Word
+/// sets it on, the half that Folio drops.
+fn page_leading(
+    cx: &Cx<'_>,
+    drafts: &[Draft],
+    pages: &folio_core::layout::Pages,
+    paragraphs: &HashMap<usize, usize>,
+    (range, page, first): (&Range<usize>, usize, bool),
+) -> Abs {
+    let on_page = |d: &usize| {
+        let paragraph = paragraphs.get(d);
+        let lines = &pages.pages[page].lines;
+        paragraph.is_some() && lines.iter().any(|l| Some(&l.paragraph) == paragraph)
+    };
+    let Some(draft) = range.clone().find(on_page) else {
+        return Abs::zero();
+    };
+    let (leading, above) = cx.styles.leading(&drafts[draft].style);
+    super::styles::points(match (first, above) {
+        (true, _) => leading / 2,
+        (false, true) => leading,
+        (false, false) => 0,
+    })
+}
+
 /// EMU of a length in points.
 fn emu(length: Abs) -> i64 {
     (length.to_pt() * EMU_PER_PT as f64).round() as i64
@@ -437,12 +467,27 @@ pub(super) fn anchor(
         // are shapes, those a break cuts, which Word cannot cut, a picture
         // of their parts. A stack too tall draws each slice whole, as
         // layout does.
+        // Taller by what Word leaves above the first line of a page and
+        // Folio does not.
+        let heights: Vec<Abs> = (laid.iter().enumerate())
+            .map(|(k, &(page, at, slice))| {
+                let height = slice.size.height;
+                let body = pages.pages[page].master.body;
+                let starts = (at.y - body.origin.y).to_pt().abs() < 0.01;
+                let more = match laid.len() > 1 && !rooms && starts {
+                    true => page_leading(cx, drafts, pages, paragraphs, (&range, page, k == 0)),
+                    false => Abs::zero(),
+                };
+                height.max((height + more).min(body.size.height))
+            })
+            .collect();
         let stacked = Size::new(
             laid.iter()
                 .map(|(_, _, slice)| slice.size.width)
                 .fold(Abs::zero(), Abs::max),
-            laid.iter()
-                .fold(Abs::zero(), |sum, (_, _, slice)| sum + slice.size.height),
+            heights
+                .iter()
+                .fold(Abs::zero(), |sum, height| sum + *height),
         );
         let sliced = drawn.slice
             && laid.len() > 1
@@ -486,7 +531,10 @@ pub(super) fn anchor(
         // follows Folio's pages (D-1241-1).
         let mut framed = false;
         for (k, &(page, at, slice)) in laid.iter().enumerate() {
-            let mut size = if joined { stacked } else { slice.size };
+            let mut size = match joined {
+                true => stacked,
+                false => Size::new(slice.size.width, heights[k]),
+            };
             // A later slice that starts its page's body, the only one on the
             // page: placed from the body's top, wherever Word breaks the
             // lines that stand on the page (#1727).

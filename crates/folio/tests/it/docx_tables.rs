@@ -315,11 +315,13 @@ fn tables_side_by_side_are_kept_apart() {
     let (document, _, _) = compile(&world);
     // Word joins tables with nothing between them: an empty paragraph
     // keeps them two, 1pt high so that it adds no line Folio's layout
-    // does not have (#112).
+    // does not have (#112), and with the rest of the space between them
+    // after it (#1807).
     let between = &document[document.find("</w:tbl>").unwrap()..document.rfind("<w:tbl>").unwrap()];
     assert!(between.starts_with("</w:tbl><w:p><w:pPr>"), "{document}");
     assert!(
-        between.contains(r#"<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>"#),
+        between
+            .contains(r#"<w:spacing w:before="0" w:after="200" w:line="20" w:lineRule="exact"/>"#),
         "{between}"
     );
     assert!(between.ends_with("</w:p>"), "{between}");

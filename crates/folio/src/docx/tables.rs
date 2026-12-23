@@ -79,6 +79,13 @@ impl Tables {
         self.drafts.get(k)?.as_ref().map(|t| t.end)
     }
 
+    /// Notes the space between table `k` and one directly before it.
+    pub(super) fn part(&mut self, k: usize, apart: u32) {
+        if let Some(Some(draft)) = self.drafts.get_mut(k) {
+            draft.apart = apart;
+        }
+    }
+
     /// How many tables have been started.
     pub(super) fn count(&self) -> usize {
         self.drafts.len()
@@ -105,6 +112,9 @@ struct TableDraft {
     /// keeps a table: every paragraph in its rows kept with the next, and
     /// its rows whole (#1116).
     keep_next: bool,
+    /// The space between it and a table directly before it, in twentieths of
+    /// a point.
+    apart: u32,
 }
 
 struct RowDraft {
@@ -633,6 +643,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         rows: rows_out,
         end: cx.drafts.len(),
         keep_next,
+        apart: 0,
     });
 }
 
@@ -973,14 +984,18 @@ fn blocks(
         // The paragraph that starts a page before the table, if any,
         // which also parts it from a table before it; else an empty one
         // that does, as low as Word sets one, so that it adds no line
-        // Folio's layout does not have.
+        // Folio's layout does not have, with the rest of the space between
+        // the two after it (#1807).
         // Only in the body: Word ignores a page break in a cell.
         let breaks = made[i]
             .take()
             .filter(|_| placed.table.is_none())
             .unwrap_or_default();
         if breaks.is_empty() && matches!(out.last(), Some(Block::Table(_))) {
-            out.push(Block::Paragraph(super::body::low(false)));
+            let mut between = super::body::low(false);
+            let rest = draft.1.apart.saturating_sub(super::body::LOW);
+            between.format.space_after = Some(rest);
+            out.push(Block::Paragraph(between));
         }
         let first = placed.table.unwrap_or(out.len());
         out.extend(breaks);
@@ -1235,7 +1250,7 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
 
 /// Whether a paragraph has a line that a formula or a picture may make
 /// higher than its text.
-fn high_line(draft: &Draft) -> bool {
+pub(super) fn high_line(draft: &Draft) -> bool {
     draft.items.iter().any(|item| match item {
         Item::Styled { math, .. } => (math.as_ref()).is_some_and(|m| omml::tall(&m.formula)),
         Item::Inline(inline) => match inline {
@@ -2057,6 +2072,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         rows,
         end: cx.drafts.len(),
         keep_next: false,
+        apart: 0,
     });
 }
 
