@@ -315,7 +315,7 @@ With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `multicol.columns` | `auto` (no columns) or the number of columns, from 1 to 32 | `auto` | no | yes |
-| `multicol.column-min-lines` | The fewest lines columns may have: a set whose balanced columns would all be shorter is set as one column across its width, as in `.callout { columns: 2; column-min-lines: 6; }`. A set with a `break-before: column`, or with an answer over ruled lines (`display: overlay`), keeps its columns | `1` | no | in PDF, live and preview; Word and PowerPoint keep the columns |
+| `multicol.column-min-lines` | The fewest lines columns may have: a set whose balanced columns would all be shorter is set as one column across its width, as in `.callout { columns: 2; column-min-lines: 6; }`. A set with a `break-before: column` or a page break in it, or with an answer over ruled lines (`display: overlay`), keeps its columns | `1` | no | yes; in Word and PowerPoint the same sets are one column, and stay so when their text is made longer there |
 | `multicol.column-gap` | The space between two columns: `normal` (1em) or a length | `normal` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |

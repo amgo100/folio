@@ -5513,7 +5513,8 @@ impl Builder<'_> {
             let nested = matches!(&item.leaf, Leaf::Container(inner) if inner.keeps_width);
             nested || item.stack.iter().any(|(b, _)| b.overlay)
         });
-        leaf.keeps_width = self.containers.measures_only() || self.over_space() || counted;
+        leaf.keeps_width = self.over_space() || counted;
+        leaf.measured = self.containers.measures_only();
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where
         // they collapse with the spaces there as they would without the
@@ -7005,25 +7006,12 @@ fn take_leading(flow: &mut Flow) -> Vec<Part> {
             matches!(p, Part::Solid(h) if *h != Abs::zero()) || matches!(p, Part::Float(..))
         })
         .unwrap_or(parts.len());
-    let shows = |b: &BlockBox| {
-        b.background.is_some()
-            || [
-                &b.border.top,
-                &b.border.right,
-                &b.border.bottom,
-                &b.border.left,
-            ]
-            .iter()
-            .any(|s| s.is_some())
-            || b.min_height > Abs::zero()
-            || b.rules.is_some()
-    };
     let mut shown = false;
     let mut taken = Vec::new();
     let mut kept = EcoVec::new();
     for (i, part) in parts.iter().enumerate() {
         if let Part::Open(b, _) = part {
-            shown |= shows(b);
+            shown |= b.shows();
         }
         match part {
             Part::Space(_) if i < end => taken.push(part.clone()),
