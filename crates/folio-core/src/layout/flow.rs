@@ -379,12 +379,7 @@ impl<'a> SlotWalk<'a, '_, '_> {
     /// page's float areas (`float-area: page`, SPEC §7.5), as wide as it is
     /// in the body.
     fn on_page(&self, block: &TextBlock) -> bool {
-        let id = super::builtin(self.props, "float-area");
-        block.float
-            && matches!(
-                block.style.value(self.props, id),
-                Some(Value::Keyword(k)) if k.as_str() == "page"
-            )
+        for_page(block, self.props)
     }
 
     /// The content of `block` in the narrower regions its children are set
@@ -498,6 +493,17 @@ impl<'a> SlotWalk<'a, '_, '_> {
             sees,
         }
     }
+}
+
+/// Whether `block` is a float for the page's float areas (`float-area:
+/// page`, SPEC §7.5).
+pub(super) fn for_page(block: &TextBlock, props: &Properties) -> bool {
+    let id = super::builtin(props, "float-area");
+    block.float
+        && matches!(
+            block.style.value(props, id),
+            Some(Value::Keyword(k)) if k.as_str() == "page"
+        )
 }
 
 /// Whether a layout container, `index`, looks through `block`, in a block
@@ -2363,7 +2369,10 @@ impl Flow {
             in_note: false,
             in_cell: false,
             fills: Vec::new(),
-            grids: &grids,
+            grids: Grids {
+                here: &grids,
+                body: &grids,
+            },
             cells: Vec::new(),
             spaces: &spaces,
             heights: &heights,
@@ -3691,6 +3700,22 @@ pub(super) struct Sizes<'a> {
     pub maths: &'a Maths,
 }
 
+/// The grids a builder sets, by location (SPEC §7.4).
+#[derive(Debug, Copy, Clone)]
+struct Grids<'a> {
+    /// Those of the content it builds.
+    here: &'a HashMap<Location, GridLayout>,
+    /// Those of the build as the lines query sized them, for the notes
+    /// anchored in cells laid out at another width.
+    body: &'a HashMap<Location, GridLayout>,
+}
+
+impl<'a> Grids<'a> {
+    fn get(self, location: &Location) -> Option<&'a GridLayout> {
+        self.here.get(location).or_else(|| self.body.get(location))
+    }
+}
+
 struct Builder<'a> {
     sizes: Sizes<'a>,
     /// Runs before each block, and may unwind.
@@ -3741,7 +3766,7 @@ struct Builder<'a> {
     /// sized in the cell's width.
     in_cell: bool,
     /// The grids laid out, by location (SPEC §7.4).
-    grids: &'a HashMap<Location, GridLayout>,
+    grids: Grids<'a>,
     /// Where the leaves of each band's cells come from ([`Flow::cells`]).
     cells: CellOrigins,
     /// The spaces laid out so far, shared with the builders of notes and
@@ -4656,6 +4681,13 @@ impl Builder<'_> {
             .asked_part(block)
             .filter(|_| matches!(place, FloatPlace::Wrap(_)));
         let found = Rc::new(Cell::new(None));
+        // It is as wide as the regions of the container it stands in, but
+        // for one of the page's areas.
+        let regions = self.settings.iter().filter(|s| s.reach.is_zero());
+        let settings = match page_area {
+            true => EcoVec::new(),
+            false => regions.copied().collect(),
+        };
         let builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -4702,7 +4734,7 @@ impl Builder<'_> {
             beyond: self.beyond(),
             narrower: Abs::zero(),
             spanning: None,
-            settings: EcoVec::new(),
+            settings,
             resized: self.resized,
             frame: None,
             areas: None,
@@ -5414,7 +5446,7 @@ impl Builder<'_> {
             return Vec::new();
         };
         let mut builder = self.cell_builder();
-        builder.grids = &grids;
+        builder.grids.here = &grids;
         builder.resized = true;
         builder.unextended = self.over_space();
         builder.bands_of(block, boxed, layout, over, &[])

@@ -680,6 +680,10 @@ struct PageOut {
     /// extent (`extend`), each a leaf counted from the page's first and the
     /// band at the width it is set at: their diagnostics too.
     extended: EcoVec<(usize, Arc<super::flow::Band>)>,
+    /// The tables that start on it whose columns are wider than they are at
+    /// the width it sets them at, by how much: in blocks that ask for an
+    /// extent and in the regions of layout containers.
+    overfull: EcoVec<(Span, Abs)>,
     /// As [`Page::beside`], the paragraphs leaves counted from the page's
     /// first.
     beside: EcoVec<BesideLine>,
@@ -3850,6 +3854,7 @@ fn build_pages(
             note: false,
             sought: None,
             places_notes: true,
+            in_container: false,
             outer_right: !page_master.inner_right,
             ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
             drops_start: false,
@@ -4789,9 +4794,9 @@ fn cell_origin(cells: &CellOrigins, item: usize, path: &[(usize, usize)]) -> Opt
 
 /// Gives `out` the grids of which `band` is the first band, or that its
 /// cells hold, whose columns are wider than their width, and by how much.
-fn overfull_grids(band: &super::flow::Band, out: &mut dyn FnMut(Span, Abs)) {
+fn overfull_grids(band: &super::flow::Band, out: &mut EcoVec<(Span, Abs)>) {
     if band.overflow > Abs::zero() {
-        out(band.span, band.overflow);
+        out.push((band.span, band.overflow));
     }
     for item in band.cells.iter().flat_map(|c| &c.flow.items) {
         if let super::flow::Leaf::Band(inner) = &item.leaf {
@@ -5175,10 +5180,8 @@ fn report(db: &dyn Db, out: &PageOut) {
             .with_hint("make it smaller, or the page's margins"),
         );
     }
-    for (_, band) in &out.extended {
-        overfull_grids(band, &mut |span, by| {
-            diag::report(db, super::overfull_grid(span, by));
-        });
+    for &(span, by) in &out.overfull {
+        diag::report(db, super::overfull_grid(span, by));
     }
     for (span, message) in &out.reports {
         diag::report(

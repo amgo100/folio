@@ -80,6 +80,8 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// does not unless the container asks, as its notes go to the foot of
     /// the page (SPEC §3.3, §7.8).
     pub(in crate::layout) places_notes: bool,
+    /// Whether it is a region of a layout container's child flow.
+    pub(in crate::layout) in_container: bool,
     /// Whether the page's outer side is on the right, where a `wrap` float
     /// with `side: outer` stands (SPEC §7.7): every page of a one-sided
     /// document, and the right-hand pages of a two-sided one.
@@ -1001,6 +1003,7 @@ impl<'a> Run<'a> {
             note: false,
             sought: None,
             places_notes: true,
+            in_container: false,
             outer_right: self.page.outer_right,
             ends_spread: false,
             drops_start: false,
@@ -2976,6 +2979,20 @@ fn hand_floats<'a>(
     })
 }
 
+/// Gives `out` the tables of `float` whose columns are wider than they are
+/// where it is placed in a region `width` wide.
+fn float_grids(float: &Float, width: Abs, out: &mut EcoVec<(Span, Abs)>) {
+    for item in &float.flow.items {
+        let Leaf::Band(band) = &item.leaf else {
+            continue;
+        };
+        let stack = item.stack.iter().map(|(b, _)| b);
+        let (block, _) = Placing::of(stack, width - float.body, Reach::default(), |_| false);
+        let width = block.map_or(band.width, |block| block.content().1);
+        super::overfull_grids(band.at_width(width), out);
+    }
+}
+
 /// The floats `list` of layout container leaf `k`, whose top stands `top`
 /// below the top of a container's region, go on to the page builder with
 /// the region's (D-1121-1); leaf `k + 1` and later end the region after
@@ -3619,7 +3636,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     }
     // The bands of tables in blocks that ask for an extent, at the width
     // the page sets them at (SPEC §7.1).
-    let extended = placed
+    let extended: EcoVec<(usize, Arc<Band>)> = placed
         .iter()
         .filter_map(|leaf| {
             let piece = leaf.piece.as_ref()?;
@@ -3629,6 +3646,28 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             (first && extends).then(|| (leaf.item - start, piece.band.clone()))
         })
         .collect();
+    // Their columns that need more than that width, and those of all tables
+    // in the region of a layout container.
+    let mut overfull = EcoVec::new();
+    for leaf in placed {
+        if let Some(laid) = &leaf.container {
+            overfull.extend(laid.overfull.iter().copied());
+        }
+    }
+    if page.in_container {
+        for piece in placed.iter().filter_map(|leaf| leaf.piece.as_ref()) {
+            if piece.fresh && piece.from == Abs::zero() && !piece.repeat {
+                super::overfull_grids(&piece.band, &mut overfull);
+            }
+        }
+        for e in floats.entries.iter().filter(|e| e.area.is_some()) {
+            float_grids(e.float, page.width, &mut overfull);
+        }
+    } else {
+        for (_, band) in &extended {
+            super::overfull_grids(band, &mut overfull);
+        }
+    }
     let rebroken = placed
         .iter()
         .filter_map(|leaf| match &leaf.line {
@@ -3719,6 +3758,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         lines,
         rebroken,
         extended,
+        overfull,
         beside: (floats.entries.iter())
             .filter(|e| matches!(e.area, Some(Area::Wrap { .. })))
             .filter_map(|e| e.level.clone())

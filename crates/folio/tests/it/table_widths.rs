@@ -369,3 +369,62 @@ fn edits_lay_tables_out_as_a_fresh_world_does() {
         }
     }
 }
+
+#[test]
+fn a_figure_in_a_short_set_is_as_wide_as_its_one_column() {
+    let text = format!(
+        "#section(class: \"two\")[\nWords.\n\n#figure[\n{}]\n]\n",
+        table("t", "Alpha", "Beta")
+    );
+    let style = "section.two { column-min-lines: 20; column-fill: balance; }\n";
+    let pages = pages(&world(style, &text));
+    let (_, a, _) = find(&pages, "Alpha");
+    let (_, b, _) = find(&pages, "Beta");
+    assert!(((b - a) * 2.0 - BODY).abs() < 0.01, "{}mm", (b - a) * 2.0);
+}
+
+/// Fixed tracks fit the column a table really has: that of a set in a
+/// widened block, or the one column of a short set.
+#[test]
+fn a_table_in_a_set_is_reported_overfull_in_the_columns_the_page_has() {
+    let grid = "#grid(column-tracks: (25mm, 25mm))[\n  | a | b |\n]\n";
+    let set = |class: &str, body: &str| format!("#section(class: \"{class}\")[\n{body}\n]\n");
+    let two = set("two", grid);
+    assert_eq!(overfull(&world("", &two)), 1);
+    assert_eq!(overfull(&world("", &set("wide", &two))), 0);
+    let short = "section.two { column-min-lines: 20; column-fill: balance; }\n";
+    assert_eq!(overfull(&world(short, &two)), 0);
+    let figure = set("two", &format!("Words.\n\n#figure[\n{grid}\n]"));
+    assert_eq!(overfull(&world("", &figure)), 1);
+    assert_eq!(overfull(&world(short, &figure)), 0);
+    // A set nested in one, and one in a cell.
+    assert_eq!(overfull(&world("", &set("two", &two))), 1);
+    let cell = format!("#grid(column-tracks: 1fr)[\n#cell[\n{two}\n]\n]\n");
+    assert_eq!(overfull(&world("", &cell)), 1);
+}
+
+/// The lines of a set in a cell are reported in a widened block too.
+#[test]
+fn lines_of_a_set_in_a_cell_of_an_extended_table_are_reported() {
+    let word = "Wide words ".to_owned() + &"n".repeat(70);
+    let cell =
+        format!("#grid(column-tracks: 1fr)[\n#cell[\n#section(class: \"two\")[\n{word}\n]\n]\n]\n");
+    let in_body = diagnostics(&world("", &cell)).len();
+    assert!(in_body > 0);
+    let wide = format!("#section(class: \"wide\")[\n{cell}\n]\n");
+    assert_eq!(diagnostics(&world("", &wide)).len(), in_body);
+}
+
+/// A table in a footnote anchored in a cell of a widened table keeps its
+/// columns, as wide as the body.
+#[test]
+fn a_table_in_a_note_of_an_extended_table_keeps_its_columns() {
+    let text = "#section(class: \"wide\")[\n#grid(column-tracks: (1fr, 1fr))[\n\
+                #cell[Main#footnote[Note.\n\n#grid(column-tracks: (1fr, 1fr))[\n  | Alpha | Beta |\n]\n]]\n\
+                #cell[Right]\n]\n]\n";
+    let pages = pages(&world("", text));
+    let (_, ax, ay) = find(&pages, "Alpha");
+    let (_, bx, by) = find(&pages, "Beta");
+    assert!((ay - by).abs() < 0.01, "{ay} and {by}");
+    assert!(((bx - ax) * 2.0 - BODY).abs() < 0.01);
+}

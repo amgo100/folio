@@ -91,3 +91,45 @@ fn the_edges_of_a_table_are_those_at_its_width_on_the_page() {
     }
     assert_eq!(found, [[50.0, 95.0, 140.0], [50.0, 200.0, 350.0]]);
 }
+
+/// The edges of a table whose padding differs on its sides, and of one that
+/// goes on in the next column, where the pointer is.
+#[test]
+fn the_edges_of_a_padded_table_and_of_one_in_two_columns() {
+    let rows: String = (0..30).map(|i| format!("  | a{i} | b{i} |\n")).collect();
+    let main = format!(
+        "#grid(class: \"padded\", column-tracks: (1fr, 1fr))[\n  | a | b |\n]\n\n\
+         #section(class: \"two\")[\n#grid(column-tracks: (1fr, 1fr))[\n{rows}]\n]\n"
+    );
+    let mut host = Host::new(
+        "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+         compiler = \"0.0.0\"\nstyles = [\"main.fsty\"]\n",
+        None,
+    )
+    .expect("a manifest");
+    host.set_source("main.fol", &main).expect("a source");
+    let sheet = "page { page-size: 300pt 500pt; margin-top: 20pt; margin-inner: 50pt; \
+                 margin-outer: 50pt; }\n\
+                 grid.padded { padding: 0pt 20pt 0pt 0pt; }\n\
+                 section.two { columns: 2; column-gap: 20pt; }\n";
+    host.set_source("main.fsty", sheet).expect("a stylesheet");
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let mut found: Vec<Vec<f64>> = Vec::new();
+    for (x, y) in (0..200).flat_map(|y| [(60.0, y), (170.0, y)]) {
+        if let Some(columns) = host.table_columns(&pages, 0, x, f64::from(y) * 2.0) {
+            let edges = columns["edges"].as_array().unwrap();
+            let edges = edges.iter().map(|e| e.as_f64().unwrap().round()).collect();
+            if !found.contains(&edges) {
+                found.push(edges);
+            }
+        }
+    }
+    assert_eq!(
+        found,
+        [
+            [50.0, 140.0, 230.0],
+            [50.0, 95.0, 140.0],
+            [160.0, 205.0, 250.0]
+        ]
+    );
+}

@@ -66,7 +66,7 @@ impl Host {
         }
         let columns = self
             .columns(pages, page, |grids| {
-                table_columns::columns_of(pages.handles(), grids, page, element)
+                table_columns::columns_of(pages.handles(), grids, page, element, Abs::pt(x))
             })
             .ok_or_else(|| HostError("the element is not a grid on the page".into()))?;
         let tracks = table_columns::dragged_tracks(&columns, edge, Abs::pt(x))
@@ -97,28 +97,20 @@ impl Host {
         let found = find(&lines.grids)?;
         // Where the page gives the grid another width than the body does,
         // its columns as they are at that width.
-        let element = found.element;
-        let location = pages.handles().location(element);
-        let width = table_columns::width_on(pages.handles(), page, element)?;
-        let off = |lines: &folio::Lines| {
-            let grid = lines.grids.iter().find(|g| g.location == location)?;
-            Some(width - grid.width).filter(|by| by.to_pt().abs() > 0.5)
+        let mut stretch = match table_columns::stretch(pages.handles(), &found) {
+            None => return Some(found),
+            Some(stretch) => stretch,
         };
-        if off(&lines).is_none() {
-            return Some(found);
-        }
-        let mut region = lines.width;
-        for _ in 0..2 {
+        let (mut region, mut width) = (lines.width, found.content);
+        for _ in 0..3 {
+            region += width * (stretch - 1.0);
             let lines = folio::lines_in(self.world(), key.target, variant, region).ok()??;
-            let Some(by) = off(&lines) else {
-                return find(&lines.grids);
-            };
-            region += by;
+            let there = find(&lines.grids)?;
+            match table_columns::stretch(pages.handles(), &there) {
+                None => return Some(there),
+                Some(more) => (stretch, width) = (more, there.content),
+            }
         }
-        let lines = folio::lines_in(self.world(), key.target, variant, region).ok()??;
-        match off(&lines) {
-            None => find(&lines.grids),
-            Some(_) => Some(found),
-        }
+        Some(found)
     }
 }
