@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use folio_core::project::PdfStandard;
 use folio_core::text::TableRole;
 
 use folio::{
@@ -30,13 +31,35 @@ fn corpus() -> PathBuf {
 /// file, its fonts, and its other files, such as images, as data files.
 fn project(dir: &Path) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
+    // `tests/pdf/corpus.py --ua2` checks the whole corpus as PDF/UA-2.
+    if std::env::var_os("FOLIO_PDF_UA2").is_some() {
+        return project_with(dir, &as_ua_2(&manifest));
+    }
+    project_with(dir, &manifest)
+}
+
+/// A corpus project's manifest with its PDF outputs written for PDF/UA-2.
+fn as_ua_2(manifest: &str) -> String {
+    const OUTPUT: &str = "[output]\n";
+    let standard = "pdf-standard = \"ua-2\"\n";
+    if manifest.contains("pdf-standard") {
+        manifest.to_string()
+    } else if manifest.contains(OUTPUT) {
+        manifest.replacen(OUTPUT, &format!("{OUTPUT}{standard}"), 1)
+    } else {
+        format!("{manifest}\n{OUTPUT}{standard}")
+    }
+}
+
+/// [`project`] with another manifest than its own.
+fn project_with(dir: &Path, manifest: &str) -> World {
     let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
     };
     let mut world = World::builder()
-        .build(&manifest, lockfile.as_deref())
+        .build(manifest, lockfile.as_deref())
         .unwrap();
     world.load_fonts(dir, None).unwrap();
     let mut stack = vec![dir.to_path_buf()];
@@ -1130,7 +1153,11 @@ fn check_pdf(
         .collect();
     assert!(problems.is_empty(), "{name}: {problems:#?}");
     let text = String::from_utf8_lossy(&pdf);
-    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "{name}");
+    let part = match world.manifest().output.pdf_standard.v {
+        PdfStandard::Ua1 => "<pdfuaid:part>1</pdfuaid:part>",
+        PdfStandard::Ua2 => "<pdfuaid:part>2</pdfuaid:part>",
+    };
+    assert!(text.contains(part), "{name}");
     // A deck's title and its deck sections are on no slide (D-1014-3,
     // D-1014-5): its headings are those its slides hold, of any level.
     let deck = folio::slides(world, Target::Pdf, variant)
@@ -1177,6 +1204,288 @@ fn check_pdf(
             write_out(out, &name, &pdf, world, variant);
         }
     }
+}
+
+/// The acceptance exam and lesson build as PDF/UA-2, M8's exit (SPEC §15,
+/// §11.1): in every variant, with nothing to warn of, each formula as
+/// MathML whose every token holds what is drawn for it.
+#[test]
+fn acceptance_documents_are_pdf_ua_2() {
+    for name in ["acceptance", "lesson"] {
+        let dir = corpus().join(name);
+        let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
+        let world = project_with(&dir, &as_ua_2(&manifest));
+        let mut formulas = 0;
+        for variant in pdf_variants(&world) {
+            let (pdf, diagnostics) = build_variant(&world, variant.as_ref());
+            let problems: Vec<&Diagnostic> = diagnostics
+                .iter()
+                .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+                .collect();
+            assert!(problems.is_empty(), "{name}: {problems:#?}");
+            let text = String::from_utf8_lossy(&pdf);
+            assert!(text.contains("<pdfuaid:part>2</pdfuaid:part>"), "{name}");
+            // A handout's slides are figures, with their formulas in them.
+            formulas += formulas_in_mathml(&pdf);
+        }
+        assert!(formulas > 0, "{name} has formulas");
+    }
+}
+
+/// The formulas of a PDF for PDF/UA-2, each checked to be MathML whose
+/// tokens hold content, without an alternate description.
+fn formulas_in_mathml(pdf: &[u8]) -> usize {
+    let text = String::from_utf8_lossy(pdf);
+    let role = |element: &str| {
+        let at = element.find("/S/").unwrap() + 3;
+        let end = element[at..]
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap();
+        element[at..at + end].to_string()
+    };
+    let mut formulas = 0;
+    let mut maths = 0;
+    for element in text
+        .split("endobj")
+        .filter(|o| o.contains("/Type/StructElem"))
+    {
+        match role(element).as_str() {
+            "Formula" => {
+                assert!(element.contains("/AF"), "{element}");
+                assert!(!element.contains("/Alt"), "{element}");
+                formulas += 1;
+            }
+            "math" => maths += 1,
+            "mi" | "mn" | "mo" | "mtext" => {
+                let holds = element.contains("/K") && !element.contains("/K[]");
+                assert!(holds, "an empty token: {element}");
+                assert!(element.contains("/ActualText"), "{element}");
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(formulas, maths);
+    formulas
+}
+
+/// A document with each construct PDF/UA-2 has a structure of its own for
+/// (`tests/corpus/accessible`): a note with its type, a captioned figure
+/// in an element of its own, a margin figure as a note, and formulas as
+/// MathML of every kind.
+#[test]
+fn the_structure_of_pdf_ua_2() {
+    let (pdf, _) = build(&project(&corpus().join("accessible")));
+    assert_eq!(formulas_in_mathml(&pdf), 23);
+    let tree = structure_tree(&pdf);
+    for expected in [
+        // A margin figure in the paragraph it is anchored in.
+        "      FENote\n        P\n          Figure alt=\"A sine wave of two periods\"\n        Caption\n",
+        // A figure in the text.
+        "    Sect\n      P\n        Figure alt=\"A sine wave of two periods, drawn across the page\"\n      Caption\n",
+        "munderover\n",
+        "mover\n",
+        "msqrt\n",
+        "mtable\n",
+        "mmultiscripts\n",
+    ] {
+        assert!(tree.contains(expected), "no {expected:?} in\n{tree}");
+    }
+    let text = String::from_utf8_lossy(&pdf);
+    // The footnote; the sidenote and the margin figure.
+    assert_eq!(text.matches("/NoteType/Footnote").count(), 1);
+    assert_eq!(text.matches("/NoteType/None").count(), 2);
+}
+
+/// A document of `main` written for PDF/UA-2, which claims it.
+fn built_as_ua_2(main: &str) -> Vec<u8> {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
+                    [output]\npdf-standard = \"ua-2\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>2</pdfuaid:part>"));
+    pdf
+}
+
+/// A project that asks for a standard by name is told when a document
+/// without a title does not meet it; by default a title is optional and
+/// nothing is said.
+#[test]
+fn an_untitled_document_says_so_where_the_standard_is_asked_for() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n";
+    for (output, warnings) in [
+        ("", 0),
+        ("[output]\npdf-standard = \"ua-1\"\n", 1),
+        ("[output]\npdf-standard = \"ua-2\"\n", 1),
+    ] {
+        let mut world = World::new(&format!("{manifest}{output}")).unwrap();
+        world.set_source("main.fol", "A ball falls.\n").unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert_eq!(diagnostics.len(), warnings, "{diagnostics:#?}");
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.message.contains("has no title"))
+        );
+        assert!(!String::from_utf8_lossy(&pdf).contains("pdfuaid:part"));
+    }
+}
+
+/// PDF 2.0 has no blocks in a `P`, so a figure anchored in a paragraph's
+/// text follows the paragraph, whose text keeps its formulas in their
+/// places.
+#[test]
+fn a_figure_anchored_in_text_follows_its_paragraph() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Waves])\n\nLet $x = 5$ be one#figure[Drawn.][Cap.] and then $y$ after it.\n",
+    );
+    let tree = structure_tree(&pdf);
+    let math = "      math\n        mi\n";
+    assert!(
+        tree.contains(&format!(
+            "  P\n    Formula\n{math}        mo\n        mn\n    Formula\n{math}  Sect\n    P\n    Caption\n"
+        )),
+        "{tree}"
+    );
+}
+
+/// Each token of a formula's MathML holds what is drawn for it, also where
+/// one node of the source is drawn twice, one above the other, and where a
+/// delimiter is built of parts.
+#[test]
+fn repeated_symbols_and_tall_delimiters_keep_their_tokens() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Fractions])\n\n#let a = $x$\n\n$ #a / #a $\n\n\
+         $:tex \\bar{\\bar{x}} + \\begin{pmatrix} 7 & 8 \\\\ 8 & 7 \\end{pmatrix} $\n\n\
+         #let bar = $abs(mat(1; 2; 3; 4; 5; 6))$\n\n$ #bar + #bar $\n\n\
+         $ (mat(1; 2; 3; 4; 5; 6; 7)) quad lr([mat(1; 2; 3; 4; 5; 6; 7)]) quad \
+         cases(1, 2, 3, 4, 5, 6, 7) $\n",
+    );
+    assert_eq!(formulas_in_mathml(&pdf), 4);
+}
+
+/// A line over a letter is its token's, and the bar of a fraction in the
+/// same LaTeX formula, whose nodes all have one place in the source, is no
+/// token's: the overline is drawn and tagged after the letter under it.
+#[test]
+fn an_overline_beside_a_fraction_keeps_its_token() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Lines])\n\n$:tex \\frac{a}{b} + \\overline{x} $\n\n\
+         $:tex \\boxed{q} + \\sqrt{y} + \\cancel{z} + \\underline{w} $\n\n\
+         $:tex \\sqrt{\\begin{matrix} x \\\\ y \\\\ z \\\\ u \\\\ v \\\\ w \\end{matrix}} + √ $\n",
+    );
+    assert_eq!(formulas_in_mathml(&pdf), 3);
+    let text = String::from_utf8_lossy(&pdf);
+    // Everything here is drawn in reading order, so the content of the
+    // tokens is numbered in it; a bar or a rule taken for the overline,
+    // or a root's sign for the `√` written after it, would be numbered
+    // before the letter.
+    let contents: Vec<u32> = text
+        .split("endobj")
+        .filter(|o| ["/S/mi/", "/S/mo/"].iter().any(|role| o.contains(role)))
+        .map(|o| {
+            let kids = o.split_once("/K[").expect("it has content").1;
+            kids[..kids.find(']').unwrap()]
+                .parse()
+                .expect("one content")
+        })
+        .collect();
+    assert_eq!(contents, Vec::from_iter(1..=21));
+}
+
+/// A formula that shows only a line or a sign of its structure, such as a
+/// root over a blank to fill in, is in the document too.
+#[test]
+fn a_root_over_a_blank_is_a_formula() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Blanks])\n\nFind $:tex \\sqrt{\\phantom{xx}}$ here.\n\n\
+         $:tex \\frac{\\phantom{x}}{\\phantom{y}} $\n",
+    );
+    assert_eq!(formulas_in_mathml(&pdf), 2);
+    // Alone in a document, it is where a label on nothing visible leads.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[output]\npdf-standard = \"ua-2\"\n";
+    let mut world = World::new(manifest).unwrap();
+    let main = "#figure[\n  $:tex \\sqrt{\\phantom{x}}$\n] <f>\n\n\
+                #figure[\n  $:tex \\phantom{x}$\n] <g>\n";
+    world.set_source("main.fol", main).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert_eq!(
+        diagnostics.len(),
+        1,
+        "only that it has no title: {diagnostics:#?}"
+    );
+    assert_eq!(String::from_utf8_lossy(&pdf).matches("/SD[").count(), 2);
+}
+
+/// A link whose whole text is a formula of blanks, which shows only lines
+/// or a sign of its structure, is written with its area, in both standards
+/// and in a table of nothing else.
+#[test]
+fn a_formula_of_blanks_can_be_a_link() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[output]\npdf-standard = ";
+    for (standard, part) in [("ua-1", 1), ("ua-2", 2)] {
+        for formula in [r"\sqrt{\phantom{xx}}", r"\frac{\phantom{x}}{\phantom{y}}"] {
+            let mut world = World::new(&format!("{manifest}\"{standard}\"\n")).unwrap();
+            let link = format!("#link(\"https://example.org/\")[$:tex {formula}$]");
+            let main = format!(
+                "#doc(title: [Links])\n\nGo {link} and more.\n\n#grid[\n  #cell[{link}]\n]\n"
+            );
+            world.set_source("main.fol", &main).unwrap();
+            let (pdf, diagnostics) = build(&world);
+            assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+            let text = String::from_utf8_lossy(&pdf);
+            assert!(text.contains(&format!("<pdfuaid:part>{part}</pdfuaid:part>")));
+            assert_eq!(text.matches("/S/Link").count(), 2, "{standard}: {formula}");
+        }
+    }
+}
+
+/// A description with a character of a private use area is no reading of
+/// the figure: PDF/UA-2 does not allow it, and the author is told.
+#[test]
+fn a_private_character_in_alt_text_does_not_claim_pdf_ua_2() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[output]\npdf-standard = \"ua-2\"\n";
+    let mut world = World::new(manifest).unwrap();
+    let main = "#doc(title: [Field])\n\n#draw(alt: \"A \u{E001} field\")[\n  \
+                #path((0, 0), (1, 1))\n]\n";
+    world.set_source("main.fol", main).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert!(
+        diagnostics[0].message.contains("U+E001"),
+        "{diagnostics:#?}"
+    );
+    assert!(!String::from_utf8_lossy(&pdf).contains("pdfuaid:part"));
+}
+
+/// A link into a slide with steps leads to the page that holds the
+/// element, the slide's last, where the steps before show copies.
+#[test]
+fn a_link_into_a_slide_with_steps_names_one_page() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Deck])\n\n#slide[\n  == One <one>\n\n  First.\n\n  \
+         #pause\n\n  See @one.\n]\n",
+    );
+    let text = String::from_utf8_lossy(&pdf);
+    let after = |text: &str, key: &str| -> String {
+        let (_, rest) = text
+            .split_once(key)
+            .unwrap_or_else(|| panic!("no {key} in {text}"));
+        rest.split(' ').next().unwrap().to_string()
+    };
+    let destination = text.split("endobj").find(|o| o.contains("/SD[")).unwrap();
+    let page = after(destination, "/D[");
+    let element = after(destination, "/SD[");
+    let element = text
+        .split("endobj")
+        .find(|o| o.contains(&format!("\n{element} 0 obj")));
+    assert_eq!(after(element.unwrap(), "/Pg "), page);
 }
 
 /// The notes use every structure role that the built-in elements map to.

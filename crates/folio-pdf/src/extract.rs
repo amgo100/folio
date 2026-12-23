@@ -2,7 +2,8 @@
 //! drawn on each page, mapped back to Unicode through the fonts'
 //! `ToUnicode` maps as a viewer's search and copy do, and every text
 //! string of the file, which holds its metadata, bookmarks, alternate
-//! descriptions and structure titles, and its XMP metadata.
+//! descriptions and structure titles, its XMP metadata, and the MathML
+//! of formulas attached for PDF/UA-2.
 //!
 //! The leak check searches this text for what a variant hides, as a second
 //! line of defence behind provenance: it reads the file that was written,
@@ -28,8 +29,8 @@ pub struct Extracted {
     pub pages: Vec<String>,
     /// The file's text strings, in the order of its objects: the document
     /// information, bookmark titles, alternate descriptions and the other
-    /// strings of its dictionaries and arrays; and its XMP metadata, as
-    /// the text between its tags.
+    /// strings of its dictionaries and arrays; and its XMP metadata and
+    /// attached MathML, as the text between their tags.
     pub strings: Vec<String>,
 }
 
@@ -73,11 +74,12 @@ fn strings(object: &Object<'_>, out: &mut Vec<String>) {
         Object::Dict(dict) => dict_strings(dict, out),
         Object::Stream(stream) => {
             dict_strings(stream.dict(), out);
-            let metadata = stream
+            // The one kind of file Folio attaches is a formula's MathML.
+            let xml = stream
                 .dict()
                 .get::<hayro_svg::hayro_syntax::object::Name<'_>>(b"Type")
-                .is_some_and(|name| name.as_ref() == b"Metadata");
-            if metadata && let Ok(data) = stream.decoded() {
+                .is_some_and(|name| matches!(name.as_ref(), b"Metadata" | b"EmbeddedFile"));
+            if xml && let Ok(data) = stream.decoded() {
                 out.push(xml_text(&data));
             }
         }

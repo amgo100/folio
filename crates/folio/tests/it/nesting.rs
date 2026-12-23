@@ -36,9 +36,15 @@ fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 /// Compiles `main` to a PDF and returns its error messages, and the text
 /// of the PDF's content if it was written.
 fn compile(main: &str) -> (Vec<String>, Option<String>) {
+    compile_with("", main)
+}
+
+/// [`compile`] with more in the manifest.
+fn compile_with(manifest: &str, main: &str) -> (Vec<String>, Option<String>) {
     let main = main.to_owned();
+    let manifest = format!("{MANIFEST}{manifest}");
     on_small_stack(move || {
-        let mut world = World::new(MANIFEST).unwrap();
+        let mut world = World::new(&manifest).unwrap();
         world.set_source("main.fol", &main).unwrap();
         world.set_source("main.fsty", STYLE).unwrap();
         let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
@@ -206,9 +212,13 @@ fn content_at_the_limit_goes_through_every_stage() {
         ),
     ];
     for main in mains {
-        let (errors, text) = compile(&main);
-        assert!(errors.is_empty(), "{main}: {errors:?}");
-        assert!(text.is_some(), "{main}");
+        // For PDF/UA-2 the structure of the PDF is walked further.
+        for manifest in ["", "[output]\npdf-standard = \"ua-2\"\n"] {
+            let main = format!("#doc(title: [Deep])\n\n{main}");
+            let (errors, text) = compile_with(manifest, &main);
+            assert!(errors.is_empty(), "{main}: {errors:?}");
+            assert!(text.is_some(), "{main}");
+        }
     }
 
     // One more level is an error.
@@ -269,4 +279,30 @@ fn arrays_at_the_limit_are_hashed_compared_and_dropped() {
     let (errors, text) = compile(&main);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(text.as_deref(), Some("true"));
+}
+
+/// A formula nested about as deeply as is allowed is walked for its MathML
+/// too, in every stage after evaluation, on a small stack.
+#[test]
+fn a_deep_formula_is_mathml_on_a_small_stack() {
+    let (open, close) = (r"\sqrt{".repeat(96), "}".repeat(96));
+    let main = format!("#doc(title: [Deep])\n\n$:tex {open}x{close} $\n");
+    let manifest = format!("{MANIFEST}[output]\npdf-standard = \"ua-2\"\n");
+    // The LaTeX reader needs more stack than this in a build without
+    // optimisation.
+    let read = move || {
+        let mut world = World::new(&manifest).unwrap();
+        world.set_source("main.fol", &main).unwrap();
+        world.set_source("main.fsty", "").unwrap();
+        folio::evaluate(&world, None).unwrap();
+        world
+    };
+    let reader = std::thread::Builder::new().stack_size(64 * 1024 * 1024);
+    let world = reader.spawn(read).unwrap().join().unwrap();
+    let compiled = on_small_stack(move || folio::compile(&world, Target::Pdf, None).unwrap());
+    // It is wider than the page, and nothing else is wrong.
+    assert_eq!(compiled.diagnostics.len(), 1, "{:#?}", compiled.diagnostics);
+    let pdf = compiled.output.unwrap();
+    let pdf = String::from_utf8_lossy(&pdf);
+    assert_eq!(pdf.matches("/S/msqrt").count(), 96);
 }

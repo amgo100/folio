@@ -7,7 +7,7 @@ use std::fmt::Display;
 use crate::tagging::{
     Attr, BBox, BlockAlign, BorderStyle, ColumnDimensions, GlyphOrientationVertical, Identifier,
     IdentifierInner, IdentifierType, InlineAlign, LayoutAttr, LineHeight, ListAttr, ListNumbering,
-    NaiveRgbColor, Node, Placement, Sides, StructAttr, TableAttr, TableHeaderScope, TagGroup,
+    NaiveRgbColor, Node, NoteType, Placement, Sides, StructAttr, TableAttr, TableHeaderScope, TagGroup,
     TagId, TagKind, TagTree, TextAlign, TextDecorationType, WritingMode,
 };
 
@@ -158,6 +158,7 @@ impl Output for TagKind {
             TagKind::Title(_) => write!(f, "Title"),
             TagKind::Strong(_) => write!(f, "Strong"),
             TagKind::Em(_) => write!(f, "Em"),
+            TagKind::MathML(tag) => write!(f, "MathML {}", tag.element()),
         }?;
         writeln!(f)?;
 
@@ -177,7 +178,8 @@ impl Output for Attr {
         use StructAttr::*;
         use TableAttr::*;
 
-        if let Attr::Struct(StructAttr::HeadingLevel(_)) = self {
+        // Both are written with the tag's name.
+        if let Attr::Struct(StructAttr::HeadingLevel(_) | StructAttr::MathElement(_)) = self {
             return Ok(());
         }
 
@@ -186,6 +188,9 @@ impl Output for Attr {
             Attr::Struct(struct_attr) => match struct_attr {
                 Id(id) => writeln!(f, "/Id: {}", id.display()),
                 Lang(lang) => writeln!(f, "/Lang: {lang:?}"),
+                NoteType(ty) => writeln!(f, "/NoteType: {}", ty.display()),
+                MathElement(_) => unreachable!(),
+                MathAttributes(attributes) => writeln!(f, "/MathML: {attributes:?}"),
                 AltText(alt) => writeln!(f, "/Alt: {alt:?}"),
                 Expanded(e) => writeln!(f, "/E: {e:?}"),
                 ActualText(actual) => writeln!(f, "/ActualText: {actual:?}"),
@@ -338,6 +343,9 @@ impl Output for ListNumbering {
     fn output_indent(&self, f: &mut impl std::fmt::Write, _: Indent) -> std::fmt::Result {
         match self {
             ListNumbering::None => write!(f, "None"),
+            ListNumbering::Unordered => write!(f, "Unordered"),
+            ListNumbering::Ordered => write!(f, "Ordered"),
+            ListNumbering::Description => write!(f, "Description"),
             ListNumbering::Disc => write!(f, "Disc"),
             ListNumbering::Circle => write!(f, "Circle"),
             ListNumbering::Square => write!(f, "Square"),
@@ -346,6 +354,17 @@ impl Output for ListNumbering {
             ListNumbering::UpperRoman => write!(f, "UpperRoman"),
             ListNumbering::LowerAlpha => write!(f, "LowerAlpha"),
             ListNumbering::UpperAlpha => write!(f, "UpperAlpha"),
+        }
+    }
+}
+
+impl ValueOutput for NoteType {}
+impl Output for NoteType {
+    fn output_indent(&self, f: &mut impl std::fmt::Write, _: Indent) -> std::fmt::Result {
+        match self {
+            NoteType::Footnote => write!(f, "Footnote"),
+            NoteType::Endnote => write!(f, "Endnote"),
+            NoteType::None => write!(f, "None"),
         }
     }
 }

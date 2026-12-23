@@ -173,7 +173,7 @@ pub(crate) fn layout_nary(ctx: &mut Ctx, nary: &Nary, style: Style, out: &mut Ve
 }
 
 /// Whether a large operator is an integral, whose limits go beside it.
-fn is_integral(c: char) -> bool {
+pub(crate) fn is_integral(c: char) -> bool {
     matches!(c, '\u{222B}'..='\u{2233}' | '\u{2A0B}'..='\u{2A1C}')
 }
 

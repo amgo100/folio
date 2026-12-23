@@ -982,6 +982,22 @@ fn writes_the_lockfile_canonically() {
     assert_eq!(Lockfile::default().to_text(), "version = 1\n");
 }
 
+/// `[output] pdf-standard` chooses the standard of PDF outputs (SPEC
+/// §11.1, D-162-1): PDF/UA-1 unless given.
+#[test]
+fn reads_the_pdf_standard() {
+    use folio_core::project::PdfStandard;
+    let read = |output: &str| parse(&format!("{PROJECT}\n[output]\n{output}\n")).output;
+    assert_eq!(parse(PROJECT).output.pdf_standard.v, PdfStandard::Ua1);
+    let ua1 = read("pdf-standard = \"ua-1\"");
+    assert_eq!(ua1.pdf_standard.v, PdfStandard::Ua1);
+    let ua2 = read("path = \"build/{stem}.{ext}\"\npdf-standard = \"ua-2\"");
+    assert_eq!(ua2.pdf_standard.v, PdfStandard::Ua2);
+    let text = format!("{PROJECT}\n[output]\npdf-standard = \"ua-3\"\n");
+    let errors = errors(&text);
+    assert!(errors.contains("unknown PDF standard `ua-3`"), "{errors}");
+}
+
 /// `[output] embed-fonts` embeds fonts in DOCX and PPTX outputs (SPEC §2.5,
 /// §4.1, D-113-1): off when not given, a boolean when given, and read
 /// beside `path` or without it.
