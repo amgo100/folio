@@ -780,8 +780,9 @@ pub struct PlacedPicture {
     /// centre there, and what stands beside it at either side: an indent
     /// and the edges of inline boxes.
     beside: Option<(Abs, Abs)>,
-    /// How wide its line's slot is.
-    slot: Abs,
+    /// How wide its line's slot is, and how much narrower that is than the
+    /// body [`lines()`] sets it in.
+    slot: (Abs, Abs),
 }
 
 impl PlacedPicture {
@@ -796,13 +797,13 @@ impl PlacedPicture {
 
     /// Sets it as an image `size` large in lines `line` wide, where they are
     /// not as wide as [`lines()`] sets them: in a column, or on another page
-    /// master.
-    pub fn resize(&mut self, size: folio_component::Size, line: Abs) {
+    /// master. `body` is the width of what holds its blocks there.
+    pub fn resize(&mut self, size: folio_component::Size, line: Abs, body: Abs) {
         self.raise = self.raise_at(size.height);
-        // Its block may be narrower than its column, by what its line's slot
-        // is; one that grew has a wider line.
-        let grown = size.width.to_pt() / self.metrics.width.to_pt().max(f64::MIN_POSITIVE);
-        let line = line.min(self.slot * grown.max(1.0));
+        // A wider line is that of a wider body, or its block is narrower
+        // than the body, as much as layout's is.
+        let (slot, narrower) = self.slot;
+        let line = line.min((body - narrower).max(slot));
         // `metrics` stay layout's, for one Word is given more than once.
         let metrics = ObjectMetrics {
             width: size.width,
@@ -890,7 +891,7 @@ pub fn placed_pictures(db: &dyn Db, build: Build<'_>) -> HashMap<Location, Place
                     alone: alone && laid.lines.len() == 1,
                     metrics: *metrics,
                     heights: line.heights,
-                    slot: slot.width,
+                    slot: (slot.width, lines.width - slot.width),
                     beside: metrics
                         .center()
                         .filter(|_| alone_shown && centred)

@@ -401,3 +401,20 @@ fn a_picture_centred_in_a_narrow_block_stays_within_it() {
     assert_eq!(left.len(), 1, "{left:?}");
     close(left[0] / 20.0, 10.0, 0.2);
 }
+
+/// One on a master with a wider body has that body's room.
+#[test]
+fn a_picture_centred_on_a_wider_page_has_its_room() {
+    let xml = document(&world(
+        "page { page-size: A5; margin-outer: 10mm; margin-inner: 10mm; margin-column: none; }\n\
+         page.wide { page-size: A4; }\n.turned { break-before: page(wide); }\n\
+         paragraph { align: center; }\n",
+        "Words.\n\n#section(class: \"turned\")[#image(\"a.svg\", width: 350pt, \
+         center: (40%, 50%), alt: \"a\")]\n",
+    ));
+    let left = values(&xml, "<w:ind w:left=\"");
+    assert_eq!(left.len(), 1, "{left:?}");
+    // Twice the tenth of its width that its centre is from its middle: the
+    // A5 body has room for 13pt.
+    close(left[0] / 20.0, 70.0, 0.2);
+}
