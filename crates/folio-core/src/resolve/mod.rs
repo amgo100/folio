@@ -2251,6 +2251,13 @@ impl Walk<'_> {
                 }
             }
         }
+        // What the entries of the document's lists and collections hold,
+        // which those made here add to, and whether that is too much, so
+        // that none shows anything (D-1803-1).
+        let mut size = crate::pipeline::select(self.db, self.build.base(self.db))
+            .as_ref()
+            .map_or_else(Default::default, |selected| selected.entries);
+        let mut too_long = false;
         // The instances that the entries of lists name, by their numbers in
         // the whole document, as the variant shows them.
         let wanted: HashSet<EcoString> = pending
@@ -2294,6 +2301,9 @@ impl Walk<'_> {
             else {
                 continue;
             };
+            if too_long {
+                break;
+            }
             // An instance the variant does not show has no entry but in
             // content that is only measured.
             let written = listed.get(&q.target).and_then(|list| match instance {
@@ -2312,71 +2322,89 @@ impl Walk<'_> {
                 }
                 None => EcoVec::new(),
             };
+            if !size.add(query::placed_size(&pieces)) {
+                self.report_once("entries-too-long".into(), listed::too_long(q.span));
+                too_long = true;
+            }
             values.insert(q.location, pieces);
         }
         // An outline lists what is printed, in the order it is printed in.
         let printed = crate::pipeline::selected_root(self.db, self.build).unwrap_or(root);
         let mut out = Vec::with_capacity(pending.len());
+        // The entries of each list, made once for all that are alike, and
+        // what they hold.
+        let mut lists: HashMap<_, (EcoVec<Entry>, u64)> = HashMap::new();
         for q in pending {
             let result = match &q.kind {
+                query::Kind::List { .. } if too_long => QueryResult::List(EcoVec::new()),
                 query::Kind::List { drop_stop, number } => {
-                    let resolution = &self.out;
-                    let text = |element: &Element| {
-                        values
-                            .get(&element.location)
-                            .map(|pieces| pieces_text(pieces))
-                            .or_else(|| shown_text(resolution, element))
-                    };
-                    let reader = query::TitleReader {
-                        shown: &text,
-                        number: *number,
-                    };
-                    let mut no_alt = Vec::new();
-                    let entries = query::instances(printed, &q.target)
-                        .into_iter()
-                        .filter(|element| shown.contains(&element.location))
-                        .filter_map(|element| {
-                            let marker = resolution.marker(element.location).and_then(|m| {
-                                // A marker in a part other than the caption
-                                // is not the entry's.
-                                (m.part.is_none()
-                                    || m.part.as_ref().is_some_and(|p| p.as_str() == "caption"))
-                                .then(|| m.text.clone())
-                            });
-                            let query::Title {
-                                pieces: title,
-                                no_alt: images,
-                            } = match stands.get(&element.location) {
-                                Some(text) => query::Title::of_text(text),
-                                None => query::title(element, &reader),
-                            };
-                            let title = if *drop_stop {
-                                query::drop_stop(title)
-                            } else {
-                                title
-                            };
-                            // An instance with neither, such as a figure
-                            // without a caption, has nothing to list.
-                            if marker.is_none() && title.is_empty() {
-                                return None;
-                            }
-                            no_alt.extend(images);
-                            Some(Entry {
-                                target: element.location,
-                                level: query::level(element),
-                                marker,
-                                title: title.into(),
-                                page: UNRESOLVED.into(),
+                    let key = (q.target.clone(), *drop_stop, *number);
+                    if !lists.contains_key(&key) {
+                        let resolution = &self.out;
+                        let text = |element: &Element| {
+                            values
+                                .get(&element.location)
+                                .map(|pieces| pieces_text(pieces))
+                                .or_else(|| shown_text(resolution, element))
+                        };
+                        let reader = query::TitleReader {
+                            shown: &text,
+                            number: *number,
+                        };
+                        let mut no_alt = Vec::new();
+                        let entries: EcoVec<Entry> = query::instances(printed, &q.target)
+                            .into_iter()
+                            .filter(|element| shown.contains(&element.location))
+                            .filter_map(|element| {
+                                let marker = resolution.marker(element.location).and_then(|m| {
+                                    // A marker in a part other than the caption
+                                    // is not the entry's.
+                                    (m.part.is_none()
+                                        || m.part.as_ref().is_some_and(|p| p.as_str() == "caption"))
+                                    .then(|| m.text.clone())
+                                });
+                                let query::Title {
+                                    pieces: title,
+                                    no_alt: images,
+                                } = match stands.get(&element.location) {
+                                    Some(text) => query::Title::of_text(text),
+                                    None => query::title(element, &reader),
+                                };
+                                let title = if *drop_stop {
+                                    query::drop_stop(title)
+                                } else {
+                                    title
+                                };
+                                // An instance with neither, such as a figure
+                                // without a caption, has nothing to list.
+                                if marker.is_none() && title.is_empty() {
+                                    return None;
+                                }
+                                no_alt.extend(images);
+                                Some(Entry {
+                                    target: element.location,
+                                    level: query::level(element),
+                                    marker,
+                                    title: title.into(),
+                                    page: UNRESOLVED.into(),
+                                })
                             })
-                        })
-                        .collect();
-                    for span in no_alt {
-                        self.report_once(
-                            eco_format!("image-without-alt:{span:?}"),
-                            query::image_without_alt(span),
-                        );
+                            .collect();
+                        for span in no_alt {
+                            self.report_once(
+                                eco_format!("image-without-alt:{span:?}"),
+                                query::image_without_alt(span),
+                            );
+                        }
+                        let bytes = entries.iter().map(Entry::placed_size).sum();
+                        lists.insert(key.clone(), (entries, bytes));
                     }
-                    QueryResult::List(entries)
+                    let (entries, bytes) = &lists[&key];
+                    if !size.add(*bytes) {
+                        self.report_once("entries-too-long".into(), listed::too_long(q.span));
+                        too_long = true;
+                    }
+                    QueryResult::List(entries.clone())
                 }
                 query::Kind::Value { .. } | query::Kind::FullNumber { .. } => {
                     QueryResult::Value(values.get(&q.location).cloned().unwrap_or_default())
@@ -2425,6 +2453,16 @@ impl Walk<'_> {
                 location: q.location,
                 result,
             });
+        }
+        if too_long {
+            for query in &mut out {
+                match &mut query.result {
+                    QueryResult::List(entries) => entries.clear(),
+                    QueryResult::Value(pieces) => pieces.clear(),
+                    QueryResult::Total(_) => {}
+                }
+            }
+            self.out.paged_values = Default::default();
         }
         self.out.queries = out.into_iter().collect();
     }

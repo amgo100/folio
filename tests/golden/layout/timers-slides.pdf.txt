@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 960.00 × 540.00, 5 page(s)
+master 960.00 × 540.00, 6 page(s)
 page 1 960.00 × 540.00, 5 line(s)
   box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 70.20..434.88
     box (0.00, 33.60) 864.00 × 421.72 main.fol:1:2 baselines 36.60..401.28
@@ -133,3 +133,23 @@ page 5 960.00 × 540.00, 3 line(s)
             box (0.00, 0.00) 864.00 × 31.00 main.fol:45:24 baselines 21.78..21.78
               text (0.00, 21.78) NewCM10-Regular 15.00 w 202.95 31 glyph(s) "Finish the table in your books."
           box (0.00, 341.83) 864.00 × 26.13 main.fol:47:4
+page 6 960.00 × 540.00, 5 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.72..221.92
+    box (0.00, 0.00) 864.00 × 226.27 main.fol:1:2 baselines 31.72..221.92
+      box (0.00, 0.00) 864.00 × 226.27 main.fol:50:2 baselines 31.72..221.92
+        box (0.00, 0.00) 864.00 × 226.27 main.fol:51:3 baselines 31.72..221.92
+          box (0.00, 0.00) 864.00 × 44.86 main.fol:51:3 baselines 31.72..31.72 keep penalty 10000
+            text (0.00, 31.72) NewCM10-Bold 28.00 w 285.77 18 glyph(s) "Between paragraphs"
+          box (0.00, 58.86) 864.00 × 31.01 main.fol:53:3 baselines 21.78..21.78
+            text (0.00, 21.78) NewCM10-Regular 15.00 w 251.40 38 glyph(s) "Say whether each quantity is a vector."
+          box (0.00, 97.36) 52.69 × 95.27 main.fol:55:4 baselines 48.89..86.05
+            box (0.00, 0.00) 52.69 × 56.77 main.fol:55:4 baselines 48.89..48.89
+              box (0.00, 4.88) 44.02 × 44.02 main.fol:55:4
+                shape (0.00, 44.02) M(43.27, -22.01) C(43.27, -10.27)(33.75, -0.75)(22.01, -0.75) C(10.27, -0.75)(0.75, -10.27)(0.75, -22.01) C(0.75, -33.75)(10.27, -43.27)(22.01, -43.27) C(33.75, -43.27)(43.27, -33.75)(43.27, -22.01) Z stroke #1f5fa8ff 1.50 Butt Miter main.fol:55:4
+                box (18.26, 11.38) 7.50 × 21.26 main.fol:55:4 baselines 16.91..16.91
+                  text (0.00, 16.91) NewCM10-Regular 15.00 w 7.50 1 glyph(s) "0"
+            box (0.00, 64.27) 52.69 × 31.00 main.fol:55:4 baselines 21.78..21.78
+              box (0.00, 0.00) 52.69 × 31.00 main.fol:55:11 baselines 21.78..21.78
+                text (0.00, 21.78) NewCM10-Regular 15.00 w 52.70 6 glyph(s) "Team D"
+          box (0.00, 200.14) 864.00 × 26.13 main.fol:57:3 baselines 21.78..21.78
+            text (0.00, 21.78) NewCM10-Regular 15.00 w 130.92 19 glyph(s) "Then name its unit."

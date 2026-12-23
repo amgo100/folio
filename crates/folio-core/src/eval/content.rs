@@ -17,14 +17,17 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{ElementKind, Location, Name, QualifiedName};
 use folio_syntax::{Span, SyntaxNode};
 
-use super::value::{Dict, Equality, LazyHash, NODE, TooLong, Value, compare_once, write_str_repr};
+use super::value::{
+    Dict, Equality, LazyHash, NODE, TooLong, Value, caches_hash, compare_once, hash_text,
+    same_text, write_str_repr,
+};
 use crate::locate::Origin;
 
 /// A sequence of content nodes.
 ///
 /// It caches its depth ([`Content::depth`]), what its nodes hold
-/// (`Content::placed_size`), and its hash when it holds
-/// content that holds other content. Equality, hashing and debug output are
+/// (`Content::placed_size`), and its hash when it holds content that holds
+/// other content or is long. Equality, hashing and debug output are
 /// those of its nodes.
 #[derive(Clone, Default)]
 pub struct Content {
@@ -42,12 +45,12 @@ impl Content {
 
     /// Content of one node.
     pub fn node(node: Node) -> Self {
-        let depth = node.depth();
+        let (depth, held) = (node.depth(), node.held());
         Self {
             depth,
-            held: node.held(),
+            held,
             nodes: EcoVec::from([node]),
-            hash: LazyHash::for_depth(depth),
+            hash: LazyHash::new(caches_hash(depth, NODE.saturating_add(held))),
         }
     }
 
@@ -99,7 +102,13 @@ impl Content {
 
     /// Forgets the hash after a change.
     fn changed(&mut self) {
-        self.hash.reset(self.depth >= 2);
+        self.hash.reset(self.caches_hash());
+    }
+
+    /// Whether the content caches its hash, and is compared once with other
+    /// content ([`compare_once`]).
+    fn caches_hash(&self) -> bool {
+        caches_hash(self.depth, self.placed_size())
     }
 
     /// The element this content is, if it is one element.
@@ -173,7 +182,7 @@ impl Content {
                         (Node::Element(a), Node::Element(b)) => {
                             a.name == b.name
                                 && a.kind == b.kind
-                                && a.label == b.label
+                                && same_label(a.label.as_deref(), b.label.as_deref())
                                 && a.span == b.span
                                 && a.location == b.location
                                 && dicts_same_but_origins(&a.fields, &b.fields)
@@ -386,11 +395,12 @@ impl FromIterator<Node> for Content {
         let (depth, held) = nodes.iter().fold((0, 0u64), |(depth, held), node| {
             (depth.max(node.depth()), held.saturating_add(node.held()))
         });
+        let size = (NODE * nodes.len() as u64).saturating_add(held);
         Self {
             nodes,
             depth,
             held,
-            hash: LazyHash::for_depth(depth),
+            hash: LazyHash::new(caches_hash(depth, size)),
         }
     }
 }
@@ -401,7 +411,7 @@ impl PartialEq for Content {
         if same || self.len() != other.len() || self.hash.differ(&other.hash) {
             return same;
         }
-        if self.depth < 2 {
+        if !self.caches_hash() {
             return self.nodes == other.nodes;
         }
         compare_once(
@@ -541,7 +551,7 @@ pub(crate) fn anchor(value: &mut Value, at: Origin, site: Span, depth: u32) {
 }
 
 /// A node of the content tree.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone)]
 pub enum Node {
     /// A run of text.
     Text {
@@ -574,6 +584,64 @@ pub enum Node {
     Rule(SyntaxNode),
 }
 
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Text { text: a, span }, Self::Text { text: b, span: at }) => {
+                span == at && same_text(a, b)
+            }
+            (Self::Space(a), Self::Space(b))
+            | (Self::Linebreak(a), Self::Linebreak(b))
+            | (Self::Parbreak(a), Self::Parbreak(b)) => a == b,
+            (
+                Self::Quote { double, span },
+                Self::Quote {
+                    double: other,
+                    span: at,
+                },
+            ) => double == other && span == at,
+            (Self::Element(a), Self::Element(b)) => a == b,
+            (Self::Slot(a), Self::Slot(b)) => a == b,
+            (Self::Rule(a), Self::Rule(b)) => a == b,
+            // Every variant is listed, so that a new one is not forgotten
+            // above.
+            (
+                Self::Text { .. }
+                | Self::Space(_)
+                | Self::Linebreak(_)
+                | Self::Parbreak(_)
+                | Self::Quote { .. }
+                | Self::Element(_)
+                | Self::Slot(_)
+                | Self::Rule(_),
+                _,
+            ) => false,
+        }
+    }
+}
+
+impl Eq for Node {}
+
+impl Hash for Node {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::Text { text, span } => {
+                hash_text(text, state);
+                span.hash(state);
+            }
+            Self::Space(span) | Self::Linebreak(span) | Self::Parbreak(span) => span.hash(state),
+            Self::Quote { double, span } => {
+                double.hash(state);
+                span.hash(state);
+            }
+            Self::Element(element) => element.hash(state),
+            Self::Slot(slot) => slot.hash(state),
+            Self::Rule(rule) => rule.hash(state),
+        }
+    }
+}
+
 impl Node {
     /// How deeply the node nests: one more than an element's deepest field
     /// or a slot's body, and `0` for any other node.
@@ -591,10 +659,78 @@ impl Node {
     fn held(&self) -> u64 {
         match self {
             Self::Text { text, .. } => text.len() as u64,
-            Self::Element(element) => element.fields.placed_size(),
+            Self::Element(element) => element.held(),
             Self::Slot(slot) => slot.body.placed_size(),
             _ => 0,
         }
+    }
+}
+
+impl PartialEq for Element {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            name,
+            kind,
+            fields,
+            label,
+            span,
+            location,
+            origin,
+        } = self;
+        *name == other.name
+            && *kind == other.kind
+            && *span == other.span
+            && *location == other.location
+            && *origin == other.origin
+            && same_label(label.as_deref(), other.label.as_deref())
+            && *fields == other.fields
+    }
+}
+
+impl Eq for Element {}
+
+impl Hash for Element {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            name,
+            kind,
+            fields,
+            label,
+            span,
+            location,
+            origin,
+        } = self;
+        name.hash(state);
+        kind.hash(state);
+        fields.hash(state);
+        label.is_some().hash(state);
+        if let Some(label) = label {
+            hash_text(label, state);
+        }
+        span.hash(state);
+        location.hash(state);
+        origin.hash(state);
+    }
+}
+
+/// Whether two labels are equal; a script can make a long one (`id: s`).
+fn same_label(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_text(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
+impl Element {
+    /// What the element holds, which placing it costs beside its node.
+    fn held(&self) -> u64 {
+        self.fields.placed_size()
+    }
+
+    /// What placing the element costs, as [`Content::placed_size`] counts
+    /// it.
+    pub(crate) fn placed_size(&self) -> u64 {
+        NODE.saturating_add(self.held())
     }
 }
 
@@ -613,7 +749,7 @@ pub struct Slot {
 
 /// An element instance: a name, a kind, typed fields and an optional
 /// label.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Element {
     /// The element: a built-in name such as `heading`, or a component
     /// element, qualified with its component's namespace (`exam.question`).

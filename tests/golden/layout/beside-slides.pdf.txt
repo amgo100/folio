@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 720.00 × 405.00, 6 page(s)
+master 720.00 × 405.00, 7 page(s)
 page 1 720.00 × 405.00, 4 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 62.20..285.13
     box (0.00, 30.24) 648.00 × 260.92 main.fol:1:2 baselines 31.96..254.89
@@ -102,3 +102,29 @@ page 6 720.00 × 405.00, 4 line(s)
               text (240.38, 76.72) SourceSerif4-Regular 18.00 w 308.97 39 glyph(s) " Current is the same all the way round."
             box (0.00, 97.60) 648.00 × 30.53 main.fol:50:2 baselines 24.50..24.50
               text (256.64, 24.50) SourceSerif4-Regular 18.00 w 134.71 17 glyph(s) "The circuit again"
+page 7 720.00 × 405.00, 7 line(s)
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..336.47
+    box (0.00, 0.00) 648.00 × 342.50 main.fol:1:2 baselines 26.11..336.47
+      box (0.00, 0.00) 648.00 × 342.50 main.fol:53:2 baselines 26.11..336.47
+        box (0.00, 0.00) 648.00 × 342.50 main.fol:54:1 baselines 26.11..336.47
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:54:1 baselines 26.11..26.11 keep penalty 10000
+            text (0.00, 26.11) SourceSerif4-Bold 25.20 w 238.22 18 glyph(s) "Between paragraphs"
+          box (0.00, 53.00) 648.00 × 36.38 main.fol:56:1 baselines 24.50..24.50
+            text (0.00, 24.50) SourceSerif4-Regular 18.00 w 139.18 17 glyph(s) "Look at the wave:"
+          box (0.00, 98.38) 648.00 × 57.82 main.fol:58:2 baselines 48.37..48.37
+            box (0.00, 5.85) 85.04 × 42.52 main.fol:58:2
+              image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:58:2
+          box (0.00, 165.20) 648.00 × 36.38 main.fol:60:1 baselines 24.50..24.50
+            text (0.00, 24.50) SourceSerif4-Regular 18.00 w 139.27 18 glyph(s) "Its shape repeats."
+          box (0.00, 210.57) 648.00 × 131.93 main.fol:62:1 baselines 24.50..125.90
+            box (27.00, 0.00) 621.00 × 97.80 main.fol:62:1 baselines 24.50..88.35
+              box (27.00, 0.00) 594.00 × 36.38 main.fol:62:3 baselines 24.50..24.50
+                text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 141.12 17 glyph(s) "a transverse wave"
+              box (27.00, 39.98) 594.00 × 57.82 main.fol:64:4 baselines 48.37..48.37
+                box (0.00, 5.85) 85.04 × 42.52 main.fol:64:4
+                  image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:64:4
+            box (27.00, 101.40) 621.00 × 30.53 main.fol:66:1 baselines 24.50..24.50
+              box (27.00, 0.00) 594.00 × 30.53 main.fol:66:3 baselines 24.50..24.50
+                text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 155.74 19 glyph(s) "a longitudinal wave"

@@ -10,7 +10,7 @@ import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
-  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, renameProjectFile, skipped, writeProjectFile, writeTemplate,
+  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, within, writeProjectFile, writeTemplate,
 } from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
@@ -119,6 +119,49 @@ test("a folder is read, written and watched", async () => {
   }
 });
 
+test("a folder holds what is under it, a file system's root too", () => {
+  assert.equal(within("/p", "/p"), true);
+  assert.equal(within("/p", "/p/a"), true);
+  assert.equal(within("/p", "/p/..a"), true);
+  assert.equal(within("/p", "/pq"), false);
+  assert.equal(within("/p", "/"), false);
+  assert.equal(within("/", "/a"), true);
+});
+
+test("the watcher does not follow a link out of the folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-watch-"));
+  const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
+  try {
+    await writeFile(join(outside, "secret.csv"), "x");
+    await mkdir(join(root, "data"));
+    await writeFile(join(root, "data", "own.csv"), "own");
+    const reports = [];
+    const changed = new Promise((resolve) => {
+      const watcher = new ProjectWatcher(root, (files) => {
+        reports.push(...files);
+        if (!reports.some((f) => f.path === "last.fol")) return;
+        watcher.close();
+        resolve();
+      });
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    await symlink(join(outside, "secret.csv"), join(root, "file.csv"));
+    await symlink(outside, join(root, "folder"));
+    // One that stays inside the project is followed, in a new folder too.
+    await mkdir(join(root, "new"));
+    await symlink(join(root, "data"), join(root, "new", "data"));
+    // One back up to the project does not read it all again.
+    await symlink(root, join(root, "new", "up"));
+    await writeFile(join(root, "last.fol"), "");
+    await changed;
+    const read = reports.filter((f) => f.bytes !== null).map((f) => f.path);
+    assert.deepEqual([...new Set(read.filter((p) => p.endsWith(".csv")))], ["new/data/own.csv"]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
+
 test("a template is written as folio new writes one, or not at all (#160)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "studio-template-"));
   const files = [
@@ -186,6 +229,34 @@ test("a file is renamed in one step, never over another (#1568)", async () => {
     await assert.rejects(createProjectFile(root, "out/x.fsty", new Uint8Array()), /outside the project/);
     await assert.rejects(renameProjectFile(root, "other.fol", "out/other.fol"), /outside the project/);
     assert.deepEqual(await readdir(outside), []);
+    // Nor is a save or an export written there, or a file there moved in
+    // or removed (#166): the project's `[output] path` may name the link.
+    await writeFile(join(outside, "theirs.pdf"), "theirs");
+    await assert.rejects(writeProjectFile(root, "out/theirs.pdf", new Uint8Array()), /outside the project/);
+    await assert.rejects(writeProjectFile(root, "out/new/a.pdf", new Uint8Array()), /outside the project/);
+    // Links at the names a save's temporary file may take are left alone.
+    const planted = [];
+    for (let n = 1; n <= 200; n++) {
+      planted.push(symlink(join(outside, "theirs.pdf"), join(root, `.last.fol.folio-${process.pid}-${n}.tmp`)));
+    }
+    await Promise.all(planted);
+    await writeProjectFile(root, "last.fol", new TextEncoder().encode("mine"));
+    assert.equal(await readFile(join(root, "last.fol"), "utf8"), "mine");
+    assert.equal(await readFile(join(outside, "theirs.pdf"), "utf8"), "theirs");
+    await assert.rejects(renameProjectFile(root, "out/theirs.pdf", "mine.pdf"), /outside the project/);
+    await assert.rejects(renameProjectFile(root, "gone/a.fsty", "b.fsty"));
+    await assert.rejects(readdir(join(root, "gone")));
+    await assert.rejects(removeProjectFile(root, "out/theirs.pdf"), /outside the project/);
+    assert.deepEqual(await readdir(outside), ["theirs.pdf"]);
+    assert.equal(await readFile(join(outside, "theirs.pdf"), "utf8"), "theirs");
+    // A link that stays in the folder is followed, and a file whose folder
+    // is gone is removed already.
+    await symlink(join(root, "styles"), join(root, "looks"));
+    await writeProjectFile(root, "looks/a.fsty", new TextEncoder().encode("a"));
+    assert.equal(await readFile(join(root, "styles", "a.fsty"), "utf8"), "a");
+    await removeProjectFile(root, "looks/a.fsty");
+    await assert.rejects(readFile(join(root, "styles", "a.fsty")));
+    await removeProjectFile(root, "gone/a.fsty");
     await rm(outside, { recursive: true, force: true });
   } finally {
     await rm(root, { recursive: true, force: true });
