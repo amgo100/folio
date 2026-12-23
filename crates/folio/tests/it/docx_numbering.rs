@@ -549,6 +549,66 @@ fn an_item_that_is_a_formula_is_a_table_row() {
     assert!(below.contains("<w:ind w:left=\"360\"/>"), "{below}");
 }
 
+/// A heading is on the page of the formula below it (#1895): it keeps with
+/// the next, and so does each empty paragraph Folio writes between them,
+/// whether the formula is a paragraph, a table row or in a box.
+#[test]
+fn a_heading_keeps_with_the_formula_below_it() {
+    let styles = format!(
+        "{HUNG}.numbered math {{ numbering: \"(1)\"; }}\n\
+         card {{ border: 1pt solid #000000; background: #eeeeee; padding: 6pt; }}\n\
+         round {{ border: 1pt solid #000000; border-radius: 5pt; padding: 6pt; }}\n"
+    );
+    let formula = "$ F = m a $";
+    for body in [
+        formula.to_owned(),
+        format!("#section(class: \"numbered\")[\n{formula}\n]"),
+        format!("+ {formula}"),
+        format!("- {formula}"),
+        format!("#card[{formula}]"),
+        format!("#card[\n+ {formula}\n]"),
+        format!("#round[{formula}]"),
+    ] {
+        let text = format!(
+            "#element card() {{ kind: block\n body: blocks }}\n\
+             #element round() {{ kind: block\n body: blocks }}\n\n\
+             = Heading\n\n{body}\n"
+        );
+        let parts = compile(&world(&styles, &text), "markscheme");
+        let at = parts.document.find(">Heading<").unwrap();
+        let start = parts.document[..at].rfind("<w:p>").unwrap();
+        // Up to the formula, or the row of the table that holds it.
+        let end = ["<m:oMathPara ", "<w:tbl>"]
+            .iter()
+            .filter_map(|end| parts.document[at..].find(end))
+            .min()
+            .unwrap_or_else(|| panic!("no formula: {body}"));
+        let between = &parts.document[start..at + end];
+        for paragraph in between.split_inclusive("</w:p>") {
+            if !paragraph.contains("</w:p>") {
+                continue;
+            }
+            let style = (paragraph.split("<w:pStyle w:val=\"").nth(1))
+                .map(|rest| rest.split('"').next().unwrap())
+                .map(|id| based_on(&parts.styles, id));
+            assert!(
+                paragraph.contains("<w:keepNext/>")
+                    || style.is_some_and(|s| s.contains("<w:keepNext/>")),
+                "{body}: {paragraph}"
+            );
+        }
+    }
+}
+
+/// A style of `styles.xml` with the styles it is based on.
+fn based_on(styles: &str, id: &str) -> String {
+    let at = styles.find(&format!("w:styleId=\"{id}\"")).unwrap();
+    let style = styles[at..].split("</w:style>").next().unwrap();
+    let base = style.split("<w:basedOn w:val=\"").nth(1);
+    let base = base.map(|rest| based_on(styles, rest.split('"').next().unwrap()));
+    format!("{style}{}", base.unwrap_or_default())
+}
+
 /// Between two such rows stands the space Folio's layout has there: Word
 /// needs a paragraph to part two tables.
 #[test]
