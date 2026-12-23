@@ -9,11 +9,12 @@ use std::io::{Cursor, Read};
 
 use folio::{Name, Target, World};
 
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                        lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                        [variants.notes]\ntargets = [\"docx\"]\n";
+
 fn world(styles: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.notes]\ntargets = [\"docx\"]\n";
-    let mut world = World::new(manifest).unwrap();
+    let mut world = World::new(MANIFEST).unwrap();
     world
         .set_source(
             "styles/main.fsty",
@@ -155,30 +156,33 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
 }
 
 #[test]
-fn a_grid_with_a_width_is_a_table_of_that_width() {
-    let world = world(
-        "grid { width: 50%; }\n\
-         grid.mid { align: center; }\n\
-         grid.end { align: end; }\n",
-        "#grid(column-tracks: 2)[\n| a | b |\n]\n\n\
-         #grid(column-tracks: (1fr, 1fr), class: \"mid\")[\n| a | b |\n]\n\n\
-         #grid(column-tracks: (1fr, 1fr), class: \"end\")[\n| a | b |\n]\n",
+fn a_table_in_a_list_or_a_column_fills_it_and_keeps_its_track() {
+    let text = "One cell with more text than fits in the track it stands in, so it breaks.";
+    let mut world = world(
+        "section.two { columns: 2; column-gap: 20pt; }\n",
+        &format!(
+            "- Item\n\n  #grid(column-tracks: (4cm,))[\n#cell[{text}]\n]\n\n\
+             #section(class: \"two\")[\n#grid(column-tracks: (auto, auto))[\n| a | b |\n]\n]\n"
+        ),
     );
+    world
+        .set_manifest(&format!("{MANIFEST}\n[components]\nmulticol = {{}}\n"))
+        .unwrap();
     let (document, _, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let tables = tables(&document);
-    for table in &tables {
-        assert!(columns(table).iter().sum::<u32>().abs_diff(4535) <= 2);
-    }
-    // Placed by its `align`, as layout places it.
-    assert!(!tables[0].contains("<w:tblInd"), "{}", tables[0]);
-    assert!(
-        tables[1].contains(r#"<w:tblInd w:w="2268""#),
-        "{}",
-        tables[1]
-    );
-    let end = |at| tables[2].contains(&format!(r#"<w:tblInd w:w="{at}""#));
-    assert!(end(4535) || end(4536), "{}", tables[2]);
+    // The text is as wide as the track, 4 cm less its padding, whatever the
+    // list's indent.
+    let right = |table: &str| -> u32 {
+        let (_, rest) = table.split_once("<w:tcMar>").expect(table);
+        let (_, rest) = rest.split_once(r#"<w:right w:w=""#).unwrap();
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let track = columns(tables[0])[0] - right(tables[0]) + 110;
+    assert!(track.abs_diff(2268) <= 2, "{}", tables[0]);
+    // Two columns of the 9,071 between the margins, 20pt apart.
+    let width = columns(tables[1]).iter().sum::<u32>();
+    assert!(width.abs_diff((9071 - 400) / 2) <= 2, "{}", tables[1]);
 }
 
 #[test]

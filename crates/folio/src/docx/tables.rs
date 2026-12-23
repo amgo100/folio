@@ -32,7 +32,7 @@ use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
 use folio_ooxml::docx::{
-    Align, Block, BuiltinStyle, Cell, CellAlign, Inline, ParagraphStyle, Row, RowMerge, Table,
+    Block, BuiltinStyle, Cell, CellAlign, Inline, ParagraphStyle, Row, RowMerge, Table,
 };
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
@@ -374,39 +374,16 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         .take(columns)
         .collect();
     // Tracks narrower than the grid's box leave room at its end (#1867),
-    // which its own lines and background reach over.
+    // which its own lines and background reach over. Layout measures the
+    // tracks of a grid in a column set in the body's width.
+    let inside = cx.width - grid_box.padding.left - grid_box.padding.right;
     let tracks = lengths.iter().fold(Abs::zero(), |a, b| a + *b);
-    let mut room = twips(layout.width - tracks);
-    let border = &grid_box.border;
-    let edges = [&border.left, &border.right].into_iter().flatten();
-    let around = edges.fold(
-        grid_box.padding.left + grid_box.padding.right,
-        |sum, stroke| sum + stroke.thickness,
-    );
-    // One that `width` sizes stands where its `align` places it; any other
-    // is as wide as its column in Word, its last column taking its borders'
-    // width.
-    let sized = !matches!(
-        value(props, &block.style, "width"),
-        None | Some(Value::Auto)
-    );
-    let mut beside = match sized {
-        true => (cx.width - layout.width - around).max(Abs::zero()),
-        false => Abs::zero(),
-    };
-    // A line that just fits in the last column takes from both what keeps
-    // it one line in Word.
-    let slack = line_slack(cx, &cells, columns, room + twips(beside));
-    if let Some(last) = lengths.last_mut() {
-        *last += super::styles::points(slack);
-    }
-    beside -= super::styles::points(slack.saturating_sub(room));
-    room = room.saturating_sub(slack);
-    let indent = match super::styles::paragraph_format(props, &block.style).align {
-        Some(Align::Center) => twips(beside / 2.0),
-        Some(Align::End) => twips(beside),
-        _ => 0,
-    };
+    let mut room = twips(layout.width.min(inside) - tracks);
+    // A line that just fits in the last column takes from it what keeps it
+    // one line in Word.
+    let slack = line_slack(cx, &cells, columns, room);
+    let taken = super::styles::points(slack);
+    room -= slack;
     let reaches = |look: &CellLook| {
         look.top.is_some() || look.right.is_some() || look.bottom.is_some() || look.fill.is_some()
     };
@@ -421,11 +398,16 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         && !cells
             .iter()
             .any(|(_, place, look)| place.column + place.colspan >= columns && reaches(look));
-    if room == 0 || padded {
-        let inside = cx.width - beside - grid_box.padding.left - grid_box.padding.right;
-        let rest = inside - layout.width.max(tracks + super::styles::points(slack));
-        if let Some(last) = lengths.last_mut() {
-            *last += rest.max(Abs::zero());
+    // What the table's column in Word has beyond the grid's box, such as its
+    // borders' width, too: the table is as wide as that column.
+    let rest = (inside - tracks - taken).max(Abs::zero());
+    if padded {
+        room = twips(rest);
+    }
+    if let Some(last) = lengths.last_mut() {
+        *last += taken;
+        if room == 0 {
+            *last += rest;
         }
     }
     let mut widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
@@ -619,7 +601,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
-        indent,
+        indent: 0,
         columns: widths,
         rows: rows_out,
         end: cx.drafts.len(),
