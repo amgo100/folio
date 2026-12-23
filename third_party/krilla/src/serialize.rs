@@ -242,6 +242,9 @@ pub(crate) enum MaybeDeviceColorSpace {
 pub(crate) struct SerializeContext {
     /// The ref of the page tree.
     page_tree_ref: Ref,
+    /// Folio: what the document's colour glyphs have painted so far
+    /// (`text::glyph::colr`).
+    pub(crate) colr_work: usize,
     /// PDF 2.0 namespaces.
     pub(crate) pdf2_ns: Pdf2Namespaces,
     /// All global objects, such as PDF fonts, that are populated over time.
@@ -299,6 +302,7 @@ impl SerializeContext {
             global_objects: GlobalObjects::default(),
             cur_ref,
             page_tree_ref,
+            colr_work: 0,
             page_infos: vec![],
             location: None,
             validation_errors: vec![],

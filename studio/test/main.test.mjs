@@ -150,6 +150,8 @@ test("the watcher does not follow a link out of the folder", async () => {
     // One that stays inside the project is followed, in a new folder too.
     await mkdir(join(root, "new"));
     await symlink(join(root, "data"), join(root, "new", "data"));
+    // One back up to the project does not read it all again.
+    await symlink(root, join(root, "new", "up"));
     await writeFile(join(root, "last.fol"), "");
     await changed;
     const read = reports.filter((f) => f.bytes !== null).map((f) => f.path);

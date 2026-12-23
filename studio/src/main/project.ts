@@ -58,6 +58,7 @@ export async function readProject(root: string, held?: string[], project = root)
   const inside = (target: string) => within(real, target);
   // The real directories the walk is inside of, so that a link back up ends.
   const walking = new Set<string>();
+  for (let at = root; at !== project; at = dirname(at)) walking.add(await realpath(dirname(at)));
   const walk = async (dir: string) => {
     const target = await realpath(dir);
     if (walking.has(target)) return;

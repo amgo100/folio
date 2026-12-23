@@ -545,6 +545,20 @@ fn hostile_colour_glyphs_are_outlines() {
     }
 }
 
+/// A font of no units per em, whose sizes PDF cannot hold, is left out of
+/// the document rather than ending the build (SPEC §14.3, #166).
+#[test]
+fn a_font_of_no_units_is_left_out() {
+    let mut font = include_bytes!("../../../folio-pdf/tests/data/colr-hostile.ttf").to_vec();
+    // The table's record: its tag, checksum, offset and length.
+    let record = font.windows(4).position(|tag| tag == b"head").unwrap();
+    let offset = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap());
+    let units = offset as usize + 18;
+    assert_eq!(font[units..units + 2], 1000u16.to_be_bytes());
+    font[units..units + 2].fill(0);
+    assert!(text_in(&font, "Folio Hostile", "A\n").starts_with(b"%PDF"));
+}
+
 /// A bitmap glyph is drawn as an image, and one of more pixels than Folio
 /// decodes for a glyph as its outline (SPEC §14.3, #166).
 #[test]

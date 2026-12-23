@@ -28,10 +28,10 @@ application that uses `folio-node` against its own user.
 | --- | --- | --- |
 | Medium | Folio Studio's save and export followed a link inside a project that leads out of it, so a project made by someone else could have Studio replace a file elsewhere. The command line refused such a path already. | Fixed with this review: `checkInside` in `studio/src/main/project.ts`, for writing, renaming and deleting |
 | Medium | Studio's watcher followed such links too: one that appeared while a project was open, as after unpacking an update, had the file it leads to read into the project, where a build could print it. Opening a project left such links out already. | Fixed with this review: `ProjectWatcher.flush` in the same file |
-| Medium | A colour font in a project could make a PDF build run without end, or end the process: a glyph whose layers name one another multiplies its paints, and one that named a missing colour or filled nothing crashed the writer. Text in SVG drawings had a limit since #531; ordinary text had none. The new `font` fuzz target found the first. | Fixed with this review: such a glyph is drawn as its outline, in `third_party/krilla` |
+| Medium | A colour font in a project could make a PDF build run without end, or end the process: a glyph whose layers name one another multiplies its paints, and one that named a missing colour or filled nothing crashed the writer, as did a font of no units per em and one whose long name was cut inside a character. Text in SVG drawings had a limit since #531; ordinary text had none. The new `font` fuzz target found the first and the fourth. | Fixed with this review, in `third_party/krilla`: such a glyph is drawn as its outline, and so is every colour glyph after a document's have painted 4 million times; a font of no units is refused with a warning |
 | Medium | A Word or PowerPoint template's external content (linked pictures and objects, fields that read an address) is copied into every output without a warning, so that opening the output contacts an address the template chose. | #1825 |
 | Low | The development VS Code extension took the program it starts, `folio.path`, from a workspace's settings as well as the user's, and on Windows started `folio` in the project's folder, where Windows looks before the `PATH`. VS Code asks before trusting a folder, and nothing more stood in between. | Fixed with this review: the setting is the machine's only, and the program starts in the extension's own folder. The Windows part was read, not run |
-| Low | LaTeX math nested near the limit of 100 levels took up to 3.5 MB of stack in a development build and 335 KB in a release build, more than the 256 KB the evaluator made sure of, so a formula could end the process. | Fixed with this review: each command's reader holds only its own frame, and the evaluator makes sure of 1.5 MB before it reads a formula |
+| Low | LaTeX math nested near the limit of 100 levels took up to 3.5 MB of stack in a development build and 335 KB in a release build, more than the 256 KB the evaluator made sure of, so a formula could end the process. | Fixed with this review: each command's reader holds only its own frame, and the evaluator makes sure of 1.5 MB before it reads a formula. The WebAssembly module, whose stack is fixed at 1 MB, reads and lays out eight kinds of formula nested 98 deep in a browser's worker |
 | Low | A bitmap glyph of a project's font was decoded whatever its size, so a small file could take gigabytes of memory. | Fixed with this review: at most 2,048 × 2,048 pixels, else the outline |
 | Low | Studio's export does not refuse an output path that is a file the build reads, as the command line does. | #1826 |
 | Low | `cargo deny` cannot see advisories against the crates copied into `third_party/`. None applies today. | #1827 |
@@ -135,7 +135,13 @@ never written to.
 
 Sixteen targets existed. Files that come from outside a project and had
 none now have one: `data` (CSV, JSON, TOML, YAML, BibTeX and CSL-JSON),
-`font`, `package` and `portable`. FUZZRESULT
+`font`, `package` and `portable`. Each of the twenty targets ran for a
+minute: `font` found a glyph that paints without end, and nothing else
+failed. Longer runs of seven minutes on what the fixes had built found the
+font of no units per em, and one package that took 14 seconds under the
+address sanitiser, over the ten a run allows, and 2 seconds in a development
+build without it: a large drawing compressed as a picture, which is slow and
+not endless. `data` ran 8,798 inputs without a failure.
 
 What stays without a target: the two servers' request parser, which is
 small and has tests of its own and the script above, and Word and

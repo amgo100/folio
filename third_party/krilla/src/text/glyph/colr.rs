@@ -43,14 +43,16 @@ pub(crate) fn draw_glyph(
     let colr_glyph = colr_glyphs.get(glyph.to_skrifa())?;
 
     // Folio: a glyph of more paints is drawn as its outline.
-    if !within_max_paints(&font, glyph) {
+    let paints = paints(&font, glyph)?;
+    if surface.sc.colr_work >= MAX_WORK {
         return None;
     }
 
     let mut colr_canvas = ColrBuilder::new(font.clone(), context_color);
-    colr_glyph
-        .paint(font.location_ref(), &mut colr_canvas)
-        .ok()?;
+    let painted = colr_glyph.paint(font.location_ref(), &mut colr_canvas);
+    // Folio: each glyph counts toward the document's limit, painted or not.
+    surface.sc.colr_work += paints + colr_canvas.segments;
+    painted.ok()?;
     let instructions = colr_canvas.finish()?;
 
     surface.push_transform(&Transform::from_scale(1.0, -1.0));
@@ -73,21 +75,29 @@ const MAX_DEPTH: usize = 64;
 /// counted as often as it is used, since every fill writes its outlines.
 const MAX_SEGMENTS: usize = 1 << 20;
 
-/// Folio: whether painting a glyph visits at most [`MAX_PAINTS`] paints.
-/// What cannot be read counts as nothing; skrifa refuses the glyph for it.
-fn within_max_paints(font: &Font, glyph: GlyphId) -> bool {
+/// Folio: the paints and path segments that a document's colour glyphs may
+/// take together, each glyph and colour once however often it is set; the
+/// glyphs after that are drawn as their outlines.
+const MAX_WORK: usize = 1 << 22;
+
+/// Folio: the paints that painting a glyph visits, or `None` when they are
+/// more than [`MAX_PAINTS`]. What cannot be read counts as nothing; skrifa
+/// refuses the glyph for it.
+fn paints(font: &Font, glyph: GlyphId) -> Option<usize> {
     let Ok(colr) = font.font_ref().colr() else {
-        return true;
+        return Some(0);
     };
     let glyph = glyph.to_skrifa();
     let mut left = MAX_PAINTS;
     match colr.v1_base_glyph(glyph) {
-        Ok(Some((paint, _))) => count_paints(&colr, &paint, MAX_DEPTH, &mut left).is_some(),
-        _ => match colr.v0_base_glyph(glyph) {
-            Ok(Some(layers)) => layers.len() <= MAX_PAINTS,
-            _ => true,
-        },
+        Ok(Some((paint, _))) => count_paints(&colr, &paint, MAX_DEPTH, &mut left)?,
+        _ => {
+            if let Ok(Some(layers)) = colr.v0_base_glyph(glyph) {
+                left = left.checked_sub(layers.len())?;
+            }
+        }
     }
+    Some(MAX_PAINTS - left)
 }
 
 /// Folio: takes the paints that `paint` visits from `left`; `None` when

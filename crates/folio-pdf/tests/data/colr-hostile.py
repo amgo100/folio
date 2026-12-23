@@ -8,6 +8,9 @@ would draw (#166). Folio's copy of krilla draws each as its outline:
 - `C` is a fill outside every outline.
 - `D` fills one outline of 20,000 points 200 times.
 
+Its PostScript name is too long for a PDF, and the place it is cut is inside
+a character.
+
 `cargo test -p folio --test it images::` sets each in text.
 
 Run `python3 colr-hostile.py` in this directory to write it again. It needs
@@ -55,7 +58,7 @@ def main():
             "styleName": "Regular",
             "uniqueFontIdentifier": "FolioHostile-Regular",
             "fullName": "Folio Hostile Regular",
-            "psName": "FolioHostile-Regular",
+            "psName": "F" + "\u017c" * 100,
             "version": "Version 1.000",
         }
     )

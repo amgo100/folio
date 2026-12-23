@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-23 00:15:22.880198836 +0000
++++ b/Cargo.toml	2026-12-23 00:32:59.076602267 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,7 +15,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 00:15:22.880289200 +0000
++++ b/FOLIO.md	2026-12-23 00:32:59.076712173 +0000
 @@ -0,0 +1,28 @@
 +# krilla 0.8.2, patched for Folio
 +
@@ -47,7 +47,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-23 00:15:22.881600656 +0000
++++ b/src/graphics/shading_function.rs	2026-12-23 00:32:59.079527088 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -61,7 +61,7 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
          Transform::from_rotate_at(angle, start.x, start.y),
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-23 00:15:22.882186887 +0000
++++ b/src/page.rs	2026-12-23 00:32:59.081197028 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -226,9 +226,57 @@ diff -ruN a/src/page.rs b/src/page.rs
          if let Some(struct_parent) = self.struct_parent {
              page.struct_parents(struct_parent);
          }
+diff -ruN a/src/serialize.rs b/src/serialize.rs
+--- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/serialize.rs	2026-12-23 00:32:59.081426934 +0000
+@@ -242,6 +242,9 @@
+ pub(crate) struct SerializeContext {
+     /// The ref of the page tree.
+     page_tree_ref: Ref,
++    /// Folio: what the document's colour glyphs have painted so far
++    /// (`text::glyph::colr`).
++    pub(crate) colr_work: usize,
+     /// PDF 2.0 namespaces.
+     pub(crate) pdf2_ns: Pdf2Namespaces,
+     /// All global objects, such as PDF fonts, that are populated over time.
+@@ -299,6 +302,7 @@
+             global_objects: GlobalObjects::default(),
+             cur_ref,
+             page_tree_ref,
++            colr_work: 0,
+             page_infos: vec![],
+             location: None,
+             validation_errors: vec![],
+diff -ruN a/src/text/cid.rs b/src/text/cid.rs
+--- a/src/text/cid.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/cid.rs	2026-12-23 00:32:59.081668938 +0000
+@@ -427,7 +427,8 @@
+ 
+     let postscript_name = font.postscript_name().unwrap_or("unknown");
+     let max_len = 127 - REST_LEN;
+-    let trimmed = &postscript_name[..postscript_name.len().min(max_len)];
++    // Folio: cut between characters, not inside one.
++    let trimmed = &postscript_name[..postscript_name.floor_char_boundary(max_len)];
+     let subset_tag = subset_tag(&data);
+ 
+     format!("{subset_tag}+{trimmed}")
+diff -ruN a/src/text/font.rs b/src/text/font.rs
+--- a/src/text/font.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/font.rs	2026-12-23 00:32:59.082070576 +0000
+@@ -279,6 +279,10 @@
+         let weight = FiniteF32::new(font_ref.attributes().weight.value())?;
+         let stretch = FiniteF32::new(font_ref.attributes().stretch.ratio())?;
+         let units_per_em = metrics.units_per_em;
++        // Folio: a font of no units per em has no size that can be written.
++        if units_per_em == 0 {
++            return None;
++        }
+ 
+         let global_bbox = metrics
+             .bounds
 diff -ruN a/src/text/glyph/bitmap.rs b/src/text/glyph/bitmap.rs
 --- a/src/text/glyph/bitmap.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/glyph/bitmap.rs	2026-12-23 00:15:22.882467467 +0000
++++ b/src/text/glyph/bitmap.rs	2026-12-23 00:32:59.082500477 +0000
 @@ -7,6 +7,9 @@
  use crate::text::Font;
  use crate::text::GlyphId;
@@ -253,7 +301,7 @@ diff -ruN a/src/text/glyph/bitmap.rs b/src/text/glyph/bitmap.rs
              // Adapted from vello.
 diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
 --- a/src/text/glyph/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/glyph/colr.rs	2026-12-23 00:15:22.882413718 +0000
++++ b/src/text/glyph/colr.rs	2026-12-23 00:32:59.082185929 +0000
 @@ -1,7 +1,8 @@
  use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode};
  use skrifa::outline::DrawSettings;
@@ -264,19 +312,28 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
  use skrifa::MetadataProvider;
  use tiny_skia_path::{Path, PathBuilder};
  
-@@ -41,6 +42,11 @@
+@@ -41,10 +42,17 @@
      let colr_glyphs = font.font_ref().color_glyphs();
      let colr_glyph = colr_glyphs.get(glyph.to_skrifa())?;
  
 +    // Folio: a glyph of more paints is drawn as its outline.
-+    if !within_max_paints(&font, glyph) {
++    let paints = paints(&font, glyph)?;
++    if surface.sc.colr_work >= MAX_WORK {
 +        return None;
 +    }
 +
      let mut colr_canvas = ColrBuilder::new(font.clone(), context_color);
-     colr_glyph
-         .paint(font.location_ref(), &mut colr_canvas)
-@@ -54,6 +60,152 @@
+-    colr_glyph
+-        .paint(font.location_ref(), &mut colr_canvas)
+-        .ok()?;
++    let painted = colr_glyph.paint(font.location_ref(), &mut colr_canvas);
++    // Folio: each glyph counts toward the document's limit, painted or not.
++    surface.sc.colr_work += paints + colr_canvas.segments;
++    painted.ok()?;
+     let instructions = colr_canvas.finish()?;
+ 
+     surface.push_transform(&Transform::from_scale(1.0, -1.0));
+@@ -54,6 +62,160 @@
      Some(())
  }
  
@@ -293,21 +350,29 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
 +/// counted as often as it is used, since every fill writes its outlines.
 +const MAX_SEGMENTS: usize = 1 << 20;
 +
-+/// Folio: whether painting a glyph visits at most [`MAX_PAINTS`] paints.
-+/// What cannot be read counts as nothing; skrifa refuses the glyph for it.
-+fn within_max_paints(font: &Font, glyph: GlyphId) -> bool {
++/// Folio: the paints and path segments that a document's colour glyphs may
++/// take together, each glyph and colour once however often it is set; the
++/// glyphs after that are drawn as their outlines.
++const MAX_WORK: usize = 1 << 22;
++
++/// Folio: the paints that painting a glyph visits, or `None` when they are
++/// more than [`MAX_PAINTS`]. What cannot be read counts as nothing; skrifa
++/// refuses the glyph for it.
++fn paints(font: &Font, glyph: GlyphId) -> Option<usize> {
 +    let Ok(colr) = font.font_ref().colr() else {
-+        return true;
++        return Some(0);
 +    };
 +    let glyph = glyph.to_skrifa();
 +    let mut left = MAX_PAINTS;
 +    match colr.v1_base_glyph(glyph) {
-+        Ok(Some((paint, _))) => count_paints(&colr, &paint, MAX_DEPTH, &mut left).is_some(),
-+        _ => match colr.v0_base_glyph(glyph) {
-+            Ok(Some(layers)) => layers.len() <= MAX_PAINTS,
-+            _ => true,
-+        },
++        Ok(Some((paint, _))) => count_paints(&colr, &paint, MAX_DEPTH, &mut left)?,
++        _ => {
++            if let Ok(Some(layers)) = colr.v0_base_glyph(glyph) {
++                left = left.checked_sub(layers.len())?;
++            }
++        }
 +    }
++    Some(MAX_PAINTS - left)
 +}
 +
 +/// Folio: takes the paints that `paint` visits from `left`; `None` when
@@ -429,7 +494,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
  // Interpret the glyph bytecode
  fn interpret(instructions: Vec<Instruction>, surface: &mut Surface) {
      for instruction in instructions {
-@@ -174,6 +326,8 @@
+@@ -174,6 +336,8 @@
      layers: Vec<CompositeMode>,
      transforms: Vec<Transform>,
      error: bool,
@@ -438,7 +503,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
  }
  
  /// A bytecode instruction for drawing a COLR glyph.
-@@ -225,6 +379,7 @@
+@@ -225,6 +389,7 @@
              clips: vec![vec![]],
              layers: vec![],
              error: false,
@@ -446,7 +511,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          }
      }
  
-@@ -240,6 +395,15 @@
+@@ -240,6 +405,15 @@
  }
  
  impl ColrBuilder {
@@ -462,7 +527,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
      fn palette_index_to_color(
          &self,
          palette_index: u16,
-@@ -252,7 +416,9 @@
+@@ -252,7 +426,9 @@
                  .cpal()
                  .ok()?
                  .color_records_array()?
@@ -473,7 +538,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
  
              Some((
                  rgb::Color::new(color.red, color.green, color.blue),
-@@ -321,6 +487,11 @@
+@@ -321,6 +497,11 @@
      }
  
      fn push_clip_glyph(&mut self, glyph_id: skrifa::GlyphId) {
@@ -485,7 +550,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          let Some(mut old) = self.clips.last().cloned() else {
              self.error = true;
              return;
-@@ -355,6 +526,11 @@
+@@ -355,6 +536,11 @@
      }
  
      fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
@@ -497,7 +562,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          let Some(mut old) = self.clips.last().cloned() else {
              self.error = true;
              return;
-@@ -387,6 +563,11 @@
+@@ -387,6 +573,11 @@
      }
  
      fn fill(&mut self, brush: Brush<'_>) {
@@ -509,7 +574,7 @@ diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
          if let Some(fill) = match brush {
              Brush::Solid {
                  palette_index,
-@@ -528,7 +709,13 @@
+@@ -528,7 +719,13 @@
              // whole "visible" area with the fill. However, this seems to produce artifacts in
              // Google Chrome when zooming. So instead, what we do is that we apply all clip paths except
              // for the last one, and the last one we use to actually perform the fill.
