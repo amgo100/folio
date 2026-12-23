@@ -335,7 +335,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">kg</m:t>
+                <m:t xml:space="preserve"> kg</m:t>
               </m:r>
             </m:oMath>
             <w:r>
@@ -355,7 +355,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">m/s</m:t>
+                <m:t xml:space="preserve"> m/s</m:t>
               </m:r>
             </m:oMath>
             <w:r>
@@ -375,7 +375,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">kg</m:t>
+                <m:t xml:space="preserve"> kg</m:t>
               </m:r>
             </m:oMath>
             <w:r>
@@ -413,7 +413,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">m/s</m:t>
+                <m:t xml:space="preserve"> m/s</m:t>
               </m:r>
             </m:oMath>
             <w:r>
@@ -550,7 +550,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">kg</m:t>
+                <m:t xml:space="preserve"> kg</m:t>
               </m:r>
             </m:oMath>
             <w:r>
@@ -570,7 +570,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">m/s</m:t>
+                <m:t xml:space="preserve"> m/s</m:t>
               </m:r>
             </m:oMath>
             <w:r>
@@ -590,7 +590,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">m/s</m:t>
+                <m:t xml:space="preserve"> m/s</m:t>
               </m:r>
             </m:oMath>
             <w:r>
@@ -610,7 +610,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <m:t xml:space="preserve">kg m/s</m:t>
+                <m:t xml:space="preserve"> kg m/s</m:t>
               </m:r>
             </m:oMath>
             <w:r>

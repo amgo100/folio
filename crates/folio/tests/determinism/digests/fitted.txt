@@ -1,2 +1,2 @@
-df1ffda96f1e3e4308096476aedbbdb7c0fccae739bbaddbfb70caf559abb5b9  fitted-notes.docx
+1adb8558619f442d98689095e59548b604f987d376075057aa37ba2950dd64cc  fitted-notes.docx
 c18f91450fbbd88ee49b71ceac445c0bbce42066698daf437153750595edfda9  fitted-notes.pdf
