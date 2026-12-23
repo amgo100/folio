@@ -219,6 +219,18 @@ fn an_anchor_at_the_end_of_a_box_is_outside_it() {
     }
 }
 
+/// A table's column is as wide as without the anchor in its cell.
+#[test]
+fn a_column_is_as_wide_as_without_an_anchor() {
+    let sheet = "grid { column-tracks: auto auto; }\nparagraph { justify: false; }\n";
+    let text = |anchor: &str| {
+        format!("#grid[\n  #cell[electro\u{ad}{anchor}magnetic]\n  #cell[{ENGLISH}]\n]\n")
+    };
+    let plain = body(&world("en", sheet, &text("")));
+    let anchored = body(&world("en", sheet, &text("#figure[F][]")));
+    same(&anchored, &plain);
+}
+
 /// A line does not start with a footnote's marker, whatever it follows.
 #[test]
 fn a_marker_stays_with_the_word_before_it() {

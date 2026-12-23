@@ -349,7 +349,10 @@ pub fn measure_paragraph(input: &ParagraphInput<'_>) -> Measures {
     let (mut line, mut lines) = (&breakable.start, 0);
     for candidate in &breakable.candidates {
         let divides = match candidate.kind {
-            BreakKind::Hyphenate => text[..candidate.offset].ends_with('\u{ad}'),
+            BreakKind::Hyphenate => {
+                let end = input.shaped.paragraph.before_anchors(candidate.offset);
+                text[..end].ends_with('\u{ad}')
+            }
             _ => true,
         };
         if divides {
