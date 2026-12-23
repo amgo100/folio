@@ -923,7 +923,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marL="63500" marR="22111"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -1051,7 +1051,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marL="63500" marR="22111"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -1188,7 +1188,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marL="63500" marR="21831"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -1316,7 +1316,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marL="63500" marR="21831"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -1520,7 +1520,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marL="63500" marR="0"/>
                 </a:tc>
                 <a:tc>
                   <a:txBody>
@@ -1610,7 +1610,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marL="63500" marR="0"/>
                 </a:tc>
                 <a:tc>
                   <a:txBody>
@@ -1714,7 +1714,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marL="63500" marR="18542"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -1842,7 +1842,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marL="63500" marR="18542"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>

@@ -1763,7 +1763,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marR="70815"/>
                 </a:tc>
                 <a:tc>
                   <a:txBody>

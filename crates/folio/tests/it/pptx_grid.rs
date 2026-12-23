@@ -456,3 +456,108 @@ fn a_grid_as_shapes_keeps_its_boxes() {
         "{widths:?}"
     );
 }
+
+#[test]
+fn words_that_just_fit_a_table_cell_have_room() {
+    // Automatic columns are as wide as their longest word and the cells'
+    // padding, 10pt a side; PowerPoint's own margins are 7.2pt (#1890).
+    let grid = "#grid(column-tracks: (auto, auto, 1fr))[\n| Temperature | Resistance | x |\n\
+                |---|---|---|\n| thermometer | a | x |\n]";
+    // Each cell's `marL` and `marR`, row by row.
+    let margins = |styles: &str| -> Vec<(i64, i64)> {
+        let (slides, _, _) = build(&world(styles, grid));
+        let table = tables(&slides[0])[0].to_owned();
+        let one = |cell: &str, name: &str| {
+            numbers(cell, &format!("{name}=\""))
+                .first()
+                .copied()
+                .unwrap_or(91_440)
+        };
+        let cells = table.split("<a:tcPr").skip(1);
+        cells
+            .map(|c| &c[..c.find('>').unwrap()])
+            .map(|c| (one(c, "marL"), one(c, "marR")))
+            .collect()
+    };
+    let own = (91_440, 91_440);
+    // Text at the left takes the room at its right alone, all of it in
+    // a header row, which PowerPoint makes bold; a cell with room to spare
+    // keeps PowerPoint's margins.
+    let start = margins("");
+    assert_eq!(start[0], (91_440, 0), "{start:?}");
+    assert_eq!(start[3].0, 91_440, "{start:?}");
+    assert!((1..80_000).contains(&start[3].1), "{start:?}");
+    assert_eq!((start[2], start[4], start[5]), (own, own, own));
+    // Text at the right, at its left; centred text stays in the middle.
+    let end = margins("cell { align: end; }\n");
+    assert_eq!(end[3], (start[3].1, 91_440), "{end:?}");
+    let centred = margins("cell { align: center; }\n");
+    let (left, right) = centred[3];
+    assert_eq!(left, right, "{centred:?}");
+    assert!(
+        (left + right - start[3].1 - 91_440).abs() <= 1,
+        "{centred:?}"
+    );
+
+    // Where the margins have too little, the whole column has the cells'
+    // padding, so that its text stays in line.
+    let small = margins("cell { padding: 4pt; }\n");
+    assert_eq!(small[0], (50_800, 0), "{small:?}");
+    assert_eq!(small[3].0, 50_800, "{small:?}");
+    assert_eq!((small[1].0, small[4].0), (50_800, 50_800), "{small:?}");
+    assert_eq!(small[2], own, "{small:?}");
+}
+
+#[test]
+fn words_that_just_fit_a_cell_as_a_shape_have_room() {
+    let grid = "#grid(column-tracks: (auto, 4.2cm, 4.2cm))[\n\
+                #cell[Temperature]\n#cell[Resistances fall slowly with it]\n\
+                #cell[a—b—c—d—e—f—g—h—i—j—k—l—m—n—o—p—q—r—s—t]\n]";
+    let insets = |styles: &str| {
+        let styles = format!("grid {{ pptx-grid: shapes; hyphenate: false; }}\n{styles}");
+        let (slides, _, _) = build(&world(&styles, grid));
+        let boxes = slides[0].split("<p:sp>").filter(|s| s.contains("txBox"));
+        boxes
+            .map(|s| (numbers(s, "lIns=\"")[0], numbers(s, "rIns=\"")[0]))
+            .collect::<Vec<_>>()
+    };
+    // 10pt a side, as its padding, less what the word lacks.
+    let start = insets("");
+    let (word, wrapped) = (start[0], start[1]);
+    assert_eq!(word.0, 127_000, "{start:?}");
+    assert!((25_400..80_000).contains(&word.1), "{start:?}");
+    // A word alone on a line of wrapped text, too.
+    assert_eq!(wrapped.0, 127_000, "{start:?}");
+    assert!(wrapped.1 < 127_000, "{start:?}");
+    // Lines without spaces that may break inside need none.
+    assert_eq!(start[2], (127_000, 127_000), "{start:?}");
+    let centred = insets("cell { align: center; }\n");
+    assert_eq!(centred[0].0, centred[0].1, "{centred:?}");
+    let end = insets("cell { align: end; }\n");
+    assert_eq!(end[0], (word.1, word.0), "{end:?}");
+}
+
+#[test]
+fn a_tight_last_column_keeps_the_room_beside_it() {
+    // Tracks that leave 8pt of the body's 864pt free, under the grid's own
+    // rules: the last column's text ends 10pt from the table's end, with
+    // its padding (#1890).
+    let styles = "cell { background: none; padding: 2pt; align: end; }\n\
+                  grid { hyphenate: false; }\n";
+    let grid = "#grid(column-tracks: (716pt, 140pt))[\n| a | Representations |\n]";
+    let (slides, _, _) = build(&world(styles, grid));
+    let right = numbers(tables(&slides[0])[0], "marR=\"");
+    let last = *right.last().unwrap();
+    assert!((last - 127_000).abs() <= 1_300, "{right:?}");
+}
+
+#[test]
+fn every_paragraph_of_a_cell_counts() {
+    // Text around a list is several paragraphs of one cell.
+    let grid = "#grid(column-tracks: (auto, 1fr))[\n\
+                #cell[\nHi\n- b\nTemperature\n]\n#cell[x]\n]";
+    let (slides, _, _) = build(&world("", grid));
+    let right = numbers(tables(&slides[0])[0], "marR=\"");
+    assert_eq!(right.len(), 1, "{right:?}");
+    assert!(right[0] < 80_000, "{right:?}");
+}

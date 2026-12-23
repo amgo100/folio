@@ -2154,7 +2154,7 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="114350" lIns="114350" rIns="114350" rtlCol="0" tIns="218184" wrap="square">
+            <a:bodyPr bIns="114350" lIns="114350" rIns="0" rtlCol="0" tIns="218184" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle>
@@ -3493,7 +3493,7 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="57150" lIns="114300" rIns="114300" rtlCol="0" tIns="160984" wrap="square">
+            <a:bodyPr bIns="57150" lIns="114300" rIns="0" rtlCol="0" tIns="160984" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle>
@@ -4639,7 +4639,7 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="63500" lIns="114300" rIns="114300" rtlCol="0" tIns="160983" wrap="square">
+            <a:bodyPr bIns="63500" lIns="114300" rIns="0" rtlCol="0" tIns="160983" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle>

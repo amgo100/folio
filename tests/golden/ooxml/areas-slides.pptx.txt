@@ -1987,7 +1987,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marR="0"/>
                 </a:tc>
                 <a:tc>
                   <a:txBody>
