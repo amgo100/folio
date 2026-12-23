@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 720.00 × 405.00, 9 page(s)
+master 720.00 × 405.00, 10 page(s)
 page 1 720.00 × 405.00, 4 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 62.20..285.13
     box (0.00, 30.24) 648.00 × 260.92 main.fol:1:2 baselines 31.96..254.89
@@ -32,140 +32,158 @@ page 2 720.00 × 405.00, 4 line(s)
               text (264.31, 24.50) SourceSerif4-Regular 18.00 w 119.38 16 glyph(s) "A series circuit"
           box (0.00, 269.11) 648.00 × 30.53 main.fol:16:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 302.83 35 glyph(s) "The same current flows through both."
-page 3 720.00 × 405.00, 4 line(s)
+page 3 720.00 × 405.00, 3 line(s)
+  box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..249.83
+    box (0.00, 0.00) 648.00 × 255.86 main.fol:1:2 baselines 26.11..249.83
+      box (0.00, 0.00) 648.00 × 255.86 main.fol:19:2 baselines 26.11..249.83
+        box (0.00, 0.00) 648.00 × 255.86 main.fol:20:1 baselines 26.11..249.83
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:20:1 baselines 26.11..26.11 keep penalty 10000
+            text (0.00, 26.11) SourceSerif4-Bold 25.20 w 273.29 25 glyph(s) "A picture at its own size"
+          box (0.00, 53.00) 648.00 × 107.73 main.fol:22:2 baselines 95.85..95.85
+            box (0.00, 5.85) 180.00 × 90.00 main.fol:22:2
+              image (0.00, 0.00) 180.00 × 90.00 PNG 5ec2ff3884fea4d9 main.fol:22:2
+            text (180.00, 95.85) SourceSerif4-Regular 18.00 w 184.27 25 glyph(s) " It is a transverse wave."
+          box (0.00, 169.73) 648.00 × 86.13 main.fol:24:1 baselines 80.10..80.10
+            box (27.00, 0.00) 621.00 × 86.13 main.fol:24:1 baselines 80.10..80.10
+              box (27.00, 0.00) 594.00 × 86.13 main.fol:24:4 baselines 80.10..80.10
+                text (-27.00, 80.10) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                box (0.00, 5.85) 148.50 × 74.25 main.fol:24:4
+                  image (0.00, 0.00) 148.50 × 74.25 SVG 9152bac75d928406 main.fol:24:4
+                text (148.50, 80.10) SourceSerif4-Regular 18.00 w 160.09 24 glyph(s) " It is a series circuit."
+page 4 720.00 × 405.00, 4 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..249.04
     box (0.00, 0.00) 648.00 × 255.07 main.fol:1:2 baselines 26.11..249.04
-      box (0.00, 0.00) 648.00 × 255.07 main.fol:19:2 baselines 26.11..249.04
-        box (0.00, 0.00) 648.00 × 255.07 main.fol:20:1 baselines 26.11..249.04
-          box (0.00, 0.00) 648.00 × 40.40 main.fol:20:1 baselines 26.11..26.11 keep penalty 10000
+      box (0.00, 0.00) 648.00 × 255.07 main.fol:27:2 baselines 26.11..249.04
+        box (0.00, 0.00) 648.00 × 255.07 main.fol:28:1 baselines 26.11..249.04
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:28:1 baselines 26.11..26.11 keep penalty 10000
             text (0.00, 26.11) SourceSerif4-Bold 25.20 w 381.93 32 glyph(s) "The same wave in its placeholder"
-          box (0.00, 58.40) 648.00 × 148.15 main.fol:22:2 baselines 90.89..136.27
-            box (0.00, 0.00) 648.00 × 102.77 main.fol:22:10 baselines 90.89..90.89
-              box (86.13, 5.85) 170.08 × 85.04 main.fol:22:10
-                image (0.00, 0.00) 170.08 × 85.04 PNG 5ec2ff3884fea4d9 main.fol:22:10
+          box (0.00, 58.40) 648.00 × 148.15 main.fol:30:2 baselines 90.89..136.27
+            box (0.00, 0.00) 648.00 × 102.77 main.fol:30:10 baselines 90.89..90.89
+              box (86.13, 5.85) 170.08 × 85.04 main.fol:30:10
+                image (0.00, 0.00) 170.08 × 85.04 PNG 5ec2ff3884fea4d9 main.fol:30:10
               text (256.21, 90.89) SourceSerif4-Regular 18.00 w 305.66 40 glyph(s) " The amplitude is the height of a crest."
-            box (0.00, 111.77) 648.00 × 36.38 main.fol:22:2 baselines 24.50..24.50
+            box (0.00, 111.77) 648.00 × 36.38 main.fol:30:2 baselines 24.50..24.50
               text (208.67, 24.50) SourceSerif4-Regular 18.00 w 230.65 26 glyph(s) "Displacement and amplitude"
-          box (0.00, 224.55) 648.00 × 30.53 main.fol:24:1 baselines 24.50..24.50
+          box (0.00, 224.55) 648.00 × 30.53 main.fol:32:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 304.52 37 glyph(s) "It does not depend on the wavelength."
-page 4 720.00 × 405.00, 6 line(s)
+page 5 720.00 × 405.00, 6 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..293.06
     box (0.00, 0.00) 648.00 × 310.24 main.fol:1:2 baselines 26.11..293.06
-      box (0.00, 0.00) 648.00 × 310.24 main.fol:27:2 baselines 26.11..293.06
-        box (0.00, 0.00) 648.00 × 310.24 main.fol:28:1 baselines 26.11..293.06
-          box (0.00, 0.00) 648.00 × 40.40 main.fol:28:1 baselines 26.11..26.11 keep penalty 10000
+      box (0.00, 0.00) 648.00 × 310.24 main.fol:35:2 baselines 26.11..293.06
+        box (0.00, 0.00) 648.00 × 310.24 main.fol:36:1 baselines 26.11..293.06
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:36:1 baselines 26.11..26.11 keep penalty 10000
             text (0.00, 26.11) SourceSerif4-Bold 25.20 w 256.49 20 glyph(s) "What the graph shows"
-          box (0.00, 58.40) 648.00 × 251.85 main.fol:30:2 baselines 24.50..234.67
-            box (0.00, 0.00) 648.00 × 36.38 main.fol:31:1 baselines 24.50..24.50
+          box (0.00, 58.40) 648.00 × 251.85 main.fol:38:2 baselines 24.50..234.67
+            box (0.00, 0.00) 648.00 × 36.38 main.fol:39:1 baselines 24.50..24.50
               text (244.55, 24.50) SourceSerif4-Regular 18.00 w 158.90 19 glyph(s) "Read from the axes:"
-            box (0.00, 45.38) 648.00 × 50.73 main.fol:33:2 baselines 41.28..41.28
-              box (288.57, 5.85) 70.87 × 35.43 main.fol:33:2
-                image (0.00, 0.00) 70.87 × 35.43 PNG 5ec2ff3884fea4d9 main.fol:33:2
-            box (0.00, 105.11) 648.00 × 36.38 main.fol:35:1 baselines 24.50..24.50
-              box (27.00, 0.00) 621.00 × 36.38 main.fol:35:1 baselines 24.50..24.50
-                box (27.00, 0.00) 594.00 × 36.38 main.fol:35:3 baselines 24.50..24.50
+            box (0.00, 45.38) 648.00 × 50.73 main.fol:41:2 baselines 41.28..41.28
+              box (288.57, 5.85) 70.87 × 35.43 main.fol:41:2
+                image (0.00, 0.00) 70.87 × 35.43 PNG 5ec2ff3884fea4d9 main.fol:41:2
+            box (0.00, 105.11) 648.00 × 36.38 main.fol:43:1 baselines 24.50..24.50
+              box (27.00, 0.00) 621.00 × 36.38 main.fol:43:1 baselines 24.50..24.50
+                box (27.00, 0.00) 594.00 × 36.38 main.fol:43:3 baselines 24.50..24.50
                   text (201.92, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
                   text (228.92, 24.50) SourceSerif4-Regular 18.00 w 125.68 15 glyph(s) "the wavelength "
-                  box (354.59, 12.01) 10.49 × 12.73 main.fol:35:18
+                  box (354.59, 12.01) 10.49 × 12.73 main.fol:43:18
                     text (0.00, 12.49) NewCMMath-Regular 18.00 w 10.49 1 glyph(s) "𝜆"
-            box (0.00, 159.49) 648.00 × 92.36 main.fol:37:2 baselines 29.80..75.18
-              shape (0.00, 0.00) M(0.00, 0.40) L(648.00, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:37:2
-              shape (0.00, 0.00) M(0.00, 91.96) L(648.00, 91.96) stroke #000000ff 0.80 Butt Miter main.fol:37:2
-              box (0.00, 0.80) 102.49 × 45.38 main.fol:38:2 baselines 29.00..29.00
-                box (9.00, 4.50) 84.49 × 36.38 main.fol:38:7 baselines 24.50..24.50
+            box (0.00, 159.49) 648.00 × 92.36 main.fol:45:2 baselines 29.80..75.18
+              shape (0.00, 0.00) M(0.00, 0.40) L(648.00, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:45:2
+              shape (0.00, 0.00) M(0.00, 91.96) L(648.00, 91.96) stroke #000000ff 0.80 Butt Miter main.fol:45:2
+              box (0.00, 0.80) 102.49 × 45.38 main.fol:46:2 baselines 29.00..29.00
+                box (9.00, 4.50) 84.49 × 36.38 main.fol:46:7 baselines 24.50..24.50
                   text (0.00, 24.50) SourceSerif4-Regular 18.00 w 84.49 9 glyph(s) "Amplitude"
-              box (0.00, 46.18) 102.49 × 45.38 main.fol:38:19 baselines 29.00..29.00
-                box (9.00, 4.50) 84.49 × 36.38 main.fol:38:24 baselines 24.50..24.50
+              box (0.00, 46.18) 102.49 × 45.38 main.fol:46:19 baselines 29.00..29.00
+                box (9.00, 4.50) 84.49 × 36.38 main.fol:46:24 baselines 24.50..24.50
                   text (15.95, 24.50) SourceSerif4-Regular 18.00 w 52.60 6 glyph(s) "1.5 cm"
-page 5 720.00 × 405.00, 1 line(s)
+page 6 720.00 × 405.00, 1 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 18.65..18.65
     box (0.00, 0.00) 648.00 × 24.68 main.fol:1:2 baselines 18.65..18.65
-      box (0.00, 0.00) 648.00 × 24.68 main.fol:27:2 baselines 18.65..18.65
-        box (0.00, 0.00) 648.00 × 24.68 main.fol:28:1 baselines 18.65..18.65
-          box (0.00, 0.00) 648.00 × 24.68 main.fol:30:2 baselines 18.65..18.65
-            box (0.00, 0.00) 648.00 × 24.68 main.fol:30:2 baselines 18.65..18.65
+      box (0.00, 0.00) 648.00 × 24.68 main.fol:35:2 baselines 18.65..18.65
+        box (0.00, 0.00) 648.00 × 24.68 main.fol:36:1 baselines 18.65..18.65
+          box (0.00, 0.00) 648.00 × 24.68 main.fol:38:2 baselines 18.65..18.65
+            box (0.00, 0.00) 648.00 × 24.68 main.fol:38:2 baselines 18.65..18.65
               text (270.58, 18.65) SourceSerif4-Regular 18.00 w 106.83 12 glyph(s) "Two readings"
-page 6 720.00 × 405.00, 4 line(s)
+page 7 720.00 × 405.00, 4 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..238.47
     box (0.00, 0.00) 648.00 × 244.50 main.fol:1:2 baselines 26.11..238.47
-      box (0.00, 0.00) 648.00 × 244.50 main.fol:43:2 baselines 26.11..238.47
-        box (0.00, 0.00) 648.00 × 244.50 main.fol:44:1 baselines 26.11..238.47
-          box (0.00, 0.00) 648.00 × 40.40 main.fol:44:1 baselines 26.11..26.11 keep penalty 10000
+      box (0.00, 0.00) 648.00 × 244.50 main.fol:51:2 baselines 26.11..238.47
+        box (0.00, 0.00) 648.00 × 244.50 main.fol:52:1 baselines 26.11..238.47
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:52:1 baselines 26.11..26.11 keep penalty 10000
             text (0.00, 26.11) SourceSerif4-Bold 25.20 w 205.33 18 glyph(s) "One step at a time"
-          box (0.00, 53.00) 648.00 × 36.38 main.fol:46:1 baselines 24.50..24.50
+          box (0.00, 53.00) 648.00 × 36.38 main.fol:54:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 206.51 28 glyph(s) "First, describe the circuit."
-          box (0.00, 98.38) 648.00 × 0.00 main.fol:48:2
-          box (0.00, 116.38) 648.00 × 128.12 main.fol:50:2 baselines 76.72..122.09
-            box (0.00, 0.00) 648.00 × 88.60 main.fol:50:10 baselines 76.72..76.72
-              box (98.65, 5.85) 141.73 × 70.87 main.fol:50:10
-                image (0.00, 0.00) 141.73 × 70.87 SVG 9152bac75d928406 main.fol:50:10
+          box (0.00, 98.38) 648.00 × 0.00 main.fol:56:2
+          box (0.00, 116.38) 648.00 × 128.12 main.fol:58:2 baselines 76.72..122.09
+            box (0.00, 0.00) 648.00 × 88.60 main.fol:58:10 baselines 76.72..76.72
+              box (98.65, 5.85) 141.73 × 70.87 main.fol:58:10
+                image (0.00, 0.00) 141.73 × 70.87 SVG 9152bac75d928406 main.fol:58:10
               text (240.38, 76.72) SourceSerif4-Regular 18.00 w 308.97 39 glyph(s) " Current is the same all the way round."
-            box (0.00, 97.60) 648.00 × 30.53 main.fol:50:2 baselines 24.50..24.50
+            box (0.00, 97.60) 648.00 × 30.53 main.fol:58:2 baselines 24.50..24.50
               text (256.64, 24.50) SourceSerif4-Regular 18.00 w 134.71 17 glyph(s) "The circuit again"
-page 7 720.00 × 405.00, 7 line(s)
+page 8 720.00 × 405.00, 7 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..336.47
     box (0.00, 0.00) 648.00 × 342.50 main.fol:1:2 baselines 26.11..336.47
-      box (0.00, 0.00) 648.00 × 342.50 main.fol:53:2 baselines 26.11..336.47
-        box (0.00, 0.00) 648.00 × 342.50 main.fol:54:1 baselines 26.11..336.47
-          box (0.00, 0.00) 648.00 × 40.40 main.fol:54:1 baselines 26.11..26.11 keep penalty 10000
+      box (0.00, 0.00) 648.00 × 342.50 main.fol:61:2 baselines 26.11..336.47
+        box (0.00, 0.00) 648.00 × 342.50 main.fol:62:1 baselines 26.11..336.47
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:62:1 baselines 26.11..26.11 keep penalty 10000
             text (0.00, 26.11) SourceSerif4-Bold 25.20 w 238.22 18 glyph(s) "Between paragraphs"
-          box (0.00, 53.00) 648.00 × 36.38 main.fol:56:1 baselines 24.50..24.50
+          box (0.00, 53.00) 648.00 × 36.38 main.fol:64:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 139.18 17 glyph(s) "Look at the wave:"
-          box (0.00, 98.38) 648.00 × 57.82 main.fol:58:2 baselines 48.37..48.37
-            box (0.00, 5.85) 85.04 × 42.52 main.fol:58:2
-              image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:58:2
-          box (0.00, 165.20) 648.00 × 36.38 main.fol:60:1 baselines 24.50..24.50
+          box (0.00, 98.38) 648.00 × 57.82 main.fol:66:2 baselines 48.37..48.37
+            box (0.00, 5.85) 85.04 × 42.52 main.fol:66:2
+              image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:66:2
+          box (0.00, 165.20) 648.00 × 36.38 main.fol:68:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 139.27 18 glyph(s) "Its shape repeats."
-          box (0.00, 210.57) 648.00 × 131.93 main.fol:62:1 baselines 24.50..125.90
-            box (27.00, 0.00) 621.00 × 97.80 main.fol:62:1 baselines 24.50..88.35
-              box (27.00, 0.00) 594.00 × 36.38 main.fol:62:3 baselines 24.50..24.50
+          box (0.00, 210.57) 648.00 × 131.93 main.fol:70:1 baselines 24.50..125.90
+            box (27.00, 0.00) 621.00 × 97.80 main.fol:70:1 baselines 24.50..88.35
+              box (27.00, 0.00) 594.00 × 36.38 main.fol:70:3 baselines 24.50..24.50
                 text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
                 text (0.00, 24.50) SourceSerif4-Regular 18.00 w 141.12 17 glyph(s) "a transverse wave"
-              box (27.00, 39.98) 594.00 × 57.82 main.fol:64:4 baselines 48.37..48.37
-                box (0.00, 5.85) 85.04 × 42.52 main.fol:64:4
-                  image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:64:4
-            box (27.00, 101.40) 621.00 × 30.53 main.fol:66:1 baselines 24.50..24.50
-              box (27.00, 0.00) 594.00 × 30.53 main.fol:66:3 baselines 24.50..24.50
+              box (27.00, 39.98) 594.00 × 57.82 main.fol:72:4 baselines 48.37..48.37
+                box (0.00, 5.85) 85.04 × 42.52 main.fol:72:4
+                  image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:72:4
+            box (27.00, 101.40) 621.00 × 30.53 main.fol:74:1 baselines 24.50..24.50
+              box (27.00, 0.00) 594.00 × 30.53 main.fol:74:3 baselines 24.50..24.50
                 text (-27.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
                 text (0.00, 24.50) SourceSerif4-Regular 18.00 w 155.74 19 glyph(s) "a longitudinal wave"
-page 8 720.00 × 405.00, 5 line(s)
+page 9 720.00 × 405.00, 5 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..267.25
     box (0.00, 0.00) 648.00 × 273.28 main.fol:1:2 baselines 26.11..267.25
-      box (0.00, 0.00) 648.00 × 273.28 main.fol:69:2 baselines 26.11..267.25
-        box (0.00, 0.00) 648.00 × 273.28 main.fol:70:1 baselines 26.11..267.25
-          box (0.00, 0.00) 648.00 × 40.40 main.fol:70:1 baselines 26.11..26.11 keep penalty 10000
+      box (0.00, 0.00) 648.00 × 273.28 main.fol:77:2 baselines 26.11..267.25
+        box (0.00, 0.00) 648.00 × 273.28 main.fol:78:1 baselines 26.11..267.25
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:78:1 baselines 26.11..26.11 keep penalty 10000
             text (0.00, 26.11) SourceSerif4-Bold 25.20 w 352.67 28 glyph(s) "A caption between paragraphs"
-          box (0.00, 53.00) 648.00 × 36.38 main.fol:72:1 baselines 24.50..24.50
+          box (0.00, 53.00) 648.00 × 36.38 main.fol:80:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 219.22 28 glyph(s) "The wave starts at a trough:"
-          box (0.00, 107.38) 648.00 × 117.37 main.fol:74:2 baselines 62.54..105.49
-            box (0.00, 0.00) 648.00 × 71.99 main.fol:74:10 baselines 62.54..62.54
-              box (267.31, 5.85) 113.39 × 56.69 main.fol:74:10
-                image (0.00, 0.00) 113.39 × 56.69 PNG 5ec2ff3884fea4d9 main.fol:74:10
-            box (0.00, 80.99) 648.00 × 36.38 main.fol:74:2 baselines 24.50..24.50
+          box (0.00, 107.38) 648.00 × 117.37 main.fol:82:2 baselines 62.54..105.49
+            box (0.00, 0.00) 648.00 × 71.99 main.fol:82:10 baselines 62.54..62.54
+              box (267.31, 5.85) 113.39 × 56.69 main.fol:82:10
+                image (0.00, 0.00) 113.39 × 56.69 PNG 5ec2ff3884fea4d9 main.fol:82:10
+            box (0.00, 80.99) 648.00 × 36.38 main.fol:82:2 baselines 24.50..24.50
               text (233.63, 24.50) SourceSerif4-Regular 18.00 w 180.74 22 glyph(s) "Three halves of a wave"
-          box (0.00, 242.75) 648.00 × 30.53 main.fol:76:1 baselines 24.50..24.50
+          box (0.00, 242.75) 648.00 × 30.53 main.fol:84:1 baselines 24.50..24.50
             text (0.00, 24.50) SourceSerif4-Regular 18.00 w 134.37 17 glyph(s) "Count the crests."
-page 9 720.00 × 405.00, 6 line(s)
+page 10 720.00 × 405.00, 6 line(s)
   box (36.00, 20.25) 648.00 × 352.35 main.fol:1:2 baselines 26.11..260.07
     box (0.00, 0.00) 648.00 × 266.10 main.fol:1:2 baselines 26.11..260.07
-      box (0.00, 0.00) 648.00 × 266.10 main.fol:79:2 baselines 26.11..260.07
-        box (0.00, 0.00) 648.00 × 266.10 main.fol:80:1 baselines 26.11..260.07
-          box (0.00, 0.00) 648.00 × 40.40 main.fol:80:1 baselines 26.11..26.11 keep penalty 10000
+      box (0.00, 0.00) 648.00 × 266.10 main.fol:87:2 baselines 26.11..260.07
+        box (0.00, 0.00) 648.00 × 266.10 main.fol:88:1 baselines 26.11..260.07
+          box (0.00, 0.00) 648.00 × 40.40 main.fol:88:1 baselines 26.11..26.11 keep penalty 10000
             text (0.00, 26.11) SourceSerif4-Bold 25.20 w 208.25 19 glyph(s) "Pictures in a table"
-          box (0.00, 58.40) 648.00 × 207.70 main.fol:82:2 baselines 29.80..201.67
-            box (0.00, 0.00) 648.00 × 159.18 main.fol:83:2 baselines 29.80..29.80
-              shape (0.00, 0.00) M(0.00, 0.40) L(648.00, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:83:2
-              shape (0.00, 0.00) M(0.00, 158.78) L(648.00, 158.78) stroke #000000ff 0.80 Butt Miter main.fol:83:2
-              box (0.00, 0.80) 324.00 × 157.58 main.fol:84:2 baselines 29.00..141.20
-                box (9.00, 4.50) 306.00 × 36.38 main.fol:85:1 baselines 24.50..24.50
+          box (0.00, 58.40) 648.00 × 207.70 main.fol:90:2 baselines 29.80..201.67
+            box (0.00, 0.00) 648.00 × 159.18 main.fol:91:2 baselines 29.80..29.80
+              shape (0.00, 0.00) M(0.00, 0.40) L(648.00, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:91:2
+              shape (0.00, 0.00) M(0.00, 158.78) L(648.00, 158.78) stroke #000000ff 0.80 Butt Miter main.fol:91:2
+              box (0.00, 0.80) 324.00 × 157.58 main.fol:92:2 baselines 29.00..141.20
+                box (9.00, 4.50) 306.00 × 36.38 main.fol:93:1 baselines 24.50..24.50
                   text (102.11, 24.50) SourceSerif4-Regular 18.00 w 101.79 12 glyph(s) "Along a rope"
-                box (9.00, 49.88) 306.00 × 57.82 main.fol:87:2 baselines 48.37..48.37
-                  box (110.48, 5.85) 85.04 × 42.52 main.fol:87:2
-                    image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:87:2
-                box (9.00, 116.70) 306.00 × 36.38 main.fol:89:1 baselines 24.50..24.50
+                box (9.00, 49.88) 306.00 × 57.82 main.fol:95:2 baselines 48.37..48.37
+                  box (110.48, 5.85) 85.04 × 42.52 main.fol:95:2
+                    image (0.00, 0.00) 85.04 × 42.52 PNG 5ec2ff3884fea4d9 main.fol:95:2
+                box (9.00, 116.70) 306.00 × 36.38 main.fol:97:1 baselines 24.50..24.50
                   text (100.10, 24.50) SourceSerif4-Regular 18.00 w 105.80 14 glyph(s) "is transverse."
-              box (324.00, 0.80) 324.00 × 157.58 main.fol:91:2 baselines 29.00..29.00
-                box (9.00, 4.50) 306.00 × 36.38 main.fol:91:7 baselines 24.50..24.50
+              box (324.00, 0.80) 324.00 × 157.58 main.fol:99:2 baselines 29.00..29.00
+                box (9.00, 4.50) 306.00 × 36.38 main.fol:99:7 baselines 24.50..24.50
                   text (41.85, 24.50) SourceSerif4-Regular 18.00 w 222.30 29 glyph(s) "Sound in air is longitudinal."
-            box (0.00, 177.18) 648.00 × 30.53 main.fol:82:2 baselines 24.50..24.50
+            box (0.00, 177.18) 648.00 × 30.53 main.fol:90:2 baselines 24.50..24.50
               text (250.71, 24.50) SourceSerif4-Regular 18.00 w 146.57 17 glyph(s) "Two kinds of wave"
