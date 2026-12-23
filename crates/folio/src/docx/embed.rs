@@ -219,6 +219,7 @@ pub(crate) fn furniture(docx: &Docx) -> Vec<Extra> {
 pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Vec<OfficeFont> {
     let mut gathered = Gathered::new(db, build);
     gathered.build(db, build, Scope::All);
+    gathered.settle();
     for extra in extra {
         gathered.extra(extra);
     }
@@ -265,6 +266,7 @@ pub(crate) fn deck_fonts<'e>(
     for (sample, blocks) in &samples {
         gathered.build(db, build.with_sample(db, *sample), Scope::Blocks(blocks));
     }
+    gathered.settle();
     for extra in stepped {
         gathered.extra(extra);
     }
@@ -285,6 +287,19 @@ enum Scope<'a> {
     Blocks(&'a HashSet<folio_component::Location>),
 }
 
+/// The variant Office knows of a text's look: bold or not, italic or not.
+fn office_variant(extra: &Extra) -> folio_fonts::FontVariant {
+    folio_fonts::FontVariant {
+        weight: if extra.bold { 700 } else { 400 },
+        style: if extra.italic {
+            folio_fonts::FontStyle::Italic
+        } else {
+            folio_fonts::FontStyle::Normal
+        },
+        ..folio_fonts::FontVariant::NORMAL
+    }
+}
+
 /// The faces of the families of a build's text, gathered.
 struct Gathered<'a> {
     fonts: &'a folio_core::fonts::Fonts,
@@ -292,6 +307,9 @@ struct Gathered<'a> {
     /// Where text beside the body's paragraphs is first met: the
     /// document's root.
     root: Span,
+    /// The text of formulas written as text, added once the text stage's
+    /// own faces are known ([`Self::settle`]).
+    formulas: Vec<Extra>,
 }
 
 impl<'a> Gathered<'a> {
@@ -301,6 +319,7 @@ impl<'a> Gathered<'a> {
             families: Vec::new(),
             root: folio_core::pipeline::step_styled(db, build)
                 .map_or(Span::detached(), |s| s.root.span),
+            formulas: Vec::new(),
         }
     }
 
@@ -458,7 +477,7 @@ impl<'a> Gathered<'a> {
                 continue;
             };
             let look = crate::pptx::run_style(props, &info.style);
-            self.written(&Extra {
+            self.formulas.push(Extra {
                 family,
                 bold: look.bold == Some(true),
                 italic: reading || look.italic == Some(true),
@@ -470,15 +489,7 @@ impl<'a> Gathered<'a> {
 
     fn extra(&mut self, extra: &Extra) {
         let index = self.family(&extra.family);
-        let variant = folio_fonts::FontVariant {
-            weight: if extra.bold { 700 } else { 400 },
-            style: if extra.italic {
-                folio_fonts::FontStyle::Italic
-            } else {
-                folio_fonts::FontStyle::Normal
-            },
-            ..folio_fonts::FontVariant::NORMAL
-        };
+        let variant = office_variant(extra);
         let Some(face) = self.fonts.select(&extra.family, variant) else {
             return;
         };
@@ -493,9 +504,18 @@ impl<'a> Gathered<'a> {
         }
     }
 
+    /// Adds the text of formulas written as text, after every build's own
+    /// text, whose faces it takes.
+    fn settle(&mut self) {
+        for formula in std::mem::take(&mut self.formulas) {
+            self.written(&formula);
+        }
+    }
+
     /// Text as a writer sets it, which says only whether it is bold and
     /// italic: in the face the text stage set such text of its family in,
-    /// a medium one included, else in the one the family has for it.
+    /// a medium one included, else in the one the family has for it, where
+    /// that has any of it: text set by fallback needs none.
     fn written(&mut self, extra: &Extra) {
         let style = OfficeStyle::of(if extra.bold { 700 } else { 400 }, extra.italic);
         let index = self.family(&extra.family);
@@ -509,7 +529,17 @@ impl<'a> Gathered<'a> {
         });
         match set {
             Some((_, set, _)) => set.extend(extra.text.chars()),
-            None => self.extra(extra),
+            None => {
+                let variant = office_variant(extra);
+                let face = fonts.select(&extra.family, variant);
+                let has = face.and_then(|f| fonts.faces()[f].font()).is_some_and(|f| {
+                    let mut chars = extra.text.chars().filter(|c| !c.is_whitespace());
+                    chars.any(|c| f.has_char(c))
+                });
+                if has {
+                    self.extra(extra);
+                }
+            }
         }
     }
 

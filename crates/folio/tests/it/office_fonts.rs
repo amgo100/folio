@@ -925,3 +925,66 @@ fn a_quantity_alone_in_its_face_embeds_it() {
         }
     }
 }
+
+/// #1897: a quantity in a family's medium weight takes the medium face the
+/// text around it is set in, also where it comes first: the regular face,
+/// which forbids embedding here, is not asked for.
+#[test]
+fn a_quantity_takes_the_face_of_the_text_around_it() {
+    for target in [Target::Docx, Target::Pptx] {
+        let mut world = restricted_world(true);
+        let mut medium = renamed_stix(0);
+        let tables = usize::from(u16::from_be_bytes([medium[4], medium[5]]));
+        let os2 = (0..tables)
+            .map(|i| 12 + 16 * i)
+            .find(|at| &medium[*at..at + 4] == b"OS/2")
+            .map(|at| u32::from_be_bytes(medium[at + 8..at + 12].try_into().unwrap()) as usize)
+            .unwrap();
+        medium[os2 + 4..os2 + 6].copy_from_slice(&500u16.to_be_bytes());
+        world.set_fonts(
+            [
+                ("fonts/XTIX-Regular.ttf", renamed_stix(0x0002)),
+                ("fonts/XTIX-Medium.ttf", medium),
+            ]
+            .map(|(path, data)| {
+                folio::FontFile::new(folio::FontOrigin::Project(path.into()), data)
+            }),
+        );
+        world
+            .set_source(
+                "main.fsty",
+                "doc { font: \"XTIX Two Text\"; font-weight: 500; }\n",
+            )
+            .unwrap();
+        world
+            .set_source("main.fol", "#qty(5, \"kg\")\n\nA mass.\n")
+            .unwrap();
+        let (bytes, messages) = compile(&world, target);
+        let messages = font_messages(messages);
+        assert!(messages.is_empty(), "{target:?}: {messages:?}");
+        let faces = embedded_faces(&bytes, target);
+        assert_eq!(faces.len(), 1, "{target:?}");
+        assert!("5kgAs".chars().all(|c| faces[0].has_char(c)), "{target:?}");
+    }
+}
+
+/// #1897: text set by fallback asks for no face of the family its run
+/// names, so one that forbids embedding is not refused for it.
+#[test]
+fn text_set_by_fallback_needs_no_face_of_the_first_family() {
+    let mut world = restricted_world(true);
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             emph { font: \"XTIX Two Text\", \"STIX Two Math\"; font-style: normal; }\n",
+        )
+        .unwrap();
+    // A sign STIX Two Text lacks.
+    world
+        .set_source("main.fol", "A sign _\u{2a0c}_.\n")
+        .unwrap();
+    let (_, messages) = compile(&world, Target::Pptx);
+    let messages = font_messages(messages);
+    assert!(messages.is_empty(), "{messages:?}");
+}
