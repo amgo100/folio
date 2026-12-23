@@ -767,6 +767,28 @@ fn normal_is_not_framed_by_most_paragraphs() {
     assert!(framed.contains("<w:pBdr>"), "{framed}");
 }
 
+/// A template's rule is as wide as the text around it: in padding, and in a
+/// frame's side.
+#[test]
+fn a_rule_is_as_wide_as_the_text_around_it() {
+    for style in [
+        "padding-start: 40pt; padding-end: 30pt;",
+        "border-left: 1pt solid #000000; padding: 0pt 30pt 0pt 39pt;",
+    ] {
+        let (document, ..) = compile(&world(
+            &format!("note {{ {style} }}\nrender note {{ body: slot(a) rule(0.4pt) slot(b); }}\n"),
+            "#element note() { kind: block\n body: slots(a: blocks, b: blocks) }\n\n\
+             #note[#a[Above.] #b[Below.]]\n",
+        ));
+        let blocks = top_level(&document);
+        let rule = (blocks.iter())
+            .find(|b| text(b).is_empty() && b.contains("<w:bottom "))
+            .unwrap_or_else(|| panic!("no rule: {blocks:#?}"));
+        let indent = r#"<w:ind w:left="800" w:right="600"/>"#;
+        assert!(rule.contains(indent), "{rule}");
+    }
+}
+
 /// A rule in a box framed on every side does not take the frame, which
 /// Word would draw as boxes of their own; a header-and-body element whose
 /// header is hidden is framed as a block.
