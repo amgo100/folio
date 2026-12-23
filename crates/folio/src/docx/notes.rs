@@ -1853,7 +1853,7 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<(usize, bool)>], docx: &Docx) -> N
         let spacing = |f: &ParagraphFormat| {
             (f.line_exact.is_some() || f.line.is_some()).then_some((f.line_exact, f.line))
         };
-        let spaced = super::backdrop::in_word(paragraph, &docx.styles, dotx, spacing);
+        let spaced = in_word(paragraph, &docx.styles, dotx, spacing);
         // The document's defaults, but for a template's in place of them.
         let spaced = spaced.or_else(|| match dotx.and_then(|t| t.styles.as_ref()) {
             None => spacing(&docx.defaults.paragraph),
@@ -1873,7 +1873,7 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<(usize, bool)>], docx: &Docx) -> N
         let before = |f: &ParagraphFormat| f.space_before;
         match line {
             0 => {
-                let before = super::backdrop::in_word(paragraph, &docx.styles, dotx, before);
+                let before = in_word(paragraph, &docx.styles, dotx, before);
                 extra + before.unwrap_or(0)
             }
             _ => extra,
