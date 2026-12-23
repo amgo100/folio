@@ -8,7 +8,7 @@ use icu_segmenter::LineSegmenter;
 use icu_segmenter::options::LineBreakOptions;
 
 use crate::lang::Lang;
-use crate::paragraph::Paragraph;
+use crate::paragraph::{OBJECT, Paragraph};
 
 /// A place where a line may end.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -265,30 +265,54 @@ fn binds<'a>(
 /// to keep both parts on one line.
 const SHORT_PART: usize = 2;
 
+/// The most other characters, such as brackets and punctuation, that such a
+/// part may have beside them.
+const SHORT_PART_MARKS: usize = 4;
+
+/// The most slashes a run of text without spaces may have for them to keep
+/// their parts on one line, as in `m/s/s`.
+const SHORT_RUN_SLASHES: usize = 2;
+
 /// Whether the break at `offset` follows a slash between two short parts,
 /// as in `m/s`, `N/kg` or `w/o`, which stay on one line (D-1954-1). A part
 /// reaches to the next space or slash; one that holds an inline object is
-/// not short, as its length is not known here.
+/// not short, as its length is not known here. A chain of more slashes
+/// breaks after each, so that what stays whole is always short.
 fn in_short_slash(text: &str, offset: usize) -> bool {
     let Some(before) = text[..offset].strip_suffix('/') else {
         return false;
     };
-    is_short_part(before.chars().rev()) && is_short_part(text[offset..].chars())
+    let after = &text[offset..];
+    is_short_part(before.chars().rev())
+        && is_short_part(after.chars())
+        && slashes(before.chars().rev()) + slashes(after.chars()) < SHORT_RUN_SLASHES
 }
 
 /// Whether the part of a text that `chars` walks, away from a slash, is not
-/// empty and has at most [`SHORT_PART`] letters and digits.
+/// empty and is short.
 fn is_short_part(chars: impl Iterator<Item = char>) -> bool {
-    let mut empty = true;
-    let mut count = 0;
+    let (mut letters, mut marks) = (0, 0);
     for c in chars.take_while(|&c| c != '/' && !c.is_whitespace()) {
-        empty = false;
-        count += usize::from(c.is_alphanumeric());
-        if count > SHORT_PART || c == '\u{FFFC}' {
+        if c.is_alphanumeric() {
+            letters += 1;
+        } else {
+            marks += 1;
+        }
+        if letters > SHORT_PART || marks > SHORT_PART_MARKS || c == OBJECT {
             return false;
         }
     }
-    !empty
+    letters + marks > 0
+}
+
+/// The slashes that `chars` walks up to the next space, counted no further
+/// than decides whether the run is short.
+fn slashes(chars: impl Iterator<Item = char>) -> usize {
+    chars
+        .take_while(|c| !c.is_whitespace())
+        .filter(|&c| c == '/')
+        .take(SHORT_RUN_SLASHES)
+        .count()
 }
 
 /// Whether a character is a combining mark, which belongs to the letter
@@ -399,6 +423,10 @@ mod tests {
             "https://|example.org/|ab/|notes¶"
         );
         assert_eq!(marked("\u{FFFC}/s", &en, false), "\u{FFFC}/|s¶");
+        // What stays whole is always short: a blank to fill in and a chain
+        // of short parts break.
+        assert_eq!(marked("_____/_____", &en, false), "_____/|_____¶");
+        assert_eq!(marked("A/B/C/D", &en, false), "A/|B/|C/|D¶");
         // A zero-width space after the slash allows the break.
         assert_eq!(marked("m/\u{200B}s", &en, false), "m/\u{200B}|s¶");
     }
