@@ -943,9 +943,7 @@ pub(super) fn anchor(
                     draft,
                     first: k == 0,
                     drawn: drawn_frame,
-                    strut: k == 0
-                        && drawn_frame
-                        && drafts[draft].items.is_empty(),
+                    strut: k == 0 && drawn_frame && drafts[draft].items.is_empty(),
                     provenance: id,
                     frame: match k {
                         0 if !starts_framed(cx.props, block) => {

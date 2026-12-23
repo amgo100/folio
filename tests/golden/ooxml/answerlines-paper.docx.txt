@@ -197,22 +197,157 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="387" w:lineRule="exact"/>
+        <w:spacing w:line="510" w:lineRule="exact"/>
+        <w:ind w:left="130" w:right="130"/>
       </w:pPr>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>540000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>41275</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4248000" cy="660700"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="check backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                    <wpg:wgp>
+                      <wpg:cNvGrpSpPr/>
+                      <wpg:grpSpPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4248000" cy="660700"/>
+                          <a:chOff x="0" y="0"/>
+                          <a:chExt cx="4248000" cy="660700"/>
+                        </a:xfrm>
+                      </wpg:grpSpPr>
+                      <wps:wsp>
+                        <wps:cNvPr id="2" name="check border"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="3175" y="3175"/>
+                            <a:ext cx="4241650" cy="654350"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="654350" w="4241650">
+                                <a:moveTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4241650" y="0"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="4241650" y="654350"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="654350"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:lnTo>
+                                <a:close/>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="6350">
+                            <a:solidFill>
+                              <a:srgbClr val="1F5FA8"/>
+                            </a:solidFill>
+                            <a:prstDash val="solid"/>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                    </wpg:wgp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+          <mc:Fallback>
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>540000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>41275</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4248000" cy="660700"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="check backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:pic>
+                      <pic:nvPicPr>
+                        <pic:cNvPr descr="" id="1" name="check backdrop"/>
+                        <pic:cNvPicPr/>
+                      </pic:nvPicPr>
+                      <pic:blipFill>
+                        <a:blip r:embed="rId4">
+                          <a:extLst>
+                            <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                              <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                            </a:ext>
+                          </a:extLst>
+                        </a:blip>
+                        <a:stretch>
+                          <a:fillRect/>
+                        </a:stretch>
+                      </pic:blipFill>
+                      <pic:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4248000" cy="660700"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                      </pic:spPr>
+                    </pic:pic>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Fallback>
+        </mc:AlternateContent>
+      </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal5"/>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
           <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="387" w:lineRule="exact"/>
+        <w:ind w:left="130" w:right="131"/>
       </w:pPr>
     </w:p>
     <w:tbl>
@@ -240,7 +375,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
               <w:keepNext/>
               <w:spacing w:line="404" w:lineRule="exact"/>
             </w:pPr>
@@ -260,7 +395,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
+              <w:pStyle w:val="Normal7"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Name the law that gives the force which stops the trolley.</w:t>
@@ -359,7 +494,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The force that stops it in 4.0 s is found the same way.</w:t>
@@ -444,6 +579,8 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -536,7 +673,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120"/>
+      <w:spacing w:before="165"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -545,7 +682,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="80"/>
+      <w:spacing w:after="250"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -554,11 +691,20 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="20"/>
+      <w:spacing w:after="80"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
     <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100" w:before="20"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -788,3 +934,7 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+1823 bytes, sha256 32ba3f1d2a0137457365a2e40ab9428f604eff9932e0b4a7c44ee0a2f8b8135a
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+312 bytes, sha256 e5ec2bcc5a0b54ccc89ef226b68620bb35b3eb3918ea8296a535f95d4b2424f3

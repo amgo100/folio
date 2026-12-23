@@ -1042,16 +1042,154 @@ fn ruled_lines_in_shapes_stay_inside_them() {
     let rules = format!("{FILLED}inner {{ rule-lines: 2; rule-spacing: 20pt; }}\n");
     let text = "#outer[One.\n\n$ a = b $\n\n#inner[Write.]\n\nTwo.]\n\n#inner[Write.]\n";
     let (document, _) = compile(&world(&rules, text));
-    let ruled: Vec<&str> = (document.split("<w:p>"))
-        .filter(|p| p.contains("<w:pBdr><w:bottom"))
-        .collect();
+    let ruled = ruled(&document);
     assert_eq!(ruled.len(), 4, "{ruled:?}");
-    for p in &ruled[..2] {
-        assert!(p.contains(r#"<w:ind w:left="140" w:right="140"/>"#), "{p}");
+    // Every other one ends a twentieth of a point earlier, or Word would
+    // join them (D-1893-1).
+    let ends = |p: &&str| (said(p, "", "left"), said(p, "", "right"));
+    let mut sides: Vec<_> = ruled.iter().map(ends).collect();
+    sides[..2].sort_unstable();
+    sides[2..].sort_unstable();
+    assert_eq!(sides, [(140, 140), (140, 141), (0, 0), (0, 1)]);
+}
+
+/// The paragraphs of ruled lines, in order.
+fn ruled(document: &str) -> Vec<&str> {
+    (document.split("<w:p>"))
+        .filter_map(|p| p.split("</w:p>").next())
+        .filter(|p| p.contains("<w:pBdr><w:bottom") && p.contains(r#"w:lineRule="exact""#))
+        .collect()
+}
+
+/// An answer space of two ruled lines 20pt apart in a frame, 7pt inside it.
+const LINES: &str = "outer { display: space; rule-lines: 2; rule-spacing: 20pt; }\n";
+
+#[test]
+fn shapes_frame_ruled_lines() {
+    let world = world(
+        &format!("{FILLED}{LINES}"),
+        "Before.\n\n#outer[Yes.]\n\nAfter.\n",
+    );
+    let (document, sheet) = compile(&world);
+    let lines = ruled(&document);
+    assert_eq!(lines.len(), 2, "{document}");
+    // The first is taller by the border and padding above it, which Word
+    // keeps at the top of a page; the rule's own half point is off both.
+    let height = |p: &str| said(p, "", "line");
+    assert_eq!((height(lines[0]), height(lines[1])), (400 - 10 + 140, 390));
+    let sides = |p: &str| (said(p, "", "left"), said(p, "", "right"));
+    let mut both = [sides(lines[0]), sides(lines[1])];
+    both.sort_unstable();
+    assert_eq!(both, [(140, 140), (140, 141)]);
+    // The shapes hang on the first.
+    assert!(lines[0].contains("outer backdrop"), "{document}");
+    assert!(!lines[1].contains("wp:anchor"), "{document}");
+    // Below the last, the space outside, the border and the padding.
+    let id = lines[1].split("<w:pStyle w:val=\"").nth(1).unwrap();
+    let id = format!("w:styleId=\"{}\"", &id[..id.find('"').unwrap()]);
+    let style = sheet.split("<w:style ").find(|s| s.contains(&id)).unwrap();
+    let after = said(lines[1], style, "after");
+    assert!((200 + 140 - 65..=200 + 140).contains(&after), "{style}");
+    assert_eq!(left_out(&world), Vec::<String>::new());
+    assert_eq!(from_pages(&world), ["outer"]);
+}
+
+#[test]
+fn shapes_frame_ruled_lines_below_text() {
+    let rules = "outer { rule-lines: 2; rule-spacing: 20pt; }\n";
+    let world = world(&format!("{FILLED}{rules}"), "#outer[One.]\n\nAfter.\n");
+    let (document, sheet) = compile(&world);
+    let (one, style) = paragraph(&document, &sheet, "One.");
+    assert!(one.contains("outer backdrop"), "{one}");
+    assert_eq!(said(one, style, "left"), 140);
+    let lines = ruled(&document);
+    assert_eq!(lines.len(), 2, "{document}");
+    for line in lines {
+        assert_eq!((said(line, "", "left"), said(line, "", "line")), (140, 390));
     }
-    for p in &ruled[2..] {
-        assert!(!p.contains("<w:ind"), "{p}");
+    assert_eq!(left_out(&world), Vec::<String>::new());
+}
+
+#[test]
+fn shapes_frame_the_ruled_lines_of_a_part() {
+    let rules = "render outer { body: slot() box(\"Answer\"); }\n\
+                 outer box { border: 1pt solid #112233; padding: 6pt; \
+                 display: space; rule-lines: 2; rule-spacing: 20pt; }\n";
+    let world = world(rules, "#outer[One.]\n\nAfter.\n");
+    let (document, _) = compile(&world);
+    let lines = ruled(&document);
+    assert_eq!(lines.len(), 2, "{document}");
+    assert!(lines[0].contains("wp:anchor"), "{document}");
+    assert_eq!(left_out(&world), Vec::<String>::new());
+}
+
+#[test]
+fn neighbouring_ruled_lines_never_look_the_same_to_word() {
+    // Word joins paragraphs with the same rule and indents, and draws the
+    // rule between two above the lower one: past the space between two
+    // blocks, or on the next page.
+    let text = "#outer[A.]\n\n#outer[B.]\n\n#outer(class: \"bare\")[C.]\n\n\
+                #outer(class: \"bare\")[D.]\n";
+    let rules = format!("{FILLED}{LINES}outer.bare {{ border: none; padding: 0pt; }}\n");
+    let (document, _) = compile(&world(&rules, text));
+    let lines = ruled(&document);
+    assert_eq!(lines.len(), 8, "{document}");
+    for pair in lines.windows(2) {
+        assert_ne!(
+            said(pair[0], "", "right"),
+            said(pair[1], "", "right"),
+            "{pair:?}"
+        );
     }
+}
+
+#[test]
+fn a_frame_of_ruled_lines_goes_on_over_the_page_with_them() {
+    let rules = format!(
+        "page {{ page-size: A5; }}\n{FILLED}{LINES}\
+         outer {{ rule-lines: 40; rule-breakable: true; }}\n"
+    );
+    let world = world(&rules, "Before.\n\n#outer[Yes.]\n\nAfter.\n");
+    let (document, _) = compile(&world);
+    let lines = ruled(&document);
+    assert_eq!(lines.len(), 40, "{document}");
+    // A slice on each page, each on a line of its own page.
+    let on: Vec<usize> = (0..40)
+        .filter(|&i| lines[i].contains("wp:anchor"))
+        .collect();
+    assert!(on.len() >= 2 && on[0] == 0, "{on:?}");
+    for &i in &on[1..] {
+        assert!(!lines[i].contains("<wp:posOffset>-"), "{}", lines[i]);
+    }
+    assert_eq!(left_out(&world), Vec::<String>::new());
+}
+
+#[test]
+fn a_frame_that_breaks_the_page_stands_at_its_top() {
+    // Word drops the space before a paragraph at the top of a page, also
+    // where the paragraph breaks the page itself.
+    let rules = format!("{FILLED}{LINES}outer {{ break-before: page; }}\n");
+    let (document, sheet) = compile(&world(&rules, "Before.\n\n#outer[Yes.]\n"));
+    assert!(
+        document.contains("w:pageBreakBefore") || sheet.contains("w:pageBreakBefore"),
+        "{document}"
+    );
+    assert_eq!(offsets(ruled(&document)[0]).unwrap().1, 0, "{document}");
+}
+
+#[test]
+fn a_frame_of_ruled_lines_in_a_cell_is_reported() {
+    let world = world(
+        &format!("{FILLED}{LINES}"),
+        "#grid[\n| a | #outer[Yes.] |\n]\n",
+    );
+    let (document, _) = compile(&world);
+    assert!(!document.contains("outer backdrop"), "{document}");
+    assert!(
+        left_out(&world).iter().any(|p| p.contains("border")),
+        "{:?}",
+        left_out(&world)
+    );
 }
 
 #[test]
