@@ -82,11 +82,14 @@ export type CoreMessage =
   | { type: "remove"; path: string }
   /**
    * Steps on disk the core waits for (#1568), answered by `done` with the
-   * same id: a new file, which must not replace one, and a file moved to
-   * another path in one step.
+   * same id: a new file, which must not replace one, a file moved to
+   * another path in one step, and a build's output, written as a save is.
    */
   | { type: "create"; id: number; path: string; bytes: Uint8Array }
   | { type: "rename"; id: number; from: string; to: string }
+  | { type: "export"; id: number; path: string; bytes: Uint8Array;
+    /** The files builds of the project read, none of which an output replaces (#1826). */
+    read: { path: string; kind: string }[] }
   /** A presentation ended in the core (another project opened, or its session failed): its windows close. */
   | { type: "presentation-ended"; id: number };
 
@@ -129,12 +132,17 @@ export interface EditEvent {
  * What happened to a buffer that a window did not do itself: another
  * window's edit, a reload of a file changed on disk, a conflict (the file
  * changed on disk under unsaved edits, which the buffer keeps), a file
- * removed from disk under its buffer, or a save (any window's).
+ * removed from disk under its buffer, or a save (any window's). Besides
+ * buffers, a change of the manifest or of which files the project has.
  */
 export interface BufferChange {
   revision: number;
-  /** `settings`: `folio.toml` changed (#160), so builds may have come or gone. */
-  kind: "edit" | "reload" | "conflict" | "removed" | "saved" | "settings";
+  /**
+   * `settings`: `folio.toml` changed (#160), so builds may have come or
+   * gone. `files`: files came or went (#1859), open in a buffer or not; its
+   * path is empty, and the window that did it hears of it too.
+   */
+  kind: "edit" | "reload" | "conflict" | "removed" | "saved" | "settings" | "files";
   path: string;
   event: EditEvent | null;
 }

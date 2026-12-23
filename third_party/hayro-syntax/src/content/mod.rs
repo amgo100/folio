@@ -30,9 +30,12 @@ assert!(matches!(iter.next(), Some(TypedInstruction::FillPathNonZero(_))));
 ```
 */
 
+// Folio: the search for the end of an inline image is bounded (`Search`).
+
 #[allow(missing_docs)]
 pub mod ops;
 
+use crate::Limits;
 use crate::content::ops::TypedInstruction;
 use crate::object;
 use crate::object::dict::InlineImageDict;
@@ -41,7 +44,6 @@ use crate::object::{Array, Null, Number, Object, Stream};
 use crate::reader::Reader;
 use crate::reader::{Readable, ReaderContext, ReaderExt, Skippable};
 use crate::trivia::is_white_space_character;
-use crate::util::find_needle;
 use core::array;
 use core::fmt::{Debug, Formatter};
 use core::ops::Deref;
@@ -91,12 +93,123 @@ impl<'a> Readable<'a> for Operator<'a> {
     }
 }
 
+/// How deep the search for the end of an inline image reads other inline
+/// images that follow it; one deeper ends at its first `EI` (Folio).
+const MAX_LOOK_AHEAD: u32 = 8;
+
+/// What reading an operator or a dictionary in that search counts as, in
+/// bytes, besides its own (Folio).
+const LOOK_COST: u64 = 4096;
+
+/// Searches of a content stream from ever later offsets, each of which reads
+/// a byte only once (Folio).
+#[derive(Clone)]
+struct Next {
+    /// Whether the data at an offset is what is looked for.
+    is: fn(&[u8]) -> bool,
+    /// The last find, or else where the search got to.
+    at: usize,
+    found: bool,
+    /// How many bytes it has read.
+    read: u64,
+}
+
+impl Next {
+    fn new(is: fn(&[u8]) -> bool) -> Self {
+        Self {
+            is,
+            at: 0,
+            found: false,
+            read: 0,
+        }
+    }
+
+    /// The first offset in `start..end` with what is looked for. `start` may
+    /// not be before that of an earlier call.
+    fn find(&mut self, data: &[u8], start: usize, end: usize) -> Option<usize> {
+        if self.at < start {
+            self.at = start;
+            self.found = false;
+        }
+        let end = end.min(data.len());
+        while !self.found && self.at < end {
+            self.read += 1;
+            if (self.is)(&data[self.at..]) {
+                self.found = true;
+            } else {
+                self.at += 1;
+            }
+        }
+        (self.found && self.at < end).then_some(self.at)
+    }
+
+    /// Starts the next search at `start` or after.
+    fn pass(&mut self, start: usize) {
+        if self.at < start {
+            self.at = start;
+            self.found = false;
+        }
+    }
+}
+
+/// What the searches for the ends of a stream's inline images have found
+/// (Folio).
+#[derive(Clone)]
+struct Search {
+    /// The `EI` an image may end at.
+    end: Next,
+    /// The first `EI` after that.
+    end_after: Next,
+    /// The first byte that is not ASCII after it.
+    binary: Next,
+    /// The first `EI` after that byte.
+    end_binary: Next,
+    /// The first `BI` after the image, and the last that was followed by a
+    /// dictionary.
+    image: Next,
+    valid_image: Option<usize>,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        let end: fn(&[u8]) -> bool = |data| data.starts_with(b"EI");
+        Self {
+            end: Next::new(end),
+            end_after: Next::new(end),
+            binary: Next::new(|data| data.first().is_some_and(|byte| !byte.is_ascii())),
+            end_binary: Next::new(end),
+            image: Next::new(|data| data.starts_with(b"BI")),
+            valid_image: None,
+        }
+    }
+}
+
+impl Search {
+    /// How many bytes the searches have read.
+    fn read(&self) -> u64 {
+        [
+            &self.end,
+            &self.end_after,
+            &self.binary,
+            &self.end_binary,
+            &self.image,
+        ]
+        .iter()
+        .map(|next| next.read)
+        .sum()
+    }
+}
+
 /// An iterator over operators in the PDF content streams, providing raw access to the instructions.
 #[derive(Clone)]
 pub struct UntypedIter<'a> {
     reader: Reader<'a>,
     stack: Stack<'a>,
     operator: Option<Operator<'a>>,
+    // Folio: what finding the ends of inline images may take, and has found.
+    limits: Limits,
+    search: Search,
+    depth: u32,
 }
 
 impl<'a> UntypedIter<'a> {
@@ -106,6 +219,136 @@ impl<'a> UntypedIter<'a> {
             reader: Reader::new(data),
             stack: Stack::new(),
             operator: None,
+            limits: Limits::NONE,
+            search: Search::default(),
+            depth: 0,
+        }
+    }
+
+    /// An iterator that counts what it reads to find the ends of inline
+    /// images towards a file's limits, and ends when that is more than the
+    /// file may take (Folio).
+    pub(crate) fn limited(data: &'a [u8], limits: Limits) -> Self {
+        Self {
+            limits,
+            ..Self::new(data)
+        }
+    }
+
+    /// Whether an inline image ends at an `EI` before the offset `start`
+    /// (Folio).
+    ///
+    /// Note that there is a possibility that the encoded stream data
+    /// contains the "EI" operator as part of the data, in which case we
+    /// cannot confidently know whether we have hit the actual end of the
+    /// stream. See also <https://github.com/pdf-association/pdf-issues/issues/543>
+    /// PDF 2.0 does have a `/Length` attribute we can read, but since it's relatively
+    /// new we don't bother trying to read it.
+    ///
+    /// The release searched the rest of the stream for each `EI`; here every
+    /// search goes on from where the last one ended.
+    fn ends_here(&mut self, start: usize) -> bool {
+        let data = self.reader.data;
+
+        let Some(next_end) = self.search.end_after.find(data, start, usize::MAX) else {
+            return true;
+        };
+        // Possibly another inline image, if so, the previously found "EI"
+        // is indeed the end of data.
+        if self.next_image(start, next_end).is_some() {
+            return true;
+        }
+        // If there is any binary data in-between, we for sure
+        // have not reached the end.
+        if self.search.binary.find(data, start, next_end).is_some() {
+            return false;
+        }
+        // Otherwise, the only possibility that we reached an "EI", even though
+        // the previous one was valid, is that it's part of a string in the
+        // content stream that follows the inline image.
+        if !self.content_follows(start) {
+            return false;
+        }
+        // And there may be no binary data before any later "EI" either, up to
+        // the next inline image.
+        let end = self.next_image(start, usize::MAX).unwrap_or(usize::MAX);
+        match self.search.binary.find(data, start, end) {
+            Some(binary) => self.search.end_binary.find(data, binary, end).is_none(),
+            None => true,
+        }
+    }
+
+    /// The first inline image with a dictionary that starts in
+    /// `start..end` (Folio).
+    fn next_image(&mut self, start: usize, end: usize) -> Option<usize> {
+        let mut from = start;
+        loop {
+            let at = self.search.image.find(self.reader.data, from, end)?;
+            if self.search.valid_image != Some(at) {
+                let mut reader = Reader::new(self.reader.data.get(at + 2..)?);
+                let valid = reader
+                    .read_without_context::<InlineImageDict<'_>>()
+                    .is_some();
+                if !self.limits.charge(LOOK_COST + 4 * reader.scanned()) {
+                    return None;
+                }
+                if !valid {
+                    from = at + 1;
+                    // Not looked at again.
+                    self.search.image.pass(from);
+                    continue;
+                }
+                self.search.valid_image = Some(at);
+            }
+            return Some(at);
+        }
+    }
+
+    /// Whether the data from `start` on reads as a content stream: it should
+    /// be valid to interpret it as one, and there should be at least one
+    /// text-related operator that can be parsed correctly (Folio).
+    fn content_follows(&self, start: usize) -> bool {
+        // An inline image in what follows is searched for its end too.
+        if self.depth >= MAX_LOOK_AHEAD {
+            return true;
+        }
+        let Some(tail) = self.reader.data.get(start..) else {
+            return false;
+        };
+        let mut iter = TypedIter::limited(tail, self.limits.clone());
+        iter.untyped.depth = self.depth + 1;
+        let mut counter = 0;
+        let mut scanned = 0;
+
+        loop {
+            let found = match iter.next() {
+                None => Some(false),
+                // If we have read more than 20 valid operators, it should be
+                // safe to assume that we are in a content stream, so abort
+                // early. The only situation where this could reasonably
+                // be violated is if we have 20 subsequent instances of
+                // q/Q in the image data, which seems very unlikely.
+                Some(_) if counter >= 20 => Some(true),
+                // Now it should be safe to assume that the
+                // previous `EI` was the correct one.
+                Some(
+                    TypedInstruction::NextLineAndShowText(_)
+                    | TypedInstruction::ShowText(_)
+                    | TypedInstruction::ShowTexts(_)
+                    | TypedInstruction::ShowTextWithParameters(_),
+                ) => Some(true),
+                Some(_) => None,
+            };
+            counter += 1;
+
+            let now = iter.untyped.reader.scanned() + iter.untyped.search.read();
+            if !self.limits.charge(LOOK_COST + now.saturating_sub(scanned)) {
+                return false;
+            }
+            scanned = now;
+            if let Some(found) = found {
+                return found;
+            }
         }
     }
 
@@ -115,6 +358,9 @@ impl<'a> UntypedIter<'a> {
             reader: Reader::new(&[]),
             stack: Stack::new(),
             operator: None,
+            limits: Limits::NONE,
+            search: Search::default(),
+            depth: 0,
         }
     }
 
@@ -169,8 +415,12 @@ impl<'a> UntypedIter<'a> {
                     let stream_data = self.reader.tail()?;
                     let start_offset = self.reader.offset();
 
-                    'outer: while let Some(pos) = find_needle(self.reader.tail()?, b"EI") {
-                        self.reader.read_bytes(pos)?;
+                    'outer: while let Some(at) =
+                        self.search
+                            .end
+                            .find(self.reader.data, self.reader.offset(), usize::MAX)
+                    {
+                        self.reader.read_bytes(at - self.reader.offset())?;
 
                         if self.reader.peek_bytes(2) == Some(b"EI") {
                             // If the following character is not a whitespace character, then we are in a ASCII-85 stream.
@@ -189,99 +439,16 @@ impl<'a> UntypedIter<'a> {
 
                             let stream = Stream::new(image_data, dict.clone());
 
-                            // Note that there is a possibility that the encoded stream data
-                            // contains the "EI" operator as part of the data, in which case we
-                            // cannot confidently know whether we have hit the actual end of the
-                            // stream. See also <https://github.com/pdf-association/pdf-issues/issues/543>
-                            // PDF 2.0 does have a `/Length` attribute we can read, but since it's relatively
-                            // new we don't bother trying to read it.
-                            let tail = &self.reader.tail()?[2..];
-                            let mut find_reader = Reader::new(tail);
-
-                            while !find_reader.at_end() {
-                                let remaining = find_reader.tail()?;
-                                let next_ei = find_needle(remaining, b"EI");
-                                let next_bi = find_needle(remaining, b"BI");
-
-                                let (next_pos, is_ei) = match (next_ei, next_bi) {
-                                    (Some(ei), Some(bi)) if ei <= bi => (ei, true),
-                                    (Some(_), Some(bi)) => (bi, false),
-                                    (Some(ei), None) => (ei, true),
-                                    (None, Some(bi)) => (bi, false),
-                                    (None, None) => break,
-                                };
-
-                                find_reader.read_bytes(next_pos)?;
-
-                                if is_ei {
-                                    let analyze_data = &tail[..find_reader.offset()];
-
-                                    // If there is any binary data in-between, we for sure
-                                    // have not reached the end.
-                                    if analyze_data.iter().any(|c| !c.is_ascii()) {
-                                        self.reader.read_bytes(2)?;
-                                        continue 'outer;
-                                    }
-
-                                    // Otherwise, the only possibility that we reached an
-                                    // "EI", even though the previous one was valid, is
-                                    // that it's part of a string in the content
-                                    // stream that follows the inline image. Therefore,
-                                    // it should be valid to interpret `tail` as a content
-                                    // stream and there should be at least one text-related
-                                    // operator that can be parsed correctly.
-
-                                    let mut iter = TypedIter::new(tail);
-                                    let mut found = false;
-                                    let mut counter = 0;
-
-                                    while let Some(op) = iter.next() {
-                                        // If we have read more than 20 valid operators, it should be
-                                        // safe to assume that we are in a content stream, so abort
-                                        // early. The only situation where this could reasonably
-                                        // be violated is if we have 20 subsequent instances of
-                                        // q/Q in the image data, which seems very unlikely.
-                                        if counter >= 20 {
-                                            found = true;
-                                            break;
-                                        }
-
-                                        if matches!(
-                                            op,
-                                            TypedInstruction::NextLineAndShowText(_)
-                                                | TypedInstruction::ShowText(_)
-                                                | TypedInstruction::ShowTexts(_)
-                                                | TypedInstruction::ShowTextWithParameters(_)
-                                        ) {
-                                            // Now it should be safe to assume that the
-                                            // previous `EI` was the correct one.
-                                            found = true;
-                                            break;
-                                        }
-
-                                        counter += 1;
-                                    }
-
-                                    if !found {
-                                        // Seems like the data in-between is not a valid content
-                                        // stream, so we are likely still within the image data.
-                                        self.reader.read_bytes(2)?;
-                                        continue 'outer;
-                                    }
-                                } else {
-                                    // Possibly another inline image, if so, the previously found "EI"
-                                    // is indeed the end of data.
-                                    let mut cloned = find_reader.clone();
-                                    cloned.read_bytes(2)?;
-                                    if cloned
-                                        .read_without_context::<InlineImageDict<'_>>()
-                                        .is_some()
-                                    {
-                                        break;
-                                    }
+                            // Folio: `ends_here`, in time linear in the
+                            // stream's length but for the operators it reads.
+                            let after = self.reader.offset() + 2;
+                            if !self.ends_here(after) {
+                                if self.limits.reached().is_some() {
+                                    self.reader.jump_to_end();
+                                    return None;
                                 }
-
-                                find_reader.read_byte()?;
+                                self.reader.read_bytes(2)?;
+                                continue 'outer;
                             }
 
                             self.stack.push(Object::Stream(stream))?;
@@ -320,6 +487,14 @@ impl<'a> TypedIter<'a> {
     pub fn new(data: &'a [u8]) -> Self {
         Self {
             untyped: UntypedIter::new(data),
+        }
+    }
+
+    /// Create a new typed iterator that counts what it reads to find the
+    /// ends of inline images towards a file's limits (Folio).
+    pub fn limited(data: &'a [u8], limits: Limits) -> Self {
+        Self {
+            untyped: UntypedIter::limited(data, limits),
         }
     }
 

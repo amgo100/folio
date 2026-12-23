@@ -3,7 +3,7 @@
 
 use svgtypes::{Length, LengthUnit as Unit};
 
-use super::converter;
+use super::{converter, folio_work};
 use super::svgtree::{AId, SvgNode};
 use crate::Units;
 
@@ -95,7 +95,12 @@ fn convert_percent(length: Length, base: f32) -> f32 {
 
 #[inline(never)]
 pub(crate) fn resolve_font_size(node: SvgNode, state: &converter::State) -> f32 {
+    // Folio: within limits, as a list of lengths asks for each (#1814).
+    if folio_work::over() {
+        return state.opt.font_size;
+    }
     let nodes: Vec<_> = node.ancestors().collect();
+    folio_work::step(1 + nodes.len() as u64 / 2);
     let mut font_size = state.opt.font_size;
     for n in nodes.iter().rev().skip(1) {
         // skip Root

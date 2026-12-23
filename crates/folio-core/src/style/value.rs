@@ -780,6 +780,17 @@ fn out_of_range(
             )),
             _ => None,
         },
+        "align-point" => match computed {
+            Value::Call(_, args) => match args.as_slice() {
+                [Value::Keyword(_)] => None,
+                _ => Some(
+                    "`baseline(..)` names one part of the element, such as \
+                     `baseline(caption)`"
+                        .into(),
+                ),
+            },
+            _ => None,
+        },
         "break-before" => match computed {
             Value::Call(_, args) => match args.as_slice() {
                 [Value::Keyword(_)] => None,

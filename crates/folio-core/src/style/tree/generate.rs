@@ -18,7 +18,7 @@
 //! ([`Styled::document`]) is what Select reads.
 
 use super::*;
-use crate::eval::{DRAWN_UNIT, DrawInputs, DrawKey, Drawn, Shown, drawing, instance_children};
+use crate::eval::{DrawInputs, DrawKey, Drawn, Shown, drawing, instance_children};
 use crate::style::PropId;
 
 /// A generated instance of the document tree, with its node of the first
@@ -247,7 +247,7 @@ pub(super) fn apply_into(
             None,
         );
         let body = match drawing(db, key) {
-            Drawn::Body(body, unit) => Some((body.clone(), unit.clone())),
+            Drawn::Body(body, of) => Some((body.clone(), of.clone())),
             Drawn::Nothing => None,
             // A function the generator samples reads the variant: drawn
             // for the build's variant and version alone.
@@ -262,16 +262,12 @@ pub(super) fn apply_into(
                     mode,
                 );
                 match drawing(db, key) {
-                    Drawn::Body(body, unit) => Some((body.clone(), unit.clone())),
+                    Drawn::Body(body, of) => Some((body.clone(), of.clone())),
                     _ => None,
                 }
             }
         };
-        if let Some((body, unit)) = body {
-            let mut fields = EcoVec::new();
-            if let Some(unit) = unit {
-                fields.push((DRAWN_UNIT.into(), unit));
-            }
+        if let Some((body, mut fields)) = body {
             // What it says in words in the state a static target shows.
             if let Some(state) = &inputs.state
                 && let Some(alt) = crate::eval::dynamic::alt_in(db, project, site.element, state)
@@ -645,7 +641,7 @@ pub(super) fn locations_in(content: &Content, out: &mut HashSet<Location>) {
 
 /// What a generated instance's drawing gives it: its body, and fields
 /// beside it, such as the scale it is drawn to where the generator gives
-/// one ([`DRAWN_UNIT`]); `none` for one it has not.
+/// one; `none` for one it has not.
 pub(super) type DrawnBody = (Content, EcoVec<(EcoString, Value)>);
 
 /// `element` with each generated instance's body replaced by its drawing,

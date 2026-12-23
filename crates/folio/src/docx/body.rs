@@ -811,6 +811,11 @@ impl<'a> Cx<'a> {
     /// A block's frame ([`frame_of`]), without a fill Word would hide a
     /// backdrop's group with.
     fn frame(&self, block: &TextBlock) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
+        // A table's cell draws its own borders, fill and padding (#1813).
+        // One outside a table is a block like any other.
+        if self.grid_cell.is_some_and(|cell| std::ptr::eq(cell, block)) {
+            return (None, None, 0);
+        }
         let (borders, shading, added) = frame_of(self.props, block);
         // An anchored background is at the back of its own group, which
         // Word draws below shading.

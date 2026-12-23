@@ -464,7 +464,8 @@ fn leading_tabs(paragraph: &str) -> usize {
 fn deeper_paragraphs_start_at_their_frames_edge() {
     // Word starts a frame at its paragraph's first line, so the second
     // paragraph of an item, below its text, hangs from the frame's edge
-    // with a tab to its place (D-1759-1).
+    // with a tab to its place (D-1759-1): 20pt in, and the marker's gutter
+    // of 15pt.
     let text = "#outer[Text.\n\n- One\n\n  More of one.\n\n  - Deep\n\n    \
                 More of deep.\n]\n\n- Three\n\n  More of three.\n";
     let rules = format!("list {{ padding-start: 20pt; }}\n{BOX}");
@@ -472,7 +473,7 @@ fn deeper_paragraphs_start_at_their_frames_edge() {
     assert_eq!(lost(&world, "border"), Vec::<String>::new());
     let (document, styles) = compile(&world);
     let edge = number(paragraph(&document, &styles, "Text.").1, "w:left");
-    for (text, deep) in [("More of one.", 400), ("More of deep.", 800)] {
+    for (text, deep) in [("More of one.", 700), ("More of deep.", 1400)] {
         let (p, _) = paragraph(&document, &styles, text);
         assert_eq!(number(p, "w:hanging"), deep, "{p}");
         assert_eq!(number(p, "w:left"), edge + deep, "{p}");
@@ -482,7 +483,7 @@ fn deeper_paragraphs_start_at_their_frames_edge() {
     let (p, _) = paragraph(&document, &styles, "More of three.");
     assert_eq!(
         (number(p, "w:left"), number(p, "w:hanging")),
-        (400, 0),
+        (700, 0),
         "{p}"
     );
     assert_eq!(leading_tabs(p), 0, "{p}");
@@ -497,7 +498,7 @@ fn a_deeper_formula_hangs_in_words_frame_alone() {
     let table = format!("#outer[{text}\n#grid()[| a | b |]\n\nEnd.]\n");
     let (document, styles) = compile(&world(&rules, &table));
     let (p, _) = paragraph(&document, &styles, "<m:oMathPara");
-    assert_eq!(number(p, "w:hanging"), 400, "{p}");
+    assert_eq!(number(p, "w:hanging"), 700, "{p}");
     assert_eq!(leading_tabs(p), 0, "{p}");
     // Shapes behind the text join no paragraphs, so none hangs.
     let (document, styles) = compile(&world(&rules, &format!("#outer[{text}]\n")));
@@ -506,7 +507,7 @@ fn a_deeper_formula_hangs_in_words_frame_alone() {
         let (p, _) = paragraph(&document, &styles, text);
         assert_eq!(
             (number(p, "w:left"), number(p, "w:hanging")),
-            (edge + 400, 0),
+            (edge + 700, 0),
             "{p}"
         );
         assert_eq!(leading_tabs(p), 0, "{p}");
@@ -525,7 +526,7 @@ fn a_deeper_paragraph_in_a_fill_starts_at_its_edge() {
     let (p, _) = paragraph(&document, &styles, "More of one.");
     assert_eq!(
         (number(p, "w:left"), number(p, "w:hanging")),
-        (400, 400),
+        (700, 700),
         "{p}"
     );
     assert_eq!(leading_tabs(p), 1, "{p}");
@@ -1302,7 +1303,7 @@ fn a_deeper_paragraphs_first_line_keeps_its_indent_in_a_frame() {
     let (document, styles) = compile(&world);
     let (p, _) = paragraph(&document, &styles, "More of one.");
     let left = number(p, "w:left");
-    assert_eq!(number(p, "w:hanging"), 400, "{p}");
+    assert_eq!(number(p, "w:hanging"), 700, "{p}");
     assert_eq!(leading_tabs(p), 2, "{p}");
     let stop = format!("<w:tab w:val=\"left\" w:pos=\"{}\"/>", left + 240);
     assert!(p.contains(&stop), "{p}");

@@ -87,6 +87,14 @@ are trusted:
 - `src/page.rs`: page trees nest at most `MAX_NESTING` deep, each node and
   page is charged for, and a page's content streams, joined, are no longer
   than one may be.
+- `src/content/mod.rs`, `src/page.rs`, `src/object/array.rs`: the end of an
+  inline image is found in time linear in the stream's length (#1809): each
+  search goes on from where the last one ended, where the release searched
+  the rest of the stream at every `EI`. It gives the same ends. The operators and
+  dictionaries it reads to tell whether content follows are charged for
+  (`UntypedIter::limited`, `TypedIter::limited`), and the inline images among
+  them are read at most 8 deep, which no longer overflows the stack.
+  `Array::limits` gives the limits of an array's file.
 
 The whole change is `third_party/patches/hayro-syntax.patch` in Folio's repository;
 `scripts/patch-third-party.sh` rebuilds this directory from the release and

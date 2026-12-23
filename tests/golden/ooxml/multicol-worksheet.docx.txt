@@ -361,7 +361,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A ball rolls off a table 0.80 m high at </w:t>
@@ -386,7 +386,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A stone is thrown horizontally from a cliff and lands 3.0 s later. How high is the cliff?</w:t>
@@ -399,7 +399,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
         <w:sectPr>
           <w:type w:val="continuous"/>
           <w:pgSz w:h="11906" w:w="8391"/>
@@ -1098,7 +1098,6 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="%1."/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

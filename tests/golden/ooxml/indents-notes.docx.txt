@@ -209,7 +209,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="440"/>
+        <w:ind w:hanging="300" w:left="740"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Set the height of the ball above the beam with a metre rule.</w:t>
@@ -218,7 +218,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:ind w:left="440"/>
+        <w:ind w:left="740"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Read the scale at eye level, once at the top and once at the bottom, so that the error of the height is known.</w:t>
@@ -227,7 +227,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:ind w:left="440"/>
+        <w:ind w:left="740"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -298,7 +298,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="440"/>
+        <w:ind w:hanging="300" w:left="740"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Release the ball.</w:t>
@@ -311,7 +311,7 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="740"/>
+        <w:ind w:hanging="300" w:left="1340"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Take the time five times.</w:t>
@@ -320,7 +320,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal7"/>
-        <w:ind w:left="740"/>
+        <w:ind w:left="1340"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Leave out a reading that differs from the others by more than a tenth.</w:t>
@@ -340,7 +340,7 @@
         <w:tabs>
           <w:tab w:pos="300" w:val="left"/>
         </w:tabs>
-        <w:ind w:hanging="300" w:left="425"/>
+        <w:ind w:hanging="600" w:left="725"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Charge the timer.</w:t>
@@ -349,7 +349,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal10"/>
-        <w:ind w:hanging="300" w:left="425"/>
+        <w:ind w:hanging="600" w:left="725"/>
       </w:pPr>
       <w:r>
         <w:tab/>
@@ -378,7 +378,7 @@
         <w:tabs>
           <w:tab w:pos="300" w:val="left"/>
         </w:tabs>
-        <w:ind w:hanging="300" w:left="450"/>
+        <w:ind w:hanging="600" w:left="750"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its size is read from the graph.</w:t>
@@ -388,9 +388,9 @@
       <w:pPr>
         <w:pStyle w:val="Normal14"/>
         <w:tabs>
-          <w:tab w:pos="730" w:val="left"/>
+          <w:tab w:pos="1030" w:val="left"/>
         </w:tabs>
-        <w:ind w:hanging="300" w:left="450"/>
+        <w:ind w:hanging="600" w:left="750"/>
       </w:pPr>
       <w:r>
         <w:tab/>
@@ -822,14 +822,12 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
     <w:lvl w:ilvl="1">
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="–"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
@@ -841,7 +839,6 @@
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
       <w:pStyle w:val="Normal9"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="&#9;%1."/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
@@ -853,7 +850,6 @@
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
       <w:pStyle w:val="Normal13"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="&#9;•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

@@ -3444,6 +3444,24 @@ impl<C: Copy> At<C> {
 }
 
 impl<R: Restyle> Expander<'_, '_, R> {
+    /// The text of a field of the element, with the quotation marks of the
+    /// language of `style`.
+    fn shown_text(
+        &self,
+        field: &Name,
+        content: &eval::Content,
+        style: &ComputedStyle,
+    ) -> EcoString {
+        let props = self.restyle.props();
+        let lang = match style.value(props, props.builtin("lang")) {
+            Some(folio_component::Value::Str(tag)) => folio_text::Lang::new(tag),
+            _ => None,
+        };
+        let quotes = lang.unwrap_or_else(folio_text::Lang::english).quotes();
+        let at = super::TextPlace::new(self.element.element.location, field.as_str());
+        content.shown_text(&super::Languages::one(quotes), &at)
+    }
+
     fn items(&mut self, items: &[Item], at: &At<R::Cx>) -> EcoVec<Piece> {
         let mut out = EcoVec::new();
         for item in items {
@@ -3718,7 +3736,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 eval::Value::None => None,
                 // Content that a dynamic element's fallback shows.
                 eval::Value::Array(items) if items.is_empty() => None,
-                eval::Value::Content(content) => Some(content.plain_text())
+                eval::Value::Content(content) => Some(self.shown_text(name, content, &style))
                     .filter(|t| !t.trim().is_empty())
                     .map(LabelText::Text),
                 eval::Value::Str(s) => Some(LabelText::Text(s.clone())),

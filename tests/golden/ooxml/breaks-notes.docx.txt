@@ -136,12 +136,12 @@
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="grid"/>
-        <w:tblW w:type="dxa" w:w="6690"/>
+        <w:tblW w:type="dxa" w:w="6689"/>
         <w:tblLook w:firstColumn="0" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0620"/>
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="1024"/>
-        <w:gridCol w:w="5666"/>
+        <w:gridCol w:w="5665"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -166,12 +166,12 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="5666"/>
+            <w:tcW w:type="dxa" w:w="5665"/>
             <w:tcMar>
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="100"/>
-              <w:right w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="3750"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -203,12 +203,12 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="5666"/>
+            <w:tcW w:type="dxa" w:w="5665"/>
             <w:tcMar>
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="100"/>
-              <w:right w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="3750"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -240,12 +240,12 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="5666"/>
+            <w:tcW w:type="dxa" w:w="5665"/>
             <w:tcMar>
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="100"/>
-              <w:right w:type="dxa" w:w="100"/>
+              <w:right w:type="dxa" w:w="3750"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>

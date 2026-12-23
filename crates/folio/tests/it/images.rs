@@ -493,6 +493,96 @@ fn pdf_svg_text_is_drawn_as_usvg_flattens_it() {
     assert!(!pdf.is_empty());
 }
 
+/// Text in a project font, one paragraph, compiled to PDF.
+fn text_in(font: &[u8], family: &str, text: &str) -> Vec<u8> {
+    let mut world = world(true, text);
+    world.set_fonts([folio::FontFile::new(
+        folio::FontOrigin::Project("fonts/test.ttf".into()),
+        font.to_vec(),
+    )]);
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{PAGE}doc {{ font: \"{family}\"; font-size: 10pt; }}\n"),
+        )
+        .unwrap();
+    compile(&world).0
+}
+
+/// Text in a colour font is painted within the limits of SVG text: a glyph
+/// that would paint 255 to the fifth power times (`B`) is drawn as its
+/// outline, and one of about 7,400 paints (`D`) in colour (SPEC §14.3,
+/// #166).
+#[test]
+fn colour_glyphs_in_text_stop() {
+    let font = include_bytes!("../../../folio-pdf/tests/data/colr-nested.ttf");
+    let nested = text_in(font, "Folio Nested", "B\n");
+    let within = text_in(font, "Folio Nested", "D\n");
+    assert!(!nested.is_empty());
+    assert!(
+        within.len() > nested.len() + 1000,
+        "{} and {} bytes",
+        within.len(),
+        nested.len()
+    );
+}
+
+/// Colour glyphs that no font maker would draw are drawn as their outlines
+/// (`data/colr-hostile.py`): outlines nested in one another, a colour the
+/// palette lacks, a fill outside every outline, and a long outline filled or named
+/// over and over, in a font whose name has to be cut (SPEC §14.3, #166).
+#[test]
+fn hostile_colour_glyphs_are_outlines() {
+    let font = include_bytes!("../../../folio-pdf/tests/data/colr-hostile.ttf");
+    for glyph in ["A", "B", "C", "D", "E", "F"] {
+        let pdf = text_in(font, "Folio Hostile", &format!("{glyph}\n"));
+        // In colour, `D` alone takes megabytes.
+        assert!(
+            (1..40_000).contains(&pdf.len()),
+            "{glyph}: {} bytes",
+            pdf.len()
+        );
+    }
+}
+
+/// A font of no units per em, whose sizes PDF cannot hold, is left out of
+/// the document rather than ending the build (SPEC §14.3, #166).
+#[test]
+fn a_font_of_no_units_is_left_out() {
+    let mut font = include_bytes!("../../../folio-pdf/tests/data/colr-hostile.ttf").to_vec();
+    // The table's record: its tag, checksum, offset and length.
+    let record = font.windows(4).position(|tag| tag == b"head").unwrap();
+    let offset = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap());
+    let units = offset as usize + 18;
+    assert_eq!(font[units..units + 2], 1000u16.to_be_bytes());
+    font[units..units + 2].fill(0);
+    assert!(text_in(&font, "Folio Hostile", "A\n").starts_with(b"%PDF"));
+}
+
+/// A bitmap glyph is drawn as an image, and one of more pixels than Folio
+/// decodes for a glyph as its outline, as is each after a document's have
+/// their limit together (SPEC §14.3, #166).
+#[test]
+fn large_bitmap_glyphs_are_outlines() {
+    let font = include_bytes!("../../../folio-pdf/tests/data/bitmap-large.ttf");
+    let images = |text: &str| {
+        let pdf = text_in(font, "Folio Bitmap", text);
+        String::from_utf8_lossy(&pdf)
+            .matches("/Subtype/Image")
+            .count()
+    };
+    assert_eq!(images("A\n"), 1);
+    assert_eq!(images("B\n"), 0);
+    assert_eq!(images("C\n"), 0);
+    let many: String = (0x4E00..0x4E28).filter_map(char::from_u32).collect();
+    assert_eq!(images(&many), 32);
+    // One picture in many colours counts once.
+    let colours: String = (0..34)
+        .map(|k| format!("#styled(color: rgb({k}, 0, 0))[\u{4e00}] "))
+        .collect();
+    assert_eq!(images(&format!("{colours}\u{4e01}\n")), 2);
+}
+
 /// Changing an image's bytes at the same size changes its page's hash, so
 /// the preview draws the page again.
 #[test]

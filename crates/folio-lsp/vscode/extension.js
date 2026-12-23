@@ -31,13 +31,17 @@ exports.activate = (context) => {
     ? 'the folio.path setting'
     : process.env.FOLIO_LSP_PATH ? 'FOLIO_LSP_PATH' : 'the PATH';
   output.appendLine(`Starting ${command} lsp (from ${from}).`);
-  require('child_process').execFile(command, ['--version'], (error, stdout) => {
+  // Started in the extension's own folder: Windows looks for a program
+  // named without a path in the folder it starts in before the PATH, and
+  // a project may hold a `folio.exe`.
+  const options = { cwd: context.extensionPath };
+  require('child_process').execFile(command, ['--version'], options, (error, stdout) => {
     output.appendLine(error
       ? `Could not ask ${command} for its version: ${error.message}`
       : `Version: ${stdout.trim()}`);
   });
   client = new LanguageClient('folio', 'Folio',
-    { command, args: ['lsp'], transport: TransportKind.stdio },
+    { command, args: ['lsp'], transport: TransportKind.stdio, options },
     {
       outputChannel: output,
       // Sources, and the project files, whose saves the server reads.

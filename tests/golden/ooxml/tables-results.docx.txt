@@ -3661,7 +3661,7 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
               </w:numPr>
-              <w:ind w:left="300"/>
+              <w:ind w:hanging="300" w:left="600"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">measuring the length of the string;</w:t>
@@ -3674,7 +3674,7 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
               </w:numPr>
-              <w:ind w:left="300"/>
+              <w:ind w:hanging="300" w:left="600"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">checking that the bob hangs vertically.</w:t>
@@ -3732,12 +3732,12 @@
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="grid"/>
-              <w:tblW w:type="dxa" w:w="4300"/>
+              <w:tblW w:type="dxa" w:w="1253"/>
               <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
             </w:tblPr>
             <w:tblGrid>
               <w:gridCol w:w="612"/>
-              <w:gridCol w:w="3688"/>
+              <w:gridCol w:w="641"/>
             </w:tblGrid>
             <w:tr>
               <w:trPr>
@@ -3764,7 +3764,7 @@
               </w:tc>
               <w:tc>
                 <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="3688"/>
+                  <w:tcW w:type="dxa" w:w="641"/>
                   <w:tcMar>
                     <w:top w:type="dxa" w:w="0"/>
                     <w:left w:type="dxa" w:w="80"/>
@@ -4261,7 +4261,6 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

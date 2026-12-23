@@ -80,8 +80,10 @@ pub const LEAK: &str = "leak";
 /// The code of hidden text found in an output.
 pub const LEAK_TEXT: &str = "leak-text";
 
-/// The code of the warning that an output's text was not searched for
-/// leaks, or not all of it: a file that could not be written or read.
+/// The code of an output's text that was not searched for leaks, or not
+/// all of it: a warning for a file that could not be written, or an Office
+/// file parts of which could not be read, and an error for a PDF that was
+/// written and could not be read back whole (#1841).
 pub const LEAK_UNSEARCHED: &str = "leak-unsearched";
 
 /// How many words in a row of hidden text make a leak.
@@ -117,11 +119,8 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
     let fonts = FontTable(fonts(db, build.project(db)));
     let document = input.document(pages, &fonts);
     provenance(&hidden, &document, &mut found);
-    match emit(db, build)
-        .as_ref()
-        .and_then(|bytes| folio_pdf::extract_text(bytes))
-    {
-        Some(extracted) => {
+    match emit(db, build).as_ref() {
+        Some(bytes) => {
             // The project's allowlist (`[leaks] allow`, SPEC §4.1).
             let allow: Vec<String> = build
                 .project(db)
@@ -132,7 +131,8 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
                 .map(|phrase| normalise(&phrase.v))
                 .collect();
             found.files = Some((db, build.project(db)));
-            search(&hidden, &extracted, &allow, &mut found);
+            let extracted = folio_pdf::extract_text(bytes);
+            search_pdf(&hidden, extracted.as_ref(), &allow, input.whole, &mut found);
         }
         // The build reports why it cannot be written; say that its text
         // was not searched.
@@ -148,6 +148,48 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
         ),
     }
     Some(found.diagnostics)
+}
+
+/// Searches the text read back from a written PDF as [`search`] does. A
+/// file that could not be read (`None`), or a page that could not be read
+/// to its end, fails the check with an error at `whole`, the document:
+/// hidden text there would pass unseen (#1841).
+fn search_pdf(
+    hidden: &Hidden,
+    extracted: Option<&Extracted>,
+    allow: &[String],
+    whole: DiagSpan,
+    found: &mut Found<'_>,
+) {
+    if let Some(extracted) = extracted {
+        search(hidden, extracted, allow, found);
+    }
+    let error = match extracted {
+        None => Diagnostic::error(
+            whole,
+            eco_format!(
+                "the PDF of {} was not searched for leaked text, as it could not be read back",
+                found.variant
+            ),
+        ),
+        Some(Extracted { unread, .. }) if !unread.is_empty() => {
+            let pages: Vec<String> = unread.iter().map(|page| (page + 1).to_string()).collect();
+            Diagnostic::error(
+                whole,
+                eco_format!(
+                    "the PDF of {} was not all searched for leaked text: page{} {} of the file \
+                     {} too much to read back",
+                    found.variant,
+                    if pages.len() == 1 { "" } else { "s" },
+                    pages.join(", "),
+                    if pages.len() == 1 { "draws" } else { "draw" },
+                ),
+            )
+            .with_hint("a very detailed drawing takes this much: simplify it, or use a PNG image")
+        }
+        Some(_) => return,
+    };
+    found.diagnostics.push(error.with_code(LEAK_UNSEARCHED));
 }
 
 /// The leak check of a package's output file of a PDF build (SPEC §6.4,
@@ -4393,7 +4435,7 @@ mod tests {
         };
         let extracted = Extracted {
             pages: vec![output.into()],
-            strings: Vec::new(),
+            ..Extracted::default()
         };
         let mut found = Found::new(Some("exam"));
         search(&hidden, &extracted, &allow, &mut found);
@@ -4402,6 +4444,59 @@ mod tests {
             .iter()
             .map(|d| d.message.clone())
             .collect()
+    }
+
+    /// #1841: a PDF that could not be read back, or not to the end of
+    /// every page, fails the check, and what was read is still searched.
+    #[test]
+    fn a_pdf_not_read_whole_fails_the_check() {
+        let answer = "one two three four five six seven";
+        let hidden = Hidden {
+            passages: vec![Passage {
+                at: Span::detached(),
+                text: answer.into(),
+                marks: Vec::new(),
+            }],
+            ..Hidden::default()
+        };
+        let check = |extracted: Option<Extracted>| -> Vec<(bool, String, String)> {
+            let mut found = Found::new(Some("exam"));
+            let whole = DiagSpan::from(Span::detached());
+            search_pdf(&hidden, extracted.as_ref(), &[], whole, &mut found);
+            found
+                .diagnostics
+                .iter()
+                .map(|d| {
+                    (
+                        d.is_error(),
+                        d.code.as_deref().unwrap_or_default().to_owned(),
+                        d.message.to_string(),
+                    )
+                })
+                .collect()
+        };
+        let read = |text: &str, unread: Vec<usize>| {
+            Some(Extracted {
+                pages: vec!["a".into(), text.into(), "b".into()],
+                unread,
+                ..Extracted::default()
+            })
+        };
+        assert_eq!(check(read("nothing", Vec::new())), []);
+        let one = check(read("nothing", vec![2]));
+        assert_eq!(one.len(), 1, "{one:?}");
+        assert!(one[0].0 && one[0].1 == LEAK_UNSEARCHED, "{one:?}");
+        assert!(one[0].2.contains("page 3 of the file draws"), "{one:?}");
+        let both = check(read(answer, vec![0, 2]));
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert_eq!(both[0].1, LEAK_TEXT);
+        assert!(
+            both[1].2.contains("pages 1, 3 of the file draw "),
+            "{both:?}"
+        );
+        let none = check(None);
+        assert_eq!(none.len(), 1, "{none:?}");
+        assert!(none[0].0 && none[0].1 == LEAK_UNSEARCHED, "{none:?}");
     }
 
     #[test]
@@ -4533,7 +4628,7 @@ mod tests {
         };
         let extracted = Extracted {
             pages: vec![answer.into()],
-            strings: Vec::new(),
+            ..Extracted::default()
         };
         let mut cut = Found::new(Some("exam"));
         search(&hidden, &extracted, &[], &mut cut);

@@ -274,6 +274,19 @@ pub struct Paragraph {
     /// positive `indent`: its marker then stands where the lines after
     /// start, as PowerPoint sets a bullet no further in than they do.
     pub hang: Option<(i64, i64)>,
+    /// The [`Self::hang`] its level has in the body placeholder's own
+    /// style ([`level_hang`]): in a placeholder, a hang that is the same is
+    /// left to the master, whose change then reaches it.
+    pub level_hang: Option<(i64, i64)>,
+}
+
+/// Where the text of a list's `level`, from 0, starts in body text of
+/// `size` hundredths of a point, and the gutter before it that holds the
+/// marker, in EMU: as Folio's base stylesheet sets lists (SPEC §5.1), each
+/// a gutter as wide as the list is indented, an em and a half.
+pub fn level_hang(level: u8, size: u32) -> (i64, i64) {
+    let gutter = i64::from(size) * crate::content::EMU_PER_PT * 3 / 200;
+    (gutter * 2 * (i64::from(level) + 1), gutter)
 }
 
 impl Paragraph {
@@ -292,6 +305,7 @@ impl Paragraph {
             inset: (0, 0),
             line_spacing: None,
             hang: None,
+            level_hang: None,
         }
     }
 }
@@ -451,6 +465,9 @@ pub enum TableCell {
         colspan: u32,
         /// The rows it spans, at least 1.
         rowspan: u32,
+        /// How far below its top its text starts, in EMU (`marT`), where
+        /// not as far as PowerPoint's own inset.
+        top: Option<i64>,
     },
     /// A place covered by a cell that starts to its left or above.
     Covered {
@@ -863,8 +880,12 @@ pub struct Deck {
     /// The slide master.
     pub master: Master,
     /// The layouts, in the order the master lists them. A deck without a
-    /// layout gets one, "Title and Content", with the master's frames.
+    /// layout gets one, "Title and Content", with [`Deck::frames`].
     pub layouts: Vec<Layout>,
+    /// Where the title and the body of a deck without a layout are on each
+    /// master's slides, in the order of the masters; PowerPoint's own
+    /// frames where it holds none for a master.
+    pub frames: Vec<[Frame; 2]>,
     /// The slides.
     pub slides: Vec<DeckSlide>,
     /// The title and subject of the core properties (`docProps/core.xml`),
@@ -990,6 +1011,7 @@ impl Default for Deck {
             size: (12_192_000, 6_858_000),
             master: Master::default(),
             layouts: Vec::new(),
+            frames: Vec::new(),
             slides: Vec::new(),
             metadata: Metadata::default(),
             footer: Vec::new(),
@@ -1725,22 +1747,31 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900 + from).to_string();
     // In a placeholder, what stands in a box is as far in from its level's
     // indent on the master ([`write_levels`]).
-    let inside = (i64::from(paragraph.level.min(8)) * 457_200 + 228_600 + from).to_string();
+    let level_start = paragraph.level_hang.map_or_else(
+        || level_hang(paragraph.level.min(8), 1800).0,
+        |(start, _)| start,
+    );
+    let inside = (level_start + from).to_string();
     let right = to.to_string();
     // A hanging marker hangs its gutter back from where the text starts,
     // and one in the line stands where the lines after it do, in a
-    // placeholder too.
-    let hang = paragraph.hang.map(|(start, gutter)| {
-        let start = (start.max(0) + from).to_string();
-        (start, (-gutter).to_string())
-    });
+    // placeholder too. Only a paragraph PowerPoint marks takes its level's: one whose marker
+    // is text is written as prose, which the master's hang does not reach.
+    let of_master = !own && paragraph.bullet != Bullet::None;
+    let near =
+        |(a, b): (i64, i64), (c, d): (i64, i64)| (a - c).abs() <= 100 && (b - d).abs() <= 100;
+    let hang = paragraph
+        .hang
+        .map(|(start, gutter)| (start.max(0) + from, gutter))
+        .filter(|hang| !of_master || !paragraph.level_hang.is_some_and(|level| near(*hang, level)))
+        .map(|(start, gutter)| (start.to_string(), (-gutter).to_string()));
     if let Some((start, indent)) = &hang {
         attrs.push(("marL", start));
         attrs.push(("indent", indent));
     } else if own && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
-    } else if from > 0 && paragraph.bullet != Bullet::None {
+    } else if from > 0 && paragraph.hang.is_none() && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &inside));
     }
     if to > 0 {
@@ -1866,11 +1897,12 @@ const LEVELS: u8 = 9;
 fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullets: bool) {
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
-        let margin = (i64::from(level) * 457_200 - 228_600).to_string();
+        let (start, gutter) = level_hang(level - 1, style.size.unwrap_or(1800));
+        let (margin, indent) = (start.to_string(), (-gutter).to_string());
         let mut attrs: Vec<(&str, &str)> = vec![("algn", "l")];
         if bullets {
             attrs.push(("marL", &margin));
-            attrs.push(("indent", "-228600"));
+            attrs.push(("indent", &indent));
         } else {
             attrs.push(("marL", "0"));
             attrs.push(("indent", "0"));
@@ -1922,22 +1954,25 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
 }
 
 impl Deck {
-    /// The layouts the deck writes: its own, or "Title and Content" with
-    /// the default frames.
-    fn written_layouts(&self) -> Vec<Layout> {
+    /// The layouts the deck writes under its `master`th master: its own, or
+    /// "Title and Content" with the master's frames.
+    fn written_layouts(&self, master: usize) -> Vec<Layout> {
         if !self.layouts.is_empty() {
             return self.layouts.clone();
         }
+        let [title, body] = self.frames.get(master).copied().unwrap_or_else(|| {
+            [PlaceholderKind::Title, PlaceholderKind::Body].map(|kind| self.default_frame(&kind))
+        });
         vec![Layout {
             name: "Title and Content".to_owned(),
             placeholders: vec![
                 LayoutPlaceholder {
                     kind: PlaceholderKind::Title,
-                    frame: self.default_frame(&PlaceholderKind::Title),
+                    frame: title,
                 },
                 LayoutPlaceholder {
                     kind: PlaceholderKind::Body,
-                    frame: self.default_frame(&PlaceholderKind::Body),
+                    frame: body,
                 },
             ],
         }]
@@ -1970,7 +2005,7 @@ impl Deck {
 
     /// Writes the presentation.
     pub fn write(&self, options: &ZipOptions) -> Result<Written, Error> {
-        let layouts = self.written_layouts();
+        let layouts = self.written_layouts(0);
         let mut pkg = Package::new();
         let presentation = pkg.add_part(
             "/ppt/presentation.xml",
@@ -2001,6 +2036,7 @@ impl Deck {
                 let mut first_theme = None;
                 let mut layout_number = 0;
                 for (m, master_style) in self.masters().enumerate() {
+                    let layouts = self.written_layouts(m);
                     let master = pkg.add_part(
                         &format!("/ppt/slideMasters/slideMaster{}.xml", m + 1),
                         content_type::PPTX_SLIDE_MASTER,
@@ -3579,12 +3615,14 @@ impl Deck {
                     body: empty.clone(),
                     colspan: 1,
                     rowspan: 1,
+                    top: None,
                 });
                 let (body, attrs) = match &cell {
                     TableCell::Cell {
                         body,
                         colspan,
                         rowspan,
+                        ..
                     } => {
                         let mut attrs = Vec::new();
                         if *colspan > 1 {
@@ -3617,8 +3655,14 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let anchor: Vec<_> = Anchor::attr(body.anchor).into_iter().collect();
-                w.empty("a:tcPr", &anchor);
+                let top = match &cell {
+                    TableCell::Cell { top: Some(top), .. } => Some(top.max(&0).to_string()),
+                    _ => None,
+                };
+                let attrs: Vec<_> = (top.iter().map(|top| ("marT", top.as_str())))
+                    .chain(Anchor::attr(body.anchor))
+                    .collect();
+                w.empty("a:tcPr", &attrs);
                 w.end("a:tc");
             }
             w.end("a:tr");

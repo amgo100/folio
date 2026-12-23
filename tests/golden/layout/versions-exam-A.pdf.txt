@@ -66,14 +66,14 @@ page 2 419.53 × 595.28, 8 line(s)
           text (0.00, 16.88) SourceSerif4-Bold 13.00 w 98.89 16 glyph(s) "5.\u{a0}Short answers"
         box (0.00, 30.65) 334.49 × 64.45 main.fol:43:3 baselines 14.29..60.93
           box (15.75, 0.00) 318.74 × 21.22 main.fol:43:3 baselines 14.29..14.29
-            box (0.00, 0.00) 318.74 × 21.22 main.fol:43:5 baselines 14.29..14.29
-              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "1.\u{a0}"
-              text (10.85, 14.29) SourceSerif4-Regular 10.50 w 209.18 47 glyph(s) "Name the force that keeps a satellite in orbit."
+            box (15.75, 0.00) 302.99 × 21.22 main.fol:43:5 baselines 14.29..14.29
+              text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "1.\u{a0}"
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 209.18 47 glyph(s) "Name the force that keeps a satellite in orbit."
           box (15.75, 23.32) 318.74 × 21.22 main.fol:42:3 baselines 14.29..14.29
-            box (0.00, 0.00) 318.74 × 21.22 main.fol:42:5 baselines 14.29..14.29
-              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "2.\u{a0}"
-              text (10.85, 14.29) SourceSerif4-Regular 10.50 w 193.97 40 glyph(s) "Give the unit of momentum in base units."
+            box (15.75, 0.00) 302.99 × 21.22 main.fol:42:5 baselines 14.29..14.29
+              text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "2.\u{a0}"
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 193.97 40 glyph(s) "Give the unit of momentum in base units."
           box (15.75, 46.64) 318.74 × 17.81 main.fol:41:3 baselines 14.29..14.29
-            box (0.00, 0.00) 318.74 × 17.81 main.fol:41:5 baselines 14.29..14.29
-              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "3.\u{a0}"
-              text (10.85, 14.29) SourceSerif4-Regular 10.50 w 158.34 34 glyph(s) "State Newton’s first law of motion."
+            box (15.75, 0.00) 302.99 × 17.81 main.fol:41:5 baselines 14.29..14.29
+              text (-15.75, 14.29) SourceSerif4-Regular 10.50 w 10.85 3 glyph(s) "3.\u{a0}"
+              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 158.34 34 glyph(s) "State Newton’s first law of motion."

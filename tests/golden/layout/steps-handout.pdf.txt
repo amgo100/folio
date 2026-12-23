@@ -9,15 +9,15 @@ page 1 960.00 × 540.00, 7 line(s)
             text (0.00, 37.58) SourceSerif4-Bold 30.00 w 240.36 17 glyph(s) "Projectile motion"
           box (0.00, 69.13) 864.00 × 84.84 main.fol:6:3 baselines 27.22..71.64
             box (30.00, 0.00) 834.00 × 40.42 main.fol:6:3 baselines 27.22..27.22
-              box (0.00, 0.00) 834.00 × 40.42 main.fol:6:5 baselines 27.22..27.22
-                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
-                text (20.66, 27.22) SourceSerif4-Regular 20.00 w 193.24 23 glyph(s) "Horizontal velocity is "
-                text (213.90, 27.22) SourceSerif4-It 20.00 w 70.72 8 glyph(s) "constant"
+              box (30.00, 0.00) 804.00 × 40.42 main.fol:6:5 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 193.24 23 glyph(s) "Horizontal velocity is "
+                text (193.24, 27.22) SourceSerif4-It 20.00 w 70.72 8 glyph(s) "constant"
             box (30.00, 44.42) 834.00 × 40.42 main.fol:7:3 baselines 27.22..27.22
-              box (0.00, 0.00) 834.00 × 40.42 main.fol:7:5 baselines 27.22..27.22
-                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
-                text (20.66, 27.22) SourceSerif4-Regular 20.00 w 207.92 25 glyph(s) "Vertical acceleration is "
-                box (228.58, 18.38) 10.04 × 12.94 main.fol:7:30
+              box (30.00, 0.00) 804.00 × 40.42 main.fol:7:5 baselines 27.22..27.22
+                text (-30.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
+                text (0.00, 27.22) SourceSerif4-Regular 20.00 w 207.92 25 glyph(s) "Vertical acceleration is "
+                box (207.92, 18.38) 10.04 × 12.94 main.fol:7:30
                   text (0.00, 8.84) NewCMMath-Regular 20.00 w 10.04 1 glyph(s) "𝑔"
           box (0.00, 173.97) 864.00 × 40.42 main.fol:9:4 baselines 27.22..27.22
             box (0.00, 0.00) 864.00 × 40.42 main.fol:9:15 baselines 27.22..27.22

@@ -44,7 +44,7 @@ mod shape;
 pub use self::breaks::{Break, BreakKind};
 pub use self::cache::Cache;
 pub use self::case::Case;
-pub use self::lang::{Dir, Hyphenation, Lang, Quotes};
+pub use self::lang::{Dir, Hyphenation, Lang, QuoteReader, Quotes};
 pub use self::paragraph::{
     Item, ItemKind, OBJECT, Paragraph, Segment, SegmentKind, Shaped, mark_breaks, shape,
 };
