@@ -185,8 +185,8 @@ function answering(sent, refuse = new Set()) {
   let core = null;
   core = new StudioCore(addon, (m) => {
     sent.push(m);
-    if (m.type === "create" || m.type === "rename") {
-      const path = m.type === "create" ? m.path : m.to;
+    if (m.type === "create" || m.type === "rename" || m.type === "export") {
+      const path = m.type === "rename" ? m.to : m.path;
       queueMicrotask(() => core.done(m.id, refuse.has(path) ? `${path} is there already` : null));
     }
   });
@@ -693,7 +693,7 @@ test("a window exports the builds where the manifest puts them, and says which c
   assert.deepEqual(exported.files[0].diagnostics, [{ severity: "warning", code: null, message: "careful", at: null, hints: [] }]);
   assert.equal(exported.files[0].report, null);
   assert.deepEqual(exported.files[1].report, [{ kind: "font", family: "Inter", embedded: false }]);
-  const writes = sent.filter((m) => m.type === "write");
+  const writes = sent.filter((m) => m.type === "export");
   assert.deepEqual(writes.map((m) => m.path), ["out/main-exam.pdf", "out/main-slides.pptx"]);
   assert.equal(new TextDecoder().decode(writes[0].bytes), "pdf:one\ntwo\n");
   // An output is no source: the project's files do not keep it.
@@ -702,6 +702,18 @@ test("a window exports the builds where the manifest puts them, and says which c
   const one = await a.exportBuilds([{ target: "docx", variant: "exam", version: null }]);
   assert.equal(one.files[0].path, null);
   assert.match(one.files[0].problem, /undeclared/);
+});
+
+test("an export the folder refuses says so, and is not listed as written", async () => {
+  const sent = [];
+  const core = answering(sent, new Set(["out/main-exam.pdf"]));
+  assert.equal(core.open("paper", [
+    { path: "folio.toml", bytes: bytes("[project]\nentry = \"main.fol\"\n") },
+    { path: "main.fol", bytes: bytes("one\n") },
+  ]), null);
+  const exported = await windowApi(core, 1).exportBuilds(null);
+  assert.deepEqual(exported.files.map((f) => f.path), [null, "out/main-slides.pptx"]);
+  assert.match(exported.files[0].problem, /is there already/);
 });
 
 test("the export dialog's plan lists every build but the live one with where it writes", () => {
@@ -732,7 +744,7 @@ test("a build that leaks is written nowhere and says what leaked", async () => {
   assert.equal(exported.files[0].path, null);
   assert.equal(exported.files[0].leaks, "leaked");
   assert.deepEqual(exported.files[0].leakMessages, ["the answer reaches the paper (main.fol, line 1)"]);
-  assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
+  assert.equal(sent.filter((m) => m.type === "export").length, 0);
   // A file whose text the check could not search is written, and not passed.
   a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 5 }, text: "unread " }], null);
   const unread = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
@@ -749,7 +761,7 @@ test("a build with errors exports nothing", async () => {
   assert.equal(exported.files[0].errors, 1);
   // Not checked for leaks: it failed before its file was written.
   assert.equal(exported.files[0].leaks, null);
-  assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
+  assert.equal(sent.filter((m) => m.type === "export").length, 0);
 });
 
 test("a window reaches the mirror of a page", () => {
@@ -779,7 +791,7 @@ test("a build an edit cancels is reported, and the others are still exported", a
     assert.equal(exported.files[0].path, null);
     assert.equal(exported.files[0].problem, "cancelled");
     assert.equal(exported.files[1].path, "out/main-slides.pptx");
-    assert.deepEqual(sent.filter((m) => m.type === "write").map((m) => m.path), ["out/main-slides.pptx"]);
+    assert.deepEqual(sent.filter((m) => m.type === "export").map((m) => m.path), ["out/main-slides.pptx"]);
   } finally {
     project.compileAsync = had;
   }

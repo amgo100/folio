@@ -88,7 +88,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="330"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Use black ink or ball-point pen. You may use a pencil for diagrams.</w:t>
@@ -101,7 +101,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="330"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Show your working in every calculation, and give units with your answers.</w:t>
@@ -114,7 +114,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="330"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">You may use a scientific calculator.</w:t>
@@ -133,7 +133,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:left="330"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Data and formulae that you may need are given at the end of the paper, on </w:t>
@@ -6868,7 +6868,6 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

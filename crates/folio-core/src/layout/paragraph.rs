@@ -81,6 +81,12 @@ pub struct SegmentMetrics {
     /// How far its text is raised above the baseline (`baseline-shift`),
     /// or lowered where it is negative. `ascent` and `descent` include it.
     pub shift: Abs,
+    /// How tall its face's capitals are at this size, which `align-point:
+    /// top` is measured by (SPEC §7.1).
+    pub cap_height: Abs,
+    /// How tall its face's "x" is, which `align-point: center` is measured
+    /// by.
+    pub x_height: Abs,
     /// How wide the segment is set where it is a horizontal space (SPEC
     /// §4.2): one space character, without tracking, that no line
     /// stretches or shrinks.
@@ -837,6 +843,31 @@ fn extent(segments: &[Segment], metrics: &[SegmentMetrics], range: Range<usize>)
         descent = metrics[i].descent;
     }
     (ascent, descent)
+}
+
+/// How tall the capitals and the "x" of the text in a range are: those of
+/// the tallest of its segments, of raised and lowered text where `raised`
+/// and of the rest where not. `None` where it holds no such text, but only
+/// objects, such as a picture, and spaces.
+pub(super) fn text_heights(
+    text: &str,
+    segments: &[Segment],
+    metrics: &[SegmentMetrics],
+    range: &Range<usize>,
+    raised: bool,
+) -> Option<(Abs, Abs)> {
+    let mut tallest: Option<&SegmentMetrics> = None;
+    for (segment, m) in segments.iter().zip(metrics) {
+        let part = segment.range.start.max(range.start)..segment.range.end.min(range.end);
+        if !matches!(segment.kind, SegmentKind::Object)
+            && text.get(part).is_some_and(|t| !t.trim().is_empty())
+            && (m.shift != Abs::zero()) == raised
+            && tallest.is_none_or(|t| m.ascent > t.ascent)
+        {
+            tallest = Some(m);
+        }
+    }
+    tallest.map(|m| (m.cap_height, m.x_height))
 }
 
 /// Where the content of a line that ends at a break ends: before a forced

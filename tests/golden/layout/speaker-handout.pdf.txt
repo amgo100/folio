@@ -32,23 +32,23 @@ page 2 419.53 × 595.28, 1 line(s)
                       text (0.00, 11.55) SourceSerif4-Bold 11.15 w 87.48 17 glyph(s) "Centripetal force"
                     box (0.00, 23.13) 301.04 × 27.42 main.fol:20:3 baselines 9.48..24.96
                       box (10.45, 0.00) 290.59 × 14.08 main.fol:20:3 baselines 9.48..9.48
-                        box (0.00, 0.00) 290.59 × 14.08 main.fol:20:5 baselines 9.48..9.48
-                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 3.75 2 glyph(s) "•\u{a0}"
-                          text (3.75, 9.48) SourceSerif4-Regular 6.97 w 179.93 60 glyph(s) "The resultant force points towards the centre of the circle."
+                        box (10.45, 0.00) 280.13 × 14.08 main.fol:20:5 baselines 9.48..9.48
+                          text (-10.45, 9.48) SourceSerif4-Regular 6.97 w 3.75 2 glyph(s) "•\u{a0}"
+                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 179.93 60 glyph(s) "The resultant force points towards the centre of the circle."
                       box (10.45, 15.48) 290.59 × 11.94 main.fol:21:3 baselines 9.48..9.48
-                        box (0.00, 0.00) 290.59 × 11.94 main.fol:21:5 baselines 9.48..9.48
-                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 3.75 2 glyph(s) "•\u{a0}"
-                          text (3.75, 9.48) SourceSerif4-Regular 6.97 w 29.61 12 glyph(s) "Its size is "
-                          box (33.36, 4.75) 14.71 × 4.74 main.fol:21:17
+                        box (10.45, 0.00) 280.13 × 11.94 main.fol:21:5 baselines 9.48..9.48
+                          text (-10.45, 9.48) SourceSerif4-Regular 6.97 w 3.75 2 glyph(s) "•\u{a0}"
+                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 29.61 12 glyph(s) "Its size is "
+                          box (29.61, 4.75) 14.71 × 4.74 main.fol:21:17
                             text (0.00, 4.74) NewCMMath-Regular 6.97 w 5.41 1 glyph(s) "𝐹"
                             text (7.35, 4.74) NewCMMath-Regular 6.97 w 5.42 1 glyph(s) "="
-                          box (48.07, 2.65) 11.95 × 9.29 main.fol:21:17
+                          box (44.32, 2.65) 11.95 × 9.29 main.fol:21:17
                             text (0.00, 6.84) NewCMMath-Regular 6.97 w 6.12 1 glyph(s) "𝑚"
                             text (6.82, 4.09) NewCMMath-Regular 4.88 w 2.42 1 glyph(s) "𝑣"
                             text (9.23, 2.32) NewCMMath-Regular 3.48 w 1.74 1 glyph(s) "2"
                             text (7.90, 9.24) NewCMMath-Regular 4.88 w 2.26 1 glyph(s) "𝑟"
                             shape (6.82, 4.96) M(0.00, 0.00) L(4.43, 0.00) L(4.43, 0.28) L(0.00, 0.28) Z fill #000000ff NonZero main.fol:21:24
-                          text (60.01, 9.48) SourceSerif4-Regular 6.97 w 2.09 1 glyph(s) "."
+                          text (56.26, 9.48) SourceSerif4-Regular 6.97 w 2.09 1 glyph(s) "."
             shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
 page 3 419.53 × 595.28, 1 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 188.15..188.15
@@ -64,11 +64,11 @@ page 3 419.53 × 595.28, 1 line(s)
                       text (0.00, 11.55) SourceSerif4-Bold 11.15 w 51.20 9 glyph(s) "Questions"
                     box (0.00, 23.13) 301.04 × 27.30 main.fol:29:3 baselines 9.48..24.96
                       box (10.45, 0.00) 290.59 × 14.08 main.fol:29:3 baselines 9.48..9.48
-                        box (0.00, 0.00) 290.59 × 14.08 main.fol:29:5 baselines 9.48..9.48
-                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 7.20 3 glyph(s) "1.\u{a0}"
-                          text (7.20, 9.48) SourceSerif4-Regular 6.97 w 205.61 68 glyph(s) "A car rounds a bend of radius 50 m at 15 m/s. Find its acceleration."
+                        box (10.45, 0.00) 280.13 × 14.08 main.fol:29:5 baselines 9.48..9.48
+                          text (-10.45, 9.48) SourceSerif4-Regular 6.97 w 7.20 3 glyph(s) "1.\u{a0}"
+                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 205.61 68 glyph(s) "A car rounds a bend of radius 50 m at 15 m/s. Find its acceleration."
                       box (10.45, 15.48) 290.59 × 11.82 main.fol:30:3 baselines 9.48..9.48
-                        box (0.00, 0.00) 290.59 × 11.82 main.fol:30:5 baselines 9.48..9.48
-                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 7.20 3 glyph(s) "2.\u{a0}"
-                          text (7.20, 9.48) SourceSerif4-Regular 6.97 w 153.72 51 glyph(s) "What provides the centripetal force on a satellite?"
+                        box (10.45, 0.00) 280.13 × 11.82 main.fol:30:5 baselines 9.48..9.48
+                          text (-10.45, 9.48) SourceSerif4-Regular 6.97 w 7.20 3 glyph(s) "2.\u{a0}"
+                          text (0.00, 9.48) SourceSerif4-Regular 6.97 w 153.72 51 glyph(s) "What provides the centripetal force on a satellite?"
             shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter

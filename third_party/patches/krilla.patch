@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-02 17:59:11.821974018 +0000
++++ b/Cargo.toml	2026-12-23 00:49:28.353598782 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,7 +15,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-02 17:59:11.821811707 +0000
++++ b/FOLIO.md	2026-12-23 00:49:28.353615408 +0000
 @@ -0,0 +1,28 @@
 +# krilla 0.8.2, patched for Folio
 +
@@ -45,9 +45,24 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 +release and the patch, and `third_party/README.md` says how to move to a new
 +release.
+diff -ruN a/src/graphics/image.rs b/src/graphics/image.rs
+--- a/src/graphics/image.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/graphics/image.rs	2026-12-23 00:49:28.354014821 +0000
+@@ -515,6 +515,11 @@
+ 
+ const PNG_TRANSFORMATIONS: Transformations = Transformations::EXPAND;
+ 
++/// Folio: the width and height of a PNG by its header, before it is decoded.
++pub(crate) fn png_size(data: &[u8]) -> Option<(u32, u32)> {
++    png_metadata(data).ok().map(|metadata| metadata.size)
++}
++
+ fn png_metadata(data: &[u8]) -> Result<ImageMetadata, String> {
+     let cursor = Cursor::new(data);
+     let mut decoder = png::Decoder::new(cursor);
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-02 17:59:11.823653075 +0000
++++ b/src/graphics/shading_function.rs	2026-12-23 00:49:28.354066405 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -61,7 +76,7 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
          Transform::from_rotate_at(angle, start.x, start.y),
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-02 17:59:11.824591378 +0000
++++ b/src/page.rs	2026-12-23 00:49:28.354424096 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -226,3 +241,436 @@ diff -ruN a/src/page.rs b/src/page.rs
          if let Some(struct_parent) = self.struct_parent {
              page.struct_parents(struct_parent);
          }
+diff -ruN a/src/serialize.rs b/src/serialize.rs
+--- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/serialize.rs	2026-12-23 00:49:28.354464489 +0000
+@@ -242,6 +242,16 @@
+ pub(crate) struct SerializeContext {
+     /// The ref of the page tree.
+     page_tree_ref: Ref,
++    /// Folio: what the document's colour glyphs have painted so far
++    /// (`text::glyph::colr`).
++    pub(crate) colr_work: usize,
++    /// Folio: the pixels of the document's bitmap glyphs so far
++    /// (`text::glyph::bitmap`).
++    pub(crate) bitmap_pixels: u64,
++    /// Folio: the pictures of the bitmap glyphs counted there, each decoded
++    /// once for every colour of its text.
++    #[cfg(feature = "raster-images")]
++    pub(crate) bitmap_glyphs: HashMap<(Font, GlyphId), Image>,
+     /// PDF 2.0 namespaces.
+     pub(crate) pdf2_ns: Pdf2Namespaces,
+     /// All global objects, such as PDF fonts, that are populated over time.
+@@ -299,6 +309,10 @@
+             global_objects: GlobalObjects::default(),
+             cur_ref,
+             page_tree_ref,
++            colr_work: 0,
++            bitmap_pixels: 0,
++            #[cfg(feature = "raster-images")]
++            bitmap_glyphs: HashMap::new(),
+             page_infos: vec![],
+             location: None,
+             validation_errors: vec![],
+diff -ruN a/src/text/cid.rs b/src/text/cid.rs
+--- a/src/text/cid.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/cid.rs	2026-12-23 00:49:28.354554482 +0000
+@@ -427,7 +427,8 @@
+ 
+     let postscript_name = font.postscript_name().unwrap_or("unknown");
+     let max_len = 127 - REST_LEN;
+-    let trimmed = &postscript_name[..postscript_name.len().min(max_len)];
++    // Folio: cut between characters, not inside one.
++    let trimmed = &postscript_name[..postscript_name.floor_char_boundary(max_len)];
+     let subset_tag = subset_tag(&data);
+ 
+     format!("{subset_tag}+{trimmed}")
+diff -ruN a/src/text/font.rs b/src/text/font.rs
+--- a/src/text/font.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/font.rs	2026-12-23 00:49:28.354568573 +0000
+@@ -279,6 +279,10 @@
+         let weight = FiniteF32::new(font_ref.attributes().weight.value())?;
+         let stretch = FiniteF32::new(font_ref.attributes().stretch.ratio())?;
+         let units_per_em = metrics.units_per_em;
++        // Folio: a font of no units per em has no size that can be written.
++        if units_per_em == 0 {
++            return None;
++        }
+ 
+         let global_bbox = metrics
+             .bounds
+diff -ruN a/src/text/glyph/bitmap.rs b/src/text/glyph/bitmap.rs
+--- a/src/text/glyph/bitmap.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/glyph/bitmap.rs	2026-12-23 00:49:28.354634620 +0000
+@@ -2,11 +2,19 @@
+ use skrifa::MetadataProvider;
+ 
+ use crate::geom::{Size, Transform};
+-use crate::graphics::image::Image;
++use crate::graphics::image::{png_size, Image};
+ use crate::surface::Surface;
+ use crate::text::Font;
+ use crate::text::GlyphId;
+ 
++/// Folio: the pixels a bitmap glyph may have, 2,048 × 2,048: 32 MB decoded
++/// at most.
++const MAX_PIXELS: u64 = 1 << 22;
++
++/// Folio: the pixels a document's bitmap glyphs may have together, each
++/// glyph once however often it is set.
++const MAX_DOCUMENT_PIXELS: u64 = 1 << 27;
++
+ pub(crate) fn has_bitmap_data(font: &Font, glyph: GlyphId) -> bool {
+     // We only support PNG.
+     get_bitmap_glyph(font, glyph).is_some_and(|b| matches!(b.data, BitmapData::Png(_)))
+@@ -31,7 +39,25 @@
+ 
+     match bitmap_glyph.data {
+         BitmapData::Png(data) => {
+-            let image = Image::from_png(data.to_vec().into(), false).ok()?;
++            // Folio: a larger strike is not decoded, since a small file can
++            // hold a PNG that takes gigabytes decoded.
++            let key = (font.clone(), glyph);
++            let image = match surface.sc.bitmap_glyphs.get(&key) {
++                Some(image) => image.clone(),
++                None => {
++                    let (width, height) = png_size(data)?;
++                    let pixels = u64::from(width) * u64::from(height);
++                    if pixels > MAX_PIXELS
++                        || surface.sc.bitmap_pixels + pixels > MAX_DOCUMENT_PIXELS
++                    {
++                        return None;
++                    }
++                    surface.sc.bitmap_pixels += pixels;
++                    let image = Image::from_png(data.to_vec().into(), false).ok()?;
++                    surface.sc.bitmap_glyphs.insert(key, image.clone());
++                    image
++                }
++            };
+             let size = Size::from_wh(image.size().0 as f32, image.size().1 as f32).unwrap();
+ 
+             // Adapted from vello.
+diff -ruN a/src/text/glyph/colr.rs b/src/text/glyph/colr.rs
+--- a/src/text/glyph/colr.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/glyph/colr.rs	2026-12-23 00:49:28.354591001 +0000
+@@ -1,7 +1,8 @@
+ use skrifa::color::{Brush, ColorPainter, ColorStop, CompositeMode};
+ use skrifa::outline::DrawSettings;
++use skrifa::raw::tables::colr::{Colr, Paint};
+ use skrifa::raw::types::BoundingBox;
+-use skrifa::raw::TableProvider;
++use skrifa::raw::{ReadError, TableProvider};
+ use skrifa::MetadataProvider;
+ use tiny_skia_path::{Path, PathBuilder};
+ 
+@@ -41,10 +42,19 @@
+     let colr_glyphs = font.font_ref().color_glyphs();
+     let colr_glyph = colr_glyphs.get(glyph.to_skrifa())?;
+ 
++    // Folio: a glyph of more paints is drawn as its outline.
++    // Refused or not, it counts toward the document's limit.
++    if surface.sc.colr_work >= MAX_WORK {
++        return None;
++    }
++    let paints = paints(&font, glyph);
++    surface.sc.colr_work += paints.unwrap_or(MAX_PAINTS);
++    paints?;
++
+     let mut colr_canvas = ColrBuilder::new(font.clone(), context_color);
+-    colr_glyph
+-        .paint(font.location_ref(), &mut colr_canvas)
+-        .ok()?;
++    let painted = colr_glyph.paint(font.location_ref(), &mut colr_canvas);
++    surface.sc.colr_work += colr_canvas.segments;
++    painted.ok()?;
+     let instructions = colr_canvas.finish()?;
+ 
+     surface.push_transform(&Transform::from_scale(1.0, -1.0));
+@@ -54,6 +64,160 @@
+     Some(())
+ }
+ 
++/// Folio: the paints a colour glyph may visit, layers counted with them, as
++/// in Folio's copy of ttf-parser. Layers that name one another multiply, so
++/// a small font can ask for more paints than any build finishes, and
++/// skrifa bounds only how deeply they nest.
++const MAX_PAINTS: usize = 10_000;
++
++/// Folio: how deeply paints may nest: skrifa's own limit.
++const MAX_DEPTH: usize = 64;
++
++/// Folio: the path segments a colour glyph may draw and clip with, each
++/// counted as often as it is used, since every fill writes its outlines.
++const MAX_SEGMENTS: usize = 1 << 20;
++
++/// Folio: the paints and path segments that a document's colour glyphs may
++/// take together, each glyph and colour once however often it is set; the
++/// glyphs after that are drawn as their outlines.
++const MAX_WORK: usize = 1 << 22;
++
++/// Folio: the paints that painting a glyph visits, or `None` when they are
++/// more than [`MAX_PAINTS`]. What cannot be read counts as nothing; skrifa
++/// refuses the glyph for it.
++fn paints(font: &Font, glyph: GlyphId) -> Option<usize> {
++    let Ok(colr) = font.font_ref().colr() else {
++        return Some(0);
++    };
++    let glyph = glyph.to_skrifa();
++    let mut left = MAX_PAINTS;
++    match colr.v1_base_glyph(glyph) {
++        Ok(Some((paint, _))) => count_paints(&colr, &paint, MAX_DEPTH, &mut left)?,
++        _ => {
++            if let Ok(Some(layers)) = colr.v0_base_glyph(glyph) {
++                left = left.checked_sub(layers.len())?;
++            }
++        }
++    }
++    Some(MAX_PAINTS - left)
++}
++
++/// Folio: takes the paints that `paint` visits from `left`; `None` when
++/// they do not fit or nest too deeply.
++fn count_paints(colr: &Colr, paint: &Paint, depth: usize, left: &mut usize) -> Option<()> {
++    *left = left.checked_sub(1)?;
++    let depth = depth.checked_sub(1)?;
++    let child = match paint {
++        Paint::ColrLayers(layers) => {
++            let first = layers.first_layer_index() as usize;
++            for index in first..first + layers.num_layers() as usize {
++                *left = left.checked_sub(1)?;
++                if let Ok((layer, _)) = colr.v1_layer(index) {
++                    count_paints(colr, &layer, depth, left)?;
++                }
++            }
++            return Some(());
++        }
++        Paint::ColrGlyph(base) => {
++            if let Ok(Some((paint, _))) = colr.v1_base_glyph(base.glyph_id().into()) {
++                count_paints(colr, &paint, depth, left)?;
++            }
++            return Some(());
++        }
++        Paint::Composite(composite) => {
++            if let Ok(backdrop) = composite.backdrop_paint() {
++                count_paints(colr, &backdrop, depth, left)?;
++            }
++            composite.source_paint()
++        }
++        Paint::Solid(_) | Paint::VarSolid(_) => return Some(()),
++        Paint::LinearGradient(p) => return count_stops(p.color_line().map(|l| l.num_stops()), left),
++        Paint::VarLinearGradient(p) => {
++            return count_stops(p.color_line().map(|l| l.num_stops()), left)
++        }
++        Paint::RadialGradient(p) => return count_stops(p.color_line().map(|l| l.num_stops()), left),
++        Paint::VarRadialGradient(p) => {
++            return count_stops(p.color_line().map(|l| l.num_stops()), left)
++        }
++        Paint::SweepGradient(p) => return count_stops(p.color_line().map(|l| l.num_stops()), left),
++        Paint::VarSweepGradient(p) => {
++            return count_stops(p.color_line().map(|l| l.num_stops()), left)
++        }
++        // skrifa visits what a glyph is filled with to see whether it is a
++        // plain fill, and again when it is not, at each level.
++        Paint::Glyph(p) => {
++            if let Some(child) = p.paint().ok().filter(|p| !is_plain_fill(p)) {
++                count_paints(colr, &child, depth, left)?;
++            }
++            p.paint()
++        }
++        // Every other paint transforms one.
++        paint => return count_paints(colr, &transformed(paint)?, depth, left),
++    };
++    match child {
++        Ok(child) => count_paints(colr, &child, depth, left),
++        Err(_) => Some(()),
++    }
++}
++
++/// Folio: whether a paint is a colour or a gradient, transformed or not,
++/// which skrifa fills an outline with in one visit.
++fn is_plain_fill(paint: &Paint) -> bool {
++    let mut paint = paint.clone();
++    for _ in 0..MAX_DEPTH {
++        match transformed(&paint) {
++            Some(child) => paint = child,
++            None => break,
++        }
++    }
++    matches!(
++        paint,
++        Paint::Solid(_)
++            | Paint::VarSolid(_)
++            | Paint::LinearGradient(_)
++            | Paint::VarLinearGradient(_)
++            | Paint::RadialGradient(_)
++            | Paint::VarRadialGradient(_)
++            | Paint::SweepGradient(_)
++            | Paint::VarSweepGradient(_)
++    )
++}
++
++/// Folio: the paint that a transform is of; `None` for other paints and one
++/// that cannot be read.
++fn transformed<'a>(paint: &Paint<'a>) -> Option<Paint<'a>> {
++    match paint {
++        Paint::Transform(p) => p.paint(),
++        Paint::VarTransform(p) => p.paint(),
++        Paint::Translate(p) => p.paint(),
++        Paint::VarTranslate(p) => p.paint(),
++        Paint::Scale(p) => p.paint(),
++        Paint::VarScale(p) => p.paint(),
++        Paint::ScaleAroundCenter(p) => p.paint(),
++        Paint::VarScaleAroundCenter(p) => p.paint(),
++        Paint::ScaleUniform(p) => p.paint(),
++        Paint::VarScaleUniform(p) => p.paint(),
++        Paint::ScaleUniformAroundCenter(p) => p.paint(),
++        Paint::VarScaleUniformAroundCenter(p) => p.paint(),
++        Paint::Rotate(p) => p.paint(),
++        Paint::VarRotate(p) => p.paint(),
++        Paint::RotateAroundCenter(p) => p.paint(),
++        Paint::VarRotateAroundCenter(p) => p.paint(),
++        Paint::Skew(p) => p.paint(),
++        Paint::VarSkew(p) => p.paint(),
++        Paint::SkewAroundCenter(p) => p.paint(),
++        Paint::VarSkewAroundCenter(p) => p.paint(),
++        _ => return None,
++    }
++    .ok()
++}
++
++/// Folio: takes a gradient's stops from `left`, sixteen for a paint.
++fn count_stops(stops: Result<u16, ReadError>, left: &mut usize) -> Option<()> {
++    *left = left.checked_sub(usize::from(stops.unwrap_or(0)) / 16)?;
++    Some(())
++}
++
+ // Interpret the glyph bytecode
+ fn interpret(instructions: Vec<Instruction>, surface: &mut Surface) {
+     for instruction in instructions {
+@@ -174,6 +338,8 @@
+     layers: Vec<CompositeMode>,
+     transforms: Vec<Transform>,
+     error: bool,
++    /// Folio: the path segments used so far, at most [`MAX_SEGMENTS`].
++    segments: usize,
+ }
+ 
+ /// A bytecode instruction for drawing a COLR glyph.
+@@ -225,6 +391,7 @@
+             clips: vec![vec![]],
+             layers: vec![],
+             error: false,
++            segments: 0,
+         }
+     }
+ 
+@@ -240,6 +407,24 @@
+ }
+ 
+ impl ColrBuilder {
++    /// Folio: counts the segments of the paths in use, and gives the glyph
++    /// up when there are too many. Whether it is still being painted.
++    fn count_segments(&mut self) -> bool {
++        let used: usize = self.clips.last().map_or(0, |c| c.iter().map(Path::len).sum());
++        self.add_segments(used)
++    }
++
++    /// Folio: counts segments that are read or painted.
++    fn add_segments(&mut self, count: usize) -> bool {
++        // After an error nothing is read or painted.
++        if self.error {
++            return false;
++        }
++        self.segments = self.segments.saturating_add(count);
++        self.error |= self.segments > MAX_SEGMENTS;
++        !self.error
++    }
++
+     fn palette_index_to_color(
+         &self,
+         palette_index: u16,
+@@ -252,7 +437,9 @@
+                 .cpal()
+                 .ok()?
+                 .color_records_array()?
+-                .ok()?[palette_index as usize];
++                .ok()?
++                // Folio: a font may name a colour its palette does not have.
++                .get(palette_index as usize)?;
+ 
+             Some((
+                 rgb::Color::new(color.red, color.green, color.blue),
+@@ -321,6 +508,11 @@
+     }
+ 
+     fn push_clip_glyph(&mut self, glyph_id: skrifa::GlyphId) {
++        // Folio: a glyph with an error is not painted.
++        if !self.count_segments() {
++            return;
++        }
++
+         let Some(mut old) = self.clips.last().cloned() else {
+             self.error = true;
+             return;
+@@ -349,12 +541,21 @@
+             return;
+         };
+ 
++        // Folio: an outline counts even where nothing fills it.
++        if !self.add_segments(path.len()) {
++            return;
++        }
+         old.push(path);
+ 
+         self.clips.push(old);
+     }
+ 
+     fn push_clip_box(&mut self, clip_box: BoundingBox<f32>) {
++        // Folio: a glyph with an error is not painted.
++        if !self.count_segments() {
++            return;
++        }
++
+         let Some(mut old) = self.clips.last().cloned() else {
+             self.error = true;
+             return;
+@@ -387,6 +588,11 @@
+     }
+ 
+     fn fill(&mut self, brush: Brush<'_>) {
++        // Folio: a glyph with an error is not painted.
++        if !self.count_segments() {
++            return;
++        }
++
+         if let Some(fill) = match brush {
+             Brush::Solid {
+                 palette_index,
+@@ -528,7 +734,13 @@
+             // whole "visible" area with the fill. However, this seems to produce artifacts in
+             // Google Chrome when zooming. So instead, what we do is that we apply all clip paths except
+             // for the last one, and the last one we use to actually perform the fill.
+-            let Some(clips) = self.clips.last().map(|paths| paths.to_vec()) else {
++            // Folio: a fill outside every clip has no outline to draw.
++            let Some(clips) = self
++                .clips
++                .last()
++                .filter(|paths| !paths.is_empty())
++                .map(|paths| paths.to_vec())
++            else {
+                 self.error = true;
+                 return;
+             };
+diff -ruN a/src/text/type3.rs b/src/text/type3.rs
+--- a/src/text/type3.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/type3.rs	2026-12-23 00:49:28.354671630 +0000
+@@ -480,7 +480,8 @@
+ 
+     let max_len = 127 - REST_LEN;
+ 
+-    let trimmed = &postscript_name[..postscript_name.len().min(max_len)];
++    // Folio: cut between characters, not inside one.
++    let trimmed = &postscript_name[..postscript_name.floor_char_boundary(max_len)];
+ 
+     trimmed.to_string()
+ }

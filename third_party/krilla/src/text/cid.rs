@@ -427,7 +427,8 @@ pub(crate) fn base_font_name<T: Hash>(font: &Font, data: &T) -> String {
 
     let postscript_name = font.postscript_name().unwrap_or("unknown");
     let max_len = 127 - REST_LEN;
-    let trimmed = &postscript_name[..postscript_name.len().min(max_len)];
+    // Folio: cut between characters, not inside one.
+    let trimmed = &postscript_name[..postscript_name.floor_char_boundary(max_len)];
     let subset_tag = subset_tag(&data);
 
     format!("{subset_tag}+{trimmed}")

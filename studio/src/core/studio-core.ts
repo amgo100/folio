@@ -350,13 +350,6 @@ export class FileStore implements Store {
     this.files.set(path, copy);
     this.send({ type: "write", path, bytes: new Uint8Array(copy) });
   }
-  /**
-   * Writes a build's output to the folder. It is not a source, so it is
-   * not kept here: the project leaves outputs out (SPEC §6.4).
-   */
-  output(path: string, bytes: Uint8Array): void {
-    this.send({ type: "write", path, bytes: new Uint8Array(bytes) });
-  }
   remove(path: string): boolean {
     const had = this.files.delete(path);
     if (had) this.send({ type: "remove", path });
@@ -414,7 +407,7 @@ export class StudioCore {
   }
 
   /** Sends a step on disk to the main process, settled when it is done there. */
-  private onDisk(step: { type: "create"; path: string; bytes: Uint8Array } | { type: "rename"; from: string; to: string }): Promise<void> {
+  private onDisk(step: { type: "create" | "export"; path: string; bytes: Uint8Array } | { type: "rename"; from: string; to: string }): Promise<void> {
     const id = ++this.asks;
     return new Promise((resolve, reject) => {
       this.asked.set(id, (error) => (error === null ? resolve() : reject(new Error(error))));
@@ -893,8 +886,12 @@ export class StudioCore {
             leaks, leakMessages, diagnostics, report, ms });
           continue;
         }
-        this.store.output(path, built.output);
-        files.push({ build, path, errors, warnings, problem: null, leaks, leakMessages, diagnostics, report, ms });
+        // An output is no source, so the store does not keep it: the
+        // project leaves outputs out (SPEC §6.4).
+        const refused = await this.onDisk({ type: "export", path, bytes: new Uint8Array(built.output) })
+          .then(() => null, problem);
+        files.push({ build, path: refused === null ? path : null, errors, warnings, problem: refused, leaks, leakMessages,
+          diagnostics, report, ms });
       } catch (e) {
         files.push({ build, path: null, errors: 0, warnings: 0, problem: problem(e), ...nothing,
           ms: Math.round(performance.now() - started) });
