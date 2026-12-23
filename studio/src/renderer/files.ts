@@ -26,6 +26,11 @@ export interface FilesHost {
   /** Asks to confirm a step. */
   confirm(question: string): Promise<boolean>;
   status(text: string): void;
+  /**
+   * Called once a step is done: gives how to say so later, when the window
+   * has followed it. Then nothing is said if a newer message came first.
+   */
+  statusLater(): (text: string) => void;
   onError(error: unknown): void;
   /**
    * A file is about to be renamed or deleted here (`on`), so that the
@@ -242,8 +247,9 @@ export class FilesView {
     if (name === null) return;
     const path = name.endsWith(`.${ext}`) ? name : `${name}.${ext}`;
     const made = await this.calls.newFile(path, "");
+    const done = this.host.statusLater();
     await this.refresh();
-    this.host.status(ext === "fol"
+    done(ext === "fol"
       ? `Made ${made}: include it from another file to build it.`
       : `Made ${made}: list it under styles in Project Settings to use it.`);
     await this.host.open(made);
@@ -259,26 +265,30 @@ export class FilesView {
     if (to === null || to.trim() === path) return;
     this.host.moving(path, true);
     let made: string;
+    let done: (text: string) => void;
     try {
       made = await this.calls.renameFile(path, to);
+      done = this.host.statusLater();
       await this.host.moved(path, made);
       await this.refresh();
     } finally {
       this.host.moving(path, false);
     }
-    this.host.status(`Renamed ${path} to ${made}. What names it by its old path is not changed.`);
+    done(`Renamed ${path} to ${made}. What names it by its old path is not changed.`);
   }
 
   private async remove(path: string): Promise<void> {
     if (!await this.host.confirm(`Delete ${path}? What names it will no longer find it.`)) return;
     this.host.moving(path, true);
+    let done: (text: string) => void;
     try {
       await this.calls.deleteFile(path);
+      done = this.host.statusLater();
       await this.host.moved(path, null);
       await this.refresh();
     } finally {
       this.host.moving(path, false);
     }
-    this.host.status(`Deleted ${path}.`);
+    done(`Deleted ${path}.`);
   }
 }
