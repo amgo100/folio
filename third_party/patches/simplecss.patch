@@ -1,0 +1,209 @@
+diff -ruN a/FOLIO.md b/FOLIO.md
+--- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
++++ b/FOLIO.md	2026-12-23 02:43:38.517249406 +0000
+@@ -0,0 +1,24 @@
++# simplecss 0.2.2, patched for Folio
++
++This is the crates.io release of `simplecss` 0.2.2
++(https://crates.io/crates/simplecss/0.2.2), unpacked as published, with Folio's
++patch applied. Folio uses it through `[patch.crates-io]` in its root
++`Cargo.toml`. Its licence is unchanged: Apache-2.0 OR MIT (LICENSE-APACHE, LICENSE-MIT).
++
++Folio's changes bound what reading an untrusted SVG drawing's style sheets
++takes (Folio's SPEC §14.3, #1846). They change no rule that is read and no
++element that a rule matches. Each changed place carries a comment that starts
++with `Folio:`.
++
++- `src/stream.rs`: an error's position is its offset in bytes on one line. The
++  release counted rows and columns from the start of the text at every plain
++  number, for an error that it dropped, so that a style sheet took time that
++  grew with the square of its length.
++- `src/lib.rs`: the rules of a list of selectors share their declarations,
++  where the release copied them for each.
++- `src/selector.rs`: matching along siblings and parents is a loop, where the
++  release went deeper on the stack for each.
++
++The whole change is `third_party/patches/simplecss.patch` in Folio's repository;
++`scripts/patch-third-party.sh` rebuilds this directory from the release and
++the patch, and `third_party/README.md` says how to move to a new release.
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/lib.rs	2026-12-23 02:43:38.517116986 +0000
+@@ -56,6 +56,7 @@
+ 
+ extern crate alloc;
+ 
++use alloc::sync::Arc;
+ use alloc::vec::Vec;
+ use core::fmt;
+ 
+@@ -196,7 +197,9 @@
+     /// A rule selector.
+     pub selector: Selector<'a>,
+     /// A rule declarations.
+-    pub declarations: Vec<Declaration<'a>>,
++    ///
++    /// Folio: shared by the rules of a list of selectors (#1846).
++    pub declarations: Arc<Vec<Declaration<'a>>>,
+ }
+ 
+ /// A style sheet.
+@@ -260,7 +263,7 @@
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         for (i, rule) in self.rules.iter().enumerate() {
+             write!(f, "{} {{ ", rule.selector)?;
+-            for dec in &rule.declarations {
++            for dec in rule.declarations.iter() {
+                 write!(f, "{}:{}", dec.name, dec.value)?;
+                 if dec.important {
+                     write!(f, " !important")?;
+@@ -323,7 +326,7 @@
+         if let Some(selector) = selector {
+             rules.push(Rule {
+                 selector,
+-                declarations: Vec::new(),
++                declarations: Arc::default(),
+             });
+         }
+ 
+@@ -339,9 +342,9 @@
+ 
+     s.try_consume_byte(b'{');
+ 
+-    let declarations = consume_declarations(s)?;
++    let declarations = Arc::new(consume_declarations(s)?);
+     for rule in rules.iter_mut().skip(start_rule_idx) {
+-        rule.declarations = declarations.clone();
++        rule.declarations = Arc::clone(&declarations);
+     }
+ 
+     s.try_consume_byte(b'}');
+diff -ruN a/src/selector.rs b/src/selector.rs
+--- a/src/selector.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/selector.rs	2026-12-23 02:43:38.517136351 +0000
+@@ -171,45 +171,40 @@
+         self.matches_impl(self.components.len() - 1, element)
+     }
+ 
+-    fn matches_impl<E: Element>(&self, idx: usize, element: &E) -> bool {
+-        let component = &self.components[idx];
++    // Folio: a loop where there is one element to go on with, as a selector
++    // can go along as many siblings as there are (#1846).
++    fn matches_impl<E: Element>(&self, mut idx: usize, element: &E) -> bool {
++        let mut other: Option<E> = None;
++        loop {
++            let element = other.as_ref().unwrap_or(element);
++            let component = &self.components[idx];
+ 
+-        if !match_selector(&component.selector, element) {
+-            return false;
+-        }
+-
+-        match component.combinator {
+-            Combinator::Descendant => {
+-                let mut parent = element.parent_element();
+-                while let Some(e) = parent {
+-                    if self.matches_impl(idx - 1, &e) {
+-                        return true;
+-                    }
++            if !match_selector(&component.selector, element) {
++                return false;
++            }
+ 
+-                    parent = e.parent_element();
+-                }
++            let next = match component.combinator {
++                Combinator::Descendant => {
++                    let mut parent = element.parent_element();
++                    while let Some(e) = parent {
++                        if self.matches_impl(idx - 1, &e) {
++                            return true;
++                        }
+ 
+-                false
+-            }
+-            Combinator::Child => {
+-                if let Some(parent) = element.parent_element() {
+-                    if self.matches_impl(idx - 1, &parent) {
+-                        return true;
++                        parent = e.parent_element();
+                     }
+-                }
+ 
+-                false
+-            }
+-            Combinator::AdjacentSibling => {
+-                if let Some(prev) = element.prev_sibling_element() {
+-                    if self.matches_impl(idx - 1, &prev) {
+-                        return true;
+-                    }
++                    return false;
+                 }
+-
+-                false
++                Combinator::Child => element.parent_element(),
++                Combinator::AdjacentSibling => element.prev_sibling_element(),
++                Combinator::None => return true,
++            };
++            if next.is_none() {
++                return false;
+             }
+-            Combinator::None => true,
++            other = next;
++            idx -= 1;
+         }
+     }
+ }
+diff -ruN a/src/stream.rs b/src/stream.rs
+--- a/src/stream.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/stream.rs	2026-12-23 02:43:38.517151609 +0000
+@@ -277,41 +277,17 @@
+         Ok(())
+     }
+ 
+-    #[inline(never)]
++    // Folio: the place as an offset in bytes on one line, as a row and a
++    // column are counted from the start of the text for each error, and
++    // parsing makes one at every plain number and drops it (#1846).
++    #[inline]
+     pub fn gen_text_pos(&self) -> TextPos {
+-        let row = Self::calc_curr_row(self.text, self.pos);
+-        let col = Self::calc_curr_col(self.text, self.pos);
+-        TextPos::new(row, col)
++        self.gen_text_pos_from(self.pos)
+     }
+ 
+-    #[inline(never)]
++    #[inline]
+     pub fn gen_text_pos_from(&self, pos: usize) -> TextPos {
+-        let mut s = *self;
+-        s.pos = core::cmp::min(pos, self.text.len());
+-        s.gen_text_pos()
+-    }
+-
+-    fn calc_curr_row(text: &str, end: usize) -> u32 {
+-        let mut row = 1;
+-        for c in &text.as_bytes()[..end] {
+-            if *c == b'\n' {
+-                row += 1;
+-            }
+-        }
+-
+-        row
+-    }
+-
+-    fn calc_curr_col(text: &str, end: usize) -> u32 {
+-        let mut col = 1;
+-        for c in text[..end].chars().rev() {
+-            if c == '\n' {
+-                break;
+-            } else {
+-                col += 1;
+-            }
+-        }
+-
+-        col
++        let offset = core::cmp::min(pos, self.text.len());
++        TextPos::new(1, u32::try_from(offset + 1).unwrap_or(u32::MAX))
+     }
+ }

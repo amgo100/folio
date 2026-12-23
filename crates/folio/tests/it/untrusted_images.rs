@@ -1,5 +1,5 @@
 //! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809, #1814,
-//! #1821): an image file that would hang the build, take more memory than
+//! #1821, #1846): an image file that would hang the build, take more memory than
 //! the machine has or overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
@@ -1497,6 +1497,39 @@ fn parts_that_draw_nothing_count() {
             "<text>a</text>".repeat(2000)
         ),
     ));
+}
+
+/// Style sheets whose reading took time that grew with the square of their
+/// length, or memory that did, are read, and rules that take no end to match
+/// are refused (#1846).
+#[test]
+fn style_sheets_of_any_length() {
+    const SHAPE: &str = r#"<path d="M0 0h9v9H0z"/>"#;
+    let styled = |css: &str, body: &str| svg("", &format!("<style>{css}</style>{body}"));
+    read_quickly(include_bytes!("../../../folio-core/tests/untrusted/style-numbers.svg").to_vec());
+    let numbers = "1 ".repeat(500_000);
+    read_quickly(styled(&format!("*{{stroke-dasharray:{numbers}}}"), SHAPE));
+    read_quickly(svg(
+        "",
+        &format!(r#"<path d="M0 0h9" stroke="red" style="stroke-dasharray:{numbers}"/>"#),
+    ));
+    read_quickly(styled(&"a{x:}".repeat(100_000), SHAPE));
+    // Each selector had a copy of the declarations.
+    let (selectors, declarations) = ("a,".repeat(100_000), "x:y;".repeat(100_000));
+    read_quickly(styled(&format!("{selectors}b{{{declarations}}}"), SHAPE));
+
+    // Each group may be any of the selector's.
+    let groups = format!("{}{SHAPE}{}", "<g>".repeat(900), "</g>".repeat(900));
+    entangled(styled(
+        &format!("x {}path{{fill:red}}", "g ".repeat(12)),
+        &groups,
+    ));
+    // As deep on the stack as there are siblings.
+    entangled(styled(
+        &format!("*{}{{fill:red}}", "+*".repeat(50_000)),
+        &SHAPE.repeat(51_000),
+    ));
+    entangled(styled(&"a b{x:y}".repeat(50_000), &SHAPE.repeat(50_000)));
 }
 
 /// Compressed drawings nested in each other: a few are read, and many are

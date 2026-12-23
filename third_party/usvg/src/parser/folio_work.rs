@@ -25,6 +25,10 @@ const MAX_AGAIN: u64 = 1 << 20;
 /// that a filter primitive reads.
 const MAX_STEPS: u64 = 1 << 27;
 
+/// The steps of matching the rules of style sheets with elements: about
+/// three seconds, or a thousand rules for each of 170,000 elements.
+const MAX_MATCHES: u64 = 1 << 28;
+
 /// How deep elements may be converted inside each other, where a mask,
 /// pattern, clip path, filter or marker used by an element is inside it and
 /// counts for [`LINK`]. The parser allows 1,024 elements.
@@ -58,6 +62,9 @@ const FRESH: Meter = Meter {
 
 thread_local! {
     static METER: Cell<Meter> = const { Cell::new(FRESH) };
+    /// What is left of [`MAX_MATCHES`], apart from the rest as it is counted
+    /// so often.
+    static MATCHES: Cell<u64> = const { Cell::new(MAX_MATCHES) };
 }
 
 fn update<T>(change: impl FnOnce(&mut Meter) -> T) -> T {
@@ -81,6 +88,7 @@ impl Drop for Reading {
             meter.level -= 1;
             if meter.level == 0 {
                 *meter = FRESH;
+                MATCHES.set(MAX_MATCHES);
             }
         });
     }
@@ -109,13 +117,14 @@ pub(crate) fn allow(root: SvgNode) {
 #[cfg(feature = "text")]
 pub(crate) fn apart<T>(read: impl FnOnce() -> T) -> T {
     /// Puts the meter back, after a panic too.
-    struct Back(Meter);
+    struct Back(Meter, u64);
     impl Drop for Back {
         fn drop(&mut self) {
             METER.set(self.0);
+            MATCHES.set(self.1);
         }
     }
-    let _back = Back(METER.replace(FRESH));
+    let _back = Back(METER.replace(FRESH), MATCHES.replace(MAX_MATCHES));
     read()
 }
 
@@ -190,6 +199,18 @@ pub(crate) fn step(steps: u64) -> bool {
         meter.steps -= steps;
         true
     })
+}
+
+/// Counts steps of matching a style sheet's rules, while a drawing is read.
+pub(crate) fn matches(steps: u64) -> bool {
+    let left = MATCHES.get();
+    if left < steps {
+        MATCHES.set(0);
+        update(|meter| meter.over = true);
+        return false;
+    }
+    MATCHES.set(left - steps);
+    true
 }
 
 /// Whether a limit was reached.

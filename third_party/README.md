@@ -5,8 +5,8 @@ This directory holds what Folio takes from other projects.
 - `typst/`: the licence and notice of Typst, from which `folio-syntax` and
   `folio-math` derive (see `NOTICE` at the repository root).
 - `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `krilla/`, `krilla-svg/`, `kurbo/`,
-  `moxcms/`, `resvg/`, `salsa/`, `svgtypes/`, `tiny-skia/`, `tiny-skia-path/`,
-  `ttf-parser/`, `usvg/`: patched copies of crates.io
+  `moxcms/`, `resvg/`, `salsa/`, `simplecss/`, `svgtypes/`, `tiny-skia/`,
+  `tiny-skia-path/`, `ttf-parser/`, `usvg/`: patched copies of crates.io
   releases, which the workspace uses in place of the releases through
   `[patch.crates-io]` in the root `Cargo.toml` (and in `fuzz/Cargo.toml`
   and `crates/folio-wasm/Cargo.toml`).
@@ -25,6 +25,11 @@ query), and a claim that unwinds then releases its waiters with
 they retry and meet the cancellation themselves. `PropagatedPanic` then
 always means a panic. The patch can go once salsa releases such claims as
 cancelled upstream.
+
+`simplecss`, which reads the style sheets of SVG drawings, is patched for
+its limits alone (#1846, SPEC §14.3): it read a style sheet in time that
+grew with the square of its length, copied the declarations of a rule for
+each of its selectors, and matched a selector of many siblings on the stack.
 
 The crates below are patched for platform-independent output.
 

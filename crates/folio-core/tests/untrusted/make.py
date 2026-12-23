@@ -15,7 +15,7 @@
 - inline-images-nested.pdf: 100,000 inline images, each of which has to be
   read to find where the one before it ends.
 
-And hostile SVG drawings (#1814, #1821; `wide-filter.svg` is written by hand):
+And hostile SVG drawings (#1814, #1821, #1846; `wide-filter.svg` is written by hand):
 
 - masks-nested.svg: 8 masks, each of which draws the next twice, converted
   again for each use as they are sized by the shape they mask: drawn, as the
@@ -24,6 +24,7 @@ And hostile SVG drawings (#1814, #1821; `wide-filter.svg` is written by hand):
 - links-cycle.svg: a gradient whose links end in a circle without it.
 - tile-huge.svg: a pattern tile of 20,000 units a side on a small drawing,
   under groups that each take a layer.
+- style-numbers.svg: a style sheet of 100,000 numbers.
 """
 
 import struct
@@ -191,6 +192,14 @@ tile = (
     svg(
         tile,
         '<g opacity="0.9">' * 5 + '<path d="M0 0h50v100H0z" fill="url(#p)"/>' + "</g>" * 5,
+    ),
+    newline="\n",
+)
+
+(HERE / "style-numbers.svg").write_text(
+    svg(
+        "<style>*{stroke-dasharray:" + "1 " * 100_000 + "}</style>",
+        f'<path d="{SQUARE}"/>',
     ),
     newline="\n",
 )

@@ -63,11 +63,12 @@ carries a comment that starts with `Folio:`.
   thread, shared with the drawings nested in the one read, counts the
   elements converted again for each shape that uses them, the paint servers
   copied for each, the steps of the searches for circles and along `href`
-  chains, the children left out, the style rules tried for each element, the
-  lists that shapes and texts inherit, and how deep the parts and nested
-  drawings are inside each other: a circle of three or more overflowed the
-  stack. Past a limit nothing more is converted, and the
-  drawing is `Error::TooMuchWork`. A COLR glyph's drawing has limits of its
+  chains, the children left out, the style rules tried for each element and
+  the elements a selector is tried from (#1846), the lists that shapes and
+  texts inherit, and how deep the parts and nested drawings are inside each
+  other: a circle of three or more overflowed the stack. Past a limit
+  nothing more is converted, and the drawing is `Error::TooMuchWork`. A COLR
+  glyph's drawing has limits of its
   own and a meter of its own. A compressed drawing decompresses to at most
   256 MiB.
 - `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that

@@ -381,13 +381,13 @@ pub(crate) fn parse_svg_element<'input>(
 
     // Apply CSS.
     // Folio: within limits (#1814).
-    let rules = match folio_work::step(1 + style_sheet.rules.len() as u64 / 2) {
+    let rules = match folio_work::matches(1 + style_sheet.rules.len() as u64 / 2) {
         true => &style_sheet.rules[..],
         false => &[],
     };
     for rule in rules {
         if rule.selector.matches(&XmlNode(xml_node)) {
-            for declaration in &rule.declarations {
+            for declaration in rule.declarations.iter() {
                 write_declaration(declaration);
             }
         }
@@ -656,6 +656,10 @@ fn resolve_css<'a>(
             None => continue,
         };
 
+        // Folio: all the rules are sorted again after each sheet (#1846).
+        if !folio_work::matches(1 + sheet.rules.len() as u64) {
+            break;
+        }
         sheet.parse_more(text);
     }
 
@@ -666,11 +670,22 @@ struct XmlNode<'a, 'input: 'a>(roxmltree::Node<'a, 'input>);
 
 impl simplecss::Element for XmlNode<'_, '_> {
     fn parent_element(&self) -> Option<Self> {
+        // Folio: within limits, as a selector is tried from each ancestor
+        // (#1846).
+        if !folio_work::matches(1) {
+            return None;
+        }
         self.0.parent_element().map(XmlNode)
     }
 
     fn prev_sibling_element(&self) -> Option<Self> {
-        self.0.prev_sibling_element().map(XmlNode)
+        // Folio: within limits (#1846).
+        self.0
+            .prev_siblings()
+            .skip(1)
+            .take_while(|_| folio_work::matches(1))
+            .find(|n| n.is_element())
+            .map(XmlNode)
     }
 
     fn has_local_name(&self, local_name: &str) -> bool {
@@ -679,7 +694,8 @@ impl simplecss::Element for XmlNode<'_, '_> {
 
     fn attribute_matches(&self, local_name: &str, operator: simplecss::AttributeOperator) -> bool {
         match self.0.attribute(local_name) {
-            Some(value) => operator.matches(value),
+            // Folio: within limits (#1846).
+            Some(value) => folio_work::matches(1 + value.len() as u64 / 64) && operator.matches(value),
             None => false,
         }
     }
