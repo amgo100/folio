@@ -1223,11 +1223,11 @@
   <Relationship Id="rId5" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-24192 bytes, sha256 63925bc08702475d8efbcfd07c8649b317f1e78cffc7059c234efec3a8951458
+6516 bytes, sha256 09a9b9b922ddaa1dc0bb1d3ae20b651a8e90cd432b298913b4dd36c7338a3cb8
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 695 bytes, sha256 a87cd03919bef4f84244624fed6ad0a0ce72fa811047388eb3585aa4fca103f2
 == ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-994 bytes, sha256 56083281f7c4a0390d218fd7fce024c481ebd39147c8f1e8a80c13d20cb834c4
+638 bytes, sha256 1e0683b67c36f9e280c7450da5a7f0f8cad7ebeda14ab2b33d019c7076468e7f
 == ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 566 bytes, sha256 4f93472355117d26e9c33fded8191d98263fa4ec93364949f84577a5b1aa7970
 == ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -1741,11 +1741,11 @@
   <Relationship Id="rId5" Target="../media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-10823 bytes, sha256 0354abed3ef56a30a1196e76f86f3eaa164665c0661787ab484b689bbdf7d07f
+3574 bytes, sha256 f914737b8bf982e53a7e4e1295b660e50c73cafe01182b2f0096d6c4b441ed66
 == ppt/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 326 bytes, sha256 0ec59da85aa906df5dbb661245535057e07cfc904a18156523e39e5184a4ca10
 == ppt/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-2197 bytes, sha256 a743acfb68081720f02d35b9ad7924babced046a0248032af8af796656d3c8f4
+1239 bytes, sha256 c3a8ad872c3861fbf22a0a2d560f8b8407cfd514abeb56bcbaa6a959ec858a68
 == ppt/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 1966 bytes, sha256 8c585cc7e2860dc057fb736a3833c34ab076c80ab3e7f49edfa314f2b1a35201
 == ppt/slides/slide3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -1843,7 +1843,7 @@
   <Relationship Id="rId3" Target="../media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4596 bytes, sha256 d9ac2791cfb584325c374d9b44744de67952984777f4972b21f017a493916968
+1778 bytes, sha256 acebb9fae8cc48907e0c59927cc8e70ddb23ec2a056c07a69ecad43c4f9a05f0
 == ppt/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 675 bytes, sha256 c03b6a0b3b6f9f3c9d5103325f370e194d25000be936cf1a4f3d53cc029b2912
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)

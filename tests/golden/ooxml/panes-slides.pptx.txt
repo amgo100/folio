@@ -1020,7 +1020,7 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-5801 bytes, sha256 dec2c923be4130bfb2160d88481bc4c58518e3f1222ccd8afa232d3a44ed56b2
+3648 bytes, sha256 ca511be13d4f4be2a13f143c642bb6c88bfef5b4f7d7049b540555fd31167744
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 8100 bytes, sha256 ccb1142a7cff0be4bb803b0f4e46adc2a377b36c359713accf24d618aafe64be
 == ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -2032,11 +2032,11 @@
   <Relationship Id="rId5" Target="../media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3428 bytes, sha256 0d7c446689ea1e87b1350130b99b87c1163d7212e210a3429e099e9036be14d0
+1711 bytes, sha256 c868b0d97f2de24df198231c4a7684089e412da830f8b4e61be5c6e6011ee7b5
 == ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 2499 bytes, sha256 b604b438d41d960203d2f123c9bb3d9cfd0ba3cf029d4fa57588ac97be5039e5
 == ppt/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1205 bytes, sha256 bd5b172b068d61df03f9ec5d1fca343e708f1605675834f7e931233d124bf582
+560 bytes, sha256 d2497698abb86f6fc8e15cfa40b236d7d7367c55e0b09b00c959209f1021d6ef
 == ppt/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 559 bytes, sha256 3b8e608148a2fc25c2869f5154671bbff13e578a766c4a8c1d458e1c4bf7fd5d
 == ppt/slides/slide3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
