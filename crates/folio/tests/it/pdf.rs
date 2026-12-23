@@ -3227,6 +3227,134 @@ fn a_table_on_a_stepped_slide_keeps_pdf_ua_1() {
     assert!(tree.contains(table), "cells in their rows: {tree}");
 }
 
+/// A slide set by areas has the structure of the same slide without them,
+/// in the order of the source, whatever order its areas are drawn in (SPEC
+/// §11.1, §11.3, D-1987-1), with its bookmarks and links.
+#[test]
+fn a_slide_set_by_areas_has_the_structure_of_one_that_flows() {
+    let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
+                    edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\n\
+                    styles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pdf\"]\n";
+    // The aside and the foot are drawn before the title and the body.
+    let areas = "slide-layout \"L\" { aside: area(66%, 28%, 28%, 56%); \
+                 foot: area(6%, 88%, 88%, 8%); title: area(6%, 5%, 88%, 12%); \
+                 body: area(6%, 20%, 56%, 66%); }\n";
+    // Without a `body` area, the title and the text flow around the others.
+    let around = "slide-layout \"L\" { aside: area(66%, 28%, 28%, 56%); \
+                  foot: area(6%, 88%, 88%, 8%); }\n";
+    let flows = "slide-layout \"L\" { title: area(6%, 5%, 88%, 10%); \
+                 body: area(6%, 16%, 88%, 82%); }\n";
+    let sheet = "slide-master \"M\" { slide-size: 16:9; }\n\
+                 doc { font-size: 9pt; }\n\
+                 heading { slide-role: title; }\n\
+                 aside { slide-area: aside; }\n\
+                 foot { slide-area: foot; }\n\
+                 .cols { columns: 2; }\n\
+                 .framed { padding: 6pt; border: 1pt solid black; }\n\
+                 figure { placement: here; }\n";
+    let aside = "#aside[\n  Beside.\n\n  - Seen\n  - Heard\n]\n\n";
+    let foot = "#foot[Below.]\n\n";
+    let elements = "#element aside() {\n  kind: block\n  body: blocks\n}\n\n\
+                    #element foot() {\n  kind: block\n  body: blocks\n}\n\n";
+    let grid = "#grid(header-rows: 1)[\n| a | b |\n|---|---|\n| c | $d$ |\n]\n\n";
+    let drawing = "#figure[#draw(unit: 1cm, alt: \"A line.\")[#path((0, 0), (2, 1))]]\
+                   [A caption.]\n\n";
+    let bodies = [
+        (
+            "text",
+            format!("{aside}= Motion <motion>\n\n{foot}Text.\n\nMore."),
+        ),
+        (
+            "two headings",
+            format!("= Motion\n\nText.\n\n{aside}== Speed\n\nMore.\n\n{foot}"),
+        ),
+        (
+            "lists",
+            format!("= Motion\n\n- One\n\n  + Inner\n\n  + Last\n\n- Two\n\n{aside}{foot}Text."),
+        ),
+        ("a table", format!("= Motion\n\n{foot}{grid}{aside}Text.")),
+        (
+            "a figure",
+            format!("= Motion\n\n{foot}{drawing}{aside}Text."),
+        ),
+        (
+            "formulas",
+            format!("= Motion $v$\n\n{aside}$ x = 1 $\n\nLet $y$ be.\n\n{foot}"),
+        ),
+        (
+            "a frame",
+            format!("= Motion\n\n#styled(class: \"framed\")[\nText.\n\n- One\n]\n\n{aside}{foot}"),
+        ),
+        (
+            "columns",
+            format!(
+                "= Motion\n\n{aside}#styled(class: \"cols\")[\nText.\n\n- One\n- Two\n\nMore.\n]\n\nLast.\n\n{foot}"
+            ),
+        ),
+        (
+            "links",
+            format!(
+                "= Motion\n\n{foot}See #link(\"https://example.org\")[a page].\n\n{aside}More."
+            ),
+        ),
+        (
+            "a footnote",
+            format!("= Motion\n\n{foot}Text#footnote[A note.] goes on.\n\n{aside}More."),
+        ),
+        (
+            "a footnote in an area",
+            "= Motion\n\nText.\n\n#aside[Beside#footnote[A note.] it.]\n\nMore.".into(),
+        ),
+        (
+            "steps",
+            format!(
+                "= Motion\n\nText.\n\n- One\n- Two\n\n#pause\n\n{aside}More.\n\n#only(\"2-\")[{foot}]\n\n#only(\"1\")[Early.]\n\n#uncover(\"3\")[- Third]"
+            ),
+        ),
+        (
+            "a step in a list",
+            format!("= Motion\n\n{aside}- One\n- #uncover(\"2\")[Two]\n- Three\n\n{foot}"),
+        ),
+    ];
+    let build_with = |layout: &str, body: &str, standard: &str| {
+        let mut world = World::new(&format!(
+            "{manifest}\n[output]\npdf-standard = \"{standard}\"\n"
+        ))
+        .unwrap();
+        world
+            .set_source("styles/main.fsty", &format!("{layout}{sheet}"))
+            .unwrap();
+        let text = format!(
+            "#doc(title: [Areas])\n\n{elements}#slide[\n{body}\n]\n\n#slide[\n= Next\n\n{aside}Then.\n]\n"
+        );
+        world.set_source("main.fol", &text).unwrap();
+        build_variant(&world, Some(&Name::new("slides").unwrap()))
+    };
+    for standard in ["ua-1", "ua-2"] {
+        for (what, body) in &bodies {
+            let (pdf, _) = build_with(flows, body, standard);
+            let flowing = structure_tree(&pdf);
+            let bookmarks = |pdf: &[u8]| String::from_utf8_lossy(pdf).matches("/Title").count();
+            assert!(flowing.contains("H1 \"Motion"), "{what}: {flowing}");
+            for layout in [areas, around] {
+                let (set, diagnostics) = build_with(layout, body, standard);
+                let wrong: Vec<_> = diagnostics
+                    .iter()
+                    .filter(|d| d.message.contains("PDF/UA") || d.message.contains("slide-area"))
+                    .collect();
+                assert!(wrong.is_empty(), "{what}: {wrong:#?}");
+                assert_eq!(
+                    structure_tree(&set),
+                    flowing,
+                    "{what}, {standard}, {layout}"
+                );
+                assert_eq!(bookmarks(&set), bookmarks(&pdf), "{what}, {standard}");
+            }
+        }
+    }
+}
+
 /// A variant that hides the document's title writes a file without one,
 /// as hidden content reaches no output (SPEC §6.4), and so without the
 /// claim of PDF/UA-1, and the build says why, at `#doc` (§11.1, #937). A

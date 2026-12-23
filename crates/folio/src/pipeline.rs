@@ -207,6 +207,13 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
                 .collect()
         })
         .unwrap_or_default();
+    // The blocks set in the areas of their slides' layouts (SPEC §11.3).
+    let in_areas: HashSet<Location> = slides
+        .iter()
+        .flat_map(|slides| &slides.slides)
+        .filter_map(|slide| slide.areas.as_deref())
+        .flat_map(|areas| areas.blocks.iter().map(|&(block, _)| block))
+        .collect();
     let standard = match project.manifest(db).output.pdf_standard.v {
         PdfStandard::Ua1 => folio_pdf::Standard::Ua1,
         PdfStandard::Ua2 => folio_pdf::Standard::Ua2,
@@ -217,6 +224,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         &grids,
         resolution(db, build),
         &untitled,
+        &in_areas,
         standard == folio_pdf::Standard::Ua2,
     );
     // A field that is not shown reads as a shown one would (#414).
@@ -1372,6 +1380,7 @@ pub(crate) fn structure(
     grids: &[GridLayout],
     resolution: Option<&Resolution>,
     untitled: &HashSet<Location>,
+    in_areas: &HashSet<Location>,
     ua2: bool,
 ) -> Tag {
     let s = Structure {
@@ -1379,6 +1388,7 @@ pub(crate) fn structure(
         grids,
         resolution,
         untitled,
+        in_areas,
         ua2,
     };
     s.of(block, false)
@@ -1394,6 +1404,9 @@ struct Structure<'a> {
     /// slides of a deck section whose heading is on no slide, which are
     /// groups, not sections (SPEC §11.1, §11.3).
     untitled: &'a HashSet<Location>,
+    /// The blocks that stand in the areas of their slides' layouts, drawn
+    /// area by area, not in document order (SPEC §11.3).
+    in_areas: &'a HashSet<Location>,
     /// Whether it is for PDF/UA-2: with formulas as MathML too, and with
     /// elements only where ISO/TS 32005 allows them.
     ua2: bool,
@@ -1502,8 +1515,10 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     // parts, such as its caption, are drawn inside its box.
     // So are a block in the margin beside its flow (SPEC §7.6), and a run-in
     // element, whose box is inside that of the paragraph it starts, though
-    // it is read before it (SPEC §7.2).
-    tag.float = (block.float || (block.margin && !in_note) || block.run_in.is_some())
+    // it is read before it (SPEC §7.2), and a block in an area of its slide,
+    // whose box is outside those of the blocks around it (SPEC §11.3).
+    let in_area = !block.margin && s.in_areas.contains(&block.location);
+    tag.float = (block.float || (block.margin && !in_note) || block.run_in.is_some() || in_area)
         && block.part.is_none();
     match role {
         Role::Heading => tag.text = block_text(block, text),
