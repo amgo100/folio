@@ -2153,7 +2153,7 @@ fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
         };
         // PowerPoint rounds sizes to whole points.
         let font = value("fontScale").expect("shrunk text");
-        let font = (11.0 * font - 0.01).ceil() / 11.0;
+        let font = (11.0 * font + 0.501).floor() / 11.0;
         let line = spacing(&world, body, "An item") - value("lnSpcReduction").unwrap_or(0.0);
         let space = f64::from(space_before(body, "An item").unwrap_or(0)) / 100.0;
         let spaces: f64 = body
