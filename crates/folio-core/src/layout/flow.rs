@@ -7662,7 +7662,23 @@ impl Builder<'_> {
                         out.constraints.push(Constraint::KeepWithNext(b.span));
                     }
                 }
-                Event::Parts(parts) => out.parts.extend(parts.iter().cloned()),
+                Event::Parts(parts) => {
+                    // The foot of hidden content that ends with a display:
+                    // as below one shown, the row before the spaces.
+                    let at = match out.parts.is_empty() {
+                        true => parts.iter().position(|p| matches!(p, Part::Space(_))),
+                        false => None,
+                    };
+                    let (inset, rest) = parts.split_at(at.unwrap_or(0));
+                    out.parts.extend(inset.iter().cloned());
+                    if at.is_some()
+                        && let Some(row) = in_row.take()
+                    {
+                        out.parts.push(Part::Lead(row.lead));
+                        out.parts.push(Part::Space(row.space));
+                    }
+                    out.parts.extend(rest.iter().cloned());
+                }
                 Event::Float(i) => out.parts.push(Part::Float(*i, Abs::zero())),
                 Event::Open(b, location) => {
                     out.parts.push(Part::Space(b.space_before));

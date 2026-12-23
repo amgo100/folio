@@ -194,6 +194,13 @@ fn a_hidden_display_keeps_the_room_of_a_shown_one() {
     for word in ["1", "3", "End"] {
         near(baseline(&hidden, 0, word), baseline(&shown, 0, word));
     }
+    // In a list too, whose own spaces lie inside the hidden content.
+    let list = "$ 1 $\n\n#card[\n- $ 2 $\n]\n\n$ 3 $\n\nEnd.\n";
+    let shown = pages("", list);
+    let hidden = pages("card { display: hidden; }", list);
+    for word in ["1", "3", "End"] {
+        near(baseline(&hidden, 0, word), baseline(&shown, 0, word));
+    }
 }
 
 #[test]
