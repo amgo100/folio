@@ -558,6 +558,9 @@ pub(super) fn join(
             format.end_tab = next.end_tab;
             format.overhang = next.overhang;
             format.end_tab_dots = next.end_tab_dots;
+            if next.overhang.is_some() {
+                format.indent_end = next.indent_end;
+            }
         }
         if i > 0 && next.indent_start.is_some() && format.numbering.is_none() {
             format.indent_start = next.indent_start;
