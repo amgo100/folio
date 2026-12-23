@@ -33,8 +33,8 @@ application that uses `folio-node` against its own user.
 | Low | The development VS Code extension took the program it starts, `folio.path`, from a workspace's settings as well as the user's, and on Windows started `folio` in the project's folder, where Windows looks before the `PATH`. VS Code asks before trusting a folder, and nothing more stood in between. | Fixed with this review: the setting is the machine's only, and the program starts in the extension's own folder. The Windows part was read, not run |
 | Low | LaTeX math nested near the limit of 100 levels took up to 3.5 MB of stack in a development build and 335 KB in a release build, more than the 256 KB the evaluator made sure of, so a formula could end the process. | Fixed with this review: each command's reader holds only its own frame, and the evaluator makes sure of 1.5 MB before it reads a formula. The WebAssembly module, whose stack is fixed at 1 MB, reads and lays out eight kinds of formula nested 98 deep in a browser's worker |
 | Low | A bitmap glyph of a project's font was decoded whatever its size, so a small file could take gigabytes of memory. | Fixed with this review: at most 2,048 × 2,048 pixels, by the picture's header, and 2²⁷ in a document, else the outline |
-| Low | Studio's export does not refuse an output path that is a file the build reads, as the command line does. | #1826 |
-| Low | `cargo deny` cannot see advisories against the crates copied into `third_party/`. None applies today. | #1827 |
+| Low | Studio's export did not refuse an output path that is a file the build reads, as the command line does. | Fixed in #1826: Studio refuses a file that any build of the project reads |
+| Low | `cargo deny` cannot see advisories against the crates copied into `third_party/`. None applies today. | Fixed in #1827: `scripts/third-party-advisories.sh`, in the gate, checks the releases they were copied from |
 | Low | Nothing limits the time or memory of the stages after evaluation. A document of 200,000 paragraphs, which evaluates within its limits, had not finished after a minute in a development build and held 1.8 GB. | Accepted: the work grows with the document, a build can be stopped, and `folio watch`, the language server and hosts cancel it |
 | Low | The preview's server does not limit how many connections other programs on the same machine hold open. Each is closed after 10 seconds unless it sends a whole request. | Accepted: a local program can take the machine's resources more directly |
 
@@ -121,7 +121,7 @@ never written to.
 ### Dependencies and CI
 
 - The RustSec database was compared with the crates in `third_party/` by
-  hand, and `cargo deny` covers the rest. The only notice that applies is
+  hand (the gate does it since #1827), and `cargo deny` covers the rest. The only notice that applies is
   that `ttf-parser` is unmaintained.
 - `npm audit` finds two notices of moderate severity in what Studio ships:
   `semver`, under `electron-updater`, can be slow on a hostile version

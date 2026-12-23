@@ -246,7 +246,7 @@ impl<'a> Page<'a> {
 
     fn operations_impl(&self) -> Option<UntypedIter<'_>> {
         let stream = self.page_stream()?;
-        let iter = UntypedIter::new(stream);
+        let iter = UntypedIter::limited(stream, self.xref().limits());
 
         Some(iter)
     }

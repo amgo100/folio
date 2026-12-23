@@ -150,9 +150,13 @@ impl Check {
         if start.starts_with(b"\x1F\x8B") && !name.ends_with(".emz") && !name.ends_with(".wmz") {
             return Err(TemplateError::Malformed(part.name.clone()));
         }
-        match marks.iter().any(|mark| start.starts_with(mark)) {
+        if !marks.iter().any(|mark| start.starts_with(mark)) {
+            return Ok(());
+        }
+        // Other markup is no picture, whatever its name says.
+        match self.is_svg(part)? {
             true => self.svg(part),
-            false => Ok(()),
+            false => Err(TemplateError::Malformed(part.name.clone())),
         }
     }
 
@@ -305,8 +309,9 @@ impl Check {
                         check_rels(&TemplatePart { rels, ..inner })?;
                     }
                     Some("xml") => self.xml(&inner, true)?,
-                    Some("png" | "jpg" | "jpeg" | "gif" | "bmp" | "tif" | "tiff" | "emf")
-                    | Some("wmf" | "emz" | "wmz" | "svg") => self.image(&inner)?,
+                    Some("png" | "jpg" | "jpeg" | "jpe" | "jfif" | "gif" | "bmp" | "dib")
+                    | Some("tif" | "tiff" | "webp" | "ico" | "wdp" | "jxr" | "hdp")
+                    | Some("emf" | "wmf" | "emz" | "wmz" | "svg") => self.image(&inner)?,
                     _ if name.ends_with('/') => {}
                     _ => return Err(TemplateError::Malformed(name)),
                 }
@@ -316,6 +321,13 @@ impl Check {
         check().map_err(|error| match error {
             TemplateError::Outside { what, .. } => refused(part, what),
             TemplateError::Limit(what) => TemplateError::Limit(what),
+            TemplateError::Malformed(name) => refused(
+                part,
+                format!(
+                    "a shape whose drawing data cannot be read, at `{}`",
+                    shown(&name)
+                ),
+            ),
             _ => refused(part, "a shape whose drawing data cannot be read".to_owned()),
         })
     }
@@ -392,9 +404,10 @@ fn plain_doctype(kind: &str) -> bool {
         rest = after;
     };
     address.is_none_or(|address| address.starts_with("http://www.w3.org/"))
-        && ["<!ATTLIST", "SYSTEM", "PUBLIC", "%"]
-            .iter()
-            .all(|word| !inner.contains(word))
+        && !["SYSTEM", "PUBLIC"].iter().any(|word| inner.contains(word))
+        // An entity with markup in it, written out or as references, would
+        // put unread elements into the drawing.
+        && !inner.replace("<!ENTITY", "").contains(['<', '&', '%'])
 }
 
 /// Whether an address is data that holds another drawing or a page, which
@@ -445,13 +458,30 @@ const ADDRESS: usize = 2_048;
 /// The address a style names that leads out of the drawing, in `url(..)`,
 /// or what of it may name one in another way.
 fn css_address(style: &str) -> Option<String> {
-    let style = css_text(style);
+    let style = without_comments(style);
+    let style = css_text(&style);
     let lower = style.to_ascii_lowercase();
     let names = ["@import", "image-set(", "src("];
     if let Some(at) = names.iter().find_map(|name| lower.find(name)) {
         return Some(style[at..].chars().take(ADDRESS).collect());
     }
+    // The address of a namespace, with its prefix or without, is a name.
+    let ident = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let named: BTreeSet<usize> = lower
+        .match_indices("@namespace")
+        .map(|(at, rule)| {
+            let rest = lower[at + rule.len()..].trim_start();
+            let after = match rest.starts_with("url(") {
+                true => rest,
+                false => rest.trim_start_matches(ident).trim_start(),
+            };
+            lower.len() - after.len()
+        })
+        .collect();
     lower.match_indices("url(").find_map(|(at, url)| {
+        if named.contains(&at) {
+            return None;
+        }
         let address: String = style[at + url.len()..]
             .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
             .chars()
@@ -460,6 +490,37 @@ fn css_address(style: &str) -> Option<String> {
             .collect();
         (leads_out(&address) || holds_drawing(&address)).then_some(address)
     })
+}
+
+/// A style's text without its comments, where it is plain what is one: with
+/// no quotation marks or escapes, and outside parentheses, in which `/*` may
+/// be part of an address.
+fn without_comments(style: &str) -> Cow<'_, str> {
+    if !style.contains("/*") || style.contains(['"', '\'', '\\']) {
+        return Cow::Borrowed(style);
+    }
+    let mut out = String::with_capacity(style.len());
+    let mut rest = style;
+    let mut open = false;
+    while let Some(at) = rest.find(['(', ')', '/']) {
+        if !open && rest[at..].starts_with("/*") {
+            out.push_str(&rest[..at]);
+            out.push(' ');
+            rest = rest[at + 2..]
+                .split_once("*/")
+                .map_or("", |(_, after)| after);
+            continue;
+        }
+        match rest.as_bytes()[at] {
+            b'(' => open = true,
+            b')' => open = false,
+            _ => {}
+        }
+        out.push_str(&rest[..=at]);
+        rest = &rest[at + 1..];
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
 }
 
 /// A style's text with its escapes (`\75` for `u`) read.
@@ -1441,6 +1502,9 @@ mod tests {
         assert!(refusal(&more).is_some());
         // Nothing in it goes unread, and nothing in it is disguised.
         assert!(refusal(&shape(&[("drs/shape.dat", "<a/>")])).is_some());
+        // A picture by its name alone, and one of a kind Word writes.
+        assert!(refusal(&shape(&[("drs/shape.png", blip)])).is_some());
+        assert_eq!(refusal(&shape(&[("drs/media/a.wdp", "II")])), None);
         let disguised = rels("image", "https://a.org/x.png")
             .replace("Id=", r#"xmlns:x="urn:x" x:TargetMode="Internal" Id="#);
         assert!(refusal(&shape(&[(name, &disguised), ("drs/shapexml.xml", "<a/>")])).is_some());
@@ -1497,6 +1561,9 @@ mod tests {
             r#"<path id="a"><animate attributeName="x" values="0;1" to="2"/></path>"#,
             r#"<a href="https://a.org/"><text>http://a.org/</text></a>"#,
             "<style>.a { fill: url(#b) }</style>",
+            "<style>@namespace svg url(http://www.w3.org/2000/svg); a { fill: red }</style>",
+            "<style>@namespace url(http://www.w3.org/2000/svg);</style>",
+            "<style>/* see url(http://a.org) */ a { fill: red }</style>",
             r"<text>C:\temp &amp; more, url(http://a.org), &own;</text>",
             "<style>@font-face { src: url(data:font/woff2;base64,AAAA) }</style>",
         ] {
@@ -1507,6 +1574,10 @@ mod tests {
             r#"<use href="//server/x.svg#a"/>"#,
             r#"<path style="fill: URL( 'http://a.org/x')"/>"#,
             "<style>@import 'http://a.org/x.css';</style>",
+            "<style>a { x: url(/*); fill: url(http://a.org/x); y: url(*/) }</style>",
+            "<style>a { x: '/*'; fill: url(http://a.org/x); y: '*/' }</style>",
+            "<style>/* a */ a { fill: url(http://a.org/x) }</style>",
+            "<style>@namespace url(a:b); a { fill: url(http://a.org/x) }</style>",
             "<style><![CDATA[a { fill: url(http://a.org/x) }]]></style>",
             r#"<?xml-stylesheet href="http://a.org/x.css"?>"#,
             r#"<style xml:base="http://a.org/">a { fill: url(x.svg#p) }</style>"#,
@@ -1543,6 +1614,9 @@ mod tests {
             r#"<!DOCTYPE svg PUBLIC "http://www.w3.org/x" 'http://a.org/x.dtd'><svg/>"#,
             r#"<!DOCTYPE svg PUBLIC "http://www.w3.org/[" "http://a.org/x.dtd"><svg/>"#,
             r#"<!DOCTYPE svg [<!ATTLIST image href CDATA "http://a.org/x.png">]><svg/>"#,
+            r#"<!DOCTYPE svg [<!ENTITY x "<image href='http://a.org/x'/>">]><svg>&x;</svg>"#,
+            r#"<!DOCTYPE svg [<!ENTITY x "&#60;image href='http://a.org/x'/>">]><svg>&x;</svg>"#,
+            r#"<w:p xmlns:w="w"/>"#,
             r#"<!DOCTYPE svg [<!ENTITY % p SYSTEM "http://a.org/x">%p;]><svg/>"#,
         ] {
             assert!(matches!(

@@ -401,7 +401,9 @@ pub(crate) fn read_widths(dict: &Dict<'_>, descriptor: &Dict<'_>) -> Option<(Vec
     if let (Some(fc), Some(lc), Some(w)) = (first_char, last_char, widths_arr) {
         let iter = w.iter::<f32>().take(lc.checked_sub(fc)?.checked_add(1)?);
 
-        for _ in 0..fc {
+        // Folio: a code is a byte, so no width past 255 is looked up, however
+        // large the first character is.
+        for _ in 0..fc.min(256) {
             widths.push(Width::Missing);
         }
 

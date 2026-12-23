@@ -7,7 +7,7 @@
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { launch, missing } from "./harness.mjs";
@@ -68,4 +68,35 @@ test("the dialog exports the builds ticked and says what their checks found", { 
   assert.equal(await chip("Exam PDF").getAttribute("aria-pressed"), "true");
   await dialog.getByRole("button", { name: "Close", exact: true }).first().click();
   await dialog.waitFor({ state: "hidden" });
+});
+
+test("an export never replaces a file that another build reads", { skip }, async () => {
+  // #1826: the paper would be written over the marks that only another
+  // variant reads, one in no numbering group with it (a build of the
+  // paper's own group that reads an output is an error of the paper's too).
+  const { window, root } = studio;
+  mkdirSync(join(root, "data"), { recursive: true });
+  writeFileSync(join(root, "data/exam-pdf.txt"), "12 marks");
+  const main = readFileSync(join(root, "main.fol"), "utf8");
+  writeFileSync(join(root, "main.fol"), `${main}\n#if variant == "notes" [#read("data/exam-pdf.txt")]\n`);
+  const manifest = readFileSync(join(root, "folio.toml"), "utf8");
+  writeFileSync(join(root, "folio.toml"), `${manifest}\n[variants.notes]\ntargets = ["pdf"]\n\n[output]\npath = "data/{variant}-{ext}.txt"\n`);
+  const exam = { variant: "exam", version: null, target: "pdf" };
+  // Studio reads the files changed on disk after a moment.
+  const taken = () => window.evaluate(async () => {
+    const { folioStudio } = window;
+    const plan = await folioStudio.client.exportPlan();
+    return folioStudio.state().text.includes("data/exam-pdf.txt")
+      && plan.builds.some((b) => b.path === "data/exam-pdf.txt");
+  });
+  const end = Date.now() + 30_000;
+  while (!(await taken())) {
+    assert.ok(Date.now() < end, "Studio read the changed files");
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const exported = await window.evaluate((build) => window.folioStudio.exportBuilds([build]), exam);
+  assert.equal(exported.files[0].path, null);
+  assert.equal(exported.files[0].problem,
+    "cannot write `data/exam-pdf.txt`: a build reads `data/exam-pdf.txt` as a data file");
+  assert.equal(readFileSync(join(root, "data/exam-pdf.txt"), "utf8"), "12 marks");
 });

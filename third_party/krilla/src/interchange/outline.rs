@@ -18,7 +18,8 @@
 //! [`Document`]: crate::Document
 //! [`Document::set_outline`]: crate::Document::set_outline
 
-use pdf_writer::writers::OutlineItem;
+use pdf_writer::types::ActionType;
+use pdf_writer::writers::{Action, OutlineItem};
 use pdf_writer::{Chunk, Finish, Name, Ref, TextStr};
 
 use crate::chunk_container::ChunkContainer;
@@ -204,7 +205,17 @@ impl OutlineNode {
         outline_entry.title(TextStr(&self.text));
 
         let dest_ref = sc.register_xyz_destination(self.destination.clone());
-        outline_entry.pair(Name(b"Dest"), dest_ref);
+        // Folio: a go-to action where it names its structure element, which
+        // `Dest` has no place for.
+        if self.destination.is_structural(sc) {
+            let mut action = outline_entry.insert(Name(b"A")).start::<Action>();
+            action
+                .action_type(ActionType::GoTo)
+                .pair(Name(b"D"), dest_ref);
+            self.destination.serialize_structure(sc, &mut action);
+        } else {
+            outline_entry.pair(Name(b"Dest"), dest_ref);
+        }
 
         outline_entry.finish();
 

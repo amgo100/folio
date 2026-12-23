@@ -3,7 +3,7 @@ use crate::context::{Context, path_as_rect};
 use crate::device::Device;
 use crate::util::{BezPathExt, Float32Ext};
 use crate::{FillRule, Paint, PathDrawMode, StrokeProps};
-use kurbo::{BezPath, Cap, Join, PathEl};
+use kurbo::{BezPath, Cap, Join, PathEl, Shape};
 use smallvec::smallvec;
 
 pub(crate) fn fill_path<'a>(
@@ -60,6 +60,10 @@ pub(crate) fn fill_path_impl<'a>(
     device.set_soft_mask(context.get().graphics_state.soft_mask.clone());
     device.set_blend_mode(context.get().graphics_state.blend_mode);
 
+    // Folio: `paint` for a path, unless it is a shading too large to draw.
+    let bounded = |path: &BezPath, width: Option<f32>| {
+        context.bounded_paint(paint.clone(), || path.bounding_box(), base_transform, width)
+    };
     let mut draw = |path: &BezPath| {
         // pdf.js issue 4260: Replace zero-sized paths with a small stroke instead.
         let bbox = path.fast_bounding_box();
@@ -70,6 +74,7 @@ pub(crate) fn fill_path_impl<'a>(
         ) {
             (false, false) => {
                 let draw_mode = PathDrawMode::Fill(fill_rule);
+                let paint = bounded(path, None);
                 if let Some(rect) = path_as_rect(path) {
                     device.draw_rect(&rect, base_transform, &paint, &draw_mode);
                 } else {
@@ -89,6 +94,7 @@ pub(crate) fn fill_path_impl<'a>(
                     ..Default::default()
                 };
 
+                let paint = bounded(&path, Some(stroke_props.line_width));
                 device.draw_path(
                     &path,
                     base_transform,
@@ -122,6 +128,12 @@ pub(crate) fn stroke_path_impl<'a>(
     let paint = get_paint(context, true);
 
     let path = path.unwrap_or(context.path());
+    let paint = context.bounded_paint(
+        paint,
+        || path.bounding_box(),
+        base_transform,
+        Some(stroke_props.line_width),
+    );
     let draw_mode = PathDrawMode::Stroke(stroke_props);
 
     if let Some(rect) = path_as_rect(path) {

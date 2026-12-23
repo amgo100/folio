@@ -19,11 +19,13 @@
 //! the project again (its outline, thumbnails, fonts and painted pages)
 //! with an error that asks for the deck to be opened again.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use folio::live::{Animations, Dynamics, LiveSlide, Outline, Presentation, Regions};
 use folio::{
-    Abs, BuildKey, Diagnostic, FontFile, FontOrigin, Name, Point, Target, World, WorldBuilder,
+    Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
+    Target, World, WorldBuilder,
 };
 use folio_component::{Key, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
@@ -124,6 +126,35 @@ pub struct Built {
     /// document's `export` writes them (`docs/diagnostics-json.md`);
     /// `None` for other targets and for a build with errors.
     pub report: Option<String>,
+    /// Every file the build read, or tried to read, for a host that must
+    /// not write an output over one ([`Host::files_read`] has those of the
+    /// other builds; #1826).
+    pub files: Vec<ReadFile>,
+}
+
+/// A file of the project a build read, or tried to read.
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize)]
+pub struct ReadFile {
+    /// Its path in the project.
+    pub path: String,
+    /// What it was read as: `content`, `stylesheet`, `data`, `image` or
+    /// `template`, a Word or PowerPoint template.
+    pub kind: &'static str,
+}
+
+impl From<&FileRead> for ReadFile {
+    fn from(read: &FileRead) -> Self {
+        Self {
+            path: read.path.as_str().to_owned(),
+            kind: match read.kind {
+                FileKind::Content => "content",
+                FileKind::Stylesheet => "stylesheet",
+                FileKind::Data => "data",
+                FileKind::Image => "image",
+                FileKind::Template => "template",
+            },
+        }
+    }
 }
 
 impl Host {
@@ -287,6 +318,7 @@ impl Host {
             &key,
             compiled.output.map(|b| b.to_vec()),
             &compiled.diagnostics,
+            &compiled.files,
         ))
     }
 
@@ -316,9 +348,52 @@ impl Host {
                     &out.build,
                     compiled.output.map(|b| b.to_vec()),
                     &compiled.diagnostics,
+                    &compiled.files,
                 ))
             })
             .collect()
+    }
+
+    /// The files that evaluating any build the manifest declares reads, or
+    /// tries to read, each once: the sources, and the data files and
+    /// images its content names ([`folio::sources_read`]), with the
+    /// overrides sheet. A host exports one build at a time, and its output
+    /// must not replace what only another build reads, as `folio build`
+    /// refuses it (#1826). The images and Office templates that only a
+    /// stylesheet names are not among them, as finding them takes a whole
+    /// compile: a build's own [`Built::files`] has them.
+    pub fn files_read(&self) -> HostResult<Vec<ReadFile>> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        // Evaluation does not depend on the target.
+        let mut evaluated = HashSet::new();
+        for build in self.world.versioned_builds() {
+            if !evaluated.insert((build.variant.clone(), build.version.clone())) {
+                continue;
+            }
+            let files = match folio::sources_read(&self.world, &build) {
+                Ok((files, _)) => files,
+                // A build that fails inside the compiler writes nothing and
+                // must not keep the others from being exported.
+                Err(Failed::Internal(_)) => continue,
+                Err(Failed::Cancelled) => return Err(cancelled()),
+            };
+            for file in files.iter().map(ReadFile::from) {
+                if seen.insert(file.path.clone()) {
+                    out.push(file);
+                }
+            }
+        }
+        if let Some(sheet) = &self.world.manifest().formatting.overrides_sheet {
+            let path = sheet.v.as_str().to_owned();
+            if seen.insert(path.clone()) {
+                out.push(ReadFile {
+                    path,
+                    kind: "stylesheet",
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// The deck of a variant for the live target, at the project as it
@@ -375,6 +450,7 @@ pub(crate) fn built(
     key: &BuildKey,
     output: Option<Vec<u8>>,
     diagnostics: &[Diagnostic],
+    files: &[FileRead],
 ) -> Built {
     let has_errors = diagnostics.iter().any(Diagnostic::is_error);
     // The report comes from the write that made the output, so it costs
@@ -399,6 +475,7 @@ pub(crate) fn built(
             &crate::version::with_pin_warning(world, diagnostics),
         ),
         report,
+        files: files.iter().map(ReadFile::from).collect(),
     }
 }
 
@@ -440,11 +517,11 @@ fn project_errors(errors: Vec<folio::ProjectError>) -> HostError {
     error(lines.join("\n"))
 }
 
-pub(crate) fn failed(failed: folio::Failed) -> HostError {
+pub(crate) fn failed(failed: Failed) -> HostError {
     match failed {
         // One error for a cancellation, whatever stage it stopped, so that
         // a host can tell it from a failure ([`crate::jobs::is_cancelled`]).
-        folio::Failed::Cancelled => cancelled(),
+        Failed::Cancelled => cancelled(),
         failed => error(failed.to_string()),
     }
 }
@@ -1122,7 +1199,7 @@ fn lay_out(
     presentation: &mut Presentation,
     world: &World,
     i: usize,
-) -> Result<Option<Arc<LiveSlide>>, folio::Failed> {
+) -> Result<Option<Arc<LiveSlide>>, Failed> {
     presentation.prepare_one(world, i)?;
     Ok(presentation.slide(i).cloned())
 }
