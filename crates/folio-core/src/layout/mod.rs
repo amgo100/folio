@@ -137,7 +137,7 @@ pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
     PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
     SlideFurniture, SlideLabel, SpaceHeight, deck_pages, handout_slides, page_backdrop_pieces,
-    pages, pages_through, paginate, rounded_shapes, slide_furniture, slide_starts,
+    pages, pages_through, paginate, rounded_shapes, ruled_lines, slide_furniture, slide_starts,
     slide_step_pages,
 };
 pub use self::page_backdrop::{

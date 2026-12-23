@@ -258,6 +258,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         fitted: HashSet::new(),
         boxes_left_out: HashSet::new(),
         lines_left_out: HashSet::new(),
+        lines_drawn: HashSet::new(),
+        group_lines: None,
         grouped: None,
         in_text: HashSet::new(),
         drawn: HashSet::new(),
@@ -5767,6 +5769,11 @@ struct Cx<'a> {
     /// The blocks whose ruled lines (`rule-lines`) the export report says
     /// are left out.
     lines_left_out: HashSet<(Location, Option<crate::Name>)>,
+    /// The blocks whose ruled lines are drawn.
+    lines_drawn: HashSet<Location>,
+    /// While a grouped element's text is written, the blocks in it whose
+    /// ruled lines its group draws.
+    group_lines: Option<Vec<ruled::Ruled>>,
     /// While a grouped element's text is written, the block each of its
     /// paragraphs is the content of.
     grouped: Option<Vec<Location>>,
@@ -6503,6 +6510,8 @@ struct Backdrop {
     slots: Rc<[(ColorSlot, Rgb)]>,
     /// The corners of its grid that a cell with none of its own follows.
     corners: Option<grid::Corners>,
+    /// Its blocks whose ruled lines it draws, over all the rest of it.
+    ruled: Vec<ruled::Ruled>,
 }
 
 impl Backdrop {
@@ -6523,13 +6532,14 @@ impl Backdrop {
         (shapes.pop(), borders)
     }
 
-    /// Its shapes in a box of `size`, as layout fits it to the element's
-    /// box: `None` where it draws nothing, an error where it holds what the
-    /// shapes writer cannot write, which [`Backdrop::picture`] draws.
+    /// Its shapes in the element's box, `laid`, as layout fits it: `None`
+    /// where it draws nothing, an error where it holds what the shapes
+    /// writer cannot write, which [`Backdrop::picture`] draws.
     fn shapes(
         &self,
-        size: folio_component::Size,
+        laid: &Fragment,
     ) -> Option<Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback>> {
+        let size = laid.size;
         // The element's own grid lies below what its template draws.
         let (grid, drawn) = self.drawn.layers();
         let resolved = drawn.and_then(|d| folio_core::layout::resolve_backdrop(&d, size));
@@ -6544,20 +6554,12 @@ impl Backdrop {
         // The box of an element that draws nothing else is still its to
         // draw.
         let boxed = fill.is_some() || !borders.is_empty();
-        if resolved.is_none() && under.is_empty() && !boxed {
+        let lines = ruled::items(&self.ruled, laid, &self.slots);
+        if resolved.is_none() && under.is_empty() && !boxed && lines.is_empty() {
             return None;
         }
-        let scheme = |color: &mut folio_ooxml::shapes::Rgba| {
-            let slot = self.slots.iter().find(|(_, c)| *c == color.rgb);
-            color.slot = slot.map(|(slot, _)| *slot);
-        };
         let mark = |shape: &folio_component::Shape, part: &str| {
-            let at = |p: folio_component::Point| (emu(p.x), emu(p.y));
-            let name = format!("{} {part}", self.name);
-            let mut shape = crate::office_shapes::mark_shape(shape, name, self.id, &at)?;
-            shape.fill.iter_mut().for_each(scheme);
-            shape.line.iter_mut().for_each(|l| scheme(&mut l.color));
-            Some(folio_ooxml::shapes::Item::Shape(shape))
+            mark(shape, format!("{} {part}", self.name), self.id, &self.slots)
         };
         under.splice(0..0, fill.and_then(|s| mark(&s, "background")));
         under.extend(borders.iter().filter_map(|s| mark(s, "border")));
@@ -6584,6 +6586,7 @@ impl Backdrop {
             },
         );
         drawing.items.splice(0..0, under);
+        drawing.items.extend(lines);
         Some(match folio_ooxml::shapes::coverage(&drawing) {
             Ok(()) => Ok(Box::new(drawing)),
             Err(uncovered) => Err(folio_ooxml::shapes::Fallback {
@@ -6593,13 +6596,9 @@ impl Backdrop {
         })
     }
 
-    /// A picture of it alone in a box of `size`, at `frame`.
-    fn picture(
-        &self,
-        size: folio_component::Size,
-        frame: Frame,
-        render: &mut Render<'_>,
-    ) -> Option<Shape> {
+    /// A picture of it alone in the element's box, `laid`, at `frame`.
+    fn picture(&self, laid: &Fragment, frame: Frame, render: &mut Render<'_>) -> Option<Shape> {
+        let size = laid.size;
         let mut fragment = Fragment::new(size);
         let source = folio_core::span_map::source_ref(Span::detached());
         let mark = |fragment: &mut Fragment, shape| {
@@ -6624,6 +6623,9 @@ impl Backdrop {
                 .items
                 .extend(folio_core::layout::backdrop_items(&drawn, size));
         }
+        for (_, lines) in ruled::shapes(&self.ruled, laid) {
+            mark(&mut fragment, lines);
+        }
         let image = render.export(&fragment, "")?;
         Some(Shape::Picture {
             frame,
@@ -6639,21 +6641,35 @@ impl Backdrop {
     }
 
     /// Its shapes, or where it cannot be shapes its picture, reported, at
-    /// `frame` for a box of `size`.
-    fn placed(
-        &self,
-        size: folio_component::Size,
-        frame: Frame,
-        render: &mut Render<'_>,
-    ) -> Option<Shape> {
-        match self.shapes(size)? {
+    /// `frame` for the element's box, `laid`.
+    fn placed(&self, laid: &Fragment, frame: Frame, render: &mut Render<'_>) -> Option<Shape> {
+        match self.shapes(laid)? {
             Ok(drawing) => Some(Shape::Drawing { frame, drawing }),
             Err(fallback) => {
                 render.pictures.push(fallback);
-                self.picture(size, frame, render)
+                self.picture(laid, frame, render)
             }
         }
     }
+}
+
+/// A shape of a backdrop, in the coordinates of its box, its colours those of
+/// the theme's `slots` where they are one's.
+fn mark(
+    shape: &folio_component::Shape,
+    name: String,
+    id: ProvenanceId,
+    slots: &[(ColorSlot, Rgb)],
+) -> Option<folio_ooxml::shapes::Item> {
+    let scheme = |color: &mut folio_ooxml::shapes::Rgba| {
+        let slot = slots.iter().find(|(_, c)| *c == color.rgb);
+        color.slot = slot.map(|(slot, _)| *slot);
+    };
+    let at = |p: folio_component::Point| (emu(p.x), emu(p.y));
+    let mut shape = crate::office_shapes::mark_shape(shape, name, id, &at)?;
+    shape.fill.iter_mut().for_each(scheme);
+    shape.line.iter_mut().for_each(|l| scheme(&mut l.color));
+    Some(folio_ooxml::shapes::Item::Shape(shape))
 }
 
 /// A block on the way from a header down to one inside it: its location,
@@ -6781,6 +6797,10 @@ struct Grouped {
     top: Option<i64>,
     /// The element's backdrop, behind its panels.
     backdrop: Option<Backdrop>,
+    /// The blocks in it whose ruled lines it draws, behind its text.
+    ruled: Vec<ruled::Ruled>,
+    /// The slots `@export theme` maps, as which they are written.
+    slots: Rc<[(ColorSlot, Rgb)]>,
 }
 
 /// How a block's box looks: its background, borders and padding, in EMU.
@@ -7706,6 +7726,7 @@ impl<'a> Cx<'a> {
                 self.backdrop_left_out(block);
             }
             self.room_left_out(block);
+            self.rules_left_out(block);
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
                 self.away.push(block.location);
@@ -7865,10 +7886,22 @@ impl<'a> Cx<'a> {
         // So is the box it draws itself.
         let under = self.under;
         let on_slide = block.part.is_none() && self.owners.is_some();
+        // And the ruled lines of its answer space (SPEC §6.3), its parts'
+        // with them.
+        let ruled = match block.part {
+            None => self.ruled(block),
+            Some(_) => Vec::new(),
+        };
+        let draws_lines = on_slide && !ruled.is_empty();
+        let held = match on_slide {
+            true => Vec::new(),
+            false => ruled.clone(),
+        };
         let own_box = on_slide
             && !matches!(block.table, Some(TableRole::Cell(_)))
             && !self.box_of(block).is_slide()
-            && self.boxed_ever(block);
+            && self.boxed_ever(block)
+            || draws_lines;
         if own_box || (on_slide && block.backdrop.is_some()) {
             // On a step that hides it too, so that its text stands in the
             // same place on every step.
@@ -7878,7 +7911,7 @@ impl<'a> Cx<'a> {
         let backdrop = match &block.backdrop {
             _ if self.hiding > 0 => None,
             Some(_) if on_slide => self.backdrop(block),
-            _ if own_box && self.boxed(block).is_some() => {
+            _ if draws_lines || own_box && self.boxed(block).is_some() => {
                 let nothing = folio_core::text::TextBackdrop {
                     items: Default::default(),
                     slice: true,
@@ -7887,7 +7920,9 @@ impl<'a> Cx<'a> {
             }
             _ => None,
         };
-        if let Some(backdrop) = backdrop {
+        if let Some(mut backdrop) = backdrop {
+            self.draws_lines(&ruled);
+            backdrop.ruled = ruled;
             if matches!(
                 block.style.value(self.props, self.props.builtin("width")),
                 Some(Value::Keyword(k)) if k.as_str() == "fit-content"
@@ -7913,6 +7948,16 @@ impl<'a> Cx<'a> {
             self.box_left_out(block);
         }
         self.room_waits(block);
+        // A grouped element draws the lines of what it holds behind its
+        // text.
+        if block.part.is_none()
+            && !on_slide
+            && self.hiding == 0
+            && let Some(lines) = &mut self.group_lines
+        {
+            lines.extend(held.iter().cloned());
+            self.draws_lines(&held);
+        }
         self.rules_left_out(block);
         let element = block.element.name.as_str();
         // One aligned in the body's box leaves the levels of the lists
@@ -8423,6 +8468,7 @@ impl<'a> Cx<'a> {
             fill,
             slots: self.slots.clone(),
             corners: None,
+            ruled: Vec::new(),
         }
     }
 
@@ -8478,10 +8524,18 @@ impl<'a> Cx<'a> {
             return;
         };
         if self.boxes_left_out.insert(location) {
-            let property = self.boxed(block).unwrap_or("backdrop");
+            let lines = !self.ruled(block).is_empty();
+            let boxed = self.boxed(block);
+            let other = (block.backdrop.is_some() || !lines).then_some("backdrop");
             let at = self.id(block.span, location);
-            let element = block.element.to_string();
-            self.render.unsupported.push((property, element, at));
+            for property in boxed
+                .or(other)
+                .into_iter()
+                .chain(lines.then_some("rule-lines"))
+            {
+                let element = block.element.to_string();
+                self.render.unsupported.push((property, element, at));
+            }
         }
     }
 
@@ -8817,7 +8871,9 @@ impl<'a> Cx<'a> {
     ) -> FreeKind {
         // The element's box over the slide's background; its header over
         // the element's box.
-        self.rules_left_out(block);
+        let own_lines = self.ruled(block);
+        self.draws_lines(&own_lines);
+        let group_lines = self.group_lines.replace(own_lines);
         let body_look = self.look_of(block, self.under);
         let under = match body_look.fill {
             Some(Color::Rgb(rgb)) => rgb,
@@ -8906,6 +8962,7 @@ impl<'a> Cx<'a> {
         self.owners = owners;
         self.pending = pending;
         self.grouping = grouping;
+        let ruled = std::mem::replace(&mut self.group_lines, group_lines).unwrap_or_default();
         let owners = std::mem::replace(&mut self.grouped, grouped).unwrap_or_default();
         let header = header
             .filter(|_| export.is_none() && !named)
@@ -8947,6 +9004,8 @@ impl<'a> Cx<'a> {
                 b.boxed.border = Default::default();
                 b
             }),
+            ruled,
+            slots: self.slots.clone(),
         }))
     }
 
@@ -9090,11 +9149,12 @@ impl<'a> Cx<'a> {
     }
 
     /// Notes for the export report that a block's ruled lines (SPEC §6.3)
-    /// are left out, whose room the slide keeps.
+    /// are left out, whose room the slide keeps: those of a table, of a
+    /// table's cell and of the slide's title.
     fn rules_left_out(&mut self, block: &TextBlock) {
         if self.hiding == 0
-            && self.space_of(block) != Some(SpaceKind::Hidden)
-            && self.box_of(block).rules.is_some()
+            && !self.lines_drawn.contains(&block.location)
+            && self.is_ruled(block)
             && (self.lines_left_out).insert((block.location, block.part.clone()))
         {
             let at = self.id(block.span, block.location);
@@ -10347,7 +10407,9 @@ impl<'a> Cx<'a> {
             let owners = self.owners.take();
             let grouped = self.grouped.replace(Vec::new());
             let grids = self.grids.len();
+            let lines = self.group_lines.take();
             self.block(cell, &base, fonts, 0, &mut body, &mut free, true);
+            self.group_lines = lines;
             self.owners = owners;
             let texts = std::mem::replace(&mut self.grouped, grouped).unwrap_or_default();
             if !free.is_empty() {
@@ -10939,7 +11001,7 @@ fn place(
             && let Some((origin, size, fragment)) = boxes
                 .get(&item.location)
                 .map(|own| last_box(own, plain_boxes.get(&item.location)))
-            && let Some(shape) = backdrop.placed(fragment.size, frame_of(*origin, *size), render)
+            && let Some(shape) = backdrop.placed(fragment, frame_of(*origin, *size), render)
         {
             slide.behind.push(shape);
         }
@@ -11004,7 +11066,7 @@ fn place(
                 }
                 if let Some((origin, size, fragment)) = boxes.get(&location) {
                     let frame = frame_of(*origin, *size);
-                    let shape = backdrop.placed(fragment.size, frame, render);
+                    let shape = backdrop.placed(fragment, frame, render);
                     slide.shapes.extend(shape);
                 }
                 continue;
@@ -11196,25 +11258,27 @@ fn place(
                     owners: _,
                     top,
                     backdrop,
+                    ruled,
+                    slots,
                 } = *grouped;
                 // Behind its panels; where it cannot be shapes, its
                 // picture behind the placeholders.
-                let size = boxes.get(&location).map(|(_, _, fragment)| fragment.size);
+                let own = boxes.get(&location).map(|(_, _, fragment)| fragment);
                 // The backdrop holds the element's fill, under what it
                 // draws, which its panel over it would hide.
                 if let Some(backdrop) = &backdrop
-                    && size.is_some_and(|size| backdrop.shapes(size).is_some())
+                    && own.is_some_and(|own| backdrop.shapes(own).is_some())
                 {
                     body_look.fill = None;
                 }
-                let backdrop = match backdrop.zip(size) {
-                    Some((b, size)) => match b.shapes(size) {
+                let backdrop = match backdrop.zip(own) {
+                    Some((b, own)) => match b.shapes(own) {
                         Some(Ok(drawing)) => Some(drawing),
                         Some(Err(fallback)) => {
                             render.pictures.push(fallback);
                             let frame = boxes.get(&location).map(|(o, s, _)| frame_of(*o, *s));
                             if let Some(picture) =
-                                frame.and_then(|frame| b.picture(size, frame, render))
+                                frame.and_then(|frame| b.picture(own, frame, render))
                             {
                                 slide.behind.push(picture);
                             }
@@ -11376,12 +11440,16 @@ fn place(
                         }
                     }
                 }
+                let ruled = own
+                    .and_then(|own| ruled::drawing(&ruled, own, &name, &slots))
+                    .map(|drawing| (ruled::under_text(&mut panels), drawing));
                 slide.shapes.push(Shape::Group {
                     frame,
                     name,
                     panels,
                     lines,
                     backdrop,
+                    ruled,
                 });
             }
             FreeKind::Laid {
@@ -11764,6 +11832,7 @@ mod grid;
 mod motion;
 mod native;
 mod refit;
+mod ruled;
 mod tall;
 
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per

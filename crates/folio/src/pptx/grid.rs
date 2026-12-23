@@ -333,6 +333,7 @@ impl Cells {
             panels,
             lines,
             backdrop: None,
+            ruled: None,
         })
     }
 }
@@ -559,6 +560,7 @@ impl<'a> Cx<'a> {
         let name = |block: &TextBlock| Some(block.element.name.to_string());
         if matches!(block.table, Some(TableRole::Grid { .. }))
             || (block.part.is_none() && block.backdrop.is_some())
+            || self.is_ruled(block)
         {
             return name(block);
         }

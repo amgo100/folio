@@ -1,0 +1,296 @@
+//! The ruled lines of answer space (`rule-lines`, SPEC §6.3) on PowerPoint
+//! slides (§11.3, #1875): behind the text, where Folio's layout of the slide
+//! draws them, in the flow, in cells and in elements with a header.
+
+use std::io::{Cursor, Read};
+
+use folio::{BuildKey, Name, ReportItem, Severity, Target, World};
+use folio_component::{Fragment, FragmentItem, PathItem};
+
+const ELEMENTS: &str = "#element card() {\n  kind: block\n  body: blocks\n}\n\n\
+                        #element answer() {\n  kind: block\n  body: blocks\n}\n\n";
+
+const STYLES: &str = r#"
+doc { font: "Source Serif 4"; font-size: 11pt; }
+slide-master "M" { slide-size: 400pt 300pt; }
+slide-layout "L" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }
+heading { slide-role: title; }
+answer { display: space; rule-lines: 3; rule-spacing: 20pt; rule-stroke: 0.7pt solid #aa0000; }
+"#;
+
+/// Lines of the stylesheet's stroke, across from `x` to `x + width` at `y`,
+/// in points.
+type Lines = Vec<[f64; 3]>;
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.a]\ntargets = [\"pptx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fsty", &format!("{STYLES}{styles}"))
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
+        .unwrap();
+    world
+}
+
+fn slides(world: &World) -> Vec<String> {
+    let variant = Name::new("a");
+    let compiled = folio::compile(world, Target::Pptx, variant.as_ref()).unwrap();
+    let errors = compiled.diagnostics.iter();
+    let errors: Vec<_> = errors.filter(|d| d.severity == Severity::Error).collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    let leaks = folio::check_leaks(world, Target::Pptx, variant.as_ref(), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:?}");
+    let bytes = compiled.output.expect("a deck");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    (1..)
+        .map_while(|n| {
+            let mut out = String::new();
+            let mut file = archive.by_name(&format!("ppt/slides/slide{n}.xml")).ok()?;
+            file.read_to_string(&mut out).unwrap();
+            Some(out)
+        })
+        .collect()
+}
+
+/// What the export report says is left out, as element and property.
+fn left_out(world: &World) -> Vec<(String, String)> {
+    let key = BuildKey {
+        variant: Name::new("a"),
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    let items = reports[0].items.iter();
+    items
+        .filter_map(|item| match &item.item {
+            ReportItem::Unsupported {
+                property, element, ..
+            } => Some((element.clone(), property.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The lines on the page Folio lays the slide out on.
+fn laid(world: &World) -> Lines {
+    fn walk(fragment: &Fragment, (x, y): (f64, f64), out: &mut Lines) {
+        for (at, item) in &fragment.items {
+            let (x, y) = (x + at.x.to_pt(), y + at.y.to_pt());
+            match item {
+                FragmentItem::Group(group) => walk(group, (x, y), out),
+                FragmentItem::Shape { shape, .. } => {
+                    if let [PathItem::MoveTo(a), PathItem::LineTo(b)] = &shape.path.0[..]
+                        && a.y == b.y
+                        && let Some(stroke) = &shape.stroke
+                        && (stroke.thickness.to_pt() - 0.7).abs() < 1e-6
+                    {
+                        out.push([x + a.x.to_pt(), y + a.y.to_pt(), (b.x - a.x).to_pt()]);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let pages = folio::pages(world, Target::Pptx, Name::new("a").as_ref());
+    let pages = pages.unwrap().unwrap();
+    let mut out = Vec::new();
+    walk(&pages.pages[0].fragment, (0.0, 0.0), &mut out);
+    out
+}
+
+/// The value of `name` in the first tag `tag` of `xml`, in points.
+fn number(xml: &str, tag: &str, name: &str) -> f64 {
+    let tag = xml.split(tag).nth(1).unwrap_or_else(|| panic!("{xml}"));
+    let value = tag.split(&format!(" {name}=\"")).nth(1).unwrap();
+    value.split('"').next().unwrap().parse::<f64>().unwrap() / 12700.0
+}
+
+/// The shapes of ruled lines on a slide, each with its lines where the
+/// groups around it, written at their own size, place them.
+fn drawn(slide: &str) -> Lines {
+    let slide = slide.split("<mc:Fallback").next().unwrap();
+    let mut out = Vec::new();
+    for (at, _) in slide.match_indices("ruled lines\"/><p:cNvSpPr") {
+        let shape = slide[at..].split("</p:sp>").next().unwrap();
+        // The innermost group around it: its place on the slide, and where
+        // its own coordinates start.
+        let group = slide[..at].rfind("<p:grpSpPr>").unwrap();
+        let group = &slide[group..at];
+        let moved = |axis: &str| number(group, "<a:off", axis) - number(group, "<a:chOff", axis);
+        let across = number(shape, "<a:off", "x") + moved("x");
+        let down = number(shape, "<a:off", "y") + moved("y");
+        let points = |tag: &str| -> Vec<(f64, f64)> {
+            let from = shape.split(tag).skip(1);
+            from.map(|p| (number(p, "<a:pt", "x"), number(p, "<a:pt", "y")))
+                .collect()
+        };
+        for (a, b) in points("<a:moveTo>").into_iter().zip(points("<a:lnTo>")) {
+            assert_eq!(a.1, b.1, "{shape}");
+            out.push([across + a.0, down + a.1, b.0 - a.0]);
+        }
+    }
+    out
+}
+
+/// Asserts that a slide draws the lines layout does, `count` of them.
+#[track_caller]
+fn assert_lines(world: &World, count: usize) -> String {
+    let slide = slides(world).remove(0);
+    let sorted = |mut lines: Lines| {
+        lines.sort_by(|a, b| a[1].total_cmp(&b[1]).then(a[0].total_cmp(&b[0])));
+        lines
+    };
+    let (laid, drawn) = (sorted(laid(world)), sorted(drawn(&slide)));
+    assert_eq!(laid.len(), count, "{laid:?}");
+    assert_eq!(drawn.len(), count, "{drawn:?} {slide}");
+    for (a, b) in laid.iter().zip(&drawn) {
+        let near = a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02);
+        assert!(near, "{laid:?}\n{drawn:?}\n{slide}");
+    }
+    assert!(slide.contains("AA0000"), "{slide}");
+    let lines = left_out(world);
+    assert!(lines.iter().all(|(_, p)| p != "rule-lines"), "{lines:?}");
+    slide
+}
+
+/// Where the shape or group that `what` is in starts among the slide's.
+fn place(slide: &str, what: &str) -> usize {
+    slide
+        .find(what)
+        .unwrap_or_else(|| panic!("no {what}: {slide}"))
+}
+
+#[test]
+fn the_lines_of_an_answer_space_stand_where_layout_sets_them() {
+    let text = "Question\n\n#answer[SECRET]\n\nAfter";
+    let slide = assert_lines(&world("", text), 3);
+    assert!(!slide.contains("SECRET"), "{slide}");
+    assert!(place(&slide, "ruled lines") < place(&slide, "Question"));
+    // One shape, all of its lines one path.
+    assert_eq!(slide.matches("answer ruled lines").count(), 1, "{slide}");
+
+    // Inside a box of its own, over its colour.
+    let boxed = "answer { padding: 6pt 14pt; background: #eeeeff; border: 2pt solid #0000aa; }\n";
+    let slide = assert_lines(&world(boxed, text), 3);
+    assert!(place(&slide, "EEEEFF") < place(&slide, "ruled lines"));
+
+    // In an element that draws a box.
+    let card = "card { background: #eeeeff; padding: 10pt; }\n";
+    let slide = assert_lines(&world(card, &format!("#card[\n{text}\n]")), 3);
+    assert!(place(&slide, "EEEEFF") < place(&slide, "ruled lines"));
+
+    // Alone on its slide.
+    assert_lines(&world("", "#answer[SECRET]"), 3);
+}
+
+#[test]
+fn an_answer_stands_on_its_lines() {
+    let over = "answer { display: overlay; }\n";
+    let slide = assert_lines(&world(over, "Question\n\n#answer[Shown here]\n\nAfter"), 3);
+    assert!(place(&slide, "ruled lines") < place(&slide, "Shown here"));
+
+    // One longer than its space goes on over more lines.
+    let long = "word ".repeat(120);
+    let of = world(over, &format!("#answer[{long}]"));
+    let count = laid(&of).len();
+    assert!(count > 3, "{count}");
+    assert_lines(&of, count);
+}
+
+#[test]
+fn a_border_as_wide_as_the_lines_is_no_line() {
+    let styles =
+        "answer { border-top: 0.7pt solid #aa0000; border-bottom: 0.7pt solid #aa0000; }\n";
+    let of = world(styles, "Question\n\n#answer[SECRET]");
+    let slide = slides(&of).remove(0);
+    assert_eq!(laid(&of).len(), 5);
+    assert_eq!(drawn(&slide).len(), 3, "{slide}");
+}
+
+#[test]
+fn a_cells_lines_stand_between_its_box_and_its_text() {
+    let grid = "#grid[\n  | Term | Meaning |\n  | Force | #answer[SECRET] |\n]";
+    let slide = assert_lines(&world("cell { background: #eeeeff; }\n", grid), 3);
+    assert!(!slide.contains("<a:tbl>"), "{slide}");
+    assert!(place(&slide, "EEEEFF") < place(&slide, "ruled lines"));
+    assert!(place(&slide, "ruled lines") < place(&slide, "Force"));
+
+    // The cell's own.
+    let own = "cell { rule-lines: 2; rule-stroke: 0.7pt solid #aa0000; }\n";
+    let cell = "#grid[\n  #cell[One]\n  #cell[Two]\n]";
+    assert_lines(&world(own, cell), 4);
+
+    // A PowerPoint table has no place for them.
+    let table = world("grid { pptx-grid: table; }\n", grid);
+    let slide = slides(&table).remove(0);
+    assert!(slide.contains("<a:tbl>"), "{slide}");
+    assert!(drawn(&slide).is_empty(), "{slide}");
+    let lines = left_out(&table);
+    assert!(lines.iter().any(|(_, p)| p == "rule-lines"), "{lines:?}");
+}
+
+#[test]
+fn an_element_with_a_header_draws_the_lines_in_it() {
+    let card = "card { background: #eeeeff; padding: 8pt; }\n\
+                card header { background: #ccffcc; padding: 4pt; }\n\
+                render card { header: strong(\"Head\"); body: slot(); }\n";
+    let text = "#card[\nInside\n\n#answer[SECRET]\n\nBelow\n]";
+    let slide = assert_lines(&world(card, text), 3);
+    for fill in ["EEEEFF", "CCFFCC"] {
+        assert!(place(&slide, fill) < place(&slide, "ruled lines"), "{fill}");
+    }
+    assert!(place(&slide, "ruled lines") < place(&slide, "Inside"));
+    assert!(place(&slide, "ruled lines") < place(&slide, "Head"));
+
+    // The header's, and the element's own.
+    let rules = "rule-lines: 2; rule-stroke: 0.7pt solid #aa0000;";
+    let header = format!("{card}card header {{ display: space; {rules} }}\n");
+    let slide = assert_lines(&world(&header, "#card[Inside]"), 2);
+    assert!(!slide.contains("Head"), "{slide}");
+    assert!(place(&slide, "CCFFCC") < place(&slide, "ruled lines"));
+    assert_lines(
+        &world(&format!("{card}card {{ {rules} }}\n"), "#card[Inside]"),
+        2,
+    );
+}
+
+#[test]
+fn a_templates_box_has_its_lines() {
+    let card = "card { padding: 8pt; }\n\
+                card box { display: space; rule-lines: 2; rule-stroke: 0.7pt solid #aa0000; }\n\
+                render card { body: \"Name\" box(slot()); }\n";
+    let slide = assert_lines(&world(card, "Before\n\n#card[SECRET]"), 2);
+    assert!(!slide.contains("SECRET"), "{slide}");
+}
+
+#[test]
+fn lines_come_with_their_step() {
+    let text = "Question\n\n#uncover(\"2-\")[\n#answer[SECRET]\n]\n\nAfter";
+    let of = world("", text);
+    let slides = slides(&of);
+    assert_eq!(slides.len(), 1, "one slide with a click");
+    assert_eq!(drawn(&slides[0]).len(), 3, "{}", slides[0]);
+    assert!(slides[0].contains("<p:timing"), "{}", slides[0]);
+    // An answer that comes in on them leaves them in place.
+    let over = "answer { display: overlay; }\n";
+    let text = "#answer[First\n\n#pause\n\nSecond]\n\nAfter";
+    let slide = assert_lines(&world(over, text), 3);
+    assert!(slide.contains("<p:timing"), "{slide}");
+}
+
+#[test]
+fn hidden_and_blank_lines_are_not_drawn() {
+    for styles in [
+        "answer { display: hidden; }\n",
+        "answer { rule-stroke: none; }\n",
+    ] {
+        let of = world(styles, "Question\n\n#answer[SECRET]\n\nAfter");
+        let slide = slides(&of).remove(0);
+        assert!(!slide.contains("ruled lines"), "{styles}: {slide}");
+        assert!(left_out(&of).is_empty(), "{styles}");
+    }
+}
