@@ -28,7 +28,7 @@
 //! PowerPoint's own bullets and numbers.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use ecow::{EcoString, eco_format};
@@ -256,6 +256,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         one_column: crate::one_column::OneColumn::new(db, build),
         owner_columns: Vec::new(),
         set_span: None,
+        in_order: false,
         away: Vec::new(),
         pieces: Vec::new(),
         stepped: Vec::new(),
@@ -1452,7 +1453,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let pass = build.pass_of(db, settled);
         let plain = folio_core::layout::pages(db, pass).as_ref();
         let steps = deck_slides.iter().filter(|m| changed.contains(&m.group));
-        let steps: std::collections::BTreeSet<u32> = steps.map(|m| m.step).collect();
+        let steps: BTreeSet<u32> = steps.map(|m| m.step).collect();
         for &step in steps.iter().filter(|&&step| step != 0) {
             folio_core::layout::check_fitted_step(db, pass, step);
         }
@@ -1741,6 +1742,17 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             (single > 0.0).then(|| (owner, single / (single + leading)))
         })
         .collect();
+    // How tall a line of each block is in PowerPoint's single spacing.
+    let singles: HashMap<Location, i64> = tighter
+        .keys()
+        .filter_map(|owner| {
+            let block = cx.blocks.get(owner)?;
+            match block.style.value(props, props.builtin("font-size")) {
+                Some(Value::Length(size)) => Some((*owner, emu(*size * 1.2))),
+                _ => None,
+            }
+        })
+        .collect();
     // The leading of each block's lines, which Folio sets half above and
     // half below each and PowerPoint's single spacing leaves out: part of
     // the space between two blocks.
@@ -1865,6 +1877,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         extents: &inner,
         opened: &cx.opened,
         tighter: &tighter,
+        singles: &singles,
         leadings: &leadings,
         tops: &tops,
         exact: &[],
@@ -1912,6 +1925,15 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         });
     // Those too long for their places, already reported.
     let mut long_captions: HashSet<Location> = HashSet::new();
+    // Where a template's placeholders set their text.
+    let anchors = |slide: &DeckSlide, area: Option<usize>| {
+        let (_, read) = template.as_ref()?;
+        let idx = match area {
+            Some(n) => Some(slide.areas.get(n)?.placeholder.as_ref()?.idx),
+            None => None,
+        };
+        read.anchor(read.layouts.get(slide.layout)?, idx)
+    };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
@@ -1947,6 +1969,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         // stand on its body's lines, and its areas' texts.
         let mut numbers = Vec::new();
         let mut step_lined: Vec<bool> = Vec::new();
+        let mut step_laid: Vec<Vec<Location>> = Vec::new();
         let mut step_parts: Vec<Vec<Part>> = Vec::new();
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
@@ -2125,6 +2148,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             placements.push(placed);
             numbers.push((step, title, pictured));
             step_lined.push(lined);
+            step_laid.push(laid);
             steps.push((out, owners, elsewhere));
             step_parts.push(areas);
         }
@@ -2316,6 +2340,55 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         if placed_text || !placed_areas.is_empty() {
             fixed.extend(slides.slides.get(group));
         }
+        // How tall the columns of the texts in columns are, whose boxes
+        // follow them (D-1902-1).
+        let mut tops: HashMap<Option<usize>, columns::Tops> = HashMap::new();
+        let in_columns =
+            |steps: &[(DeckSlide, Vec<Location>, _)],
+             mut read: Option<&mut HashMap<Option<usize>, columns::Tops>>| {
+                let mut heights = columns::Heights::new();
+                for (at, (out, owners, _)) in steps.iter().enumerate() {
+                    let step = numbers[at].0;
+                    let measured = Measured {
+                        extents: step_inner.get(&(group, step)).unwrap_or(measured.extents),
+                        ..measured
+                    };
+                    let body = out.body.as_ref();
+                    let body = body.map(|b| (None, b, &**owners, &*step_laid[at]));
+                    let areas = out.areas.iter().zip(&step_parts[at]).map(|(text, part)| {
+                        (Some(part.area), &text.body, &*part.owners, &*part.laid)
+                    });
+                    for (area, text, owners, laid) in body.into_iter().chain(areas) {
+                        if text.grows {
+                            let height = columns::tallest(text, owners, laid, measured, scale);
+                            heights.insert((step, area), height);
+                            if let Some(tops) = &mut read {
+                                tops.entry(area).or_default().add(text, owners, measured);
+                            }
+                        }
+                    }
+                }
+                heights
+            };
+        let heights = in_columns(&steps, Some(&mut tops));
+        // Not in a box that stays tall, whose first column holds them all.
+        tops.retain(|area, _| heights.iter().all(|((_, of), h)| of != area || h.is_some()));
+        for ((out, owners, _), parts) in steps.iter_mut().zip(&step_parts) {
+            if let (Some(text), Some(tops)) = (&mut out.body, tops.get(&None)) {
+                tops.space(text, owners);
+            }
+            for (text, part) in out.areas.iter_mut().zip(parts) {
+                if let Some(tops) = tops.get(&Some(part.area)) {
+                    tops.space(&mut text.body, &part.owners);
+                }
+            }
+        }
+        // With the spaces just given.
+        let heights = in_columns(&steps, None);
+        let step_areas: Vec<Vec<usize>> = step_parts
+            .iter()
+            .map(|parts| parts.iter().map(|part| part.area).collect())
+            .collect();
         let start = fitted.len();
         let owners_of: Vec<Vec<Location>> = steps.iter().map(|(_, o, _)| o.clone()).collect();
         let later = fit(
@@ -2406,6 +2479,25 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         // not split them and they have no sample slides after them, which
         // a sample's deck takes by its step (SPEC §10.6).
         let overflowed = fitted.len() - start != owners_of.len();
+        // A slide split by its text's length holds other text than was
+        // measured, and its boxes stay as tall as they are. The steps have
+        // one height until the planner has said which share a slide.
+        for (slide, areas) in fitted[start..].iter_mut().zip(&step_areas) {
+            if !overflowed {
+                columns::grow_all(slide, first_frame, areas, &heights, &anchors);
+            }
+        }
+        if overflowed {
+            for slide in &mut fitted[start..] {
+                let areas = slide.areas.iter_mut().map(|area| &mut area.body);
+                slide
+                    .body
+                    .iter_mut()
+                    .chain(areas)
+                    .for_each(|text| text.grows = false);
+            }
+        }
+        let step_numbers: Vec<u32> = numbers.iter().map(|(step, ..)| *step).collect();
         let sampled = || {
             build.sample(db).is_some()
                 || source.is_some_and(|s| !folio_core::live::sample_pages(db, build, s).is_empty())
@@ -2501,6 +2593,20 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         } else if source.is_some_and(|s| !s.moments.is_empty()) {
             // Its steps are slides of their own, which no clock spans.
             unplayed.plays.extend(plays_here.iter().copied());
+        }
+        if !overflowed {
+            for (at, slide) in fitted.iter_mut().enumerate().skip(start) {
+                let own = step_numbers.get(at - start).map(|step| *step..=*step);
+                let Some(steps) = shown.get(&at).cloned().or(own) else {
+                    continue;
+                };
+                // Its areas are those of all its steps, in order.
+                let areas = step_numbers.iter().zip(&step_areas);
+                let areas = areas.filter(|(step, _)| steps.contains(step));
+                let areas: BTreeSet<usize> = areas.flat_map(|(_, a)| a).copied().collect();
+                let areas: Vec<usize> = areas.into_iter().collect();
+                columns::settle(slide, &areas, &heights, steps, &anchors);
+            }
         }
         let steps = source.map_or(1, Slide::last_step) as usize;
         groups.push((group, start..fitted.len(), steps));
@@ -3321,6 +3427,9 @@ struct Measured<'a> {
     /// The share of its height in Folio's layout that each block's text
     /// takes in PowerPoint, by its lines' spacing.
     tighter: &'a HashMap<Location, f64>,
+    /// How tall a line of each block is in PowerPoint's single spacing, in
+    /// EMU.
+    singles: &'a HashMap<Location, i64>,
     /// The leading of each block's lines, half of which layout sets above
     /// its first.
     leadings: &'a HashMap<Location, i64>,
@@ -5302,6 +5411,7 @@ fn split(
                     paragraphs,
                     shrink: None,
                     columns,
+                    grows: false,
                 });
             }
             if heights[k] > room(k) {
@@ -6208,6 +6318,9 @@ struct Cx<'a> {
     owner_columns: Vec<Option<folio_ooxml::docx::Columns>>,
     /// The span of the first column set of the slide's body.
     set_span: Option<Span>,
+    /// Whether a column set of the slide's body fills its columns in order
+    /// rather than evenly, as PowerPoint does in a tall text box.
+    in_order: bool,
     /// While the slide's body is written, the blocks a step leaves out or
     /// hides without a place in the body: their boxes are not its text's.
     away: Vec<Location>,
@@ -8097,6 +8210,7 @@ impl<'a> Cx<'a> {
                 if columns.is_none() {
                     self.columns = Some(own);
                     self.set_span.get_or_insert(block.span);
+                    self.in_order |= crate::docx::fills_in_order(self.props, &block.style);
                 }
             } else if columns.is_some()
                 // A float takes no `column-span` (D-1127-1 = C).
@@ -10075,6 +10189,7 @@ impl<'a> Cx<'a> {
         self.owners = Some(Vec::new());
         self.owner_columns.clear();
         self.set_span = None;
+        self.in_order = false;
         self.away.clear();
         for location in blocks {
             let Some(block) = self.blocks.get(location).copied() else {
@@ -10091,6 +10206,7 @@ impl<'a> Cx<'a> {
             }
         }
         text.columns = self.body_columns();
+        text.grows = text.columns.is_some() && !std::mem::take(&mut self.in_order);
         self.owners.take().unwrap_or_default()
     }
 
@@ -12776,6 +12892,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 
 mod backdrops;
 mod clock;
+mod columns;
 pub(crate) mod coverage;
 mod flipbook;
 mod furniture;

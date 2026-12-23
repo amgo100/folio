@@ -1578,7 +1578,10 @@ fn columns_narrower_than_their_area_are_divided_as_layout_divides_them() {
         assert!(body.contains("numCol=\"2\""), "{body}");
         body
     };
-    assert!(width("0pt").contains("<p:spPr/>"), "{}", width("0pt"));
+    // As wide as its area, if shorter (D-1902-1).
+    let [x, _, across, _] = frame(&width("0pt"));
+    assert!((x - 12.8).abs() < 0.1, "{x}");
+    assert!((across - (360.0 + 14.4)).abs() < 0.1, "{across}");
     let [x, _, across, _] = frame(&width("60pt"));
     assert!((x - 12.8).abs() < 0.1, "{x}");
     assert!((across - (300.0 + 14.4)).abs() < 1.1, "{across}");

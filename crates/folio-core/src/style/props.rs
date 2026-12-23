@@ -121,6 +121,8 @@ pub struct ColumnProps {
     pub rule: Option<PropId>,
     /// `all` spans the columns.
     pub span: Option<PropId>,
+    /// The property and its keyword that fill the columns in order.
+    pub in_order: Option<(PropId, Name)>,
     /// A property and its keyword the writers cannot express.
     pub unexpressed: Vec<(PropId, Name)>,
 }
@@ -230,6 +232,8 @@ impl Properties {
                     gap: columns.gap.as_ref().and_then(find),
                     rule: columns.rule.as_ref().and_then(find),
                     span: columns.span.as_ref().and_then(find),
+                    in_order: (columns.in_order.as_ref())
+                        .and_then(|(property, keyword)| Some((find(property)?, keyword.clone()))),
                     unexpressed: columns
                         .unexpressed
                         .iter()

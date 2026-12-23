@@ -348,6 +348,9 @@ pub struct TextBody {
     /// The columns PowerPoint sets it in (`numCol`, SPEC §13.2): `None`
     /// for one.
     pub columns: Option<TextColumns>,
+    /// Whether its shape grows and shrinks with it as it is edited
+    /// (`spAutoFit`, D-1902-1), where nothing shrinks it to its shape.
+    pub grows: bool,
     /// Where it stands in a shape or cell taller than it (`align-content`,
     /// SPEC §7.2): `None` where its placeholder or table style sets it, at
     /// the top.
@@ -366,6 +369,16 @@ pub enum Anchor {
 }
 
 impl Anchor {
+    /// The value of an `anchor` attribute.
+    pub(crate) fn read(value: &str) -> Option<Self> {
+        Some(match value {
+            "t" => Anchor::Top,
+            "ctr" => Anchor::Middle,
+            "b" => Anchor::Bottom,
+            _ => return None,
+        })
+    }
+
     /// Its attribute on `a:bodyPr` and `a:tcPr`.
     fn attr(anchor: Option<Anchor>) -> Option<(&'static str, &'static str)> {
         Some(match anchor? {
@@ -411,10 +424,11 @@ pub struct Shrink {
     pub line_reduction: u32,
 }
 
-/// Writes `a:normAutofit`: PowerPoint shrinks the text on overflow, at the
-/// scale given or, without one, as it measures.
-fn write_autofit(w: &mut XmlWriter, shrink: Option<Shrink>) {
-    match shrink {
+/// Writes how a text and its shape fit each other: `a:spAutoFit` where the
+/// shape grows with the text, else `a:normAutofit`, where PowerPoint shrinks
+/// the text on overflow, at the scale given or, without one, as it measures.
+fn write_autofit(w: &mut XmlWriter, body: &TextBody) {
+    match body.shrink {
         Some(shrink) => {
             // DrawingML's percentages: font scale 1% to 100%, reduction
             // 0% to 20%.
@@ -426,6 +440,7 @@ fn write_autofit(w: &mut XmlWriter, shrink: Option<Shrink>) {
             }
             w.empty("a:normAutofit", &attrs);
         }
+        None if body.grows => w.empty("a:spAutoFit", &[]),
         None => w.empty("a:normAutofit", &[]),
     }
 }
@@ -3308,7 +3323,7 @@ impl Deck {
         attrs.extend(Anchor::attr(body.anchor));
         if autofit {
             w.start("a:bodyPr", &attrs);
-            write_autofit(w, body.shrink);
+            write_autofit(w, body);
             w.end("a:bodyPr");
         } else {
             w.empty("a:bodyPr", &attrs);
@@ -3351,7 +3366,7 @@ impl Deck {
         attrs.push(("rtlCol", "0"));
         attrs.extend(Anchor::attr(body.anchor));
         w.start("a:bodyPr", &attrs);
-        write_autofit(w, body.shrink);
+        write_autofit(w, body);
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
