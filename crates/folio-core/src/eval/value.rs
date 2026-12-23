@@ -526,7 +526,8 @@ struct Texts {
     /// How many evaluations and hashes run.
     running: u32,
     kept: HashMap<usize, KeptText>,
-    /// The bytes of the kept strings.
+    /// The bytes of the strings kept because they were read, without those
+    /// kept because they equal one.
     bytes: u64,
     /// The most bytes kept, after which it starts anew: the memory limit of
     /// the evaluations running. What an evaluation counts stops it before
@@ -539,8 +540,8 @@ struct Texts {
 struct KeptText {
     text: EcoString,
     hash: u64,
-    /// The lowest address of a string this one was found equal to, or its
-    /// own.
+    /// The address of a kept string this one is known to be equal to, or its
+    /// own: the lowest, so that joining strings one by one settles.
     same: usize,
 }
 
@@ -549,42 +550,49 @@ thread_local! {
 }
 
 impl Texts {
-    /// Keeps strings that are equal and have this hash, if anything runs.
-    fn keep(&mut self, equal: &[&EcoString], hash: u64) {
+    /// Keeps a string that was read in full, if anything runs.
+    fn keep(&mut self, text: &EcoString, hash: u64) {
         if self.running == 0 {
             return;
         }
-        let new = |texts: &Self| {
-            let new = equal.iter().filter(|text| texts.get(text).is_none());
-            new.map(|text| text.len() as u64).sum::<u64>()
-        };
-        let mut added = new(self);
+        let len = text.len() as u64;
         if self
             .limit
-            .is_some_and(|limit| self.bytes.saturating_add(added) > limit)
+            .is_some_and(|limit| self.bytes.saturating_add(len) > limit)
         {
             self.kept.clear();
             self.bytes = 0;
-            added = new(self);
         }
-        self.bytes += added;
-        // After the table was cleared, so that it names a string that is
-        // kept: the address of one that is not can come to hold another.
-        let address = |text: &&EcoString| {
-            let own = text.as_ptr() as usize;
-            self.get(text).map_or(own, |kept| kept.same)
-        };
-        let Some(same) = equal.iter().map(address).min() else {
+        self.bytes += len;
+        let same = text.as_ptr() as usize;
+        self.insert(text, hash, same);
+    }
+
+    /// Records that two strings are equal, if one is kept, and keeps the
+    /// other with it. It takes nothing from the limit: it is a copy that
+    /// the memo tables hold, and a string that fits must not be pushed out
+    /// by its copies.
+    fn join(&mut self, a: &EcoString, b: &EcoString) {
+        let (x, y) = (self.get(a), self.get(b));
+        let Some(hash) = x.or(y).map(|kept| kept.hash) else {
             return;
         };
-        for &text in equal {
-            let kept = KeptText {
-                text: text.clone(),
-                hash,
-                same,
-            };
-            self.kept.insert(text.as_ptr() as usize, kept);
+        // One of the two is kept, so `same` names a string that is.
+        let same = [x, y].into_iter().flatten().map(|kept| kept.same).min();
+        let Some(same) = same else { return };
+        if x.zip(y).is_none_or(|(x, y)| x.same != y.same) {
+            self.insert(a, hash, same);
+            self.insert(b, hash, same);
         }
+    }
+
+    fn insert(&mut self, text: &EcoString, hash: u64, same: usize) {
+        let kept = KeptText {
+            text: text.clone(),
+            hash,
+            same,
+        };
+        self.kept.insert(text.as_ptr() as usize, kept);
     }
 
     fn get(&self, text: &EcoString) -> Option<&KeptText> {
@@ -605,7 +613,7 @@ pub(crate) fn hash_text<H: Hasher>(text: &EcoString, state: &mut H) {
     }
     state.write_u64(kept_hash(text).unwrap_or_else(|| {
         let hash = long_hash(text);
-        TEXTS.with_borrow_mut(|texts| texts.keep(&[text], hash));
+        TEXTS.with_borrow_mut(|texts| texts.keep(text, hash));
         hash
     }));
 }
@@ -685,15 +693,7 @@ pub(crate) fn same_text(a: &EcoString, b: &EcoString) -> bool {
 pub(crate) fn same_key_text(a: &EcoString, b: &EcoString) -> bool {
     let equal = same_text(a, b);
     if equal && a.len() as u64 >= LONG && a.as_ptr() != b.as_ptr() {
-        TEXTS.with_borrow_mut(|texts| {
-            let (x, y) = (texts.get(a), texts.get(b));
-            let known = x.zip(y).is_some_and(|(x, y)| x.same == y.same);
-            if let Some(hash) = x.or(y).map(|kept| kept.hash)
-                && !known
-            {
-                texts.keep(&[a, b], hash);
-            }
-        });
+        TEXTS.with_borrow_mut(|texts| texts.join(a, b));
     }
     equal
 }
@@ -2302,17 +2302,16 @@ mod tests {
         let hash = |text: &EcoString| hash_text(text, &mut DefaultHasher::new());
         let dangling = || {
             TEXTS.with_borrow(|texts| {
-                let bytes: u64 = texts.kept.values().map(|kept| kept.text.len() as u64).sum();
-                assert_eq!(texts.bytes, bytes);
                 let mut kept = texts.kept.values();
                 kept.any(|kept| !texts.kept.contains_key(&kept.same))
             })
         };
-        let running = KeepTexts::evaluation(5000);
+        let running = KeepTexts::evaluation(3000);
         let (a, b, c) = (text("a"), text("a"), text("c"));
         hash(&a);
         assert!(same_text(&a, &b));
         assert_eq!(kept_hash(&b), None, "a comparison keeps nothing");
+        // An equal string is kept too, and pushes nothing out.
         assert!(same_key_text(&a, &b));
         assert_eq!(kept_hash(&a), Some(long_hash(&a)));
         assert_eq!(kept_hash(&b), kept_hash(&a));
@@ -2321,9 +2320,10 @@ mod tests {
         hash(&c);
         assert_eq!((kept_hash(&a), kept_hash(&b)), (None, None));
         assert!(kept_hash(&c).is_some());
-        // Two found equal are kept together, though only one was before and
-        // the table is cleared for the other.
-        hash(&a);
+        // Neither is kept, so neither becomes so.
+        assert!(same_key_text(&a, &b));
+        assert_eq!(kept_hash(&a), None);
+        hash(&b);
         assert!(same_key_text(&a, &b) && !dangling());
         assert_eq!(kept_hash(&c), None);
         assert_eq!(kept_hash(&b), kept_hash(&a));
