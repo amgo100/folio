@@ -345,8 +345,9 @@ fn pdf_within_limits(pdf: &hayro_syntax::Pdf) -> Result<(), String> {
 /// Checks that a PDF figure's page can be drawn within the PDF reader's
 /// limits, by converting it to SVG as the PDF writer and the renderer do:
 /// no form XObject that draws itself, no more work than the reader does,
-/// images that take at most [`MAX_IMAGE_BYTES`] decoded together, and
-/// other streams that decompress to at most as much together, or to
+/// images that take at most [`MAX_IMAGE_BYTES`] decoded together, no shading
+/// whose raster would take more, or all of them more than
+/// [`MAX_DRAWN_BYTES`] (the distinct ones then count as images), and other streams that decompress to at most as much together, or to
 /// [`hayro_syntax::MAX_READ_BYTES`] counted as often as they are read.
 fn pdf_page_fits(
     pdf: &hayro_syntax::Pdf,
@@ -388,6 +389,12 @@ fn pdf_page_fits(
             InterpreterWarning::ImageTooLarge => {
                 return Err(format!(
                     "the images in it take more than the {} decoded that Folio reads",
+                    megabytes(MAX_IMAGE_BYTES)
+                ));
+            }
+            InterpreterWarning::ShadingTooLarge => {
+                return Err(format!(
+                    "a gradient in it fills an area that takes more than the {} Folio draws",
                     megabytes(MAX_IMAGE_BYTES)
                 ));
             }

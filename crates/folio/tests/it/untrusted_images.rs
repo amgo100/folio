@@ -1,5 +1,6 @@
-//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382): an image
-//! file that would hang the build, take more memory than the machine has or overflow the stack is
+//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809): an image
+//! file that would hang the build, take more memory than the machine has or
+//! overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
 //! document, so that PDF figures are converted to vector paths (PDF/UA),
@@ -18,6 +19,16 @@ const DEEP_FUNCTIONS: &[u8] =
     include_bytes!("../../../folio-core/tests/untrusted/deep-functions.pdf");
 const DEEP_COLOUR_SPACES: &[u8] =
     include_bytes!("../../../folio-core/tests/untrusted/deep-colour-spaces.pdf");
+
+const SHADING_TEXTURE: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/shading-texture.pdf");
+const MESH_TRIANGLE: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/mesh-triangle.pdf");
+const WIDTH_TABLE: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/width-table.pdf");
+const INLINE_IMAGE_ENDS: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/inline-image-ends.pdf");
+const INLINE_IMAGES_NESTED: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/inline-images-nested.pdf");
 
 /// How long one check or build of a hostile figure may take. The cases
 /// take under a second in a debug build, but for the forms that draw each
@@ -847,6 +858,143 @@ fn meshes_that_expand() {
     wears(mesh(2, 1000, 200 << 20), "components.pdf");
 }
 
+/// The gradient of the tests below, from the left of the page to its right.
+const GRADIENT: &str = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function \
+                        << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >> >>";
+
+/// A gradient that fills far more than the page (#1809): the raster made of
+/// it took four bytes for each unit of the area, however it was filled.
+#[test]
+fn gradients_that_fill_too_much() {
+    let too_large = |bytes: Vec<u8>, name: &str| {
+        let message = error(bytes, name);
+        cannot_be_read(&message, "PDF");
+        assert!(message.contains("a gradient in it fills"), "{message}");
+    };
+    too_large(SHADING_TEXTURE.to_vec(), "fill.pdf");
+    let page = format!(
+        "/Resources << /Pattern << /P << /PatternType 2 /Shading {GRADIENT} >> >> \
+         /XObject << /I 5 0 R >> /Font << /T 6 0 R >> >>"
+    );
+    let mask = stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ImageMask true /BitsPerComponent 1",
+        &[0],
+    );
+    // A font whose one glyph fills a square in the colour of its text.
+    let font = b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] \
+                 /CharProcs << /a 7 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 \
+                 /LastChar 97 /Widths [1] >>";
+    let glyph = stream("", b"1 0 0 0 1 1 d1 0 0 1 1 re f");
+    let rest = [mask, font.to_vec(), glyph];
+    let file = |content: &str| pdf(&page, content.as_bytes(), &rest);
+    for (name, content) in [
+        (
+            "stroke.pdf",
+            "/Pattern CS /P SCN 100000 w 0 0 m 100000 100000 l S",
+        ),
+        (
+            "mask.pdf",
+            "/Pattern cs /P scn 100000 0 0 100000 0 0 cm /I Do",
+        ),
+        ("glyph.pdf", "/Pattern cs /P scn BT /T 100000 Tf (a) Tj ET"),
+    ] {
+        too_large(file(content), name);
+    }
+    read(
+        file(
+            "/Pattern cs /P scn 0 0 200 200 re f /Pattern CS /P SCN 0 0 m 100 100 l S \
+             BT /T 50 Tf (a) Tj ET 100 0 0 100 0 0 cm /I Do",
+        ),
+        "small.pdf",
+    );
+}
+
+/// Meshes whose triangles cover more points than the page has: one large
+/// triangle, and many over each other (#1809).
+#[test]
+fn meshes_that_cover_too_much() {
+    wears(MESH_TRIANGLE.to_vec(), "large.pdf");
+    let page = "/Resources << /Shading << /S 5 0 R >> >>";
+    let mesh = |side: u32, triangles: usize| {
+        let dict = format!(
+            "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 \
+             /BitsPerFlag 8 /Decode [0 {side} 0 {side} 0 1] {FLATE}"
+        );
+        // A flag, a point and a colour for each corner.
+        let triangle = [0, 0, 0, 0, 0, 255, 0, 128, 0, 0, 255, 255];
+        let data = deflate(&triangle, triangle.len() * triangles);
+        pdf(page, b"/S sh", &[stream(&dict, &data)])
+    };
+    read(mesh(100, 2), "small.pdf");
+    wears(mesh(100, 1_000_000), "many.pdf");
+    // Colours of a thousand components take as much longer.
+    let components = "0 1 ".repeat(1_000);
+    let dict = format!(
+        "/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 1 /BitsPerComponent 1 \
+         /VerticesPerRow 2 /Decode [0 100 0 100 {components}] {FLATE}"
+    );
+    // Two rows of two corners of the square, each two bits before its
+    // colours, in bytes of its own.
+    let mut row = vec![0; 126 * 4];
+    for (corner, bits) in [0b0000_0000, 0b1000_0000, 0b0100_0000, 0b1100_0000]
+        .into_iter()
+        .enumerate()
+    {
+        row[126 * corner] = bits;
+    }
+    let data = deflate(&row, row.len() * 5_000);
+    let file = pdf(page, b"/S sh", &[stream(&dict, &data)]);
+    wears(file, "components.pdf");
+}
+
+/// Width tables that name every character there could be (#1809).
+#[test]
+fn width_tables_that_expand() {
+    wears(WIDTH_TABLE.to_vec(), "table.pdf");
+    let vertical = WIDTH_TABLE
+        .to_vec()
+        .replace_first(b"/Identity-H", b"/Identity-V")
+        .replace_first(b"/W [0 4294967295 500]", b"/W2[0 99999999 1 2 3]");
+    wears(vertical, "vertical.pdf");
+    let ordinary = WIDTH_TABLE.to_vec().replace_first(b"4294967295", b"65535");
+    read(ordinary, "ordinary.pdf");
+    // Only the widths of the 256 codes a simple font has are kept.
+    let font = "/Resources << /Font << /F << /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] \
+                /FontMatrix [1 0 0 1 0 0] /CharProcs << >> /Encoding << /Differences [] >> \
+                /FirstChar 4000000000 /LastChar 4000000001 /Widths [1 1] >> >> >>";
+    read(pdf(font, b"BT /F 10 Tf (a) Tj ET", &[]), "first.pdf");
+}
+
+/// Inline images that could end in many places: each `EI` searched the rest
+/// of the stream again (#1809), and images that follow each other were read
+/// ever deeper, until the stack overflowed.
+#[test]
+fn inline_images_that_could_end_anywhere() {
+    read(INLINE_IMAGE_ENDS.to_vec(), "ends.pdf");
+    wears(INLINE_IMAGES_NESTED.to_vec(), "nested.pdf");
+    let image = "q BI /W 1 /H 1 /CS /G /BPC 8 ID ";
+    let after = |rest: String| pdf("", format!("{image}{rest}").as_bytes(), &[]);
+    // Content after each `EI`, and binary data at the very end.
+    let mut content = image.as_bytes().to_vec();
+    content.extend(format!("EI {}", "0 g ".repeat(21)).repeat(20_000).bytes());
+    content.extend(b"\xff EI ");
+    read(pdf("", &content, &[]), "binary.pdf");
+    read(
+        pdf("", "BI ID ".repeat(300_000).as_bytes(), &[]),
+        "none.pdf",
+    );
+    // Operands and dictionaries that do not end.
+    wears(after("EI ( ".repeat(100_000)), "strings.pdf");
+    wears(
+        after(format!("x EI {} EI", "BI /A ".repeat(200_000))),
+        "dictionaries.pdf",
+    );
+    read(
+        pdf("", format!("{image}\0 EI Q ").repeat(1_000).as_bytes(), &[]),
+        "ordinary.pdf",
+    );
+}
+
 /// A figure is embedded, in a document that need not be PDF/UA, within the
 /// same limits: the hostile files are not read, or embedded as they are.
 #[test]
@@ -855,6 +1003,11 @@ fn hostile_figures_are_embedded_within_limits() {
         (FLATE_BOMB, true),
         (DEEP_FUNCTIONS, false),
         (DEEP_COLOUR_SPACES, false),
+        (SHADING_TEXTURE, true),
+        (MESH_TRIANGLE, true),
+        (WIDTH_TABLE, true),
+        (INLINE_IMAGE_ENDS, false),
+        (INLINE_IMAGES_NESTED, true),
     ] {
         let mut world = world(bytes.to_vec(), "figure.pdf");
         world

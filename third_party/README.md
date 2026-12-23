@@ -147,7 +147,9 @@ work, and decodes images only up to `MAX_IMAGE_BYTES` for a page, sending a
 warning for each limit reached. Read with `Pdf::new_limited`, a file's
 streams take at most `MAX_STREAM_BYTES` (256 MiB) decompressed and its
 reading at most `MAX_READ_BYTES` (2 GiB) in all (#376), and functions,
-colour spaces and page trees nest only so deep (#382). Folio's image reader
+colour spaces and page trees nest only so deep (#382). The rasters and points
+that shadings make, the entries of width tables and the search for the end of
+an inline image are bounded too (#1809). Folio's image reader
 (`folio_core::image::read_image`) converts every PDF figure's page once
 and refuses the figure on those warnings and limits, so that `folio check` and
 `folio build` give the same error.
