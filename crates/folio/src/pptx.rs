@@ -3545,6 +3545,28 @@ impl Measured<'_> {
             .collect()
     }
 
+    /// Whether text of `owners` stands level with a box on a page: the lines
+    /// of a block of one paragraph, else the block's box, share more than
+    /// half the height of the lower of the two with it.
+    fn beside(&self, owners: &[Location], page: usize, frame: Frame) -> bool {
+        let level = |top: i64, foot: i64| {
+            let shared = foot.min(frame.y + frame.height) - top.max(frame.y);
+            2 * shared > (foot - top).min(frame.height)
+        };
+        owners.iter().any(|owner| {
+            let alone = owners.iter().filter(|o| *o == owner).count() == 1;
+            match self.on_first_line(*owner).filter(|_| alone) {
+                Some((on, top, foot)) => on == page && level(top, foot),
+                None => self
+                    .extents
+                    .get(owner)
+                    .into_iter()
+                    .flatten()
+                    .any(|(on, f)| *on == page && level(f.y, f.y + f.height)),
+            }
+        })
+    }
+
     /// For each body paragraph that starts a block, where layout sets
     /// something that leaves the body (`elsewhere`: a display formula, a
     /// drawing, a figure's picture, a table) between the text of the block
@@ -3579,14 +3601,18 @@ impl Measured<'_> {
             .laid(owners, elsewhere)
             .into_iter()
             .filter(|(l, ..)| !self.vacated.contains(l))
-            .filter(|(l, _, f)| {
-                // Wholly beside the text's middle half, a box stands beside
-                // it, not across it; but not an image in a line of the text,
-                // which is under it.
-                let quarter = (right - left) / 4;
+            .filter(|(l, page, f)| {
+                // An image in a line of the text is under it.
                 let block = self.opened.get(l).and_then(|o| o[0]);
+                if block.is_some_and(|block| owners.contains(&block)) {
+                    return true;
+                }
+                // What is wholly beside the text's middle half may stand
+                // beside a block of the text; where it stands beside none,
+                // it is between two, however narrow it is (#1787).
+                let quarter = (right - left) / 4;
                 f.x < right - quarter && f.x + f.width > left + quarter
-                    || block.is_some_and(|block| owners.contains(&block))
+                    || f.x < right && f.x + f.width > left && !self.beside(owners, *page, *f)
             })
             .collect();
         let mut out = vec![None; owners.len()];

@@ -1191,3 +1191,27 @@ fn a_figures_image_between_words_keeps_its_place_or_none() {
         assert_eq!(space > 3000, room, "{space}");
     }
 }
+
+/// A paragraph keeps the room of what stands between it and the one before,
+/// however narrow that is, at either side of the text (#1787).
+#[test]
+fn a_paragraph_keeps_clear_of_a_narrow_box_above_it() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  .end { align: end; }\n";
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 40pt)";
+    let texts = [
+        format!("  = Title\n\n  First\n\n  {image}\n\n  Second\n"),
+        format!("  = Title\n\n  First\n\n  #card(class: \"end\")[{image}]\n\n  Second\n"),
+        format!("  = Title\n\n  - First\n\n    {image}\n\n  - Second\n"),
+    ];
+    for text in texts {
+        let slide = slides(&captioned(styles, &text)).remove(0);
+        let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
+        let body = shape(&slide, "Second");
+        let space = f64::from(space_before(body, "Second").unwrap()) / 100.0;
+        // Below its top inset, a line of 11pt and the space.
+        let top = frame(body)[1] + 3.6 + 13.2 + space;
+        let foot = picture[1] + picture[3];
+        assert!((foot..foot + 24.0).contains(&top), "{top} {picture:?}");
+    }
+}
