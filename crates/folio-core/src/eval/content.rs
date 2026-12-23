@@ -17,14 +17,18 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{ElementKind, Location, Name, QualifiedName};
 use folio_syntax::{Span, SyntaxNode};
 
-use super::value::{Dict, Equality, LazyHash, NODE, TooLong, Value, compare_once, write_str_repr};
+use super::value::{
+    Dict, Equality, LazyHash, NODE, TooLong, Value, caches_hash, compare_once, hash_text,
+    same_key_text, write_str_repr,
+};
 use crate::locate::Origin;
+use crate::style::{Languages, TextPlace};
 
 /// A sequence of content nodes.
 ///
 /// It caches its depth ([`Content::depth`]), what its nodes hold
-/// (`Content::placed_size`), and its hash when it holds
-/// content that holds other content. Equality, hashing and debug output are
+/// (`Content::placed_size`), and its hash when it holds content that holds
+/// other content or is long. Equality, hashing and debug output are
 /// those of its nodes.
 #[derive(Clone, Default)]
 pub struct Content {
@@ -42,12 +46,12 @@ impl Content {
 
     /// Content of one node.
     pub fn node(node: Node) -> Self {
-        let depth = node.depth();
+        let (depth, held) = (node.depth(), node.held());
         Self {
             depth,
-            held: node.held(),
+            held,
             nodes: EcoVec::from([node]),
-            hash: LazyHash::for_depth(depth),
+            hash: LazyHash::new(caches_hash(depth, NODE.saturating_add(held))),
         }
     }
 
@@ -99,7 +103,13 @@ impl Content {
 
     /// Forgets the hash after a change.
     fn changed(&mut self) {
-        self.hash.reset(self.depth >= 2);
+        self.hash.reset(self.caches_hash());
+    }
+
+    /// Whether the content caches its hash, and is compared once with other
+    /// content ([`compare_once`]).
+    fn caches_hash(&self) -> bool {
+        caches_hash(self.depth, self.placed_size())
     }
 
     /// The element this content is, if it is one element.
@@ -173,7 +183,7 @@ impl Content {
                         (Node::Element(a), Node::Element(b)) => {
                             a.name == b.name
                                 && a.kind == b.kind
-                                && a.label == b.label
+                                && same_label(a.label.as_ref(), b.label.as_ref())
                                 && a.span == b.span
                                 && a.location == b.location
                                 && dicts_same_but_origins(&a.fields, &b.fields)
@@ -260,31 +270,75 @@ impl Content {
     /// it: text and the bodies of elements, with spaces and breaks as one
     /// space.
     pub fn plain_text(&self) -> EcoString {
-        let mut out = EcoString::new();
-        self.write_plain(&mut out);
-        out
+        let mut out = Reading::default();
+        self.write_plain(None, &|_| false, &mut out);
+        out.finish()
     }
 
-    fn write_plain(&self, out: &mut EcoString) {
+    /// [`Content::plain_text`] as a reader sees it, with quotation marks in
+    /// the form of their language (SPEC §7.2, D-1858-1). The content is
+    /// `at`.
+    pub fn shown_text(&self, languages: &Languages, at: &TextPlace<'_>) -> EcoString {
+        self.shown_text_without(languages, at, &|_| false)
+    }
+
+    /// [`Content::shown_text`] without the elements that `skipped` holds
+    /// of.
+    pub(crate) fn shown_text_without(
+        &self,
+        languages: &Languages,
+        at: &TextPlace<'_>,
+        skipped: &dyn Fn(&Element) -> bool,
+    ) -> EcoString {
+        let mut out = Reading::default();
+        self.write_plain(Some((languages, at)), skipped, &mut out);
+        out.finish()
+    }
+
+    /// Writes the plain text, with quotation marks as markup writes them
+    /// where no languages are given.
+    fn write_plain(
+        &self,
+        languages: Option<(&Languages, &TextPlace<'_>)>,
+        skipped: &dyn Fn(&Element) -> bool,
+        out: &mut Reading,
+    ) {
         for node in read_nodes(&self.nodes) {
             match node {
-                Node::Text { text, .. } => out.push_str(text),
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
-                Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
+                Node::Text { text, .. } => out.push(text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
+                Node::Quote { double, .. } => match languages {
+                    Some((languages, at)) => out.quote(languages.quotes(at), *double),
+                    None => out.push(if *double { "\"" } else { "'" }),
+                },
+                Node::Element(element) if skipped(element) => out.anchor(),
                 Node::Element(element) => {
                     // A formula's `numbers` are numbers in its tree, which
                     // plain text leaves out (D-660-1).
                     let math =
                         element.name.namespace.is_none() && element.name.name.as_str() == "math";
+                    let line = out.enter(element);
+                    let mut first = true;
                     for (key, value) in element.fields.iter() {
                         if let Value::Content(body) = value
                             && !(math && key == "numbers")
                         {
-                            body.write_plain(out);
+                            // Another field's text starts anew.
+                            if !std::mem::take(&mut first) {
+                                out.end();
+                            }
+                            match languages {
+                                Some((languages, at)) => {
+                                    let within = at.inside(element.location, key);
+                                    body.write_plain(Some((languages, &within)), skipped, out);
+                                }
+                                None => body.write_plain(None, skipped, out),
+                            }
                         }
                     }
+                    out.leave(element, line);
                 }
-                Node::Slot(slot) => slot.body.write_plain(out),
+                Node::Slot(slot) => slot.body.write_plain(languages, skipped, out),
                 Node::Rule(_) => {}
             }
         }
@@ -293,7 +347,7 @@ impl Content {
     /// The text of the content as a reader takes it in, for the metadata of
     /// a document when the text stage has not set it (SPEC §11.1): as
     /// [`Content::plain_text`] gives it, but with quotation marks in the
-    /// language's form, an element that shows text Resolve gave it (a
+    /// form of their language, an element that shows text Resolve gave it (a
     /// reference, a citation, a total) as that text, a formula as its math
     /// tree's reading ([`folio_math::Formula::reading`]), an image as its
     /// `alt` text, a link as its body or else its address
@@ -303,21 +357,21 @@ impl Content {
     /// left out, and an inline element shows its body. It is what the text
     /// of a shown block reads as, so that one field reads the same whether
     /// it is shown or not, as far as content without its styles can: it
-    /// reads in one language and number format, and without what render
+    /// reads in one number format, and without what render
     /// templates add.
-    pub fn reading(&self, reader: &Reader<'_>) -> EcoString {
-        let mut out = Reading::new(reader.quotes);
-        self.write_reading(reader, &mut out);
+    pub fn reading(&self, reader: &Reader<'_>, at: &TextPlace<'_>) -> EcoString {
+        let mut out = Reading::default();
+        self.write_reading(reader, at, &mut out);
         out.finish()
     }
 
-    fn write_reading(&self, reader: &Reader<'_>, out: &mut Reading) {
+    fn write_reading(&self, reader: &Reader<'_>, at: &TextPlace<'_>, out: &mut Reading) {
         for node in read_nodes(&self.nodes) {
             match node {
                 Node::Text { text, .. } => out.push(text),
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
-                Node::Quote { double, .. } => out.quote(*double),
-                Node::Element(element) => element_reading(element, reader, out),
+                Node::Quote { double, .. } => out.quote((reader.quotes)(at), *double),
+                Node::Element(element) => element_reading(element, reader, at, out),
                 // The text stage sets no slot in a line.
                 Node::Slot(_) | Node::Rule(_) => {}
             }
@@ -386,11 +440,12 @@ impl FromIterator<Node> for Content {
         let (depth, held) = nodes.iter().fold((0, 0u64), |(depth, held), node| {
             (depth.max(node.depth()), held.saturating_add(node.held()))
         });
+        let size = (NODE * nodes.len() as u64).saturating_add(held);
         Self {
             nodes,
             depth,
             held,
-            hash: LazyHash::for_depth(depth),
+            hash: LazyHash::new(caches_hash(depth, size)),
         }
     }
 }
@@ -401,7 +456,7 @@ impl PartialEq for Content {
         if same || self.len() != other.len() || self.hash.differ(&other.hash) {
             return same;
         }
-        if self.depth < 2 {
+        if !self.caches_hash() {
             return self.nodes == other.nodes;
         }
         compare_once(
@@ -541,7 +596,7 @@ pub(crate) fn anchor(value: &mut Value, at: Origin, site: Span, depth: u32) {
 }
 
 /// A node of the content tree.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone)]
 pub enum Node {
     /// A run of text.
     Text {
@@ -574,6 +629,64 @@ pub enum Node {
     Rule(SyntaxNode),
 }
 
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Text { text: a, span }, Self::Text { text: b, span: at }) => {
+                span == at && same_key_text(a, b)
+            }
+            (Self::Space(a), Self::Space(b))
+            | (Self::Linebreak(a), Self::Linebreak(b))
+            | (Self::Parbreak(a), Self::Parbreak(b)) => a == b,
+            (
+                Self::Quote { double, span },
+                Self::Quote {
+                    double: other,
+                    span: at,
+                },
+            ) => double == other && span == at,
+            (Self::Element(a), Self::Element(b)) => a == b,
+            (Self::Slot(a), Self::Slot(b)) => a == b,
+            (Self::Rule(a), Self::Rule(b)) => a == b,
+            // Every variant is listed, so that a new one is not forgotten
+            // above.
+            (
+                Self::Text { .. }
+                | Self::Space(_)
+                | Self::Linebreak(_)
+                | Self::Parbreak(_)
+                | Self::Quote { .. }
+                | Self::Element(_)
+                | Self::Slot(_)
+                | Self::Rule(_),
+                _,
+            ) => false,
+        }
+    }
+}
+
+impl Eq for Node {}
+
+impl Hash for Node {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::Text { text, span } => {
+                hash_text(text, state);
+                span.hash(state);
+            }
+            Self::Space(span) | Self::Linebreak(span) | Self::Parbreak(span) => span.hash(state),
+            Self::Quote { double, span } => {
+                double.hash(state);
+                span.hash(state);
+            }
+            Self::Element(element) => element.hash(state),
+            Self::Slot(slot) => slot.hash(state),
+            Self::Rule(rule) => rule.hash(state),
+        }
+    }
+}
+
 impl Node {
     /// How deeply the node nests: one more than an element's deepest field
     /// or a slot's body, and `0` for any other node.
@@ -591,10 +704,78 @@ impl Node {
     fn held(&self) -> u64 {
         match self {
             Self::Text { text, .. } => text.len() as u64,
-            Self::Element(element) => element.fields.placed_size(),
+            Self::Element(element) => element.held(),
             Self::Slot(slot) => slot.body.placed_size(),
             _ => 0,
         }
+    }
+}
+
+impl PartialEq for Element {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            name,
+            kind,
+            fields,
+            label,
+            span,
+            location,
+            origin,
+        } = self;
+        *name == other.name
+            && *kind == other.kind
+            && *span == other.span
+            && *location == other.location
+            && *origin == other.origin
+            && same_label(label.as_ref(), other.label.as_ref())
+            && *fields == other.fields
+    }
+}
+
+impl Eq for Element {}
+
+impl Hash for Element {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            name,
+            kind,
+            fields,
+            label,
+            span,
+            location,
+            origin,
+        } = self;
+        name.hash(state);
+        kind.hash(state);
+        fields.hash(state);
+        label.is_some().hash(state);
+        if let Some(label) = label {
+            hash_text(label, state);
+        }
+        span.hash(state);
+        location.hash(state);
+        origin.hash(state);
+    }
+}
+
+/// Whether two labels are equal; a script can make a long one (`id: s`).
+fn same_label(a: Option<&EcoString>, b: Option<&EcoString>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_key_text(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
+impl Element {
+    /// What the element holds, which placing it costs beside its node.
+    fn held(&self) -> u64 {
+        self.fields.placed_size()
+    }
+
+    /// What placing the element costs, as [`Content::placed_size`] counts
+    /// it.
+    pub(crate) fn placed_size(&self) -> u64 {
+        NODE.saturating_add(self.held())
     }
 }
 
@@ -613,7 +794,7 @@ pub struct Slot {
 
 /// An element instance: a name, a kind, typed fields and an optional
 /// label.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Element {
     /// The element: a built-in name such as `heading`, or a component
     /// element, qualified with its component's namespace (`exam.question`).
@@ -713,8 +894,8 @@ pub(crate) fn is_script_number(element: &Element) -> bool {
 pub struct Reader<'a> {
     /// How numbers read: in formulas and those a script shows.
     pub number: folio_math::NumberFormat,
-    /// The language's quotation marks.
-    pub quotes: folio_text::Quotes,
+    /// The quotation marks of the text at a place.
+    pub quotes: &'a dyn Fn(&TextPlace<'_>) -> folio_text::Quotes,
     /// The text of an element that shows text of its own, such as a
     /// reference's, which Resolve gave it.
     pub shown: &'a dyn Fn(&Element) -> Option<EcoString>,
@@ -724,72 +905,60 @@ impl Debug for Reader<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("Reader")
             .field("number", &self.number)
-            .field("quotes", &self.quotes)
             .finish_non_exhaustive()
     }
 }
 
-/// The text a reading has written, with what the text stage would see at
-/// its end, so that a quotation mark opens or closes as it would there: a
-/// mark waits for the character after it, and a formula, an image and a
-/// note's anchor are each the object character.
+/// The text a reading has written, whose quotation marks open and close as
+/// the text stage would set them: a formula, an image and a note's anchor
+/// are each the object character there.
+#[derive(Default)]
 struct Reading {
     text: EcoString,
-    quotes: folio_text::Quotes,
-    /// The character the text stage would see last.
-    last: Option<char>,
-    /// A quotation mark not yet written: whether it is double, and the
-    /// character before it.
-    pending: Option<(bool, Option<char>)>,
+    marks: folio_text::QuoteReader,
 }
 
 impl Reading {
-    fn new(quotes: folio_text::Quotes) -> Self {
-        Self {
-            text: EcoString::new(),
-            quotes,
-            last: None,
-            pending: None,
-        }
-    }
-
-    /// Writes the pending mark, with `after` the character after it.
-    fn resolve(&mut self, after: Option<char>) {
-        if let Some((double, before)) = self.pending.take() {
-            let mark = self.quotes.mark(double, before, after);
-            self.text.push(mark);
-            self.last = Some(mark);
-        }
-    }
-
-    fn quote(&mut self, double: bool) {
-        self.resolve(None);
-        self.pending = Some((double, self.last));
+    fn quote(&mut self, quotes: folio_text::Quotes, double: bool) {
+        self.text.extend(self.marks.quote(quotes, double));
     }
 
     fn push(&mut self, text: &str) {
-        let Some(first) = text.chars().next() else {
-            return;
-        };
-        self.resolve(Some(first));
+        self.text.extend(self.marks.text(text));
         self.text.push_str(text);
-        self.last = text.chars().last();
     }
 
     /// Writes what an object reads as.
     fn object(&mut self, text: &str) {
-        self.anchor();
+        self.text.extend(self.marks.object());
         self.text.push_str(text);
     }
 
-    /// Notes an object character, which reads as nothing.
+    /// Notes a note's anchor, which reads as nothing.
     fn anchor(&mut self) {
-        self.resolve(Some('\u{FFFC}'));
-        self.last = Some('\u{FFFC}');
+        self.text.extend(self.marks.anchor());
+    }
+
+    /// Starts an element whose fields are read; gives the state of the line
+    /// around a note, for [`Reading::leave`].
+    fn enter(&mut self, element: &Element) -> Option<folio_text::QuoteReader> {
+        let (mark, line) = enter(&mut self.marks, element);
+        self.text.extend(mark);
+        line
+    }
+
+    /// Ends an element whose fields were read.
+    fn leave(&mut self, element: &Element, line: Option<folio_text::QuoteReader>) {
+        self.text.extend(leave(&mut self.marks, element, line));
+    }
+
+    /// Ends the text written so far; what follows starts another.
+    fn end(&mut self) {
+        self.text.extend(self.marks.end());
     }
 
     fn finish(mut self) -> EcoString {
-        self.resolve(None);
+        self.end();
         self.text
     }
 }
@@ -798,11 +967,12 @@ impl Reading {
 /// stage sets it in a line: an element that is not inline, such as a note,
 /// a float or a block, has no text there, and a display is a block of its
 /// own; an inline element shows its body.
-fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
+fn element_reading(element: &Element, reader: &Reader<'_>, at: &TextPlace<'_>, out: &mut Reading) {
     let builtin =
         |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
     if element.kind == ElementKind::Note {
-        // Its anchor stands in the line.
+        // Its anchor stands in the line, but what follows it reads as if it
+        // did not (SPEC §7.2, D-1833-1).
         out.anchor();
         return;
     }
@@ -832,7 +1002,7 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
         return;
     }
     if let Some(Value::Content(body)) = element.field("body") {
-        body.write_reading(reader, out);
+        body.write_reading(reader, &at.inside(element.location, "body"), out);
         return;
     }
     // An element that Select replaced by a placeholder shows its body, as
@@ -846,7 +1016,77 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
             Some(Value::Str(alt)) => out.object(alt),
             _ => out.object(""),
         }
+    } else if is_object(element) {
+        out.object("");
     }
+}
+
+/// Tells the reader of a text's quotation marks that an element starts whose
+/// fields of content are read next, each a text of its own where it is not a
+/// part of the line around it: a note, a block, or what an element shows in
+/// place of itself, as a reference's supplement. Gives the mark that waited,
+/// and the state of the line around a note, for [`leave`].
+pub fn enter(
+    marks: &mut folio_text::QuoteReader,
+    element: &Element,
+) -> (Option<char>, Option<folio_text::QuoteReader>) {
+    if crate::model::is_block(element.kind) {
+        (marks.end(), None)
+    } else if element.kind != ElementKind::Inline {
+        let (mark, line) = marks.aside();
+        (mark, Some(line))
+    } else if is_object(element) {
+        let mark = marks.object();
+        marks.end();
+        (mark, None)
+    } else {
+        (None, None)
+    }
+}
+
+/// Tells the reader that the element ends, with what [`enter`] gave; gives
+/// the mark that waited.
+pub fn leave(
+    marks: &mut folio_text::QuoteReader,
+    element: &Element,
+    line: Option<folio_text::QuoteReader>,
+) -> Option<char> {
+    if let Some(line) = line {
+        let mark = marks.end();
+        *marks = line;
+        mark
+    } else if crate::model::is_block(element.kind) {
+        marks.end()
+    } else if is_object(element) {
+        let mark = marks.end();
+        marks.object();
+        mark
+    } else {
+        None
+    }
+}
+
+/// Whether an element shows something in its line that is no text of its
+/// fields of content: a formula, an image, code, a reference, an address or
+/// what a component gives. A quotation mark after it closes (SPEC §7.2,
+/// D-1853-1), also where plain text leaves it out.
+pub(crate) fn is_object(element: &Element) -> bool {
+    if element.kind != ElementKind::Inline {
+        return false;
+    }
+    if element.name.namespace.is_none() {
+        match element.name.name.as_str() {
+            "math" => return true,
+            "image" | "icon" | "raw" | "ref" | "total" | "link" => {}
+            _ => return false,
+        }
+    }
+    // A reference's supplement is only a part of what it shows.
+    element.name.name.as_str() == "ref"
+        || !element
+            .fields
+            .iter()
+            .any(|(_, value)| matches!(value, Value::Content(body) if !body.is_empty()))
 }
 
 /// The address a built-in `link` element shows, which it does where it has

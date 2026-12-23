@@ -8,6 +8,7 @@ use icu_segmenter::LineSegmenter;
 use icu_segmenter::options::LineBreakOptions;
 
 use crate::lang::Lang;
+use crate::paragraph::Paragraph;
 
 /// A place where a line may end.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -102,6 +103,81 @@ pub(crate) fn breaks(text: &str, spans: &[LangSpan<'_>]) -> Vec<Break> {
             continue;
         }
         out.push(Break { offset, kind });
+    }
+    out
+}
+
+/// The line-break opportunities of a paragraph with anchors
+/// ([`Segment::anchor`](crate::Segment::anchor)): those its text has
+/// without the anchors that draw nothing, each after the anchors that stand
+/// there, so that they stay on the line of the text before them; anchors
+/// after a forced line break start the next line. A line does not end
+/// before an anchor that is text, but at a space.
+pub(crate) fn breaks_past_anchors(paragraph: &Paragraph, spans: &[LangSpan<'_>]) -> Vec<Break> {
+    let text = paragraph.text.as_str();
+    // The text between the hidden anchors, and for each piece of it, where
+    // it starts there and in the paragraph.
+    let mut shown = String::with_capacity(text.len());
+    let mut pieces: Vec<(usize, usize)> = vec![(0, 0)];
+    let mut from = 0;
+    for segment in paragraph.segments.iter().filter(|s| s.is_hidden()) {
+        shown.push_str(&text[from..segment.range.start]);
+        from = segment.range.end;
+        match pieces.last_mut() {
+            Some(last) if last.0 == shown.len() => last.1 = from,
+            _ => pieces.push((shown.len(), from)),
+        }
+    }
+    shown.push_str(&text[from..]);
+    if shown.is_empty() {
+        return match text.len() {
+            0 => Vec::new(),
+            offset => vec![Break {
+                offset,
+                kind: BreakKind::Mandatory,
+            }],
+        };
+    }
+    let spans: Vec<LangSpan<'_>> = paragraph
+        .segments
+        .iter()
+        .zip(spans)
+        .filter(|(segment, _)| !segment.is_hidden())
+        .scan(0, |at, (_, span)| {
+            let start = *at;
+            *at += span.range.len();
+            Some(LangSpan {
+                range: start..*at,
+                ..span.clone()
+            })
+        })
+        .collect();
+    let mut out = breaks(&shown, &spans);
+    let mut piece = 0;
+    for b in &mut out {
+        let forced = b.kind == BreakKind::Mandatory;
+        b.offset = if b.offset == shown.len() {
+            text.len()
+        } else {
+            while (pieces.get(piece + 1))
+                .is_some_and(|p| p.0 < b.offset || p.0 == b.offset && !forced)
+            {
+                piece += 1;
+            }
+            let (at, start) = pieces[piece];
+            start + b.offset - at
+        };
+    }
+    // A note's marker stays on the line of the word it follows.
+    for segment in &paragraph.segments {
+        if segment.anchor
+            && !segment.is_hidden()
+            && let Ok(i) = out.binary_search_by_key(&segment.range.start, |b| b.offset)
+            && out[i].kind != BreakKind::Mandatory
+            && !text[..paragraph.before_anchors(segment.range.start)].ends_with(char::is_whitespace)
+        {
+            out.remove(i);
+        }
     }
     out
 }

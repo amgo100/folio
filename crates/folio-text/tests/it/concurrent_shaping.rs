@@ -24,6 +24,7 @@ fn paragraph(text: &str) -> Paragraph {
             },
             lang: Lang::new("en"),
             hyphenate: false,
+            anchor: false,
         }]),
     }
 }

@@ -96,14 +96,7 @@
           <w:p>
             <w:pPr>
               <w:keepLines/>
-              <w:pBdr>
-                <w:top w:val="nil"/>
-                <w:left w:val="nil"/>
-                <w:bottom w:color="000000" w:space="3" w:sz="4" w:val="single"/>
-                <w:right w:val="nil"/>
-              </w:pBdr>
               <w:spacing w:line="404" w:lineRule="exact"/>
-              <w:ind w:left="0" w:right="0"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -177,14 +170,7 @@
           <w:p>
             <w:pPr>
               <w:keepLines/>
-              <w:pBdr>
-                <w:top w:val="nil"/>
-                <w:left w:val="nil"/>
-                <w:bottom w:color="000000" w:space="3" w:sz="4" w:val="single"/>
-                <w:right w:val="nil"/>
-              </w:pBdr>
               <w:spacing w:line="404" w:lineRule="exact"/>
-              <w:ind w:left="0" w:right="0"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -295,12 +281,12 @@
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="complete"/>
-        <w:tblW w:type="dxa" w:w="6690"/>
+        <w:tblW w:type="dxa" w:w="4068"/>
         <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="3154"/>
-        <w:gridCol w:w="3536"/>
+        <w:gridCol w:w="914"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -318,7 +304,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="3536"/>
+            <w:tcW w:type="dxa" w:w="914"/>
           </w:tcPr>
           <w:p>
             <w:r>
@@ -339,12 +325,12 @@
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="complete"/>
-        <w:tblW w:type="dxa" w:w="6689"/>
+        <w:tblW w:type="dxa" w:w="3168"/>
         <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="2212"/>
-        <w:gridCol w:w="4477"/>
+        <w:gridCol w:w="956"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -362,7 +348,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="4477"/>
+            <w:tcW w:type="dxa" w:w="956"/>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -430,14 +416,7 @@
           <w:p>
             <w:pPr>
               <w:keepLines/>
-              <w:pBdr>
-                <w:top w:val="nil"/>
-                <w:left w:val="nil"/>
-                <w:bottom w:color="000000" w:space="3" w:sz="4" w:val="single"/>
-                <w:right w:val="nil"/>
-              </w:pBdr>
               <w:spacing w:line="404" w:lineRule="exact"/>
-              <w:ind w:left="0" w:right="0"/>
             </w:pPr>
           </w:p>
         </w:tc>

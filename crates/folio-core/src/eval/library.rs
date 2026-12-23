@@ -19,7 +19,7 @@ use super::value::{
 use super::vm::{FromValue, NativeFn, Vm};
 use crate::component::ComponentHost;
 use crate::db::{Bytes, FileKind, data_file, missing_source, report_read, source_file};
-use crate::locate::{Frame, item_key};
+use crate::locate::{Frame, ItemKeys};
 use crate::project::ProjectPath;
 
 /// The global scope: the library, the built-in elements content can call,
@@ -637,6 +637,7 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             };
             vm.alloc(2 * ITEM * items.len() as u64, span)?;
             let slice = items.as_slice();
+            let mut keys = ItemKeys::default();
             let recorded = slice
                 .iter()
                 .map(|item| {
@@ -650,7 +651,7 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                     };
                     crate::variants::ShuffleItem {
                         key: first
-                            .map_or_else(|| item_key(item), crate::variants::shuffled_element_key),
+                            .map_or_else(|| keys.key(item), crate::variants::shuffled_element_key),
                         span: first.map(|e| e.span),
                     }
                 })
@@ -2423,13 +2424,14 @@ fn array_method(
             vm.alloc(ITEM * items.len() as u64, span)?;
             let mut out = Array::with_capacity(items.len());
             let outer = vm.origin;
+            let mut keys = ItemKeys::default();
             for (i, item) in items.iter().enumerate() {
                 // A call of a library function counts no step.
                 vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
-                    item: item_key(item),
+                    item: keys.key(item),
                 });
                 let value = call_with(vm, &func, std::slice::from_ref(item), span);
                 vm.origin = outer;
@@ -2443,12 +2445,13 @@ fn array_method(
             let mut acc: Value = args.expect("initial value")?;
             let func: Func = args.expect("function")?;
             let outer = vm.origin;
+            let mut keys = ItemKeys::default();
             for (i, item) in items.iter().enumerate() {
                 vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
-                    item: item_key(item),
+                    item: keys.key(item),
                 });
                 let result = call_with(vm, &func, &[acc, item.clone()], span);
                 vm.origin = outer;

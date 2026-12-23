@@ -46,3 +46,13 @@
 
   #hint(class: "next")[Swap books with another group.]
 ]
+
+#slide[
+  = Between paragraphs
+
+  Say whether each quantity is a vector.
+
+  #score([Team D], target: 3)
+
+  Then name its unit.
+]

@@ -391,11 +391,17 @@ fn paragraph<'a>(document: &'a str, text: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no {text} in {document}"))
 }
 
+/// Markers in the line, not hanging as the base stylesheet sets them.
+const INSIDE: &str = "list-item, enum-item { marker-position: inside; }\n";
+
 #[test]
 fn list_items_stand_where_layout_sets_them() {
     let text = "Before.\n\n- One\n  - Deeper\n\n  More of one.\n\n+ First\n";
     let parts = compile(
-        &world("list, enum { padding-start: 20pt; }", text),
+        &world(
+            &format!("{INSIDE}list, enum {{ padding-start: 20pt; }}"),
+            text,
+        ),
         "markscheme",
     );
     let left = |text: &str, twips: u32| {
@@ -420,7 +426,10 @@ fn list_items_stand_where_layout_sets_them() {
 #[test]
 fn a_list_without_padding_is_not_indented() {
     let parts = compile(
-        &world("list { padding-start: 0pt; }", "- One\n"),
+        &world(
+            &format!("{INSIDE}list {{ padding-start: 0pt; }}"),
+            "- One\n",
+        ),
         "markscheme",
     );
     let p = paragraph(&parts.document, ">One<");
@@ -435,7 +444,7 @@ fn items_in_a_frame_hang_from_its_edge() {
                 #card[Need:\n\n- One\n  - Deeper\n\n+ First\n]\n";
     let styles = "list, enum { padding-start: 20pt; }\n\
                   card { padding: 5pt; border: 0.5pt solid; }\n";
-    let parts = compile(&world(styles, text), "markscheme");
+    let parts = compile(&world(&format!("{INSIDE}{styles}"), text), "markscheme");
     let mut edges = Vec::new();
     for (text, stop) in [(">One<", 400), (">Deeper<", 800), (">First<", 400)] {
         let p = paragraph(&parts.document, text);
@@ -469,7 +478,7 @@ fn a_hanging_item_in_a_frame_keeps_its_gutter() {
     let styles = "list { padding-start: 20pt; }\n\
                   list-item { marker-position: hanging 10pt; }\n\
                   card { padding: 5pt; border: 0.5pt solid; }\n";
-    let parts = compile(&world(styles, text), "markscheme");
+    let parts = compile(&world(&format!("{INSIDE}{styles}"), text), "markscheme");
     let p = paragraph(&parts.document, ">One<");
     assert!(p.contains("w:hanging=\"600\""), "{p}");
     assert!(p.contains("<w:tab w:val=\"left\" w:pos=\"400\"/>"), "{p}");
@@ -484,7 +493,7 @@ fn items_in_a_frame_in_a_part_hang_from_its_edge() {
                 #question[Q.\n\n#part[P.\n\n#card[Need:\n\n- One\n]]]\n";
     let styles = "list { padding-start: 20pt; }\n\
                   card { padding: 5pt; border: 0.5pt solid; }\n";
-    let parts = compile(&world(styles, text), "markscheme");
+    let parts = compile(&world(&format!("{INSIDE}{styles}"), text), "markscheme");
     let left = |p: &str| -> i32 {
         let (_, rest) = p.split_once("w:left=\"").unwrap_or_else(|| panic!("{p}"));
         rest.split('"').next().unwrap().parse().unwrap()
@@ -869,4 +878,17 @@ fn a_number_wider_than_its_gutter_has_a_tab_stop_after_it() {
     );
     let stop = value(narrow, "<w:tab w:val=\"left\" w:pos");
     assert!((120..360).contains(&stop), "{narrow}");
+}
+
+/// Markers hang by default (D-1741-2): the later lines of an item start
+/// under its text, a gutter of 1.5em after its marker.
+#[test]
+fn markers_hang_by_default() {
+    let text = "- One\n  - Deeper\n\n+ First\n";
+    let parts = compile(&world("doc { font-size: 10pt; }", text), "markscheme");
+    for (text, left) in [(">One<", 600), (">Deeper<", 1200), (">First<", 600)] {
+        let p = paragraph(&parts.document, text);
+        let indent = format!("<w:ind w:left=\"{left}\" w:hanging=\"300\"/>");
+        assert!(p.contains(&indent), "{p}");
+    }
 }

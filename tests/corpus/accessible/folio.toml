@@ -1,0 +1,13 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/accessible.fsty"]
+
+[components]
+units = {}
+
+# PDF/UA-2: PDF 2.0, with formulas as MathML (SPEC §11.1, D-162-1).
+[output]
+pdf-standard = "ua-2"

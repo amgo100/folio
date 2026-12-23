@@ -6,6 +6,8 @@ mod converter;
 mod filter;
 // Folio: the Exif orientation of embedded JPEG images (#708).
 pub(crate) mod folio_exif;
+// Folio: limits on what reading a drawing takes (#1814).
+pub(crate) mod folio_work;
 mod image;
 mod marker;
 mod mask;
@@ -45,6 +47,10 @@ pub enum Error {
     /// Also occurs if width, height and viewBox are not set.
     InvalidSize,
 
+    /// Folio: its masks, patterns, clip paths, filters or markers use each
+    /// other too often or too deeply (`folio_work`).
+    TooMuchWork,
+
     /// Failed to parse an SVG data.
     ParsingFailed(roxmltree::Error),
 }
@@ -69,6 +75,12 @@ impl std::fmt::Display for Error {
             }
             Error::InvalidSize => {
                 write!(f, "SVG has an invalid size")
+            }
+            Error::TooMuchWork => {
+                write!(
+                    f,
+                    "its masks, patterns, clip paths, filters or markers use each other too often or too deeply"
+                )
             }
             Error::ParsingFailed(ref e) => {
                 write!(f, "SVG data parsing failed cause {}", e)
@@ -99,7 +111,13 @@ impl crate::Tree {
     /// Can contain an SVG string or a gzip compressed data.
     pub fn from_data(data: &[u8], opt: &Options) -> Result<Self, Error> {
         if data.starts_with(&[0x1f, 0x8b]) {
-            let data = decompress_svgz(data)?;
+            let (data, whole) = decompress(data);
+            // Folio: what a drawing nested in another decompresses to counts,
+            // malformed or too large as it may be (#1814).
+            if !folio_work::take(data.len() as u64 / 64) {
+                return Err(Error::TooMuchWork);
+            }
+            whole?;
             let text = std::str::from_utf8(&data).map_err(|_| Error::NotAnUtf8Str)?;
             Self::from_str(text, opt)
         } else {
@@ -149,34 +167,86 @@ impl crate::Tree {
 
     /// Parses `Tree` from an SVG string.
     pub fn from_str(text: &str, opt: &Options) -> Result<Self, Error> {
+        // Folio: the work of parsing a drawing nested in another counts with
+        // the other's, malformed as it may be (#1851).
+        let work = std::cell::Cell::new(0);
         let xml_opt = roxmltree::ParsingOptions {
             allow_dtd: true,
+            // Folio: at most four nodes for each of the elements a drawing
+            // may have (#1851).
+            nodes_limit: 4_000_000,
+            work: Some(&work),
             ..Default::default()
         };
 
-        let doc =
-            roxmltree::Document::parse_with_options(text, xml_opt).map_err(Error::ParsingFailed)?;
+        let doc = roxmltree::Document::parse_with_options(text, xml_opt);
+        if !folio_work::step(work.get()) {
+            return Err(Error::TooMuchWork);
+        }
+        let doc = doc.map_err(past_limit)?;
 
         Self::from_xmltree(&doc, opt)
     }
 
     /// Parses `Tree` from `roxmltree::Document`.
     pub fn from_xmltree(doc: &roxmltree::Document, opt: &Options) -> Result<Self, Error> {
-        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref())?;
-        self::converter::convert_doc(&doc, opt)
+        // Folio: within limits, which a drawing nested in this one shares.
+        let _reading = folio_work::read();
+        let doc = svgtree::Document::parse_tree(doc, opt.style_sheet.as_deref());
+        if folio_work::over() {
+            return Err(Error::TooMuchWork);
+        }
+        let doc = doc.map_err(past_limit)?;
+        folio_work::allow(doc.root());
+        let tree = self::converter::convert_doc(&doc, opt);
+        if folio_work::over() {
+            return Err(Error::TooMuchWork);
+        }
+        tree
     }
 }
 
+/// Folio: the error of a drawing whose XML is not read. Where that is for a
+/// limit, a drawing it is nested in is refused too, rather than drawn without
+/// it (#1851).
+fn past_limit(error: roxmltree::Error) -> Error {
+    if matches!(
+        error,
+        roxmltree::Error::WorkLimitReached
+            | roxmltree::Error::NodesLimitReached
+            | roxmltree::Error::AttributesLimitReached
+            | roxmltree::Error::NamespacesLimitReached
+    ) {
+        folio_work::step(u64::MAX);
+    }
+    Error::ParsingFailed(error)
+}
+
+/// Folio: the most an SVGZ file may decompress to: 256 MiB, as the streams of
+/// a PDF figure.
+const MAX_SVGZ_BYTES: u64 = 256 << 20;
+
 /// Decompresses an SVGZ file.
 pub fn decompress_svgz(data: &[u8]) -> Result<Vec<u8>, Error> {
+    let (decoded, whole) = decompress(data);
+    whole.map(|()| decoded)
+}
+
+/// Folio: decompresses at most `MAX_SVGZ_BYTES`, as a short file can
+/// decompress to one of any size (Folio's SPEC §14.3, #1814): what there is
+/// before an error, and the error.
+fn decompress(data: &[u8]) -> (Vec<u8>, Result<(), Error>) {
     use std::io::Read;
 
-    let mut decoder = flate2::read::GzDecoder::new(data);
+    let mut decoder = flate2::read::GzDecoder::new(data).take(MAX_SVGZ_BYTES + 1);
     let mut decoded = Vec::with_capacity(data.len() * 2);
-    decoder
-        .read_to_end(&mut decoded)
-        .map_err(|_| Error::MalformedGZip)?;
-    Ok(decoded)
+    let read = decoder.read_to_end(&mut decoded);
+    let whole = if read.is_err() || decoded.len() as u64 > MAX_SVGZ_BYTES {
+        Err(Error::MalformedGZip)
+    } else {
+        Ok(())
+    };
+    (decoded, whole)
 }
 
 #[inline]

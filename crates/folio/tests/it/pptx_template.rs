@@ -48,25 +48,25 @@ fn template() -> Vec<u8> {
     .bytes
 }
 
-/// The template with macros added.
-fn with_macros(file: &[u8]) -> Vec<u8> {
+/// The template with a part added, or in place of its own of that name.
+fn with_part(file: &[u8], part: &str, bytes: &[u8]) -> Vec<u8> {
     let mut archive = zip::ZipArchive::new(Cursor::new(file)).unwrap();
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).unwrap();
         let name = entry.name().unwrap().into_owned();
+        if name == part {
+            continue;
+        }
         let mut data = Vec::new();
         entry.read_to_end(&mut data).unwrap();
         out.start_file(name, zip::write::SimpleFileOptions::default())
             .unwrap();
         out.write_all(&data).unwrap();
     }
-    out.start_file(
-        "ppt/vbaProject.bin",
-        zip::write::SimpleFileOptions::default(),
-    )
-    .unwrap();
-    out.write_all(b"macros").unwrap();
+    out.start_file(part, zip::write::SimpleFileOptions::default())
+        .unwrap();
+    out.write_all(bytes).unwrap();
     out.finish().unwrap().into_inner()
 }
 
@@ -212,7 +212,11 @@ fn a_missing_template_is_an_error_and_the_slides_keep_folios_master() {
 
 #[test]
 fn a_templates_macros_are_left_out_with_a_warning() {
-    let (parts, diagnostics) = compile(&world(Some(with_macros(&template()))));
+    let (parts, diagnostics) = compile(&world(Some(with_part(
+        &template(),
+        "ppt/vbaProject.bin",
+        b"macros",
+    ))));
     assert!(
         diagnostics.iter().any(|(s, m, c)| *s == Severity::Warning
             && c.as_deref() == Some("pptx-template")
@@ -220,6 +224,22 @@ fn a_templates_macros_are_left_out_with_a_warning() {
         "{diagnostics:?}"
     );
     assert!(!parts.iter().any(|(n, _)| n.contains("vbaProject")));
+}
+
+#[test]
+fn a_template_that_reaches_outside_the_deck_is_an_error() {
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="http://tracker.example/x.png" TargetMode="External"/></Relationships>"#;
+    let name = "ppt/theme/_rels/theme1.xml.rels";
+    let file = with_part(&template(), name, rels.as_bytes());
+    let (parts, diagnostics) = compile(&world(Some(file)));
+    assert!(
+        diagnostics.iter().any(|(s, m, c)| *s == Severity::Error
+            && c.as_deref() == Some("pptx-template")
+            && m.contains("`ppt/theme/theme1.xml` reaches outside the document")
+            && m.contains("`http://tracker.example/x.png`")),
+        "{diagnostics:?}"
+    );
+    assert!(!parts.iter().any(|(_, xml)| xml.contains("tracker.example")));
 }
 
 #[test]

@@ -266,7 +266,8 @@ impl Place {
     /// where it draws a frame or a fill (`drawn`), those of its box.
     pub(super) fn sides(&self, drawn: bool) -> (i32, i32) {
         let (start, end) = match self.frame.filter(|_| drawn) {
-            // A cell's own frame goes no farther out than its text.
+            // The frame of a block that is a cell of its own, such as a
+            // template's header, goes no farther out than the cell's text.
             Some(frame) => (frame.outside.max(Abs::zero()), frame.right.max(Abs::zero())),
             None => (self.outside, self.right),
         };

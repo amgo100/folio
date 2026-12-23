@@ -12,6 +12,7 @@ publish.workspace = true
 folio-component.workspace = true
 folio-fonts.workspace = true
 folio-draw.workspace = true
+folio-math.workspace = true
 ecow.workspace = true
 krilla.workspace = true
 krilla-svg.workspace = true
@@ -22,6 +23,7 @@ kurbo = "0.13.1"
 gif.workspace = true
 
 [dev-dependencies]
+folio-syntax.workspace = true
 libm.workspace = true
 
 [lints]

@@ -70,8 +70,8 @@ impl Strut {
             },
             None => Self {
                 size,
-                ascent: size * super::FALLBACK_ASCENT,
-                descent: size * super::FALLBACK_DESCENT,
+                ascent: size * super::FALLBACK_HEIGHTS.ascent,
+                descent: size * super::FALLBACK_HEIGHTS.descent,
             },
         }
     }

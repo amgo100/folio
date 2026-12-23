@@ -64,17 +64,17 @@ page 3 595.28 × 841.89, 4 line(s)
           text (0.00, 15.95) SourceSerif4-Bold 15.40 w 70.72 9 glyph(s) "Questions"
         box (0.00, 30.69) 453.54 × 75.12 main.fol:12:3 baselines 14.97..71.43
           box (16.50, 0.00) 437.04 × 22.23 main.fol:12:3 baselines 14.97..14.97
-            box (0.00, 0.00) 437.04 × 22.23 main.fol:12:5 baselines 14.97..14.97
-              text (0.00, 14.97) SourceSerif4-Regular 11.00 w 11.36 3 glyph(s) "1.\u{a0}"
-              text (11.36, 14.97) SourceSerif4-Regular 11.00 w 416.71 84 glyph(s) "A trolley of mass 1.2 kg runs down a ramp from rest. Describe how its speed changes."
+            box (16.50, 0.00) 420.54 × 22.23 main.fol:12:5 baselines 14.97..14.97
+              text (-16.50, 14.97) SourceSerif4-Regular 11.00 w 11.36 3 glyph(s) "1.\u{a0}"
+              text (0.00, 14.97) SourceSerif4-Regular 11.00 w 416.71 84 glyph(s) "A trolley of mass 1.2 kg runs down a ramp from rest. Describe how its speed changes."
           box (16.50, 28.23) 437.04 × 22.23 main.fol:14:3 baselines 14.97..14.97
-            box (0.00, 0.00) 437.04 × 22.23 main.fol:14:5 baselines 14.97..14.97
-              text (0.00, 14.97) SourceSerif4-Regular 11.00 w 11.36 3 glyph(s) "2.\u{a0}"
-              text (11.36, 14.97) SourceSerif4-Regular 11.00 w 242.68 51 glyph(s) "State what is meant by the resultant of two forces."
+            box (16.50, 0.00) 420.54 × 22.23 main.fol:14:5 baselines 14.97..14.97
+              text (-16.50, 14.97) SourceSerif4-Regular 11.00 w 11.36 3 glyph(s) "2.\u{a0}"
+              text (0.00, 14.97) SourceSerif4-Regular 11.00 w 242.68 51 glyph(s) "State what is meant by the resultant of two forces."
           box (16.50, 56.46) 437.04 × 18.66 main.fol:16:3 baselines 14.97..14.97
-            box (0.00, 0.00) 437.04 × 18.66 main.fol:16:5 baselines 14.97..14.97
-              text (0.00, 14.97) SourceSerif4-Regular 11.00 w 11.36 3 glyph(s) "3.\u{a0}"
-              text (11.36, 14.97) SourceSerif4-Regular 11.00 w 376.72 78 glyph(s) "A block rests on a rough table. Name the forces that act on it, and draw them."
+            box (16.50, 0.00) 420.54 × 18.66 main.fol:16:5 baselines 14.97..14.97
+              text (-16.50, 14.97) SourceSerif4-Regular 11.00 w 11.36 3 glyph(s) "3.\u{a0}"
+              text (0.00, 14.97) SourceSerif4-Regular 11.00 w 376.72 78 glyph(s) "A block rests on a rough table. Name the forces that act on it, and draw them."
   box (0.00, 0.00) 595.28 × 841.89 artifact
     box (70.87, 793.20) 453.54 × 12.34
       text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "3"

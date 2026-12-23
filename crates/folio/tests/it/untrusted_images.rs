@@ -1,5 +1,6 @@
-//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382): an image
-//! file that would hang the build, take more memory than the machine has or overflow the stack is
+//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382, #1809, #1814,
+//! #1821, #1846, #1851): an image file that would hang the build, take more memory than
+//! the machine has or overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
 //! document, so that PDF figures are converted to vector paths (PDF/UA),
@@ -18,6 +19,16 @@ const DEEP_FUNCTIONS: &[u8] =
     include_bytes!("../../../folio-core/tests/untrusted/deep-functions.pdf");
 const DEEP_COLOUR_SPACES: &[u8] =
     include_bytes!("../../../folio-core/tests/untrusted/deep-colour-spaces.pdf");
+
+const SHADING_TEXTURE: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/shading-texture.pdf");
+const MESH_TRIANGLE: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/mesh-triangle.pdf");
+const WIDTH_TABLE: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/width-table.pdf");
+const INLINE_IMAGE_ENDS: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/inline-image-ends.pdf");
+const INLINE_IMAGES_NESTED: &[u8] =
+    include_bytes!("../../../folio-core/tests/untrusted/inline-images-nested.pdf");
 
 /// How long one check or build of a hostile figure may take. The cases
 /// take under a second in a debug build, but for the forms that draw each
@@ -847,6 +858,143 @@ fn meshes_that_expand() {
     wears(mesh(2, 1000, 200 << 20), "components.pdf");
 }
 
+/// The gradient of the tests below, from the left of the page to its right.
+const GRADIENT: &str = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function \
+                        << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >> >>";
+
+/// A gradient that fills far more than the page (#1809): the raster made of
+/// it took four bytes for each unit of the area, however it was filled.
+#[test]
+fn gradients_that_fill_too_much() {
+    let too_large = |bytes: Vec<u8>, name: &str| {
+        let message = error(bytes, name);
+        cannot_be_read(&message, "PDF");
+        assert!(message.contains("a gradient in it fills"), "{message}");
+    };
+    too_large(SHADING_TEXTURE.to_vec(), "fill.pdf");
+    let page = format!(
+        "/Resources << /Pattern << /P << /PatternType 2 /Shading {GRADIENT} >> >> \
+         /XObject << /I 5 0 R >> /Font << /T 6 0 R >> >>"
+    );
+    let mask = stream(
+        "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ImageMask true /BitsPerComponent 1",
+        &[0],
+    );
+    // A font whose one glyph fills a square in the colour of its text.
+    let font = b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] \
+                 /CharProcs << /a 7 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 \
+                 /LastChar 97 /Widths [1] >>";
+    let glyph = stream("", b"1 0 0 0 1 1 d1 0 0 1 1 re f");
+    let rest = [mask, font.to_vec(), glyph];
+    let file = |content: &str| pdf(&page, content.as_bytes(), &rest);
+    for (name, content) in [
+        (
+            "stroke.pdf",
+            "/Pattern CS /P SCN 100000 w 0 0 m 100000 100000 l S",
+        ),
+        (
+            "mask.pdf",
+            "/Pattern cs /P scn 100000 0 0 100000 0 0 cm /I Do",
+        ),
+        ("glyph.pdf", "/Pattern cs /P scn BT /T 100000 Tf (a) Tj ET"),
+    ] {
+        too_large(file(content), name);
+    }
+    read(
+        file(
+            "/Pattern cs /P scn 0 0 200 200 re f /Pattern CS /P SCN 0 0 m 100 100 l S \
+             BT /T 50 Tf (a) Tj ET 100 0 0 100 0 0 cm /I Do",
+        ),
+        "small.pdf",
+    );
+}
+
+/// Meshes whose triangles cover more points than the page has: one large
+/// triangle, and many over each other (#1809).
+#[test]
+fn meshes_that_cover_too_much() {
+    wears(MESH_TRIANGLE.to_vec(), "large.pdf");
+    let page = "/Resources << /Shading << /S 5 0 R >> >>";
+    let mesh = |side: u32, triangles: usize| {
+        let dict = format!(
+            "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 \
+             /BitsPerFlag 8 /Decode [0 {side} 0 {side} 0 1] {FLATE}"
+        );
+        // A flag, a point and a colour for each corner.
+        let triangle = [0, 0, 0, 0, 0, 255, 0, 128, 0, 0, 255, 255];
+        let data = deflate(&triangle, triangle.len() * triangles);
+        pdf(page, b"/S sh", &[stream(&dict, &data)])
+    };
+    read(mesh(100, 2), "small.pdf");
+    wears(mesh(100, 1_000_000), "many.pdf");
+    // Colours of a thousand components take as much longer.
+    let components = "0 1 ".repeat(1_000);
+    let dict = format!(
+        "/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 1 /BitsPerComponent 1 \
+         /VerticesPerRow 2 /Decode [0 100 0 100 {components}] {FLATE}"
+    );
+    // Two rows of two corners of the square, each two bits before its
+    // colours, in bytes of its own.
+    let mut row = vec![0; 126 * 4];
+    for (corner, bits) in [0b0000_0000, 0b1000_0000, 0b0100_0000, 0b1100_0000]
+        .into_iter()
+        .enumerate()
+    {
+        row[126 * corner] = bits;
+    }
+    let data = deflate(&row, row.len() * 5_000);
+    let file = pdf(page, b"/S sh", &[stream(&dict, &data)]);
+    wears(file, "components.pdf");
+}
+
+/// Width tables that name every character there could be (#1809).
+#[test]
+fn width_tables_that_expand() {
+    wears(WIDTH_TABLE.to_vec(), "table.pdf");
+    let vertical = WIDTH_TABLE
+        .to_vec()
+        .replace_first(b"/Identity-H", b"/Identity-V")
+        .replace_first(b"/W [0 4294967295 500]", b"/W2[0 99999999 1 2 3]");
+    wears(vertical, "vertical.pdf");
+    let ordinary = WIDTH_TABLE.to_vec().replace_first(b"4294967295", b"65535");
+    read(ordinary, "ordinary.pdf");
+    // Only the widths of the 256 codes a simple font has are kept.
+    let font = "/Resources << /Font << /F << /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] \
+                /FontMatrix [1 0 0 1 0 0] /CharProcs << >> /Encoding << /Differences [] >> \
+                /FirstChar 4000000000 /LastChar 4000000001 /Widths [1 1] >> >> >>";
+    read(pdf(font, b"BT /F 10 Tf (a) Tj ET", &[]), "first.pdf");
+}
+
+/// Inline images that could end in many places: each `EI` searched the rest
+/// of the stream again (#1809), and images that follow each other were read
+/// ever deeper, until the stack overflowed.
+#[test]
+fn inline_images_that_could_end_anywhere() {
+    read(INLINE_IMAGE_ENDS.to_vec(), "ends.pdf");
+    wears(INLINE_IMAGES_NESTED.to_vec(), "nested.pdf");
+    let image = "q BI /W 1 /H 1 /CS /G /BPC 8 ID ";
+    let after = |rest: String| pdf("", format!("{image}{rest}").as_bytes(), &[]);
+    // Content after each `EI`, and binary data at the very end.
+    let mut content = image.as_bytes().to_vec();
+    content.extend(format!("EI {}", "0 g ".repeat(21)).repeat(20_000).bytes());
+    content.extend(b"\xff EI ");
+    read(pdf("", &content, &[]), "binary.pdf");
+    read(
+        pdf("", "BI ID ".repeat(300_000).as_bytes(), &[]),
+        "none.pdf",
+    );
+    // Operands and dictionaries that do not end.
+    wears(after("EI ( ".repeat(100_000)), "strings.pdf");
+    wears(
+        after(format!("x EI {} EI", "BI /A ".repeat(200_000))),
+        "dictionaries.pdf",
+    );
+    read(
+        pdf("", format!("{image}\0 EI Q ").repeat(1_000).as_bytes(), &[]),
+        "ordinary.pdf",
+    );
+}
+
 /// A figure is embedded, in a document that need not be PDF/UA, within the
 /// same limits: the hostile files are not read, or embedded as they are.
 #[test]
@@ -855,6 +1003,11 @@ fn hostile_figures_are_embedded_within_limits() {
         (FLATE_BOMB, true),
         (DEEP_FUNCTIONS, false),
         (DEEP_COLOUR_SPACES, false),
+        (SHADING_TEXTURE, true),
+        (MESH_TRIANGLE, true),
+        (WIDTH_TABLE, true),
+        (INLINE_IMAGE_ENDS, false),
+        (INLINE_IMAGES_NESTED, true),
     ] {
         let mut world = world(bytes.to_vec(), "figure.pdf");
         world
@@ -1053,8 +1206,8 @@ fn layers_inside_a_filter_count() {
 }
 
 /// Masks, patterns and clip paths that each draw the next twice: 21 deep, millions of
-/// shapes from a few kilobytes, refused, and 18 deep, drawn (#377). Much
-/// deeper ones still take `usvg` long to read (#1814).
+/// shapes from a few kilobytes, refused, and 18 deep, drawn (#377), and 40
+/// deep, refused as quickly (#1814).
 #[test]
 fn masks_and_patterns_that_double() {
     let doubled = |part: &str, by: &str, depth: usize| {
@@ -1083,6 +1236,7 @@ fn masks_and_patterns_that_double() {
         ("clipPath", "clip-path"),
     ] {
         overworks(doubled(part, by, 21));
+        overworks(doubled(part, by, 40));
         read(doubled(part, by, 18), "doubled.svg");
     }
     // A long path, drawn by a pattern of many shapes.
@@ -1127,4 +1281,511 @@ fn filters_of_ordinary_drawings_are_drawn() {
         filtered(&r#"<feGaussianBlur stdDeviation="1"/><feOffset dx="0"/>"#.repeat(5)),
         "ten.svg",
     );
+}
+
+/// Asserts that a drawing is refused as its parts use each other too often
+/// or too deeply.
+#[track_caller]
+fn entangled(bytes: Vec<u8>) {
+    let message = error(bytes, "entangled.svg");
+    assert!(
+        message.contains("use each other too often or too deeply"),
+        "{message}"
+    );
+}
+
+/// Masks, patterns, clip paths and filters that are converted again for each
+/// shape that uses them, and markers drawn at each point, as deep or as many
+/// as take no end (#1814).
+#[test]
+fn parts_converted_again_and_again() {
+    const SQUARE: &str = "M0 0h50v50H0z";
+    // Each part uses the next twice.
+    let deep = |part: &dyn Fn(usize, String) -> String, by: &str| {
+        let shapes = |i: usize| {
+            let by = by.replace('#', &format!("#p{i}"));
+            format!(r#"<path d="{SQUARE}" stroke="red" {by}/>"#).repeat(2)
+        };
+        let last = part(40, format!(r#"<path d="{SQUARE}"/>"#));
+        let defs: String = (0..40).map(|i| part(i, shapes(i + 1))).collect();
+        svg(&(defs + &last), &shapes(0))
+    };
+    let clip = |i, inner| {
+        format!(r#"<clipPath id="p{i}" clipPathUnits="objectBoundingBox">{inner}</clipPath>"#)
+    };
+    entangled(deep(&clip, r#"clip-path="url(#)""#));
+    let mask = |i, inner| format!(r#"<mask id="p{i}">{inner}</mask>"#);
+    entangled(deep(&mask, r#"mask="url(#)""#));
+    read_quickly(include_bytes!("../../../folio-core/tests/untrusted/masks-nested.svg").to_vec());
+    let pattern =
+        |i, inner| format!(r#"<pattern id="p{i}" width="1" height="1">{inner}</pattern>"#);
+    entangled(deep(&pattern, r#"fill="url(#)""#));
+    let marker = |i, inner| format!(r#"<marker id="p{i}">{inner}</marker>"#);
+    entangled(deep(&marker, r#"marker-start="url(#)""#));
+    let filter = |i, inner| {
+        format!(r##"<g id="g{i}">{inner}</g><filter id="p{i}"><feImage href="#g{i}"/></filter>"##)
+    };
+    entangled(deep(&filter, r#"filter="url(#)""#));
+
+    // Many shapes that each use one of many.
+    let shapes = format!(r#"<path d="{SQUARE}"/>"#).repeat(5000);
+    for (part, by) in [
+        (format!(r#"<mask id="p">{shapes}</mask>"#), "mask"),
+        (
+            format!(r#"<pattern id="p" width="1" height="1">{shapes}</pattern>"#),
+            "fill",
+        ),
+        (
+            format!(r#"<filter id="p">{}</filter>"#, "<feFlood/>".repeat(5000)),
+            "filter",
+        ),
+    ] {
+        let users = format!(r##"<path d="{SQUARE}" {by}="url(#p)"/>"##).repeat(5000);
+        entangled(svg(&part, &users));
+    }
+
+    // A drawing in a mask counts with the one it is in.
+    let inner = base64(&svg("", &format!(r#"<path d="{SQUARE}"/>"#).repeat(2000)));
+    let mask = format!(
+        r#"<mask id="p"><image width="9" height="9" href="data:image/svg+xml;base64,{inner}"/></mask>"#
+    );
+    let users = format!(r##"<path d="{SQUARE}" mask="url(#p)"/>"##).repeat(5000);
+    entangled(svg(&mask, &users));
+}
+
+/// A pattern of text copied for each shape it fills, which only a build that
+/// sets the text finds too large (#1814).
+#[test]
+fn text_copied_by_patterns() {
+    let spans: String = (0..20)
+        .map(|i| format!(r##"<tspan fill="#0000{i:02}">a</tspan>"##))
+        .collect();
+    let text = format!(r#"<text y="9" font-size="9">{spans}</text>"#).repeat(200);
+    let users = r##"<path d="M0 0h9v9H0z" fill="url(#p)"/>"##.repeat(400);
+    entangled(svg(
+        &format!(r#"<pattern id="p" width="1" height="1">{text}</pattern>"#),
+        &users,
+    ));
+}
+
+/// Parts that use each other in a circle, and chains of them so long that
+/// following them overflowed the stack (#1814).
+#[test]
+fn parts_that_use_each_other_in_a_circle() {
+    entangled(include_bytes!("../../../folio-core/tests/untrusted/patterns-cycle.svg").to_vec());
+    entangled(include_bytes!("../../../folio-core/tests/untrusted/links-cycle.svg").to_vec());
+
+    const SHAPE: &str = "<path d=\"M0 0h50v50H0z\"";
+    for (part, by) in [
+        ("mask", "mask"),
+        ("clipPath", "clip-path"),
+        ("mask", "clip-path"),
+    ] {
+        let user = format!(r##"{SHAPE} {by}="url(#p0)"/>"##);
+        let parts = |count: usize, next: &dyn Fn(usize) -> usize, on_part: bool| -> String {
+            (0..count)
+                .map(|i| {
+                    let link = format!(r##"{by}="url(#p{})""##, next(i));
+                    if on_part {
+                        format!(r#"<{part} id="p{i}" {link}>{SHAPE}/></{part}>"#)
+                    } else {
+                        format!(r#"<{part} id="p{i}">{SHAPE} {link}/></{part}>"#)
+                    }
+                })
+                .collect()
+        };
+        if part == "mask" && by == "clip-path" {
+            // No clip path by that name: the drawing is read.
+            read(svg(&parts(3, &|i| (i + 1) % 3, false), &user), "none.svg");
+            continue;
+        }
+        for on_part in [false, true] {
+            entangled(svg(&parts(3, &|i| (i + 1) % 3, on_part), &user));
+            entangled(svg(&parts(20_000, &|i| i + 1, on_part), &user));
+        }
+    }
+    // A pattern inside a group that it fills.
+    entangled(svg(
+        "",
+        &format!(
+            r##"<g fill="url(#p)"><pattern id="p" width="1" height="1">{SHAPE}/></pattern>{SHAPE}/></g>"##
+        ),
+    ));
+}
+
+/// Drawings that people make: many shapes that share a mask, a pattern and a
+/// gradient sized by each, and parts that use each other a few levels deep.
+#[test]
+fn parts_of_ordinary_drawings_are_read() {
+    let shape = r#"<path d="M0 0h9v9H0z"/>"#;
+    let defs = format!(
+        r##"<mask id="m">{}</mask><pattern id="p" width="1" height="1">{}</pattern><linearGradient id="g"><stop/><stop offset="1" stop-color="red"/></linearGradient>"##,
+        shape.repeat(20),
+        shape.repeat(20)
+    );
+    let users = r##"<path d="M0 0h9v9H0z" mask="url(#m)" fill="url(#p)" stroke="url(#g)"/>"##;
+    read_quickly(svg(&defs, &users.repeat(10_000)));
+
+    let chain: String = (0..40)
+        .map(|i| {
+            format!(
+                r##"<mask id="m{i}" mask="url(#m{})">{shape}</mask>"##,
+                i + 1
+            )
+        })
+        .collect();
+    let user = r##"<path d="M0 0h9v9H0z" mask="url(#m0)"/>"##;
+    read_quickly(svg(
+        &format!(r#"{chain}<mask id="m40">{shape}</mask>"#),
+        user,
+    ));
+}
+
+/// Work that no element converted stands for: children left out, markers
+/// that draw nothing, circles found one by one, long values that each shape
+/// inherits or each search reads again (#1814).
+#[test]
+fn parts_that_draw_nothing_count() {
+    const SHAPE: &str = r#"<path d="M0 0h9v9H0z"/>"#;
+    let left_out = "<stop/>".repeat(60_000);
+    for (part, by) in [
+        (format!(r#"<mask id="p">{left_out}</mask>"#), "mask"),
+        (
+            format!(r#"<clipPath id="p" clipPathUnits="objectBoundingBox">{left_out}</clipPath>"#),
+            "clip-path",
+        ),
+        (
+            format!(
+                r#"<mask id="p"><switch>{}</switch></mask>"#,
+                r#"<g requiredExtensions="a"/>"#.repeat(60_000)
+            ),
+            "mask",
+        ),
+    ] {
+        let users = format!(r##"<path d="M0 0h9v9H0z" {by}="url(#p)"/>"##).repeat(20_000);
+        entangled(svg(&part, &users));
+    }
+
+    let circles: String = (0..5000)
+        .map(|i| format!(r##"<clipPath id="c{i}"><g clip-path="url(#c{i})"/></clipPath>"##))
+        .collect();
+    entangled(svg(&("<g/>".repeat(60_000) + &circles), ""));
+
+    let filter = format!(
+        r#"<filter id="p">{}</filter>"#,
+        r##"<feImage href="#r"/>"##.repeat(5000)
+    );
+    let rect = format!(
+        r#"<rect id="r" width="9" height="9" filter="{}"/>"#,
+        "url(#a) ".repeat(20_000)
+    );
+    entangled(svg(&filter, &rect));
+
+    let dashes = "1 ".repeat(100_000);
+    entangled(svg(
+        "",
+        &format!(
+            r#"<g stroke="red" stroke-dasharray="{dashes}">{}</g>"#,
+            SHAPE.repeat(2000)
+        ),
+    ));
+    let families = "a,".repeat(100_000);
+    entangled(svg(
+        "",
+        &format!(
+            r#"<g font-family="{families}b">{}</g>"#,
+            "<text>a</text>".repeat(2000)
+        ),
+    ));
+}
+
+/// Style sheets whose reading took time that grew with the square of their
+/// length, or memory that did, are read, and rules that take no end to match
+/// are refused (#1846).
+#[test]
+fn style_sheets_of_any_length() {
+    const SHAPE: &str = r#"<path d="M0 0h9v9H0z"/>"#;
+    let styled = |css: &str, body: &str| svg("", &format!("<style>{css}</style>{body}"));
+    read_quickly(include_bytes!("../../../folio-core/tests/untrusted/style-numbers.svg").to_vec());
+    let numbers = "1 ".repeat(500_000);
+    read_quickly(styled(&format!("*{{stroke-dasharray:{numbers}}}"), SHAPE));
+    read_quickly(svg(
+        "",
+        &format!(r#"<path d="M0 0h9" stroke="red" style="stroke-dasharray:{numbers}"/>"#),
+    ));
+    read_quickly(styled(&"a{x:}".repeat(100_000), SHAPE));
+    // Each selector had a copy of the declarations.
+    let (selectors, declarations) = ("a,".repeat(100_000), "x:y;".repeat(100_000));
+    read_quickly(styled(&format!("{selectors}b{{{declarations}}}"), SHAPE));
+
+    // Comments in a selector.
+    let comments = "/**/".repeat(100_000);
+    let spaced = "/**/ ".repeat(100_000);
+    read_quickly(styled(
+        &format!("a{comments}{{x:y}} a>{spaced}b{{x:y}} a {spaced}b{{x:y}}"),
+        SHAPE,
+    ));
+
+    // Declarations for each of many selectors that match.
+    let (selectors, declarations) = ("*,".repeat(10_000), "x:y;".repeat(10_000));
+    entangled(styled(
+        &format!("{selectors}*{{{declarations}}}"),
+        &SHAPE.repeat(10_000),
+    ));
+    // Sheets that sort one long selector again.
+    entangled(svg(
+        "",
+        &format!(
+            "<style>{}{{x:y}} b{{x:y}}</style>{}",
+            "a ".repeat(100_000),
+            "<style>x</style>".repeat(50_000)
+        ),
+    ));
+    // Classes of a long list, and one class of an element tried again.
+    entangled(styled(
+        &format!("{}b{{x:y}}", ".z,".repeat(16_000)),
+        &format!(
+            r#"<path class="{}a" d="M0 0h9v9H0z"/>"#,
+            " ".repeat(1 << 20)
+        ),
+    ));
+    entangled(styled(
+        &format!("*{}{{x:y}}", ":first-child".repeat(20_000)),
+        &"<g><g/></g>".repeat(20_000),
+    ));
+    // More selectors than memory: 5 MB here, any size compressed.
+    entangled(styled(&format!("{}b{{x:y}}", "a,".repeat(5 << 20)), SHAPE));
+    // Each group may be any of the selector's.
+    let groups = format!("{}{SHAPE}{}", "<g>".repeat(900), "</g>".repeat(900));
+    entangled(styled(
+        &format!("x {}path{{fill:red}}", "g ".repeat(12)),
+        &groups,
+    ));
+    // As deep on the stack as there are siblings.
+    entangled(styled(
+        &format!("*{}{{fill:red}}", "+*".repeat(50_000)),
+        &SHAPE.repeat(51_000),
+    ));
+    entangled(styled(&"a b{x:y}".repeat(50_000), &SHAPE.repeat(50_000)));
+}
+
+/// Compressed drawings nested in each other: a few are read, and many are
+/// refused before they overflow the stack (#1814).
+#[test]
+fn drawings_nested_in_each_other() {
+    use std::io::Write as _;
+
+    let nested = |levels: usize| {
+        let mut drawing = svg("", r#"<path d="M0 0h9v9H0z"/>"#);
+        for _ in 0..levels {
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(&drawing).unwrap();
+            let inner = base64(&encoder.finish().unwrap());
+            drawing = svg(
+                "",
+                &format!(
+                    r#"<image width="9" height="9" href="data:image/svg+xml;base64,{inner}"/>"#
+                ),
+            );
+        }
+        drawing
+    };
+    read_quickly(nested(5));
+    read_quickly(nested(18));
+    entangled(nested(300));
+
+    // One that is cut short is left out, and the rest is drawn.
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&svg("", "")).unwrap();
+    let mut cut = encoder.finish().unwrap();
+    cut.truncate(cut.len() - 6);
+    let cut = base64(&cut);
+    read_quickly(svg(
+        "",
+        &format!(
+            r#"<image width="9" height="9" href="data:image/svg+xml;base64,{cut}"/><path d="M0 0h9v9H0z"/>"#
+        ),
+    ));
+}
+
+/// A compressed drawing inside another, of 300 MB decompressed (#1814).
+#[test]
+fn a_compressed_drawing_that_expands() {
+    use std::io::Write as _;
+
+    let mut text = svg("", "");
+    let end = text.len() - "</svg>".len();
+    text.truncate(end);
+    text.resize(end + (300 << 20), b' ');
+    text.extend_from_slice(b"</svg>");
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&text).unwrap();
+    let bomb = base64(&encoder.finish().unwrap());
+    entangled(svg(
+        "",
+        &format!(r#"<image width="9" height="9" href="data:image/svg+xml;base64,{bomb}"/>"#),
+    ));
+}
+
+/// Attributes, namespaces and entities as many as made parsing the XML take
+/// time that grows with the square of the file, or more memory than the
+/// machine has (#1851).
+#[test]
+fn attributes_and_entities_without_end() {
+    /// Asserts that a drawing is refused, by its XML alone.
+    #[track_caller]
+    fn refused(bytes: Vec<u8>) {
+        let start = Instant::now();
+        let message = folio_core::image::read_image(bytes.into()).unwrap_err();
+        assert!(message.contains("take too much work to read"), "{message}");
+        assert!(start.elapsed() < BOUND, "it took {:?}", start.elapsed());
+    }
+    let attributes = |count: usize| -> String { (0..count).map(|i| format!(" a{i}=''")).collect() };
+    let namespaces =
+        |count: usize| -> String { (0..count).map(|i| format!(" xmlns:n{i}='u'")).collect() };
+    let with_entities = |entities: &str, body: &str| -> Vec<u8> {
+        let mut out = format!("<!DOCTYPE svg [{entities}]>").into_bytes();
+        out.extend(svg("", body));
+        out
+    };
+
+    // One element, as an error of the build, and many elements.
+    let one = svg("", &format!("<g{}/>", attributes(65_000)));
+    let message = error(one, "attributes.svg");
+    cannot_be_read(&message, "SVG");
+    assert!(message.contains("take too much work to read"), "{message}");
+    refused(svg("", &format!("<g{}/>", attributes(5_000)).repeat(12)));
+    // Namespaces declared, inherited and looked up.
+    refused(svg("", &format!("<g{}/>", namespaces(60_000))));
+    let inherited = |child: &str| {
+        let children = child.repeat(10_000);
+        svg("", &format!("<g{}>{children}</g>", namespaces(8_000)))
+    };
+    refused(inherited("<g xmlns:q='v'/>"));
+    refused(inherited("<g n7999:a=''/>"));
+    refused(inherited("<n7999:g/>"));
+    // Long namespaces that attributes of the same name have.
+    let long: String = (0..250)
+        .map(|i| format!(" xmlns:n{i}='{}{i:03}'", "u".repeat(5_000)))
+        .collect();
+    let same: String = (0..250).map(|i| format!(" n{i}:a=''")).collect();
+    let children = format!("<g{same}/>").repeat(50);
+    refused(svg("", &format!("<g{long}>{children}</g>")));
+    // An entity that gives 2 GB from 160 KB, as text and as an attribute, and
+    // many that are searched.
+    let long = format!("<!ENTITY e '{}'>", "x".repeat(100_000));
+    let references = "&e;".repeat(20_000);
+    refused(with_entities(&long, &format!("<text>{references}</text>")));
+    refused(with_entities(&long, &format!("<g id='{references}'/>")));
+    let many: String = (0..30_000).map(|i| format!("<!ENTITY e{i} ''>")).collect();
+    let references = "&e29999;".repeat(10_000);
+    refused(with_entities(&many, &format!("<text>{references}</text>")));
+
+    // An element of many attributes shown again and again.
+    entangled(svg(
+        &format!("<g id='u'{}/>", attributes(4_000)),
+        &"<use href='#u'/>".repeat(20_000),
+    ));
+    // As many copies of attributes as fill the memory, of a group shown by
+    // `use`.
+    let known = " x='' y='' rx='' ry='' cx='' cy='' r='' fx='' fy='' dx='' dy='' x1='' x2=''";
+    let known = format!("{known} y1='' y2='' width='' height='' opacity='' fill='' stroke=''");
+    let group = format!("<g id='u'>{}</g>", format!("<g{known}/>").repeat(1_000));
+    let message =
+        folio_core::image::read_image(svg(&group, &"<use href='#u'/>".repeat(900)).into())
+            .unwrap_err();
+    assert!(message.contains("too many attributes"), "{message}");
+    // A group of what is no part of SVG, searched for each `use`.
+    entangled(svg(
+        &format!("<g id='u'>{}</g>", "<x/>".repeat(50_000)),
+        &"<use href='#u'/>".repeat(20_000),
+    ));
+    // A text copied by each `tref`, or searched for.
+    let text = format!("<text id='z'>{}</text>", "x".repeat(500_000));
+    let references = "<tref href='#z'/>".repeat(3_000);
+    entangled(svg(&text, &format!("<text>{references}</text>")));
+    let uses = "<use href='#z'/>".repeat(8_000);
+    entangled(svg(&text, &uses));
+    let style = format!("<g id='z' style='/*{}*/'/>", "x".repeat(500_000));
+    entangled(svg(&style, &uses));
+    let link = format!("<g id='z'><use href='#{}'/></g>", "x".repeat(500_000));
+    entangled(svg(&link, &uses));
+    let long = "x".repeat(500_000);
+    entangled(svg(&format!("<g id='z' {long}=''/>"), &uses));
+    entangled(svg(&format!("<g id='z'><{long}/></g>"), &uses));
+    // A link in what is no part of SVG, and one that is recursive.
+    let link = format!("<use href='#{long}'/>");
+    entangled(svg(&format!("<g id='z'><x>{link}</x></g>"), &uses));
+    let recursive = format!("<g id='z'>{link}<use href='#z'/></g>");
+    entangled(svg(&recursive, &uses));
+    let fonts = "font:1px a;".repeat(20_000);
+    entangled(svg(&format!("<g id='z' style='{fonts}'/>"), &uses));
+    let references = "<tref href='#none'/>".repeat(20_000);
+    entangled(svg("", &format!("<text>{references}</text>")));
+
+    // Texts nested deeper than the stack.
+    let spans = |depth: usize| {
+        let (open, close) = ("<tspan>".repeat(depth), "</tspan>".repeat(depth));
+        svg("", &format!("<text>{open}x{close}</text>"))
+    };
+    entangled(spans(100_000));
+    entangled(spans(200));
+    read_quickly(spans(100));
+    // Values inherited from far up, by copies.
+    let inherit = "<g fill='inherit' stroke='inherit' opacity='inherit'/>".repeat(1_000);
+    let (open, close) = ("<g x='' y=''>".repeat(900), "</g>".repeat(900));
+    entangled(svg(
+        &format!("<g id='u'>{inherit}</g>"),
+        &format!("{open}{}{close}", "<use href='#u'/>".repeat(300)),
+    ));
+
+    // One past a limit nested in another, which is not drawn without it.
+    let uris: String = (0..66_000).map(|i| format!("<g xmlns:a='{i}'/>")).collect();
+    for inner in [format!("<g{}/>", attributes(9_000)), uris] {
+        let inner = base64(&svg("", &inner));
+        entangled(svg(
+            "",
+            &format!("<image width='9' height='9' href='data:image/svg+xml;base64,{inner}'/>"),
+        ));
+    }
+    // Drawings nested in one, each within the limit, malformed or not.
+    let nested = |inner: &[u8]| {
+        let inner = base64(inner);
+        let image =
+            format!("<image width='9' height='9' href='data:image/svg+xml;base64,{inner}'/>");
+        svg("", &image.repeat(12))
+    };
+    let mut inner = svg("", &format!("<g{}/>", attributes(6_000)));
+    entangled(nested(&inner));
+    inner.truncate(inner.len() - 1);
+    entangled(nested(&inner));
+}
+
+/// Drawings of ordinary attributes, namespaces and entities are read, of any
+/// length (#1851).
+#[test]
+fn many_elements_of_ordinary_attributes() {
+    let attributes: String = (0..40).map(|i| format!(" data-a{i}='{i}'")).collect();
+    let path = format!("<path d='M0 0h9v9H0z'{attributes}/>");
+    read_quickly(svg("", &path.repeat(5_000)));
+
+    // A long text, and empty ones after it.
+    let empty = "<tspan xml:space='default'> </tspan>".repeat(5_000);
+    let spaces = " ".repeat(200_000);
+    read_quickly(svg(
+        "",
+        &format!("<text xml:space='preserve'>{spaces}x {empty}</text>"),
+    ));
+
+    // As some drawing programs write them: a namespace in an entity each.
+    let entities: String = (0..12)
+        .map(|i| format!("<!ENTITY ns_{i} 'http://ns.example.com/{i}/'>"))
+        .collect();
+    let namespaces: String = (0..12).map(|i| format!(" xmlns:n{i}='&ns_{i};'")).collect();
+    let path = "<path d='M0 0h9v9H0z' n11:a='1' n10:a='2' xmlns:x='y'/>";
+    let mut drawing = format!("<!DOCTYPE svg [{entities}]>").into_bytes();
+    let body = format!("<g{namespaces}>{}</g>", path.repeat(20_000));
+    drawing.extend(svg("", &body));
+    read_quickly(drawing);
 }

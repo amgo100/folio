@@ -191,7 +191,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:ind w:left="300"/>
+        <w:ind w:hanging="300" w:left="600"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure</w:t>
@@ -976,7 +976,6 @@
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
       <w:pStyle w:val="Normal3"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

@@ -281,6 +281,9 @@ impl Vm<'_> {
         if super::graphic::is_primitive(name) || is_builtin(name, "draw") {
             super::graphic::check(name, &fields, span, self.unbounded_geometry)?;
         }
+        if is_builtin(name, "image") || is_builtin(name, "icon") {
+            super::graphic::check_image_points(&fields, span)?;
+        }
         let mut fields = canonical_fields(schema, fields);
         // Content for some variants that is inline drops the blank lines a
         // body written on lines of its own starts and ends with.

@@ -54,6 +54,9 @@ export interface ShownComment { start: number; end: number; resolved: boolean; a
 /** The compiler a project pins and the one that builds it. */
 export interface Pin { pinned: string; compiler: string; matches: boolean }
 
+/** A file of the project a build read, as folio-node answers it (API 0.2.52). */
+export interface ReadFile { path: string; kind: string }
+
 /** A build compiled in memory, as folio-node's `Built` answers it. */
 export interface AddonBuilt {
   variant: string | null;
@@ -64,6 +67,8 @@ export interface AddonBuilt {
   diagnostics: string;
   /** The export report of a DOCX or PPTX build that wrote its file, as JSON (API 0.2.0). */
   report?: string | null;
+  /** The files the build read or tried to read (API 0.2.52, #1826). */
+  files?: ReadFile[];
 }
 
 /**
@@ -230,6 +235,8 @@ export interface AddonProject {
   outputPath?(target: string, variant: string | null, version: string | null): string | null;
   /** Whether every build runs the leak check, from API 0.2.41 (#1571). */
   checksLeaks?(): boolean;
+  /** The files evaluating any build reads, from API 0.2.52 (#1826). */
+  filesRead?(): ReadFile[];
   /** What a screen reader says of a formula a maths editor has open, from API 0.2.26 (#155). */
   formulaSpeech?(target: string, variant: string | null, version: string | null, path: string, at: number): string | null;
   /** The compiler version the project pins and the addon's (API 0.1.0). */
@@ -350,13 +357,6 @@ export class FileStore implements Store {
     this.files.set(path, copy);
     this.send({ type: "write", path, bytes: new Uint8Array(copy) });
   }
-  /**
-   * Writes a build's output to the folder. It is not a source, so it is
-   * not kept here: the project leaves outputs out (SPEC §6.4).
-   */
-  output(path: string, bytes: Uint8Array): void {
-    this.send({ type: "write", path, bytes: new Uint8Array(bytes) });
-  }
   remove(path: string): boolean {
     const had = this.files.delete(path);
     if (had) this.send({ type: "remove", path });
@@ -395,6 +395,9 @@ export class StudioCore {
   private floor = 0;
   private waiters: { since: number; resolve: () => void }[] = [];
 
+  /** The project's paths as the windows last heard of them, sorted. */
+  private listed: string[] = [];
+
   /** Steps on disk sent to the main process, by id, waiting for its answer. */
   private readonly asked = new Map<number, (error: string | null) => void>();
   private asks = 0;
@@ -414,7 +417,8 @@ export class StudioCore {
   }
 
   /** Sends a step on disk to the main process, settled when it is done there. */
-  private onDisk(step: { type: "create"; path: string; bytes: Uint8Array } | { type: "rename"; from: string; to: string }): Promise<void> {
+  private onDisk(step: { type: "create"; path: string; bytes: Uint8Array }
+    | { type: "export"; path: string; bytes: Uint8Array; read: ReadFile[] } | { type: "rename"; from: string; to: string }): Promise<void> {
     const id = ++this.asks;
     return new Promise((resolve, reject) => {
       this.asked.set(id, (error) => (error === null ? resolve() : reject(new Error(error))));
@@ -432,6 +436,7 @@ export class StudioCore {
     this.asked.clear();
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
+    this.listed = this.store.paths().sort();
     this.name = name;
     this.epoch += 1;
     this.sources += 1;
@@ -479,6 +484,7 @@ export class StudioCore {
     if (changed.includes("folio.toml")) {
       this.record(0, { revision: this.revision, kind: "settings", path: "folio.toml", event: null });
     }
+    this.list();
     // Open buffers that took the disk's text, kept theirs or closed: every
     // window hears of it.
     for (const buffer of answer?.buffers ?? []) {
@@ -488,6 +494,19 @@ export class StudioCore {
       // A buffer that took the disk's text, or closed, has nothing unsaved.
       if (buffer.change === "reloaded" || buffer.change === "removed") this.modified.delete(buffer.path);
     }
+  }
+
+  /**
+   * Tells every window when files came or went since they last heard. The
+   * watcher may report a file it read just before it was deleted here, and
+   * that it is gone only after a window listed it again, so each change of
+   * the list is told (#1859).
+   */
+  private list(): void {
+    const paths = this.store.paths().sort();
+    if (paths.length === this.listed.length && paths.every((p, i) => p === this.listed[i])) return;
+    this.listed = paths;
+    this.record(0, { revision: this.revision, kind: "files", path: "", event: null });
   }
 
   // ---- What a window calls, through `windowApi` ----
@@ -812,6 +831,8 @@ export class StudioCore {
     this.bump();
     // Every window hears that it was saved, the one that saved it too.
     this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
+    // A file deleted on disk under its unsaved edits is there again.
+    this.list();
     return state;
   }
 
@@ -837,7 +858,8 @@ export class StudioCore {
    * Exports builds (SPEC §12.4, #158): each compiled with the addon's
    * compiler and written where `[output] path` puts it, as `folio build`
    * writes it; every declared build but the live one where `builds` is
-   * null. A build with errors writes nothing. The answer says which
+   * null. A build with errors writes nothing, and none is written over a
+   * file that it, or the evaluation of any build, reads (#1826). The answer says which
    * compiler built them and the one the project pins, which the window
    * shows where they differ (SPEC §2.4, D-1385-2).
    */
@@ -879,7 +901,10 @@ export class StudioCore {
         // was written and searched whole; a build that failed for another
         // reason was not checked.
         const wrote = !built.hasErrors && built.output !== null;
+        // A PDF the check could not read back whole is an error (#1841).
+        const unread = diagnostics.some((d) => d.code === UNSEARCHED && d.severity === "error");
         const leaks: LeakState | null = found.length > 0 ? "leaked"
+          : unread ? "incomplete"
           : !wrote ? null
           : checks !== true ? "unchecked"
           : unsearched.length > 0 ? "incomplete"
@@ -893,8 +918,15 @@ export class StudioCore {
             leaks, leakMessages, diagnostics, report, ms });
           continue;
         }
-        this.store.output(path, built.output);
-        files.push({ build, path, errors, warnings, problem: null, leaks, leakMessages, diagnostics, report, ms });
+        // An output is no source, so the store does not keep it: the
+        // project leaves outputs out (SPEC §6.4).
+        // Refused by the main process where a build reads the file: this
+        // one or any other, as each is exported by itself (#1826).
+        const read = [...built.files ?? [], ...project.filesRead?.() ?? []];
+        const refused = await this.onDisk({ type: "export", path, bytes: new Uint8Array(built.output), read })
+          .then(() => null, problem);
+        files.push({ build, path: refused === null ? path : null, errors, warnings, problem: refused, leaks, leakMessages,
+          diagnostics, report, ms });
       } catch (e) {
         files.push({ build, path: null, errors: 0, warnings: 0, problem: problem(e), ...nothing,
           ms: Math.round(performance.now() - started) });

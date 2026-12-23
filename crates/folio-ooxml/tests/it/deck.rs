@@ -150,6 +150,7 @@ fn deck() -> Deck {
                             body: body(&["Quantity"], 5),
                             colspan: 2,
                             rowspan: 1,
+                            top: None,
                         },
                         TableCell::Covered {
                             horizontal: true,
@@ -159,6 +160,7 @@ fn deck() -> Deck {
                             body: body(&["Unit"], 5),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
                         },
                     ],
                 ),
@@ -169,16 +171,19 @@ fn deck() -> Deck {
                             body: body(&["v"], 6),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
                         },
                         TableCell::Cell {
                             body: body(&["velocity"], 6),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
                         },
                         TableCell::Cell {
                             body: body(&["m/s"], 6),
                             colspan: 1,
                             rowspan: 1,
+                            top: None,
                         },
                     ],
                 ),
@@ -235,6 +240,7 @@ fn deck() -> Deck {
             space_before: None,
         },
         layouts,
+        frames: Vec::new(),
         slides: vec![first, second, third],
         metadata: Metadata {
             title: Some("Waves".into()),

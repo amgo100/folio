@@ -289,6 +289,13 @@ pub struct Graphic {
     /// fall on the squares of graph paper: `width`, `height` and `aspect`
     /// do not size it (SPEC §9.2). `None`, the default, for one they size.
     pub unit: Option<(Abs, Abs)>,
+    /// Its own centre, in its coordinates, which `align: center` puts in
+    /// the middle of its line and `align-point: center` level with the text
+    /// (SPEC §7.1). `None`, the default: the middle of its box.
+    pub center: Option<(f64, f64)>,
+    /// The height, in its coordinates, that stands on the baseline of its
+    /// line (SPEC §7.1). `None`, the default: its foot.
+    pub baseline: Option<f64>,
 }
 
 impl Graphic {
@@ -306,6 +313,16 @@ impl Graphic {
     /// page and one along `y` is `y` long, both above zero.
     pub fn set_unit(&mut self, x: Abs, y: Abs) {
         self.unit = Some((x, y));
+    }
+
+    /// Gives it a centre of its own at `(x, y)`.
+    pub fn set_center(&mut self, x: f64, y: f64) {
+        self.center = Some((x, y));
+    }
+
+    /// Gives it a baseline of its own at the height `y`.
+    pub fn set_baseline(&mut self, y: f64) {
+        self.baseline = Some(y);
     }
 
     /// Reports a problem at child `within`, or at the instance.
