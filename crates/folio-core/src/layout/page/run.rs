@@ -1806,6 +1806,35 @@ impl<'a> Run<'a> {
         Abs::zero()
     }
 
+    /// The lines of the paragraph whose first line is leaf `i`, as they are
+    /// before it is broken around the `wrap` floats that stand beside it;
+    /// none where it has no such floats.
+    fn own_lines(&self, i: usize) -> Vec<Placed> {
+        let leaf = &self.leaves[i];
+        if !self.main
+            || self.flow.items[leaf.item].wraps.is_empty()
+            || !matches!(leaf.line, Some((_, 0)))
+        {
+            return Vec::new();
+        }
+        (self.leaves[i..].iter())
+            .take_while(|l| l.item == leaf.item)
+            .cloned()
+            .collect()
+    }
+
+    /// Sets the lines of the paragraph whose first line is leaf `i` to
+    /// `lines`, below what lies before it now.
+    fn set_lines(&mut self, i: usize, lines: &[Placed]) {
+        let item = self.leaves[i].item;
+        let end = (self.leaves[i..].iter())
+            .position(|l| l.item != item)
+            .map_or(self.leaves.len(), |n| i + n);
+        let before = std::mem::take(&mut self.leaves[i].before);
+        self.leaves.splice(i..end, lines.iter().cloned());
+        self.leaves[i].before = before;
+    }
+
     /// Adds the margin figures with `bleed` anchored at the start of the
     /// paragraph whose first line is leaf `i`, `top` below the top of the
     /// body (SPEC §7.6, D-82-4): each set in the margin column and reaching
@@ -2279,13 +2308,14 @@ pub(super) fn break_page<'a>(
         // margin figures that reach into the body, or moves below them
         // (SPEC §7.6, §7.7).
         run.bleed(k, y);
+        let own = run.own_lines(k);
         let mut exclusions = floats.exclusions();
         exclusions.extend(run.bleeding());
         y += run.wrap(k, y, &exclusions, false);
         // Then around the floats written in it or before it, which join
         // the page with it (D-1778-1).
         let joined = floats.len();
-        y += wrap_own(run, floats, notes, k, y, height - reserved);
+        y += wrap_own(run, floats, notes, k, own, y, height - reserved);
         run.regrid(k, y);
         let movable = exclusions.is_empty() && run.bleeds.is_empty() && floats.len() == joined;
         y += run.snap(k, y, movable);
@@ -2453,50 +2483,112 @@ const MAX_LEVEL_TRIES: usize = 5;
 /// whose content may fill `space` (SPEC §7.7, D-1778-1), and breaks the
 /// paragraph around each in turn: a float is placed among the lines as the
 /// floats before it leave them, and stays there however the lines then
-/// break. Returns how far the paragraph moved down.
+/// break. `whole` are the paragraph's leaves broken around no float
+/// ([`Run::own_lines`]). Returns how far the paragraph moved down.
 fn wrap_own<'a>(
     run: &mut Run<'a>,
     floats: &mut FloatSet<'a>,
     notes: &mut NoteSet<'a>,
     k: usize,
+    whole: Vec<Placed>,
     top: Abs,
     space: Abs,
 ) -> Abs {
-    let flow: &'a Flow = run.flow;
-    let index = run.leaves[k].item;
-    let wraps = &flow.items[index].wraps;
-    if wraps.is_empty() || !run.main {
+    if whole.is_empty() {
         return Abs::zero();
     }
+    let flow: &'a Flow = run.flow;
+    let index = run.leaves[k].item;
     let bleeds: Vec<_> = run.bleeding().collect();
     let mut y = top;
-    for wrapped in wraps {
+    // The floats level with their anchors' lines, and the anchors.
+    let mut level = Vec::new();
+    for wrapped in &flow.items[index].wraps {
         let float = &wrapped.float;
-        let (FloatPlace::Wrap(rules), Some((_, 0))) = (float.place, &run.leaves[k].line) else {
+        let FloatPlace::Wrap(rules) = float.place else {
             continue;
         };
         let left = space - floats.top - floats.bottom;
         let space = space - notes.place(left - y, false).height;
         floats.add(float, rules, k);
-        let placed = floats.at_line(float, rules)
-            && level_with_anchor(run, floats, rules, k, wrapped.at, y, space, &bleeds);
-        if !placed {
-            // A first line that finds no room beside the float moves the
-            // paragraph below it.
-            let Some(first) = line_at(run, k, 0, y) else {
-                continue;
-            };
-            if floats
-                .beside(rules, &first, y, space, &bleeds, &|_| true)
-                .is_none()
-            {
-                continue;
-            }
-            y += run.wrap(k, y, &around(floats, &bleeds), true);
+        let leveled = floats.at_line(float, rules)
+            && level_with_anchor(run, floats, rules, k, &whole, wrapped.at, y, space, &bleeds);
+        let placed = if leveled {
+            level.push((floats.len() - 1, wrapped.at));
+            true
+        } else {
+            beside_first_line(run, floats, rules, k, &whole, &mut y, space, &bleeds)
+        };
+        if placed {
+            notes.beside(&float.notes, k, index, wrapped.at);
         }
-        notes.beside(&float.notes, k, index, wrapped.at);
+    }
+    // The line each is level with is the one its anchor is in at last, as a
+    // later float may have moved it.
+    for (i, at) in level {
+        if let Some((info, _)) = &run.leaves[k].line
+            && let Some(n) = anchor_line(info, at)
+        {
+            floats.hold(i, k + n);
+        }
     }
     y - top
+}
+
+/// Places the float last added to `floats` level with the first line of
+/// the paragraph at leaf `k`, whose top is `y` below the top of the body,
+/// and breaks the paragraph around it and the floats before it; where its
+/// first line finds no room beside them, the paragraph moves below them,
+/// and `y` with it. Returns whether the float was placed: where it does not
+/// fit, the paragraph is broken around the others.
+#[allow(clippy::too_many_arguments)]
+fn beside_first_line<'a>(
+    run: &mut Run<'a>,
+    floats: &mut FloatSet<'a>,
+    rules: WrapRules,
+    k: usize,
+    whole: &[Placed],
+    y: &mut Abs,
+    space: Abs,
+    bleeds: &[Exclusion],
+) -> bool {
+    run.set_lines(k, whole);
+    let first = line_at(run, k, 0, *y);
+    let slot = run.leaves[k].line.as_ref().map(|(info, _)| info.slot);
+    let placed = first.zip(slot).is_some_and(|(first, slot)| {
+        let (top, foot) = (first.top, first.foot);
+        // A page takes its first line, so the float must leave room for it,
+        // beside it or below it.
+        let fits = |floats: &[Exclusion]| {
+            let all: Vec<_> = floats.iter().chain(bleeds).copied().collect();
+            k > run.fixed
+                || free(slot, &all, top, foot, true).is_some()
+                || (below(&all, top, foot) + foot - top).to_pt() <= space.to_pt() + EPSILON
+        };
+        floats
+            .beside(rules, &first, *y, space, bleeds, &fits)
+            .is_some()
+    });
+    // Below one float the paragraph may meet another.
+    for _ in 0..=floats.len() + bleeds.len() {
+        let moved = run.wrap(k, *y, &around(floats, bleeds), true);
+        if moved == Abs::zero() {
+            break;
+        }
+        *y += moved;
+    }
+    placed
+}
+
+/// The line of `info` that holds the anchor at `at` in its text. A float
+/// written straight after a word is on the word's line, though a line may
+/// break between them.
+fn anchor_line(info: &ParagraphInfo, at: usize) -> Option<usize> {
+    let at = match info.shaped.text()[..at].chars().next_back() {
+        Some(c) if !c.is_whitespace() => at - c.len_utf8(),
+        _ => at,
+    };
+    (info.layout.lines.iter()).rposition(|l| l.range.start <= at)
 }
 
 /// Places the float last added to `floats` level with the line of the
@@ -2504,7 +2596,8 @@ fn wrap_own<'a>(
 /// that holds its anchor, at `at` in the paragraph's text, and breaks the
 /// paragraph around it. The lines above that become shorter beside the
 /// float push the anchor down, so the float is placed again level with
-/// where it stands then, [`MAX_LEVEL_TRIES`] times at the most, and keeps
+/// where it stands then, or between two lines of which one was too high
+/// and the other too low, [`MAX_LEVEL_TRIES`] times at the most, and keeps
 /// the first of the places that left it nearest its anchor's line. Returns
 /// whether it was placed: not where its anchor is in the first line, which
 /// it is level with in any case, or where it does not fit.
@@ -2514,45 +2607,27 @@ fn level_with_anchor<'a>(
     floats: &mut FloatSet<'a>,
     rules: WrapRules,
     k: usize,
+    whole: &[Placed],
     at: usize,
     top: Abs,
     space: Abs,
     bleeds: &[Exclusion],
 ) -> bool {
-    let at = {
-        let Some((info, _)) = &run.leaves[k].line else {
-            return false;
-        };
-        // A float written straight after a word is on the word's line,
-        // though a line may break between them.
-        match info.shaped.text()[..at].chars().next_back() {
-            Some(c) if !c.is_whitespace() => at - c.len_utf8(),
-            _ => at,
-        }
-    };
     let anchor = |run: &Run<'a>| {
         let (info, _) = run.leaves[k].line.as_ref()?;
-        let n = (info.layout.lines.iter()).rposition(|l| l.range.start <= at)?;
-        line_at(run, k, n, top)
+        line_at(run, k, anchor_line(info, at)?, top)
     };
     let Some(first) = anchor(run).filter(|line| line.leaf > k) else {
         return false;
     };
-    let item = run.leaves[k].item;
-    let whole: Vec<Placed> = (run.leaves[k..].iter())
-        .take_while(|l| l.item == item)
-        .cloned()
-        .collect();
-    let Some(slot) = whole[0].line.as_ref().map(|(info, _)| info.slot) else {
+    let Some(slot) = run.leaves[k].line.as_ref().map(|(info, _)| info.slot) else {
         return false;
     };
+    let before = run.leaves[k].before.clone();
     // Breaks the paragraph around the float level with `line`; returns how
     // far the float's point is from its anchor's line then, and that line.
     let mut attempt = |run: &mut Run<'a>, line: &LineAt| {
-        let end = (run.leaves[k..].iter())
-            .position(|l| l.item != item)
-            .map_or(run.leaves.len(), |n| k + n);
-        run.leaves.splice(k..end, whole.iter().cloned());
+        run.set_lines(k, whole);
         // Text beside the float keeps its narrowest line.
         let fits = |floats: &[Exclusion]| {
             let all: Vec<_> = floats.iter().chain(bleeds).copied().collect();
@@ -2561,7 +2636,7 @@ fn level_with_anchor<'a>(
         let point = floats.beside(rules, line, top, space, bleeds, &fits)?;
         if run.wrap(k, top, &around(floats, bleeds), true) != Abs::zero() {
             // The paragraph moved below the float, away from it.
-            run.leaves[k] = whole[0].clone();
+            run.leaves[k].before = before.clone();
             floats.lift();
             return None;
         }

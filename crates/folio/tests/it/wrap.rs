@@ -32,7 +32,7 @@ fn world(style: &str, text: &str) -> World {
         .set_source("main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
     world.set_source("main.fol", text).unwrap();
-    for height in [20, 40, 80] {
+    for height in [20, 40, 55, 80] {
         let svg = format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30mm\" height=\"{height}mm\" \
              viewBox=\"0 0 30 {height}\"><rect width=\"30\" height=\"{height}\" fill=\"none\" \
@@ -547,5 +547,71 @@ fn a_figure_in_a_column_or_a_cell_still_shows() {
             let pages = pages(&world(style, &text));
             find(&pages, "Capown");
         }
+    }
+}
+
+#[test]
+fn a_paragraph_that_clears_its_figures_is_as_wide_as_the_body() {
+    // One on each side: together they leave no room for a line.
+    let wide = |class, caption| figure(class, 20.0, caption).replace("30mm", "35mm");
+    let text = format!(
+        "{} on{} {}\n",
+        wide("left", "Capleft"),
+        wide("right", "Capright"),
+        prose("Start", 60)
+    );
+    let pages = pages(&world("", &text));
+    let (_, caption) = find(&pages, "Capright");
+    let (_, first) = find(&pages, "Start");
+    assert!(first.y > caption.y, "{first:?} {caption:?}");
+    // Its lines start at the body's left edge, as few as at its width.
+    let mut ends: Vec<(f64, f64)> = Vec::new();
+    for (at, _) in lines_between(&pages, 0, caption.y + Abs::pt(2.0), Abs::mm(130.0)) {
+        match ends.last_mut() {
+            Some((y, left)) if (*y - at.y.to_pt()).abs() < 1.0 => {
+                *left = left.min(mm(at.x));
+            }
+            _ => ends.push((at.y.to_pt(), mm(at.x))),
+        }
+    }
+    assert!(ends.len() < 11, "{ends:?}");
+    for (_, left) in &ends {
+        assert!((left - LEFT).abs() < 0.5, "{ends:?}");
+    }
+}
+
+#[test]
+fn a_figure_is_level_with_its_line_only_where_its_page_holds_the_line() {
+    let style = format!("{LINE}figure {{ align-point: bottom; }}\n");
+    for n in (60..200).step_by(3) {
+        let text = format!("{}\n\n{}", prose("Opening", n), inside("own", 70, 60));
+        let pages = pages(&world(&style, &text));
+        let (start, first) = find(&pages, "Start");
+        let (line, _) = find(&pages, "Here");
+        let (page, _) = find(&pages, "Capown");
+        // Else beside the top of its paragraph, or on a page after it.
+        if page == start && line != start {
+            let top = figure_box(&pages, page).0;
+            assert!((top - cap_top(first)).abs() < 9.0, "{n}: {top} {first:?}");
+        }
+    }
+}
+
+#[test]
+fn a_figure_that_starts_a_page_leaves_room_for_a_line() {
+    // As wide as a figure may be, in a list, whose lines are narrower than
+    // the figure leaves: the item goes below it, where the page has room.
+    let picture = "#image(\"box-55.svg\", alt: \"A box\", width: 100%)";
+    let text = format!("- #figure[{picture}][Capwide] {}\n", prose("Item", 30));
+    for margin in 10..40 {
+        let margin = f64::from(margin) / 2.0;
+        let world = world(&format!("page {{ margin-bottom: {margin}mm; }}\n"), &text);
+        let codes = codes(&world);
+        // One moved on is as wide as the body, and may be too tall for it.
+        let has = |code: &str| codes.iter().any(|c| c == code);
+        assert!(
+            has("wrap-moved") || !has("page-overflow"),
+            "{margin}: {codes:?}"
+        );
     }
 }

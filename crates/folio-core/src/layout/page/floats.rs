@@ -618,6 +618,14 @@ impl<'a> FloatSet<'a> {
         Some(y + point)
     }
 
+    /// Has float `i`, placed level with its anchor's line, be level with
+    /// leaf `line`, which holds the anchor once the paragraph is broken.
+    pub(in crate::layout) fn hold(&mut self, i: usize, line: usize) {
+        if let Some((_, leaf)) = &mut self.entries[i].beside {
+            *leaf = line;
+        }
+    }
+
     /// Whether `float` may stand level with its anchor's line, where its
     /// style asks for that.
     pub(in crate::layout) fn at_line(&self, float: &Float, rules: WrapRules) -> bool {
