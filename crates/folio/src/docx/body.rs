@@ -2977,7 +2977,7 @@ pub(super) fn finish(
     }
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {
-        super::backdrop::anchor(cx, &mut drafts, pages, &floats);
+        super::backdrop::anchor(cx, &mut drafts, pages, &floats, &made);
     }
     let mut blocks = Vec::with_capacity(drafts.len());
     // The page break of a space of no height, which is not written: the

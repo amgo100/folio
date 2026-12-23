@@ -4124,7 +4124,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Answer6"/>
+              <w:pStyle w:val="Answer3"/>
               <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -6709,12 +6709,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:pBdr>
-        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
-      </w:pBdr>
       <w:spacing w:after="110" w:line="363" w:lineRule="atLeast"/>
-      <w:ind w:left="150" w:right="150"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Answer3" w:type="paragraph">
@@ -6732,12 +6727,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:pBdr>
-        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
-      </w:pBdr>
       <w:spacing w:line="363" w:lineRule="atLeast"/>
-      <w:ind w:left="150" w:right="150"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Answer5" w:type="paragraph">
@@ -6749,32 +6739,13 @@
       <w:spacing w:after="110"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Answer6" w:type="paragraph">
-    <w:name w:val="Answer 6"/>
-    <w:basedOn w:val="Answer"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:pBdr>
-        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="12" w:sz="4" w:val="single"/>
-      </w:pBdr>
-      <w:spacing w:after="0" w:line="363" w:lineRule="atLeast"/>
-      <w:ind w:left="150" w:right="150"/>
-    </w:pPr>
-  </w:style>
   <w:style w:styleId="MarkerNote2" w:type="paragraph">
     <w:name w:val="Marker Note 2"/>
     <w:basedOn w:val="MarkerNote"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:pBdr>
-        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
-      </w:pBdr>
-      <w:spacing w:before="154" w:line="363" w:lineRule="atLeast"/>
-      <w:ind w:left="150" w:right="150"/>
+      <w:spacing w:before="198" w:line="363" w:lineRule="atLeast"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="MarkerNote" w:type="paragraph">

@@ -778,20 +778,36 @@ fn a_framed_paragraph_with_a_fraction_keeps_its_lines() {
         let (own, style) = paragraph(&document, &styles, after);
         above.max(said(own, style, "before"))
     };
-    // Text alone has half its leading above it, which Word sets below.
+    // The frame is as high as Folio's.
     assert_eq!(space("One ", "Two "), 160);
-    assert_eq!(space("Two ", "Three."), 160 + 100);
+    assert_eq!(space("Two ", "Three."), 160);
     assert_eq!(space("Three.", "Four."), 160);
+
+    // The borders stand as far off as text's, so that a style says them once.
+    for text in ["One ", "Two "] {
+        assert_eq!(inner(style(text)), inner(style("Three.")), "{text}");
+    }
 
     // A script is no higher than the text.
     let (document, styles) = compile(&world(&rules, "#outer[One $a^2$.]\n"));
     let (_, style) = paragraph(&document, &styles, "One ");
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
-    // Word leaves the leading of a first line of text alone out of the frame.
-    let text = "#outer[One \\ two $a / b$.]\n";
-    let (document, styles) = compile(&world(&rules, text));
-    let (_, style) = paragraph(&document, &styles, "One");
-    assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    // Word leaves the leading of a first line of text alone out of the
+    // frame, and that of a last one belongs above the border.
+    for text in ["One \\ two $a / b$.", "One $a / b$ \\ two."] {
+        let (document, styles) = compile(&world(&rules, &format!("#outer[{text}]\n")));
+        let (_, style) = paragraph(&document, &styles, "One");
+        assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    }
+    // Past ruled lines too, which hold no text.
+    let ruled = format!("{rules}outer {{ rule-lines: 2; }}\n");
+    let borders = |text: &str| {
+        let (document, styles) = compile(&world(&ruled, &format!("#outer[{text}]\n")));
+        let (_, style) = paragraph(&document, &styles, "One");
+        let (above, below) = inner(style);
+        (above.to_owned(), below.to_owned())
+    };
+    assert_eq!(borders("One $a / b$ \\ two."), borders("One \\ two."));
 }
 
 #[test]

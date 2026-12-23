@@ -1895,7 +1895,11 @@ struct Leading {
 /// higher than Folio's, so such a paragraph keeps its lines at least as high
 /// as Folio's, as in a cell (D-1780-1). A high line has nothing beyond what
 /// it holds. Word sets what the first line of a frame has out of it, so one
-/// that starts its frame with a line of text alone stays a multiple.
+/// that starts its frame with a line of text alone stays a multiple, and so
+/// does one that ends Word's own frame with one. The borders of that stand as
+/// far off a high line as off text, so that they are the main style's and
+/// restyling it reaches them: a high line counts there as text half its
+/// leading lower, which leaves the frame as high as Folio's.
 fn leading(
     paragraphs: &[ParagraphUse],
     signatures: &mut [Signature],
@@ -1910,6 +1914,12 @@ fn leading(
         })
         .map(|&(_, i)| i)
         .collect();
+    // The paragraph each frame's foot is set by, past lines of an exact
+    // height, as [`frame_edges`] takes it.
+    let feet: HashMap<_, usize> = (paragraphs.iter().enumerate())
+        .filter(|(_, used)| !used.table && !used.exact)
+        .filter_map(|(i, used)| Some((frame_of(used)?, i)))
+        .collect();
     let leading = |(i, used): (usize, &ParagraphUse)| {
         let Some(flow) = used.flow.as_ref().filter(|_| !used.table) else {
             return Leading::default();
@@ -1917,19 +1927,23 @@ fn leading(
         let half = (flow.extra / 2) as i32;
         let high = used.high.filter(|_| flow.frame.is_some());
         let (first, last) = high.unwrap_or((false, false));
+        let own = (flow.frame.as_ref()).is_some_and(|frame| !frame.borders.behind);
+        let closes = own && frame_of(used).is_some_and(|frame| feet.get(&frame) == Some(&i));
+        let lower = if own { half } else { 0 };
         if let Some(least) = flow.least.filter(|_| high.is_some())
             && (first || led.contains(&i))
+            && (last || !closes)
         {
             signatures[i].paragraph.line = Some(least);
             return Leading {
-                above: if first { 0 } else { -half },
-                below: if last { 0 } else { half },
+                above: if first { lower } else { -half },
+                below: if last { -lower } else { half },
             };
         }
         match spaced_below(&signatures[i]) {
             true => Leading {
                 above: half,
-                below: if last { -2 * half } else { -half },
+                below: if last { -2 * half - lower } else { -half },
             },
             false => Leading {
                 above: -half,
@@ -2439,16 +2453,11 @@ impl Styles {
     }
 
     /// What the lines of the paragraph noted under `id` have beyond their
-    /// text, in twentieths of a point, and whether Word sets it above it.
-    pub(super) fn leading(&self, id: &str) -> (u32, bool) {
+    /// text, in twentieths of a point.
+    pub(super) fn extra(&self, id: &str) -> u32 {
         let used = provisional(id).and_then(|i| self.paragraphs.get(i));
-        used.map_or((0, false), |used| {
-            let extra = used.flow.as_ref().map_or(0, |f| f.extra);
-            // One with a high line keeps its lines at least as high as
-            // Folio's, past the start of its frame ([`leading`]).
-            let kept = used.high.is_some() && used.flow.as_ref().is_some_and(|f| f.frame.is_some());
-            (extra, kept || !spaced_below(&used.signature))
-        })
+        used.and_then(|used| used.flow.as_ref())
+            .map_or(0, |flow| flow.extra)
     }
 
     /// Notes that a line of the paragraph noted under `id` is higher than its
@@ -3203,6 +3212,14 @@ impl Made {
             .and_then(|index| self.frames.cut.get(index))
             .copied()
             .unwrap_or(0)
+    }
+
+    /// Whether Word sets what the lines of the paragraph whose draft has the
+    /// style id `id` have beyond their text below it.
+    pub(super) fn spaced_below(&self, id: &str) -> bool {
+        provisional(id)
+            .and_then(|index| self.paragraph_signature.get(index))
+            .is_some_and(spaced_below)
     }
 
     /// The space between the table whose mark's draft has the style id `id`

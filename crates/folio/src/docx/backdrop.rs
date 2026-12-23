@@ -330,7 +330,7 @@ pub(super) fn slices<'p>(
 /// the margin of its cell or its frame's edge makes up for the side Word
 /// sets it on, the half that Folio drops.
 fn page_leading(
-    cx: &Cx<'_>,
+    (cx, made): (&Cx<'_>, &super::styles::Made),
     drafts: &[Draft],
     pages: &folio_core::layout::Pages,
     paragraphs: &HashMap<usize, usize>,
@@ -344,11 +344,12 @@ fn page_leading(
     let Some(draft) = range.clone().find(on_page) else {
         return Abs::zero();
     };
-    let (leading, above) = cx.styles.leading(&drafts[draft].style);
-    super::styles::points(match (first, above) {
+    let style = &drafts[draft].style;
+    let leading = cx.styles.extra(style);
+    super::styles::points(match (first, made.spaced_below(style)) {
         (true, _) => leading / 2,
-        (false, true) => leading,
-        (false, false) => 0,
+        (false, false) => leading,
+        (false, true) => 0,
     })
 }
 
@@ -365,6 +366,7 @@ pub(super) fn anchor(
     drafts: &mut [Draft],
     pages: &folio_core::layout::Pages,
     floats: &super::drawing::Floats,
+    made: &super::styles::Made,
 ) {
     let paragraphs = &floats.paragraphs;
     let decorated = std::mem::take(&mut cx.backdrops);
@@ -475,7 +477,10 @@ pub(super) fn anchor(
                 let body = pages.pages[page].master.body;
                 let starts = (at.y - body.origin.y).to_pt().abs() < 0.01;
                 let more = match laid.len() > 1 && !rooms && starts {
-                    true => page_leading(cx, drafts, pages, paragraphs, (&range, page, k == 0)),
+                    true => {
+                        let on = (&range, page, k == 0);
+                        page_leading((cx, made), drafts, pages, paragraphs, on)
+                    }
                     false => Abs::zero(),
                 };
                 height.max((height + more).min(body.size.height))
