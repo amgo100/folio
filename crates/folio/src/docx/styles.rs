@@ -257,13 +257,15 @@ pub(super) struct TextLine {
     /// As Word sets it at the single spacing of its face, where the
     /// project has the face.
     single: Option<f64>,
-    /// How far below its top Folio sets the baseline of a paragraph's
-    /// first line: half its leading and its ascent.
-    baseline: f64,
-    /// Half its leading.
+    /// How far it reaches above its baseline in Folio.
+    ascent: f64,
+    /// Half its leading, which Folio puts above and below it.
     half: f64,
     /// How far below the baseline Word's line reaches.
     descent: f64,
+    /// How far something taller than its text reaches above and below the
+    /// baseline ([`Self::holding`]).
+    held: (f64, f64),
 }
 
 impl TextLine {
@@ -279,27 +281,44 @@ impl TextLine {
         (lines > 240.0).then(|| LineHeight::Multiple(lines.min(f64::from(MAX_MULTIPLE)) as u32))
     }
 
-    /// How much lower than Folio Word sets the first baseline of a
-    /// paragraph of this text in lines of `line`, in twentieths of a point,
-    /// from the paragraph's top (#1819): Word puts what a line has beyond
-    /// its text above it, a multiple of single spacing below it.
-    pub(super) fn lower(self, line: LineHeight) -> f64 {
+    /// How far below its top Word sets the baseline of a paragraph's first
+    /// line, in lines of `line`, in twentieths of a point (#1819): what a
+    /// line has beyond its text is above it, or below it in a multiple of
+    /// single spacing.
+    pub(super) fn word_baseline(self, line: LineHeight) -> f64 {
         let single = self.single.unwrap_or(0.0);
+        let descent = self.descent.max(self.held.1);
+        // Something taller than the text makes the line as tall as it needs.
+        let needs = (single - self.descent).max(self.held.0) + descent;
         let height = match line {
-            LineHeight::AtLeast(height) => single.max(f64::from(height)),
-            LineHeight::Multiple(_) => single,
+            LineHeight::AtLeast(height) => needs.max(f64::from(height)),
+            LineHeight::Multiple(_) => needs,
         };
-        height - self.descent - self.baseline
+        height - descent
     }
 
-    /// The same of the top of a picture `tall` high, in twentieths of a
-    /// point, alone on its line, which stands on the line's foot in Word.
-    pub(super) fn picture_lower(self, line: LineHeight, tall: f64) -> f64 {
-        let height = match line {
-            LineHeight::AtLeast(height) => f64::from(height),
-            LineHeight::Multiple(_) => 0.0,
-        };
-        (height - tall).max(0.0) - self.half - (self.baseline - self.half - tall).max(0.0)
+    /// The same in Folio, for a line with half of its leading above it.
+    pub(super) fn baseline(self) -> f64 {
+        self.half + self.ascent.max(self.held.0)
+    }
+
+    /// The same line where Folio's holds something that reaches `ascent`
+    /// above and `descent` below the baseline, such as a formula.
+    pub(super) fn holding(self, ascent: Abs, descent: Abs) -> Self {
+        let held = (ascent.to_pt() * 20.0, descent.to_pt() * 20.0);
+        // Its text's own reach is no reason to grow.
+        let taller = |held: f64, own: f64| if held > own + 1.0 { held } else { 0.0 };
+        Self {
+            held: (
+                taller(held.0, self.ascent),
+                taller(
+                    held.1,
+                    self.descent
+                        .max(f64::from(self.height) - self.ascent - 2.0 * self.half),
+                ),
+            ),
+            ..self
+        }
     }
 
     /// How much higher Folio's line is than Word's at single spacing, where
@@ -381,9 +400,10 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
     TextLine {
         height: twips(ascent + descent + length("leading").max(Abs::zero())).max(20),
         single: (single.map(|s| size.to_pt() * s * 20.0)).filter(|s| *s > 0.0),
-        baseline: ascent.to_pt() * 20.0 + half,
+        ascent: ascent.to_pt() * 20.0,
         half,
         descent: ((size * below - shift).max(Abs::zero())).to_pt() * 20.0,
+        held: (0.0, 0.0),
     }
 }
 

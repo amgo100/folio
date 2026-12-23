@@ -477,3 +477,38 @@ fn a_margin_box_stands_level_with_its_line_as_word_sets_both() {
     // Down by half of the text's leading for Folio and half for Word.
     close(offset(picture, 12.0, 0.0) - tight, 5.0, 0.06);
 }
+
+/// What makes the line or the box other than plain text of Folio's own
+/// styles counts too (#1819).
+#[test]
+fn a_margin_box_counts_what_its_line_and_its_start_hold() {
+    let styles = "doc { font: \"STIX Two Text\"; }\n\
+                  paragraph { leading: 8pt; space-before: 0pt; space-after: 0pt; }\n\
+                  sidenote { font-size: 10pt; space-before: 0pt; }\n\
+                  sidenote paragraph { leading: 4pt; }\n\
+                  image { height: 30pt; }\nsidenote image { height: 6pt; }\n";
+    let offset = |text: &str| {
+        let document = document(&world(styles, text));
+        let at = document.find("<wp:anchor ").unwrap();
+        values(&document[at..], "<wp:posOffset>")[1] / 12_700.0
+    };
+    let below = offset("Words before it.\n\nThe line#sidenote[A note.] of the note.\n");
+    // At the top of a page Folio's line has no half of its leading above it,
+    // Word's all of it: the box, at the column's top in Folio, goes down by
+    // the whole leading, less what its own first line does.
+    let first = offset("The line#sidenote[A note.] of the note.\n");
+    close(first, 19.0 - 2.618 - (14.0 - 2.38), 0.06);
+    // A line that a picture makes taller has nothing beyond it above in
+    // Word: its text is half its leading higher than Folio's.
+    let tall = offset(
+        "Words before it.\n\nThe #image(\"a.svg\", alt: \"A box.\") line#sidenote[A note.] of it.\n",
+    );
+    let folio = 4.0 + 30.0 - (0.762 * 10.0 + 2.0);
+    close(tall, folio - 4.0 - (14.0 - 2.38 - 9.62), 0.06);
+    // An icon that starts the note's text stands in its line.
+    let icon = offset(
+        "Words before it.\n\nThe line#sidenote[#image(\"a.svg\", alt: \"A box.\") A note.] \
+         of it.\n",
+    );
+    close(icon, below, 0.06);
+}

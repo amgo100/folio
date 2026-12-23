@@ -32,12 +32,14 @@ use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
 };
 use folio_ooxml::docx::{
-    Block, Docx, Inline, NoteFormat, NoteMark, NoteNumbering, Paragraph, Restart, Run, VertAlign,
+    Block, Docx, Inline, LineHeight, NoteFormat, NoteMark, NoteNumbering, Paragraph, Restart, Run,
+    VertAlign,
 };
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
 
 use super::Cx;
+use super::backdrop::in_word;
 use super::body::Item;
 use super::drawing::Place;
 
@@ -59,9 +61,8 @@ pub(super) struct State {
     /// paragraph of Word that holds an anchor starts, by the note, where a
     /// paragraph is written line by line ([`super::overlay`]).
     pub(super) tops: HashMap<ProvenanceId, Abs>,
-    /// The paragraphs a placed text box is level with and starts with, as
-    /// indices into the text stage's, by its note ([`level`]).
-    levels: HashMap<ProvenanceId, (usize, Option<usize>)>,
+    /// What a placed text box is level with, by its note ([`level`]).
+    levels: HashMap<ProvenanceId, Level>,
     /// Whether the walk is in a note's blocks.
     inside: bool,
     /// Whether it is in the blocks of a note's text box.
@@ -91,6 +92,24 @@ impl State {
             .map(|b| b.drafts.clone())
             .collect()
     }
+}
+
+/// What a placed text box is level with: paragraphs as indices into the text
+/// stage's.
+#[derive(Debug)]
+struct Level {
+    /// The paragraph it is anchored at.
+    host: usize,
+    /// Where its anchor is in that paragraph's text.
+    at: usize,
+    /// How far below the place its distance is from layout sets the
+    /// baseline of the first line: `None` for a distance from the anchor's
+    /// line, which starts with half of its leading.
+    baseline: Option<Abs>,
+    /// The paragraph it starts with, if it starts with one.
+    first: Option<usize>,
+    /// How far below the box's top layout sets its first baseline.
+    start: Abs,
 }
 
 /// What a note becomes.
@@ -677,12 +696,14 @@ pub(super) fn take(
         // as layout sets it, where both are on one page, so that notes
         // Folio stacks stay stacked; else level with its anchor's line.
         let mut placed = place.is_some();
+        let mut baseline = None;
         let mut vertical = place
             .zip(note.anchor.and_then(|anchor| paragraphs.get(&anchor)))
             .filter(|(place, paragraph)| place.page == paragraph.page)
             .map(|(place, paragraph)| {
                 let top = cx.notes.tops.get(&note.provenance);
                 let top = paragraph.at.y + top.copied().unwrap_or(Abs::zero());
+                baseline = Some(paragraph.baseline);
                 Position::Offset(Relative::Paragraph, emu(place.at.y - top))
             })
             // A paragraph that began on an earlier page: as far from the
@@ -734,6 +755,7 @@ pub(super) fn take(
             match target {
                 Some((paragraph, _, top)) => {
                     (host, placed) = (Some(paragraph), true);
+                    baseline = starts.get(&paragraph).map(|s| s.baseline);
                     let below = (set.place.at.y - top).max(Abs::zero());
                     vertical = Position::Offset(Relative::Paragraph, emu(below));
                 }
@@ -751,9 +773,17 @@ pub(super) fn take(
                 }
             }
         }
-        if let Some(host) = host.filter(|_| placed) {
+        if let Some((host, place)) = host.filter(|_| placed).zip(place) {
             let first = (note.drafts.clone()).find_map(|d| floats.paragraphs.get(&d).copied());
-            cx.notes.levels.insert(note.provenance, (host, first));
+            let at = note.paragraph.map_or(0, |(_, at)| at);
+            let level = Level {
+                host,
+                at,
+                baseline,
+                first,
+                start: place.baseline,
+            };
+            cx.notes.levels.insert(note.provenance, level);
         }
         // A margin figure that `bleed` lets into the body keeps the text
         // it wraps `wrap-gap` from it, as layout does, on both sides, as
@@ -798,42 +828,61 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
     if levels.is_empty() {
         return;
     }
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let lines = folio_core::layout::lines(cx.db, pass).as_ref();
+    let template = docx.template.as_ref().map(|t| &*t.dotx);
     let (styles, defaults) = (&docx.styles, &docx.defaults.paragraph);
     // The height of a paragraph's lines; none where it is exact, as on a
     // baseline grid.
     let line = |paragraph: &Paragraph| {
-        let exact = super::body::in_effect(paragraph, styles, |f| f.line_exact);
-        let line = super::body::in_effect(paragraph, styles, |f| f.line).or(defaults.line);
+        let exact = in_word(paragraph, styles, template, |f| f.line_exact);
+        let line = in_word(paragraph, styles, template, |f| f.line);
+        let line = line.or(match template {
+            Some(_) => Some(LineHeight::Multiple(240)),
+            None => defaults.line,
+        });
         line.filter(|_| exact.is_none())
     };
-    let text = |index: usize| {
-        let paragraph = cx.collected.paragraphs.get(index)?;
-        Some(super::styles::line_height(
-            cx.props,
-            &paragraph.style,
-            cx.faces,
-        ))
+    // The text of a paragraph, with its line that holds `at`.
+    let text = |index: usize, at: usize| {
+        let style = &cx.collected.paragraphs.get(index)?.style;
+        let text = super::styles::line_height(cx.props, style, cx.faces);
+        let broken = lines.and_then(|l| l.paragraphs.get(index));
+        let held = broken.and_then(|p| p.lines.iter().find(|l| at < l.range.end));
+        Some(held.map_or(text, |l| text.holding(l.ascent, l.descent)))
     };
     // How much lower a box's content starts than its top.
-    let start = |blocks: &[Block], first: Option<usize>| -> Option<f64> {
+    let start = |blocks: &[Block], level: &Level| -> f64 {
         let Some(Block::Paragraph(paragraph)) = blocks.first() else {
-            return None;
+            return 0.0;
         };
-        let (line, text) = (line(paragraph)?, text(first?)?);
-        let before = super::body::in_effect(paragraph, styles, |f| f.space_before)
-            .or(defaults.space_before)
+        let before = in_word(paragraph, styles, template, |f| f.space_before)
+            .or(defaults.space_before.filter(|_| template.is_none()))
             .unwrap_or(0);
-        let picture = (paragraph.content.iter())
-            .find(|inline| !matches!(inline, Inline::Mark(_)))
-            .and_then(|inline| match inline {
-                Inline::Picture(p) | Inline::FormattedPicture(p, _) => Some(p.height),
-                _ => None,
-            });
-        let lower = match picture {
-            Some(tall) => text.picture_lower(line, tall as f64 / EMU_PER_TWIP),
-            None => text.lower(line),
+        let mut shown = (paragraph.content.iter())
+            .filter(|inline| !matches!(inline, Inline::Mark(_) | Inline::Anchored(_)));
+        let alone = match (shown.next(), shown.next()) {
+            (Some(Inline::Picture(p) | Inline::FormattedPicture(p, _)), None) => Some(p.height),
+            _ => None,
         };
-        Some(f64::from(before) + lower)
+        let ours = level.start.to_pt() * 20.0;
+        let first = level.first.and_then(|first| text(first, 0));
+        let lower = line(paragraph)
+            .zip(first)
+            .map_or(0.0, |(line, text)| match alone {
+                // On the foot of its line.
+                Some(tall) => {
+                    let tall = tall as f64 / EMU_PER_TWIP;
+                    let height = match line {
+                        LineHeight::AtLeast(height) => f64::from(height),
+                        LineHeight::Multiple(_) => 0.0,
+                    };
+                    height.max(tall) - ours
+                }
+                None => text.word_baseline(line) - ours,
+            });
+        f64::from(before) + lower
     };
     let mut each = |paragraph: &mut Paragraph, _| {
         let around = line(paragraph);
@@ -841,7 +890,7 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             let Inline::Anchored(anchored) = inline else {
                 continue;
             };
-            let Some(&(host, first)) = levels.get(&anchored.provenance) else {
+            let Some(level) = levels.get(&anchored.provenance) else {
                 continue;
             };
             let Floated::TextBox(blocks) = &anchored.content else {
@@ -850,8 +899,14 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             let Position::Offset(_, offset) = &mut anchored.vertical else {
                 continue;
             };
-            let lower = around.zip(text(host)).map_or(0.0, |(l, t)| t.lower(l));
-            let by = lower - start(blocks, first).unwrap_or(0.0);
+            let at = level.baseline.map_or(level.at, |_| 0);
+            let lower = around
+                .zip(text(level.host, at))
+                .map_or(0.0, |(line, text)| {
+                    let ours = level.baseline.map(|b| b.to_pt() * 20.0);
+                    text.word_baseline(line) - ours.unwrap_or(text.baseline())
+                });
+            let by = lower - start(blocks, level);
             *offset += (by * EMU_PER_TWIP).round() as i64;
         }
     };
