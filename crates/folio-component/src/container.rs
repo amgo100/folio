@@ -187,7 +187,8 @@ pub trait LayoutContainer: Send + Sync {
     /// when it builds the flow, before any region is laid out, so that the
     /// lines it counts there are those the regions take, as the empty
     /// lines of an answer's space below its content are (SPEC §6.3,
-    /// #1679). `cx` answers [`LayoutCx::value`] only. The default, `None`,
+    /// #1679), and sizes the flow's tables at it (SPEC §7.4, D-1955-1),
+    /// which are as wide as `width` otherwise. `cx` answers [`LayoutCx::value`] only. The default, `None`,
     /// breaks them at `width`; a width that is not narrower than `width`
     /// is read as `None`. Added under interface version 1.
     fn flow_width(&self, flow: &ChildFlow, width: Abs, cx: &dyn LayoutCx) -> Option<Abs> {

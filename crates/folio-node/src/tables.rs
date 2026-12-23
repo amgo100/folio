@@ -83,7 +83,7 @@ impl Host {
         &self,
         pages: &EditPages,
         page: usize,
-        find: impl FnOnce(&[folio::layout::GridLayout]) -> Option<Columns>,
+        find: impl Fn(&[folio::layout::GridLayout]) -> Option<Columns>,
     ) -> Option<Columns> {
         let key = pages.key();
         if pages.revision != self.revision()
@@ -92,7 +92,33 @@ impl Host {
         {
             return None;
         }
-        let lines = folio::lines(self.world(), key.target, key.variant.as_ref()).ok()??;
-        find(&lines.grids)
+        let variant = key.variant.as_ref();
+        let lines = folio::lines(self.world(), key.target, variant).ok()??;
+        let found = find(&lines.grids)?;
+        // Where the page gives the grid another width than the body does,
+        // its columns as they are at that width.
+        let element = found.element;
+        let location = pages.handles().location(element);
+        let width = table_columns::width_on(pages.handles(), page, element)?;
+        let off = |lines: &folio::Lines| {
+            let grid = lines.grids.iter().find(|g| g.location == location)?;
+            Some(width - grid.width).filter(|by| by.to_pt().abs() > 0.5)
+        };
+        if off(&lines).is_none() {
+            return Some(found);
+        }
+        let mut region = lines.width;
+        for _ in 0..2 {
+            let lines = folio::lines_in(self.world(), key.target, variant, region).ok()??;
+            let Some(by) = off(&lines) else {
+                return find(&lines.grids);
+            };
+            region += by;
+        }
+        let lines = folio::lines_in(self.world(), key.target, variant, region).ok()??;
+        match off(&lines) {
+            None => find(&lines.grids),
+            Some(_) => Some(found),
+        }
     }
 }

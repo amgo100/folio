@@ -1394,8 +1394,9 @@ impl ParagraphInfo {
     /// Blocks are as much narrower as their body because their padding and
     /// borders are lengths; what depends on the body's width (tables, and
     /// images sized by a ratio) is laid out in a flow of that width
-    /// instead (SPEC §7.1), whose cells keep their flow when a row
-    /// continues. So this serves a paragraph that continues onto a page of
+    /// instead (SPEC §7.1), or for a table in a block that takes in the
+    /// margin column at each width it has ([`Band::others`]), and a row
+    /// that continues keeps the flows of its cells. So this serves a paragraph that continues onto a page of
     /// another width, at the width it started at, and the region widths
     /// that the test hooks give.
     pub(super) fn at_width(

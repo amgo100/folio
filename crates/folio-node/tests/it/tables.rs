@@ -59,3 +59,35 @@ fn a_column_edge_is_dragged_into_shares_of_the_grid() {
     assert!(host.resize_column(&pages, grid, 0, 0, x).is_err());
     assert!(host.resize_column(&pages, grid, 0, 2, x).is_err());
 }
+
+/// In a column and in a block that takes in the margin column, the edges
+/// are those of the table as the page shows it (#1955, #851).
+#[test]
+fn the_edges_of_a_table_are_those_at_its_width_on_the_page() {
+    let main = "#section(class: \"two\")[\n#grid(column-tracks: (1fr, 1fr))[\n  | a | b |\n]\n]\n\n\
+                #section(class: \"wide\")[\n#grid(column-tracks: (1fr, 1fr))[\n  | c | d |\n]\n]\n";
+    let mut host = Host::new(
+        "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+         compiler = \"0.0.0\"\nstyles = [\"main.fsty\"]\n",
+        None,
+    )
+    .expect("a manifest");
+    host.set_source("main.fol", main).expect("a source");
+    let sheet = "page { page-size: 400pt 400pt; margin-top: 20pt; margin-inner: 50pt; \
+                 margin-outer: 150pt; margin-column: outer, width 90pt, gap 10pt; }\n\
+                 section.two { columns: 2; column-gap: 20pt; }\n\
+                 section.wide { extend: outer; }\n";
+    host.set_source("main.fsty", sheet).expect("a stylesheet");
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let mut found: Vec<Vec<f64>> = Vec::new();
+    for y in 0..200 {
+        if let Some(columns) = host.table_columns(&pages, 0, 60.0, f64::from(y) * 2.0) {
+            let edges = columns["edges"].as_array().unwrap();
+            let edges = edges.iter().map(|e| e.as_f64().unwrap().round()).collect();
+            if !found.contains(&edges) {
+                found.push(edges);
+            }
+        }
+    }
+    assert_eq!(found, [[50.0, 95.0, 140.0], [50.0, 200.0, 350.0]]);
+}

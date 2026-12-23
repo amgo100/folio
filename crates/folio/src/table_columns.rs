@@ -53,6 +53,20 @@ pub fn columns_at(
         })
 }
 
+/// How wide the content of the grid `element` is on page `page`, which is
+/// other than in the build's lines in a block that takes in the page's
+/// margin column or on a page whose body is of another width (SPEC §7.1):
+/// its box there less the inset of its leftmost cell on both sides.
+pub fn width_on(handles: &Handles, page: usize, element: usize) -> Option<Abs> {
+    let on_page = |e: usize| handles.boxes(e).filter(|(p, _)| *p == page).map(|(_, r)| r);
+    let rect = on_page(element).reduce(union)?;
+    let start = (handles.children(element).iter())
+        .flat_map(|&c| on_page(c).map(|r| r.origin.x))
+        .reduce(Abs::min)?;
+    let inset = (start - rect.origin.x).max(Abs::zero());
+    Some(rect.size.width - inset - inset)
+}
+
 /// The columns of the grid `element` on page `page`.
 pub fn columns_of(
     handles: &Handles,
