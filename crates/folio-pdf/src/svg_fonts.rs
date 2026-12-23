@@ -981,6 +981,15 @@ mod tests {
         assert_eq!(refuses(&path, &placed("0 ")), None);
         assert!(refuses(&path, &placed("1e9 ")).is_some_and(|why| why.contains("too many ways")));
 
+        // Where no number is fine enough for the scale, or the curve is as
+        // long as numbers go.
+        for (scale, size) in [("1e18", "90"), ("1e30", "90"), ("1", "9e20"), ("1", "9e30")] {
+            let curve = format!("<path id='p' d='M0 0c0 {size} {size} {size} {size} 0'/>");
+            let text = "<text font-size='5'><textPath href='#p'>ab</textPath></text>";
+            let scaled = format!("<g transform='scale({scale})'>{text}</g>");
+            assert_eq!(refuses(&curve, &scaled), None);
+        }
+
         let families = ["Source Serif 4", "Source Sans 3", "STIX Two Text"];
         let spans: String = (0..10_000)
             .map(|i| {

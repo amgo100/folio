@@ -895,8 +895,14 @@ fn collect_normals(
             // 1.0 acts as a threshold to prevent division by 0 and/or low accuracy.
             base_arclen_accuracy / (sx * sy).sqrt().max(1.0)
         };
+        // Folio: no finer than numbers can be along the curve, or the search
+        // for a length had no end (#1865).
+        let sides = (curve.p1 - curve.p0).hypot2().sqrt()
+            + (curve.p2 - curve.p1).hypot2().sqrt()
+            + (curve.p3 - curve.p2).hypot2().sqrt();
+        let arclen_accuracy = (arclen_accuracy as f64).max(sides * 1e-9);
 
-        let curve_len = curve.arclen(arclen_accuracy as f64);
+        let curve_len = curve.arclen(arclen_accuracy);
 
         // Folio: each segment is compared with every offset left otherwise.
         let left = &offsets[normals.len()..];
@@ -910,7 +916,7 @@ fn collect_normals(
             }
 
             if *offset >= length && *offset <= length + curve_len {
-                let mut offset = curve.inv_arclen(offset - length, arclen_accuracy as f64);
+                let mut offset = curve.inv_arclen(offset - length, arclen_accuracy);
                 // some rounding error may occur, so we give offset a little tolerance
                 debug_assert!((-1.0e-3..=1.0 + 1.0e-3).contains(&offset));
                 offset = offset.clamp(0.0, 1.0);

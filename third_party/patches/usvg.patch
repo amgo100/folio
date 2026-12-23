@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-12-23 06:22:35.316930383 +0000
++++ b/Cargo.toml	2026-12-23 06:44:34.421722808 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-23 06:22:35.317033410 +0000
-@@ -0,0 +1,99 @@
++++ b/FOLIO.md	2026-12-23 06:44:34.421817224 +0000
+@@ -0,0 +1,101 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -104,7 +104,9 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  only with the clusters that may be on it. Shaping a text again, reading a
 +  path again for each text along it, and what can still take the square of a
 +  text (the segments of a path each chunk looks for its place on, `dx` that goes back along a path, spans shifted each otherwise in a
-+  vertical text) count with the meter above. Glyphs of a span in
++  vertical text) count with the meter above. Lengths along a
++  path are measured no finer than numbers can be, where the search had no end.
++  Glyphs of a span in
 +  another font take the place of whole clusters: where one font joins
 +  letters that another does not, usvg lost or repeated letters, or panicked.
 +- `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
@@ -118,7 +120,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/clippath.rs b/src/parser/clippath.rs
 --- a/src/parser/clippath.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/clippath.rs	2026-12-23 06:22:35.317567638 +0000
++++ b/src/parser/clippath.rs	2026-12-23 06:44:34.422489813 +0000
 @@ -4,7 +4,7 @@
  use std::str::FromStr;
  use std::sync::Arc;
@@ -143,7 +145,7 @@ diff -ruN a/src/parser/clippath.rs b/src/parser/clippath.rs
              Some(v) => v,
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-12-23 06:22:35.317657486 +0000
++++ b/src/parser/converter.rs	2026-12-23 06:44:34.422508378 +0000
 @@ -17,7 +17,7 @@
  
  use super::svgtree::{self, AId, EId, FromValue, SvgNode};
@@ -387,7 +389,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
              continue;
 diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
 --- a/src/parser/filter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/filter.rs	2026-12-23 06:22:35.317739781 +0000
++++ b/src/parser/filter.rs	2026-12-23 06:44:34.422540397 +0000
 @@ -16,7 +16,7 @@
      filter::{self, *},
  };
@@ -434,7 +436,7 @@ diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
  
 diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 --- a/src/parser/folio_exif.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_exif.rs	2026-12-23 06:22:35.317805234 +0000
++++ b/src/parser/folio_exif.rs	2026-12-23 06:44:34.422567882 +0000
 @@ -0,0 +1,150 @@
 +// Folio: the Exif orientation of a JPEG image, so that an image an SVG
 +// drawing embeds is shown turned as browsers show it (Folio's SPEC §11.1,
@@ -588,7 +590,7 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +}
 diff -ruN a/src/parser/folio_work.rs b/src/parser/folio_work.rs
 --- a/src/parser/folio_work.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_work.rs	2026-12-23 06:22:35.317856547 +0000
++++ b/src/parser/folio_work.rs	2026-12-23 06:44:34.422583251 +0000
 @@ -0,0 +1,243 @@
 +// Folio: this file is Folio's own (Folio's SPEC §14.3, #1814).
 +
@@ -835,7 +837,7 @@ diff -ruN a/src/parser/folio_work.rs b/src/parser/folio_work.rs
 +}
 diff -ruN a/src/parser/image.rs b/src/parser/image.rs
 --- a/src/parser/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/image.rs	2026-12-23 06:22:35.317909846 +0000
++++ b/src/parser/image.rs	2026-12-23 06:44:34.422598228 +0000
 @@ -155,7 +155,9 @@
          String::new()
      };
@@ -915,7 +917,7 @@ diff -ruN a/src/parser/image.rs b/src/parser/image.rs
      g.calculate_bounding_boxes();
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-12-23 06:22:35.317964808 +0000
++++ b/src/parser/marker.rs	2026-12-23 06:44:34.422616948 +0000
 @@ -7,7 +7,7 @@
  use svgtypes::Length;
  use tiny_skia_path::Point;
@@ -961,7 +963,7 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/mask.rs b/src/parser/mask.rs
 --- a/src/parser/mask.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mask.rs	2026-12-23 06:22:35.318019281 +0000
++++ b/src/parser/mask.rs	2026-12-23 06:44:34.422632509 +0000
 @@ -6,7 +6,7 @@
  use svgtypes::{Length, LengthUnit as Unit};
  
@@ -986,7 +988,7 @@ diff -ruN a/src/parser/mask.rs b/src/parser/mask.rs
          node.convert_length(AId::Y, units, state, Length::new(-10.0, Unit::Percent)),
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-12-23 06:22:35.318072414 +0000
++++ b/src/parser/mod.rs	2026-12-23 06:44:34.422646504 +0000
 @@ -4,6 +4,10 @@
  mod clippath;
  mod converter;
@@ -1145,7 +1147,7 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
  #[inline]
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-12-23 06:22:35.318119860 +0000
++++ b/src/parser/options.rs	2026-12-23 06:44:34.422661891 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -1168,7 +1170,7 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
  }
 diff -ruN a/src/parser/paint_server.rs b/src/parser/paint_server.rs
 --- a/src/parser/paint_server.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/paint_server.rs	2026-12-23 06:22:35.318181921 +0000
++++ b/src/parser/paint_server.rs	2026-12-23 06:44:34.422677456 +0000
 @@ -7,7 +7,7 @@
  use strict_num::PositiveF32;
  use svgtypes::{Length, LengthUnit as Unit};
@@ -1266,7 +1268,7 @@ diff -ruN a/src/parser/paint_server.rs b/src/parser/paint_server.rs
          match self {
 diff -ruN a/src/parser/style.rs b/src/parser/style.rs
 --- a/src/parser/style.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/style.rs	2026-12-23 06:22:35.318292598 +0000
++++ b/src/parser/style.rs	2026-12-23 06:44:34.422714709 +0000
 @@ -2,6 +2,7 @@
  // SPDX-License-Identifier: Apache-2.0 OR MIT
  
@@ -1288,7 +1290,7 @@ diff -ruN a/src/parser/style.rs b/src/parser/style.rs
      // `A negative value is an error`
 diff -ruN a/src/parser/svgtree/mod.rs b/src/parser/svgtree/mod.rs
 --- a/src/parser/svgtree/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/svgtree/mod.rs	2026-12-23 06:22:35.318359134 +0000
++++ b/src/parser/svgtree/mod.rs	2026-12-23 06:44:34.422820064 +0000
 @@ -236,6 +236,11 @@
  }
  
@@ -1337,7 +1339,7 @@ diff -ruN a/src/parser/svgtree/mod.rs b/src/parser/svgtree/mod.rs
                  log::warn!(
 diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
 --- a/src/parser/svgtree/parse.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/svgtree/parse.rs	2026-12-23 06:22:35.318542741 +0000
++++ b/src/parser/svgtree/parse.rs	2026-12-23 06:44:34.422868335 +0000
 @@ -7,6 +7,7 @@
  use simplecss::Declaration;
  use svgtypes::FontShorthand;
@@ -1660,7 +1662,7 @@ diff -ruN a/src/parser/svgtree/parse.rs b/src/parser/svgtree/parse.rs
                  }
 diff -ruN a/src/parser/svgtree/text.rs b/src/parser/svgtree/text.rs
 --- a/src/parser/svgtree/text.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/svgtree/text.rs	2026-12-23 06:22:35.318606183 +0000
++++ b/src/parser/svgtree/text.rs	2026-12-23 06:44:34.422891682 +0000
 @@ -5,6 +5,7 @@
  
  use roxmltree::Error;
@@ -1772,7 +1774,7 @@ diff -ruN a/src/parser/svgtree/text.rs b/src/parser/svgtree/text.rs
  
 diff -ruN a/src/parser/switch.rs b/src/parser/switch.rs
 --- a/src/parser/switch.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/switch.rs	2026-12-23 06:22:35.318659996 +0000
++++ b/src/parser/switch.rs	2026-12-23 06:44:34.422909619 +0000
 @@ -2,7 +2,7 @@
  // SPDX-License-Identifier: Apache-2.0 OR MIT
  
@@ -1794,7 +1796,7 @@ diff -ruN a/src/parser/switch.rs b/src/parser/switch.rs
      }) {
 diff -ruN a/src/parser/text.rs b/src/parser/text.rs
 --- a/src/parser/text.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/text.rs	2026-12-23 06:22:35.318733743 +0000
++++ b/src/parser/text.rs	2026-12-23 06:44:34.422924953 +0000
 @@ -7,7 +7,7 @@
  use svgtypes::{FontFamily, Length, LengthUnit, parse_font_families};
  
@@ -1831,7 +1833,7 @@ diff -ruN a/src/parser/text.rs b/src/parser/text.rs
          .ok()
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-12-23 06:22:35.318795131 +0000
++++ b/src/parser/units.rs	2026-12-23 06:44:34.422946000 +0000
 @@ -3,7 +3,7 @@
  
  use svgtypes::{Length, LengthUnit as Unit};
@@ -1892,7 +1894,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-12-23 06:22:35.318934860 +0000
++++ b/src/text/colr.rs	2026-12-23 06:44:34.423180221 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -2050,7 +2052,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-12-23 06:22:35.319087983 +0000
++++ b/src/text/flatten.rs	2026-12-23 06:44:34.423209204 +0000
 @@ -45,6 +45,46 @@
      }
  }
@@ -2220,7 +2222,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
  }
 diff -ruN a/src/text/layout.rs b/src/text/layout.rs
 --- a/src/text/layout.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/layout.rs	2026-12-23 06:22:35.319335754 +0000
++++ b/src/text/layout.rs	2026-12-23 06:44:34.423250755 +0000
 @@ -1,8 +1,9 @@
  // Copyright 2022 the Resvg Authors
  // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -2522,26 +2524,39 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
          let curve = match seg {
              tiny_skia_path::PathSegment::MoveTo(p) => {
                  prev_mx = p.x;
-@@ -815,7 +898,17 @@
- 
-         let curve_len = curve.arclen(arclen_accuracy as f64);
- 
--        for offset in &offsets[normals.len()..] {
+@@ -812,12 +895,28 @@
+             // 1.0 acts as a threshold to prevent division by 0 and/or low accuracy.
+             base_arclen_accuracy / (sx * sy).sqrt().max(1.0)
+         };
++        // Folio: no finer than numbers can be along the curve, or the search
++        // for a length had no end (#1865).
++        let sides = (curve.p1 - curve.p0).hypot2().sqrt()
++            + (curve.p2 - curve.p1).hypot2().sqrt()
++            + (curve.p3 - curve.p2).hypot2().sqrt();
++        let arclen_accuracy = (arclen_accuracy as f64).max(sides * 1e-9);
++
++        let curve_len = curve.arclen(arclen_accuracy);
++
 +        // Folio: each segment is compared with every offset left otherwise.
 +        let left = &offsets[normals.len()..];
 +        if !ordered && !folio_work::step(left.len() as u64 / 4) {
 +            break;
 +        }
-+
+ 
+-        let curve_len = curve.arclen(arclen_accuracy as f64);
 +        for offset in left {
 +            if ordered && *offset > length + curve_len {
 +                break;
 +            }
-+
+ 
+-        for offset in &offsets[normals.len()..] {
              if *offset >= length && *offset <= length + curve_len {
-                 let mut offset = curve.inv_arclen(offset - length, arclen_accuracy as f64);
+-                let mut offset = curve.inv_arclen(offset - length, arclen_accuracy as f64);
++                let mut offset = curve.inv_arclen(offset - length, arclen_accuracy);
                  // some rounding error may occur, so we give offset a little tolerance
-@@ -893,21 +986,163 @@
+                 debug_assert!((-1.0e-3..=1.0 + 1.0e-3).contains(&offset));
+                 offset = offset.clamp(0.0, 1.0);
+@@ -893,21 +992,163 @@
      // but some can use `ﬁ` (U+FB01) instead.
      // Meaning that during merging we have to overwrite not individual glyphs, but clusters.
  
@@ -2562,15 +2577,12 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
 -            None => continue,
 +        let Some(font) = fonts_cache.get(&span.font) else {
 +            continue;
-+        };
+         };
 +        let Some(shaped) = shapings.find(&chunk.text, font, span, resolver, fontdb) else {
 +            // Past a limit: the drawing is refused.
 +            return Vec::new();
-         };
- 
--        let tmp_glyphs = shape_text(
--            &chunk.text,
--            font,
++        };
++
 +        match &mut glyphs {
 +            Some(glyphs) => glyphs.overwrite(span, &shaped),
 +            // Do nothing with the first run.
@@ -2593,7 +2605,10 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
 +            ));
 +        }
 +    }
-+
+ 
+-        let tmp_glyphs = shape_text(
+-            &chunk.text,
+-            font,
 +    clusters
 +}
 +
@@ -2717,7 +2732,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
              span.small_caps,
              span.apply_kerning,
              &span.font.variations,
-@@ -915,72 +1150,139 @@
+@@ -915,72 +1156,139 @@
              span.font_optical_sizing,
              resolver,
              fontdb,
@@ -2902,7 +2917,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
      for span in &chunk.spans {
          let target_width = match span.text_length {
              Some(v) => v,
-@@ -989,11 +1291,7 @@
+@@ -989,11 +1297,7 @@
  
          let mut width = 0.0;
          let mut cluster_indexes = Vec::new();
@@ -2915,7 +2930,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
          // Complex scripts can have multi-codepoint clusters therefore we have to remove duplicates.
          cluster_indexes.sort();
          cluster_indexes.dedup();
-@@ -1290,7 +1588,7 @@
+@@ -1290,7 +1594,7 @@
  }
  
  /// Text shaping with font fallback.
@@ -2924,7 +2939,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
      text: &str,
      font: Arc<ResolvedFont>,
      small_caps: bool,
-@@ -1300,6 +1598,7 @@
+@@ -1300,6 +1604,7 @@
      font_optical_sizing: crate::FontOpticalSizing,
      resolver: &FontResolver,
      fontdb: &mut Arc<fontdb::Database>,
@@ -2932,7 +2947,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
  ) -> Vec<Glyph> {
      let mut glyphs = shape_text_with_font(
          text,
-@@ -1310,6 +1609,7 @@
+@@ -1310,6 +1615,7 @@
          font_size,
          font_optical_sizing,
          fontdb,
@@ -2940,7 +2955,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
      )
      .unwrap_or_default();
  
-@@ -1344,6 +1644,7 @@
+@@ -1344,6 +1650,7 @@
                  font_size,
                  font_optical_sizing,
                  fontdb,
@@ -2948,7 +2963,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
              )
              .unwrap_or_default();
  
-@@ -1404,9 +1705,12 @@
+@@ -1404,9 +1711,12 @@
      font_size: f32,
      font_optical_sizing: crate::FontOpticalSizing,
      fontdb: &fontdb::Database,
@@ -2961,7 +2976,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
  
          // Build the list of variations to apply
          let mut final_variations: Vec<rustybuzz::Variation> = variations
-@@ -1430,6 +1734,7 @@
+@@ -1430,6 +1740,7 @@
                          .into_iter()
                          .any(|axis| axis.tag == ttf_parser::Tag::from_bytes(b"opsz"));
                      if has_opsz_axis {
@@ -2969,7 +2984,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
                          final_variations.push(rustybuzz::Variation {
                              tag: Tag::from_bytes(b"opsz"),
                              value: font_size,
-@@ -1499,7 +1804,6 @@
+@@ -1499,7 +1810,6 @@
  
                  glyphs.push(Glyph {
                      byte_idx: ByteIndex::new(idx),
@@ -2977,7 +2992,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
                      text: sub_text[start..end].to_string(),
                      id: GlyphId(info.glyph_id as u16),
                      dx: pos.x_offset,
-@@ -1593,9 +1897,6 @@
+@@ -1593,9 +1903,6 @@
      /// We use it to match a glyph with a character in the text chunk and therefore with the style.
      pub(crate) byte_idx: ByteIndex,
  
@@ -2987,7 +3002,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
      /// The text from the original string that corresponds to that glyph.
      pub(crate) text: String,
  
-@@ -1644,14 +1945,17 @@
+@@ -1644,14 +1951,17 @@
  }
  
  pub(crate) fn chunk_span_at(chunk: &TextChunk, byte_offset: ByteIndex) -> Option<&TextSpan> {
@@ -3011,7 +3026,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
  }
  
  /// Checks that the selected character is a word separator.
-@@ -1800,15 +2104,28 @@
+@@ -1800,15 +2110,28 @@
          self.0
      }
  
@@ -3049,7 +3064,7 @@ diff -ruN a/src/text/layout.rs b/src/text/layout.rs
 +}
 diff -ruN a/src/text/mod.rs b/src/text/mod.rs
 --- a/src/text/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/mod.rs	2026-12-23 06:22:35.319164100 +0000
++++ b/src/text/mod.rs	2026-12-23 06:44:34.423227498 +0000
 @@ -11,7 +11,8 @@
  
  pub(crate) mod flatten;
@@ -3062,7 +3077,7 @@ diff -ruN a/src/text/mod.rs b/src/text/mod.rs
  
 diff -ruN a/src/tree/mod.rs b/src/tree/mod.rs
 --- a/src/tree/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/tree/mod.rs	2026-12-23 06:22:35.320071155 +0000
++++ b/src/tree/mod.rs	2026-12-23 06:44:34.423420382 +0000
 @@ -1622,7 +1622,7 @@
  
      /// Checks if the current tree has any text nodes.
@@ -3286,7 +3301,7 @@ diff -ruN a/src/tree/mod.rs b/src/tree/mod.rs
      }
 diff -ruN a/src/writer.rs b/src/writer.rs
 --- a/src/writer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/writer.rs	2026-12-23 06:22:35.320407132 +0000
++++ b/src/writer.rs	2026-12-23 06:44:34.423473066 +0000
 @@ -1089,8 +1089,18 @@
  
      fn write_image_data(&mut self, kind: &ImageKind) {

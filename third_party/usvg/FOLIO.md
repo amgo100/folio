@@ -85,7 +85,9 @@ carries a comment that starts with `Folio:`.
   only with the clusters that may be on it. Shaping a text again, reading a
   path again for each text along it, and what can still take the square of a
   text (the segments of a path each chunk looks for its place on, `dx` that goes back along a path, spans shifted each otherwise in a
-  vertical text) count with the meter above. Glyphs of a span in
+  vertical text) count with the meter above. Lengths along a
+  path are measured no finer than numbers can be, where the search had no end.
+  Glyphs of a span in
   another font take the place of whole clusters: where one font joins
   letters that another does not, usvg lost or repeated letters, or panicked.
 - `src/tree/mod.rs`: the walks over a tree (`has_text_nodes` and those that
