@@ -817,7 +817,7 @@ impl<'a> Select<'a> {
             self.warn_inline(kind, node);
             return Out::Removed;
         }
-        let measure = if self.measures(kind, &node.style) {
+        let measure = if measures(kind, &node.style, self.props) {
             match self.kept(element, node, only) {
                 Out::Same => Some(Measure::Element(element.clone(), node.clone())),
                 Out::Changed(changed) => {
@@ -839,21 +839,6 @@ impl<'a> Select<'a> {
             replaced(element, Content::new()),
             placeholder_node(node),
         )))
-    }
-
-    /// Whether layout measures the content of a space (SPEC §6.3): that of
-    /// `hidden`, and that of `space` whose height is the answer's,
-    /// as it has no `rule-lines` and `space-height: auto`.
-    fn measures(&self, kind: SpaceKind, style: &ComputedStyle) -> bool {
-        match kind {
-            SpaceKind::Hidden | SpaceKind::Measure => true,
-            SpaceKind::Sized => {
-                let value = |name: &str| style.value(self.props, self.props.builtin(name));
-                let lines = matches!(value("rule-lines"), Some(Style::Int(n)) if *n > 0);
-                let auto = matches!(value("space-height"), None | Some(Style::Auto));
-                !lines && auto
-            }
-        }
     }
 
     /// Selects an element that is shown, condensed if it has `show-only`
@@ -970,7 +955,7 @@ impl<'a> Select<'a> {
         let Some(space) = block.space else {
             return;
         };
-        let measure = self.measures(space.kind, &block.style).then(|| {
+        let measure = measures(space.kind, &block.style, self.props).then(|| {
             let mut own = Vec::new();
             // A field in a held line that places a space is not in it.
             placements(&block.children, &[], &mut own);
@@ -1229,7 +1214,7 @@ impl<'a> Select<'a> {
             }
             // A part of a block keeps its block, as an element does.
             Shown::Space(kind) if is_block(owner) => {
-                let measure = self.measures(kind, &node.style).then(|| {
+                let measure = measures(kind, &node.style, self.props).then(|| {
                     match self.kept_part(content, node, only) {
                         Some((content, node)) => Measure::Part(content, node),
                         None => Measure::Part(content.clone(), node.clone()),
@@ -1630,6 +1615,26 @@ pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
 pub(crate) fn is_block(element: &Element) -> bool {
     crate::model::is_block(element.kind)
         && !(element.name.namespace.is_none() && element.name.name.as_str() == "doc")
+}
+
+/// Whether layout measures the content of a space (SPEC §6.3): that of
+/// `hidden`, and that of `space` whose height is the answer's,
+/// as it has no `rule-lines` and `space-height: auto`.
+pub(crate) fn measures(kind: SpaceKind, style: &ComputedStyle, props: &Properties) -> bool {
+    match kind {
+        SpaceKind::Hidden | SpaceKind::Measure => true,
+        SpaceKind::Sized => {
+            let lines = matches!(
+                style.value(props, builtin_id!("rule-lines")),
+                Some(Style::Int(n)) if *n > 0
+            );
+            let auto = matches!(
+                style.value(props, builtin_id!("space-height")),
+                None | Some(Style::Auto)
+            );
+            !lines && auto
+        }
+    }
 }
 
 /// Whether a part of an element that the variant shows as a space stands in
@@ -2112,7 +2117,9 @@ fn replaced(element: &Element, body: Content) -> Element {
 /// The styled node of an element or part whose content a placeholder
 /// replaced: its own style, and none of the nodes of the content it held.
 /// The parts that hold the style of a formula's vectors, of a footnote's
-/// note and of an axis's ticks stay, as they are not content.
+/// note and of an axis's ticks stay, as they are not content. Its render
+/// template and trailer go too: they show nothing of a space or a
+/// placeholder, and only the content measured for a space keeps them.
 fn placeholder_node(node: &StyledNode) -> StyledNode {
     let children = node
         .children
@@ -2125,6 +2132,8 @@ fn placeholder_node(node: &StyledNode) -> StyledNode {
         .collect();
     StyledNode {
         children,
+        template: None,
+        trailer: None,
         ..node.clone()
     }
 }
