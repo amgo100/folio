@@ -206,6 +206,98 @@ impl NoteNumbering {
     }
 }
 
+/// The line above the footnotes of a page, for the whole document, in
+/// twentieths of a point (D-1925-1). Word draws it on a line of text of its
+/// own, whose paragraph would follow `Normal` in what it does not say.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct NoteSeparator {
+    /// How much room it takes between the text and the notes.
+    pub height: u32,
+    /// How much it takes above a note that goes on from the page before.
+    pub continued: u32,
+    /// How far below the text it stands.
+    pub rule: u32,
+    /// Whether it starts at the right of the text, not at the left.
+    pub right: bool,
+    /// How much shorter than the text it is, where that is less than the two
+    /// inches Word draws; `None` for Word's length.
+    pub inset: Option<u32>,
+}
+
+impl Default for NoteSeparator {
+    /// Folio's distances, as long as Word draws it.
+    fn default() -> Self {
+        Self {
+            height: 180,
+            continued: 180,
+            rule: 120,
+            right: false,
+            inset: None,
+        }
+    }
+}
+
+impl NoteSeparator {
+    /// The height of the line of text Word draws it on.
+    const LINE: u32 = 20;
+    /// The size of that text, in half-points: Word draws the line a
+    /// twentieth of it thick, here as Folio's 0.5pt.
+    const SIZE: &str = "20";
+    /// How far above the top of that line of text Word draws it, as
+    /// measured: a quarter of the text's size above its baseline, which is
+    /// 0.8 of the line down.
+    const RAISED: u32 = 35;
+
+    /// Writes the paragraph of `mark`, Word's separator, `height` high.
+    fn write(&self, w: &mut XmlWriter, mark: &str, height: u32) {
+        let line = Self::LINE.to_string();
+        let room = height.saturating_sub(Self::LINE);
+        let above = self.rule + Self::RAISED;
+        let before = above.min(room);
+        // The rest by lowering the text, in half-points: past its paragraph
+        // too, into what Word sets above the text of a note's first line.
+        let lowered = (above - before + 5) / 10;
+        let after = (room - before).to_string();
+        let before = before.to_string();
+        let inset = self.inset.unwrap_or(0).to_string();
+        let (left, right, side) = match self.right {
+            true => (inset.as_str(), "0", "right"),
+            false => ("0", inset.as_str(), "left"),
+        };
+        w.start("w:p", &[]);
+        w.start("w:pPr", &[]);
+        // In a paragraph that runs right to left, as a template's `Normal`
+        // may, left and right are the start and the end.
+        w.empty("w:bidi", &[("w:val", "0")]);
+        w.empty(
+            "w:spacing",
+            &[
+                ("w:before", &before),
+                ("w:after", &after),
+                ("w:line", &line),
+                ("w:lineRule", "exact"),
+            ],
+        );
+        w.empty(
+            "w:ind",
+            &[("w:left", left), ("w:right", right), ("w:firstLine", "0")],
+        );
+        w.empty("w:jc", &[("w:val", side)]);
+        w.end("w:pPr");
+        w.start("w:r", &[]);
+        w.start("w:rPr", &[]);
+        if lowered > 0 {
+            w.empty("w:position", &[("w:val", &format!("-{lowered}"))]);
+        }
+        w.empty("w:sz", &[("w:val", Self::SIZE)]);
+        w.empty("w:szCs", &[("w:val", Self::SIZE)]);
+        w.end("w:rPr");
+        w.empty(mark, &[]);
+        w.end("w:r");
+        w.end("w:p");
+    }
+}
+
 /// Word's footnote reference character style: raised, as Word defines it.
 pub fn reference_style() -> ParagraphStyle {
     let mut style = ParagraphStyle::character(REFERENCE_STYLE, "footnote reference");
@@ -213,13 +305,14 @@ pub fn reference_style() -> ParagraphStyle {
     style
 }
 
-/// Adds the footnotes part and its relationship from the document, its
-/// pictures to `media` and what it holds to the provenance log. Nothing
+/// Adds the footnotes part, with `separator` above the notes of a page, and
+/// its relationship from the document, its pictures to `media` and what it holds to the provenance log. Nothing
 /// where there are no footnotes.
 pub(crate) fn add_part(
     pkg: &mut Package,
     document: PartId,
     footnotes: &[Footnote],
+    separator: &NoteSeparator,
     media: &mut Media,
     drawing_id: &mut u32,
     log: &mut ProvenanceLog,
@@ -242,22 +335,18 @@ pub(crate) fn add_part(
             ("xmlns:mc", super::drawing::COMPATIBILITY),
         ],
     );
-    for (kind, id, mark) in [
-        ("separator", "-1", "w:separator"),
-        ("continuationSeparator", "0", "w:continuationSeparator"),
+    let (first, continued) = (separator.height, separator.continued);
+    for (kind, id, mark, height) in [
+        ("separator", "-1", "w:separator", first),
+        (
+            "continuationSeparator",
+            "0",
+            "w:continuationSeparator",
+            continued,
+        ),
     ] {
         w.start("w:footnote", &[("w:type", kind), ("w:id", id)]);
-        w.start("w:p", &[]);
-        w.start("w:pPr", &[]);
-        w.empty(
-            "w:spacing",
-            &[("w:after", "0"), ("w:line", "240"), ("w:lineRule", "auto")],
-        );
-        w.end("w:pPr");
-        w.start("w:r", &[]);
-        w.empty(mark, &[]);
-        w.end("w:r");
-        w.end("w:p");
+        separator.write(&mut w, mark, height);
         w.end("w:footnote");
     }
     let mut out = body::Out {
