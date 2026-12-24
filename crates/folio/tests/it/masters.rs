@@ -900,3 +900,92 @@ fn items_are_parts_of_headers_and_footers_alone() {
         "{found:?}"
     );
 }
+
+/// The messages of `world` but those on loose lines.
+fn faults(world: &World) -> Vec<String> {
+    messages(world)
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect()
+}
+
+/// What the document says of itself in named fields prints in headers and
+/// footers with `field(doc.<name>)`, a piece's text included, and nowhere
+/// else (D-2053-1).
+#[test]
+fn furniture_prints_the_document_s_own_fields() {
+    let style = "page header start { content: field(doc.course); }\n\
+                 page header end { content: piece(field(doc.kind), class: \"chip\"); }\n\
+                 page header piece.chip { border: 0.5pt solid #000000; }\n\
+                 page footer { content: field(doc.topics) \" / \" field(doc.year); }\n\
+                 doc[kind=\"Worksheet\"] { color: #c03020; }\n";
+    let world = world(
+        style,
+        "#doc(title: [Forces], kind: \"Worksheet\", course: [Physics A], \
+         topics: (\"momentum\", \"impulse\"), year: 12)\n\nSome text.\n",
+    );
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let shown: Vec<String> = page_runs(&pages.pages[0])
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect();
+    let all = shown.join("|");
+    for (text, times) in [
+        ("Physics A", 1),
+        ("Worksheet", 1),
+        ("momentum, impulse / 12", 1),
+    ] {
+        assert_eq!(all.matches(text).count(), times, "{text}: {all}");
+    }
+}
+
+/// `render doc` places the document's own fields, and a field it does not
+/// place stays readable in furniture (D-2053-1).
+#[test]
+fn a_document_s_template_places_its_own_fields() {
+    let style = "page footer { content: field(doc.course); }\n\
+                 render doc { header: row(field(title) field(kind)); body: slot(body); }\n";
+    let world = world(
+        style,
+        "#doc(title: [Forces], kind: [Worksheet], course: \"Physics\")\n\nSome text.\n",
+    );
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let runs = page_runs(page);
+    let body = page.master.region(Region::Body);
+    let kind = runs.iter().find(|(_, t)| t.contains("Worksheet"));
+    let course = runs.iter().find(|(_, t)| t.contains("Physics"));
+    let (kind, course) = (kind.expect("the kind").0, course.expect("the course").0);
+    assert!(kind.y < body.origin.y + body.size.height, "{runs:?}");
+    assert!(course.y > body.origin.y + body.size.height, "{runs:?}");
+}
+
+/// The rules of a document's own fields are those of a slide's: plain
+/// text, a near miss of a field `#doc` has is a typo, and one no
+/// stylesheet reads is warned of (D-2053-1).
+#[test]
+fn a_document_s_own_fields_are_checked() {
+    let sheet = "page footer { content: field(doc.kind); }\n";
+    for (text, message) in [
+        ("#doc(titel: [Forces])\n\nText.\n", "has no field `titel`"),
+        ("#doc(kind: x => x)\n\nText.\n", "a document's field holds"),
+        (
+            "#doc(kind: \"Quiz\", level: \"A\")\n\nText.\n",
+            "the document's field `level` is not printed",
+        ),
+    ] {
+        let found = faults(&world(sheet, text));
+        assert!(found.iter().any(|m| m.contains(message)), "{found:?}");
+        assert!(
+            !found.iter().any(|m| m.contains("`kind` is not printed")),
+            "{found:?}"
+        );
+    }
+    // A field the document does not say prints nothing.
+    let runs = page_runs(&pages(&world(sheet, "Text.\n")).pages[0]);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+}

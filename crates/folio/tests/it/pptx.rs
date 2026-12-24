@@ -1718,6 +1718,24 @@ fn a_footer_s_look_and_missing_fields_are_warned_of() {
     assert!(slide.contains("<a:t>x</a:t>"), "{slide}");
 }
 
+/// The slide master's footer prints what the document says of itself
+/// (D-2053-1).
+#[test]
+fn a_footer_prints_the_document_s_own_fields() {
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: field(doc.course); }",
+    );
+    let world = world(&styles, "#doc(course: [Physics A])\n\n== One\n\nText.\n");
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("field")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>Physics A</a:t>"), "{slide}");
+}
+
 #[test]
 fn a_header_and_body_template_is_grouped_shapes() {
     // SPEC §5.3: an element shown with a template of a header and a body

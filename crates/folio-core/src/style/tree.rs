@@ -797,6 +797,7 @@ fn style_walk(
             }
         }
     }
+    super::rules::unread_doc_fields(db, project, &doc.root);
     walker.styler.finish();
     // What is given once per build: the first of each in the document.
     let mut once = HashSet::new();
@@ -1236,12 +1237,12 @@ pub(crate) fn styled_children<'a>(
 /// The children of an element: the elements of its body, and a part for
 /// each other content field, in the canonical order of its fields.
 fn element_children(element: &Element) -> Vec<Child<'_>> {
-    // A slide's own fields are what its furniture prints, not parts it
-    // shows (D-1638-1).
+    // A slide's own fields, and the document's, are what furniture prints,
+    // not parts they show (D-1638-1, D-2053-1).
     let slide = element.name.namespace.is_none() && element.name.name.as_str() == "slide";
     let mut out = Vec::new();
     for (key, value) in element.fields.iter() {
-        if slide && key != BODY {
+        if (slide && key != BODY) || crate::model::is_doc_own_field(&element.name, key) {
             continue;
         }
         let Value::Content(content) = value else {

@@ -2028,6 +2028,8 @@ impl Compile<'_> {
         if schema.fields.iter().any(|f| &f.name == name)
             || matches!(&schema.body, Body::Slots(slots) if slots.iter().any(|s| &s.name == name))
             || self.is_computed(schema, name)
+            // What the document says of itself (D-2053-1), any name.
+            || crate::model::builtin("doc").is_some_and(|doc| std::ptr::eq(schema, &doc.schema))
         {
             return true;
         }
@@ -3462,6 +3464,35 @@ impl<R: Restyle> Expander<'_, '_, R> {
         content.shown_text(&super::Languages::one(quotes), &at)
     }
 
+    /// Whether the field `name` is one the document says of itself
+    /// (D-2053-1).
+    fn is_doc_own(&self, name: &Name) -> bool {
+        crate::model::is_doc_own_field(self.name, name.as_str())
+    }
+
+    /// A field the document says of itself as text on one line, an array's
+    /// items joined by commas, as furniture prints it (D-2053-1).
+    fn own_text(&self, field: &Name, value: &eval::Value, style: &ComputedStyle) -> EcoString {
+        match value {
+            eval::Value::None => EcoString::new(),
+            eval::Value::Content(content) => {
+                let text = self.shown_text(field, content, style);
+                let words: Vec<&str> = text.split_whitespace().collect();
+                words.join(" ").into()
+            }
+            eval::Value::Array(items) => {
+                let items: Vec<EcoString> = items
+                    .iter()
+                    .map(|item| self.own_text(field, item, style))
+                    .filter(|text| !text.is_empty())
+                    .collect();
+                items.join(", ").into()
+            }
+            eval::Value::Str(text) => text.clone(),
+            other => other.repr(),
+        }
+    }
+
     fn items(&mut self, items: &[Item], at: &At<R::Cx>) -> EcoVec<Piece> {
         let mut out = EcoVec::new();
         for item in items {
@@ -3484,6 +3515,17 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 Some(eval::Value::Content(content)) if content.is_empty() => {}
                 // Content that a dynamic element's fallback shows.
                 Some(eval::Value::Array(items)) if items.is_empty() => {}
+                // What the document says of itself, as furniture prints it
+                // (D-2053-1): text, which is no part of the document.
+                Some(value) if self.is_doc_own(name) => {
+                    let text = self.own_text(name, value, &at.inline);
+                    if !text.trim().is_empty() {
+                        out.push(Piece::Text {
+                            text,
+                            style: at.inline.clone(),
+                        });
+                    }
+                }
                 Some(eval::Value::Content(_)) => {
                     if self.element.spaces.contains(name) || self.places((name.clone(), None)) {
                         out.push(Piece::Field {
@@ -3736,6 +3778,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 eval::Value::None => None,
                 // Content that a dynamic element's fallback shows.
                 eval::Value::Array(items) if items.is_empty() => None,
+                own if self.is_doc_own(name) => Some(self.own_text(name, own, &style))
+                    .filter(|t| !t.is_empty())
+                    .map(LabelText::Text),
                 eval::Value::Content(content) => Some(self.shown_text(name, content, &style))
                     .filter(|t| !t.trim().is_empty())
                     .map(LabelText::Text),
@@ -3929,6 +3974,10 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 match item {
                     Item::Field(name)
                         if !element.spaces.contains(name)
+                            && !crate::model::is_doc_own_field(
+                                &element.element.name,
+                                name.as_str(),
+                            )
                             && matches!(element.get(name), Some(eval::Value::Content(_))) =>
                     {
                         out.push((name.clone(), None));
@@ -4042,6 +4091,11 @@ impl<R: Restyle> Expander<'_, '_, R> {
     /// A plain field, which Select does not take out of the element as it
     /// does the content of a content field, with its text where it is one.
     fn discards_field(&mut self, name: &Name) {
+        // The document's furniture prints its own fields all the same
+        // (D-2053-1).
+        if self.is_doc_own(name) {
+            return;
+        }
         match self.element.get(name) {
             None | Some(eval::Value::None | eval::Value::Content(_)) => return,
             Some(eval::Value::Str(text)) => self.withheld.text.push(text.clone()),

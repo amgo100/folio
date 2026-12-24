@@ -142,7 +142,7 @@ pub use self::page::{
     Aligned, BesideLine, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid,
     Page, PageCache, PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject,
     SlideFields, SlideFurniture, SlideLabel, SpaceHeight, check_fitted, check_fitted_step,
-    deck_pages, handout_slides, page_backdrop_pieces, pages, pages_through, paginate,
+    deck_pages, doc_fields, handout_slides, page_backdrop_pieces, pages, pages_through, paginate,
     placed_drawing, placed_slide, placed_states, rounded_shapes, ruled_lines, slide_furniture,
     slide_starts, slide_step_pages,
 };

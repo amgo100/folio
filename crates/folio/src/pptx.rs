@@ -3645,10 +3645,16 @@ fn footer_parts(
                             out.push(FooterPart::Slide(name.clone()));
                             continue;
                         }
+                        let own;
                         let value = match field.as_ref().map(|(_, name)| name.as_str()) {
                             Some("title") => &title,
                             Some("subject") => &subject,
-                            _ => {
+                            // What the document says of itself (D-2053-1).
+                            Some(name) => {
+                                own = crate::pipeline::doc_field(db, build, name);
+                                &own
+                            }
+                            None => {
                                 unsupported(expr.span());
                                 continue;
                             }
@@ -3659,8 +3665,8 @@ fn footer_parts(
                             }
                             None => warn(
                                 expr.span(),
-                                "the document gives no such field (`#doc(title: ..)`, \
-                                 `#doc(subject: ..)`), so the footer shows nothing for it",
+                                "the document gives no such field (`#doc(title: ..)`), so the \
+                                 footer shows nothing for it",
                             ),
                         }
                     }

@@ -3205,29 +3205,21 @@ struct Input<'a> {
 }
 
 /// The fields of the document's `#doc` call as the variant shows them, as
-/// plain text, by name (D-1331-1). Content reads as its text.
-fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
+/// the plain text on one line that `field(doc.<name>)` prints, by name
+/// (D-1331-1, D-2053-1): content reads as its text, without the places of
+/// inline objects, as the file's metadata reads it, and an array's items
+/// are joined by commas.
+pub fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
     let Some(root) = crate::pipeline::selected_root(db, build) else {
         return Vec::new();
     };
     root.fields
         .iter()
+        .filter(|(name, _)| name.as_str() != folio_component::BODY && !name.contains('@'))
         .filter_map(|(name, value)| {
-            let text = match value {
-                crate::eval::Value::Content(content) => {
-                    let at = crate::style::TextPlace::new(root.location, name);
-                    crate::model::reading(db, build, &at, content)
-                }
-                crate::eval::Value::Str(text) => text.clone(),
-                _ => return None,
-            };
-            // One line, its words joined by single spaces, without the
-            // places of inline objects, as the file's metadata reads it.
-            let words: Vec<&str> = text
-                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
-                .filter(|w| !w.is_empty())
-                .collect();
-            Some((name.clone(), EcoString::from(words.join(" "))))
+            let at = crate::style::TextPlace::new(root.location, name);
+            let value = slide_value(db, build, &at, value)?;
+            Some((name.clone(), super::furniture::slide_text(&value)?))
         })
         .collect()
 }

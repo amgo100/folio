@@ -3593,9 +3593,10 @@ impl<'a> Compiler<'a> {
                     .map(|&(_, f)| EcoString::from(f)),
             );
         }
-        // A slide takes any field it says of itself (D-1638-1).
+        // A slide and the document take any field they say of themselves
+        // (D-1638-1, D-2053-1).
         if known.contains(field)
-            || (element.namespace.is_none() && element.name.as_str() == "slide")
+            || (element.namespace.is_none() && matches!(element.name.as_str(), "slide" | "doc"))
         {
             return true;
         }
@@ -3894,6 +3895,71 @@ pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>>
         }
     }
     Some(out)
+}
+
+/// The names of fields that the stylesheets of a project and of its
+/// components read anywhere (D-2053-1): those after `doc.`, in `field(..)`
+/// and in attribute tests. The document's own fields are checked against
+/// it, so a field that only another build's stylesheet prints is not
+/// warned of in this one.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn sheet_fields(db: &dyn Db, project: Project) -> BTreeSet<EcoString> {
+    fn visit(node: &SyntaxNode, out: &mut BTreeSet<EcoString>) {
+        if let Some(access) = node.cast::<ast::FieldAccess<'_>>()
+            && matches!(access.target(), ast::Expr::Ident(of) if of.get() == "doc")
+        {
+            out.insert(access.field().get().clone());
+        } else if let Some(call) = node.cast::<ast::FuncCall<'_>>()
+            && matches!(call.callee(), ast::Expr::Ident(name) if name.get() == "field")
+        {
+            for arg in call.args().items() {
+                if let ast::Arg::Pos(ast::Expr::Ident(name)) = arg {
+                    out.insert(name.get().clone());
+                }
+            }
+        } else if let Some(test) = node.cast::<ast::AttrSelector<'_>>() {
+            out.insert(test.field().get().clone());
+        }
+        for child in node.children() {
+            visit(child, out);
+        }
+    }
+    let mut out = BTreeSet::new();
+    for (path, file) in project.sources(db) {
+        if path.extension() == Some("fsty") {
+            visit(file.source(db).root(), &mut out);
+        }
+    }
+    for (_, sheet) in component_host(db, project)
+        .iter()
+        .flat_map(|host| host.stylesheets())
+    {
+        if let Some(source) = &sheet.source {
+            visit(source.root(), &mut out);
+        }
+    }
+    out
+}
+
+/// Warns of each field the document says of itself that no stylesheet of
+/// the project reads (D-2053-1).
+pub(super) fn unread_doc_fields(db: &dyn Db, project: Project, doc: &eval::Element) {
+    for (name, _) in doc.fields.iter() {
+        if crate::model::is_doc_own_field(&doc.name, name)
+            && !sheet_fields(db, project).contains::<str>(name)
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    doc.span,
+                    eco_format!("the document's field `{name}` is not printed"),
+                )
+                .with_hint(eco_format!(
+                    "a header or footer prints it with `field(doc.{name})` in its `content`"
+                )),
+            );
+        }
+    }
 }
 
 /// Whether a furniture selector's subject is a piece, which takes a box:

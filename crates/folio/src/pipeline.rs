@@ -840,13 +840,10 @@ pub(crate) fn doc_metadata(
 /// A field of a build's `#doc` as plain text on one line, as the variant
 /// shows it: what `field(doc.<name>)` prints in page furniture (D-1331-1).
 pub(crate) fn doc_field(db: &dyn Db, build: Build<'_>, name: &str) -> Option<EcoString> {
-    let root = selected_root(db, build)?;
-    let text = match root.field(name)? {
-        Value::Content(content) => field_reading(db, build, root.location, name, content),
-        Value::Str(text) => text.clone(),
-        _ => return None,
-    };
-    clean(text)
+    folio_core::layout::doc_fields(db, build)
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .and_then(|(_, text)| clean(text))
 }
 
 /// A file an Office writer wrote for a build, or `None` when the document

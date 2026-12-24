@@ -685,3 +685,21 @@ fn a_handout_leaves_out_deck_furniture() {
         );
     }
 }
+
+/// A header prints what the document says of itself as text (D-2053-1).
+#[test]
+fn a_header_prints_the_document_s_own_fields() {
+    let world = world(
+        "page header { content: field(doc.course) \" \" field(doc.kind); }\n",
+        &format!("#doc(kind: \"Worksheet\", course: [Physics A])\n\n{BODY}"),
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("field")),
+        "{messages:?}"
+    );
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert!(header.contains("Physics A"), "{header}");
+    assert!(header.contains("Worksheet"), "{header}");
+}
