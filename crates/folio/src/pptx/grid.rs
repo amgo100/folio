@@ -161,6 +161,17 @@ struct CellText {
     reach: i64,
     /// How far in from the cell's left and right its text stands, likewise.
     sides: Option<(i64, i64)>,
+    /// The boxes that parts of a template draw in the cell, with its text
+    /// in place of `body` and `owners` (#2061).
+    boxed: Option<(Vec<InnerBox>, BoxedText)>,
+}
+
+impl CellText {
+    /// The blocks that hold its paragraphs.
+    fn all_owners(&self) -> impl Iterator<Item = Location> + '_ {
+        let boxed = self.boxed.iter().flat_map(|(_, text)| &text.owners);
+        self.owners.iter().chain(boxed).copied()
+    }
 }
 
 /// A cell of a grid written as a table, where it starts.
@@ -218,21 +229,6 @@ pub(super) struct TableCells {
     pub(super) goes_on: bool,
     /// Whether the last track is as wide as its content.
     pub(super) fitted: bool,
-}
-
-/// How many rows a grid's header takes, those that cells spanning from
-/// its `header_rows` join to them included, as in layout.
-pub(super) fn headers(places: &[folio_core::layout::Place], header_rows: usize) -> usize {
-    let mut headers = header_rows;
-    while let Some(more) = places
-        .iter()
-        .filter(|p| p.row < headers && p.row + p.rowspan > headers)
-        .map(|p| p.row + p.rowspan)
-        .max()
-    {
-        headers = more;
-    }
-    headers
 }
 
 /// Whether a box draws lines or a fill that reach its right edge.
@@ -503,7 +499,7 @@ fn keep_whole(table: &mut Table, cells: &TableCells, boxes: &Boxes, scale: f64) 
 /// The sides, left and right, of a text that none of its lines stands at,
 /// where it can take room without moving; `None` where its paragraphs are
 /// not aligned alike.
-fn open_sides(body: &TextBody) -> Option<(bool, bool)> {
+pub(super) fn open_sides(body: &TextBody) -> Option<(bool, bool)> {
     use folio_ooxml::deck::Align;
     let of = |p: &Paragraph| match p.align {
         Some(Align::Center) => (true, true),
@@ -520,7 +516,11 @@ fn open_sides(body: &TextBody) -> Option<(bool, bool)> {
 /// Takes `lacking` from the margins at the left and right on the `open`
 /// sides, from both alike for centred text: gives the margins, and what
 /// they do not have.
-fn give(lacking: i64, open: (bool, bool), (left, right): (i64, i64)) -> ((i64, i64), i64) {
+pub(super) fn give(
+    lacking: i64,
+    open: (bool, bool),
+    (left, right): (i64, i64),
+) -> ((i64, i64), i64) {
     match open {
         (true, true) => {
             let each = ((lacking + 1) / 2).min(left).min(right).max(0);
@@ -568,6 +568,7 @@ fn settle_table(
         }
         let settled = |body: TextBody, measured: Measured<'_>| {
             let mut text = CellText {
+                boxed: None,
                 body,
                 owners: place.owners.clone(),
                 listed: HashSet::new(),
@@ -626,14 +627,14 @@ impl Cells {
     /// The blocks that hold its paragraphs.
     pub(super) fn owners(&self) -> impl Iterator<Item = Location> + '_ {
         let texts = self.cells.iter().filter_map(|c| c.text.as_ref());
-        texts.flat_map(|t| t.owners.iter().copied())
+        texts.flat_map(CellText::all_owners)
     }
 
     /// Every box [`settle`] measures.
     pub(super) fn measured(&self) -> impl Iterator<Item = Location> + '_ {
         let texts = self.cells.iter().filter_map(|c| c.text.as_ref());
         self.boxes()
-            .chain(texts.flat_map(|t| t.owners.iter().chain(&t.elsewhere).copied()))
+            .chain(texts.flat_map(|t| t.all_owners().chain(t.elsewhere.iter().copied())))
     }
 
     /// Its group of shapes, each box where `boxes` has it, else its share
@@ -682,13 +683,42 @@ impl Cells {
             if let Some((left, right)) = cell.text.as_ref().and_then(|t| t.sides) {
                 (look.padding[0], look.padding[2]) = (left, right);
             }
-            let (body, top) = cell.text.map(|t| (t.body, t.top)).unwrap_or_default();
+            let mut text = cell.text;
+            let boxed = text.as_mut().and_then(|text| text.boxed.take());
+            let (body, top) = text.map(|t| (t.body, t.top)).unwrap_or_default();
             let has_text = !body.is_empty();
             let panel = folio_ooxml::deck::Panel {
                 master_text: self.master_text && has_text,
                 ..look.panel(frame, top, body, &mut lines)
             };
             panels.extend(drawn(&panel).then_some(panel));
+            let Some((inner, text)) = boxed else {
+                continue;
+            };
+            let found = |path: &[Step]| {
+                let (_, whole, fragment) = boxes.get(&cell.at)?;
+                let (at, size) = nested_box(fragment, path)?;
+                // On a slide scaled to PowerPoint's sizes, as its cell is.
+                let share = |to: Abs, from: Abs| to.to_pt() / from.to_pt().max(f64::MIN_POSITIVE);
+                let across = share(whole.width, fragment.size.width);
+                let down = share(whole.height, fragment.size.height);
+                Some(Frame {
+                    x: frame.x + emu(at.x * across),
+                    y: frame.y + emu(at.y * down),
+                    width: emu(size.width * across),
+                    height: emu(size.height * down),
+                })
+            };
+            let inside = Laid::new(inner, found);
+            let own = (frame, look.bare());
+            panels.extend(inside.boxes(&mut lines));
+            let pieces = text.pieces(|block| inside.number(block));
+            for panel in inside.texts(pieces, &own, &mut lines) {
+                panels.push(folio_ooxml::deck::Panel {
+                    master_text: self.master_text,
+                    ..panel
+                });
+            }
         }
         if let Some((outline, header)) = self.rule {
             let foot = header
@@ -762,8 +792,17 @@ pub(super) fn settle(
         if boxes(&cells.grid).windows(2).any(|w| w[0].0 != w[1].0) {
             broken.push(cells.span);
         }
+        // The parts of a template in several cells are one block's.
+        let mut seen = HashSet::new();
         for cell in &mut cells.cells {
-            if let Some(text) = &mut cell.text {
+            let Some(text) = &mut cell.text else {
+                continue;
+            };
+            if let Some((_, text)) = &mut text.boxed {
+                let page = boxes(&cell.at).first().map(|(page, _)| *page);
+                text.settle(&mut [], measured, page, scale, &mut seen);
+            } else {
+                seen.extend(text.owners.iter().copied());
                 settle_text(text, cell.at, measured, scale, pad);
             }
         }
@@ -985,6 +1024,10 @@ impl<'a> Cx<'a> {
             return name(block);
         }
         let own = block.part.is_none();
+        // A box its template draws around text in the cell (#2061).
+        if !own && block.table.is_none() && self.boxed_in_style(block, &block.style).is_some() {
+            return Some(format!("{} {}", block.element, block.part.as_ref()?));
+        }
         if own && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location)) {
             fn beyond(blocks: &[ExportBlock]) -> bool {
                 blocks.iter().any(|b| match b {
@@ -997,12 +1040,10 @@ impl<'a> Cx<'a> {
                 return name(block);
             }
         }
-        match self.mappings.and_then(|m| m.get(&block.location)) {
+        match self.mapping(&block.location) {
             Some(Mapping::Picture) if own => return name(block),
             Some(Mapping::Placeholder) if own => return None,
-            None | Some(Mapping::Template(folio_component::ExportClass::HeaderBody))
-                if own && self.grouped_header(block).is_some() =>
-            {
+            None | Some(Mapping::Template(_)) if own && self.grouped_as(block).is_some() => {
                 return name(block);
             }
             _ => {}
@@ -1030,6 +1071,50 @@ impl<'a> Cx<'a> {
             }
             TextFlow::Block(b) => self.beyond_text(b),
         })
+    }
+
+    /// The boxes that a template's own parts draw inside `block` of a cell,
+    /// as those of a grouped element ([`Self::inner_looks`]): the elements
+    /// in the cell have shapes of their own.
+    fn cell_boxes(
+        &self,
+        block: &TextBlock,
+        under: Rgb,
+        path: &mut Vec<Step>,
+        out: &mut Vec<InnerBox>,
+    ) {
+        for (i, child) in block.children.iter().enumerate() {
+            let TextFlow::Block(b) = child else {
+                continue;
+            };
+            let space = self.space_of(b);
+            if b.part.is_none()
+                || b.table.is_some()
+                || b.run_in.is_some()
+                || space == Some(SpaceKind::Measure)
+            {
+                continue;
+            }
+            let look = self.look_of(b, under);
+            path.push(self.step(block, i, b));
+            if look.draws() || look.padding.iter().any(|p| *p != 0) {
+                out.push(InnerBox {
+                    path: path.clone(),
+                    look: match self.hiding > 0 || space == Some(SpaceKind::Hidden) {
+                        true => look.bare(),
+                        false => look.clone(),
+                    },
+                    block: block_id(b),
+                    divides: true,
+                });
+            }
+            let under = match look.fill {
+                Some(Color::Rgb(rgb)) => rgb,
+                _ => under,
+            };
+            self.cell_boxes(b, under, path, out);
+            path.pop();
+        }
     }
 
     /// A grid as shapes: `holds` what it holds that made it so, where
@@ -1077,7 +1162,7 @@ impl<'a> Cx<'a> {
         )
         .filter(|_| header_rows > 0)
         .map(|outline| {
-            let headers = headers(&places, header_rows);
+            let headers = folio_core::style::headers(&places, header_rows);
             let above = blocks.iter().zip(&places).filter(|(_, p)| p.row < headers);
             (outline, above.map(|(c, _)| c.location).collect())
         });
@@ -1160,7 +1245,17 @@ impl<'a> Cx<'a> {
                 }
             }
             let (spacers, behind) = (self.in_text_spacers, self.behind);
+            // The boxes of the cell's own parts, behind their text.
+            let mut inner = Vec::new();
+            self.cell_boxes(cell, self.under, &mut Vec::new(), &mut inner);
+            divided(&mut inner);
+            let drawn = inner.iter().map(|inner| inner.block).collect();
+            let drawn = std::mem::replace(&mut self.inner_drawn, drawn);
+            let marks = (!inner.is_empty()).then(Vec::new);
+            let marks = std::mem::replace(&mut self.marks_in, marks);
             self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
+            self.inner_drawn = drawn;
+            let marks = std::mem::replace(&mut self.marks_in, marks).unwrap_or_default();
             // Icons among the cell's words keep their room in its lines,
             // which are then set where layout sets them, as the cell's own
             // and not the slide body's (D-1642-3).
@@ -1202,7 +1297,18 @@ impl<'a> Cx<'a> {
                 .collect();
             // Text a step hides whole is a shape that is not there yet.
             let hidden = body.paragraphs.iter().all(|p| p.hidden);
-            let text = (!hidden).then(|| CellText {
+            let mut owners = owners;
+            let boxed = (!inner.is_empty()).then(|| {
+                let text = BoxedText {
+                    body: std::mem::take(&mut body),
+                    marks,
+                    owners: std::mem::take(&mut owners),
+                    ..BoxedText::default()
+                };
+                (inner, text)
+            });
+            let text = (!hidden || boxed.is_some()).then(|| CellText {
+                boxed,
                 body,
                 lined,
                 listed: {

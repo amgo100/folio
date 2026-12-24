@@ -455,6 +455,28 @@ impl GlyphFragment {
         Some(glyph)
     }
 
+    /// Makes it stand for `text`, which has as many characters as the text
+    /// it was shaped from, each in the place of the one it replaces.
+    pub(crate) fn stand_for(&mut self, text: &str) {
+        let ends = |text: &str| -> Vec<usize> {
+            let starts = text.char_indices().map(|(at, _)| at);
+            starts.chain([text.len()]).collect()
+        };
+        let (from, to) = (ends(&self.text), ends(text));
+        debug_assert_eq!(from.len(), to.len(), "`{text}` for `{}`", self.text);
+        let moved = |at: u32| {
+            let i = from.partition_point(|&start| start < at as usize);
+            let at = to.get(i).copied().unwrap_or(text.len());
+            u32::try_from(at).unwrap_or(u32::MAX)
+        };
+        if let Shape::Horizontal(glyphs) = &mut self.shape {
+            for glyph in glyphs {
+                glyph.range = (moved(glyph.range.0), moved(glyph.range.1));
+            }
+        }
+        self.text = text.into();
+    }
+
     /// The range of all of its text.
     fn whole(&self) -> (u32, u32) {
         (0, u32::try_from(self.text.len()).unwrap_or(u32::MAX))

@@ -463,13 +463,13 @@ fn pseudo_classes() {
         let pseudo: ast::PseudoClass<'_> = first(&root);
         assert_eq!(pseudo.name().as_str(), name);
     }
-    let root = root("item:nth(3) {} cell:nth-col(12) {}");
+    let root = root("item:nth(3) {} cell:nth-col(12) {} cell:nth-row(2) {}");
     let positions: Vec<_> = nodes(&root)
         .into_iter()
         .filter_map(SyntaxNode::cast::<ast::PseudoClass<'_>>)
         .map(|pseudo| pseudo.position())
         .collect();
-    assert_eq!(positions, [Some(3), Some(12)]);
+    assert_eq!(positions, [Some(3), Some(12), Some(2)]);
 }
 
 #[test]

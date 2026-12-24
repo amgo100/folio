@@ -1,0 +1,16 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.1.0-alpha.3"
+lang = "en-GB"
+styles = ["styles/boldmaths.fsty"]
+
+[components]
+units = {}
+
+# Formulas in bold text (SPEC §8.2, D-2056-1): in headings, in bold
+# sentences and beside regular ones, with quantities, scripts, accents, other
+# alphabets and signs without a bold form; light formulas in bold headings by
+# `math-weight: regular`, whose quantities stay bold; and a bold display.
+[variants.notes]
+targets = ["pdf", "docx"]

@@ -561,7 +561,7 @@ impl<'a> PseudoClass<'a> {
         self.0.cast_first()
     }
 
-    /// The position of `:nth(n)` and `:nth-col(n)`.
+    /// The position of `:nth(n)`, `:nth-col(n)` and `:nth-row(n)`.
     pub fn position(self) -> Option<u64> {
         self.args()?
             .children()

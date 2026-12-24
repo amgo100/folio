@@ -70,7 +70,7 @@ use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped,
 use crate::db::{Build, Db, FileKind, Project, data_file, missing_source, report_read};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element, Node};
-use crate::fonts::{Fonts, Request, fonts};
+use crate::fonts::{BOLD, Fonts, Request, fonts};
 use crate::image::{LoadedImage, load_image};
 use crate::locate::StyledChildren;
 use crate::pipeline::slides::SlideAreas;
@@ -218,15 +218,19 @@ pub struct MathSettings {
     /// Whether it is set in display style where it is inline:
     /// `math-display`.
     pub display_style: bool,
+    /// Whether it is set in bold (SPEC §8.2, D-2056-1): by `math-weight`
+    /// and the weight of its text.
+    pub bold: bool,
     /// The language of its text, as a BCP 47 tag: what its speech is
     /// said in (`folio_math::speech`, #164).
     pub lang: EcoString,
 }
 
-/// What a formula is set with, from the computed style of its element.
+/// What `formula` is set with, from the computed style of its element.
 /// `vector` is the style of its part `vector`, where its formula has
 /// vectors, and `lang` the language of its text.
 pub(crate) fn math_settings(
+    formula: &folio_math::Formula,
     style: &ComputedStyle,
     vector: Option<&ComputedStyle>,
     lang: &Lang,
@@ -265,6 +269,16 @@ pub(crate) fn math_settings(
         Some(Value::Keyword(k)) if k.as_str() == "arrow" => VectorStyle::Arrow,
         _ => VectorStyle::BoldUpright,
     };
+    let bold = match value(style, "math-weight") {
+        Some(Value::Keyword(k)) if k.as_str() == "bold" => true,
+        // A quantity alone is text, in the weight of its text.
+        Some(Value::Keyword(k))
+            if k.as_str() == "regular" && !formula.lone_text_call().is_some() =>
+        {
+            false
+        }
+        _ => Request::of(style, props).variant.weight >= BOLD,
+    };
     MathSettings {
         size: length(style, props, "font-size"),
         fill,
@@ -276,6 +290,7 @@ pub(crate) fn math_settings(
             value(style, "math-display"),
             Some(Value::Keyword(k)) if k.as_str() == "display"
         ),
+        bold,
         lang: lang.as_str().into(),
     }
 }
@@ -882,6 +897,7 @@ fn collector<'a>(
         points: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
         run_ins: Vec::new(),
+        trailer_measured: None,
         animations: &styled.frames,
         states: None,
         in_state: false,
@@ -1117,6 +1133,32 @@ struct Collector<'a> {
     /// The run-in elements whose blocks are collected, waiting for the
     /// paragraph that follows them, whose text they start (SPEC §7.2).
     run_ins: Vec<(Element, StyledNode)>,
+    /// The trailer below the table or display just measured
+    /// ([`Self::trailer_after`]).
+    trailer_measured: Option<TextBlock>,
+}
+
+/// The block of a trailer set below its element's content
+/// (`trailer-position: below`, SPEC §5.1).
+fn trailer_below(trailer: &Expansion) -> Option<&TemplateBlock> {
+    match trailer.body.as_deref() {
+        Some([TemplatePiece::Block(block)]) if block.kind == BlockKind::Trailer => Some(block),
+        _ => None,
+    }
+}
+
+/// What a trailer shows of its pieces: text and numbers, with the blocks
+/// that hold them. Content, slots and images are not set in a trailer.
+fn trailer_shown(pieces: &[TemplatePiece]) -> EcoVec<TemplatePiece> {
+    let shown = pieces.iter().filter_map(|piece| match piece {
+        TemplatePiece::Text { .. } | TemplatePiece::Counter { .. } => Some(piece.clone()),
+        TemplatePiece::Block(block) => Some(TemplatePiece::Block(TemplateBlock {
+            children: trailer_shown(&block.children),
+            ..block.clone()
+        })),
+        _ => None,
+    });
+    shown.collect()
 }
 
 /// An element anchored in a paragraph whose content is blocks, and for a
@@ -1126,7 +1168,10 @@ type Anchored<'a> = (&'a Element, &'a StyledNode, Option<usize>);
 /// A marker waiting for the paragraph it starts.
 struct Pending {
     text: EcoString,
+    /// The style of the element or part it starts, which places it.
     style: ComputedStyle,
+    /// The style its text is set in ([`StyledNode::marker_style`]).
+    look: ComputedStyle,
     span: Span,
     /// The instance of the element whose marker it is.
     location: Location,
@@ -1418,12 +1463,21 @@ impl Collector<'_> {
             self.markers.push(Pending {
                 text: marker.text.clone(),
                 style: node.style.clone(),
+                look: node.marker_style().clone(),
                 span: element.span,
                 location: element.location,
             });
         }
         self.element_content(element, node);
-        self.trailer_unplaced(element, node);
+        // The block of a table or a display holds nothing beside it, so a
+        // trailer below one follows its block.
+        let table = (self.blocks.last())
+            .is_some_and(|block| matches!(block.table, Some(TableRole::Grid { .. })));
+        let after = (table || is_builtin(&element.name, "math"))
+            && (node.trailer.as_deref()).is_some_and(|trailer| trailer_below(trailer).is_some());
+        if !after {
+            self.trailer_unplaced(element, node);
+        }
         if self.markers.len() > markers {
             // No paragraph or display of the element took its marker.
             self.report_once(
@@ -1439,8 +1493,14 @@ impl Collector<'_> {
         self.markers.truncate(markers);
         self.owner = owner;
         self.close();
+        if after {
+            self.trailer_after(element, node);
+        }
         if let Some(space) = space {
             self.space(space, element);
+            if let Some(trailer) = self.trailer_measured.take() {
+                self.trailer_space(space, trailer);
+            }
         }
     }
 
@@ -1633,6 +1693,7 @@ impl Collector<'_> {
                         self.markers.push(Pending {
                             text: marker.text.clone(),
                             style: node.style.clone(),
+                            look: node.marker_style().clone(),
                             span: element.span,
                             location: element.location,
                         });
@@ -2320,6 +2381,7 @@ impl Collector<'_> {
                     self.markers.push(Pending {
                         text: marker.text.clone(),
                         style: part_node.style.clone(),
+                        look: part_node.marker_style().clone(),
                         span: element.span,
                         location: element.location,
                     });
@@ -2352,7 +2414,9 @@ impl Collector<'_> {
             self.content(content, style, element, kids);
             return;
         };
-        if self.trailers_set.contains(&element.location) {
+        // One below the content is set once the element's block holds all
+        // the rest ([`Self::trailer_unplaced`]).
+        if self.trailers_set.contains(&element.location) || trailer_below(&trailer).is_some() {
             self.content(content, style, element, kids);
             return;
         }
@@ -2430,9 +2494,10 @@ impl Collector<'_> {
         self.set_trailer(host, element, node, &trailer);
     }
 
-    /// Sets the trailer of an element that no body placed: a bodiless
-    /// element's, or one whose template places no body, in a paragraph of
-    /// its own at the end of its block.
+    /// Sets the trailer of an element that no body placed, at the end of
+    /// its block: one below its content (`trailer-position: below`,
+    /// D-2054-1), as a block; and a bodiless element's, or that of one whose
+    /// template places no body, in a paragraph of its own.
     fn trailer_unplaced(&mut self, element: &Element, node: &StyledNode) {
         let Some(trailer) = node.trailer.clone() else {
             return;
@@ -2441,7 +2506,90 @@ impl Collector<'_> {
             return;
         }
         self.trailers_set.push(element.location);
+        if let Some(block) = trailer_below(&trailer) {
+            let block = TemplateBlock {
+                children: trailer_shown(&block.children),
+                ..block.clone()
+            };
+            if self.shows_text(element, &block.children) {
+                // A marker no text took starts the content, not its end.
+                let markers = std::mem::take(&mut self.markers);
+                self.template_block(element, node, &block);
+                self.markers = markers;
+            }
+            return;
+        }
         self.set_trailer(None, element, node, &trailer);
+    }
+
+    /// Sets the trailer below a table or a display, whose block is closed,
+    /// as a block after it. Below one that layout moves out of the text it
+    /// would stay behind, so it is left out with a warning; and below one
+    /// that is only measured, it is measured on its own
+    /// ([`Self::trailer_space`]).
+    fn trailer_after(&mut self, element: &Element, node: &StyledNode) {
+        if self.measuring == Some(element.location) && self.blocks.is_empty() {
+            let content = self.root.take();
+            self.trailer_unplaced(element, node);
+            self.trailer_measured = self.root.take();
+            self.root = content;
+            return;
+        }
+        let role = self.role(element, &node.style);
+        let moved = matches!(role, LayoutRole::Float | LayoutRole::Margin)
+            && !(self.in_table_cell() || self.in_float());
+        if moved || self.blocks.is_empty() {
+            self.report_once(
+                eco_format!("trailer-moved:{:?}", element.location),
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "the trailer below this `{}` is not set, as the `{}` is placed out of \
+                         the text",
+                        element.name,
+                        element.name
+                    ),
+                )
+                .with_hint("put it in a `figure`, and place the figure and set its trailer"),
+            );
+            return;
+        }
+        self.trailer_unplaced(element, node);
+    }
+
+    /// Keeps the space of the trailer below a table or a display that the
+    /// variant shows as `space`, measured in `trailer`: an empty block
+    /// after its element's, as the trailer stands where it is shown.
+    fn trailer_space(&mut self, space: &Space, trailer: TextBlock) {
+        let block = TextBlock {
+            children: EcoVec::new(),
+            ..trailer.clone()
+        };
+        match self.blocks.last_mut() {
+            Some(parent) => parent.children.push(TextFlow::Block(block)),
+            // Only a whole document is in no block, and it is no table.
+            None => return,
+        }
+        self.measured.push(TextSpace {
+            location: trailer.location,
+            part: trailer.part.clone(),
+            kind: match space.kind {
+                // Its lines are its element's, not its own.
+                SpaceKind::Sized => SpaceKind::Hidden,
+                kind => kind,
+            },
+            measure: Some(trailer),
+        });
+    }
+
+    /// Whether pieces of a trailer of `element` show text.
+    fn shows_text(&self, element: &Element, pieces: &[TemplatePiece]) -> bool {
+        pieces.iter().any(|piece| match piece {
+            TemplatePiece::Text { text, .. } => !text.trim().is_empty(),
+            TemplatePiece::Counter { .. } => self.counter_text(element).is_some(),
+            TemplatePiece::Block(block) => self.shows_text(element, &block.children),
+            _ => false,
+        })
     }
 
     /// Sets an expanded trailer at the end of paragraph `host`, after a gap
@@ -2850,7 +2998,8 @@ impl Collector<'_> {
             && let Some(marker) = self.resolution.marker(element.location)
             && marker.part.is_none()
         {
-            out.push_part(&marker.text, style, element.span, TextSource::WHOLE, false);
+            let look = node.marker_style();
+            out.push_part(&marker.text, look, element.span, TextSource::WHOLE, false);
         }
         let mut shown = false;
         if let Some(expansion) = &node.template {
@@ -2937,8 +3086,12 @@ impl Collector<'_> {
         let restyled;
         let node = match node.note_style() {
             Some(note) => {
+                // The note's own marker, last, stands for the anchor's.
+                let mut children = node.children.clone();
+                children.extend(note.children.iter().cloned());
                 restyled = StyledNode {
                     style: note.style.clone(),
+                    children,
                     ..node.clone()
                 };
                 &restyled
@@ -3193,7 +3346,7 @@ impl Collector<'_> {
                 ));
                 let start = out.text.len();
                 match marker {
-                    Some(text) => out.marker(text, style, element.span),
+                    Some(text) => out.marker(text, node.marker_style(), element.span),
                     None => out.anchor(style, element, node.location),
                 }
                 out.anchors.push(TextAnchor {
@@ -3704,6 +3857,7 @@ impl Collector<'_> {
         };
         let lang = self.settings(&node.style, element.span).lang;
         let settings = math_settings(
+            formula,
             &node.style,
             node.vector_style().map(|v| &v.style),
             &lang,
@@ -4098,7 +4252,7 @@ impl Collector<'_> {
         for marker in self.markers.drain(..) {
             builder.push_part(
                 &marker.text,
-                &marker.style,
+                &marker.look,
                 marker.span,
                 TextSource::WHOLE,
                 false,

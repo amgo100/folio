@@ -6,6 +6,12 @@
   counter: auto
 }
 
+#element exercise(marks: int) {
+  kind: block
+  body: blocks
+  counter: auto
+}
+
 = Learning outcomes
 
 By the end of this topic you should be able to:
@@ -29,3 +35,13 @@ By the end of this topic you should be able to:
 #section(class: "narrow")[
 + A narrow gutter: the number is wider than it, so the text of the first line follows the number and its space, while the wrapped lines start at the gutter's end.
 ]
+
+= Exercises
+
+#exercise(marks: 5)[
+A ball rolls off a bench 0.80 m high at 2.0 m/s.
+
++ Find the time it takes to reach the floor.
++ Find how far from the bench it lands.
+]
+#exercise(marks: 2)[Say what changes when the ball leaves the bench twice as fast.]

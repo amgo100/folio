@@ -5,36 +5,36 @@ page 1 419.53 × 595.28, 18 line(s)
     box (0.00, 0.00) 317.48 × 480.61 main.fol:1:2 baselines 19.83..477.26
       box (0.00, 0.00) 317.48 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
         text (0.00, 19.83) SourceSerif4-Bold 16.00 w 317.48 41 glyph(s) "Projectile motion: outcomes and procedure"
-      box (0.00, 45.24) 317.48 × 255.87 main.fol:9:1 baselines 17.75..249.27
-        box (0.00, 0.00) 317.48 × 25.69 main.fol:9:1 baselines 17.75..17.75 keep penalty 10000
+      box (0.00, 45.24) 317.48 × 255.87 main.fol:15:1 baselines 17.75..249.27
+        box (0.00, 0.00) 317.48 × 25.69 main.fol:15:1 baselines 17.75..17.75 keep penalty 10000
           text (0.00, 17.75) SourceSerif4-Bold 14.00 w 10.58 2 glyph(s) "1\u{a0}"
           text (24.00, 17.75) SourceSerif4-Bold 14.00 w 124.26 17 glyph(s) "Learning outcomes"
-        box (0.00, 32.69) 317.48 × 20.21 main.fol:11:1 baselines 13.61..13.61
+        box (0.00, 32.69) 317.48 × 20.21 main.fol:17:1 baselines 13.61..13.61
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 201.45 47 glyph(s) "By the end of this topic you should be able to:"
-        box (0.00, 57.90) 317.48 × 197.97 main.fol:13:1 baselines 13.61..191.37
-          box (0.00, 0.00) 317.48 × 60.63 main.fol:13:1 baselines 13.61..54.03
-            box (18.00, 0.00) 299.48 × 60.63 main.fol:13:3 baselines 13.61..54.03
+        box (0.00, 57.90) 317.48 × 197.97 main.fol:19:1 baselines 13.61..191.37
+          box (0.00, 0.00) 317.48 × 60.63 main.fol:19:1 baselines 13.61..54.03
+            box (18.00, 0.00) 299.48 × 60.63 main.fol:19:3 baselines 13.61..54.03
               text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 299.48 67 glyph(s) "describe the motion of a projectile as two independent motions, one"
               text (0.00, 33.82) SourceSerif4-Regular 10.00 w 296.36 69 glyph(s) "horizontal at a constant velocity and one vertical with a constant ac"
               text (296.36, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
               text (0.00, 54.03) SourceSerif4-Regular 10.00 w 47.95 11 glyph(s) "celeration;"
-          box (0.00, 62.63) 317.48 × 87.84 main.fol:14:1 baselines 13.61..81.24
-            box (18.00, 0.00) 299.48 × 20.21 main.fol:14:3 baselines 13.61..13.61
+          box (0.00, 62.63) 317.48 × 87.84 main.fol:20:1 baselines 13.61..81.24
+            box (18.00, 0.00) 299.48 × 20.21 main.fol:20:3 baselines 13.61..13.61
               text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 251.18 58 glyph(s) "calculate the range of a projectile launched horizontally:"
-            box (18.00, 25.21) 299.48 × 62.63 main.fol:15:3 baselines 13.61..56.03
-              box (0.00, 0.00) 299.48 × 20.21 main.fol:15:3 baselines 13.61..13.61
-                box (18.00, 0.00) 281.48 × 20.21 main.fol:15:5 baselines 13.61..13.61
+            box (18.00, 25.21) 299.48 × 62.63 main.fol:21:3 baselines 13.61..56.03
+              box (0.00, 0.00) 299.48 × 20.21 main.fol:21:3 baselines 13.61..13.61
+                box (18.00, 0.00) 281.48 × 20.21 main.fol:21:5 baselines 13.61..13.61
                   text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 14.20 4 glyph(s) "(a)\u{a0}"
                   text (0.00, 13.61) SourceSerif4-Regular 10.00 w 232.73 55 glyph(s) "from the height it falls through and the time it takes;"
-              box (0.00, 22.21) 299.48 × 40.42 main.fol:16:3 baselines 13.61..33.82
-                box (18.00, 0.00) 281.48 × 40.42 main.fol:16:5 baselines 13.61..33.82
+              box (0.00, 22.21) 299.48 × 40.42 main.fol:22:3 baselines 13.61..33.82
+                box (18.00, 0.00) 281.48 × 40.42 main.fol:22:5 baselines 13.61..33.82
                   text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 14.77 4 glyph(s) "(b)\u{a0}"
                   text (0.00, 13.61) SourceSerif4-Regular 10.00 w 281.48 61 glyph(s) "from its speed when it leaves the edge, which does not change"
                   text (0.00, 33.82) SourceSerif4-Regular 10.00 w 42.25 12 glyph(s) "as it falls;"
-          box (0.00, 155.47) 317.48 × 20.29 main.fol:17:1 baselines 13.43..13.43
-            box (18.00, 0.00) 299.48 × 20.29 main.fol:17:3 baselines 13.43..13.43
+          box (0.00, 155.47) 317.48 × 20.29 main.fol:23:1 baselines 13.43..13.43
+            box (18.00, 0.00) 299.48 × 20.29 main.fol:23:3 baselines 13.43..13.43
               box (0.00, 3.07) 0.00 × 13.71 baselines 10.36..10.36
                 text (-18.00, 10.36) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "3.\u{a0}"
               text (119.97, 13.43) NewCMMath-Regular 10.00 w 4.69 1 glyph(s) "𝑠"
@@ -44,53 +44,80 @@ page 1 419.53 × 595.28, 18 line(s)
               text (149.55, 13.43) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "+"
               text (160.55, 6.66) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) "1"
               text (160.55, 20.29) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) "2"
-              shape (160.55, 10.73) M(0.00, 0.00) L(5.00, 0.00) L(5.00, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:17:15
+              shape (160.55, 10.73) M(0.00, 0.00) L(5.00, 0.00) L(5.00, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:23:15
               text (166.55, 13.43) NewCMMath-Regular 10.00 w 5.29 1 glyph(s) "𝑎"
               text (171.84, 13.43) NewCMMath-Regular 10.00 w 3.61 1 glyph(s) "𝑡"
               text (175.45, 9.80) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "2"
-          box (0.00, 177.76) 317.48 × 20.21 main.fol:18:1 baselines 13.61..13.61
-            box (18.00, 0.00) 299.48 × 20.21 main.fol:18:3 baselines 13.61..13.61
+          box (0.00, 177.76) 317.48 × 20.21 main.fol:24:1 baselines 13.61..13.61
+            box (18.00, 0.00) 299.48 × 20.21 main.fol:24:3 baselines 13.61..13.61
               text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "4.\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 204.14 46 glyph(s) "explain why air resistance shortens the range."
-      box (0.00, 317.91) 317.48 × 162.70 main.fol:20:1 baselines 17.75..159.35
-        box (0.00, 0.00) 317.48 × 25.69 main.fol:20:1 baselines 17.75..17.75 keep penalty 10000
+      box (0.00, 317.91) 317.48 × 162.70 main.fol:26:1 baselines 17.75..159.35
+        box (0.00, 0.00) 317.48 × 25.69 main.fol:26:1 baselines 17.75..17.75 keep penalty 10000
           text (0.00, 17.75) SourceSerif4-Bold 14.00 w 10.58 2 glyph(s) "2\u{a0}"
           text (24.00, 17.75) SourceSerif4-Bold 14.00 w 128.24 19 glyph(s) "Practical procedure"
-        box (0.00, 32.69) 317.48 × 62.63 main.fol:22:1 baselines 13.61..56.03
-          box (0.00, 0.00) 317.48 × 40.42 main.fol:22:1 baselines 13.61..33.82
-            box (15.00, 0.00) 302.48 × 40.42 main.fol:22:3 baselines 13.61..33.82
+        box (0.00, 32.69) 317.48 × 62.63 main.fol:28:1 baselines 13.61..56.03
+          box (0.00, 0.00) 317.48 × 40.42 main.fol:28:1 baselines 13.61..33.82
+            box (15.00, 0.00) 302.48 × 40.42 main.fol:28:3 baselines 13.61..33.82
               text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 302.48 71 glyph(s) "Set the ramp so that the ball leaves its end horizontally, and mark the"
               text (0.00, 33.82) SourceSerif4-Regular 10.00 w 226.28 50 glyph(s) "point on the floor below the end with a plumb line."
-          box (0.00, 42.42) 317.48 × 20.21 main.fol:23:1 baselines 13.61..13.61
-            box (15.00, 0.00) 302.48 × 20.21 main.fol:23:3 baselines 13.61..13.61
+          box (0.00, 42.42) 317.48 × 20.21 main.fol:29:1 baselines 13.61..13.61
+            box (15.00, 0.00) 302.48 × 20.21 main.fol:29:3 baselines 13.61..13.61
               text (-15.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
               text (0.00, 13.61) SourceSerif4-Regular 10.00 w 211.41 46 glyph(s) "Release the ball from the same mark each time."
-        box (0.00, 100.32) 317.48 × 40.42 main.fol:25:2 baselines 13.61..33.82
-          box (22.68, 0.00) 294.80 × 40.42 main.fol:25:7 baselines 13.61..33.82
+        box (0.00, 100.32) 317.48 × 40.42 main.fol:31:2 baselines 13.61..33.82
+          box (22.68, 0.00) 294.80 × 40.42 main.fol:31:7 baselines 13.61..33.82
             text (-22.68, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 88.24 19 glyph(s) "Measure the height "
-            box (88.24, 6.67) 5.76 × 7.05 main.fol:25:26
+            box (88.24, 6.67) 5.76 × 7.05 main.fol:31:26
               text (0.00, 6.94) NewCMMath-Regular 10.00 w 5.76 1 glyph(s) "ℎ"
             text (94.00, 13.61) SourceSerif4-Regular 10.00 w 200.80 45 glyph(s) " of the end of the ramp above the floor with a"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 181.87 43 glyph(s) "metre rule, reading the scale at eye level."
-        box (0.00, 145.74) 317.48 × 16.96 main.fol:26:2 baselines 13.61..13.61
-          box (22.68, 0.00) 294.80 × 16.96 main.fol:26:7 baselines 13.61..13.61
+        box (0.00, 145.74) 317.48 × 16.96 main.fol:32:2 baselines 13.61..13.61
+          box (22.68, 0.00) 294.80 × 16.96 main.fol:32:7 baselines 13.61..13.61
             text (-22.68, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 294.80 68 glyph(s) "Release the ball and mark where it lands on a sheet of carbon paper."
-page 2 419.53 × 595.28, 4 line(s)
-  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 10.36..75.99
-    box (0.00, 0.00) 317.48 × 79.34 main.fol:1:2 baselines 10.36..75.99
-      box (0.00, 0.00) 317.48 × 79.34 main.fol:20:1 baselines 10.36..75.99
-        box (0.00, 0.00) 317.48 × 16.96 main.fol:27:2 baselines 10.36..10.36
-          box (22.68, 0.00) 294.80 × 16.96 main.fol:27:7 baselines 10.36..10.36
+page 2 419.53 × 595.28, 11 line(s)
+  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 10.36..285.63
+    box (0.00, 0.00) 317.48 × 292.38 main.fol:1:2 baselines 10.36..285.63
+      box (0.00, 0.00) 317.48 × 82.59 main.fol:26:1 baselines 10.36..75.99
+        box (0.00, 0.00) 317.48 × 16.96 main.fol:33:2 baselines 10.36..10.36
+          box (22.68, 0.00) 294.80 × 16.96 main.fol:33:7 baselines 10.36..10.36
             text (-22.68, 10.36) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "3.\u{a0}"
             text (0.00, 10.36) SourceSerif4-Regular 10.00 w 189.68 40 glyph(s) "Repeat five times and find the mean range."
-        box (0.00, 21.96) 317.48 × 57.38 main.fol:29:2 baselines 13.61..54.03
-          box (0.00, 0.00) 317.48 × 57.38 main.fol:30:1 baselines 13.61..54.03
-            box (0.00, 0.00) 317.48 × 57.38 main.fol:30:1 baselines 13.61..54.03
-              box (4.00, 0.00) 313.48 × 57.38 main.fol:30:3 baselines 13.61..54.03
+        box (0.00, 21.96) 317.48 × 60.63 main.fol:35:2 baselines 13.61..54.03
+          box (0.00, 0.00) 317.48 × 60.63 main.fol:36:1 baselines 13.61..54.03
+            box (0.00, 0.00) 317.48 × 60.63 main.fol:36:1 baselines 13.61..54.03
+              box (4.00, 0.00) 313.48 × 60.63 main.fol:36:3 baselines 13.61..54.03
                 text (-4.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
                 text (6.33, 13.61) SourceSerif4-Regular 10.00 w 307.15 69 glyph(s) "A narrow gutter: the number is wider than it, so the text of the first"
                 text (0.00, 33.82) SourceSerif4-Regular 10.00 w 313.48 71 glyph(s) "line follows the number and its space, while the wrapped lines start at"
                 text (0.00, 54.03) SourceSerif4-Regular 10.00 w 71.64 17 glyph(s) "the gutter’s end."
+      box (0.00, 99.39) 317.48 × 192.99 main.fol:39:1 baselines 17.75..186.24
+        box (0.00, 0.00) 317.48 × 25.69 main.fol:39:1 baselines 17.75..17.75 keep penalty 10000
+          text (0.00, 17.75) SourceSerif4-Bold 14.00 w 10.58 2 glyph(s) "3\u{a0}"
+          text (24.00, 17.75) SourceSerif4-Bold 14.00 w 60.98 9 glyph(s) "Exercises"
+        box (0.00, 35.69) 317.48 × 98.98 main.fol:41:2 baselines 15.68..88.98
+          box (28.35, 0.00) 289.13 × 22.95 main.fol:42:1 baselines 15.68..15.68
+            text (-28.35, 15.68) SourceSerif4-Bold 12.00 w 9.07 2 glyph(s) fill #1f5fa8ff "1\u{a0}"
+            text (0.00, 15.68) SourceSerif4-Regular 10.00 w 201.45 47 glyph(s) "A ball rolls off a bench 0.80 m high at 2.0 m/s."
+          box (28.35, 27.95) 289.13 × 42.42 main.fol:44:1 baselines 13.61..35.82
+            box (0.00, 0.00) 289.13 × 20.21 main.fol:44:1 baselines 13.61..13.61
+              box (18.00, 0.00) 271.13 × 20.21 main.fol:44:3 baselines 13.61..13.61
+                text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 174.53 41 glyph(s) "Find the time it takes to reach the floor."
+            box (0.00, 22.21) 289.13 × 20.21 main.fol:45:1 baselines 13.61..13.61
+              box (18.00, 0.00) 271.13 × 20.21 main.fol:45:3 baselines 13.61..13.61
+                text (-18.00, 13.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 165.91 37 glyph(s) "Find how far from the bench it lands."
+          box (28.35, 75.37) 289.13 × 23.61 main.fol:41:2 baselines 13.61..13.61
+            shape (0.00, 0.00) M(0.00, 23.41) L(289.13, 23.41) stroke #000000ff 0.40 Butt Miter main.fol:41:2
+            text (147.44, 13.61) SourceSerif4-Bold 10.00 w 141.69 32 glyph(s) "(Total for Exercise 1 = 5 marks)"
+        box (0.00, 144.68) 317.48 × 48.31 main.fol:47:2 baselines 15.68..41.56
+          box (28.35, 0.00) 289.13 × 22.95 main.fol:47:21 baselines 15.68..15.68
+            text (-28.35, 15.68) SourceSerif4-Bold 12.00 w 9.07 2 glyph(s) fill #1f5fa8ff "2\u{a0}"
+            text (0.00, 15.68) SourceSerif4-Regular 10.00 w 276.67 62 glyph(s) "Say what changes when the ball leaves the bench twice as fast."
+          box (28.35, 27.95) 289.13 × 20.36 main.fol:47:2 baselines 13.61..13.61
+            shape (0.00, 0.00) M(0.00, 20.16) L(289.13, 20.16) stroke #000000ff 0.40 Butt Miter main.fol:47:2
+            text (147.44, 13.61) SourceSerif4-Bold 10.00 w 141.69 32 glyph(s) "(Total for Exercise 2 = 2 marks)"

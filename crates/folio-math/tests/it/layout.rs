@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use folio_component::{Abs, Color, FontId, FragmentItem, Paint};
-use folio_math::layout::{MathFont, MathOptions, inline_chunks, layout_display, layout_inline};
+use folio_math::layout::{
+    MathFont, MathOptions, VectorStyle, inline_chunks, layout_display, layout_inline,
+};
 use folio_math::tex;
 use folio_syntax::Span;
 
@@ -23,15 +25,35 @@ fn options(font: MathFont) -> MathOptions {
         size: Abs::pt(10.0),
         fill: Paint::Solid(Color::BLACK),
         leading: Abs::pt(5.0),
-        vector: folio_math::layout::VectorStyle::default(),
+        vector: VectorStyle::default(),
         number: folio_math::NumberFormat::POINT,
         display_style: false,
         limits_beside: false,
+        bold: false,
     }
 }
 
 fn formula(src: &str) -> folio_math::Formula {
     tex::parse(src, Span::detached(), 64).unwrap()
+}
+
+/// An accent the font lacks is recorded as any sign it lacks is, so that a
+/// warning names it and a bold face that lacks it is not used (#2056).
+#[test]
+fn an_accent_the_font_lacks_is_missing() {
+    let missing = |file: &str| {
+        let formula = formula(r"\vec{F}");
+        let options = MathOptions {
+            vector: VectorStyle::Arrow,
+            ..options(font(file))
+        };
+        let laid = layout_inline(&formula, &options, &|_| {
+            folio_component::SourceRef::DETACHED
+        });
+        laid.missing.iter().any(|glyph| glyph.text == "\u{20d7}")
+    };
+    assert!(!missing("NewCMMath-Regular.otf"));
+    assert!(missing("SourceSerif4-Regular.otf"));
 }
 
 #[test]
