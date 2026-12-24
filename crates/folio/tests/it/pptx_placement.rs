@@ -1104,8 +1104,9 @@ fn text_of_a_font_lower_than_powerpoints_line_stands_on_layouts_baseline() {
     // Its lines are 24pt apart, less than PowerPoint's 28.8pt.
     let line = 28.8 * spacing(&world, shape(&slide, "Above"), "Above");
     close(line, 24.0);
+    // Such lines keep what single spacing has below the baseline.
     close(
-        first_top(&slide, "Above") + 0.75 * line,
+        first_top(&slide, "Above") + line - 0.1904 * 28.8,
         baseline(&world, "Above"),
     );
 }
@@ -2757,15 +2758,30 @@ fn shrunk_later_parts_of_a_split_slide_start_as_high_as_the_first() {
 /// or less above its first line in PowerPoint (#2010).
 #[test]
 fn a_later_part_starts_as_high_whatever_its_line_spacing() {
-    let styles = "doc { leading: 8pt; }\nslide { slide-overflow: split; slide-fit-margin: 0%; }\n\
+    let styles = "doc { font: \"STIX Two Text\", \"STIX Two Math\"; leading: 8pt; }\n\
+                  slide { slide-overflow: split; slide-fit-margin: 0%; }\n\
                   card { leading: 1pt; }\n";
-    let lines = ["One"; 9].join("\\\n  ");
-    let text = format!("  = Title\n\n  {lines}\n\n  #card[Two\\\n  Three]\n");
-    let world = world(styles, &text);
-    let slides = slides(&world);
-    assert_eq!(slides.len(), 2);
-    let first = shrunk_baseline(&world, &slides[0], "One");
-    let later = shrunk_baseline(&world, &slides[1], "Two");
-    assert_eq!((first.1, later.1), (11.0, 11.0));
-    close(first.0, later.0);
+    let later = |count: usize, body: &str| {
+        let lines = vec!["One"; count].join("\\\n  ");
+        let text = format!("  = Title\n\n  {lines}\n\n  {body}\n");
+        let world = world(styles, &text);
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 2);
+        let (first, size) = shrunk_baseline(&world, &slides[0], "One");
+        assert_eq!(size, 11.0);
+        let body = shape(&slides[1], "Two");
+        assert!(!body.contains("fontScale"), "{body}");
+        (first, stretch(body)[0] + 3.6, spacing(&world, body, "Two"))
+    };
+    // Lines closer than single ones keep what the font has below its
+    // baseline in one, 0.19 of it in this font.
+    let below = 0.1904 * 13.2;
+    let (first, top, line) = later(11, "#card[Two\\\n  Three]");
+    assert!((0.8..1.0).contains(&line), "{line}");
+    close(top + 13.2 * line - below, first);
+    // A line with a fraction reaches 1.1 times the font size above its
+    // baseline.
+    let (first, top, line) = later(12, "Two $frac(s, t)$\n\n  Three\\\n  Four");
+    assert_eq!(line, 1.0);
+    close(top + 1.1 * 11.0, first);
 }

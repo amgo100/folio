@@ -1623,6 +1623,21 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 if on_template || (tall && !wraps) {
                     set.percent = SINGLE;
                 }
+                // Cambria Math sets the parts of a fraction further apart.
+                let formulas = collected.paragraphs.get(*index)?.objects.iter();
+                let mut formulas = formulas
+                    .filter_map(|o| collected.maths.get(o.math.as_ref()?.formula))
+                    .map(|math| &math.formula);
+                if !on_template
+                    && tall
+                    && !wraps
+                    && texts().next().is_some()
+                    && formulas.any(folio_ooxml::omml::has_fraction)
+                {
+                    let single = set.first.single(set.scale).1;
+                    let reach = FRACTION * set.first.size / set.scale;
+                    set.grown = (reach - set.raised - single).max(0.0);
+                }
                 // The lines of a block of several paragraphs are not known
                 // by its first.
                 let paragraphs = block.children.iter();
@@ -4036,6 +4051,11 @@ struct LineSet {
     /// its text's descent its last, for a tall object in it, in points.
     raised: f64,
     lowered: f64,
+    /// How far below its text's descent its first line reaches, in points.
+    hangs: f64,
+    /// How much higher than `raised` PowerPoint's first line reaches above its
+    /// baseline for a fraction in it, in points.
+    grown: f64,
     /// The widths of its lines, from one forced break to the next.
     stretches: Vec<Vec<f64>>,
     /// The words of its text, how wide its lines may be, and how much wider
@@ -4124,6 +4144,11 @@ impl Whole {
 /// PowerPoint's line grows for it, whose fractions stand taller than layout's.
 const TALL: f64 = 1.0;
 
+/// How far above its baseline a line of single spacing reaches in PowerPoint
+/// for a stacked fraction in it, as a share of the font size (measured,
+/// `tests/office/README.md`).
+const FRACTION: f64 = 1.1;
+
 /// Whether a paragraph set at `size` holds a formula that PowerPoint's line
 /// grows for, or is formulas alone, with no text to measure its line by. A
 /// picture stands beside the text, not in its line.
@@ -4198,6 +4223,20 @@ impl TextLine {
     fn spaced(&self, scale: f64, percent: u32) -> f64 {
         self.single(scale).0 * percent_share(percent)
     }
+
+    /// The share of a line, `tall` at `percent` of single spacing, below its
+    /// baseline: a quarter, but lines closer than single ones are cut above
+    /// their text and keep what single spacing has below it (measured,
+    /// `tests/office/README.md`), with a formula that hangs `depth` below the
+    /// text.
+    fn below(&self, scale: f64, percent: u32, tall: f64, depth: f64) -> f64 {
+        let quarter = tall * (1.0 - EXACT_DROP);
+        let (single, drop) = self.single(scale);
+        match percent <= SINGLE {
+            true => (single - drop + depth).clamp(0.0, tall.max(0.0)),
+            false => quarter,
+        }
+    }
 }
 
 /// The share of an exact line spacing above the baseline in PowerPoint, in
@@ -4268,6 +4307,8 @@ impl LineSet {
             heights: Vec::new(),
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
+            hangs: 0.0,
+            grown: 0.0,
             stretches: Vec::new(),
             pieces: Vec::new(),
             slot: 0.0,
@@ -4293,7 +4334,7 @@ impl LineSet {
                 _ => on(line).filter(|t| t.height() > 0.0).unwrap_or(self.rest),
             };
             let above = match i {
-                0 => self.raised,
+                0 => self.raised + self.grown,
                 _ => (line.ascent.to_pt() - text.ascent).max(0.0),
             };
             let below = match i + 1 == lines.len() {
@@ -4304,6 +4345,10 @@ impl LineSet {
             text.spaced(self.scale, self.percent) + (above + below) * times
         };
         self.heights = lines.iter().enumerate().map(height).collect();
+        self.hangs = match lines {
+            [first, _, ..] => (first.descent.to_pt() - self.first.descent).max(0.0),
+            _ => self.lowered,
+        };
     }
 
     /// How many lines PowerPoint breaks the text into at `font` times its
@@ -4384,10 +4429,12 @@ impl LineSet {
     /// [`Self::blank`] where PowerPoint shrinks the text.
     fn shrunk_blank(&self, shrunk: Shrink) -> i64 {
         let font = self.shrunk_font(shrunk);
-        let Some((drop, _)) = self.of_lines(1) else {
+        let Some(tall) = self.heights.first().filter(|_| self.percent != SINGLE) else {
             return (self.blank() as f64 * font) as i64;
         };
-        let drop = drop * font * line_share(shrunk.line_reduction, self.percent);
+        let tall = tall * line_share(shrunk.line_reduction, self.percent);
+        let percent = self.percent.saturating_sub(shrunk.line_reduction);
+        let drop = (tall - self.first.below(self.scale, percent, tall, self.hangs)) * font;
         emu(Abs::pt(drop - (self.first.ascent + self.raised) * font)).max(0)
     }
 
@@ -4417,6 +4464,8 @@ impl LineSet {
             &mut self.size,
             &mut self.raised,
             &mut self.lowered,
+            &mut self.hangs,
+            &mut self.grown,
         ] {
             *v *= share;
         }
@@ -4443,7 +4492,10 @@ impl LineSet {
     fn lower(&self) -> i64 {
         match self.of_lines(1) {
             Some((drop, _)) => emu(Abs::pt(self.first.ascent + self.raised - drop)),
-            None => emu(Abs::pt(self.first.ascent - self.first.single(self.scale).1)),
+            None => {
+                let drop = self.first.single(self.scale).1 + self.grown;
+                emu(Abs::pt(self.first.ascent - drop))
+            }
         }
     }
 
@@ -4455,7 +4507,10 @@ impl LineSet {
         let rest = self.rest.spaced(self.scale, self.percent);
         let more = (count.saturating_sub(self.heights.len()) + self.more) as f64 * rest;
         let lines = self.heights.iter().take(count.max(1)).sum::<f64>();
-        Some((first * EXACT_DROP, lines + more))
+        let below = self
+            .first
+            .below(self.scale, self.percent, *first, self.hangs);
+        Some((first - below, lines + more))
     }
 
     /// How far above its text's ascent PowerPoint's first line starts, in EMU
@@ -4480,9 +4535,8 @@ impl LineSet {
                 0 | 1 => self.first,
                 _ => self.rest,
             };
-            return emu(Abs::pt(
-                last * (1.0 - EXACT_DROP) - text.descent - self.lowered,
-            ));
+            let below = text.below(self.scale, self.percent, *last, self.lowered);
+            return emu(Abs::pt(below - text.descent - self.lowered));
         }
         let last = match self.baselines.len() {
             0 | 1 => self.first,
@@ -4792,7 +4846,7 @@ impl Measured<'_> {
             }
         };
         let taller = (first.reach - evenly).max(0) + points(set.lowered);
-        let top = first.baseline - points(set.raised + drop);
+        let top = first.baseline - points(set.raised + drop + set.grown);
         let foot = first.baseline + points(single - drop + more as f64 * after) + taller;
         Some((first.page, top, foot))
     }
