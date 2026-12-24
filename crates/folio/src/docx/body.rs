@@ -2591,7 +2591,10 @@ impl<'a> Cx<'a> {
             above,
             below,
             past: past.unwrap_or_default(),
-            high: past.is_some(),
+            lift: match split {
+                true if past.is_none() => None,
+                _ => folio_ooxml::omml::lift(formula),
+            },
             array: !split && lines > 1,
             aligned: folio_ooxml::omml::aligned(formula),
             // Only lines of text alone are known to stand as far apart in

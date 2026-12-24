@@ -360,6 +360,29 @@ fn word_sets_a_formula_that_starts_a_cell_as_high() {
 }
 
 #[test]
+fn word_cuts_nothing_off_a_high_formula_that_starts_a_cell() {
+    let style = "cell { padding: 8pt; }";
+    let read = |math: &str| {
+        let text = format!("#grid(column-tracks: (1fr,))[\n#cell[$ {math} $]\n]\n");
+        let (document, styles) = word(style, &text);
+        let line = twips(&document, &styles, ">1=</m:t>", "line");
+        let top = document.split("<w:top w:w=\"").nth(1).unwrap();
+        let top: u32 = top[..top.find('"').unwrap()].parse().unwrap();
+        (line, top)
+    };
+    // A fraction goes up 0.13em in its line, by 0.44 of what that loses, and
+    // the margin gives the rest of the 0.24em it reaches further.
+    let (line, top) = read("1 = frac(s, t)");
+    let up = 0.44 * 11.72 * (1.0 - f64::from(line) / 240.0);
+    assert!((up - 1.3).abs() < 0.1, "{up}");
+    assert!((i64::from(top) - (160 - 22)).abs() <= 1, "{top}");
+    // Its line would not move a sum, so the margin gives all.
+    let (line, top) = read("1 = sum_(i = 2)^n i");
+    assert_eq!(line, 240);
+    assert!((i64::from(top) - (160 - 91)).abs() <= 1, "{top}");
+}
+
+#[test]
 fn word_sets_a_formula_below_a_table_as_high() {
     let text = "#grid(column-tracks: (1fr,))[\n#cell[Text]\n]\n\n$ 1 $\n\nAfter.\n";
     let style = "cell { padding: 8pt; } math { space-before: 15pt; }";

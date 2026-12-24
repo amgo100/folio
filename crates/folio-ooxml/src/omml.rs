@@ -199,35 +199,24 @@ pub fn tall(formula: &Formula) -> bool {
     lines.len() > 1 || lines.iter().any(|line| high(&line.row))
 }
 
-/// How much further a display formula reaches above its first baseline and
-/// below its last in Word than in Folio, as shares of its font size, by the
-/// highest thing in those lines: Word's math font is always its own, and sets
-/// the limits of a sum and the bar of a root further out, but its integrals
-/// and the brackets of a matrix less far. `None` where all its lines are of
-/// text's height. Measured in Word (#1941), a stacked fraction's as the mean of
-/// low and high ones, and a matrix's and cases' with two rows of text's height;
-/// the rest are taken to reach as fractions do.
-pub fn past(formula: &Formula) -> Option<(f64, f64)> {
-    const LIMITS: (f64, f64) = (0.455, 0.2);
-    const FRACTION: (f64, f64) = (0.24, 0.02);
-    const ROOT: (f64, f64) = (0.125, 0.075);
-    const TALL_ROOT: (f64, f64) = (0.29, 0.235);
-    const INTEGRAL: (f64, f64) = (0.0, 0.0);
-    const ROWS: (f64, f64) = (-0.15, -0.25);
-    /// What makes a line higher than text, from the least that counts.
-    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-    enum High {
-        /// A root of what is of text's height.
-        Root,
-        Stacked,
-        /// A matrix or cases, in rows of text's height.
-        Rows,
-        Integral,
-        /// A root of anything higher.
-        TallRoot,
-        /// A sum, with whether it has a limit below.
-        Sum(bool),
-    }
+/// What makes a line higher than text, from the least that counts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum High {
+    /// A root of what is of text's height.
+    Root,
+    Stacked,
+    /// A matrix or cases, in rows of text's height.
+    Rows,
+    Integral,
+    /// A root of anything higher.
+    TallRoot,
+    /// A sum, with whether it has a limit below.
+    Sum(bool),
+}
+
+/// The highest thing in each of a formula's lines, `None` in one of text's
+/// height.
+fn highest(formula: &Formula) -> Vec<Option<High>> {
     fn of(row: &Row) -> Option<High> {
         row.nodes().iter().filter_map(node).max()
     }
@@ -267,7 +256,51 @@ pub fn past(formula: &Formula) -> Option<(f64, f64)> {
             _ => node.rows().into_iter().filter_map(of).max(),
         }
     }
-    let lines: Vec<_> = (formula.lines().iter()).map(|line| of(&line.row)).collect();
+    (formula.lines().iter()).map(|line| of(&line.row)).collect()
+}
+
+/// How a display formula goes up in its line in Word where that is a multiple
+/// below single spacing, by the highest thing in it: the share it goes up by
+/// of what the multiple takes off the line, and how far it can, as a share of
+/// its font size, before a table's cell that it starts cuts off its top; at a
+/// page's top nothing is cut off. `None` for one line of text's height, which
+/// goes up most and as far as Word's line reaches further than Folio's
+/// without a cut. A sum with its limits does not go up. Measured in Word
+/// (#1993); what is not is taken to go up as fractions do.
+pub fn lift(formula: &Formula) -> Option<(f64, f64)> {
+    let lines = highest(formula);
+    let high = lines.iter().copied().flatten().max();
+    // Several lines are one array, which goes up as a fraction does.
+    if high.is_none() && lines.len() < 2 {
+        return None;
+    }
+    Some(match high {
+        Some(High::Sum(_)) => (0.0, 0.0),
+        Some(High::Integral) => (0.18, 0.13),
+        Some(High::TallRoot) => (0.3, 0.2),
+        Some(High::Root) if lines.len() < 2 => (0.77, 0.2),
+        // As far as its first line of text reaches.
+        None => (0.44, f64::INFINITY),
+        Some(High::Root | High::Rows | High::Stacked) => (0.44, 0.13),
+    })
+}
+
+/// How much further a display formula reaches above its first baseline and
+/// below its last in Word than in Folio, as shares of its font size, by the
+/// highest thing in those lines: Word's math font is always its own, and sets
+/// the limits of a sum and the bar of a root further out, but its integrals
+/// and the brackets of a matrix less far. `None` where all its lines are of
+/// text's height. Measured in Word (#1941), a stacked fraction's as the mean of
+/// low and high ones, and a matrix's and cases' with two rows of text's height;
+/// the rest are taken to reach as fractions do.
+pub fn past(formula: &Formula) -> Option<(f64, f64)> {
+    const LIMITS: (f64, f64) = (0.455, 0.2);
+    const FRACTION: (f64, f64) = (0.24, 0.02);
+    const ROOT: (f64, f64) = (0.125, 0.075);
+    const TALL_ROOT: (f64, f64) = (0.29, 0.235);
+    const INTEGRAL: (f64, f64) = (0.0, 0.0);
+    const ROWS: (f64, f64) = (-0.15, -0.25);
+    let lines = highest(formula);
     if lines.iter().all(Option::is_none) {
         return None;
     }

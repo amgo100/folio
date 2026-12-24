@@ -399,3 +399,17 @@ fn how_far_a_formula_reaches_goes_by_its_first_and_last_line() {
     assert_eq!(past(r"a \\ \sum_{k=1}^n k"), Some((0.0, sum.1)));
     assert_eq!(past(r"\sum_{k=1}^n k \\ a"), Some((sum.0, 0.0)));
 }
+
+#[test]
+fn a_formula_goes_up_in_its_line_by_its_kind() {
+    let lift = |latex: &str| omml::lift(&math(latex).formula);
+    assert_eq!(lift("x = c"), None);
+    let (fraction, room) = lift(r"\frac{a}{b}").unwrap();
+    let (root, further) = lift(r"\sqrt{x}").unwrap();
+    assert!(root > fraction && further > room);
+    // Lines of text are one array, which no cell cuts off.
+    assert_eq!(lift(r"a \\ b"), Some((fraction, f64::INFINITY)));
+    // A sum stays where it is, whatever stands beside it.
+    assert_eq!(lift(r"\sum_{k=1}^n k"), Some((0.0, 0.0)));
+    assert_eq!(lift(r"\frac{a}{b} \\ \sum_{k=1}^n k"), Some((0.0, 0.0)));
+}

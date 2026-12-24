@@ -1109,8 +1109,11 @@ pub(super) struct FormulaLine {
     /// The height of a line of Word's math font, in twentieths of a point.
     line: u32,
     /// How much of what a multiple below single spacing takes off its line it
-    /// goes up by, in hundredths ([`RAISED`], [`RAISED_TALL`]).
+    /// goes up by, in hundredths ([`folio_ooxml::omml::lift`]).
     raised: u32,
+    /// How far up it can go at the top of a table's cell without a cut, in
+    /// twentieths of a point.
+    room: u32,
 }
 
 /// One side of a display that another one stands next to, in twentieths of
@@ -1161,11 +1164,9 @@ const ARRAY_REACH: (f64, f64) = (0.83, 0.0);
 const UNALIGNED_REACH: (f64, f64) = (0.75, 0.0);
 
 /// By how much of what a multiple below single spacing takes off the line of a
-/// display formula Word sets the formula higher (measured, #1993): one of
-/// text's height, and one higher than that or of several lines, in hundredths.
-/// The rest comes off below it.
+/// display formula of text's height Word sets the formula higher, in
+/// hundredths (measured, #1993). The rest comes off below it.
 const RAISED: u32 = 79;
-const RAISED_TALL: u32 = 44;
 
 /// The least multiple of single spacing a formula's line takes, in 240ths.
 const LEAST_MULTIPLE: u32 = 12;
@@ -1178,8 +1179,9 @@ pub(super) struct Reach {
     pub(super) below: Abs,
     /// How much further in Word ([`folio_ooxml::omml::past`]).
     pub(super) past: (f64, f64),
-    /// Whether one of its lines is higher than text.
-    pub(super) high: bool,
+    /// How it goes up in its line, where not as text does
+    /// ([`folio_ooxml::omml::lift`]).
+    pub(super) lift: Option<(f64, f64)>,
     /// Whether Word sets its lines as one array.
     pub(super) array: bool,
     /// Whether they align.
@@ -1238,6 +1240,7 @@ impl FormulaLine {
             Some(Value::Length(leading)) => twips((*leading).max(Abs::zero())),
             _ => 0,
         };
+        let lift = reach.and_then(|reach| reach.lift);
         Self {
             above,
             leading,
@@ -1245,10 +1248,8 @@ impl FormulaLine {
             more,
             in_row,
             line: twips(size * (FORMULA_REACH.0 + FORMULA_REACH.1)),
-            raised: match reach {
-                Some(reach) if !reach.array && !reach.high => RAISED,
-                _ => RAISED_TALL,
-            },
+            raised: lift.map_or(RAISED, |(share, _)| (share * 100.0).round() as u32),
+            room: lift.map_or(u32::MAX, |(_, room)| (size.to_pt() * room * 20.0) as u32),
         }
     }
 
@@ -1262,6 +1263,9 @@ impl FormulaLine {
     /// can, and what of the line that takes off comes off below it, in
     /// twentieths of a point.
     fn raise(self, up: u32) -> (LineHeight, u32) {
+        if self.raised == 0 || up == 0 {
+            return (LineHeight::Multiple(240), 0);
+        }
         let line = f64::from(self.line.max(1));
         let raised = f64::from(self.raised) / 100.0;
         let off = f64::from(up) / raised;
@@ -1297,6 +1301,9 @@ pub(super) struct Placed {
     /// How much more room Word leaves below it than Folio, where it is a
     /// formula and no frame of its own holds it.
     pub(super) past: u32,
+    /// How much more room Word leaves above it than Folio that it cannot go
+    /// up by in its line at a cell's top, where it is one.
+    pub(super) over: u32,
 }
 
 /// The frame a paragraph is written in: of its innermost framed block, as
@@ -2469,7 +2476,9 @@ fn above_formulas(
 /// table's cell or of a page that a break starts, or below a table, as high as Folio does
 /// (#1993). Word's line of one reaches further above it than Folio's, which
 /// the space above others makes up for: here its own space before does, and
-/// past that a multiple of single spacing, whose line is lower. What either
+/// past that a multiple of single spacing, whose line is lower, as far as a
+/// cell, whose top margin gives the rest ([`Placed::over`]), cuts nothing off
+/// ([`folio_ooxml::omml::lift`]). What either
 /// takes below the formula goes to the space there. Word also sets a formula
 /// lower by twice its space before, but at a page's top, and what follows it
 /// by once, so a formula that keeps one, as below a table, has half of it.
@@ -2519,11 +2528,14 @@ fn first_formulas(
             Some(_) => held.is_none(),
             None => flow.cell != 0 && !follows(paragraphs, i),
         };
-        let wanted = own - if leads { line.past() } else { 0 };
+        let past = line.past() - used.held as i32;
+        let wanted = own - if leads { past } else { 0 };
         let wanted = match wanted.unsigned_abs() < LEAST_CHANGE {
             true => 0,
             false => wanted,
         };
+        // A cell cuts off what goes up further, but no page's top does.
+        let room = if flow.cell == 0 { u32::MAX } else { line.room };
         let mut more = 0;
         let before = match wanted {
             0.. if starts[i] => wanted,
@@ -2532,7 +2544,7 @@ fn first_formulas(
                 wanted / 2
             }
             _ => {
-                let (multiple, below) = line.raise(wanted.unsigned_abs());
+                let (multiple, below) = line.raise(wanted.unsigned_abs().min(room));
                 signatures[i].paragraph.line = Some(multiple);
                 more = below as i32;
                 0
@@ -3241,6 +3253,10 @@ struct ParagraphUse {
     /// paragraph of a cell beside one with less room above its text, in
     /// twentieths of a point (D-1780-1).
     lowered: u32,
+    /// How much of the room Word leaves above it, as a formula that starts a
+    /// cell, the cell's top margin makes up for, in twentieths of a point
+    /// (D-1993-1).
+    held: u32,
     /// Whether its first line and its last hold a formula or a picture that
     /// makes them higher than its text does, where one of its lines does.
     high: Option<(bool, bool)>,
@@ -3426,6 +3442,7 @@ impl Styles {
             table: false,
             numbered: None,
             lowered: 0,
+            held: 0,
             high: None,
             shared: false,
         });
@@ -3445,6 +3462,13 @@ impl Styles {
             past: match flow.lines {
                 Lines::Formula(line) if plain && line.more.1 >= LEAST_CHANGE as i32 => {
                     line.more.1.unsigned_abs()
+                }
+                _ => 0,
+            },
+            over: match flow.lines {
+                Lines::Formula(line) if plain => {
+                    let past = line.past().max(0).unsigned_abs();
+                    past.saturating_sub(line.room)
                 }
                 _ => 0,
             },
@@ -3477,6 +3501,14 @@ impl Styles {
     pub(super) fn lower(&mut self, id: &str, by: u32) {
         if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
             used.lowered = by;
+        }
+    }
+
+    /// Notes that the top margin of its cell makes up for `by` of the room
+    /// Word leaves above the formula noted under `id`.
+    pub(super) fn hold(&mut self, id: &str, by: u32) {
+        if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
+            used.held = by;
         }
     }
 
