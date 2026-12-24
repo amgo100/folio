@@ -741,7 +741,7 @@ fn a_header_s_drawings_are_pictures_in_its_line() {
 
 /// A header widened over the margin column reaches past the text by a
 /// negative indent on the column's side, on the other side on left-hand
-/// pages, with its tabs between its own edges; one on a page without a
+/// pages, with tab stops at its own middle and end; one on a page without a
 /// column is as wide as the text (D-2051-2).
 #[test]
 fn a_widened_header_reaches_past_the_text() {
@@ -770,7 +770,19 @@ fn a_widened_header_reaches_past_the_text() {
     let (text, style) = header(&one, "default");
     assert!(style.contains("w:right=\"-2551\""), "{style}");
     assert!(!style.contains("w:left=\"-"), "{style}");
-    assert_eq!(text.matches("w:relativeTo=\"indent\"").count(), 2, "{text}");
+    // Nothing in the middle, so one stop, 45 mm past the text's own end.
+    assert_eq!(text.matches("<w:tab/>").count(), 1, "{text}");
+    assert_eq!(text.matches("<w:tab w:val=\"right\"").count(), 1, "{text}");
+    assert!(!text.contains("w:ptab"), "{text}");
+    let middle = format!("{one}page header center {{ content: \"Unit 4\"; }}\n");
+    let (text, _) = header(&middle, "default");
+    assert_eq!(text.matches("<w:tab/>").count(), 2, "{text}");
+    let stop = |kind: &str| -> i32 {
+        let at = format!("<w:tab w:val=\"{kind}\" w:pos=\"");
+        let own = text.split(&at).nth(1).unwrap();
+        own[..own.find('"').unwrap()].parse().unwrap()
+    };
+    assert!((stop("center") * 2 - stop("right")).abs() <= 1, "{text}");
 
     let two = format!("page {{ sides: two; {column} }}\n{widened}");
     let (_, style) = header(&two, "default");
@@ -781,7 +793,10 @@ fn a_widened_header_reaches_past_the_text() {
 
     let (text, style) = header(widened, "default");
     assert!(!style.contains("=\"-"), "{style}");
-    assert!(!text.contains("\"indent\""), "{text}");
+    assert!(
+        text.contains("w:ptab") && !text.contains("<w:tab"),
+        "{text}"
+    );
 
     // A first page that only widens its header has one of its own.
     let first = format!(
@@ -790,6 +805,28 @@ fn a_widened_header_reaches_past_the_text() {
     );
     let (_, style) = header(&first, "first");
     assert!(style.contains("w:right=\"-2551\""), "{style}");
+    // So has one whose page has no column to reach over.
+    let bare = format!("{one}page:first {{ margin-column: none; }}\n");
+    let (_, style) = header(&bare, "first");
+    assert!(!style.contains("w:right=\"-2"), "{style}");
+}
+
+/// A header with a drawing taller than its text starts higher, so that it
+/// ends above the text where the margin holds it (D-2058-2).
+#[test]
+fn a_header_with_a_tall_drawing_starts_higher() {
+    let distance = |content: &str| -> u32 {
+        let style =
+            format!("page {{ margin-top: 25mm; }}\npage header {{ content: {content}; }}\n");
+        let (parts, _) = compile(&world(&style, BODY));
+        let document = part(&parts, "word/document.xml");
+        let own = document.split("w:header=\"").nth(1).unwrap();
+        own[..own.find('"').unwrap()].parse().unwrap()
+    };
+    let tall = distance("shape(circle((0, 0), 2.5)) \" Physics\"");
+    assert!(tall < distance("\"Physics\""));
+    // The margin is 1,417 twentieths of a point, the circle 5em of 11pt.
+    assert!(tall + 1_100 <= 1_417, "{tall}");
 }
 
 /// A first page whose header differs only in an item has a header of its

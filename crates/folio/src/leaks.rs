@@ -435,12 +435,13 @@ fn check_deck(
             shown_drawing(&shape.drawing, &unhidden, false, found);
         }
     }
-    // And the backdrops of slides that draw their own (#1638).
+    // And the backdrops of slides that draw their own (#1638), and the
+    // drawings of their headers and footers (D-2058-2).
     for shape in made
         .deck
         .slides
         .iter()
-        .flat_map(|s| s.backdrop.iter().flatten())
+        .flat_map(|s| (s.backdrop.iter().flatten()).chain(&s.furniture_drawings))
     {
         shown_drawing(&shape.drawing, &unhidden, false, found);
     }

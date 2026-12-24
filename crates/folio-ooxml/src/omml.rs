@@ -119,7 +119,7 @@ impl RunSize {
 }
 
 /// A tab to a place of the text's width, whatever the paragraph's tab
-/// stops: Word's `w:ptab`
+/// stops, Word's `w:ptab`, or to the paragraph's next stop
 /// ([`Inline::PositionTab`](crate::docx::Inline::PositionTab)). A DOCX
 /// numbered display is not set by them: a formula that shares its
 /// paragraph with tabs and text is inline in Word, so its number goes
@@ -130,29 +130,29 @@ pub enum PositionTab {
     Center,
     /// To the end of the text's width: what follows ends there.
     End,
-    /// To the middle of the paragraph's own width, between its indents,
-    /// which may reach past the text (D-2051-1).
-    OwnCenter,
-    /// To the end of the paragraph's own width.
-    OwnEnd,
+    /// To the paragraph's next tab stop, which may stand past the text's
+    /// width: Word ends a `w:ptab` at the margin even where the paragraph
+    /// reaches past it (D-2051-2).
+    Stop,
 }
 
 impl PositionTab {
     /// Writes the tab, in a run of its own.
     pub(crate) fn write(self, w: &mut XmlWriter) {
-        let alignment = match self {
-            Self::Center | Self::OwnCenter => "center",
-            Self::End | Self::OwnEnd => "right",
-        };
-        let relative = match self {
-            Self::Center | Self::End => "margin",
-            Self::OwnCenter | Self::OwnEnd => "indent",
-        };
         w.start("w:r", &[]);
+        let alignment = match self {
+            Self::Center => "center",
+            Self::End => "right",
+            Self::Stop => {
+                w.empty("w:tab", &[]);
+                w.end("w:r");
+                return;
+            }
+        };
         w.empty(
             "w:ptab",
             &[
-                ("w:relativeTo", relative),
+                ("w:relativeTo", "margin"),
                 ("w:alignment", alignment),
                 ("w:leader", "none"),
             ],

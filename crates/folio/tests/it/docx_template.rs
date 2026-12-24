@@ -508,3 +508,29 @@ fn the_line_above_footnotes_is_a_third_of_the_templates_text() {
     // Letter paper with margins of 54pt: 504pt of text, less a third.
     assert!(notes.contains(r#"w:right="6720""#), "{notes}");
 }
+
+/// A widened header keeps to the text on a page whose margins the template
+/// gives, which may not hold it, and the export report says so (D-2051-2).
+#[test]
+fn a_widened_header_keeps_to_the_template_s_margins() {
+    let widened = "page { margin-column: outer, width 10mm, gap 5mm; }\n\
+                   page header { content: \"Physics\"; extend: outer; }\n";
+    let look = |styles: &str| {
+        let world = world(styles, Some(school()));
+        let (parts, _) = compile(&world, "sheet", Target::Docx);
+        let reaches = part(&parts, "word/styles.xml").contains("w:right=\"-");
+        let key = folio::BuildKey {
+            variant: Some(Name::new("sheet").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let said = reports[0].items.iter().any(|item| {
+            matches!(&item.item, folio::ReportItem::Unsupported { property, .. }
+                if property == "extend")
+        });
+        (reaches, said)
+    };
+    assert_eq!(look(&format!("{STYLES}{widened}")), (false, true));
+    assert_eq!(look(widened), (true, false));
+}

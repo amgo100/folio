@@ -585,6 +585,10 @@ pub struct ParagraphFormat {
     /// twentieths of a point, for text set flush with the end of the line
     /// (a block trailer, SPEC §5.2).
     pub end_tab: Option<u32>,
+    /// A centred tab stop at this distance from the start of the text, in
+    /// twentieths of a point, for the middle of a header that reaches past
+    /// the text (D-2051-2).
+    pub center_tab: Option<i32>,
     /// Dot leaders before [`ParagraphFormat::end_tab`], as Word's
     /// contents entries have before their page numbers.
     pub end_tab_dots: bool,
@@ -633,6 +637,7 @@ impl ParagraphFormat {
             (self.borders.is_some(), "border"),
             (self.shading.is_some(), "background"),
             (self.end_tab.is_some(), "align-end"),
+            (self.center_tab.is_some(), "align-center"),
             (self.overhang.is_some(), "trailer-position"),
             (self.numbering.is_some(), "numbering"),
             (self.hyphenate.is_some(), "hyphenate"),
@@ -731,7 +736,11 @@ impl ParagraphFormat {
                 &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill)],
             );
         }
-        if self.end_tab.is_some() || self.label_tab.is_some() || self.text_tab.is_some() {
+        if self.end_tab.is_some()
+            || self.label_tab.is_some()
+            || self.text_tab.is_some()
+            || self.center_tab.is_some()
+        {
             w.start("w:tabs", &[]);
             if let Some(at) = self.label_tab {
                 w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
@@ -739,6 +748,9 @@ impl ParagraphFormat {
             if let Some(at) = self.text_tab {
                 let at = at + self.borders.map_or(0, |b| b.inset().0);
                 w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
+            }
+            if let Some(at) = self.center_tab {
+                w.empty("w:tab", &[("w:val", "center"), ("w:pos", &at.to_string())]);
             }
             if let Some(at) = self.end_tab {
                 let at = at.to_string();
