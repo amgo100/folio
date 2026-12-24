@@ -2776,7 +2776,11 @@ impl<'a> Walker<'a> {
         let compiler = self.compiler;
         let quiet = compiler.quiet.replace(true);
         let rule_order = compiler.rule_order.replace(order);
-        let own = compiler.own.replace(component_of(&found.file));
+        let own = compiler.own.replace(
+            compiler
+                .host
+                .and_then(|host| host.sheet_component(&found.file)),
+        );
         let value = found.node.cast::<ast::Declaration<'_>>().and_then(|node| {
             compiler
                 .declarations(&values, std::iter::once(node))
@@ -4526,11 +4530,3 @@ type TrailerKey = (
     Option<Name>,
     Option<Arc<TokenScope>>,
 );
-/// The namespace of the component whose default stylesheet the cascade
-/// gives the path `folio-component-<namespace>.fsty`.
-fn component_of(file: &ProjectPath) -> Option<Name> {
-    file.as_str()
-        .strip_prefix("folio-component-")?
-        .strip_suffix(".fsty")
-        .and_then(Name::new)
-}

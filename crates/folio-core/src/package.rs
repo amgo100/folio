@@ -70,6 +70,8 @@ pub struct Package {
     pub manifest: PackageManifest,
     /// The path of its entry file in the world.
     pub entry: ProjectPath,
+    /// The files of its default stylesheet in the world, in source order.
+    pub sheets: EcoVec<ProjectPath>,
     /// The component that hosts it.
     pub registered: Registered,
     /// The qualified element names in its elements' counters, where they
@@ -112,8 +114,24 @@ pub fn leaves_project(path: &RelativePath) -> bool {
     path == ".." || path.starts_with("../")
 }
 
+/// The stylesheets that a project's `styles` name and that are its own, in
+/// the order listed: not the optional ones of packages, which only their
+/// packages change (D-2046-1).
+pub fn own_styles<'a>(
+    manifest: &'a crate::project::Manifest,
+    styles: &'a [crate::project::Spanned<ProjectPath>],
+) -> impl Iterator<Item = &'a ProjectPath> {
+    styles.iter().map(|s| &s.v).filter(|path| {
+        !path.as_str().starts_with('@')
+            && !manifest.components.declared.iter().any(|d| {
+                matches!(&d.source, ComponentSource::Path(dir)
+                    if package_root(&d.name.v, &dir.v).is_some_and(|root| is_under(path, &root)))
+            })
+    })
+}
+
 /// Whether a path is `dir` or under it.
-fn is_under(path: &ProjectPath, dir: &ProjectPath) -> bool {
+pub(crate) fn is_under(path: &ProjectPath, dir: &ProjectPath) -> bool {
     path.as_str()
         .strip_prefix(dir.as_str())
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -164,6 +182,122 @@ impl PackageFiles {
     pub fn contains(&self, path: &ProjectPath) -> bool {
         is_under(path, &self.root)
     }
+}
+
+/// A stylesheet that a project or a variant lists in `styles`.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct ListedStyle {
+    /// The file in the world.
+    pub path: ProjectPath,
+    /// Where `folio.toml` lists it.
+    pub span: DiagSpan,
+    /// Whether the variant lists it, not the project.
+    pub overlay: bool,
+    /// The package whose optional stylesheet it is, if it is one.
+    pub package: Option<ComponentName>,
+}
+
+/// The stylesheets a build reads through `styles`, the project's, then the
+/// variant's, in the order listed. A path that starts with a package's name
+/// (`@school/theme/access.fsty`, `@theme/access.fsty` for the package
+/// `theme`) is one of the package's optional stylesheets (D-2046-1), found
+/// where the package's files are. One that names no such stylesheet is
+/// reported and left out.
+#[salsa::tracked(returns(ref))]
+pub fn listed_styles(db: &dyn Db, project: Project, variant: Option<Name>) -> EcoVec<ListedStyle> {
+    let manifest = project.manifest(db);
+    let overlays = variant
+        .and_then(|v| manifest.variants.iter().find(|d| d.name.v == v))
+        .map(|v| v.styles.as_slice())
+        .unwrap_or_default();
+    let mut out: EcoVec<ListedStyle> = EcoVec::new();
+    for (listed, overlay) in (manifest.project.styles.iter().map(|s| (s, false)))
+        .chain(overlays.iter().map(|s| (s, true)))
+    {
+        if let Some((path, package)) = listed_style(db, project, listed) {
+            out.push(ListedStyle {
+                path,
+                span: listed.span,
+                overlay,
+                package,
+            });
+        }
+    }
+    out
+}
+
+/// The file a listed stylesheet is, and the package it is of, or `None`
+/// after reporting why it names none.
+fn listed_style(
+    db: &dyn Db,
+    project: Project,
+    listed: &crate::project::Spanned<ProjectPath>,
+) -> Option<(ProjectPath, Option<ComponentName>)> {
+    let path = &listed.v;
+    let packages = packages(db, project);
+    // By the package's name, or by a path among its files.
+    let found = packages.iter().find_map(|p| {
+        let name = served_root(&p.manifest.name.v)?;
+        let root = [&name, &p.root].into_iter().find(|r| is_under(path, r))?;
+        Some((p, path.as_str().get(root.as_str().len() + 1..)?))
+    });
+    let Some((package, file)) = found else {
+        if !path.as_str().starts_with('@') {
+            return Some((path.clone(), None));
+        }
+        // A declared package that is not in use is reported where it is
+        // declared.
+        let components = &project.manifest(db).components.declared;
+        let declared = components
+            .iter()
+            .any(|d| served_root(&d.name.v).is_some_and(|root| is_under(path, &root)));
+        if !declared {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    listed.span,
+                    eco_format!(
+                        "`{}` is a stylesheet of a package that the project does not declare",
+                        path.as_str()
+                    ),
+                )
+                .with_hint("declare the package in `[components]` of folio.toml"),
+            );
+        }
+        return None;
+    };
+    let name = &package.manifest.name.v;
+    let optional = &package.manifest.optional_styles;
+    if optional.iter().any(|s| s.v.as_str() == file) {
+        let path = ProjectPath::new(&format!("{}/{file}", package.root.as_str()))?;
+        return Some((path, Some(name.clone())));
+    }
+    let error = if package.manifest.style.iter().any(|s| s.v.as_str() == file) {
+        Diagnostic::error(
+            listed.span,
+            eco_format!("`{file}` is in the default stylesheet of package `{name}`"),
+        )
+        .with_hint("every build of a project that declares the package reads it; take it out")
+    } else {
+        let spelled = served_root(name)?;
+        let names: Vec<String> = optional
+            .iter()
+            .map(|s| format!("`{}/{}`", spelled.as_str(), s.v.as_str()))
+            .collect();
+        Diagnostic::error(
+            listed.span,
+            eco_format!("package `{name}` offers no stylesheet `{file}`"),
+        )
+        .with_hint(match names.is_empty() {
+            true => eco_format!(
+                "a package names the stylesheets a project can list as `optional-styles` in its \
+                 `{PACKAGE_MANIFEST}`; this one names none"
+            ),
+            false => eco_format!("it offers {}", names.join(", ")),
+        })
+    };
+    diag::report(db, error);
+    None
 }
 
 /// The packages a project declares in `[components]` by a path, that no
@@ -1239,24 +1373,27 @@ fn read_package(
     declarations.affordances = manifest.affordances.iter().map(|a| a.v.clone()).collect();
     declarations.insert_entries = insert::entries(db, name, &manifest, &declarations.elements)?;
 
-    // The default stylesheet, with its render templates.
-    if let Some(style) = &manifest.style {
+    // The default stylesheet, with its render templates: files that the
+    // cascade reads. An optional one is read where a project lists it
+    // ([`listed_styles`]).
+    let mut sheets = EcoVec::new();
+    for (style, optional) in (manifest.style.iter().map(|s| (s, false)))
+        .chain(manifest.optional_styles.iter().map(|s| (s, true)))
+    {
         let path = join(style.v.as_str())?;
-        report_read(db, path.clone(), FileKind::Stylesheet);
-        match source_file(db, project, path) {
-            Some(sheet) => {
-                declarations.stylesheet = Some(sheet.source(db).text().into());
-            }
-            None => {
-                diag::report(
-                    db,
-                    Diagnostic::error(
-                        style.span,
-                        eco_format!("package `{name}` has no stylesheet `{}`", style.v.as_str()),
-                    ),
-                );
-                return None;
-            }
+        if source_file(db, project, path.clone()).is_none() {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    style.span,
+                    eco_format!("package `{name}` has no stylesheet `{}`", style.v.as_str()),
+                ),
+            );
+            return None;
+        }
+        if !optional {
+            report_read(db, path.clone(), FileKind::Stylesheet);
+            sheets.push(path);
         }
     }
 
@@ -1429,6 +1566,7 @@ fn read_package(
         root,
         manifest,
         entry,
+        sheets,
         registered,
         counted: elements.qualified.clone(),
         bundled: false,
