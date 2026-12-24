@@ -298,8 +298,11 @@
     </p:titleStyle>
     <p:bodyStyle>
       <a:lvl1pPr algn="l" indent="-209550" marL="419100">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -313,8 +316,11 @@
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="-209550" marL="838200">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -328,8 +334,11 @@
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="-209550" marL="1257300">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -343,8 +352,11 @@
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="-209550" marL="1676400">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -358,8 +370,11 @@
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="-209550" marL="2095500">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -373,8 +388,11 @@
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="-209550" marL="2514600">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -388,8 +406,11 @@
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="-209550" marL="2933700">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -403,8 +424,11 @@
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="-209550" marL="3352800">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -418,8 +442,11 @@
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="-209550" marL="3771900">
+        <a:lnSpc>
+          <a:spcPct val="137500"/>
+        </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="1050"/>
+          <a:spcPts val="550"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -1140,6 +1167,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="540"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1339,6 +1369,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="530"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1361,6 +1394,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="150"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -1883,6 +1919,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="540"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1946,6 +1985,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="530"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1968,6 +2010,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="150"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -2805,6 +2850,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="530"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -2827,6 +2875,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="150"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3039,6 +3090,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="700"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3307,6 +3361,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="530"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3329,6 +3386,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="150"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3374,6 +3434,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="700"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -3807,7 +3870,7 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="225724"/>
+            <a:off x="518160" y="247014"/>
             <a:ext cx="11155680" cy="396240"/>
           </a:xfrm>
         </p:spPr>
@@ -3840,8 +3903,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576244"/>
-                <a:ext cx="11155680" cy="5984576"/>
+                <a:off x="518160" y="531107"/>
+                <a:ext cx="11155680" cy="6029713"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -3935,7 +3998,7 @@
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19392"/>
+                    <a:spcPts val="18384"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -4024,7 +4087,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="1700"/>
+                    <a:spcPts val="1200"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -4728,8 +4791,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576244"/>
-                <a:ext cx="11155680" cy="5984576"/>
+                <a:off x="518160" y="531107"/>
+                <a:ext cx="11155680" cy="6029713"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -4798,7 +4861,7 @@
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="19392"/>
+                    <a:spcPts val="18384"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -4859,7 +4922,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="1700"/>
+                    <a:spcPts val="1200"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -5128,8 +5191,8 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="4513990" y="1231265"/>
-            <a:ext cx="3164020" cy="2021457"/>
+            <a:off x="4515757" y="1231265"/>
+            <a:ext cx="3160487" cy="2019200"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -5561,6 +5624,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="530"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -5889,6 +5955,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="650"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -6001,6 +6070,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="910"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -6171,6 +6246,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -6618,6 +6696,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="530"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -6681,6 +6762,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="650"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -6729,6 +6813,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="910"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -6771,6 +6861,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -7142,7 +7235,7 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="225724"/>
+            <a:off x="518160" y="247014"/>
             <a:ext cx="11155680" cy="396240"/>
           </a:xfrm>
         </p:spPr>
@@ -7175,8 +7268,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576244"/>
-                <a:ext cx="11155680" cy="5984576"/>
+                <a:off x="518160" y="531107"/>
+                <a:ext cx="11155680" cy="6029713"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -7221,7 +7314,7 @@
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="15991"/>
+                    <a:spcPts val="14983"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7234,7 +7327,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="1700"/>
+                    <a:spcPts val="1200"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7412,6 +7505,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="700"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -7520,6 +7616,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="890"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -7668,6 +7770,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -7726,8 +7831,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576244"/>
-                <a:ext cx="11155680" cy="5984576"/>
+                <a:off x="518160" y="531107"/>
+                <a:ext cx="11155680" cy="6029713"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -7772,7 +7877,7 @@
               <a:p>
                 <a:pPr algn="ctr" indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="15991"/>
+                    <a:spcPts val="14983"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7785,7 +7890,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="1700"/>
+                    <a:spcPts val="1200"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -7846,6 +7951,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="700"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -7908,6 +8016,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="890"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -7950,6 +8064,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -8012,8 +8129,8 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="5102525" y="1231265"/>
-            <a:ext cx="1986950" cy="1589560"/>
+            <a:off x="5103936" y="1231265"/>
+            <a:ext cx="1984129" cy="1587303"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -8293,7 +8410,7 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="225724"/>
+            <a:off x="518160" y="247014"/>
             <a:ext cx="11155680" cy="396240"/>
           </a:xfrm>
         </p:spPr>
@@ -8326,8 +8443,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576244"/>
-                <a:ext cx="11155680" cy="5984576"/>
+                <a:off x="518160" y="531107"/>
+                <a:ext cx="11155680" cy="6029713"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -8348,7 +8465,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="12324"/>
+                    <a:spcPts val="11829"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -8391,6 +8508,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="910"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -8606,6 +8729,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -8694,6 +8820,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="140"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -8848,8 +8977,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576244"/>
-                <a:ext cx="11155680" cy="5984576"/>
+                <a:off x="518160" y="531107"/>
+                <a:ext cx="11155680" cy="6029713"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -8870,7 +8999,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="12324"/>
+                    <a:spcPts val="11829"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -8906,6 +9035,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="910"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -8948,6 +9083,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -9022,6 +9160,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="140"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -9961,7 +10102,7 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="225725"/>
+            <a:off x="518160" y="247015"/>
             <a:ext cx="11155680" cy="396240"/>
           </a:xfrm>
         </p:spPr>
@@ -9994,8 +10135,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576245"/>
-                <a:ext cx="11155680" cy="5984575"/>
+                <a:off x="518160" y="530895"/>
+                <a:ext cx="11155680" cy="6029925"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -10234,7 +10375,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="5356"/>
+                    <a:spcPts val="4139"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10250,6 +10391,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="80"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
@@ -10577,6 +10721,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="700"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10627,6 +10774,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="910"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10684,6 +10837,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10742,8 +10898,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="518160" y="576245"/>
-                <a:ext cx="11155680" cy="5984575"/>
+                <a:off x="518160" y="530895"/>
+                <a:ext cx="11155680" cy="6029925"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -10812,7 +10968,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="5356"/>
+                    <a:spcPts val="4139"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10828,6 +10984,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="80"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10889,6 +11048,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="700"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10939,6 +11101,12 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
+                  <a:spcBef>
+                    <a:spcPts val="910"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -10981,6 +11149,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="690"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>

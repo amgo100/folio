@@ -271,6 +271,9 @@
     </p:titleStyle>
     <p:bodyStyle>
       <a:lvl1pPr algn="l" indent="-200025" marL="400050">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -283,6 +286,9 @@
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="-200025" marL="800100">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -295,6 +301,9 @@
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="-200025" marL="1200150">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -307,6 +316,9 @@
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="-200025" marL="1600200">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -319,6 +331,9 @@
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="-200025" marL="2000250">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -331,6 +346,9 @@
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="-200025" marL="2400300">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -343,6 +361,9 @@
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="-200025" marL="2800350">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -355,6 +376,9 @@
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="-200025" marL="3200400">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -367,6 +391,9 @@
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="-200025" marL="3600450">
+        <a:lnSpc>
+          <a:spcPct val="168400"/>
+        </a:lnSpc>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="1050">
@@ -710,7 +737,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="518160" y="297180"/>
-            <a:ext cx="11155680" cy="490524"/>
+            <a:ext cx="11155680" cy="473294"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -748,8 +775,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="741984"/>
-            <a:ext cx="11155680" cy="5818836"/>
+            <a:off x="518160" y="660799"/>
+            <a:ext cx="11155680" cy="5900021"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -770,7 +797,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="40184"/>
+                <a:spcPts val="39290"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -805,7 +832,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1105697"/>
-            <a:ext cx="7032500" cy="4775745"/>
+            <a:ext cx="7026522" cy="4771685"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -826,9 +853,9 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-67837 bytes, sha256 d082a809ebcb18347f481f97bf293d51c208a98fe831be203601499039f62325
+68133 bytes, sha256 a9cb1fc557f92ff37885ebcb196af600e1e2c78d26169d96f72828f674a18562
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-24771 bytes, sha256 d35fb755432fd9fa09063ac74f493bff8b82c566f3545ab68bdef1c4355cbaf4
+24807 bytes, sha256 f7d1ba5ef9f456ada79f3debe49562c93026098a3bcae92bcba966603a0bdaf3
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

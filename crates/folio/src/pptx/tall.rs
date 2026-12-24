@@ -38,10 +38,10 @@ pub(super) enum LaidFor {
     Parts,
 }
 
-/// What share of its height text shrunk in PowerPoint keeps.
-pub(super) fn height_share(shrunk: Shrink) -> f64 {
-    let lines = 1.0 - f64::from(shrunk.line_reduction) / 100_000.0;
-    f64::from(shrunk.font_scale) / 100_000.0 * lines
+/// What share of its height text shrunk in PowerPoint keeps, its lines
+/// `percent` of single spacing apart, in thousandths.
+pub(super) fn height_share(shrunk: Shrink, percent: u32) -> f64 {
+    f64::from(shrunk.font_scale) / 100_000.0 * line_share(shrunk.line_reduction, percent)
 }
 
 /// The space kept where a page of the slide ended, 12pt in EMU.
@@ -51,7 +51,8 @@ const JOIN: i64 = 152_400;
 /// each, a smaller picture keeping its alignment: `before` gives the share of
 /// the width it loses that is before it, `in_lines` those of images in lines
 /// ([`in_lines`]), and `above` how far below a block's top its first line
-/// starts in PowerPoint, at the top of a page or not. Where the pictures alone would be too small, and `slide-overflow` lets the text
+/// starts in PowerPoint, at the top of a page or not, and `percent` the
+/// spacing of the lines of a slide's text. Where the pictures alone would be too small, and `slide-overflow` lets the text
 /// shrink, both are made smaller by one ratio; where it may not shrink that
 /// far, the slide is split, and only a picture taller than a slide is.
 pub(super) fn fit_pictures(
@@ -68,6 +69,7 @@ pub(super) fn fit_pictures(
         impl Fn(&Extents) -> HashMap<Location, f64>,
         impl Fn(Location, bool) -> i64,
     ),
+    percent: impl Fn(&HashSet<Location>) -> u32,
 ) -> Smaller {
     let mut out = Smaller::default();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
@@ -182,7 +184,7 @@ pub(super) fn fit_pictures(
                     continue;
                 }
                 let alone = every().map(|f| f.alone).fold(1.0, f64::min);
-                let shrunk = first.fitting.shrinks_to(ratio);
+                let shrunk = first.fitting.shrinks_to(ratio, percent(&texts));
                 match (shrunk, first.fitting.overflow) {
                     (Some(shrunk), _) if ratio >= LEAST_SHARE => {
                         (ratio, Some(LaidFor::Shrunk(shrunk)))
@@ -199,7 +201,7 @@ pub(super) fn fit_pictures(
         };
         out.text.extend(text.map(|text| (first.group, text)));
         let text = match text {
-            Some(LaidFor::Shrunk(shrunk)) => height_share(shrunk),
+            Some(LaidFor::Shrunk(shrunk)) => height_share(shrunk, percent(&texts)),
             _ => 1.0,
         };
         (fold.share, fold.text) = (Some(share), text);

@@ -296,18 +296,25 @@ fn a_line_with_an_inline_formula_stands_on_layouts_baseline() {
     let slide = parts(&world("pptx", text), Target::Pptx, "ppt/slides/slide1.xml");
     let content = &slide[slide.find("name=\"Content\"").unwrap()..];
     assert!(!content.contains("<a:lnSpc>"), "{content}");
+    let master = parts(
+        &world("pptx", text),
+        Target::Pptx,
+        "ppt/slideMasters/slideMaster1.xml",
+    );
+    let body = &master[master.find("<p:bodyStyle>").unwrap()..];
+    let percent = numbers(body, "<a:spcPct ", "val=\"")[0] / 100_000.0;
     let name = Name::new("a").unwrap();
     let pages = folio::pages(&world("pdf", text), Target::Pdf, Some(&name))
         .unwrap()
         .unwrap();
-    // Its baseline in layout: below the font's ascent, 1.036em beside a
-    // descent of 0.335em. The half of the leading is dropped at the
+    // Its baseline in layout: below the font's ascent, 1.036em. The half of the leading is dropped at the
     // slide's top.
-    let (ascent, descent) = (1.036, 0.335);
+    let ascent = 1.036;
     let line = text_top(&pages.pages[0].fragment, 0.0).unwrap();
     let laid = line + ascent * 11.0;
-    // PowerPoint's own spacing is 1.2em, which the two share.
-    let drop = 1.2 * 11.0 * ascent / (ascent + descent);
+    // A line at a percentage of PowerPoint's own spacing, 1.2em, has its
+    // baseline three quarters down (D-1960-1).
+    let drop = 0.75 * percent * 1.2 * 11.0;
     let set = numbers(content, "<a:off ", "y=\"")[0] / 12_700.0 + 3.6 + drop;
     assert!((laid - set).abs() < 0.1, "{set} for {laid}: {slide}");
 }
