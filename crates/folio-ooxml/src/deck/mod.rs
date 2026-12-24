@@ -901,6 +901,9 @@ pub struct FurnitureBox {
     /// slide-number field, which it keeps up to date, its runs' first
     /// style taken for it.
     pub number: bool,
+    /// The box it draws, a piece's (D-2061-2), which gives its place and
+    /// its insets; `None` for text alone.
+    pub boxed: Option<Box<Panel>>,
 }
 
 impl DeckSlide {
@@ -1454,6 +1457,32 @@ fn write_xfrm(w: &mut XmlWriter, name: &str, frame: Frame) {
         ],
     );
     w.end(name);
+}
+
+/// The place, geometry, fill and outline of a panel's shape.
+fn write_panel_props(w: &mut XmlWriter, panel: &Panel) {
+    write_xfrm(w, "a:xfrm", panel.frame);
+    // Its text where Folio's layout sets it, inset by its margins alone: a
+    // preset `roundRect` would inset it by its corners too.
+    crate::shapes::write_text_box_geometry(
+        w,
+        panel.frame.width,
+        panel.frame.height,
+        panel.radii,
+        0,
+    );
+    match panel.fill {
+        Some(color) => write_fill(w, color),
+        None => w.empty("a:noFill", &[]),
+    }
+    match panel.outline {
+        Some(outline) => write_outline(w, outline),
+        None => {
+            w.start("a:ln", &[]);
+            w.empty("a:noFill", &[]);
+            w.end("a:ln");
+        }
+    }
 }
 
 fn write_rect(w: &mut XmlWriter) {
@@ -3265,19 +3294,26 @@ impl Deck {
         w.empty("p:nvPr", &[]);
         w.end("p:nvSpPr");
         w.start("p:spPr", &[]);
-        write_xfrm(w, "a:xfrm", furniture.frame);
-        write_rect(w);
-        w.empty("a:noFill", &[]);
+        match &furniture.boxed {
+            Some(panel) => write_panel_props(w, panel),
+            None => {
+                write_xfrm(w, "a:xfrm", furniture.frame);
+                write_rect(w);
+                w.empty("a:noFill", &[]);
+            }
+        }
         w.end("p:spPr");
         w.start("p:txBody", &[]);
+        let insets = furniture.boxed.as_ref().map_or([0; 4], |p| p.insets);
+        let [l, t, r, b] = insets.map(|i| i.max(0).to_string());
         w.empty(
             "a:bodyPr",
             &[
                 ("wrap", "none"),
-                ("lIns", "0"),
-                ("tIns", "0"),
-                ("rIns", "0"),
-                ("bIns", "0"),
+                ("lIns", &l),
+                ("tIns", &t),
+                ("rIns", &r),
+                ("bIns", &b),
                 ("rtlCol", "0"),
                 ("anchor", "ctr"),
             ],
@@ -3617,28 +3653,7 @@ impl Deck {
             w.empty("p:nvPr", &[]);
             w.end("p:nvSpPr");
             w.start("p:spPr", &[]);
-            write_xfrm(w, "a:xfrm", panel.frame);
-            // Its text where Folio's layout sets it, inset by its margins
-            // alone: a preset `roundRect` would inset it by its corners too.
-            crate::shapes::write_text_box_geometry(
-                w,
-                panel.frame.width,
-                panel.frame.height,
-                panel.radii,
-                0,
-            );
-            match panel.fill {
-                Some(color) => write_fill(w, color),
-                None => w.empty("a:noFill", &[]),
-            }
-            match panel.outline {
-                Some(outline) => write_outline(w, outline),
-                None => {
-                    w.start("a:ln", &[]);
-                    w.empty("a:noFill", &[]);
-                    w.end("a:ln");
-                }
-            }
+            write_panel_props(w, panel);
             w.end("p:spPr");
             w.start("p:txBody", &[]);
             // Text may start above its box, by what its first line has above

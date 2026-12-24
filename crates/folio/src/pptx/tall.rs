@@ -136,7 +136,7 @@ pub(super) fn fit_pictures(
             .flat_map(|d| &d.free)
             .flat_map(|f| match &f.kind {
                 FreeKind::Cells(cells) => cells.owners().collect(),
-                FreeKind::Group(grouped) => grouped.owners.clone(),
+                FreeKind::Group(grouped) => grouped.owners().collect(),
                 _ => Vec::new(),
             })
             .chain(texts.iter().copied())

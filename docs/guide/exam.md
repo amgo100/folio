@@ -24,7 +24,8 @@ page are in [`examples/exam`](examples/exam/):
 [`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
 table), [`grid`](examples/exam/grid/) (a class test with a marks grid,
-and marks in the margin) and [`collected`](examples/exam/collected/) (mark
+and marks in the margin), [`totals`](examples/exam/totals/) (numbers in a
+gutter, with each question's total below it) and [`collected`](examples/exam/collected/) (mark
 schemes printed after the paper). The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
@@ -148,6 +149,25 @@ render question {
   number beside its text, and after it a box with the total. Write the total
   in any words there. `term()` is *Question*, `counter()` its number and
   `field(total)` its marks.
+
+If a question needs no template of its own, you can keep it as plain text
+with its number in a gutter, and set the total below it as its trailer:
+
+```fsty
+question {
+  template: none;
+  marker-position: hanging 10mm;
+  trailer: "(Total for Question " counter() " = " field(total) " marks)";
+  trailer-position: below;
+}
+question > marker { font-size: 12pt; font-weight: bold; }
+question > trailer { align: end; font-weight: bold; space-before: 6pt; }
+```
+
+- `trailer-position: below` sets the trailer on a line of its own after
+  everything the question holds, and keeps it on the page of the last line.
+- `question > marker` styles the question's number, and
+  `question > trailer` the total.
 
 ## The paper's total
 

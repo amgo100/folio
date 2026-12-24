@@ -856,6 +856,9 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                         .map(|(_, m)| m)
                         .find(|m| m.span == math.span)
                         .filter(|m| folio_ooxml::omml::fits(&m.formula));
+                    if let Some(m) = formula {
+                        cx.report_weight(m, provenance);
+                    }
                     title.push(match formula {
                         Some(m) => Item::Inline(Inline::Math(
                             folio_ooxml::docx::body::MathRun::new(folio_ooxml::omml::Math {

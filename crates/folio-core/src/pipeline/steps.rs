@@ -387,6 +387,10 @@ pub struct StepStyle {
     /// style on it, in document order; those that inherit what changed are
     /// among them.
     pub restyled: EcoVec<(Location, ComputedStyle)>,
+    /// The parts of elements that they restyle, such as a caption or a
+    /// marker, each by its element, its place below it ([`part_path`]) and
+    /// its style on the step.
+    pub parts: EcoVec<(Location, EcoString, ComputedStyle)>,
     /// The layout it is part of, counted from 0 in the order of the slide's
     /// steps: steps of one layout differ only in paint and in what
     /// `#uncover`, pauses, `steps:` and `reveal` hide, which keeps its
@@ -470,8 +474,8 @@ pub(crate) fn style(
     let Some(base) = crate::style::shown_styles(db, build) else {
         return out;
     };
-    let mut before = HashMap::new();
-    element_styles(&base.root, &mut before);
+    let mut before = StylesAt::default();
+    before.collect(&base.root, "");
     let highest = slides.slides.iter().map(|s| s.steps).max().unwrap_or(1);
     let mut restyler = Restyler::new(db, styled);
     let mut layouts: Vec<Vec<LayoutKey>> = vec![Vec::new(); slides.slides.len()];
@@ -524,28 +528,30 @@ pub(crate) fn style(
             }
             crate::style::styled_with_steps(db, build, decls, &base.root, affected)
         };
-        let mut after = HashMap::new();
+        let mut after = StylesAt::default();
         if let Some(root) = &restyled_root {
-            element_styles(root, &mut after);
+            after.collect(root, "");
         }
         for (s, slide) in slides.slides.iter().enumerate() {
             if slide.steps < step {
                 continue;
             }
-            let mut restyled = EcoVec::new();
+            let (mut restyled, mut parts) = (EcoVec::new(), EcoVec::new());
             let mut shape = Vec::new();
-            if !after.is_empty() {
+            if !after.elements.is_empty() {
                 let mut walk = Diff {
                     props: &styled.properties,
                     before: &before,
                     after: &after,
                     restyler: &mut restyler,
                     restyled: &mut restyled,
+                    parts: &mut parts,
                     shape: &mut shape,
                     seen: HashSet::new(),
+                    seen_parts: HashSet::new(),
                 };
                 for &(unit, _) in &units[s] {
-                    walk.visit(unit);
+                    walk.visit(unit, "");
                 }
             }
             // In document order, as the controls are.
@@ -560,6 +566,7 @@ pub(crate) fn style(
             };
             out.slides.make_mut()[s].steps.make_mut()[step as usize - 1] = StepStyle {
                 restyled,
+                parts,
                 layout: u32::try_from(layout).unwrap_or(u32::MAX),
             };
         }
@@ -754,13 +761,37 @@ pub(crate) fn decls_at(
     decls(slides, &found, |slide| Some(step.min(slide.last_step())))
 }
 
-/// The style of every element of a styled tree, by location.
-fn element_styles<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a ComputedStyle>) {
-    if matches!(node.name, NodeName::Element(_)) {
-        out.entry(node.location).or_insert(&node.style);
+/// Styles by the element whose they are, and those of the parts of
+/// elements by the element and their place below it ([`part_path`]).
+#[derive(Default)]
+struct StylesAt<'a> {
+    elements: HashMap<Location, &'a ComputedStyle>,
+    parts: HashMap<(Location, EcoString), &'a ComputedStyle>,
+}
+
+impl<'a> StylesAt<'a> {
+    /// Adds the styles of `node` and what it holds, below the part `above`.
+    fn collect(&mut self, node: &'a StyledNode, above: &str) {
+        let path = part_path(node, above);
+        if let Some(path) = &path {
+            let key = (node.location, path.clone());
+            self.parts.entry(key).or_insert(&node.style);
+        } else if matches!(node.name, NodeName::Element(_)) {
+            self.elements.entry(node.location).or_insert(&node.style);
+        }
+        for child in &node.children {
+            self.collect(child, path.as_deref().unwrap_or_default());
+        }
     }
-    for child in &node.children {
-        element_styles(child, out);
+}
+
+/// The place of a part below its element: its name after those of the parts
+/// it is in, `above`, as in `caption/marker`. `None` for an element.
+pub fn part_path(node: &StyledNode, above: &str) -> Option<EcoString> {
+    match &node.name {
+        NodeName::Part(name) if above.is_empty() => Some(name.as_str().into()),
+        NodeName::Part(name) => Some(eco_format!("{above}/{name}")),
+        _ => None,
     }
 }
 
@@ -806,20 +837,39 @@ fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
 /// a hash of them. Each element is recorded once.
 struct Diff<'a, 'r> {
     props: &'a crate::style::Properties,
-    before: &'a HashMap<Location, &'a ComputedStyle>,
-    after: &'a HashMap<Location, &'a ComputedStyle>,
+    before: &'a StylesAt<'a>,
+    after: &'a StylesAt<'a>,
     restyler: &'a mut Restyler<'r>,
     restyled: &'a mut EcoVec<(Location, ComputedStyle)>,
+    parts: &'a mut EcoVec<(Location, EcoString, ComputedStyle)>,
     shape: &'a mut Vec<(Location, u64)>,
     seen: HashSet<Location>,
+    seen_parts: HashSet<(Location, EcoString)>,
 }
 
 impl Diff<'_, '_> {
-    fn visit(&mut self, node: &StyledNode) {
+    /// `above` is the place of the part that holds `node`, below its
+    /// element.
+    fn visit(&mut self, node: &StyledNode, above: &str) {
+        let path = part_path(node, above);
+        if let Some(path) = &path {
+            let key = (node.location, path.clone());
+            if let (Some(&was), Some(&is)) =
+                (self.before.parts.get(&key), self.after.parts.get(&key))
+                && was != is
+                && self.seen_parts.insert(key)
+            {
+                let style = self.restyler.sequenced(self.props, is, &node.style, was);
+                self.parts.push((node.location, path.clone(), style));
+                if is.layout_hash() != was.layout_hash() {
+                    self.shape.push((node.location, is.layout_hash()));
+                }
+            }
+        }
         if matches!(node.name, NodeName::Element(_))
             && let (Some(&was), Some(&is)) = (
-                self.before.get(&node.location),
-                self.after.get(&node.location),
+                self.before.elements.get(&node.location),
+                self.after.elements.get(&node.location),
             )
             && was != is
             && self.seen.insert(node.location)
@@ -831,7 +881,7 @@ impl Diff<'_, '_> {
             }
         }
         for child in &node.children {
-            self.visit(child);
+            self.visit(child, path.as_deref().unwrap_or_default());
         }
     }
 }
@@ -908,7 +958,7 @@ pub(crate) fn at_step(
         }
     }
     let mut absent = HashSet::new();
-    let mut restyled: HashMap<Location, &ComputedStyle> = HashMap::new();
+    let mut restyled = StylesAt::default();
     for (s, slide) in slides.slides.iter().enumerate() {
         let at = if handout {
             slide.steps
@@ -927,11 +977,16 @@ pub(crate) fn at_step(
             .get(s)
             .and_then(|steps| steps.steps.get((at as usize).checked_sub(1)?))
         {
-            restyled.extend(on.restyled.iter().map(|(l, style)| (*l, style)));
+            let elements = on.restyled.iter().map(|(l, style)| (*l, style));
+            restyled.elements.extend(elements);
+            let parts = on.parts.iter();
+            restyled
+                .parts
+                .extend(parts.map(|(l, path, style)| ((*l, path.clone()), style)));
         }
     }
     Styled {
-        root: restyle(&styled.root, &absent, &restyled),
+        root: restyle(&styled.root, "", &absent, &restyled),
         ..styled.clone()
     }
 }
@@ -984,14 +1039,19 @@ fn keep_in(
 /// `restyled`.
 fn restyle(
     node: &StyledNode,
+    above: &str,
     absent: &HashSet<Location>,
-    restyled: &HashMap<Location, &ComputedStyle>,
+    restyled: &StylesAt<'_>,
 ) -> StyledNode {
-    let element = matches!(node.name, NodeName::Element(_));
-    let style = match restyled.get(&node.location) {
-        Some(style) if element => (*style).clone(),
-        _ => node.style.clone(),
+    let path = part_path(node, above);
+    let style = match &path {
+        None if matches!(node.name, NodeName::Element(_)) => restyled.elements.get(&node.location),
+        Some(path) if !restyled.parts.is_empty() => {
+            restyled.parts.get(&(node.location, path.clone()))
+        }
+        _ => None,
     };
+    let style = style.map_or_else(|| node.style.clone(), |style| (*style).clone());
     StyledNode {
         style,
         children: node
@@ -1000,7 +1060,7 @@ fn restyle(
             .filter(|child| {
                 !(matches!(child.name, NodeName::Element(_)) && absent.contains(&child.location))
             })
-            .map(|child| restyle(child, absent, restyled))
+            .map(|child| restyle(child, path.as_deref().unwrap_or_default(), absent, restyled))
             .collect(),
         ..node.clone()
     }

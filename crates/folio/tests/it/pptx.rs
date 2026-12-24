@@ -3673,6 +3673,35 @@ fn the_master_s_footer_reads_its_slide() {
     assert!(all.contains("Practice 2/2"), "{all}");
 }
 
+/// A piece that draws is a box without text of its own, with its drawing and
+/// its text over it; one of text alone beside a drawing holds its text
+/// (D-2058-2, D-2061-2).
+#[test]
+fn a_header_s_piece_with_a_drawing_is_a_box_behind_both() {
+    let world = world(
+        "page header { content: piece(shape(circle((0, 0), 1)) \" Physics\", class: \"chip\") \
+         \" and \" piece(\"plain\", class: \"chip\"); }\n\
+         page header piece.chip { background: #eeeeff; padding: 2pt; }\n",
+        "#slide[Alpha.]\n",
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let boxes: Vec<&str> = (slide.split("<p:sp>").skip(1))
+        .filter(|shape| shape.contains("\"Folio: header\""))
+        .collect();
+    let filled = |shape: &str| shape.contains("EEEEFF");
+    assert_eq!(boxes.len(), 4, "{slide}");
+    assert!(filled(boxes[0]) && !boxes[0].contains("<a:t>"), "{slide}");
+    assert!(
+        !filled(boxes[1]) && boxes[1].contains(">Physics<"),
+        "{slide}"
+    );
+    assert!(!filled(boxes[2]) && boxes[2].contains(">and<"), "{slide}");
+    assert!(filled(boxes[3]) && boxes[3].contains(">plain<"), "{slide}");
+    let drawing = slide.find("\"Folio: header drawing\"").unwrap();
+    assert!(slide.rfind("\"Folio: header\"").unwrap() < drawing);
+}
+
 /// The graphic primitives of a header are shapes on each slide, where
 /// Folio draws them, beside text boxes of its text (D-2058-2).
 #[test]

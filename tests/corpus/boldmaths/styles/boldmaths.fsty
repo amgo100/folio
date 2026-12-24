@@ -1,0 +1,5 @@
+page { page-size: A5; }
+
+.light heading math { math-weight: regular; }
+
+.result math { math-weight: bold; }
