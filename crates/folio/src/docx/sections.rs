@@ -38,8 +38,8 @@ use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
-    Block, Border, BuiltinStyle, Columns, Field, FrameSide, Inline, PageSetup, Paragraph,
-    ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
+    Block, Border, BuiltinStyle, Columns, Field, FrameSide, HeaderStops, Inline, PageSetup,
+    Paragraph, ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
 };
 use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
@@ -933,6 +933,7 @@ pub(super) fn make(
             Reach::of(style, of, written, props).filter(|_| own_page)
         };
         for (at, part) in [(0, "header"), (3, "footer")] {
+            let stops = template.map_or_else(Vec::new, |template| template.tab_stops(part));
             let of = |m: &MasterStyle| match part {
                 "header" => m.header.clone(),
                 _ => m.footer.clone(),
@@ -943,7 +944,7 @@ pub(super) fn make(
                 &of(right),
                 &right.parts,
                 numbers[0],
-                reach(&of(right), &master, &master),
+                reach(&of(right), &master, &master).map(|r| (r, &*stops)),
                 &mut pending,
             );
             if title_page {
@@ -953,7 +954,8 @@ pub(super) fn make(
                     &of(first),
                     &first.parts,
                     numbers[1],
-                    reach(&of(first), &PageMaster::of(&first.page, props), &master),
+                    reach(&of(first), &PageMaster::of(&first.page, props), &master)
+                        .map(|r| (r, &*stops)),
                     &mut pending,
                 );
             }
@@ -964,7 +966,7 @@ pub(super) fn make(
                     &of(left),
                     &left.parts,
                     numbers[2],
-                    reach(&of(left), &left_master, &left_written),
+                    reach(&of(left), &left_master, &left_written).map(|r| (r, &*stops)),
                     &mut pending,
                 );
             }
@@ -1329,26 +1331,36 @@ impl Reach {
 
 /// The height of the line of a header or footer whose drawings make it
 /// taller than its text, in twentieths of a point (D-2058-2); `None` for
-/// one without drawings.
+/// one whose drawings do not.
 fn drawn_line(
     cx: &Cx<'_>,
     style: &ComputedStyle,
     parts: &FurnitureParts,
     footer: bool,
 ) -> Option<u32> {
+    // Its items take the place of its own `content` where any has one.
+    let items = if footer { &parts.footer } else { &parts.header };
+    let has_items = items.iter().any(|item| {
+        !matches!(
+            item.value(cx.props, cx.props.builtin("content")),
+            None | Some(Value::None | Value::Auto)
+        )
+    });
     let tallest = (parts.drawings.iter())
-        .filter(|held| held.footer == footer)
+        .filter(|held| held.footer == footer && held.item.is_some() == has_items)
         .flat_map(|held| &held.drawings)
         .filter_map(|drawing| folio_core::layout::drawn_furniture(cx.db, cx.build, drawing))
         .map(|drawn| drawn.fragment().size.height)
         .reduce(Abs::max)?;
     // It stands on the baseline, above what the text sets below it: about a
     // quarter of its font's size.
-    let below = match style.value(cx.props, cx.props.builtin("font-size")) {
-        Some(Value::Length(size)) => *size * 0.25,
+    // The text's own line is about 1.2 times that size.
+    let size = match style.value(cx.props, cx.props.builtin("font-size")) {
+        Some(Value::Length(size)) => *size,
         _ => Abs::zero(),
     };
-    Some(twips(tallest + below))
+    let line = tallest + size * 0.25;
+    (line > size * 1.2).then(|| twips(line))
 }
 
 /// Lists a property left out of the document in the export report.
@@ -1398,7 +1410,7 @@ fn furniture(
     style: &ComputedStyle,
     parts: &FurnitureParts,
     page: u32,
-    reach: Option<Reach>,
+    reach: Option<(Reach, &[i32])>,
     pending: &mut Vec<Pending>,
 ) -> Option<usize> {
     let props = cx.props;
@@ -1424,19 +1436,27 @@ fn furniture(
     let centred = item_values.get(1).is_some_and(Option::is_some);
     let mut own = ParagraphFormat::default();
     let (mut center, mut end) = (PositionTab::Center, PositionTab::End);
-    if let Some(Reach {
-        before,
-        after,
-        text,
-    }) = reach
+    if let Some((
+        Reach {
+            before,
+            after,
+            text,
+        },
+        stops,
+    )) = reach
     {
         let signed = |at: Abs| (at.to_pt() * 20.0).round() as i32;
         let out = |by: Abs| Some(-signed(by)).filter(|by| *by != 0);
         own.indent_start = out(before);
         own.indent_end = out(after);
         if has_items {
-            own.center_tab = centred.then(|| signed((text + after - before) / 2.0));
+            let center = centred.then(|| signed((text + after - before) / 2.0));
+            let end = signed(text + after);
             own.end_tab = Some(twips(text + after));
+            // Not at the stops of a template's own header style.
+            let mut cleared = stops.to_vec();
+            cleared.retain(|at| *at != end && Some(*at) != center);
+            own.header_stops = Some(Box::new(HeaderStops { center, cleared }));
         }
         (center, end) = (PositionTab::Stop, PositionTab::Stop);
     }

@@ -540,3 +540,39 @@ fn a_widened_header_keeps_to_the_template_s_margins() {
                margin-inner: 20mm; margin-outer: 40mm; }\n";
     assert_eq!(look(&format!("{STYLES}{own}{widened}")), (true, false));
 }
+
+/// The items of a widened header stand at its own tab stops, not at those
+/// of the template's header style, which Word's own style has.
+#[test]
+fn a_widened_header_clears_the_template_s_tab_stops() {
+    let mut archive = zip::ZipArchive::new(Cursor::new(school())).unwrap();
+    let mut styles = String::new();
+    (archive.by_name("word/styles.xml").unwrap())
+        .read_to_string(&mut styles)
+        .unwrap();
+    let at = styles.find("<w:name w:val=\"header\"").unwrap();
+    let end = at + styles[at..].find("</w:style>").unwrap();
+    let own = styles[at..end].find("<w:pPr>").map(|i| at + i + 7);
+    let tabs = "<w:tabs><w:tab w:val=\"center\" w:pos=\"4513\"/>\
+                <w:tab w:val=\"right\" w:pos=\"9026\"/></w:tabs>";
+    match own {
+        Some(own) => styles.insert_str(own, tabs),
+        None => styles.insert_str(end, &format!("<w:pPr>{tabs}</w:pPr>")),
+    }
+    let template = school_with("word/styles.xml", styles.as_bytes());
+    let sheet = format!(
+        "{STYLES}page {{ page-size: A4; margin-top: 20mm; margin-bottom: 20mm; \
+         margin-inner: 20mm; margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm; }}\n\
+         page header {{ extend: outer; }}\n\
+         page header start {{ content: \"Physics\"; }}\n\
+         page header end {{ content: \"Quiz\"; }}\n"
+    );
+    let (parts, _) = compile(&world(&sheet, Some(template)), "sheet", Target::Docx);
+    let header = (parts.iter())
+        .find(|(name, xml)| name.starts_with("word/header") && xml.contains(">Physics<"))
+        .unwrap();
+    for stop in [4_513, 9_026] {
+        let clear = format!("<w:tab w:val=\"clear\" w:pos=\"{stop}\"/>");
+        assert!(header.1.contains(&clear), "{}", header.1);
+    }
+}

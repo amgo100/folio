@@ -160,6 +160,8 @@ pub struct DotxStyle {
     pub look: Vec<RunProperty>,
     /// Its own paragraph formatting, as far as Folio models it.
     pub paragraph: ParagraphFormat,
+    /// Its own tab stops, in twentieths of a point from the text's start.
+    pub tab_stops: Vec<i32>,
 }
 
 /// A text property as a template writes it: an element of a `w:rPr`.
@@ -559,6 +561,7 @@ fn read_styles(part: TemplatePart, limits: Limits, check: &Check) -> Result<Dotx
                 run: RunFormat::default(),
                 look: Vec::new(),
                 paragraph: ParagraphFormat::default(),
+                tab_stops: Vec::new(),
             });
             return;
         }
@@ -584,6 +587,14 @@ fn read_styles(part: TemplatePart, limits: Limits, check: &Check) -> Result<Dotx
                         // The last of a name written twice.
                         style.look.retain(|p| p.name != property.name);
                         style.look.push(property);
+                    }
+                    if let [_, _, format, tabs] = path
+                        && format == "pPr"
+                        && tabs == "tabs"
+                        && attr(start, "val").is_none_or(|kind| kind != "clear")
+                        && let Some(at) = twips_attr(start, "pos")
+                    {
+                        style.tab_stops.push(at.clamp(-31_680, 31_680) as i32);
                     }
                     (&mut style.run, &mut style.paragraph)
                 }
@@ -1204,6 +1215,28 @@ impl DocxTemplate {
             page.header = theirs.header;
             page.footer = theirs.footer;
         }
+    }
+
+    /// The tab stops that a paragraph in the document's style `name` takes
+    /// from the template's style of that name and those it is based on, or
+    /// from the template's default style, in twentieths of a point.
+    pub fn tab_stops(&self, name: &str) -> Vec<i32> {
+        let Some(sheet) = &self.dotx.styles else {
+            return Vec::new();
+        };
+        let kind = DotxStyleKind::Paragraph;
+        let mut style = sheet.named(kind, name).or_else(|| sheet.default_of(kind));
+        let mut stops = Vec::new();
+        // Styles based on one another in a ring end after as many steps as
+        // there are styles.
+        for _ in 0..sheet.styles.len() {
+            let Some(own) = style else { break };
+            stops.extend(&own.tab_stops);
+            style = own.based_on.as_deref().and_then(|id| sheet.by_id(id));
+        }
+        stops.sort_unstable();
+        stops.dedup();
+        stops
     }
 
     /// Whether a section without a header takes headers, or a title page's
@@ -2644,6 +2677,7 @@ mod tests {
                 run: RunFormat::default(),
                 look: Vec::new(),
                 paragraph: heading,
+                tab_stops: Vec::new(),
             }],
             run: RunFormat::default(),
             paragraph: ParagraphFormat::default(),

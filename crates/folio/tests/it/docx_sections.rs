@@ -833,6 +833,12 @@ fn a_header_with_a_tall_drawing_starts_higher() {
     assert!(tall < distance("\"Physics\""));
     // The margin is 1,417 twentieths of a point, the circle 5em of 11pt.
     assert!(tall + 1_100 <= 1_417, "{tall}");
+    // Not one that fits in its text's line.
+    let small = distance("shape(circle((0, 0), 0.3)) \" Physics\"");
+    assert_eq!(small, distance("\"Physics\""));
+    // Nor one the header does not print, since its items have `content`.
+    let unused = "shape(circle((0, 0), 2.5)); } page header start { content: \"Physics\"";
+    assert_eq!(small, distance(unused));
 }
 
 /// A first page whose header differs only in an item has a header of its
