@@ -1182,8 +1182,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             .collect();
         order.sort_unstable();
         for i in order {
-            for layout in placements.note_lines.get(&i).into_iter().flatten() {
-                report_lines(db, project, props, &text.paragraphs[i], layout, &[]);
+            for set in placements.note_lines.get(&i).into_iter().flatten() {
+                let paragraph = &text.paragraphs[i];
+                report_lines(db, project, props, paragraph, &set.layout, &set.objects);
             }
         }
         for (location, by) in &placements.note_displays {
@@ -3724,7 +3725,7 @@ fn build_pages(
     let mut margin_no_part: Vec<(Span, Name)> = Vec::new();
     let mut unextended: Vec<Span> = Vec::new();
     let mut margin_overfull: Vec<Overfull> = Vec::new();
-    let mut note_lines: HashMap<usize, Vec<Arc<ParagraphLayout>>> = HashMap::new();
+    let mut note_lines: HashMap<usize, Vec<NoteLines>> = HashMap::new();
     // The paragraphs of each note, by index into the build's text, in the
     // order of its flow; made when their lines are first known.
     let mut by_note: Option<HashMap<Location, Vec<usize>>> = None;
@@ -3745,9 +3746,9 @@ fn build_pages(
                 line.repeat == note_lines.contains_key(i) && line.is(&text.paragraphs[*i])
             });
             if let Some(&at) = at {
-                let layouts = note_lines.entry(at).or_default();
-                if !layouts.contains(&line.layout) {
-                    layouts.push(line.layout.clone());
+                let known = note_lines.entry(at).or_default();
+                if known.iter().all(|other| other.layout != line.layout) {
+                    known.push(line.clone());
                 }
             }
         }
@@ -4615,7 +4616,7 @@ pub(super) struct Placements {
     /// into the build's text, broken at the column's width (SPEC §7.6), and
     /// those of the tables in footnotes, at the width of their page or region
     /// (§7.8); more than once for a header row set again at another width.
-    pub note_lines: HashMap<usize, Vec<Arc<ParagraphLayout>>>,
+    pub note_lines: HashMap<usize, Vec<NoteLines>>,
     /// The displays there that are wider than their space, by how much.
     pub note_displays: Vec<(Location, Abs)>,
     /// The tables in those notes whose columns are wider than the column

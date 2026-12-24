@@ -731,6 +731,31 @@ fn displays_of_a_table_or_set_in_a_note_are_reported_where_they_are_set() {
     assert_eq!(count("slim", "sidenote", &plain, 8), 1);
 }
 
+/// What fits a block of a note that has a `width` of its own is not
+/// reported, and an object too wide for its cell is named as in the body.
+#[test]
+fn reports_in_notes_know_blocks_and_objects() {
+    let style = "section.w { width: 20mm; }\n";
+    let narrow = "#section(class: \"w\")[\n\n$ a + b $\n\nHi yo.\n\n]";
+    let side = format!("Text#sidenote[Note.\n\n{narrow}\n\n] here.");
+    assert_eq!(overfull(&world(style, &side)), 0);
+    let set = format!("#section(class: \"two\")[\n\n{narrow}\n\n]");
+    let foot = format!("Text#footnote[Note.\n\n{set}\n\n] here.");
+    assert_eq!(overfull(&world(style, &foot)), 0);
+
+    let terms = vec!["a"; 20].join(" + ");
+    let cell = format!("#grid(column-tracks: (20mm,))[\n| $sqrt({terms})$ |\n]");
+    for note in ["footnote", "sidenote"] {
+        let text = format!("Text#{note}[Note.\n\n{cell}\n\n] here.");
+        let found = diagnostics(&world("", &text));
+        let hints: Vec<_> = found.iter().flat_map(|d| &d.hints).collect();
+        assert!(
+            hints.iter().any(|h| h.contains("inline formula breaks")),
+            "{note}: {found:?}"
+        );
+    }
+}
+
 /// A column set in a cell gives the footnotes it keeps in its columns the
 /// room they take there, tables and text.
 #[test]

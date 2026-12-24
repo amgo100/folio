@@ -36,14 +36,14 @@ use folio_syntax::Span;
 use folio_text::Shaped;
 
 use super::super::flow::{
-    AlignPoint, BlockObject, Caches, Flow, Leaf, Level, Note, ParagraphInfo, Part,
+    AlignPoint, BlockObject, Caches, Flow, Leaf, Level, Note, ParagraphInfo, Part, object_metrics,
 };
 use super::super::furniture::Furnisher;
 use super::super::math::{OVERFULL_DISPLAY, display_overflow};
-use super::super::paragraph::ParagraphLayout;
+use super::super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::assemble::Keepout;
 use super::floats::Limits;
-use super::run::{PageRequest, layout_page, placed_band};
+use super::run::{PageRequest, item_widen, layout_page, placed_band};
 use super::{Reports, State};
 use crate::locate::Location;
 
@@ -109,6 +109,8 @@ pub(in crate::layout) struct NoteLines {
     span: Span,
     shaped: Arc<Shaped>,
     pub layout: Arc<ParagraphLayout>,
+    /// The sizes of its objects, where any has one.
+    pub objects: EcoVec<ObjectMetrics>,
     /// Whether they are set again, in a header row of a table that goes on.
     pub(super) repeat: bool,
 }
@@ -120,6 +122,7 @@ impl NoteLines {
             span: paragraph.span,
             shaped: paragraph.shaped.clone(),
             layout: paragraph.layout.clone(),
+            objects: object_metrics(&paragraph.objects),
             repeat,
         }
     }
@@ -143,12 +146,13 @@ pub(super) fn note_flow(
     out: &mut Reports,
 ) {
     for item in &flow.items {
+        let widen = item_widen(item, width - body);
         match &item.leaf {
             Leaf::Paragraph(info) => {
-                let set = info.at_width(body, width, caches).0;
+                let set = info.at_width(body, body + widen, caches).0;
                 out.lines.push((None, NoteLines::of(&set, repeat)));
             }
-            Leaf::Box(object) => note_display(object, width - body, out),
+            Leaf::Box(object) => note_display(object, widen, out),
             Leaf::Band(band) => {
                 // Its cells are as wide as they are set.
                 for cell in &placed_band(item, band, width - body).cells {

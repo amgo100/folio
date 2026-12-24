@@ -3159,6 +3159,16 @@ fn float_grids(float: &Float, width: Abs, out: &mut Reports) {
     }
 }
 
+/// How much wider than in its flow the content of the innermost block of
+/// leaf `item` is in a region `widen` wider than the flow's body: less where
+/// a block around it has a `width` of its own.
+pub(super) fn item_widen(item: &Item, widen: Abs) -> Abs {
+    let stack = item.stack.iter().map(|(b, _)| b);
+    Placing::of(stack, widen, Reach::default(), |_| false)
+        .1
+        .dw()
+}
+
 /// The band that leaf `item` of a flow is, as a region `widen` wider than
 /// the flow's body sets it.
 pub(super) fn placed_band<'a>(item: &Item, band: &'a Arc<Band>, widen: Abs) -> &'a Arc<Band> {
@@ -3832,7 +3842,8 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
                 reported.lines.push((None, lines));
             }
             if let Some(object) = &leaf.object {
-                note_display(object, page.width - page.body, &mut reported);
+                let widen = item_widen(&page.flow.items[leaf.item], page.width - page.body);
+                note_display(object, widen, &mut reported);
             }
         }
     }
