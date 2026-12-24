@@ -292,6 +292,12 @@ impl TextLine {
         }
     }
 
+    /// Half the leading of an exact line, which Folio drops at the top of a
+    /// page.
+    pub(super) fn dropped(self) -> Option<u32> {
+        self.exact.then(|| self.half.round().max(0.0) as u32)
+    }
+
     /// Whether its lines are of an exact height.
     pub(super) fn exact(self) -> bool {
         self.exact
@@ -1055,6 +1061,9 @@ pub(super) struct Flow {
     /// line's text and half below, Word all of it below in a frame and
     /// above elsewhere. None for lines of an exact height.
     extra: u32,
+    /// What Folio leaves out above its first line at the top of a page,
+    /// half its leading, where its lines are exact ones (#2052).
+    dropped: Option<u32>,
     /// Its lines at least as high as Folio's, which one of text with a high
     /// line in a frame takes instead of a multiple ([`Styles::high`]).
     least: Option<LineHeight>,
@@ -1709,6 +1718,7 @@ pub(super) fn flow(
         frame,
         starts_frame: None,
         extra: 0,
+        dropped: None,
         least: None,
         alone: None,
         lines: Lines::Other,
@@ -1750,6 +1760,13 @@ impl Flow {
     /// The same with `least` as its lines at least as high as Folio's.
     pub(super) fn with_least(mut self, least: Option<LineHeight>) -> Self {
         self.least = least;
+        self
+    }
+
+    /// The same with `dropped` left out above its first line at the top of a
+    /// page, where its lines are exact ones.
+    pub(super) fn with_dropped(mut self, dropped: Option<u32>) -> Self {
+        self.dropped = dropped;
         self
     }
 
@@ -3662,6 +3679,14 @@ impl Styles {
         let used = provisional(id).and_then(|i| self.paragraphs.get(i));
         used.and_then(|used| used.flow.as_ref())
             .map_or(0, |flow| flow.extra)
+    }
+
+    /// What Folio leaves out above the first line of the paragraph noted
+    /// under `id` at the top of a page, in twentieths of a point, where its
+    /// lines are exact ones.
+    pub(super) fn dropped(&self, id: &str) -> Option<u32> {
+        let used = self.paragraphs.get(provisional(id)?)?;
+        used.flow.as_ref()?.dropped
     }
 
     /// Notes that a line of the paragraph noted under `id` is higher than its

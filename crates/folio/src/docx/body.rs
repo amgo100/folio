@@ -1279,16 +1279,22 @@ impl<'a> Cx<'a> {
     /// enclosing block that gives one, else `Normal` (D-988-1), with the
     /// paragraph's signature, the source of the nearest exported block
     /// around that one and, in the body, the blocks around it; and the
-    /// fields content overrides around it set.
-    fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
-        let grows = self.grows(paragraph);
+    /// fields content overrides around it set. `at` is the paragraph's index
+    /// among those laid out, where it is one.
+    fn style_of(
+        &mut self,
+        paragraph: &CollectedParagraph,
+        at: Option<usize>,
+    ) -> (Option<Noted>, Mask) {
+        let grows = self.grows(paragraph, at);
         self.style_for(&paragraph.style, Holds::Text { grows })
     }
 
-    /// Whether a paragraph written now, with what runs in to it, holds a
+    /// Whether a paragraph, laid out as the `at`th, with what runs in to it,
+    /// holds a
     /// formula, a picture or text larger than its own, whose top Word cuts
     /// off in an exact line and whose line grows in Folio (#2052).
-    fn grows(&self, paragraph: &CollectedParagraph) -> bool {
+    fn grows(&self, paragraph: &CollectedParagraph, at: Option<usize>) -> bool {
         let own = styles::font_size(self.props, &paragraph.style);
         let grows = |of: &CollectedParagraph| {
             let segments = of.paragraph.segments.iter().zip(&of.segments);
@@ -1307,7 +1313,7 @@ impl<'a> Cx<'a> {
             };
             larger || (of.objects.iter()).any(|object| !hidden(object.at) && !text(object))
         };
-        let parts = self.paragraph_at.map(|at| self.run_ins.parts_of(at));
+        let parts = at.map(|at| self.run_ins.parts_of(at));
         grows(paragraph)
             || (parts.into_iter().flatten()).any(|(at, _)| grows(&self.collected.paragraphs[at]))
     }
@@ -1410,6 +1416,7 @@ impl<'a> Cx<'a> {
                 .flow(None, frame)
                 .with_lines(lines, matches!(holds, Holds::Text { .. }), extra)
                 .with_least(line)
+                .with_dropped(height.dropped())
                 .with_alone(alone);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
@@ -1442,6 +1449,7 @@ impl<'a> Cx<'a> {
             .flow(at, frame)
             .with_lines(lines, matches!(holds, Holds::Text { .. }), extra)
             .with_least(line)
+            .with_dropped(height.dropped())
             .with_alone(alone);
         let within = styles::Within::Body(Box::new(flow));
         (Some((source, signature, ancestor, within)), mask)
@@ -1618,7 +1626,7 @@ impl<'a> Cx<'a> {
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
         let at = self.paragraph_at.take();
-        let (noted, mask) = self.style_of(paragraph);
+        let (noted, mask) = self.style_of(paragraph, at);
         let place = self.place;
         let (bordered, framed) = framed(noted.as_ref());
         let mut format = ParagraphFormat {

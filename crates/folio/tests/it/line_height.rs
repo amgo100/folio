@@ -371,6 +371,22 @@ fn word_sets_exact_lines_in_boxes() {
     assert_eq!(word_line(&file, "After.").1, "atLeast");
 }
 
+/// So does one that starts with a run-in heading of larger text, or of a
+/// formula: Word draws the two on one line.
+#[test]
+fn a_run_in_heading_grows_the_line_it_starts() {
+    let style = |size: &str| {
+        format!("doc {{ line-height: 1.1; }}\nheading {{ display: run-in; font-size: {size}; }}\n")
+    };
+    let rule = |size: &str, heading: &str| {
+        let file = word(&style(size), &format!("= {heading}\n\nBelow.\n"));
+        ["Lead", "Below."].map(|text| word_line(&file, text).1)
+    };
+    assert_eq!(rule("20pt", "Lead"), ["exact", "exact"]);
+    assert_eq!(rule("30pt", "Lead"), ["atLeast", "atLeast"]);
+    assert_eq!(rule("20pt", "Lead $frac(1, 2)$"), ["atLeast", "atLeast"]);
+}
+
 /// The space inside a card's frame at its top and foot, in points, 0 where
 /// it has no side there.
 #[track_caller]
