@@ -310,8 +310,8 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
                     positioned(group, &maths, at, &mut found);
                     let out = if after { &mut bottom } else { &mut top };
                     let mut y = None;
-                    for (line, run) in found {
-                        if y.is_some() && y != Some(line) {
+                    for (line, boxed, run) in found {
+                        if y.is_some() && (y != Some(line) || boxed) {
                             out.push('\n');
                         }
                         y = Some(line);
@@ -877,8 +877,8 @@ fn collect_notes(
                 let mut text = String::new();
                 let mut y = None;
                 let mut last = String::new();
-                for (line, run) in found {
-                    if y != Some(line) {
+                for (line, boxed, run) in found {
+                    if y != Some(line) || boxed {
                         // Narrow notes, such as margin notes, break words
                         // (SPEC §7.6), and a reader joins their lines: a
                         // word broken by the line breaker goes on without
@@ -910,23 +910,25 @@ fn collect_notes(
 /// The glyph runs in `fragment`, at `at`, in drawing order, each with the
 /// line it is on: its baseline in buckets of 4pt, a run within one bucket
 /// of the run before it on that run's line, so that a raised marker is on
-/// the line of the text after it. A formula's runs are one, on the line of
+/// the line of the text after it, and whether it is the first of a box, as
+/// the text of a table's next cell is on the same line. A formula's runs are one, on the line of
 /// its first, between [`MATH_START`] and [`MATH_END`].
 fn positioned(
     fragment: &Fragment,
     maths: &HashSet<Location>,
     at: Point,
-    out: &mut Vec<(i64, String)>,
+    out: &mut Vec<(i64, bool, String)>,
 ) {
     for (pos, item) in fragment.items.iter() {
         let pos = Point::new(at.x + pos.x, at.y + pos.y);
         match item {
             FragmentItem::Text(run) => {
                 let y = (pos.y.to_pt() / 4.0).round() as i64;
-                let y = out
-                    .last()
-                    .map_or(y, |(last, _)| if (last - y).abs() <= 1 { *last } else { y });
-                out.push((y, run.text.to_string()));
+                let y = out.last().map_or(
+                    y,
+                    |(last, ..)| if (last - y).abs() <= 1 { *last } else { y },
+                );
+                out.push((y, false, run.text.to_string()));
             }
             FragmentItem::Group(group)
                 if maths.contains(&(group.location().source, group.location().instance)) =>
@@ -934,16 +936,22 @@ fn positioned(
                 let mut inner = out.last().cloned().into_iter().collect::<Vec<_>>();
                 positioned(group, maths, pos, &mut inner);
                 let skip = usize::from(!out.is_empty());
-                if let Some(&(y, _)) = inner.get(skip) {
+                if let Some(&(y, ..)) = inner.get(skip) {
                     let mut text = String::from(MATH_START);
-                    for (_, run) in &inner[skip..] {
+                    for (.., run) in &inner[skip..] {
                         text.push_str(run);
                     }
                     text.push(MATH_END);
-                    out.push((y, text));
+                    out.push((y, false, text));
                 }
             }
-            FragmentItem::Group(group) => positioned(group, maths, pos, out),
+            FragmentItem::Group(group) => {
+                let first = out.len();
+                positioned(group, maths, pos, out);
+                if let Some((_, boxed, _)) = out.get_mut(first) {
+                    *boxed = true;
+                }
+            }
             _ => {}
         }
     }
