@@ -18,7 +18,8 @@ use folio_component::{
     Shape, Size, SourceRef, Stroke, Value,
 };
 use folio_math::layout::{
-    DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
+    DisplayMath, InlineMath, MathFont, MathOptions, MissingGlyph, layout_display, layout_inline,
+    layout_text,
 };
 use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
@@ -212,6 +213,16 @@ pub enum LaidMath {
     Inline(Arc<InlineMath>),
     /// A display, with its numbers.
     Display(Arc<Display>),
+}
+
+impl LaidMath {
+    /// What its font could not set.
+    fn missing(&self) -> &[MissingGlyph] {
+        match self {
+            Self::Inline(math) => &math.missing,
+            Self::Display(display) => &display.math.missing,
+        }
+    }
 }
 
 /// A display and the numbers of its lines.
@@ -463,7 +474,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
         });
     }
     // The faces of the `math-font` chains, each chosen and checked once.
-    let mut chosen: HashMap<EcoVec<EcoString>, Option<(MathFont, EcoString)>> = HashMap::new();
+    let mut chosen: HashMap<EcoVec<EcoString>, Option<ChosenFont>> = HashMap::new();
     let mut reported: HashSet<(Span, EcoString)> = HashSet::new();
     // Where each LaTeX formula's texts were written, read once a formula.
     let mut locators: HashMap<Span, Option<Locator>> = HashMap::new();
@@ -479,12 +490,15 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
         .iter()
         .map(|m| {
             db.unwind_if_revision_cancelled();
-            let (font, name) = chosen
+            let chosen = chosen
                 .entry(m.settings.families.clone())
                 .or_insert_with(|| choose_font(db, fonts, &m.settings.families, m.span))
                 .clone()?;
-            let options = MathOptions {
-                font,
+            let bold = m.settings.bold;
+            let (name, regular) = (chosen.name, chosen.font);
+            let mut options = MathOptions {
+                bold,
+                font: regular.clone(),
                 size: m.settings.size,
                 fill: m.settings.fill.clone(),
                 leading: m.settings.leading,
@@ -493,7 +507,22 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
                 display_style: m.display_style(),
                 limits_beside: office && !m.display,
             };
-            let (laid, unset) = lay_out(db.layout_cache(), m, &options, resolution);
+            // Bold in a bold face of the font, where it has every sign of the
+            // formula, else by the letters and digits of the regular one
+            // (D-2056-1).
+            if let Some(heavy) = chosen.bold.filter(|_| bold) {
+                let whole = MathOptions {
+                    bold: false,
+                    font: heavy,
+                    ..options.clone()
+                };
+                let cache = db.layout_cache();
+                let (laid, _) = lay_out(cache, m, &whole, regular.clone(), resolution);
+                if laid.missing().is_empty() {
+                    options = whole;
+                }
+            }
+            let (laid, unset) = lay_out(db.layout_cache(), m, &options, regular, resolution);
             // Each number once a build, however many formulas it numbers.
             for text in unset
                 .into_iter()
@@ -510,11 +539,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
                     ),
                 );
             }
-            let missing = match &laid {
-                LaidMath::Inline(math) => &math.missing,
-                LaidMath::Display(display) => &display.math.missing,
-            };
-            for glyph in missing {
+            for glyph in laid.missing() {
                 if reported.insert((glyph.span, glyph.text.clone())) {
                     let at = if glyph.span.is_detached() {
                         m.span.into()
@@ -1042,6 +1067,16 @@ pub fn image_radii(image: &TextImage) -> [super::master::Radius; 4] {
     super::master::radii(Some(&image.fit[3]))
 }
 
+/// The font of a `math-font` chain.
+#[derive(Debug, Clone)]
+struct ChosenFont {
+    font: MathFont,
+    /// The bold face of its family, where it has one (D-2056-1).
+    bold: Option<MathFont>,
+    /// Its family.
+    name: EcoString,
+}
+
 /// The face of a `math-font` chain (SPEC §8.2): the first family the
 /// build has, or New Computer Modern Math, which is bundled, when it has
 /// none or the face cannot be read; with its family's name. Warns when no
@@ -1053,7 +1088,7 @@ fn choose_font(
     fonts: &Fonts,
     families: &[EcoString],
     span: Span,
-) -> Option<(MathFont, EcoString)> {
+) -> Option<ChosenFont> {
     let variant = folio_fonts::FontVariant::default();
     let found = chosen_family(fonts, families);
     let (face, name) = match found {
@@ -1082,14 +1117,14 @@ fn choose_font(
             }
         }
     };
-    let (font, name) = match math_font(db, fonts, face) {
-        Some(font) => (font, name),
+    let (font, face, name) = match math_font(db, fonts, face) {
+        Some(font) => (font, face, name),
         // A family that cannot be read falls back to the bundled font.
         None if name != MATH_FONT => {
             let fallback = fonts
                 .select(MATH_FONT, variant)
-                .and_then(|face| math_font(db, fonts, face));
-            let Some(font) = fallback else {
+                .and_then(|face| Some((math_font(db, fonts, face)?, face)));
+            let Some((font, face)) = fallback else {
                 report_unreadable(db, span);
                 return None;
             };
@@ -1102,7 +1137,7 @@ fn choose_font(
                     ),
                 ),
             );
-            (font, EcoString::from(MATH_FONT))
+            (font, face, EcoString::from(MATH_FONT))
         }
         None => {
             report_unreadable(db, span);
@@ -1119,7 +1154,10 @@ fn choose_font(
             .with_hint(eco_format!("set `math-font` to a font made for maths, such as \"{MATH_FONT}\"")),
         );
     }
-    Some((font, name))
+    let bold = fonts
+        .bold_math_face(&name, face)
+        .and_then(|face| math_font(db, fonts, face));
+    Some(ChosenFont { font, bold, name })
 }
 
 fn report_unreadable(db: &dyn Db, span: Span) {
@@ -1140,11 +1178,13 @@ fn math_font(db: &dyn Db, fonts: &Fonts, face: usize) -> Option<MathFont> {
 }
 
 /// Lays out a formula, through the cache, with the numbers of a display,
-/// and the numbers the font could not set.
+/// and the numbers the font could not set. The numbers are set in the
+/// `regular` face of the font, whatever the weight of the formula.
 fn lay_out(
     cache: &Cache,
     m: &TextMath,
     options: &MathOptions,
+    regular: MathFont,
     resolution: &Resolution,
 ) -> (LaidMath, Vec<EcoString>) {
     if !m.display {
@@ -1163,10 +1203,15 @@ fn lay_out(
         CachedMath::Display(math) => math,
         CachedMath::Inline(_) => unreachable!("a display"),
     };
+    let numbers = MathOptions {
+        font: regular,
+        bold: false,
+        ..options.clone()
+    };
     let unset = std::cell::RefCell::new(Vec::new());
     let number = |target: Target| {
         let text = resolution.number(target)?.number.as_ref()?;
-        let set = set_number(cache, text, options, m.span);
+        let set = set_number(cache, text, &numbers, m.span);
         if set.is_none() {
             unset.borrow_mut().push(text.clone());
         }

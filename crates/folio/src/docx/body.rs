@@ -1314,7 +1314,21 @@ impl<'a> Cx<'a> {
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((source, signature, None, within)), mask);
         }
+        // A trailer below a heading is no heading, for Word's outline to
+        // list (D-2054-1).
+        let trailed = |heading: &TextBlock| {
+            heading.part.is_none()
+                && self.headings.contains_key(&heading.location)
+                && around.iter().any(|b| {
+                    b.location == heading.location
+                        && (b.part.as_ref())
+                            .is_some_and(|p| p.as_str() == folio_core::style::TRAILER_PART)
+                })
+        };
         let found = around.iter().enumerate().rev().find_map(|(i, block)| {
+            if trailed(block) {
+                return None;
+            }
             styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
         });
         // Alignment is inherited: the innermost block's is the paragraph's.
@@ -2526,6 +2540,10 @@ impl<'a> Cx<'a> {
         self.inline_boxes(context.paragraph, at..at + 1, &mut run);
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
+            // Its run has the weight of its text, not its `math-weight`.
+            if set.bold != Some(true) {
+                self.report_weight(math, provenance);
+            }
             let narrow = self.narrow_space(&set);
             for piece in quantity
                 .plain_pieces(&math.settings.number)
@@ -2544,6 +2562,7 @@ impl<'a> Cx<'a> {
             return;
         }
         if folio_ooxml::omml::fits(&math.formula) {
+            self.report_weight(math, provenance);
             // In the format of the text around it, as its runs are.
             let omml = Box::new(omml(math, None, false, provenance));
             self.styled(
@@ -2565,6 +2584,18 @@ impl<'a> Cx<'a> {
         run.italic = Some(true);
         let reading = math.formula.reading(&math.settings.number).to_string();
         self.styled_run(items, reading, &run, location, context, provenance);
+    }
+
+    /// Reports a bold formula, which Office Math does not show in bold
+    /// yet (D-2056-1).
+    pub(super) fn report_weight(&mut self, math: &folio_core::text::TextMath, at: ProvenanceId) {
+        if math.settings.bold {
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: "math-weight".into(),
+                element: "math".into(),
+                at: Some(at),
+            });
+        }
     }
 
     /// How far a display formula reaches, `split` where its
@@ -2693,6 +2724,7 @@ impl<'a> Cx<'a> {
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
             return;
         }
+        self.report_weight(math, provenance);
         let numbered = |line: Option<usize>, text: &ecow::EcoString, this: &mut Self| {
             let mut items = vec![
                 Item::Inline(Inline::PositionTab(PositionTab::Center)),

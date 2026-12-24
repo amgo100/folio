@@ -219,6 +219,42 @@ impl Fonts {
             .map(|i| self.system_faces[i])
     }
 
+    /// The faces formulas set with a `math-font` chain are set in (SPEC
+    /// §8.2): that of its first available family, else New Computer Modern
+    /// Math, and for bold formulas also the family's bold face where it has
+    /// one, beside the regular one, which sets equation numbers and formulas
+    /// the bold face lacks a sign of.
+    pub(crate) fn math_faces(&self, families: &[EcoString], bold: bool) -> Vec<usize> {
+        let found = chosen_family(self, families).or_else(|| {
+            let face = self.select(MATH_FONT, FontVariant::default())?;
+            Some((face, MATH_FONT.into()))
+        });
+        let Some((face, family)) = found else {
+            return Vec::new();
+        };
+        let heavy = bold.then(|| self.bold_math_face(&family, face)).flatten();
+        [face].into_iter().chain(heavy).collect()
+    }
+
+    /// The upright bold face of a math family whose regular face is
+    /// `regular`, where it has one that sets maths as well: bold formulas are
+    /// set in it, every sign of them bold (SPEC §8.2, D-2056-1).
+    pub(crate) fn bold_math_face(&self, family: &str, regular: usize) -> Option<usize> {
+        self.bolder_math_face(self.select(family, BOLD_MATH), regular)
+    }
+
+    /// The face `found` for the bold of a math family, where it is bold and
+    /// sets maths as well as the `regular` one.
+    fn bolder_math_face(&self, found: Option<usize>, regular: usize) -> Option<usize> {
+        let face = found.filter(|&face| face != regular)?;
+        let info = |face: usize| Some(self.faces[face].font()?.info().clone());
+        let (heavy, regular) = (info(face)?, info(regular)?);
+        let fits = heavy.variant.weight >= BOLD
+            && heavy.variant.style == FontStyle::Normal
+            && heavy.math >= regular.math;
+        fits.then_some(face)
+    }
+
     /// The face [`Self::select`] would give if `folio.lock` did not lock the
     /// family: where that is a locked face, the closest of the locked and
     /// the unpinned system faces, a locked one where two are equally close.
@@ -1094,10 +1130,10 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     // text are.
     if matches!(build.target(db), Target::Pdf | Target::Live) {
         for math in &text.maths {
-            if let Some(face) = math_face(fonts, &math.settings.families)
-                && used.insert(face)
-            {
-                check_face(db, &fonts.faces[face], math.span, mode, strict, pdf);
+            for face in fonts.math_faces(&math.settings.families, math.settings.bold) {
+                if used.insert(face) {
+                    check_face(db, &fonts.faces[face], math.span, mode, strict, pdf);
+                }
             }
         }
     }
@@ -1264,11 +1300,22 @@ pub fn faces_to_lock(db: &dyn Db, build: Build<'_>) -> Option<BTreeSet<usize>> {
         }
     });
     // Formulas are set in the first available family of their `math-font`
-    // chain (SPEC §8.2).
-    out.extend(text.maths.iter().filter_map(|math| {
-        let mut families = math.settings.families.iter();
-        families.find_map(|family| fonts.select_unlocked(family, FontVariant::default()))
-    }));
+    // chain, bold ones in its bold face, beside the regular one
+    // ([`Fonts::math_faces`], SPEC §8.2).
+    for math in &text.maths {
+        let found = math.settings.families.iter().find_map(|family| {
+            let face = fonts.select_unlocked(family, FontVariant::default())?;
+            Some((family, face))
+        });
+        let Some((family, face)) = found else {
+            continue;
+        };
+        out.insert(face);
+        if math.settings.bold {
+            let bold = fonts.select_unlocked(family, BOLD_MATH);
+            out.extend(fonts.bolder_math_face(bold, face));
+        }
+    }
     Some(out)
 }
 
@@ -1692,13 +1739,15 @@ pub(crate) fn chosen_family(fonts: &Fonts, families: &[EcoString]) -> Option<(us
         .find_map(|family| Some((fonts.select(family, variant)?, family.clone())))
 }
 
-/// The face formulas set with a `math-font` chain are set in: that of its
-/// first available family, else New Computer Modern Math.
-pub(crate) fn math_face(fonts: &Fonts, families: &[EcoString]) -> Option<usize> {
-    chosen_family(fonts, families)
-        .map(|(face, _)| face)
-        .or_else(|| fonts.select(MATH_FONT, FontVariant::default()))
-}
+/// The least weight that is bold: of the text formulas follow, and of the
+/// face of a math font that sets bold formulas (SPEC §8.2, D-2056-1).
+pub(crate) const BOLD: u16 = 600;
+
+/// What the bold face of a math font is looked up by.
+const BOLD_MATH: FontVariant = FontVariant {
+    weight: 700,
+    ..FontVariant::NORMAL
+};
 
 #[cfg(test)]
 mod tests {

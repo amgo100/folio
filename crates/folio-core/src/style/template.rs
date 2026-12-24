@@ -38,7 +38,7 @@ use folio_syntax::ast::{self, AstNode};
 use super::computed::ComputedStyle;
 use super::props::Properties;
 use super::rules::{Decl, DeclValue, Origin};
-use super::selector::NodeName;
+use super::selector::{CellPlace, NodeName};
 use super::value::{Declared, Values};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Element, ops};
@@ -142,6 +142,10 @@ pub const BACKDROP_PART: &str = "backdrop";
 
 /// The name of the part of an element that a template's header is.
 pub const HEADER_PART: &str = "header";
+
+/// The name of the part that holds what an element's `trailer` sets (SPEC
+/// §5.1, D-2054-1).
+pub const TRAILER_PART: &str = "trailer";
 
 /// How a template exports to Office (SPEC §5.3): which row of the table
 /// there it falls in, by the most demanding primitive it uses.
@@ -3005,6 +3009,22 @@ pub enum BlockKind {
     Rule,
     /// An empty block of a height.
     Space,
+    /// A trailer below its element's content (`trailer-position: below`,
+    /// SPEC §5.1).
+    Trailer,
+}
+
+/// What [`expand`] makes.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum Expands {
+    /// A render template.
+    Template,
+    /// A trailer in a line, whose pieces stand in it as an inline
+    /// element's do.
+    Trailer,
+    /// A trailer below its element's content (`trailer-position: below`),
+    /// in a block of its own.
+    Below,
 }
 
 impl BlockKind {
@@ -3018,6 +3038,7 @@ impl BlockKind {
             Self::Box => "box",
             Self::Rule => "rule",
             Self::Space => "space",
+            Self::Trailer => TRAILER_PART,
         }
     }
 
@@ -3055,16 +3076,16 @@ pub(super) trait Restyle {
         extra: EcoVec<Decl>,
     ) -> (ComputedStyle, Self::Cx);
 
-    /// The style of a cell of a template's grid, in column `column`
-    /// (counted from 1, for `:nth-col(n)`; 0 for none), after the cells
-    /// in the columns `prev` (in order, the nearest last, for `+`), under
+    /// The style of a cell of a template's grid, at `place`
+    /// (for `:nth-col(n)` and `:nth-row(n)`; the default for none), after the
+    /// cells at `prev` (in order, the nearest last, for `+`), under
     /// `parent` in context `cx`; and the context of its own children.
     fn restyle_cell(
         &mut self,
         cx: Self::Cx,
         parent: &ComputedStyle,
-        column: u32,
-        prev: &[u32],
+        place: CellPlace,
+        prev: &[CellPlace],
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a node no rule matches, such as a cell of a row, under
@@ -3131,6 +3152,12 @@ fn mode(style: &ComputedStyle, props: &Properties) -> Mode {
     }
 }
 
+/// Whether a style's display mode shows what it styles, which `none`,
+/// `hidden`, `space` and a placeholder do not.
+pub(crate) fn is_shown(style: &ComputedStyle, props: &Properties) -> bool {
+    matches!(mode(style, props), Mode::Shown)
+}
+
 /// Whether a piece holds nothing: a block, other than a rule or a space,
 /// whose children all hold nothing.
 fn holds_nothing(piece: &Piece) -> bool {
@@ -3160,15 +3187,15 @@ pub(super) fn read_fields(template: &Template, fields: &Fields<'_>) -> EcoVec<ev
 }
 
 /// Expands a template for an element whose style is `style` and whose
-/// context, as its parts see it, is `cx`; `in_line` for a trailer, whose
-/// pieces stand in a line, as an inline element's do.
+/// context, as its parts see it, is `cx`; or the items of its trailer,
+/// styled below the part `trailer`.
 pub(super) fn expand<R: Restyle>(
     restyle: &mut R,
     template: &Template,
     element: &Fields<'_>,
     style: &ComputedStyle,
     cx: R::Cx,
-    in_line: bool,
+    expands: Expands,
 ) -> Expansion {
     // Its graphic primitives as editable shapes, its text staying text,
     // with `export-as: native` on the element (SPEC §5.3, §9.4).
@@ -3177,7 +3204,7 @@ pub(super) fn expand<R: Restyle>(
         Some(folio_component::Value::Keyword(k)) if k.as_str() == "native"
     );
     // The template of a note is set in blocks, in the margin.
-    let in_line = in_line || element.element.kind == ElementKind::Inline;
+    let in_line = expands != Expands::Template || element.element.kind == ElementKind::Inline;
     let mut ex = Expander::new(restyle, element, in_line, native);
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
@@ -3218,6 +3245,9 @@ pub(super) fn expand<R: Restyle>(
         }
     });
     let body = template.body.as_ref().map(|items| {
+        if expands != Expands::Template {
+            return ex.trailer(items, cx, style, expands == Expands::Below);
+        }
         let at = At {
             cx,
             block: style.clone(),
@@ -3418,7 +3448,10 @@ fn withhold(
                 text,
                 style: block.style.clone(),
             }]);
-            if !matches!(block.kind, BlockKind::Cell | BlockKind::Header) {
+            if !matches!(
+                block.kind,
+                BlockKind::Cell | BlockKind::Header | BlockKind::Trailer
+            ) {
                 // A text is no row of cells, and no rule.
                 block.kind = BlockKind::Box;
             }
@@ -3993,6 +4026,49 @@ impl<'r, 'e, R: Restyle> Expander<'r, 'e, R> {
         });
     }
 
+    /// The items of a trailer, styled below the part `trailer`: `below` its
+    /// element's content, a block of their own, unless it holds nothing.
+    fn trailer(
+        &mut self,
+        items: &EcoVec<Item>,
+        cx: R::Cx,
+        style: &ComputedStyle,
+        below: bool,
+    ) -> EcoVec<Piece> {
+        let (style, cx) = self
+            .restyle
+            .restyle(part_name(TRAILER_PART), cx, style, EcoVec::new());
+        // It stands in a line, or in a block that keeps no space.
+        let Some(space) = self.opens(TRAILER_PART, &style) else {
+            self.leaves_out(items, &style);
+            return EcoVec::new();
+        };
+        let at = At {
+            cx,
+            block: style.clone(),
+            inline: style.clone(),
+        };
+        let children = self.items(items, &at);
+        self.closes(space);
+        if space.is_none() && !below {
+            return children;
+        }
+        if space.is_none() && children.iter().all(holds_nothing) {
+            return EcoVec::new();
+        }
+        EcoVec::from([Piece::Block(Block {
+            // One in a line stays in it, with its placeholder.
+            kind: if below {
+                BlockKind::Trailer
+            } else {
+                BlockKind::Box
+            },
+            style,
+            children,
+            space,
+        })])
+    }
+
     /// Whether the display mode of the node `name`, which stands in a line,
     /// leaves it out, counting it as hidden: `none` does, and so do the
     /// modes that would keep its space, as only blocks keep theirs, which
@@ -4288,26 +4364,34 @@ impl<'r, 'e, R: Restyle> Expander<'r, 'e, R> {
         // A template's cells flow row by row across the grid's columns: as
         // many tracks as its computed `column-tracks` give, or one. A cell
         // that `display: none` hides by the rules that do not test its
-        // column (nor those of the cells before it) takes no column, as in
+        // place (nor those of the cells before it) takes no place, as in
         // a grid of the document (SPEC §7.4), and is left out; a cell
-        // hidden by a column keeps its column and is left out.
-        let columns: Vec<u32> = match layout {
+        // hidden by its place keeps it and is left out. None is in a header
+        // row, which a template's grid has none of.
+        let places: Vec<Option<CellPlace>> = match layout {
             Layout::Grid => {
                 let count = super::tree::column_count(&style, self.restyle.props())
                     .clamp(1, crate::text::MAX_TRACKS);
                 // The cells are probed as the cells before them make them,
-                // with no columns, as a grid of the document is.
-                let none = vec![0; shown.len()];
+                // with no places, as a grid of the document is.
+                let none = vec![CellPlace::default(); shown.len()];
                 let mut placed = 0;
                 (0..shown.len())
                     .map(|i| {
-                        let (probe, _) = self.restyle.restyle_cell(cx, &style, 0, &none[..i]);
+                        let (probe, _) =
+                            self.restyle
+                                .restyle_cell(cx, &style, CellPlace::default(), &none[..i]);
                         if displays_none(&probe, self.restyle.props()) {
-                            return 0;
+                            return None;
                         }
-                        let column = u32::try_from(placed % count + 1).unwrap_or(u32::MAX);
+                        let from_one = |n: usize| u32::try_from(n + 1).unwrap_or(u32::MAX);
+                        let place = CellPlace {
+                            column: from_one(placed % count),
+                            row: from_one(placed / count),
+                            header: Some(false),
+                        };
                         placed += 1;
-                        column
+                        Some(place)
                     })
                     .collect()
             }
@@ -4324,16 +4408,18 @@ impl<'r, 'e, R: Restyle> Expander<'r, 'e, R> {
                 )),
                 Layout::Grid => {
                     // A cell the probe hid stays hidden, though rules that
-                    // see the columns of the cells before it might show it
-                    // again: it has no column to be shown in.
-                    if columns[i] == 0 {
+                    // see the places of the cells before it might show it
+                    // again: it has no place to be shown in.
+                    let Some(place) = places[i] else {
                         self.hidden += 1;
                         self.discards(cell.iter().copied());
                         return None;
-                    }
+                    };
+                    let before: Vec<_> = (places[..i].iter())
+                        .map(|place| place.unwrap_or_default())
+                        .collect();
                     let (cell_style, cell_cx) =
-                        self.restyle
-                            .restyle_cell(cx, &style, columns[i], &columns[..i]);
+                        self.restyle.restyle_cell(cx, &style, place, &before);
                     let Some(space) = self.opens("cell", &cell_style) else {
                         self.leaves_out(cell.iter().copied(), &cell_style);
                         return None;
