@@ -717,6 +717,8 @@ fn insert_text_refuses_a_space_that_changes_the_structure() {
     // The body becomes text after the call.
     refused("#term[a]", |tx, _| tx.insert_text(5, " "));
     refused("#(1 + 2)", |tx, _| tx.insert_text(3, " "));
+    // An empty line between two paragraphs, where a word after it is none.
+    refused("ab\n\n\n\ncd", |tx, _| tx.insert_text(4, " "));
     // A cell of its own after the row's last pipe.
     refused("#grid[\n  | a |\n]", |tx, _| tx.insert_text(14, "x"));
 }

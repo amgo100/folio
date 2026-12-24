@@ -486,13 +486,12 @@ export class EditorSession {
     if (!focus) return {};
     const range = this.range();
     // After spaces that end a line, the caret is drawn by the letter before them.
-    const blanks = this.blanksBefore(focus);
-    if (blanks === 0) return { at: focus, ...(range ? { range } : {}) };
+    if (this.blanksBefore(focus) === 0) return { at: focus, ...(range ? { range } : {}) };
     return {
       at: focus,
       range: {
         path: focus.path,
-        start: Math.min(range?.start ?? Infinity, Math.max(0, focus.offset - blanks - 1)),
+        start: Math.min(range?.start ?? Infinity, this.lineStart(focus)),
         end: Math.max(range?.end ?? 0, focus.offset),
       },
     };
@@ -507,17 +506,56 @@ export class EditorSession {
     return end - start;
   }
 
+  /** Where a place's line of source starts. */
+  private lineStart({ path, offset }: Position): number {
+    const text = this.texts.get(path) ?? "";
+    return byteLength(text.slice(0, text.lastIndexOf("\n", utf16At(text, offset) - 1) + 1));
+  }
+
   /**
    * How many spaces stand between the stop the caret is shown at and the
    * caret: those typed after the last word of a cell, an item or a
-   * paragraph, which the pages do not show and give no stops.
+   * paragraph, or after the bold text or the formula that ends it, which
+   * the pages do not show and give no stops.
    */
   private trailing(stop: number): number {
     const { focus } = this;
     if (!focus || this.map.path(stop) !== focus.path) return 0;
     const at = this.current(this.map, this.mapSeq, stop);
-    const spaces = focus.offset - at;
-    return spaces > 0 && spaces <= this.blanksBefore(focus) ? spaces : 0;
+    const blanks = this.blanksBefore(focus);
+    if (blanks === 0 || at >= focus.offset || at < this.lineStart(focus)) return 0;
+    if (focus.offset - at <= blanks) return focus.offset - at;
+    // Past markup, but not into another cell.
+    const cell = (offset: number) => this.map.cellAt(focus.path, this.back(focus.path, offset, this.mapSeq))?.start;
+    return cell(at) === cell(focus.offset) ? blanks : 0;
+  }
+
+  /**
+   * Where typing goes on at the end of a line or a cell that ends at
+   * `stop`: after the spaces typed there, which the pages do not show. A
+   * pipe row's spaces stay, since they set its pipes apart.
+   */
+  private lineEnd(stop: number): number | null {
+    const path = this.map.path(stop);
+    if (path === null || this.stale) return null;
+    const { offset } = this.map.stops[stop]!;
+    const text = this.texts.get(path) ?? "";
+    const blanks = /^[*_]*[ \t]+(?=(\r?\n|\]|$)?)/u.exec(text.slice(utf16At(text, offset)));
+    if (!blanks) return null;
+    const end = offset + blanks[0].length;
+    const closed = blanks[1] !== undefined && (blanks[1] !== "]" || this.map.cellAt(path, offset)?.end === end);
+    return closed && this.map.at(path, end) === null ? end : null;
+  }
+
+  /** Moves the caret to a stop that ends a line or a cell, after the spaces typed there. */
+  private async placeEnd(stop: number, extend: boolean): Promise<void> {
+    const end = this.lineEnd(stop);
+    await this.place(stop, extend);
+    if (end === null || this.focus?.offset !== this.map.stops[stop]?.offset) return;
+    this.focus = { path: this.focus!.path, offset: end };
+    this.hint = null;
+    if (!extend) this.anchor = { ...this.focus };
+    this.emit({ kind: "selection" });
   }
 
   /** Where the caret is drawn: after spaces the pages do not show, as far on as they would take it. */
@@ -527,8 +565,14 @@ export class EditorSession {
     if (!box || spaces === 0) return box;
     const { line, rtl } = this.map.stops[stop]!;
     // About a space's width in most faces.
-    const on = spaces * this.map.lines[line]!.size / 4;
-    return { ...box, x: box.x + (rtl ? -on : on) };
+    const { size, left, right } = this.map.lines[line]!;
+    const on = spaces * size / 4;
+    // A formula that ends the line has no stop after it.
+    const { path, offset } = this.focus!;
+    const text = this.texts.get(path) ?? "";
+    const past = sliceBytes(text, this.current(this.map, this.mapSeq, stop), offset);
+    const x = !/[^*_\] \t]/u.test(past) ? box.x : rtl ? Math.min(left, box.x) : Math.max(right, box.x);
+    return { ...box, x: x + (rtl ? -on : on) };
   }
 
   /**
@@ -785,7 +829,8 @@ export class EditorSession {
             this.emit({ kind: "selection" });
             return;
           }
-          break;
+          if (to !== null) await this.placeEnd(to, extend);
+          return;
         case "documentStart": to = map.length > 0 ? 0 : null; break;
         case "documentEnd": to = map.length > 0 ? map.length - 1 : null; break;
       }
@@ -1404,7 +1449,7 @@ export class EditorSession {
           const stop = here === null ? null : this.map.lastIn(cell, here);
           // Past a cell that takes no caret.
           if (stop === null) continue;
-          await this.place(stop, false);
+          await this.placeEnd(stop, false);
           return;
         }
       }

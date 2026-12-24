@@ -998,7 +998,8 @@ fn signature(text: &str, root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKin
 
 /// Whether the bytes of `range`, typed into markup, are text there: every
 /// leaf that overlaps them is text in markup, or the spaces after a node
-/// that ends at its last word.
+/// that ends at its last word, not those of an empty line, which take no
+/// word after them.
 fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
     fn walk(node: &LinkedNode<'_>, range: &Range<usize>) -> bool {
         let r = node.range();
@@ -1010,17 +1011,23 @@ fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
         }
         let parent = node.parent_kind();
         match node.kind() {
-            SyntaxKind::Space | SyntaxKind::Parbreak => matches!(
-                parent,
-                Some(
-                    SyntaxKind::Markup
-                        | SyntaxKind::TableRow
-                        | SyntaxKind::Heading
-                        | SyntaxKind::ListItem
-                        | SyntaxKind::EnumItem
-                        | SyntaxKind::TermItem
-                )
-            ),
+            SyntaxKind::Space | SyntaxKind::Parbreak => {
+                let before = range.start.saturating_sub(r.start);
+                let after_word = node.kind() == SyntaxKind::Space
+                    || !node.get().leaf_text()[..before].contains('\n');
+                after_word
+                    && matches!(
+                        parent,
+                        Some(
+                            SyntaxKind::Markup
+                                | SyntaxKind::TableRow
+                                | SyntaxKind::Heading
+                                | SyntaxKind::ListItem
+                                | SyntaxKind::EnumItem
+                                | SyntaxKind::TermItem
+                        )
+                    )
+            }
             kind => is_text(kind) && parent == Some(SyntaxKind::Markup),
         }
     }

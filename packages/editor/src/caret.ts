@@ -280,10 +280,15 @@ export class CaretMap {
    */
   lastIn(cell: CellPlace, here: number): number | null {
     const from = this.stops[here];
-    let last = -1;
-    for (const s of this.stops) {
-      if (s.file === cell.file && s.offset >= cell.start && s.offset <= cell.end) last = Math.max(last, s.offset);
-    }
+    const within = this.stops.filter((s) => s.file === cell.file && s.offset >= cell.start && s.offset <= cell.end);
+    // Not the text of a note in the cell, which stands outside the table.
+    const inTable = within.filter((s) => {
+      const line = this.lines[s.line]!;
+      const y = (line.top + line.bottom) / 2;
+      return line.cell !== undefined
+        || this.cells.some(({ page, box }) => page === s.page && box[0] <= s.x && s.x <= box[2] && box[1] <= y && y <= box[3]);
+    });
+    const last = Math.max(-1, ...(inTable.length > 0 ? inTable : within).map((s) => s.offset));
     if (!from || last < 0) return null;
     const copies = (file: number, offset: number) => this.stops.flatMap((s, i) =>
       (s.file === file && s.offset === offset ? [i] : []));

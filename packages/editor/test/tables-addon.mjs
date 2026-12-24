@@ -198,7 +198,14 @@ assert.equal(session.text(source), original);
     "",
     "ab",
     "",
+    "Some *bold*",
+    "",
+    "At $x$",
+    "",
     "- one",
+    "",
+    "#grid(column-tracks: 2)[#cell[g] #cell[h#footnote[note]]]",
+    "",
     "- #grid(column-tracks: 2)[#cell[p] #cell[q]]",
     "",
     "#grid(column-tracks: 2)[",
@@ -258,8 +265,33 @@ assert.equal(session.text(source), original);
   await session.settled();
   await session.deleteForward();
   assert.equal(session.text(source), doc.replace("ab\n", "ab \n"));
+  // End comes back to after the space.
+  await session.move("lineStart");
+  await session.move("lineEnd");
+  assert.equal(session.focus.offset, after("ab") + 1);
   await session.deleteBackward();
   assert.equal(session.text(source), doc);
+
+  // After a space past bold text or a formula, the caret stays on its line.
+  for (const [end, space] of [["Some *bold*", "Some *bold* "], ["At $x$", "At $x$ "]]) {
+    const spaced = doc.replace(end, space);
+    project.setSource(source, spaced);
+    const other = new EditorSession(addonCore(project, new Editor()));
+    await other.open(source);
+    await other.settled();
+    await other.select(source, after(end) + 1, after(end) + 1);
+    await other.settled();
+    const { caret } = other.view();
+    const stops = other.caretMap.stops;
+    const first = stops.findIndex((s) => s.offset === after(end.slice(0, 2)));
+    assert.equal(caret.y, other.caretMap.caret(first).y, end);
+    assert.ok(caret.x > Math.max(...stops.filter((s) => s.line === stops[first].line).map((s) => s.x)) + 1, end);
+    project.setSource(source, doc);
+  }
+
+  // To the end of a cell's text, not of the note in it.
+  await put("#cell[g");
+  await tabs(false, "#cell[h");
 
   await put("#cell[p");
   assert.equal(session.inListItem(), false);
