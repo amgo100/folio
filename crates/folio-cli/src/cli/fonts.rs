@@ -4,8 +4,9 @@
 //! text in the same faces.
 //!
 //! Without families, it locks every system face that a build of the
-//! project, in any of its versions, sets text or formulas in; with
-//! families, every system face of them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
+//! project, in any of its versions, sets text or formulas in, and, of a
+//! family that is locked, every one it would set them in if the family were
+//! not (#2055); with families, every system face of them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
 //! writes (D-396-2 = A). It stores files in the font cache only, never in
 //! the project, and skips a face whose licence forbids embedding (D-396-3 =
 //! C). It never changes an existing lock unless `--update` asks: a face
@@ -165,13 +166,13 @@ fn lock(args: &LockArgs) -> ExitCode {
                 Some(variant) => format!("{variant} ({target})"),
                 None => format!("the document ({target})"),
             };
-            let text = match folio::text_versioned(
+            let used = match folio::faces_to_lock(
                 &world,
                 target,
                 variant.as_ref(),
                 build.version.as_ref(),
             ) {
-                Ok(Some(text)) => text,
+                Ok(Some(used)) => used,
                 // Its text is unknown, so are its fonts.
                 Ok(None) => {
                     let index = match unstyled.iter().position(|(n, _)| *n == name) {
@@ -187,32 +188,6 @@ fn lock(args: &LockArgs) -> ExitCode {
                 }
                 Err(e) => return fail(e.to_string()),
             };
-            let mut used = BTreeSet::new();
-            for paragraph in &text.paragraphs {
-                used.extend(paragraph.segments.iter().filter_map(|s| s.face));
-            }
-            // The labels of page backdrops (SPEC §7.1).
-            match folio::page_backdrop_faces(
-                &world,
-                target,
-                variant.as_ref(),
-                build.version.as_ref(),
-            ) {
-                Ok(faces) => used.extend(faces),
-                Err(e) => return fail(e.to_string()),
-            }
-            // Formulas are set in the first available family of their
-            // `math-font` chain (SPEC §8.2).
-            for math in &text.maths {
-                if let Some(face) = math
-                    .settings
-                    .families
-                    .iter()
-                    .find_map(|family| fonts.select(family, FontVariant::default()))
-                {
-                    used.insert(face);
-                }
-            }
             for face in used {
                 want(face);
             }

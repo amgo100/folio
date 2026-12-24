@@ -1856,18 +1856,18 @@ pub fn text_versioned(
     })
 }
 
-/// The faces, as indices into [`fonts`]' faces, that a build's page backdrops
-/// set their labels in (SPEC §7.1), which [`text_versioned`] does not hold.
-///
-/// # Errors
-///
-/// As [`text_versioned`].
-pub fn page_backdrop_faces(
+/// The faces, as indices into [`fonts`]' faces, that a build would set its
+/// text, its formulas and the labels of its page backdrops in if
+/// `folio.lock` locked none of their families: what `folio fonts lock` locks
+/// (SPEC §2.5). A face the lock lacks is among them where this machine has
+/// one closer to the look a text asks for than the locked ones. `None` when
+/// the document could not be styled.
+pub fn faces_to_lock(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
-) -> Result<std::collections::BTreeSet<usize>, Failed> {
+) -> Result<Option<std::collections::BTreeSet<usize>>, Failed> {
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::versioned(
@@ -1877,7 +1877,7 @@ pub fn page_backdrop_faces(
             variant.cloned(),
             version.cloned(),
         );
-        folio_core::fonts::page_backdrop_faces(db, build)
+        folio_core::fonts::faces_to_lock(db, build)
     })
 }
 

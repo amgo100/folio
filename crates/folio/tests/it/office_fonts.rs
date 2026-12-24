@@ -395,6 +395,13 @@ fn preview_and_print_fonts_are_embedded() {
             folio::FontOrigin::Project("fonts/XTIX-Regular.ttf".into()),
             renamed_stix(fs_type),
         )]);
+        // Its one face sets the heading too, which is not bold then.
+        world
+            .set_source(
+                "main.fsty",
+                "doc { font: \"XTIX Two Text\"; }\nheading { font-weight: 400; }\n",
+            )
+            .unwrap();
         let (docx, messages) = compile(&world, Target::Docx);
         assert!(messages.is_empty(), "{messages:?}");
         let table = text(&docx, "word/fontTable.xml");
@@ -983,7 +990,9 @@ fn a_quantity_takes_the_face_of_the_text_around_it() {
             )
             .unwrap();
         let (bytes, messages) = compile(&world, target);
-        let messages = font_messages(messages);
+        let mut messages = font_messages(messages);
+        // The family has no italic face, which is said once (#2055).
+        messages.retain(|m| !m.starts_with("font-look: "));
         assert!(messages.is_empty(), "{target:?}: {messages:?}");
         let faces = embedded_faces(&bytes, target);
         assert_eq!(faces.len(), 1, "{target:?}");
