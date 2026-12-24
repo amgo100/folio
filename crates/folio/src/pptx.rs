@@ -9646,20 +9646,14 @@ impl<'a> Cx<'a> {
             .unwrap_or(style)
     }
 
-    /// Whether a formula is bold on the step being written, `shown` as it is
-    /// there (SPEC §8.2, D-2056-1): by its style on it, and in an alert that
-    /// is bold.
-    fn math_bold(&self, math: &folio_core::text::TextMath, shown: &Shown) -> bool {
+    /// Whether a formula is bold on the step being written (SPEC §8.2,
+    /// D-2056-1): by its style there, in which a bold alert has its weight.
+    fn math_bold(&self, math: &folio_core::text::TextMath) -> bool {
         let restyled = (self.step.as_ref()).and_then(|step| step.restyled.get(&math.location));
-        let (weight, bold) = match restyled {
-            Some(style) => (
-                folio_core::text::math_weight(&math.formula, style, self.props),
-                run_style(self.props, style).bold == Some(true),
-            ),
-            None => (math.settings.weight, math.settings.bold),
-        };
-        let alert = matches!(shown, Shown::Visible(Some(effect)) if effect.name.as_str() == "bold");
-        weight.unwrap_or(bold || alert)
+        restyled.map_or(math.settings.bold, |style| {
+            folio_core::text::math_weight(&math.formula, style, self.props)
+                .unwrap_or_else(|| run_style(self.props, style).bold == Some(true))
+        })
     }
 
     /// How text of `location` in `style` is set on the step being written.
@@ -10652,7 +10646,7 @@ impl<'a> Cx<'a> {
             color: style.color,
             ..TextStyle::default()
         };
-        let bold = self.math_bold(math, &self.shown(math.location));
+        let bold = self.math_bold(math);
         let number = |line: Option<u32>| {
             let target = folio_core::resolve::Target {
                 location: math.location,
@@ -12468,7 +12462,7 @@ impl<'a> Cx<'a> {
                                 if math.settings.bold {
                                     plain.bold = Some(true);
                                 }
-                                if self.math_bold(math, &shown) {
+                                if self.math_bold(math) {
                                     style.bold = Some(true);
                                 }
                                 let set = merge(&style, base);
@@ -12515,7 +12509,7 @@ impl<'a> Cx<'a> {
                                 // As Office Math, in the text's size and
                                 // colour (SPEC §8.3).
                                 let set = merge(&style, base);
-                                let bold = self.math_bold(math, &shown);
+                                let bold = self.math_bold(math);
                                 self.inline_math.push(InlineMath {
                                     at: runs.len(),
                                     math: folio_ooxml::omml::Math {
