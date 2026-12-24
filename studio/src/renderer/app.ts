@@ -383,6 +383,8 @@ export class StudioWindow {
   private readonly paths = new Set<string>();
   /** The paths the core said are not on disk after a save, or in conflict: a session may take them for saved, or not have them open. */
   private readonly unwritten = new Set<string>();
+  /** How often each file's save did not reach the disk. */
+  private readonly unwrittenTimes = new Map<string, number>();
   /** Each path's buffer revision when it was last saved. */
   private readonly saved = new Map<string, number>();
   private revision = 0;
@@ -1067,6 +1069,7 @@ export class StudioWindow {
     if (change.kind === "unsaved" || change.kind === "conflict") {
       this.saved.delete(change.path);
       this.unwritten.add(change.path);
+      this.unwrittenTimes.set(change.path, (this.unwrittenTimes.get(change.path) ?? 0) + 1);
     } else if (change.kind === "saved" || change.kind === "reload" || change.kind === "removed"
       || (change.kind === "edit" && change.event?.state.modified === false)) {
       // An edit undone in another window too, of a file not open here.
@@ -1143,18 +1146,26 @@ export class StudioWindow {
     await session.drained();
     const paths = this.modified();
     const failed: string[] = [];
+    let told = false;
     for (const path of paths) {
       try {
+        const times = this.unwrittenTimes.get(path);
         const state = await this.client.save(path);
+        // The news that the disk refused it can come before this answer: it
+        // has said why, and the file stays unsaved.
+        if (this.unwrittenTimes.get(path) !== times) {
+          told = true;
+          continue;
+        }
         this.saved.set(path, state.revision);
         this.unwritten.delete(path);
       } catch (e) {
         failed.push(`${path} (${e instanceof Error ? e.message : String(e)})`);
       }
     }
-    this.showState();
+    this.showState(told);
     if (failed.length > 0) this.status(`Not saved: ${failed.join("; ")}`);
-    else this.status(paths.length === 0 ? "Nothing to save." : `Saved ${paths.join(", ")}.`);
+    else if (!told) this.status(paths.length === 0 ? "Nothing to save." : `Saved ${paths.join(", ")}.`);
   }
 
   /** Whether the window holds edits the core has not taken: calls waiting, a composition, a field being typed in. */
