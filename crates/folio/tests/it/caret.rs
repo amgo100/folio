@@ -737,6 +737,31 @@ fn empty_table_cells_take_a_caret_stop() {
 }
 
 #[test]
+fn table_cells_say_where_they_are_written() {
+    let text = "#grid(column-tracks: 2)[\n  | a |  |\n  | #cell(colspan: 2)[b] |\n  #cell[] #cell[c]\n  #for i in range(2) [\n    | d ||\n  ]\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let json = map.to_json();
+    let mut places: Vec<_> = json["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let at = |key: &str| usize::try_from(p[key].as_u64().unwrap()).unwrap();
+            assert_eq!(json["paths"][at("file")], "main.fol");
+            assert_eq!((at("page"), at("grid")), (0, text.find("grid").unwrap()));
+            (at("start"), &text[at("start")..at("end")])
+        })
+        .collect();
+    places.sort_unstable();
+    let texts: Vec<_> = places.into_iter().map(|(_, text)| text).collect();
+    // A row in a loop once, and a cell of one call as the call's.
+    let whole = " #cell(colspan: 2)[b] ";
+    let texts: Vec<_> = texts.into_iter().filter(|&t| t != whole).collect();
+    assert_eq!(texts, [" a ", "  ", "b", "", "c", " d ", ""]);
+}
+
+#[test]
 fn an_empty_cell_call_takes_a_caret_stop_inside_its_brackets() {
     let text = "#grid(column-tracks: 2)[\n  | a | #cell[] |\n]\n";
     let world = world(SHEET, text);

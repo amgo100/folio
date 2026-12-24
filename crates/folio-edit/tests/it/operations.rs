@@ -648,3 +648,75 @@ fn insert_call() {
     let bad = refused("x", |tx, _| tx.insert_call(0..0, "qty(1)"));
     assert!(matches!(bad, EditError::InvalidValue { .. }));
 }
+
+/// Types `typed` a character at a time at the `^` of `at`, as the page view
+/// does, undoing each step after.
+fn typed(at: &str, typed: &str) -> String {
+    let text = at.replace('^', "");
+    let mut buffer = open(&text);
+    let mut place = at.find('^').unwrap();
+    for c in typed.chars() {
+        let before = buffer.text().len();
+        buffer
+            .transact(&schemas(), "type", |tx| {
+                tx.insert_text(place, c.encode_utf8(&mut [0; 4]))
+            })
+            .unwrap_or_else(|e| panic!("{c:?} in {at:?} after {:?}: {e}", buffer.text()));
+        place += buffer.text().len() - before;
+    }
+    let made = buffer.text().to_owned();
+    while buffer.can_undo() {
+        buffer.undo().unwrap();
+    }
+    assert_eq!(buffer.text(), text);
+    made
+}
+
+#[test]
+fn insert_text_keeps_spaces_typed_at_the_ends_of_a_node() {
+    for at in [
+        // Cells: empty, at an end of their text, in their blank, in the
+        // last cell of an open row and in a call.
+        "#grid[\n  | ^ | b |\n]\n",
+        "#grid[\n  |^| b |\n]\n",
+        "#grid[\n  | a^ | b |\n]\n",
+        "#grid[\n  | ^a | b |\n]\n",
+        "#grid[\n  | a  ^  | b |\n]\n",
+        "#grid[\n  | a | ^ |\n]\n",
+        "#grid[\n  | a | b^\n]\n",
+        "#grid[\n  | $x$^ | b |\n]\n",
+        "#grid[#cell[^]]\n",
+        "#grid[#cell[a^]]\n",
+        // Items, headings and paragraphs.
+        "- a^\n- b\n",
+        "- ^\n- b\n",
+        "+ a^",
+        "- a\n\n  b^\n",
+        "/ T^: a\n",
+        "/ T: a^\n",
+        "= A^\n\nb\n",
+        "= A^",
+        "= A^ <l>\n",
+        "a^\n\nb\n",
+        "a^",
+        // Bodies.
+        "#question[^]\n",
+        "#question[a^]\n",
+        "#question[\n  a^\n]\n",
+    ] {
+        for text in ["0 m/s", " top speed", "a  b ", "x"] {
+            assert_eq!(typed(at, text), at.replace('^', text));
+        }
+    }
+}
+
+#[test]
+fn insert_text_refuses_a_space_that_changes_the_structure() {
+    // The item becomes nested in the item before it.
+    refused("- a\n- b", |tx, _| tx.insert_text(4, " "));
+    // The body becomes text after the call.
+    refused("#term[a]", |tx, _| tx.insert_text(5, " "));
+    refused("#(1 + 2)", |tx, _| tx.insert_text(3, " "));
+    // A cell of its own after the row's last pipe.
+    refused("#grid[\n  | a |\n]", |tx, _| tx.insert_text(14, "x"));
+}

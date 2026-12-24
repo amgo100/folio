@@ -40,6 +40,13 @@ export interface CaretStop {
 /** The stretch of a glyph between two neighbouring stops. */
 export interface CaretSegment { line: number; file: number; start: number; end: number; left: number; right: number }
 
+/**
+ * Where a table cell that a page shows is written: the bytes between its
+ * pipes or in the brackets of its `#cell[..]`, the spaces at its ends
+ * included, and where the call of its grid starts, which tells its table.
+ */
+export interface CellPlace { page: number; file: number; start: number; end: number; grid: number }
+
 /** The caret map as JSON gives it. */
 export interface CaretData {
   paths: string[];
@@ -52,6 +59,8 @@ export interface CaretData {
    * bottom]`: a click in one stays out of the empty cells beside it.
    */
   cells?: { page: number; box: [number, number, number, number] }[];
+  /** Where the table cells are written, those that hold text and empty ones. */
+  places?: CellPlace[];
 }
 
 /**
@@ -100,6 +109,8 @@ export class CaretMap {
   readonly pages: readonly number[] | null;
   /** The boxes of table cells that hold text, by page. */
   readonly cells: readonly { page: number; box: [number, number, number, number] }[];
+  /** Where the table cells are written, by page. */
+  readonly places: readonly CellPlace[];
   /** Each line's stops in reading order. */
   private readonly lineStops: number[][];
   private readonly fileOf = new Map<string, number>();
@@ -111,6 +122,7 @@ export class CaretMap {
     this.stops = data.stops;
     this.segments = data.segments;
     this.cells = data.cells ?? [];
+    this.places = data.places ?? [];
     this.lineStops = data.lines.map(() => []);
     data.stops.forEach((stop, i) => this.lineStops[stop.line]?.push(i));
     data.paths.forEach((path, i) => this.fileOf.set(path, i));
@@ -166,7 +178,9 @@ export class CaretMap {
     );
     const cells = this.cells.filter((c) => !taken.has(c.page))
       .concat((fresh.cells ?? []).filter((c) => taken.has(c.page)));
-    return new CaretMap({ paths, lines, stops, segments, cells, pages });
+    const places = this.places.filter((c) => !taken.has(c.page))
+      .concat((fresh.places ?? []).filter((c) => taken.has(c.page)).map((c) => ({ ...c, file: files[c.file]! })));
+    return new CaretMap({ paths, lines, stops, segments, cells, places, pages });
   }
 
   /** Whether it holds page `page`. */
@@ -219,6 +233,69 @@ export class CaretMap {
       if (s.offset > offset && (after === null || s.offset < this.stops[after]!.offset)) after = i;
     });
     return after ?? before;
+  }
+
+  /** The innermost table cell that byte `offset` of `path` is written in, or null. */
+  cellAt(path: string, offset: number): CellPlace | null {
+    const file = this.fileOf.get(path);
+    let best: CellPlace | null = null;
+    for (const c of this.places) {
+      if (c.file !== file || offset < c.start || offset > c.end) continue;
+      if (!best || c.end - c.start < best.end - best.start) best = c;
+    }
+    return best;
+  }
+
+  /**
+   * The cells of `from`'s table written after it, in the order Tab goes
+   * through them (with `back`, those before it, as Shift+Tab does).
+   */
+  cellsBeside(from: CellPlace, back: boolean): CellPlace[] {
+    const table = this.table(from);
+    // A pipe row's cell that holds a `#cell[..]` is that one.
+    return table
+      .filter((c) => (back ? c.end < from.start : c.start > from.end) && !table.some((d) => holds(c, d)))
+      .sort((a, b) => (back ? b.start - a.start : a.start - b.start) || a.page - b.page);
+  }
+
+  /** The cell that `from`'s table stands in, or null. */
+  cellAround(from: CellPlace): CellPlace | null {
+    let around: CellPlace | null = null;
+    for (const c of this.places) {
+      if (c.file !== from.file || c.start > from.grid || c.end < from.end || c.grid === from.grid) continue;
+      if (!around || holds(around, c)) around = c;
+    }
+    return around;
+  }
+
+  /** The cells of `from`'s table on the pages it holds. */
+  table(from: CellPlace): CellPlace[] {
+    return this.places.filter((c) => c.file === from.file && c.grid === from.grid);
+  }
+
+  /**
+   * The last stop written in `cell`: of those at one offset, as a loop makes
+   * them, the one of the copy that stop `here` is in, by its place among the
+   * copies, or where they do not pair, the nearest to it.
+   */
+  lastIn(cell: CellPlace, here: number): number | null {
+    const from = this.stops[here];
+    let last = -1;
+    for (const s of this.stops) {
+      if (s.file === cell.file && s.offset >= cell.start && s.offset <= cell.end) last = Math.max(last, s.offset);
+    }
+    if (!from || last < 0) return null;
+    const copies = (file: number, offset: number) => this.stops.flatMap((s, i) =>
+      (s.file === file && s.offset === offset ? [i] : []));
+    const of = copies(from.file, from.offset);
+    const to = copies(cell.file, last);
+    // A line's end and the next one's start are two stops at one offset.
+    if (of.length % to.length === 0) return to[Math.floor(of.indexOf(here) * to.length / of.length)]!;
+    const away = (i: number) => {
+      const s = this.stops[i]!;
+      return Math.abs(s.page - from.page) * 1e6 + Math.abs(this.lines[s.line]!.top - this.lines[from.line]!.top);
+    };
+    return to.reduce((a, b) => (away(b) < away(a) ? b : a));
   }
 
   /** The stop after `index` in reading order. */
@@ -489,10 +566,15 @@ export class CaretMap {
   }
 }
 
+/** Whether cell `b` is written in cell `a`, which is longer. */
+function holds(a: CellPlace, b: CellPlace): boolean {
+  return a.start <= b.start && b.end <= a.end && a.end - a.start > b.end - b.start;
+}
+
 /** A caret map's data with the offsets in each file moved by `move`. */
-export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" | "segments" | "cells" | "pages"> | CaretPages>(
+export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" | "segments" | "cells" | "places" | "pages"> | CaretPages>(
   map: T,
-  move: (path: string, offset: number) => number,
+  move: (path: string, offset: number, bias?: "after" | "before") => number,
 ): CaretData & Pick<T, "pages"> {
   const at = (file: number, offset: number) => move(map.paths[file]!, offset);
   return {
@@ -500,6 +582,12 @@ export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" |
     paths: map.paths.slice(),
     lines: map.lines.slice(),
     cells: (map.cells ?? []).slice(),
+    places: (map.places ?? []).map((c) => ({
+      ...c,
+      start: move(map.paths[c.file]!, c.start, "before"),
+      end: at(c.file, c.end),
+      grid: at(c.file, c.grid),
+    })),
     stops: map.stops.map((s) => ({ ...s, offset: at(s.file, s.offset) })),
     segments: map.segments.map((g) => ({ ...g, start: at(g.file, g.start), end: at(g.file, g.end) })),
   };

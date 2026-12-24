@@ -288,8 +288,8 @@ export class EditorInput {
 
   private keydown(e: KeyboardEvent): void {
     if (e.isComposing || this.composing || e.defaultPrevented) return;
-    // Escape lets the next Tab leave the editor, even from a list item,
-    // where Tab nests the item: no keyboard trap (WCAG 2.1.2).
+    // Escape lets the next Tab leave the editor, even from a list item
+    // or a table cell, where Tab nests the item or goes to the next cell: no keyboard trap (WCAG 2.1.2).
     // A modifier pressed on its own, as Shift before Shift+Tab, keeps it.
     const leaving = this.tabLeaves;
     if (!["Shift", "Control", "Alt", "Meta", "AltGraph"].includes(e.key)) this.tabLeaves = e.key === "Escape";
@@ -311,10 +311,12 @@ export class EditorInput {
       case "Enter": void s.splitBlock(); break;
       case "Escape": handled = false; break;
       case "Tab":
-        // In a list item Tab nests it; elsewhere, and after Escape, it
-        // moves the focus on.
-        if (leaving || mod || e.altKey || !s.inListItem()) handled = false;
-        else void s.indentItem(e.shiftKey);
+        // In a list item Tab nests it and in a table cell it goes to the
+        // next cell; elsewhere, and after Escape, it moves the focus on.
+        if (leaving || mod || e.altKey) handled = false;
+        else if (s.inListItem()) void s.indentItem(e.shiftKey);
+        else if (s.inCell()) void s.moveCell(e.shiftKey);
+        else handled = false;
         break;
       default: {
         const key = e.key.toLowerCase();
