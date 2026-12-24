@@ -1113,11 +1113,12 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .collect();
             // Without the figures whose captions leave it with their
             // pictures. On a slide set by areas, what stands in none and in
-            // the area `body`.
+            // the area `body`: not the blocks of a section that stands in one
+            // whole, which the slide lists in its place (#2060).
             let flowing: Vec<Location> = slide
                 .blocks
                 .iter()
-                .filter(|l| placing.is_none_or(|a| a.of(**l).is_none()))
+                .filter(|l| !within.contains_key(*l))
                 .chain(placing.iter().flat_map(|a| {
                     let blocks = a.blocks.iter();
                     blocks
