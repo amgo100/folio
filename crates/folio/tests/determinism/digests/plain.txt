@@ -1,2 +1,2 @@
 b957d2c3ba1b50cd94fd2694f8c1bace027c406e7d619c6c04fed756cc55842a  plain-slides.pdf
-8e0e7497b26c866e6d045bd55619e5e9aadb9601869c9fb6906e3535db5a7b96  plain-slides.pptx
+25d11e3b6039a1fad8ea513fd633e8e737b5944590e490dd1d4343bb5cafa9dc  plain-slides.pptx

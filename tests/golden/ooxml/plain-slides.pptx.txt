@@ -1298,9 +1298,9 @@
 </Relationships>
 == ppt/theme/theme3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Lesson">
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Wide">
   <a:themeElements>
-    <a:clrScheme name="Lesson">
+    <a:clrScheme name="Wide">
       <a:dk1>
         <a:srgbClr val="000000"/>
       </a:dk1>
@@ -1338,7 +1338,7 @@
         <a:srgbClr val="954F72"/>
       </a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="Lesson">
+    <a:fontScheme name="Wide">
       <a:majorFont>
         <a:latin typeface="Source Serif 4"/>
         <a:ea typeface=""/>

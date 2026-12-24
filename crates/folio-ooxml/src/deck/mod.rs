@@ -2234,8 +2234,12 @@ impl Deck {
                         0 => "/ppt/theme/theme1.xml".to_owned(),
                         m => format!("/ppt/theme/theme{}.xml", m + 2),
                     };
-                    let theme =
-                        pkg.add_part(&theme_name, content_type::THEME, self.theme.to_xml())?;
+                    // PowerPoint calls a master by its theme's name (#2024).
+                    let mut own = self.theme.clone();
+                    if m > 0 {
+                        own.name.clone_from(&master_style.name);
+                    }
+                    let theme = pkg.add_part(&theme_name, content_type::THEME, own.to_xml())?;
                     first_theme.get_or_insert(theme);
                     let id = self.master_id(m, layouts.len());
                     master_rels

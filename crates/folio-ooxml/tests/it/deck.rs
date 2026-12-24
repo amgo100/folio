@@ -652,6 +652,9 @@ fn slides_on_several_masters() {
     assert_eq!(top(&first) - top(&second), 12_700);
     let rels = part(&entries, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
     assert!(rels.contains("theme3.xml"), "{rels}");
+    // PowerPoint calls a master by the name of its theme (#2024).
+    let theme = part(&entries, "ppt/theme/theme3.xml");
+    assert!(theme.contains(r#" name="Recap""#), "{theme}");
     // The ids of the masters and their layouts are unique.
     let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
     let ids = |xml: &str, tag: &str| -> Vec<String> {
