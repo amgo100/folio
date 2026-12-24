@@ -107,13 +107,13 @@ impl<'a> Transaction<'a> {
     /// gets a new item with the same marker after it, anything else a new
     /// paragraph at the same indentation. Spaces around the offset go.
     ///
-    /// Fails with [`EditError::NotInMarkup`] in a cell of a table's pipe
+    /// Fails with [`EditError::InPipeRow`] in a cell of a table's pipe
     /// row, which is one line of the source, unless the offset is in
     /// brackets inside it (`| #cell[..] |`).
     pub fn split_block(&mut self, at: usize) -> Result<(), EditError> {
         check_range(self.text(), &(at..at))?;
-        if in_pipe_row(self.buffer.source.root(), at) {
-            return Err(EditError::NotInMarkup(at));
+        if in_pipe_row(&self.buffer.source, at) {
+            return Err(EditError::InPipeRow(at));
         }
         let text = self.text();
         let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
@@ -1068,36 +1068,28 @@ fn inside_emphasis(root: &SyntaxNode, at: usize) -> Vec<usize> {
     places.into_iter().flatten().collect()
 }
 
-/// Whether `at` stands in a pipe row of a table, not in brackets inside it:
-/// at the end of a row written without a closing pipe too.
-fn in_pipe_row(root: &SyntaxNode, at: usize) -> bool {
-    let mut node = LinkedNode::new(root);
-    let mut row = false;
-    loop {
-        let open = node.kind() == SyntaxKind::TableRow
-            && node
-                .children()
-                .rfind(|c| c.kind() != SyntaxKind::Space)
-                .is_some_and(|c| c.kind() == SyntaxKind::Markup);
-        if node.kind() == SyntaxKind::TableRow {
-            let range = node.range();
-            row = range.start < at && (at < range.end || open);
-        }
-        // Between its brackets, content is on its own.
-        if node.kind() == SyntaxKind::ContentBlock {
-            row = false;
-        }
-        let inside = node.children().find(|c| {
-            let range = c.range();
-            let within = range.start < at && at < range.end;
-            // An open row's end, and spaces after it, are its last cell's.
-            within || c.kind() == SyntaxKind::TableRow && range.start < at && at == range.end
-        });
-        match inside {
-            Some(child) => node = child,
-            None => return row,
+/// Whether `at` stands in a cell of a table's pipe row, not in brackets
+/// inside it: also at the end of a row written without a closing pipe, whose
+/// last cell the blanks after it belong to.
+fn in_pipe_row(source: &Source, at: usize) -> bool {
+    let before = source.text()[..at].trim_end_matches([' ', '\t']).len();
+    let root = LinkedNode::new(source.root());
+    let Some(leaf) = root.leaf_at(before, Side::Before) else {
+        return false;
+    };
+    for node in ancestors(leaf) {
+        let end = node.range().end;
+        match node.kind() {
+            // Between its brackets, content is on its own.
+            SyntaxKind::ContentBlock if at < end => return false,
+            SyntaxKind::TableRow => {
+                let last = node.children().rfind(|c| c.kind() != SyntaxKind::Space);
+                return at < end || last.is_some_and(|c| c.kind() == SyntaxKind::Markup);
+            }
+            _ => {}
         }
     }
+    false
 }
 
 /// Whether every leaf that overlaps `range` is text in markup.

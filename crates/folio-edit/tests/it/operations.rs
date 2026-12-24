@@ -157,7 +157,7 @@ fn split_block_keeps_a_pipe_row_whole() {
     let refuses = |marked: &str| {
         let at = marked.find('^').unwrap();
         let error = refused(&marked.replace('^', ""), |tx, _| tx.split_block(at));
-        assert_eq!(error, EditError::NotInMarkup(at), "{marked}");
+        assert_eq!(error, EditError::InPipeRow(at), "{marked}");
     };
     for marked in [
         "#grid(columns: 2)[\n  | a^b | cd |\n  | e | f |\n]",
@@ -168,6 +168,9 @@ fn split_block_keeps_a_pipe_row_whole() {
         "#grid[\n  |^| cd |\n]",
         "#grid[\n  | ab | c^d\n]",
         "#grid[\n  | ab | cd^\n]",
+        "#grid[\n  | ab | cd ^\n  | e | f\n]",
+        "#grid[\n  | ab | cd^]",
+        "#grid[\n  | #cell[a]^ | b |\n]",
         "#grid[\n  | *a^b* | cd |\n]",
         "#grid[\n  #for i in range(3) [\n    | a^b | cd |\n  ]\n]",
         "- #grid[\n    | a^b | cd |\n  ]",
@@ -179,6 +182,12 @@ fn split_block_keeps_a_pipe_row_whole() {
         "#grid[\n  | #cell[ab] | c |\n]",
         "#grid[\n  | #cell[a\n\n  b] | c |\n]",
         |tx, _| tx.split_block(18),
+    );
+    // After a row's last pipe the row stays whole.
+    check(
+        "#grid[\n  | a |\n  | b |\n]",
+        "#grid[\n  | a |\n\n  \n  | b |\n]",
+        |tx, _| tx.split_block(14),
     );
     check("#grid[#cell[ab]]", "#grid[#cell[a\n\nb]]", |tx, _| {
         tx.split_block(13)

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-  CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
+  CSP, isAllowedPermission, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
   createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, within, writeOutput, writeProjectFile, writeTemplate,
@@ -35,6 +35,13 @@ test("the policy allows the app's own scripts and nothing remote", () => {
   assert.doesNotMatch(CSP, /unsafe-eval|https?:/);
   // Only styles may be inline, for the shared modules' shadow roots.
   assert.deepEqual(CSP.split("; ").filter((d) => d.includes("unsafe-inline")), ["style-src 'self' 'unsafe-inline'"]);
+});
+
+test("a renderer may write text to the clipboard and has no other permission", () => {
+  assert.equal(isAllowedPermission("clipboard-sanitized-write"), true);
+  for (const other of ["clipboard-read", "media", "geolocation", "notifications", "openExternal"]) {
+    assert.equal(isAllowedPermission(other), false, other);
+  }
 });
 
 test("only the app's scheme, blobs and data reach the network stack", () => {

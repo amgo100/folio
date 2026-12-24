@@ -1520,27 +1520,26 @@ export class EditorSession {
 
   /**
    * Whether the caret stands in a cell of a table's pipe row, which is one
-   * line of the source: in a cell where the core starts no paragraph, as it
-   * does in a `#cell[..]` and in brackets inside a pipe row's cell.
+   * line of the source: not in a `#cell[..]`, nor in brackets in the cell,
+   * where a paragraph can start.
    */
   private async inPipeRow(): Promise<boolean> {
     if (!this.focus || !this.inCell()) return false;
-    const { path, offset: at } = this.focus;
-    // The core is asked by a step it always refuses, which changes nothing:
-    // for its line break, once the split before it was made.
-    const ops: Op[] = [{ op: "splitBlock", at }, { op: "insertText", at: 0, text: "\n" }];
+    // The core is asked for a split in a step whose last operation it always
+    // refuses, so that nothing is changed: it says why it refused the first.
+    const ops: Op[] = [{ op: "splitBlock", at: this.focus.offset }, { op: "insertText", at: 0, text: "\n" }];
     try {
-      await this.core.transact(path, LABELS.split, ops, null);
+      await this.core.transact(this.focus.path, LABELS.split, ops, null);
       return false;
     } catch (error) {
-      return !/cannot hold a line break/u.test(error instanceof Error ? error.message : String(error));
+      return /in a pipe row of a table/u.test(error instanceof Error ? error.message : String(error));
     }
   }
 
   /**
    * Moves the caret to the end of the cell below its own in the table, the
-   * nearest under its left edge that takes a caret (Enter in a pipe row).
-   * In the last row it stays.
+   * nearest under its left edge that takes a caret (Enter in a pipe row),
+   * on its page or a later one. In the last row it stays.
    */
   private async cellBelow(): Promise<void> {
     await this.fresh();
@@ -1548,21 +1547,20 @@ export class EditorSession {
     const { path, offset } = this.focus!;
     const from = this.map.cellAt(path, this.back(path, offset, this.mapSeq));
     if (!from) return;
-    if (!this.stale) await this.fetch({ range: { path, start: from.start, end: from.end } });
-    let page = Math.max(...this.map.table(from).filter((c) => c.start === from.start).map((c) => c.page));
+    let page: number | null = null;
     for (;;) {
-      for (const cell of this.map.cellsBeside(from, false).filter((c) => c.page === page)) {
-        // A cell may go on over pages that are not on hand.
-        if (!this.stale) await this.fetch({ range: { path, start: cell.start, end: cell.end } });
-        const here = this.stop();
-        const stop = here === null ? null : this.map.lastIn(cell, here);
-        if (here === null || stop === null || !this.map.isBelow(here, from, stop, cell)) continue;
+      const here = this.stop();
+      if (here === null) return;
+      page ??= this.map.stops[here]!.page;
+      const stop = this.map.under(here, from, page);
+      if (stop !== null) {
         await this.placeEnd(stop, false);
         return;
       }
       // The next page the table is on.
       await this.neighbours(page);
-      const after = this.map.table(from).filter((c) => c.page > page).map((c) => c.page);
+      const on = page;
+      const after = this.map.table(from).filter((c) => c.page > on).map((c) => c.page);
       if (after.length === 0) return;
       page = Math.min(...after);
     }

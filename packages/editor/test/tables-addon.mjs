@@ -392,6 +392,7 @@ assert.equal(session.text(source), original);
     ["| k", "| k"], // The last row.
     ["| n", "| n"],
     ["| r", "| r"],
+    ["| o", "| o"], // The next row the loop makes.
     ["| s", "$ u"],
     ["$ u", "$ u"],
   ]) {
@@ -401,6 +402,17 @@ assert.equal(session.text(source), original);
     assert.equal(session.text(source), doc, `Enter after ${from}`);
     assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
   }
+  // Down the rows a loop makes, one by one, and on to the row after them.
+  await put("| o | p");
+  const tops = [session.view().caret.y];
+  for (let i = 0; i < 3; i++) {
+    await session.splitBlock();
+    assert.equal(session.focus.offset, after(i < 2 ? "| o | p" : "| q | r"), `row ${i}`);
+    tops.push(session.view().caret.y);
+  }
+  assert.deepEqual(tops, tops.toSorted((a, b) => a - b));
+  assert.equal(new Set(tops).size, 4);
+
   // Typed and entered without a pause, and over a selection.
   await put("| ab");
   void session.insertText("1");
@@ -541,6 +553,28 @@ assert.equal(session.text(source), original);
     await session.splitBlock();
     assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
   }
+}
+
+// Enter goes on over the page, in a table inside another's cell too.
+{
+  const rows = Array.from({ length: 70 }, (_, i) => `    | l${i}. | r${i}. |`).join("\n");
+  const doc = `#grid(column-tracks: (60pt, 1fr))[\n  #cell[side]\n  #cell[#grid(column-tracks: 2)[\n${rows}\n  ]]\n  | last | x |\n]\n`;
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nstyles = ["long.fsty"]\n', null);
+  project.setSource("long.fsty", "grid { row-breakable: true; }\n");
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => doc.indexOf(text) + text.length;
+  await session.select(source, after("r0."), after("r0."));
+  for (let i = 1; i < 70; i++) {
+    await session.splitBlock();
+    assert.equal(session.focus.offset, after(`r${i}.`), `row ${i}`);
+  }
+  assert.ok(session.view().caret.page > 0, "the table is on several pages");
+  await session.splitBlock();
+  assert.equal(session.focus.offset, after("r69."));
 }
 
 assert.deepEqual(failures, []);

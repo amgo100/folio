@@ -283,20 +283,9 @@ export class CaretMap {
    */
   lastIn(cell: CellPlace, here: number): number | null {
     const from = this.stops[here];
-    const within = this.stops.filter((s) => s.file === cell.file && s.offset >= cell.start && s.offset <= cell.end);
-    // Not the text of a note in the cell, which stands outside the table.
-    const inTable = within.filter((s) => {
-      const line = this.lines[s.line]!;
-      const y = (line.top + line.bottom) / 2;
-      return line.cell !== undefined
-        || this.cells.some(({ page, box }) => page === s.page && box[0] <= s.x && s.x <= box[2] && box[1] <= y && y <= box[3]);
-    });
-    const last = Math.max(-1, ...(inTable.length > 0 ? inTable : within).map((s) => s.offset));
-    if (!from || last < 0) return null;
-    const copies = (file: number, offset: number) => this.stops.flatMap((s, i) =>
-      (s.file === file && s.offset === offset ? [i] : []));
-    const of = copies(from.file, from.offset);
-    const to = copies(cell.file, last);
+    const to = this.lastStops(cell);
+    if (!from || to.length === 0) return null;
+    const of = this.copies(from.file, from.offset);
     // A line's end and the next one's start are two stops at one offset.
     if (of.length % to.length === 0) return to[Math.floor(of.indexOf(here) * to.length / of.length)]!;
     const away = (i: number) => {
@@ -306,20 +295,56 @@ export class CaretMap {
     return to.reduce((a, b) => (away(b) < away(a) ? b : a));
   }
 
+  /** The stops at one offset, one for each copy of its text. */
+  private copies(file: number, offset: number): number[] {
+    return this.stops.flatMap((s, i) => (s.file === file && s.offset === offset ? [i] : []));
+  }
+
+  /** The last stop written in `cell`, in each of its copies. */
+  private lastStops(cell: CellPlace): number[] {
+    const within = this.stops.filter((s) => s.file === cell.file && s.offset >= cell.start && s.offset <= cell.end);
+    // Not the text of a note in the cell, which stands outside the table.
+    const inTable = within.filter((s) => {
+      const line = this.lines[s.line]!;
+      const y = (line.top + line.bottom) / 2;
+      return line.cell !== undefined
+        || this.cells.some(({ page, box }) => page === s.page && box[0] <= s.x && s.x <= box[2] && box[1] <= y && y <= box[3]);
+    });
+    const last = Math.max(-1, ...(inTable.length > 0 ? inTable : within).map((s) => s.offset));
+    return last < 0 ? [] : this.copies(cell.file, last);
+  }
+
   /**
-   * Whether `below`, the table cell written at a place that stop `to`
-   * stands in, is under the left edge of `cell`, that of stop `from`, on
-   * its page or a later one.
+   * The last stop of the table cell on page `page` that stands under the
+   * left edge of `cell`, in which stop `from` stands, the nearest on that
+   * page: any row's of the table, those a loop makes from one line too. Null
+   * where the page has none that takes a caret.
    */
-  isBelow(from: number, cell: CellPlace, to: number, below: CellPlace): boolean {
-    const [own, ...around] = this.boxesAround(from, cell);
-    if (!own) return false;
-    // The cell itself, not one of a table in it, nor one around both.
-    const box = this.boxesAround(to, below).filter((b) => ![own, ...around].includes(b)).at(-1);
-    if (!box) return false;
-    const x = own[0] + Math.min(1, (own[2] - own[0]) / 2);
-    const later = this.stops[to]!.page - this.stops[from]!.page;
-    return box[0] <= x && x <= box[2] && (later > 0 || later === 0 && box[1] >= own[3] - 1);
+  under(from: number, cell: CellPlace, page: number): number | null {
+    const own = this.boxesAround(from, cell)[0];
+    if (!own) return null;
+    const edge = own[0] + Math.min(1, (own[2] - own[0]) / 2);
+    const later = page - this.stops[from]!.page;
+    let best: { stop: number; top: number } | null = null;
+    const table = this.table(cell);
+    for (const c of table) {
+      // A pipe row's cell that holds a `#cell[..]` is that one.
+      if (c.page !== page || table.some((d) => holds(c, d))) continue;
+      const stops = this.lastStops(c);
+      // The cell itself going on over the page, not another copy of it.
+      if (c.start === cell.start && stops.length < 2) continue;
+      for (const stop of stops) {
+        // Past the boxes of tables in the cell.
+        const { page: on, offset } = this.stops[stop]!;
+        const inner = new Set(this.places
+          .filter((p) => p.file === c.file && p.grid !== c.grid && holds(c, p) && p.start <= offset && offset <= p.end)
+          .map((p) => p.grid)).size;
+        const box = on === page ? this.boxesAround(stop, c)[inner] : undefined;
+        if (!box || box[0] > edge || box[2] < edge || (later === 0 && box[1] < own[3] - 1)) continue;
+        if (!best || box[1] < best.top) best = { stop, top: box[1] };
+      }
+    }
+    return best?.stop ?? null;
   }
 
   /** The boxes of table cells around stop `stop`, which stands in `cell`, the smallest first. */

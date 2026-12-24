@@ -116,6 +116,16 @@ test("cut, copy and paste work on the page from the keyboard", { skip }, async (
   }
   await until("undo takes both steps back", shows(start));
 
+  // Copied before the pages show what was typed.
+  await caretBefore(MARK);
+  await window.keyboard.type("word");
+  for (let i = 0; i < 4; i++) await window.keyboard.press("Shift+ArrowLeft");
+  await window.keyboard.press("ControlOrMeta+KeyC");
+  await clipboard("word");
+  await settle();
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await until("undo takes the word back", shows(start));
+
   // A formula open for editing takes no clipboard, nor does the page then.
   await window.evaluate(() => window.folioStudio.command("formula"));
   const opened = await until("a formula is open", (s) => s.text !== start && s.laidOut);
