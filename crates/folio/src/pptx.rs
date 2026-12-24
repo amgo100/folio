@@ -477,6 +477,17 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // deck's, as it does in Folio's layout, and its `title` placeholder.
     // A template's master is every slide's (D-903-2).
     let mut others: Vec<(EcoString, Master)> = Vec::new();
+    // How each of these masters says its titles are aligned: by its `title`
+    // placeholder, or as the text of its slides.
+    let text_align = master_decl
+        .and_then(|master| placeholder_align(props, master, "body", root_size))
+        .or_else(|| grid::alignment(props, &styled.root.style))
+        .unwrap_or(folio_ooxml::deck::Align::Start);
+    let mut title_aligns = vec![
+        master_decl
+            .and_then(|master| placeholder_align(props, master, "title", root_size))
+            .unwrap_or(text_align),
+    ];
     if template.is_none() {
         // Only the slides that are slides: one that holds nothing is none
         // (below).
@@ -514,6 +525,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             // Its slides' text inherits its `body` placeholder, which
             // styles them as a rule on the `#slide`, titles included.
             let slide_base = merge(&body, &merge(&body_style, &base));
+            let align = |name| placeholder_align(props, other, name, root_size);
+            title_aligns.push(align("title").or(align("body")).unwrap_or(text_align));
             others.push((
                 other.name.clone(),
                 Master {
@@ -3095,7 +3108,13 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     master.raises.extend(raised);
                 }
                 master.line_percent = common_lines(&mut deck_slides, &layouts, n);
-                title_looks(master, &mut deck_slides, &layouts, &groups, n);
+                title_looks(
+                    (master, title_aligns[n]),
+                    &mut deck_slides,
+                    &layouts,
+                    &groups,
+                    n,
+                );
             }
         }
     }
@@ -6975,21 +6994,40 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
 
 /// The values of a placeholder's declarations, computed at the document's
 /// font size.
-fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size: Abs) -> TextStyle {
-    let Some(placeholder) = master.placeholder(name) else {
-        return TextStyle::default();
-    };
-    let values: HashMap<String, Value> = placeholder
-        .declarations
-        .iter()
+fn placeholder_values(
+    props: &Properties,
+    master: &SlideMaster,
+    name: &str,
+    size: Abs,
+) -> HashMap<String, Value> {
+    let declarations = master.placeholder(name).into_iter();
+    declarations
+        .flat_map(|placeholder| &placeholder.declarations)
         .filter_map(|decl| match &decl.value {
             DeclValue::Value(declared) => compute(declared, size)
                 .ok()
                 .map(|v| (props.get(decl.prop).name.name.to_string(), v)),
             DeclValue::Template(_) => None,
         })
-        .collect();
+        .collect()
+}
+
+/// The text style those values make.
+fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size: Abs) -> TextStyle {
+    let values = placeholder_values(props, master, name, size);
     values_style(&|name| values.get(name).cloned())
+}
+
+/// The alignment a placeholder declares, if any.
+fn placeholder_align(
+    props: &Properties,
+    master: &SlideMaster,
+    name: &str,
+    size: Abs,
+) -> Option<folio_ooxml::deck::Align> {
+    let values = placeholder_values(props, master, name, size);
+    let align = values.get("align")?;
+    Some(grid::align_of(align).unwrap_or(folio_ooxml::deck::Align::Start))
 }
 
 /// The master's `background`, where it is a colour.
@@ -8472,9 +8510,10 @@ type TitleLook = (TextStyle, folio_ooxml::deck::Align);
 /// and takes both off the titles, which say only what differs (D-1996-1): a
 /// slide added in PowerPoint then has a title as the deck's own, and a change
 /// of the master reaches them. Each slide of the document counts once, by the
-/// first of the slides it makes (`groups`).
+/// first of the slides it makes (`groups`). `align` is how the master says
+/// its titles are aligned.
 fn title_looks(
-    master: &mut Master,
+    (master, align): (&mut Master, folio_ooxml::deck::Align),
     slides: &mut [DeckSlide],
     layouts: &[Layout],
     groups: &[(usize, std::ops::Range<usize>, usize)],
@@ -8487,7 +8526,7 @@ fn title_looks(
         let layout = layouts.get(slide.layout);
         layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
     };
-    let declared: TitleLook = (all_said(&master.title_on(0)), Align::Start);
+    let declared: TitleLook = (all_said(&master.title_on(0)), align);
     let counted: Vec<(usize, Vec<TitleLook>)> = groups
         .iter()
         .filter_map(|(_, range, _)| {

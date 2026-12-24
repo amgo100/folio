@@ -207,6 +207,27 @@ fn a_tie_keeps_the_declared_value_and_a_slide_counts_once() {
 }
 
 #[test]
+fn an_alignment_the_master_declares_is_kept() {
+    // In a tie, and on a master whose slides have no title placeholder.
+    let styles = "slide-master \"Bare\" { title { align: end; } }\n\
+                  slide-master \"Centred\" { title { font-size: 32pt; align: center; } }\n\
+                  slide.bare { slide-master: \"Bare\"; }\n\
+                  slide.start heading { align: start; }\n";
+    let slides = [("", "One"), ("start", "Two"), ("bare", "Three")];
+    let parts = deck(styles, &slides);
+    for (n, align) in [(1, "ctr"), (2, "r")] {
+        let master = master_title(&parts, n);
+        assert!(
+            master.starts_with(&format!("<a:lvl1pPr algn=\"{align}\"")),
+            "{master}"
+        );
+    }
+    assert_eq!(title(&parts, 1), plain("One"));
+    let start = title(&parts, 2);
+    assert!(start.contains(r#"<a:pPr algn="l"/>"#), "{start}");
+}
+
+#[test]
 fn a_formula_in_a_title_is_not_made_bold() {
     let parts = deck("", &[("", "Energy $E$"), ("", "Two")]);
     assert!(master_title(&parts, 1).contains(r#"b="1""#));
