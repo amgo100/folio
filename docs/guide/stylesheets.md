@@ -383,6 +383,7 @@ figure { ref-format: number; }
 
 - `numbering` takes a pattern string: `"1."`, `"(a)"`, `"i"`, `"A"`, `"1.1"`, or `none`.
 - `marker` replaces the number shown before an element: `list-item { marker: "–"; }`.
+- The part `marker` styles a number or bullet by itself: `heading > marker { color: #1f5fa8; }` colours the numbers of headings and leaves their text as it is. It takes the text properties (`font`, `font-size`, `font-weight`, `color` …). With `>` the rule reaches the element's own marker only; `question marker` reaches those of the lists inside it too. For a figure write `figure marker`.
 - `counter-reset` restarts counters on an element: `heading[level=1] { counter-reset: figure; }` numbers figures from 1 in each chapter. A component's counter is written as a string: `counter-reset: "exam.question";`.
 - `ref-format: number` makes a reference such as `@fig:plates` show *2* rather than *Figure 2*.
 

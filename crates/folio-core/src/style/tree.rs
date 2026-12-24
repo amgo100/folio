@@ -29,7 +29,7 @@ use super::rules::{
     UseKey, cascade, has_token, template_key, use_key,
 };
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
-use super::template::{self, Expansion, Restyle, Template};
+use super::template::{self, Expands, Expansion, Restyle, Template};
 use super::value::{Declared, TokenScope, Values, check_property};
 use crate::db::{Build, Db, SourceFile};
 use crate::diag::{self, Diagnostic};
@@ -396,6 +396,13 @@ pub const PLACEHOLDER_PART: &str = "placeholder";
 /// its note (see [`StyledNode`]).
 pub const NOTE_PART: &str = "note";
 
+/// The name of the part that holds the style of an element's marker (SPEC
+/// §4.5, D-2050-1), matched as a part of the element and inheriting from
+/// it; for a figure, whose marker starts its caption, a part of the
+/// caption. Only a build with a rule for markers has it
+/// ([`StyledNode::marker_style`]).
+pub const MARKER_PART: &str = "marker";
+
 impl StyledNode {
     /// The style of the vectors of a `math` element's formula: its part
     /// [`VECTOR_PART`], present when the formula holds a vector. `None` for
@@ -411,6 +418,17 @@ impl StyledNode {
         self.children
             .iter()
             .find(|child| matches!(&child.name, NodeName::Part(n) if n.as_str() == name))
+    }
+
+    /// The style of the marker that starts this node, an element or a
+    /// figure's caption: that of its part [`MARKER_PART`] where a rule
+    /// styles markers, else its own (SPEC §4.5, D-2050-1).
+    pub fn marker_style(&self) -> &ComputedStyle {
+        // Last, after a content field of the same name.
+        let marker = self.children.iter().rev().find(
+            |child| matches!(&child.name, NodeName::Part(name) if name.as_str() == MARKER_PART),
+        );
+        marker.map_or(&self.style, |marker| &marker.style)
     }
 
     /// The style of a `footnote` element's note: its part [`NOTE_PART`].
@@ -1310,6 +1328,7 @@ impl<'a> Walker<'a> {
             scoped_needs: Needs::default(),
             scoped_chain: Vec::new(),
             has_scoped: false,
+            marks: cascade.names_part(MARKER_PART),
             order: 0,
             root_style: None,
             default_lang: {
@@ -1576,6 +1595,9 @@ struct Walker<'a> {
     scoped_chain: Vec<NodeView>,
     /// Whether the document has scoped rules.
     has_scoped: bool,
+    /// Whether a rule of the build or a scoped rule styles markers
+    /// ([`MARKER_PART`]): elements have the part only then.
+    marks: bool,
     /// The document order of scoped rules.
     order: u32,
     /// The computed style of the `doc` element, which the notes of
@@ -1941,8 +1963,8 @@ impl<'a> Walker<'a> {
             let owner = (span, location);
             children.push(self.vector_node(siblings, i, context, &style, &own, owner));
         }
-        // An axis's ticks (SPEC §9.1) and what stands for a missing image
-        // (§7.2), as their parts.
+        // An axis's ticks (SPEC §9.1), what stands for a missing image
+        // (§7.2) and an element's marker (§4.5), as their parts.
         let parts: &[&str] = match child {
             Child::Element(element) if element.name.namespace.is_none() => {
                 match element.name.name.as_str() {
@@ -1953,6 +1975,11 @@ impl<'a> Walker<'a> {
             }
             _ => &[],
         };
+        let marked = self.marks && self.marked(child, &style);
+        let parts = parts.iter().chain(marked.then_some(&MARKER_PART));
+        let parts: Vec<&str> = parts.copied().collect();
+        // The marker before a footnote's note, in the note's style.
+        let mut note_marker = EcoVec::new();
         if !parts.is_empty() {
             let owner = (span, location);
             let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
@@ -1964,8 +1991,13 @@ impl<'a> Walker<'a> {
                 let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
                 self.scoped_chain.push(view);
             }
-            for &part in parts {
+            for part in parts {
                 children.push(self.virtual_part(part, context, &style, owner));
+                if part == MARKER_PART
+                    && let Some(note) = &note
+                {
+                    note_marker.push(self.virtual_part(part, context, note, owner));
+                }
             }
             if scoped {
                 self.scoped_chain.pop();
@@ -1977,7 +2009,7 @@ impl<'a> Walker<'a> {
                 span,
                 location,
                 style: note,
-                children: EcoVec::new(),
+                children: note_marker,
                 template: None,
                 trailer: None,
             });
@@ -2048,6 +2080,34 @@ impl<'a> Walker<'a> {
                 .extend(block.held.iter().cloned());
         }
         block.node.clone()
+    }
+
+    /// Whether `child`, whose style is `style`, may start with a marker
+    /// that Resolve sets (SPEC §4.5): an element with a number or a marker
+    /// of its own, and a caption, where a figure's stands. A display's
+    /// numbers are not markers.
+    fn marked(&self, child: Child<'_>, style: &ComputedStyle) -> bool {
+        use folio_component::Value as V;
+        let props = &self.cascade.properties;
+        match child {
+            Child::Part(name, _) => name == "caption",
+            Child::Element(element) => {
+                let builtin = |names: &[&str]| {
+                    element.name.namespace.is_none() && names.contains(&element.name.name.as_str())
+                };
+                match style.value(props, builtin_id!("marker")) {
+                    Some(V::None) => false,
+                    Some(V::Str(_)) => !builtin(&["figure", "marginfigure"]),
+                    _ if builtin(&["figure", "marginfigure", "math"]) => false,
+                    // An item takes its enum's pattern.
+                    _ if builtin(&["enum-item"]) => true,
+                    _ => matches!(
+                        style.value(props, builtin_id!("numbering")),
+                        Some(V::Str(_))
+                    ),
+                }
+            }
+        }
     }
 
     /// Whether the gutter that `style` hangs an element's marker in holds
@@ -2186,7 +2246,14 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &chosen, &fields, style, cx, false));
+        let expansion = Arc::new(template::expand(
+            self,
+            &chosen,
+            &fields,
+            style,
+            cx,
+            Expands::Template,
+        ));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }
@@ -2299,7 +2366,13 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx, true));
+        let trailer = match style.value(props, builtin_id!("trailer-position")) {
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "below" => Expands::Below,
+            _ => Expands::Trailer,
+        };
+        let expansion = Arc::new(template::expand(
+            self, &compiled, &fields, style, cx, trailer,
+        ));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }
@@ -2832,6 +2905,11 @@ impl<'a> Walker<'a> {
             rule.span(),
         );
         self.compiler.applies.set(true);
+        self.marks |= compiled.rules.iter().any(|rule| {
+            let subject = rule.selector.steps.last();
+            matches!(subject.and_then(|(_, c)| c.name.as_ref()),
+                Some(NodeName::Part(name)) if name.as_str() == MARKER_PART)
+        });
         // A token is set for a subtree by a stylesheet's rule (D-1636-1).
         for token in rule.tokens() {
             diag::report(

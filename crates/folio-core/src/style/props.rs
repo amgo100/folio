@@ -784,10 +784,11 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
     // `margin`: the trailer hangs past the end of its line, outside the
-    // width the text is set in (D-1343-1).
+    // width the text is set in (D-1343-1). `below`: it is a block of its
+    // own after the element's content (D-2054-1).
     prop(
         "trailer-position",
-        kw(&["inside", "margin"]),
+        kw(&["inside", "margin", "below"]),
         word("inside"),
         Layout,
     );

@@ -143,6 +143,10 @@ pub const BACKDROP_PART: &str = "backdrop";
 /// The name of the part of an element that a template's header is.
 pub const HEADER_PART: &str = "header";
 
+/// The name of the part that holds what an element's `trailer` sets (SPEC
+/// §5.1, D-2054-1).
+pub const TRAILER_PART: &str = "trailer";
+
 /// How a template exports to Office (SPEC §5.3): which row of the table
 /// there it falls in, by the most demanding primitive it uses.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -3005,6 +3009,22 @@ pub enum BlockKind {
     Rule,
     /// An empty block of a height.
     Space,
+    /// A trailer below its element's content (`trailer-position: below`,
+    /// SPEC §5.1).
+    Trailer,
+}
+
+/// What [`expand`] makes.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum Expands {
+    /// A render template.
+    Template,
+    /// A trailer in a line, whose pieces stand in it as an inline
+    /// element's do.
+    Trailer,
+    /// A trailer below its element's content (`trailer-position: below`),
+    /// in a block of its own.
+    Below,
 }
 
 impl BlockKind {
@@ -3018,6 +3038,7 @@ impl BlockKind {
             Self::Box => "box",
             Self::Rule => "rule",
             Self::Space => "space",
+            Self::Trailer => TRAILER_PART,
         }
     }
 
@@ -3131,6 +3152,12 @@ fn mode(style: &ComputedStyle, props: &Properties) -> Mode {
     }
 }
 
+/// Whether a style's display mode shows what it styles, which `none`,
+/// `hidden`, `space` and a placeholder do not.
+pub(crate) fn is_shown(style: &ComputedStyle, props: &Properties) -> bool {
+    matches!(mode(style, props), Mode::Shown)
+}
+
 /// Whether a piece holds nothing: a block, other than a rule or a space,
 /// whose children all hold nothing.
 fn holds_nothing(piece: &Piece) -> bool {
@@ -3160,15 +3187,15 @@ pub(super) fn read_fields(template: &Template, fields: &Fields<'_>) -> EcoVec<ev
 }
 
 /// Expands a template for an element whose style is `style` and whose
-/// context, as its parts see it, is `cx`; `in_line` for a trailer, whose
-/// pieces stand in a line, as an inline element's do.
+/// context, as its parts see it, is `cx`; or the items of its trailer,
+/// styled below the part `trailer`.
 pub(super) fn expand<R: Restyle>(
     restyle: &mut R,
     template: &Template,
     element: &Fields<'_>,
     style: &ComputedStyle,
     cx: R::Cx,
-    in_line: bool,
+    expands: Expands,
 ) -> Expansion {
     // Its graphic primitives as editable shapes, its text staying text,
     // with `export-as: native` on the element (SPEC §5.3, §9.4).
@@ -3177,7 +3204,7 @@ pub(super) fn expand<R: Restyle>(
         Some(folio_component::Value::Keyword(k)) if k.as_str() == "native"
     );
     // The template of a note is set in blocks, in the margin.
-    let in_line = in_line || element.element.kind == ElementKind::Inline;
+    let in_line = expands != Expands::Template || element.element.kind == ElementKind::Inline;
     let mut ex = Expander::new(restyle, element, in_line, native);
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
@@ -3218,6 +3245,9 @@ pub(super) fn expand<R: Restyle>(
         }
     });
     let body = template.body.as_ref().map(|items| {
+        if expands != Expands::Template {
+            return ex.trailer(items, cx, style, expands == Expands::Below);
+        }
         let at = At {
             cx,
             block: style.clone(),
@@ -3418,7 +3448,10 @@ fn withhold(
                 text,
                 style: block.style.clone(),
             }]);
-            if !matches!(block.kind, BlockKind::Cell | BlockKind::Header) {
+            if !matches!(
+                block.kind,
+                BlockKind::Cell | BlockKind::Header | BlockKind::Trailer
+            ) {
                 // A text is no row of cells, and no rule.
                 block.kind = BlockKind::Box;
             }
@@ -3991,6 +4024,49 @@ impl<'r, 'e, R: Restyle> Expander<'r, 'e, R> {
             nth: place,
             span: graphic.span,
         });
+    }
+
+    /// The items of a trailer, styled below the part `trailer`: `below` its
+    /// element's content, a block of their own, unless it holds nothing.
+    fn trailer(
+        &mut self,
+        items: &EcoVec<Item>,
+        cx: R::Cx,
+        style: &ComputedStyle,
+        below: bool,
+    ) -> EcoVec<Piece> {
+        let (style, cx) = self
+            .restyle
+            .restyle(part_name(TRAILER_PART), cx, style, EcoVec::new());
+        // It stands in a line, or in a block that keeps no space.
+        let Some(space) = self.opens(TRAILER_PART, &style) else {
+            self.leaves_out(items, &style);
+            return EcoVec::new();
+        };
+        let at = At {
+            cx,
+            block: style.clone(),
+            inline: style.clone(),
+        };
+        let children = self.items(items, &at);
+        self.closes(space);
+        if space.is_none() && !below {
+            return children;
+        }
+        if space.is_none() && children.iter().all(holds_nothing) {
+            return EcoVec::new();
+        }
+        EcoVec::from([Piece::Block(Block {
+            // One in a line stays in it, with its placeholder.
+            kind: if below {
+                BlockKind::Trailer
+            } else {
+                BlockKind::Box
+            },
+            style,
+            children,
+            space,
+        })])
     }
 
     /// Whether the display mode of the node `name`, which stands in a line,
