@@ -136,3 +136,36 @@ fn strict_mode_without_a_sheet_refuses_one_element() {
         .unwrap_err();
     assert!(refused.0.contains("classes"), "{}", refused.0);
 }
+
+/// A package's slide masters are listed with its name, and a change of one
+/// is refused (D-2047-1).
+#[test]
+fn a_packages_masters_are_named_and_not_changed() {
+    let manifest =
+        format!("{MANIFEST}\n[components]\n\"@school/theme\" = {{ path = \"theme\" }}\n");
+    let mut host = host(&manifest);
+    host.set_file(
+        "theme/folio-package.toml",
+        b"[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\nfolio-component = \"1\"\n\
+          edition = \"2027\"\nstyle = [\"deck.fsty\"]\n"
+            .to_vec(),
+    )
+    .unwrap();
+    host.set_source("theme/lib.fol", "").unwrap();
+    host.set_source(
+        "theme/deck.fsty",
+        "slide-master \"Theme\" { slide-size: 4:3; }\n",
+    )
+    .unwrap();
+    let masters = host.masters();
+    let rule = &masters["slides"][0]["rules"][0];
+    assert_eq!(rule["package"], "@school/theme", "{masters:#}");
+    assert_eq!(rule["path"], "theme/deck.fsty");
+    let refused = host.set_master_property(
+        None,
+        &json!({ "kind": "slide", "name": "Theme" }),
+        "slide-size",
+        Some("16:9"),
+    );
+    assert!(refused.is_err());
+}

@@ -103,9 +103,15 @@ pub struct PackageManifest {
     /// those of the files it imports, the package declares; relative to the
     /// package's directory.
     pub entry: Spanned<ProjectPath>,
-    /// `package.style`: the package's default stylesheet, with its render
-    /// templates; relative to the package's directory.
-    pub style: Option<Spanned<ProjectPath>>,
+    /// `package.style`: the files of the package's default stylesheet, with
+    /// its render templates, one name or a list in source order; relative
+    /// to the package's directory.
+    pub style: Vec<Spanned<ProjectPath>>,
+    /// `package.optional-styles`: the stylesheets a project or a variant
+    /// may list in `styles`, by the package's name and the file
+    /// (`@school/theme/access.fsty`; D-2046-1); relative to the package's
+    /// directory.
+    pub optional_styles: Vec<Spanned<ProjectPath>>,
     /// `package.formatting`: whether the package relies on local overrides
     /// (SPEC §5.5).
     pub formatting: Spanned<FormattingMode>,
@@ -373,6 +379,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             "edition",
             "entry",
             "style",
+            "optional-styles",
             "formatting",
             "uses",
         ],
@@ -400,9 +407,29 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             ProjectPath::new(DEFAULT_ENTRY).expect("a valid path"),
         )),
     };
-    let style = table
-        .get("style")
-        .map(|v| v.parse(cx, |s| package_file(s, "fsty", "a stylesheet")));
+    let sheet = |s: &str| package_file(s, "fsty", "a stylesheet");
+    let style = match table.get("style") {
+        Some(v) if v.is_array() => v.parse_list(cx, sheet),
+        Some(v) => v.parse(cx, sheet).into_iter().collect(),
+        None => Vec::new(),
+    };
+    let optional_styles = table
+        .get("optional-styles")
+        .map(|v| {
+            v.parse_list(cx, |s| {
+                let path = sheet(s)?;
+                match style.iter().any(|d| d.v == path) {
+                    true => Err(
+                        Invalid::new(eco_format!("`{s}` is in `style` too")).with_hint(
+                            "every project that declares the package reads the stylesheets of \
+                         `style`; a project lists the optional ones",
+                        ),
+                    ),
+                    false => Ok(path),
+                }
+            })
+        })
+        .unwrap_or_default();
     let formatting = match table.get("formatting") {
         Some(v) => v.parse(cx, |s| match s {
             "local" => Ok(FormattingMode::Local),
@@ -422,10 +449,8 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         interface: interface?,
         edition: edition?,
         entry: entry?,
-        style: match style {
-            Some(style) => Some(style?),
-            None => None,
-        },
+        style,
+        optional_styles,
         formatting: formatting?,
         uses,
         properties: Vec::new(),
@@ -1266,7 +1291,7 @@ edition = "2027"
         let manifest = parse(MINIMAL).unwrap();
         assert_eq!(manifest.name.v.as_str(), "@school/house");
         assert_eq!(manifest.entry.v.as_str(), "lib.fol");
-        assert_eq!(manifest.style, None);
+        assert!(manifest.style.is_empty());
         assert_eq!(manifest.formatting.v, FormattingMode::Local);
     }
 
@@ -1281,7 +1306,7 @@ edition = "2027"
              [aggregates.callout-count]\nfunction = \"count\"\n"
         );
         let manifest = parse(&text).unwrap();
-        assert_eq!(manifest.style.unwrap().v.as_str(), "house.fsty");
+        assert_eq!(manifest.style[0].v.as_str(), "house.fsty");
         let [accent, side] = &manifest.properties[..] else {
             panic!("two properties");
         };

@@ -685,3 +685,67 @@ fn a_handout_leaves_out_deck_furniture() {
         );
     }
 }
+
+/// A header prints what the document says of itself as text (D-2053-1).
+#[test]
+fn a_header_prints_the_document_s_own_fields() {
+    let world = world(
+        "page header { content: field(doc.course) \" \" field(doc.kind); }\n",
+        &format!("#doc(kind: \"Worksheet\", course: [Physics A])\n\n{BODY}"),
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("field")),
+        "{messages:?}"
+    );
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert!(header.contains("Physics A"), "{header}");
+    assert!(header.contains("Worksheet"), "{header}");
+}
+
+/// A header's drawings are left out of Word's, and its text kept, the text
+/// of a piece among them, which the export report says (D-2058-1).
+#[test]
+fn a_header_s_drawings_are_left_out_and_reported() {
+    let world = world(
+        "page header start { content: shape(circle((0, 0), 1)) \" Physics\"; }\n\
+         page header end { content: piece(path((0, 0), (1, 1)) \" Quiz\", class: \"chip\"); }\n",
+        BODY,
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("components")),
+        "{messages:?}"
+    );
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert!(header.contains(">Physics<"), "{header}");
+    assert!(header.contains(">Quiz<"), "{header}");
+    let report = report(&world);
+    for element in ["page header start", "page header end"] {
+        assert!(
+            report
+                .iter()
+                .any(|(kind, p, e)| *kind == "omitted" && p == "drawing" && e.contains(element)),
+            "{report:?}"
+        );
+    }
+}
+
+/// A header widened over the margin column is as wide as the text in Word,
+/// which the export report says; one on a page without a column is not
+/// widened (D-2051-1).
+#[test]
+fn a_widened_header_is_reported() {
+    let widened = "page header { content: \"Physics\"; extend: outer; }\n";
+    let column = "page { margin-outer: 60mm; margin-column: outer, width 40mm; }\n";
+    let extends = |style: &str| {
+        report(&world(style, BODY))
+            .iter()
+            .filter(|(kind, p, e)| *kind == "omitted" && p == "extend" && e == "page header")
+            .count()
+    };
+    assert_eq!(extends(&format!("{column}{widened}")), 1);
+    assert_eq!(extends(widened), 0);
+}

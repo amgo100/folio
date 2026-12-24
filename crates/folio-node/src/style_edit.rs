@@ -9,10 +9,11 @@
 //! for an element that had none. Nothing is changed by the call itself.
 //!
 //! - [`Host::stylesheets`], [`Host::style_rules`]: the project's
-//!   stylesheets and a sheet's rules, `{ path, range, kind, selector,
+//!   stylesheets and a sheet's rules, `{ path, package, range, kind, selector,
 //!   master, scopes, declarations: [{ property, value, range, valueRange
 //!   }] }`, `kind` one of `style`, `slide-master`, `placeholder` (with
-//!   `master`) and `slide-layout`.
+//!   `master`) and `slide-layout`, `package` the package whose stylesheet
+//!   it is (only among the masters) or `null`.
 //! - [`Host::set_declaration`]: a property of a rule, named `{ path, start
 //!   }` or `{ path, selector, scopes }`.
 //! - [`Host::element_style`]: for the element the inspector finds, its
@@ -65,6 +66,7 @@ fn rule_json(rule: &SheetRule) -> Value {
     };
     json!({
         "path": rule.path.as_str(),
+        "package": rule.package.as_deref(),
         "range": range(&rule.range),
         "kind": kind,
         "selector": rule.selector.as_str(),

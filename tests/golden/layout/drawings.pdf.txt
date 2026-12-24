@@ -1,11 +1,11 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 595.28 × 841.89, 3 page(s)
 page 1 595.28 × 841.89, 13 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 20.82..594.75
-    box (0.00, 0.00) 481.89 × 598.27 main.fol:1:2 baselines 20.82..594.75
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 20.82..600.59
+    box (0.00, 0.00) 481.89 × 604.11 main.fol:1:2 baselines 20.82..600.59
       box (0.00, 0.00) 481.89 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
         text (0.00, 20.82) SourceSerif4-Bold 16.80 w 142.40 17 glyph(s) "Forces and Motion"
-      box (0.00, 47.50) 481.89 × 460.43 main.fol:8:1 baselines 18.11..453.50
+      box (0.00, 47.50) 481.89 × 466.28 main.fol:8:1 baselines 18.11..459.35
         box (0.00, 0.00) 481.89 × 26.32 main.fol:8:1 baselines 18.11..18.11 keep penalty 10000
           text (0.00, 18.11) SourceSans3-Bold 14.70 w 129.35 18 glyph(s) "Free-body diagrams"
         box (0.00, 33.67) 481.89 × 42.44 main.fol:10:1 baselines 14.29..35.51
@@ -19,52 +19,52 @@ page 1 595.28 × 841.89, 13 line(s)
           text (49.39, 35.51) SourceSerif4-Regular 10.50 w 277.83 62 glyph(s) " of the table. In equilibrium they are equal and opposite, as "
           text (327.22, 35.51) SourceSerif4-Regular 10.50 w 38.04 8 glyph(s) "Figure\u{a0}1"
           text (365.26, 35.51) SourceSerif4-Regular 10.50 w 34.39 7 glyph(s) " shows."
-        box (0.00, 86.61) 481.89 × 168.20 main.fol:12:2 baselines 141.47..161.27
-          box (0.00, 0.00) 481.89 × 146.98 main.fol:13:2 baselines 141.47..141.47
-            box (198.13, 3.41) 85.64 × 138.06 main.fol:13:2
-              shape (0.00, 138.06) M(0.30, -90.29) L(85.34, -90.29) L(85.34, -47.77) L(0.30, -47.77) Z fill #eef2f7ff EvenOdd main.fol:14:4
-              shape (0.00, 138.06) M(0.30, -90.29) L(85.34, -90.29) L(85.34, -47.77) L(0.30, -47.77) Z stroke #1a1a1aff 0.60 Butt Miter main.fol:14:4
-              shape (0.00, 138.06) M(42.82, -90.29) L(42.82, -129.81) stroke #1a1a1aff 1.20 Butt Miter main.fol:15:4
-              shape (0.00, 138.06) M(42.82, -132.81) L(44.82, -127.81) L(42.82, -129.31) L(40.82, -127.81) Z fill #1a1a1aff EvenOdd main.fol:15:4
-              shape (0.00, 138.06) M(42.82, -47.77) L(42.82, -8.25) stroke #c0392bff 1.20 Butt Miter main.fol:16:4
-              shape (0.00, 138.06) M(42.82, -5.25) L(40.82, -10.25) L(42.82, -8.75) L(44.82, -10.25) Z fill #c0392bff EvenOdd main.fol:16:4
-              box (45.82, 0.00) 8.22 × 10.50 main.fol:15:4 baselines 8.40..8.40
-                box (0.00, 1.23) 8.22 × 7.40 main.fol:15:55
+        box (0.00, 86.61) 481.89 × 172.10 main.fol:12:2 baselines 145.37..165.17
+          box (0.00, 0.00) 481.89 × 150.88 main.fol:13:2 baselines 145.37..145.37
+            box (198.13, 3.41) 85.64 × 141.95 main.fol:13:2
+              shape (0.00, 141.95) M(0.30, -92.24) L(85.34, -92.24) L(85.34, -49.72) L(0.30, -49.72) Z fill #eef2f7ff EvenOdd main.fol:14:4
+              shape (0.00, 141.95) M(0.30, -92.24) L(85.34, -92.24) L(85.34, -49.72) L(0.30, -49.72) Z stroke #1a1a1aff 0.60 Butt Miter main.fol:14:4
+              shape (0.00, 141.95) M(42.82, -92.24) L(42.82, -131.76) stroke #1a1a1aff 1.20 Butt Miter main.fol:15:4
+              shape (0.00, 141.95) M(42.82, -134.76) L(44.82, -129.76) L(42.82, -131.26) L(40.82, -129.76) Z fill #1a1a1aff EvenOdd main.fol:15:4
+              shape (0.00, 141.95) M(42.82, -49.72) L(42.82, -10.20) stroke #c0392bff 1.20 Butt Miter main.fol:16:4
+              shape (0.00, 141.95) M(42.82, -7.20) L(40.82, -12.20) L(42.82, -10.70) L(44.82, -12.20) Z fill #c0392bff EvenOdd main.fol:16:4
+              box (45.82, 0.00) 8.22 × 14.40 main.fol:15:4 baselines 10.88..10.88
+                box (0.00, 3.71) 8.22 × 7.40 main.fol:15:55
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
-              box (45.82, 127.56) 11.30 × 10.50 main.fol:16:4 baselines 8.40..8.40
-                box (0.00, 1.23) 11.30 × 7.40 main.fol:16:63
+              box (45.82, 127.56) 11.30 × 14.40 main.fol:16:4 baselines 10.88..10.88
+                box (0.00, 3.71) 11.30 × 7.40 main.fol:16:63
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 11.30 1 glyph(s) "𝑊"
-          box (0.00, 146.98) 481.89 × 21.22 main.fol:12:2 baselines 14.29..14.29
+          box (0.00, 150.88) 481.89 × 21.22 main.fol:12:2 baselines 14.29..14.29
             text (173.93, 14.29) SourceSerif4-Regular 10.50 w 134.02 30 glyph(s) "The forces on a block at rest."
-        box (0.00, 265.31) 481.89 × 42.44 main.fol:20:1 baselines 14.29..35.51
+        box (0.00, 269.21) 481.89 × 42.44 main.fol:20:1 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 481.89 108 glyph(s) "On a slope the reaction is perpendicular to the surface and friction acts along it, up the slope for a block"
           text (0.00, 35.51) SourceSerif4-Regular 10.50 w 105.77 22 glyph(s) "that would slide down."
-        box (0.00, 318.25) 481.89 × 142.18 main.fol:22:2 baselines 115.45..135.25
-          box (0.00, 0.00) 481.89 × 120.96 main.fol:23:2 baselines 115.45..115.45
-            box (169.78, 3.41) 142.33 × 112.03 main.fol:23:2
-              shape (0.00, 112.03) M(0.30, -7.29) L(142.03, -7.29) L(142.03, -89.21) Z stroke #1a1a1aff 0.60 Butt Round main.fol:24:4
-              shape (0.00, 112.03) M(0.30, -3.04) L(4.54, -7.29) M(1.70, -0.20) L(8.79, -7.29) M(5.94, -0.20) L(13.03, -7.29) M(10.18, -0.20) L(17.27, -7.29) M(14.43, -0.20) L(21.51, -7.29) M(18.67, -0.20) L(25.76, -7.29) M(22.91, -0.20) L(30.00, -7.29) M(27.15, -0.20) L(34.24, -7.29) M(31.40, -0.20) L(38.48, -7.29) M(35.64, -0.20) L(42.73, -7.29) M(39.88, -0.20) L(46.97, -7.29) M(44.13, -0.20) L(51.21, -7.29) M(48.37, -0.20) L(55.45, -7.29) M(52.61, -0.20) L(59.70, -7.29) M(56.85, -0.20) L(63.94, -7.29) M(61.10, -0.20) L(68.18, -7.29) M(65.34, -0.20) L(72.42, -7.29) M(69.58, -0.20) L(76.67, -7.29) M(73.82, -0.20) L(80.91, -7.29) M(78.07, -0.20) L(85.15, -7.29) M(82.31, -0.20) L(89.40, -7.29) M(86.55, -0.20) L(93.64, -7.29) M(90.79, -0.20) L(97.88, -7.29) M(95.04, -0.20) L(102.12, -7.29) M(99.28, -0.20) L(106.37, -7.29) M(103.52, -0.20) L(110.61, -7.29) M(107.76, -0.20) L(114.85, -7.29) M(112.01, -0.20) L(119.09, -7.29) M(116.25, -0.20) L(123.34, -7.29) M(120.49, -0.20) L(127.58, -7.29) M(124.74, -0.20) L(131.82, -7.29) M(128.98, -0.20) L(136.06, -7.29) M(133.22, -0.20) L(140.31, -7.29) M(137.46, -0.20) L(142.03, -4.77) M(141.71, -0.20) L(142.03, -0.53) stroke #000000ff 0.40 Butt Miter main.fol:25:4
-              shape (0.00, 112.03) M(71.17, -48.11) L(103.76, -66.81) L(89.59, -91.48) L(56.99, -72.77) Z fill #eef2f7ff EvenOdd main.fol:27:6
-              shape (0.00, 112.03) M(71.17, -48.11) L(103.76, -66.81) L(89.59, -91.48) L(56.99, -72.77) Z stroke #1a1a1aff 0.60 Butt Miter main.fol:27:6
-              shape (0.00, 112.03) M(80.52, -69.93) L(80.52, -30.41) stroke #c0392bff 1.20 Butt Miter main.fol:29:4
-              shape (0.00, 112.03) M(80.52, -27.41) L(78.52, -32.41) L(80.52, -30.91) L(82.52, -32.41) Z fill #c0392bff EvenOdd main.fol:29:4
-              shape (0.00, 112.03) M(80.52, -69.93) L(60.76, -104.18) stroke #1a1a1aff 1.20 Butt Miter main.fol:30:4
-              shape (0.00, 112.03) M(59.26, -106.78) L(63.49, -103.45) L(61.01, -103.75) L(60.03, -101.45) Z fill #1a1a1aff EvenOdd main.fol:30:4
-              shape (0.00, 112.03) M(80.52, -69.93) L(114.77, -89.69) stroke #1f5fa8ff 1.20 Butt Miter main.fol:31:4
-              shape (0.00, 112.03) M(117.37, -91.19) L(114.04, -86.96) L(114.34, -89.44) L(112.04, -90.43) Z fill #1f5fa8ff EvenOdd main.fol:31:4
-              box (83.52, 79.37) 11.30 × 10.50 main.fol:29:4 baselines 8.40..8.40
-                box (0.00, 1.23) 11.30 × 7.40 main.fol:29:68
+        box (0.00, 322.15) 481.89 × 144.13 main.fol:22:2 baselines 117.39..137.20
+          box (0.00, 0.00) 481.89 × 122.91 main.fol:23:2 baselines 117.39..117.39
+            box (169.78, 3.41) 142.33 × 113.98 main.fol:23:2
+              shape (0.00, 113.98) M(0.30, -7.29) L(142.03, -7.29) L(142.03, -89.21) Z stroke #1a1a1aff 0.60 Butt Round main.fol:24:4
+              shape (0.00, 113.98) M(0.30, -3.04) L(4.54, -7.29) M(1.70, -0.20) L(8.79, -7.29) M(5.94, -0.20) L(13.03, -7.29) M(10.18, -0.20) L(17.27, -7.29) M(14.43, -0.20) L(21.51, -7.29) M(18.67, -0.20) L(25.76, -7.29) M(22.91, -0.20) L(30.00, -7.29) M(27.15, -0.20) L(34.24, -7.29) M(31.40, -0.20) L(38.48, -7.29) M(35.64, -0.20) L(42.73, -7.29) M(39.88, -0.20) L(46.97, -7.29) M(44.13, -0.20) L(51.21, -7.29) M(48.37, -0.20) L(55.45, -7.29) M(52.61, -0.20) L(59.70, -7.29) M(56.85, -0.20) L(63.94, -7.29) M(61.10, -0.20) L(68.18, -7.29) M(65.34, -0.20) L(72.42, -7.29) M(69.58, -0.20) L(76.67, -7.29) M(73.82, -0.20) L(80.91, -7.29) M(78.07, -0.20) L(85.15, -7.29) M(82.31, -0.20) L(89.40, -7.29) M(86.55, -0.20) L(93.64, -7.29) M(90.79, -0.20) L(97.88, -7.29) M(95.04, -0.20) L(102.12, -7.29) M(99.28, -0.20) L(106.37, -7.29) M(103.52, -0.20) L(110.61, -7.29) M(107.76, -0.20) L(114.85, -7.29) M(112.01, -0.20) L(119.09, -7.29) M(116.25, -0.20) L(123.34, -7.29) M(120.49, -0.20) L(127.58, -7.29) M(124.74, -0.20) L(131.82, -7.29) M(128.98, -0.20) L(136.06, -7.29) M(133.22, -0.20) L(140.31, -7.29) M(137.46, -0.20) L(142.03, -4.77) M(141.71, -0.20) L(142.03, -0.53) stroke #000000ff 0.40 Butt Miter main.fol:25:4
+              shape (0.00, 113.98) M(71.17, -48.11) L(103.76, -66.81) L(89.59, -91.48) L(56.99, -72.77) Z fill #eef2f7ff EvenOdd main.fol:27:6
+              shape (0.00, 113.98) M(71.17, -48.11) L(103.76, -66.81) L(89.59, -91.48) L(56.99, -72.77) Z stroke #1a1a1aff 0.60 Butt Miter main.fol:27:6
+              shape (0.00, 113.98) M(80.52, -69.93) L(80.52, -30.41) stroke #c0392bff 1.20 Butt Miter main.fol:29:4
+              shape (0.00, 113.98) M(80.52, -27.41) L(78.52, -32.41) L(80.52, -30.91) L(82.52, -32.41) Z fill #c0392bff EvenOdd main.fol:29:4
+              shape (0.00, 113.98) M(80.52, -69.93) L(60.76, -104.18) stroke #1a1a1aff 1.20 Butt Miter main.fol:30:4
+              shape (0.00, 113.98) M(59.26, -106.78) L(63.49, -103.45) L(61.01, -103.75) L(60.03, -101.45) Z fill #1a1a1aff EvenOdd main.fol:30:4
+              shape (0.00, 113.98) M(80.52, -69.93) L(114.77, -89.69) stroke #1f5fa8ff 1.20 Butt Miter main.fol:31:4
+              shape (0.00, 113.98) M(117.37, -91.19) L(114.04, -86.96) L(114.34, -89.44) L(112.04, -90.43) Z fill #1f5fa8ff EvenOdd main.fol:31:4
+              box (83.52, 79.37) 11.30 × 14.40 main.fol:29:4 baselines 10.88..10.88
+                box (0.00, 3.71) 11.30 × 7.40 main.fol:29:68
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 11.30 1 glyph(s) "𝑊"
-              box (48.04, 0.00) 8.22 × 10.50 main.fol:30:4 baselines 8.40..8.40
-                box (0.00, 1.23) 8.22 × 7.40 main.fol:30:61
+              box (48.04, 0.00) 8.22 × 14.40 main.fol:30:4 baselines 10.88..10.88
+                box (0.00, 3.71) 8.22 × 7.40 main.fol:30:61
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
-              box (113.29, 7.34) 8.16 × 10.50 main.fol:31:4 baselines 8.40..8.40
-                box (0.00, 1.26) 8.16 × 7.14 main.fol:31:70
+              box (113.29, 5.39) 8.16 × 14.40 main.fol:31:4 baselines 10.88..10.88
+                box (0.00, 3.74) 8.16 × 7.14 main.fol:31:70
                   text (0.00, 7.14) NewCMMath-Regular 10.50 w 8.16 1 glyph(s) "𝐹"
-              box (23.28, 93.26) 5.07 × 10.50 main.fol:32:4 baselines 8.40..8.40
-                box (0.00, 1.00) 5.07 × 7.52 main.fol:32:23
+              box (23.28, 93.26) 5.07 × 14.40 main.fol:32:4 baselines 10.88..10.88
+                box (0.00, 3.48) 5.07 × 7.52 main.fol:32:23
                   text (0.00, 7.40) NewCMMath-Regular 10.50 w 5.07 1 glyph(s) "𝜃"
-          box (0.00, 120.96) 481.89 × 21.22 main.fol:22:2 baselines 14.29..14.29
+          box (0.00, 122.91) 481.89 × 21.22 main.fol:22:2 baselines 14.29..14.29
             text (158.46, 14.29) SourceSerif4-Regular 10.50 w 128.31 28 glyph(s) "A block on a rough slope at "
             box (286.77, 6.89) 19.07 × 7.52 main.fol:22:47
               text (0.00, 7.40) NewCMMath-Regular 10.50 w 5.07 1 glyph(s) "𝜃"
@@ -73,7 +73,7 @@ page 1 595.28 × 841.89, 13 line(s)
               text (0.00, 7.17) NewCMMath-Regular 10.50 w 10.50 2 glyph(s) "30"
               text (10.50, 7.17) NewCMMath-Regular 10.50 w 3.94 1 glyph(s) "°"
             text (320.28, 14.29) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."
-      box (0.00, 525.57) 481.89 × 72.70 main.fol:36:1 baselines 18.11..69.18
+      box (0.00, 531.41) 481.89 × 72.70 main.fol:36:1 baselines 18.11..69.18
         box (0.00, 0.00) 481.89 × 26.32 main.fol:36:1 baselines 18.11..18.11 keep penalty 10000
           text (0.00, 18.11) SourceSans3-Bold 14.70 w 92.54 13 glyph(s) "Motion graphs"
         box (0.00, 33.67) 481.89 × 39.03 main.fol:38:1 baselines 14.29..35.51

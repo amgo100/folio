@@ -535,7 +535,10 @@ fn rule_call(blocks: &[Block], rule: &Rule, props: &Properties) -> String {
     for d in &rule.declarations {
         let name = props.get(d.prop).name.to_string();
         match &d.value {
-            DeclValue::Value(value) => decls.push(format!("({name:?}, {})", declared(value))),
+            // The sheets compiled ahead of time draw nothing in furniture.
+            DeclValue::Value(value) | DeclValue::Drawn(value, _) => {
+                decls.push(format!("({name:?}, {})", declared(value)));
+            }
             DeclValue::Template(node) => {
                 templates.push(format!("({name:?}, {:?})", node.full_text().as_str()));
             }

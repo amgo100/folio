@@ -8434,7 +8434,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="11829"/>
+                    <a:spcPts val="11820"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -8963,7 +8963,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="11829"/>
+                    <a:spcPts val="11820"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -9218,7 +9218,7 @@
             </p:nvGraphicFramePr>
             <p:xfrm>
               <a:off x="609600" y="968057"/>
-              <a:ext cx="10972800" cy="1222858"/>
+              <a:ext cx="10972800" cy="1221740"/>
             </p:xfrm>
             <a:graphic>
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -9379,10 +9379,10 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="13483" marL="69850" marR="69850" marT="56367"/>
+                      <a:tcPr marB="18792" marL="69850" marR="69850" marT="51058"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="301473">
+                  <a:tr h="300356">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9461,10 +9461,10 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="13483" marL="69850" marR="69850" marT="56367"/>
+                      <a:tcPr marB="18792" marL="69850" marR="69850" marT="51058"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="310515">
+                  <a:tr h="310514">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9512,7 +9512,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="55950" marL="69850" marR="0" marT="13900"/>
+                      <a:tcPr marB="55951" marL="69850" marR="0" marT="13899"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -9543,7 +9543,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="13483" marL="69850" marR="69850" marT="56367"/>
+                      <a:tcPr marB="18792" marL="69850" marR="69850" marT="51058"/>
                     </a:tc>
                   </a:tr>
                 </a:tbl>
@@ -9562,7 +9562,7 @@
             </p:nvGraphicFramePr>
             <p:xfrm>
               <a:off x="609600" y="968057"/>
-              <a:ext cx="10972800" cy="1222858"/>
+              <a:ext cx="10972800" cy="1221740"/>
             </p:xfrm>
             <a:graphic>
               <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
@@ -9716,10 +9716,10 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="13483" marL="69850" marR="69850" marT="56367"/>
+                      <a:tcPr marB="18792" marL="69850" marR="69850" marT="51058"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="301473">
+                  <a:tr h="300356">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9791,10 +9791,10 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="13483" marL="69850" marR="69850" marT="56367"/>
+                      <a:tcPr marB="18792" marL="69850" marR="69850" marT="51058"/>
                     </a:tc>
                   </a:tr>
-                  <a:tr h="310515">
+                  <a:tr h="310514">
                     <a:tc>
                       <a:txBody>
                         <a:bodyPr/>
@@ -9835,7 +9835,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="55950" marL="69850" marR="0" marT="13900"/>
+                      <a:tcPr marB="55951" marL="69850" marR="0" marT="13899"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -9866,7 +9866,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marB="13483" marL="69850" marR="69850" marT="56367"/>
+                      <a:tcPr marB="18792" marL="69850" marR="69850" marT="51058"/>
                     </a:tc>
                   </a:tr>
                 </a:tbl>

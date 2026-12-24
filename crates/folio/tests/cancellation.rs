@@ -90,6 +90,10 @@ struct Stage {
     /// after it: an edit that comes once it is done finds the run over,
     /// rather than cancelling a later stage in its stead.
     run: fn(&World) -> Result<(), Cancelled>,
+    /// What part of the time `run` takes has passed when the edit comes: a
+    /// half, or a smaller part where `run` ends with work that is not the
+    /// stage's, so that the edit lands in the stage.
+    part: u32,
     /// Whether an optimised build stops it within a few milliseconds.
     millis: bool,
 }
@@ -200,6 +204,7 @@ const STAGES: [Stage; 12] = [
         query: "evaluate",
         warm: nothing,
         run: run_evaluate,
+        part: 2,
         millis: true,
     },
     Stage {
@@ -208,6 +213,7 @@ const STAGES: [Stage; 12] = [
         query: "evaluate",
         warm: nothing,
         run: run_evaluate,
+        part: 2,
         millis: false,
     },
     Stage {
@@ -216,6 +222,7 @@ const STAGES: [Stage; 12] = [
         query: "evaluate",
         warm: nothing,
         run: run_evaluate,
+        part: 2,
         millis: true,
     },
     Stage {
@@ -224,6 +231,7 @@ const STAGES: [Stage; 12] = [
         query: "evaluate",
         warm: nothing,
         run: run_evaluate,
+        part: 2,
         millis: true,
     },
     // Evaluation and styling run inside `text`, before its own work.
@@ -233,6 +241,7 @@ const STAGES: [Stage; 12] = [
         query: "text",
         warm: styles,
         run: run_text,
+        part: 2,
         millis: true,
     },
     // Collecting the paragraphs, the walk that `text` starts with, timed
@@ -244,16 +253,21 @@ const STAGES: [Stage; 12] = [
         query: "collect_text",
         warm: styles,
         run: run_collect,
+        part: 2,
         millis: true,
     },
     // Making the Word document of the collected paragraphs, and the
-    // characters of its fonts: an edit stops it between them.
+    // characters of its fonts: an edit stops it between them. The check
+    // then writes the file in one piece, which no edit stops and which
+    // takes a test build about half of its time; the edit comes well
+    // before that.
     Stage {
         source: document,
         name: "docx_made",
         query: "docx_made",
         warm: docx_text,
         run: run_collect,
+        part: 5,
         millis: true,
     },
     Stage {
@@ -262,6 +276,7 @@ const STAGES: [Stage; 12] = [
         query: "lines",
         warm: text,
         run: run_lines,
+        part: 2,
         millis: true,
     },
     Stage {
@@ -270,6 +285,7 @@ const STAGES: [Stage; 12] = [
         query: "pages",
         warm: lines,
         run: run_pages,
+        part: 2,
         millis: true,
     },
     Stage {
@@ -278,6 +294,7 @@ const STAGES: [Stage; 12] = [
         query: "pdf_check",
         warm: pages,
         run: run_check,
+        part: 2,
         millis: true,
     },
     Stage {
@@ -286,6 +303,7 @@ const STAGES: [Stage; 12] = [
         query: "emit",
         warm: check,
         run: compile,
+        part: 2,
         millis: true,
     },
     // The preview lays out the first pages as `pages` does, and an edit
@@ -298,6 +316,7 @@ const STAGES: [Stage; 12] = [
         query: "lines",
         warm: text,
         run: first_pages,
+        part: 2,
         millis: false,
     },
 ];
@@ -397,7 +416,7 @@ fn an_edit_stops_a_long_query_within_milliseconds() {
             bound = Duration::from_millis(10);
         }
         let mut waits = Vec::new();
-        let mut delay = took / 2;
+        let mut delay = took / stage.part;
         let mut misses = 0;
         while waits.len() < ATTEMPTS {
             let outcome = wait(stage, delay);

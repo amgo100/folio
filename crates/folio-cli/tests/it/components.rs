@@ -326,3 +326,35 @@ fn a_package_with_errors_is_not_listed() {
     );
     assert!(!document["diagnostics"].as_array().unwrap().is_empty());
 }
+
+/// #2048: an error in a package's stylesheet names its file, line and
+/// column, with the excerpt. `folio fmt` formats the project's files, not
+/// those of a package outside it.
+#[test]
+fn a_packages_stylesheet_is_shown_and_not_formatted() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let house = dir.path().join("house");
+    let manifest = fs::read_to_string(house.join("folio-package.toml")).unwrap();
+    write(
+        &house,
+        "folio-package.toml",
+        &format!("{manifest}style = [\"a.fsty\"]\n"),
+    );
+    let sheet = "callout {   colr: red; }\n";
+    write(&house, "a.fsty", sheet);
+    let output = folio(&root, &["check"]);
+    let text = stderr(&output);
+    assert!(
+        text.contains("@school/house/a.fsty:1:13") && text.contains("callout {   colr: red; }"),
+        "{text}"
+    );
+    write(&root, "main.fol", "#callout[Text.]   \n");
+    let output = folio(&root, &["fmt"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(fs::read_to_string(house.join("a.fsty")).unwrap(), sheet);
+    assert_eq!(
+        fs::read_to_string(root.join("main.fol")).unwrap(),
+        "#callout[Text.]\n"
+    );
+}
