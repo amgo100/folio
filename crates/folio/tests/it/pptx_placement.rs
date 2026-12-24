@@ -2722,6 +2722,106 @@ fn a_title_that_holds_blocks_stands_on_layouts_baseline() {
     close(padded[1], inline[1] + 6.0);
 }
 
+/// A slide whose title is a `banner` that holds blocks, 20pt high.
+fn block_title(styles: &str, banner: &str) -> World {
+    let styles = format!(
+        "banner {{ slide-area: title; font-size: 20pt; }}\nslide {{ slide-layout: \"L\"; }}\n\
+         banner paragraph {{ space-before: 0pt; space-after: 0pt; }}\n{styles}"
+    );
+    let mut world = world(&styles, "");
+    let elements = "#element banner() {\n  kind: block\n  body: blocks\n}\n\n\
+                    #element inner() {\n  kind: block\n  body: blocks\n}\n\n";
+    let text = format!("{elements}#slide[\n  {banner}\n\n  Text\n]\n");
+    world.set_source("main.fol", &text).unwrap();
+    world
+}
+
+/// The paragraphs of a title stand as far apart as layout sets them, on every
+/// step alike (#2014).
+#[test]
+fn the_paragraphs_of_a_title_stand_as_far_apart_as_in_layout() {
+    let text = "#banner[\n    First\n\n    #inner[Second]\n\n    Third\n  ]";
+    // Of one size, with padding between, of two sizes, and at the foot of a
+    // taller box.
+    let styles = "banner paragraph { space-after: 9pt; }\ninner { padding: 5pt 0pt 7pt 0pt; }\n";
+    let large = "inner { font-size: 14pt; }\n";
+    let tall = "inner { min-height: 40pt; align-content: end; }\n";
+    for (more, sizes) in [
+        ("", [20.0; 3]),
+        (large, [20.0, 14.0, 20.0]),
+        (tall, [20.0; 3]),
+    ] {
+        let world = block_title(&format!("{styles}{more}"), text);
+        let slide = slides(&world).remove(0);
+        let title = shape(&slide, "First");
+        assert_eq!(space_before(title, "First"), None);
+        let words = ["First", "Second", "Third"];
+        for i in [1, 2] {
+            let space = f64::from(space_before(title, words[i]).expect("a space")) / 100.0;
+            // From one baseline to the next in PowerPoint's single spacing,
+            // whose lines the font shares as this text's first line does.
+            let [above, own] = [i - 1, i].map(|n| {
+                let single = 1.2 * sizes[n];
+                (single, single * DROP / 13.2)
+            });
+            let apart = above.0 - above.1 + space + own.1;
+            close(
+                apart,
+                baseline(&world, words[i]) - baseline(&world, words[i - 1]),
+            );
+        }
+    }
+    // A paragraph that a click brings in has the space on each step.
+    let text = "#banner[\n    First\n\n    #uncover(\"2-\")[Second]\n  ]";
+    let slides = slides(&block_title(
+        "banner paragraph { space-after: 9pt; }\n",
+        text,
+    ));
+    let spaces = slides
+        .iter()
+        .map(|s| space_before(shape(s, "First"), "Second"));
+    let spaces: Vec<_> = spaces.collect();
+    assert!(spaces[0].is_some(), "{spaces:?}");
+    assert!(spaces.iter().all(|space| *space == spaces[0]), "{spaces:?}");
+}
+
+/// The text of a title stands as far in from its box as the padding around
+/// it, and the box as wide as its layout's (#2014).
+#[test]
+fn a_padded_title_stands_inside_its_padding() {
+    let margins = |slide: &str, text: &str| {
+        let title = shape(slide, "First");
+        let paragraph = title.split("<a:p>").find(|p| p.contains(text)).unwrap();
+        ["marL", "marR"].map(|name| {
+            let value = paragraph.split(&format!("{name}=\"")).nth(1)?;
+            Some(value.split('"').next()?.parse::<f64>().unwrap() / 12700.0)
+        })
+    };
+    let text = "#banner[\n    First\n\n    #inner[Second]\n  ]";
+    let plain = slides(&block_title("", text)).remove(0);
+    assert_eq!(margins(&plain, "First"), [Some(0.0), None]);
+    let styles = "banner { padding: 6pt 30pt 0pt 10pt; }\ninner { padding-start: 8pt; }\n";
+    let padded = slides(&block_title(styles, text)).remove(0);
+    assert_eq!(margins(&padded, "First"), [Some(10.0), Some(30.0)]);
+    assert_eq!(margins(&padded, "Second"), [Some(18.0), Some(30.0)]);
+    let [from, to] = [&plain, &padded].map(|slide| frame(shape(slide, "First")));
+    assert_eq!((from[0], from[2]), (to[0], to[2]));
+    // A grid in the title leaves it, and a block aligned in the body's box
+    // leaves the padding around it.
+    let text =
+        "#banner[\n    First\n\n    #grid[\n    #cell[One]\n    ]\n\n    #inner[Second]\n  ]";
+    let styles = "banner { padding-start: 10pt; }\ninner { align-box: body; }\n";
+    let around = slides(&block_title(styles, text)).remove(0);
+    assert_eq!(margins(&around, "First"), [Some(10.0), None]);
+    assert_eq!(margins(&around, "Second"), [Some(0.0), None]);
+    // A heading's padding likewise.
+    let heading = slides(&world(
+        "heading { padding-start: 12pt; }\n",
+        "  = First\n\n  Text",
+    ));
+    assert_eq!(margins(&heading[0], "First"), [Some(12.0), None]);
+}
+
 /// The first baseline of the text of a slide's body that starts with `text`,
 /// down its slide, as PowerPoint shrinks it, and its size, in points.
 fn shrunk_baseline(world: &World, slide: &str, text: &str) -> (f64, f64) {
