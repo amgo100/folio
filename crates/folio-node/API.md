@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.56
+## 0.2.57
 
 Shows every page of a slide longer than its page (SPEC §11.4, D-2044-1,
 #2044). A place in a deck is a slide, a step and `part`, the page of the
