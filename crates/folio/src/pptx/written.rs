@@ -147,6 +147,19 @@ impl Written<'_> {
                 if at == 0 && matches!(paragraph.bullet, Bullet::Number(_)) {
                     own.text.push('.');
                 }
+                // A bullet or number in a font of its own, in the weight
+                // and slant of the first run (D-2050-1).
+                if at == 0
+                    && let Some(font) = &paragraph.marker.font
+                    && let Some(family) = self.fonts.family(Some(font))
+                {
+                    let text = match paragraph.bullet {
+                        Bullet::None => String::new(),
+                        Bullet::Inherit => "\u{2022}".to_owned(),
+                        Bullet::Number(n) => format!("{n}."),
+                    };
+                    self.add(extra(&family, own.bold, own.italic, &text), run.provenance);
+                }
                 self.add(own, run.provenance);
             }
         }

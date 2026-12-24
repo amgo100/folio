@@ -2629,6 +2629,40 @@ pub(super) fn keep_with_next(cx: &mut Cx<'_>, body: &[usize], rest: bool) {
     }
 }
 
+/// Keeps the last line of the drafts from `from` to `end` with the trailer
+/// written after them (`trailer-position: below`, D-2054-1): their last
+/// paragraph, or the last row of a table there. A row that may break is
+/// left as it is: Word would keep it only by moving it whole (#1923).
+pub(super) fn keep_trailer(cx: &mut Cx<'_>, from: usize, end: usize) {
+    let table = |cx: &Cx<'_>, i: usize| {
+        cx.drafts[i].items.iter().find_map(|item| match item {
+            Item::Table(index) => Some(*index),
+            _ => None,
+        })
+    };
+    let floats = &cx.render.floats.list;
+    // In the flow, not in a note's or a float's box.
+    let flows = |i: &usize| !cx.notes.holds(*i) && !floats.iter().any(|f| f.drafts.contains(i));
+    let Some(end) = (from..end).rev().find(flows).map(|last| last + 1) else {
+        return;
+    };
+    // The outermost table that ends them.
+    let last = (from..end).filter(flows).find_map(|i| {
+        let index = table(cx, i)?;
+        (cx.tables.drafts.get(index)?.as_ref()?.end >= end).then_some(index)
+    });
+    if let Some(index) = last {
+        if let Some(Some(draft)) = cx.tables.drafts.get_mut(index)
+            && let Some(row) = draft.rows.last_mut()
+            && row.cant_split
+        {
+            row.keep_next = true;
+        }
+        return;
+    }
+    cx.drafts[end - 1].format.keep_next = Some(true);
+}
+
 /// Writes an element shown with a render template of a header and a body
 /// as a one-cell table (SPEC §5.3, #983): its header the first row, the
 /// rest of what it holds the second ([`super::templates::body`]), unless

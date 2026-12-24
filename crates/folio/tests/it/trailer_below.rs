@@ -214,28 +214,114 @@ fn the_part_trailer_styles_a_trailer_in_a_line_too() {
     assert_eq!(sizes("exam.part > trailer { font-size: 7pt; }"), 7.0);
 }
 
-/// Word has the total as a paragraph. A question's own PowerPoint slide has
-/// none yet, and the export report says so.
+/// The total is an ordinary paragraph after the question in both files,
+/// under its rule in Word, and the export report leaves nothing out.
 #[test]
-fn an_exams_slide_reports_the_trailer_it_leaves_out() {
-    let main = "#exam.question[\n#exam.part(marks: 3)[Find its speed.]\n]\n";
-    let w = world(main, QUESTION);
-    let left_out = |target| {
+fn a_total_is_a_paragraph_in_word_and_powerpoint() {
+    let main = "#exam.question[\nA ball falls.\n\n#exam.part(marks: 3)[Find its speed.]\n]\n";
+    let sheet = format!("{QUESTION}exam.question > trailer {{ border-top: 0.5pt solid; }}\n");
+    let w = world(main, &sheet);
+    for (target, name) in [
+        (Target::Docx, "word/document.xml"),
+        (Target::Pptx, "ppt/slides/slide1.xml"),
+    ] {
+        let compiled = folio::compile(&w, target, None).unwrap();
+        let parts = parts(&compiled.output.unwrap());
+        let xml = &parts.iter().find(|p| p.0 == name).unwrap().1;
+        let total = xml
+            .find("(Total for Question ")
+            .unwrap_or_else(|| panic!("{xml}"));
+        assert!(xml.find("Find its speed.").unwrap() < total);
+        if target == Target::Docx {
+            let paragraph = &xml[xml[..total].rfind("<w:p>").unwrap()..total];
+            let styles = &parts.iter().find(|p| p.0 == "word/styles.xml").unwrap().1;
+            assert!(
+                paragraph.contains("<w:pBdr>") || styles.contains("<w:pBdr>"),
+                "{paragraph}"
+            );
+        }
         let key = BuildKey {
             variant: None,
             version: None,
             target,
         };
         let reports = folio::export_report(&w, [key]).unwrap();
-        let items = reports.iter().flat_map(|report| &report.items);
-        items
-            .filter(|item| {
-                matches!(&item.item, ReportItem::Unsupported { property, .. } if property == "trailer")
-            })
-            .count()
+        let left = reports.iter().flat_map(|r| &r.items).filter(|item| {
+            matches!(&item.item, ReportItem::Unsupported { property, .. } if property == "trailer")
+        });
+        assert_eq!(left.count(), 0);
+    }
+}
+
+/// Word keeps the last line before a total with it: the last paragraph, or
+/// the last row of a table, and a display formula.
+#[test]
+fn word_keeps_the_last_line_with_the_total() {
+    let sheet = QUESTION.replace("field(total) \" marks", "\"3 marks");
+    let sheet = format!("{sheet}.top {{ placement: top; }}\n");
+    let kept = "<w:keepNext/>";
+    for (body, first, last) in [
+        (
+            "Ball.\n\n#exam.part(marks: 3)[Find it.]",
+            "Ball.",
+            "Find it.",
+        ),
+        ("#grid[\n| One | Two |\n| Three | Four |\n]", "One", "Three"),
+        ("Ball.\n\n$ x = 1 $", "Ball.", "<m:oMathPara "),
+        // A float is not in the text.
+        (
+            "Ball.\n\nThen.\n\n#figure(class: \"top\", caption: [Path])[Drawn.]",
+            "Ball.",
+            "Then.",
+        ),
+    ] {
+        let w = world(&format!("#exam.question[\n{body}\n]\n"), &sheet);
+        let compiled = folio::compile(&w, Target::Docx, None).unwrap();
+        let parts = parts(&compiled.output.unwrap());
+        let document = &parts.iter().find(|p| p.0 == "word/document.xml").unwrap().1;
+        let paragraph = |text: &str| {
+            let at = document.find(text).unwrap_or_else(|| panic!("{document}"));
+            &document[document[..at].rfind("<w:p>").unwrap()..at]
+        };
+        assert!(paragraph(last).contains(kept), "{body}: {document}");
+        assert!(!paragraph(first).contains(kept), "{body}: {document}");
+    }
+}
+
+/// On a slide the total keeps its space above, and its rule, which
+/// PowerPoint has none of for a paragraph, is reported.
+#[test]
+fn a_total_on_a_slide_keeps_its_space() {
+    let sheet = format!("{QUESTION}exam.question > trailer {{ border-top: 0.5pt solid; }}\n");
+    let w = world("#exam.question(marks: 3)[Find its speed.]\n", &sheet);
+    let compiled = folio::compile(&w, Target::Pptx, None).unwrap();
+    let parts = parts(&compiled.output.unwrap());
+    let slide = &parts
+        .iter()
+        .find(|p| p.0 == "ppt/slides/slide1.xml")
+        .unwrap()
+        .1;
+    assert!(slide.contains("(Total for Question "), "{slide}");
+    // It is the only space above a paragraph, so the master holds it.
+    let master = &parts
+        .iter()
+        .find(|p| p.0 == "ppt/slideMasters/slideMaster1.xml")
+        .unwrap()
+        .1;
+    assert!(!slide.contains("<a:spcBef>"), "{slide}");
+    assert!(
+        master.contains("<a:spcBef><a:spcPts val=\"600\"/>"),
+        "{master}"
+    );
+    let key = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pptx,
     };
-    assert_eq!(left_out(Target::Pptx), 1);
-    assert_eq!(left_out(Target::Docx), 0);
+    let reports = folio::export_report(&w, [key]).unwrap();
+    assert!(reports.iter().flat_map(|r| &r.items).any(|item| {
+        matches!(&item.item, ReportItem::Unsupported { property, .. } if property == "border")
+    }));
 }
 
 /// A table shown as a space takes the room of the trailer below it too.

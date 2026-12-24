@@ -8163,7 +8163,8 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
 /// children `above`, is the trailer that this element, or a table or
 /// display it follows, sets below its content (`trailer-position: below`,
 /// SPEC §5.1).
-fn is_trailer(block: &TextBlock, location: Location, above: &[TextFlow]) -> bool {
+#[must_use]
+pub fn is_trailer(block: &TextBlock, location: Location, above: &[TextFlow]) -> bool {
     (block.part.as_ref()).is_some_and(|part| part.as_str() == crate::style::TRAILER_PART)
         && (block.location == location
             || matches!(above.last(), Some(TextFlow::Block(b)) if b.location == block.location))

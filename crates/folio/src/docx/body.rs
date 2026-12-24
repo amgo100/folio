@@ -649,19 +649,31 @@ impl<'a> Cx<'a> {
         if over {
             self.answer(block);
         }
+        // Where the child before began, and before it the block's content.
+        let mut before = content;
         for (at, child) in children.iter().enumerate() {
+            let first = self.drafts.len();
             match child {
                 TextFlow::Paragraph(index) => self.indexed(*index),
                 TextFlow::Block(child) => {
-                    let first = self.drafts.len();
                     self.block(child);
-                    if let Some(TextFlow::Block(before)) =
+                    if folio_core::layout::is_trailer(child, block.location, &children[..at])
+                        && self.drafts.len() > first
+                    {
+                        let from = match child.location == block.location {
+                            true => content,
+                            false => before,
+                        };
+                        super::tables::keep_trailer(self, from, first);
+                    }
+                    if let Some(TextFlow::Block(above)) =
                         at.checked_sub(1).and_then(|b| children.get(b))
                     {
-                        super::tables::take_closing(self, before, child, first);
+                        super::tables::take_closing(self, above, child, first);
                     }
                 }
             }
+            before = first;
         }
         self.place = place;
         // A display formula of the block, as Office Math (SPEC §8.3), or a
@@ -1329,6 +1341,28 @@ impl<'a> Cx<'a> {
             || (parts.into_iter().flatten()).any(|(at, _)| grows(&self.collected.paragraphs[at]))
     }
 
+    /// The room a larger marker that starts a paragraph lacks in Word's line
+    /// ([`styles::TextLine::marker_room`]); none on a baseline grid, whose
+    /// lines are exact. `label` says whether Word draws the marker as the
+    /// label of a list, not as text.
+    fn marker_room(&self, paragraph: &CollectedParagraph, label: bool) -> Option<(u32, u32)> {
+        let first = paragraph.segments.first()?;
+        let size = |style: &ComputedStyle| styles::font_size(self.props, style);
+        if size(&first.style) <= size(&paragraph.style) || super::grid::gridded(self) {
+            return None;
+        }
+        let resolution = folio_core::pipeline::resolution(self.db, self.build)?;
+        // A marker alone stands beside a display, in a row as high as that.
+        let text = paragraph.paragraph.text.trim_end();
+        let marked = self.enclosing.iter().any(|block| {
+            let marker = resolution.marker(block.location);
+            let after = marker.and_then(|m| text.strip_prefix(m.text.trim_end()));
+            after.is_some_and(|after| !after.is_empty())
+        });
+        let line = |style| styles::line_height(self.props, style, self.faces);
+        marked.then(|| line(&paragraph.style).marker_room(line(&first.style), label))
+    }
+
     /// The style of a paragraph in the computed style `style`, written now,
     /// as [`Self::style_of`] gives a paragraph's; `holds` says what its
     /// lines are of.
@@ -1655,7 +1689,7 @@ impl<'a> Cx<'a> {
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
         let at = self.paragraph_at.take();
-        let (noted, mask) = self.style_of(paragraph, at);
+        let (mut noted, mask) = self.style_of(paragraph, at);
         let place = self.place;
         let (bordered, framed) = framed(noted.as_ref());
         let mut format = ParagraphFormat {
@@ -1667,6 +1701,12 @@ impl<'a> Cx<'a> {
         let framed = framed || pieces.is_some();
         // A list item's marker is its numbering, a figure's number a field.
         let start = super::numbering::start(self, paragraph, &mut format, framed);
+        let label = start.skip > 0 && start.field.is_none();
+        if let Some((_, _, _, styles::Within::Body(flow))) = &mut noted
+            && let Some(room) = self.marker_room(paragraph, label)
+        {
+            flow.with_marker(room);
+        }
         // Markers that hang (SPEC §4.5): the text starts where Folio's
         // layout starts it in its list, and the first line the gutter
         // before it, where Word sets the label and the tab after it.
