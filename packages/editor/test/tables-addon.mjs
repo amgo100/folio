@@ -605,6 +605,69 @@ assert.equal(session.text(source), original);
   assert.ok(failed.length > 0);
 }
 
+// Text the core escapes, or refuses, typed and composed (#2083).
+{
+  const doc = "Take a*b and c_d here.\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const core = addonCore(project, new Editor());
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  const refused = [];
+  session.onRefused = (message) => refused.push(message);
+  await session.open(source);
+  await session.settled();
+  const restore = async () => {
+    while (session.text(source) !== doc) assert.ok(await session.undo());
+    await session.settled();
+  };
+  const put = (at) => session.select(source, at, at);
+  // Before and after a star that is a character, typed on.
+  const star = doc.indexOf("*");
+  for (const [at, made] of [[star, "a x\\*b"], [star + 1, "a\\* xb"]]) {
+    await put(at);
+    for (const c of " x") await session.insertText(c);
+    assert.equal(session.text(source), doc.replace("a*b", made));
+    await restore();
+    await put(at);
+    await session.compositionStart();
+    await session.compositionUpdate(" ");
+    await session.compositionUpdate(" ");
+    await session.insertText("x");
+    assert.equal(session.text(source), doc.replace("a*b", made), "composed");
+    await restore();
+  }
+  // An accent key's own character, committed by the next key, is escaped once.
+  await put(4);
+  await session.compositionStart();
+  await session.compositionUpdate("`");
+  assert.equal(session.text(source), doc.replace("Take", "Take\\`"));
+  await session.insertText("x");
+  assert.equal(session.text(source), doc.replace("Take", "Take\\`x"));
+  await restore();
+  // Where the core keeps the text, the caret and the selection stay, and
+  // nothing goes in beside the selection.
+  const { transact } = core;
+  core.transact = () => Promise.reject(new Error("the edit would break the file's syntax"));
+  await put(9);
+  assert.equal(await session.deleteBackward(), false);
+  assert.equal(await session.deleteForward(), false);
+  assert.deepEqual([session.anchor.offset, session.focus.offset], [9, 9]);
+  await session.select(source, 5, 8);
+  core.transact = (path, label, ops, group) => (ops[0].op === "replaceText"
+    ? Promise.reject(new Error("the edit would break the file's syntax")) : transact.call(core, path, label, ops, group));
+  assert.equal(await session.deleteBackward(), false);
+  assert.equal(await session.insertText("x"), false);
+  await session.copy(true);
+  assert.equal(await session.cutIf("a*b"), false);
+  await session.compositionStart();
+  await session.compositionUpdate("n");
+  await session.compositionCommit("n");
+  assert.equal(session.text(source), doc);
+  assert.deepEqual([session.anchor.offset, session.focus.offset], [5, 8]);
+  assert.equal(refused.length, 7);
+}
+
 // Enter goes down its own column where cells share their edges.
 {
   const doc = "#grid(column-tracks: (10pt, 60pt, 1fr))[\n  | a | bc | d |\n  | e | fg | h |\n]\n";

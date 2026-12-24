@@ -14,12 +14,14 @@
 //! - a reference, link or variable that would take in the letters after it
 //!   is put in brackets, `#[@fig]shows`, and a bracket or dot that a call
 //!   would take in is escaped, `#strong[bold]\(a)`;
+//! - an `@` or `<` that was a character and would start a reference or a
+//!   label is escaped;
 //! - a slash that would open or close a comment is kept apart from the
 //!   character that makes it one.
 
 use std::ops::Range;
 
-use ecow::eco_format;
+use ecow::{EcoString, eco_format};
 use folio_syntax::fmt::Edits;
 use folio_syntax::{
     LinkedNode, Side, SyntaxKind, SyntaxNode, is_id_continue, is_id_start, is_in_word, link_prefix,
@@ -48,6 +50,48 @@ pub(crate) fn mend(text: &str, root: &SyntaxNode, edits: &Edits) -> Edits {
         }
     }
     mender.mended
+}
+
+/// Whether a call takes in what is written right after it: a bracket, or a
+/// dot before a name.
+fn call_takes(c: char, next: Option<char>) -> bool {
+    matches!(c, '(' | '[') || (c == '.' && next.is_some_and(is_id_start))
+}
+
+/// Where a backslash keeps the start of a text from being read as the
+/// marker of a heading, an item or a table row at the start of a line, as it
+/// is read at the start of a content block.
+fn block_marker(text: &str) -> Option<usize> {
+    let start = text.len() - text.trim_start_matches([' ', '\t']).len();
+    let rest = &text[start..];
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let marker = match rest.as_bytes().get(digits)? {
+        b'.' if digits > 0 => 1,
+        b'-' | b'+' | b'/' if digits == 0 => 1,
+        b'=' if digits == 0 => rest.len() - rest.trim_start_matches('=').len(),
+        b'|' if digits == 0 => return Some(start),
+        _ => return None,
+    };
+    let after = rest[digits + marker..].chars().next();
+    after
+        .is_none_or(char::is_whitespace)
+        .then_some(start + digits)
+}
+
+/// Emphasis written as a call of `element`, to stand before `after`.
+pub(crate) fn emphasis_call(element: &str, body: &str, after: &str) -> EcoString {
+    let (head, tail) = body.split_at(block_marker(body).unwrap_or(0));
+    let escape = if block_marker(body).is_some() {
+        "\\"
+    } else {
+        ""
+    };
+    let mut chars = after.chars();
+    let apart = match chars.next() {
+        Some(c) if call_takes(c, chars.next()) => "\\",
+        _ => "",
+    };
+    eco_format!("#{element}[{head}{escape}{tail}]{apart}")
 }
 
 struct Mender<'a> {
@@ -117,10 +161,10 @@ impl Mender<'_> {
         first
     }
 
-    /// Keeps the `*`, `_` or `/` at a place what it was.
+    /// Keeps the `*`, `_`, `/`, `@` or `<` at a place what it was.
     fn character(&mut self, at: usize) {
         let c = self.text[at..].chars().next();
-        if !matches!(c, Some('*' | '_' | '/')) {
+        if !matches!(c, Some('*' | '_' | '/' | '@' | '<')) {
             return;
         }
         let Some(leaf) = self.root.leaf_at(at, Side::After) else {
@@ -137,7 +181,11 @@ impl Mender<'_> {
                 self.as_call(&leaf);
             }
             SyntaxKind::Text if leaf.parent_kind() == Some(SyntaxKind::Markup) => {
-                let changed = if c == Some('/') { comment } else { !in_word };
+                let changed = match c {
+                    Some('/') => comment,
+                    Some('@' | '<') => after.is_some_and(is_id_continue),
+                    _ => !in_word,
+                };
                 if changed && self.first(at) {
                     self.mended.insert(at, "\\");
                 }
@@ -162,6 +210,13 @@ impl Mender<'_> {
         if self.edited(&open) || self.edited(&close) || !self.first(range.start) {
             return;
         }
+        let body = self.after(open.end).and_then(|(_, at)| at);
+        if let Some(at) = body.filter(|&at| at < close.start)
+            && let Some(marker) = block_marker(&self.text[at..close.start])
+            && self.first(at + marker)
+        {
+            self.mended.insert(at + marker, "\\");
+        }
         self.mended.replace(open, eco_format!("#{name}["));
         self.mended.replace(close, "]");
         self.apart(range.end);
@@ -173,11 +228,8 @@ impl Mender<'_> {
         let Some((c, Some(at))) = self.after(end) else {
             return;
         };
-        let field = || {
-            self.after(at + 1)
-                .is_some_and(|(next, _)| is_id_start(next))
-        };
-        if (matches!(c, '(' | '[') || (c == '.' && field())) && self.first(at) {
+        let next = self.after(at + c.len_utf8()).map(|(c, _)| c);
+        if call_takes(c, next) && self.first(at) {
             self.mended.insert(at, "\\");
         }
     }
@@ -225,7 +277,7 @@ impl Mender<'_> {
             SyntaxKind::Ident | SyntaxKind::FieldAccess if embedded => {
                 between.is_empty() && is_id_continue(next)
             }
-            SyntaxKind::FuncCall if embedded => false,
+            _ if embedded => false,
             _ => return,
         };
         if takes {

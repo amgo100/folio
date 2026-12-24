@@ -394,6 +394,13 @@ fn deleting_text_keeps_the_markup_beside_it() {
         ("to https://a.b (c)", 14..15, "to #[https://a.b]\\(c)"),
         ("the `code` so", 10..11, "the `code`so"),
         ("the $x$ so", 7..8, "the $x$so"),
+        ("a #[b] (c)", 6..7, "a #[b]\\(c)"),
+        ("meet @ home", 6..7, "meet \\@home"),
+        ("a < b > c", 3..4, "a \\<b > c"),
+        // The start of the text is no start of a line.
+        ("see *2. Way* now", 12..13, "see #strong[2\\. Way]now"),
+        ("see *- a* b", 9..10, "see #strong[\\- a]b"),
+        ("see _== a_ b", 10..11, "see #emph[\\== a]b"),
         // No comment is made.
         ("a / / b", 3..4, "a /\\/ b"),
         ("a/ *b* c", 2..3, "a/#strong[b] c"),
@@ -436,6 +443,9 @@ fn other_edits_keep_the_markup_beside_them() {
     // Typing beside a star that is a character.
     check("a*b", "a \\*b", |tx, _| tx.insert_text(1, " "));
     check("a*b", "a\\* b", |tx, _| tx.insert_text(2, " "));
+    // Typing after a character that a letter would make syntax.
+    check("a <", "a \\<b", |tx, _| tx.insert_text(3, "b"));
+    check("a@", "a\\@b", |tx, _| tx.insert_text(2, "b"));
     check("a*b", "a\n\n\\*b", |tx, _| tx.split_block(1));
     check("*a*\n\nb\n", "#strong[a]b\n", |tx, _| tx.join_blocks(5));
     check("*a* #term[x]b", "*a* b", |tx, b| tx.delete_node(call(b, 0)));
@@ -446,8 +456,8 @@ fn other_edits_keep_the_markup_beside_them() {
     check("_a_*b*", "#emph[a]b", |tx, _| {
         tx.toggle_emphasis(4..5, folio_edit::Emphasis::Strong)
     });
-    // Emphasis moved into a word.
-    let mut buffer = open("*b* and ac");
+    // Emphasis moved into a word, before a bracket.
+    let mut buffer = open("*1. b* and a(c)");
     let mut strong = None;
     for node in folio_syntax::LinkedNode::new(buffer.source().root()).children() {
         if node.kind() == folio_syntax::SyntaxKind::Strong {
@@ -455,9 +465,9 @@ fn other_edits_keep_the_markup_beside_them() {
         }
     }
     buffer
-        .transact(&schemas(), "move", |tx| tx.move_node(strong.unwrap(), 9))
+        .transact(&schemas(), "move", |tx| tx.move_node(strong.unwrap(), 12))
         .unwrap();
-    assert_eq!(buffer.text(), " and a#strong[b]c");
+    assert_eq!(buffer.text(), " and a#strong[1\\. b]\\(c)");
 }
 
 #[test]

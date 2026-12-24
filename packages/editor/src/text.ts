@@ -122,6 +122,25 @@ export function difference(from: string, to: string): Replacement {
   return { start, end, text: b.slice(head, b.length - tail).join("") };
 }
 
+/**
+ * Where the text an `insertText` at `at` typed stands after its edits: the
+ * insertion at `at`, or the last one where the core put the text beside
+ * it, inside bold or italic text. `aside` is how far from its start `at`
+ * stood. What the core escapes beside the text is no part of it.
+ */
+export function insertedAt(edits: readonly (readonly Replacement[])[], at: number):
+  { start: number; end: number; aside: number } | null {
+  const last = edits.at(-1);
+  if (!last || last.length === 0) return null;
+  for (const edit of edits.slice(0, -1)) at = mapOffset(at, edit, "before");
+  const sorted = [...last].sort((a, b) => a.start - b.start || a.end - b.end);
+  const found = sorted.findIndex((r) => r.start === at && r.end === at);
+  const index = found === -1 ? sorted.length - 1 : found;
+  const typed = sorted[index]!;
+  const start = sorted.slice(0, index).reduce((o, r) => o + byteLength(r.text) - (r.end - r.start), typed.start);
+  return { start, end: start + byteLength(typed.text), aside: at - typed.start };
+}
+
 /** The end of the last replacement of an edit, in the text after it: where a caret goes after undo or redo. */
 export function endOfEdit(replacements: readonly Replacement[]): number | null {
   if (replacements.length === 0) return null;

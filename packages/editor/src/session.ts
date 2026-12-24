@@ -16,8 +16,8 @@ import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, 
 import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, difference, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, unmapOffset,
-  utf16At,
+  applyReplacements, byteAt, byteLength, difference, endOfEdit, graphemeAfter, graphemeBefore, insertedAt, mapOffset, sliceBytes,
+  unmapOffset, utf16At,
 } from "./text.ts";
 
 /**
@@ -58,6 +58,8 @@ export interface Composition {
    * the text committed is typed where the caret stood.
    */
   aside: number;
+  /** The provisional text, and the source it was written as, where the core escaped it. */
+  shown: { text: string; source: string };
 }
 
 /** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
@@ -1293,8 +1295,9 @@ export class EditorSession {
 
   /** Types text at the caret, which ends after it. */
   private async write(label: string, text: string, group: number | null): Promise<EditEvent> {
-    const event = await this.transact(label, [{ op: "insertText", at: this.focus!.offset, text }], group);
-    this.afterTyped(event);
+    const at = this.focus!.offset;
+    const event = await this.transact(label, [{ op: "insertText", at, text }], group);
+    this.afterTyped(event, at);
     return event;
   }
 
@@ -1302,11 +1305,11 @@ export class EditorSession {
    * Puts the caret after the text an edit typed, where it is not there yet:
    * the core puts a letter typed right before bold or italic text inside it
    * (`*strong*`). After a letter typed right behind such text the caret
-   * stays outside, so that the next word is as the text around.
+   * stays outside, so that the next word is as the text around. `at` is
+   * where the text was asked for, before the edit.
    */
-  private afterTyped(event: EditEvent): void {
-    const last = event.changes[event.changes.length - 1];
-    const end = last ? endOfEdit(last) : null;
+  private afterTyped(event: EditEvent, at: number): void {
+    const end = insertedAt(event.changes, at)?.end ?? null;
     if (end === null || end <= this.focus!.offset) return;
     this.focus = { path: this.focus!.path, offset: end };
     this.anchor = { ...this.focus };
@@ -1323,8 +1326,25 @@ export class EditorSession {
     return line !== "" && /[*_]/u.test(text.charAt(utf16At(text, at))) ? `${line} ` : line;
   }
 
-  /** Deletes the selection, in `group`; whether there was one. */
-  private async deleteSelection(group: number | null, label: string = LABELS.delete): Promise<Deleted> {
+  /** Deletes text in the caret's file, the caret going where it started; both ends stay where the core refuses it. */
+  private async remove(path: string, start: number, end: number, group: number, label: string = LABELS.delete): Promise<void> {
+    const { focus, anchor } = this;
+    this.focus = { path, offset: start };
+    this.anchor = { ...this.focus };
+    try {
+      await this.transact(label, [{ op: "replaceText", range: { start, end }, text: "" }], group);
+    } catch (error) {
+      this.focus = focus;
+      this.anchor = anchor;
+      throw error;
+    }
+  }
+
+  /**
+   * Deletes the selection, in `group`; whether there was one. Where the
+   * core refuses it, the selection stays and the refusal is thrown.
+   */
+  private async deleteSelection(group: number, label: string = LABELS.delete): Promise<Deleted> {
     if (!this.range()) return "none";
     await this.fresh();
     const range = this.range();
@@ -1332,16 +1352,7 @@ export class EditorSession {
     // Only text the pages show as written, never markup, until deleting
     // across elements is an operation of the core's.
     if (!this.deletable(range.path, range.start, range.end)) return "refused";
-    // The caret goes where the selection started.
-    this.focus = { path: range.path, offset: range.start };
-    this.anchor = { path: range.path, offset: range.end };
-    try {
-      await this.transact(label, [{ op: "replaceText", range: { start: range.start, end: range.end }, text: "" }], group);
-    } catch (error) {
-      if (refusesText(error)) return "refused";
-      throw error;
-    }
-    this.anchor = { ...this.focus! };
+    await this.remove(range.path, range.start, range.end, group, label);
     return "deleted";
   }
 
@@ -1907,9 +1918,7 @@ export class EditorSession {
         // cell. A pipe of a cell's text is escaped.
         if (/(?:^|[^\\])(?:\\\\)*\|$/u.test(sliceBytes(text, 0, end))
           && (await this.pipeRowAt(path, start) || await this.pipeRowAt(path, end))) return false;
-        this.focus = { path, offset: start };
-        this.anchor = { ...this.focus };
-        await this.transact(LABELS.delete, [{ op: "replaceText", range: { start, end }, text: "" }], this.nextGroup());
+        await this.remove(path, start, end, this.nextGroup());
         return true;
       }
       // From the caret's own stop to the neighbouring stop at another
@@ -1956,9 +1965,7 @@ export class EditorSession {
         if (!/^[*_ \t]*$/u.test(between)) return false;
         ({ start, end } = beside);
       }
-      this.focus = { path, offset: start };
-      this.anchor = { ...this.focus };
-      await this.transact(LABELS.delete, [{ op: "replaceText", range: { start, end }, text: "" }], this.nextGroup());
+      await this.remove(path, start, end, this.nextGroup());
       return true;
     }));
   }
@@ -2012,7 +2019,8 @@ export class EditorSession {
       if (cut && selected !== "") {
         await this.endComposition();
         this.typing = null;
-        if (await this.deleteSelection(this.nextGroup(), LABELS.cut) === "refused") this.refuse("cut");
+        const gone = await this.taken(async () => await this.deleteSelection(this.nextGroup(), LABELS.cut) !== "refused");
+        if (!gone) this.refuse("cut");
       }
       return selected;
     });
@@ -2024,13 +2032,13 @@ export class EditorSession {
    * for a cut whose text was put on the clipboard first.
    */
   cutIf(text: string): Promise<boolean> {
-    return this.told("cut", async () => {
+    return this.told("cut", () => this.taken(async () => {
       await this.fresh();
       if (text === "" || this.shownText() !== text) return false;
       await this.endComposition();
       this.typing = null;
       return await this.deleteSelection(this.nextGroup(), LABELS.cut) === "deleted";
-    });
+    }));
   }
 
   /** Pastes plain text at the caret, as one undo step. */
@@ -2053,10 +2061,18 @@ export class EditorSession {
       this.typing = null;
       // A selection that holds markup is not replaced: the composition
       // starts at the caret, as typing over it does.
-      if (await this.deleteSelection(this.nextGroup()) === "refused") this.anchor = { ...this.focus };
+      // One the core keeps stays selected, and nothing is composed beside it.
+      const taken = await this.taken(async () => {
+        if (await this.deleteSelection(this.nextGroup()) === "refused") this.anchor = { ...this.focus! };
+      });
+      if (!taken) {
+        this.refuse("type");
+        return;
+      }
       const row = await this.inPipeRow();
       const { path, offset } = this.focus;
-      this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false, revision: null, row, aside: 0 };
+      this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false, revision: null, row, aside: 0,
+        shown: { text: "", source: "" } };
       this.emit({ kind: "selection" });
     }).then(() => undefined);
   }
@@ -2067,7 +2083,7 @@ export class EditorSession {
       const comp = this.composition;
       if (!comp) return;
       if (comp.row) text = oneLine(text);
-      if (sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end) === text) return;
+      if (this.composed(comp) === text) return;
       const { start, end } = comp;
       this.focus = { path: comp.path, offset: end };
       this.anchor = { ...this.focus };
@@ -2087,13 +2103,12 @@ export class EditorSession {
       this.apply(event);
       comp.revision = event.state.revision;
       if (typed) {
-        // An escape before it may be a change of its own.
-        const put = typed.changes.at(-1)!.at(-1)!;
-        const stood = typed.changes.slice(0, -1).reduce((o, change) => mapOffset(o, change, "before"), at);
-        comp.aside = stood - put.start;
+        const put = insertedAt(typed.changes, at)!;
+        comp.aside = put.aside;
         comp.start = put.start;
-        comp.end = put.start + byteLength(put.text);
+        comp.end = put.end;
       } else comp.end = start + byteLength(text);
+      comp.shown = { text, source: sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end) };
       this.focus = { path: comp.path, offset: comp.end };
       this.anchor = { ...this.focus };
       this.emit({ kind: "selection" });
@@ -2110,12 +2125,18 @@ export class EditorSession {
     });
   }
 
+  /** A composition's provisional text as it was composed, or as the source has it where another edit changed it. */
+  private composed(comp: Composition): string {
+    const source = sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end);
+    return source === comp.shown.source ? comp.shown.text : source;
+  }
+
   /** Commits a composition left open with its provisional text, before another edit. */
   private async endComposition(): Promise<EditEvent | null> {
     const comp = this.composition;
     if (!comp) return null;
     try {
-      return await this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end));
+      return await this.commit(this.composed(comp));
     } finally {
       // Ended whether or not the core took its text.
       this.emit({ kind: "composition" });
@@ -2160,7 +2181,7 @@ export class EditorSession {
       }
       this.apply(event);
       this.anchor = { ...this.focus };
-      if (first !== "") this.afterTyped(event);
+      if (first !== "") this.afterTyped(event, at);
     }
     let written = first !== "";
     for (const [i, line] of rest.entries()) {

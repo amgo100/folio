@@ -14,7 +14,7 @@ use folio_syntax::{
 
 use crate::EditError;
 use crate::buffer::Buffer;
-use crate::mend::mend;
+use crate::mend::{emphasis_call, mend};
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
 
@@ -103,17 +103,29 @@ impl<'a> Transaction<'a> {
                 self.revert();
             }
         }
-        // Beside a `*` or `_` that is a character of a word (`a*b`), other
-        // text would make it a delimiter: it is escaped first.
-        if let Some(character) = literal_delimiter(self.buffer.source.root(), at) {
-            let mut edits = Edits::new();
-            edits.insert(character, "\\");
-            self.edit(edits)?;
+        // Beside a `*` or `_` that is a character of a word (`a*b`), or after
+        // an `@` or `<` that is one, other text would make it syntax: it is
+        // escaped in the same patch.
+        if let Some(character) = literal(self.buffer.source.root(), at) {
+            let mut escape = Edits::new();
+            escape.insert(character, "\\");
+            self.edit(escape)?;
+            let before = signature(self.text(), self.buffer.source.root(), 0..0);
+            self.revert();
             let place = at + usize::from(character < at);
-            return self.insert_text(place, text).map_err(|_| {
+            for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
+                let escaped = level.escape(text);
+                let mut edits = Edits::new();
+                edits.insert(at, escaped.as_str());
+                edits.insert(character, "\\");
+                self.edit(edits)?;
+                let gap = place..place + escaped.len();
+                let root = self.buffer.source.root();
+                if signature(self.text(), root, gap.clone()) == before && typed_text(root, gap) {
+                    return Ok(());
+                }
                 self.revert();
-                EditError::NotInMarkup(at)
-            });
+            }
         }
         Err(EditError::NotInMarkup(at))
     }
@@ -510,7 +522,7 @@ impl<'a> Transaction<'a> {
             if is_in_word(text[..to].chars().next_back(), first)
                 || is_in_word(last, text[to..].chars().next())
             {
-                moved = eco_format!("#{element}[{}]", &moved[1..moved.len() - 1]);
+                moved = emphasis_call(element, &moved[1..moved.len() - 1], &text[to..]);
             }
         }
         let mut edits = Edits::new();
@@ -1158,18 +1170,20 @@ fn inside_emphasis(root: &SyntaxNode, at: usize) -> Vec<usize> {
     places.into_iter().flatten().collect()
 }
 
-/// The `*` or `_` right before or after `at` that is a character of a word.
-fn literal_delimiter(root: &SyntaxNode, at: usize) -> Option<usize> {
+/// The `*` or `_` right before or after `at` that is a character of a word,
+/// or the `@` or `<` right before it that is a character.
+fn literal(root: &SyntaxNode, at: usize) -> Option<usize> {
     let root = LinkedNode::new(root);
     let found = [at.checked_sub(1), Some(at)];
     found.into_iter().flatten().find(|&place| {
         root.leaf_at(place, Side::After).is_some_and(|leaf| {
             leaf.kind() == SyntaxKind::Text
                 && leaf.parent_kind() == Some(SyntaxKind::Markup)
-                && matches!(
-                    leaf.get().leaf_text().as_bytes().get(place - leaf.offset()),
-                    Some(b'*' | b'_')
-                )
+                && match leaf.get().leaf_text().as_bytes().get(place - leaf.offset()) {
+                    Some(b'*' | b'_') => true,
+                    Some(b'@' | b'<') => place < at,
+                    _ => false,
+                }
         })
     })
 }
