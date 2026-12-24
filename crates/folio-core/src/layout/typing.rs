@@ -437,6 +437,7 @@ pub fn splice(
     Some(TextParagraph {
         shaped,
         style: paragraph.style.clone(),
+        line_height: paragraph.line_height,
         span: paragraph.span,
         location: paragraph.location,
         segments: paragraph.segments.clone(),
@@ -597,7 +598,7 @@ fn info(
 ) -> ParagraphInfo {
     let mut input = input_with(paragraph, props, metrics);
     input.objects = object_metrics(objects);
-    let style = paragraph_style(paragraph, props);
+    let style = input.style;
     let layout = match lines {
         Lines::Given(layout) => layout,
         Lines::Broken(deadline) => cache.layout(

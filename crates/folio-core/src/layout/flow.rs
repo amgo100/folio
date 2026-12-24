@@ -75,7 +75,7 @@ use super::paragraph::{
     PicturePlace, SegmentMetrics, text_heights,
 };
 use super::set::set_line;
-use super::{FaceMetrics, Room, input_with, paragraph_style};
+use super::{FaceMetrics, Room, input_with};
 use crate::fonts::Fonts;
 use crate::pipeline::slides::{PlacedArea, SlideAreas};
 use crate::style::{ComputedStyle, Properties};
@@ -7508,7 +7508,7 @@ impl Builder<'_> {
         };
         let reslotted = slot.width != self.slots[index].width;
         let mut input = input_with(paragraph, self.props, &mut self.metrics);
-        let style = paragraph_style(paragraph, self.props);
+        let style = input.style;
         let mut objects: EcoVec<InlineObject> = EcoVec::new();
         let maths = self.sizes.maths;
         let hooked = self

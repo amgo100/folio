@@ -108,6 +108,19 @@ impl OnGrid {
             Abs::zero()
         };
         let mut layout = layout.clone();
+        // Lines that `line-height` sets closer than the font's height stand
+        // on the grid as others do.
+        let mut lower = Abs::zero();
+        for line in layout.lines.make_mut() {
+            let above = (strut.ascent - line.ascent).max(Abs::zero());
+            let below = (strut.descent - line.descent).max(Abs::zero());
+            line.ascent += above;
+            line.descent += below;
+            lower += above;
+            line.baseline += lower;
+            lower += below;
+        }
+        layout.height += lower;
         if self.regions {
             let mut above = Abs::zero();
             for line in layout.lines.make_mut() {
