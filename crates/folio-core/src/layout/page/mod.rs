@@ -286,6 +286,9 @@ pub struct SpaceHeight {
     /// display, what that takes there beside another one (SPEC §8.2,
     /// D-1981-1).
     pub in_row: (Option<InRow>, Option<InRow>),
+    /// For `hidden`, the baseline from the top that the content's first line
+    /// shares with the other cells of its row (SPEC §7.4, D-2057-1).
+    pub first: Option<Abs>,
 }
 
 /// A paragraph, a display or anything else, such as a row of a table, that

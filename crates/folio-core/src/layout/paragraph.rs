@@ -1125,27 +1125,25 @@ fn object_at<'a>(
 }
 
 /// The ascent and descent of the text in a range: the largest of its
-/// segments'. An empty line has those of the segment it starts in.
+/// segments'. A line of objects alone has the largest of theirs, which are
+/// those of text for a formula (D-2057-1), and an empty line has those of
+/// the segment it starts in.
 fn extent(segments: &[Segment], metrics: &[SegmentMetrics], range: Range<usize>) -> (Abs, Abs) {
-    let mut ascent = Abs::zero();
-    let mut descent = Abs::zero();
-    let mut any = false;
-    for (segment, m) in segments.iter().zip(metrics) {
-        let overlaps = segment.range.start < range.end && range.start < segment.range.end;
-        if overlaps && !matches!(segment.kind, SegmentKind::Object) {
-            ascent = ascent.max(m.ascent);
-            descent = descent.max(m.descent);
-            any = true;
-        }
-    }
-    if !any {
+    let tallest = |objects: bool| {
+        segments
+            .iter()
+            .zip(metrics)
+            .filter(|(s, _)| s.range.start < range.end && range.start < s.range.end)
+            .filter(|(s, _)| matches!(s.kind, SegmentKind::Object) == objects)
+            .map(|(_, m)| (m.ascent, m.descent))
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+    };
+    tallest(false).or_else(|| tallest(true)).unwrap_or_else(|| {
         let i = segments
             .partition_point(|s| s.range.end <= range.start)
             .min(segments.len() - 1);
-        ascent = metrics[i].ascent;
-        descent = metrics[i].descent;
-    }
-    (ascent, descent)
+        (metrics[i].ascent, metrics[i].descent)
+    })
 }
 
 /// How tall the capitals and the "x" of the text in a range are: those of

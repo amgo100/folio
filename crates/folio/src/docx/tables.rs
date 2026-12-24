@@ -27,7 +27,7 @@ use std::ops::Range;
 use folio_component::{Abs, Location, Paint, Stroke, Value};
 use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Lines, Place, Sides};
 use folio_core::style::ComputedStyle;
-use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
+use folio_core::text::{CellSpec, MAX_TRACKS, SpaceKind, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
@@ -219,6 +219,9 @@ struct CellDraft {
     /// An empty cell beside a fitted tab, which holds a paragraph as low
     /// as Word sets one, so that the tab's row is as tall as the tab.
     low: bool,
+    /// How much lower its text stands than its margins say, in twentieths
+    /// of a point, to share the first baseline of its row (D-2057-1).
+    down: u32,
     /// The rounded top or bottom of a block, anchored at that paragraph
     /// ([`super::rounded::Cap`]).
     cap: Option<Box<folio_ooxml::docx::drawing::Anchored>>,
@@ -590,6 +593,10 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         };
         thickness(top) + thickness(bottom)
     };
+    let downs = match on_lines {
+        true => vec![0; cells.len()],
+        false => below_baselines(cx, laid, &cells),
+    };
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
             header: r < header_rows,
@@ -623,6 +630,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 }
                 row.cells.push(CellDraft {
                     low: false,
+                    down: 0,
                     cap: None,
                     span: 1,
                     merge: RowMerge::None,
@@ -716,6 +724,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 // A cell spanning from a row above: it continues there.
                 row.cells.push(CellDraft {
                     low: false,
+                    down: 0,
                     cap: None,
                     span: span as u32,
                     merge: RowMerge::Continue,
@@ -760,6 +769,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             (cx.width, cx.place) = (width, lists);
             row.cells.push(CellDraft {
                 low: false,
+                down: downs[k],
                 cap: None,
                 span: span as u32,
                 merge: match place.rowspan > 1 {
@@ -802,6 +812,91 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         place: open.then(|| (twips(inside), at + beside > Abs::zero())),
         keep_next,
     });
+}
+
+/// The least shift of a cell's text to its row's baseline, in twentieths of
+/// a point, that is worth a style of its own.
+const LEAST_SHIFT: u32 = 20;
+
+/// How much lower the text of each of `cells` stands than its own first
+/// line would, as layout sets the first lines of a row on one baseline
+/// (SPEC §7.4, D-2057-1), in twentieths of a point.
+fn below_baselines(
+    cx: &Cx<'_>,
+    laid: Option<&Lines>,
+    cells: &[(&TextFlow, Place, CellLook)],
+) -> Vec<u32> {
+    let firsts: Vec<Option<Abs>> = (cells.iter())
+        .map(|(flow, ..)| first_baseline(cx, laid?, flow, true))
+        .collect();
+    let mut lowest: HashMap<usize, Abs> = HashMap::new();
+    for ((_, place, _), first) in cells.iter().zip(&firsts) {
+        if let Some(first) = *first {
+            let row = lowest.entry(place.row).or_insert(first);
+            *row = (*row).max(first);
+        }
+    }
+    (cells.iter().zip(firsts))
+        .map(|((_, place, _), first)| first.map_or(0, |first| twips(lowest[&place.row] - first)))
+        .map(|down| if down < LEAST_SHIFT { 0 } else { down })
+        .collect()
+}
+
+/// The first baseline in `flow` from its top, a cell of a grid where `own`,
+/// where its row shares it: that of a line of text without a picture or of
+/// a display formula. A cell that `align-content` places and one whose
+/// first line is in a box drawn inside it, or in a table, have none.
+fn first_baseline(cx: &Cx<'_>, laid: &Lines, flow: &TextFlow, own: bool) -> Option<Abs> {
+    let block = match flow {
+        TextFlow::Paragraph(index) => {
+            let line = laid.paragraphs.get(*index)?.lines.first()?;
+            let paragraph = &cx.collected.paragraphs[*index];
+            let picture = (paragraph.objects.iter())
+                .filter(|o| o.image.is_some() || o.drawing.is_some())
+                .any(|o| line.range.contains(&o.at));
+            // Half of the leading lies above the line.
+            let leading = paragraph.style.value(cx.props, cx.props.builtin("leading"));
+            let half = match leading {
+                Some(Value::Length(leading)) => *leading / 2.0,
+                _ => Abs::zero(),
+            };
+            return (!picture).then_some(half + line.baseline);
+        }
+        TextFlow::Block(block) => block,
+    };
+    // Hidden content keeps its line's place.
+    if let Some(space) = cx.space_under(block)
+        && space.kind == SpaceKind::Hidden
+    {
+        return space.first;
+    }
+    if super::sections::opens(cx, block).is_some() {
+        return None;
+    }
+    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
+    let border = &boxed.border;
+    let drawn = [&border.top, &border.right, &border.bottom, &border.left]
+        .iter()
+        .any(|side| side.is_some())
+        || boxed.background.is_some()
+        || block.backdrop.is_some();
+    let placed = match own {
+        true => cell_align(cx, block).is_some(),
+        false => drawn || block.table.is_some(),
+    };
+    if placed || boxed.rules.is_some() || block.margin || block.float {
+        return None;
+    }
+    let border = border.top.as_ref().map_or(Abs::zero(), |b| b.thickness);
+    let display = match block.part {
+        None => cx.formulas.displays(block.location).next(),
+        Some(_) => None,
+    };
+    let first = match display {
+        Some((index, _)) => *laid.maths.display(index)?.math.baselines.first()?,
+        None => first_baseline(cx, laid, block.children.first()?, false)?,
+    };
+    Some(border + boxed.padding.top + first)
 }
 
 /// Whether a line set below a grid would stand in its last cell, `last` of
@@ -1403,6 +1498,7 @@ pub(super) fn formula_item<'a>(
             cx.leave_cell(around);
             cells.push(CellDraft {
                 low: false,
+                down: 0,
                 cap: None,
                 span: 1,
                 merge: RowMerge::None,
@@ -1866,6 +1962,12 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                     moved = true;
                 }
                 let carrier = start.filter(|p| p.spaced).map(|_| first);
+                // Its first line shares its row's baseline (D-2057-1).
+                if carrier.is_some() && cell.down > 0 {
+                    margins.top += cell.down;
+                    cell.format.margins = Some(margins);
+                    moved = true;
+                }
                 tops.push(Some((margins.top, carrier)));
                 paddings.push((cell.content.clone(), top + given));
             }
@@ -2049,6 +2151,7 @@ pub(super) fn part_padding(cx: &mut Cx<'_>, index: usize) {
             format: format.clone(),
             content: at..at,
             low: true,
+            down: 0,
             cap: None,
         }],
     };
@@ -2263,6 +2366,7 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
             },
             content: content..content,
             low: true,
+            down: 0,
             cap: None,
         };
         let start = cell.content.start;
@@ -2775,6 +2879,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             }),
             cells: vec![CellDraft {
                 low: false,
+                down: 0,
                 cap: None,
                 span: 1,
                 merge: RowMerge::None,
@@ -2830,6 +2935,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
                 },
                 content: at..at,
                 low: true,
+                down: 0,
                 cap: drawn,
             }],
         };
@@ -2959,6 +3065,7 @@ fn strip(
         },
         content: at..at,
         low: true,
+        down: 0,
         cap: None,
     };
     let (first, last) = (cell.content.start, cell.content.end);

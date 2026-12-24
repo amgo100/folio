@@ -548,6 +548,9 @@ without a gap. `#cell`s work there as rows do, and `#except-variant` gives
 a row to every variant but one. [SPEC §7.4](../SPEC.md#74-tables) has the
 details.
 
+The first lines of a row's cells stand on one baseline, so a number, a
+formula or a tall fraction lines up with the text beside it.
+
 Scripts cannot read the clock, the network or files outside the project,
 so a project builds the same way on every computer. The date scripts see
 as `today` comes from `project.today` in `folio.toml` or from `--today` on

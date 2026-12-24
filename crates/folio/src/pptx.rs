@@ -1707,6 +1707,11 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     let drop = 1.0 - font.office_descent() / font.office_spacing();
                     let text = TextLine::of(size, line.ascent, line.descent, Some(drop));
                     let (single, drop) = text.single(set.scale);
+                    // The line is as tall as text (SPEC §8.2), which has its room
+                    // in PowerPoint's own spacing.
+                    let sizes = || input.objects.iter();
+                    let above = sizes().map(|m| m.ascent.to_pt()).fold(drop, f64::max);
+                    let below = (sizes().map(|m| m.descent.to_pt())).fold(single - drop, f64::max);
                     let mut maths = alone.filter_map(|o| {
                         let math = collected.maths.get(o.math.as_ref()?.formula)?;
                         Some(&math.formula)
@@ -1715,10 +1720,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                         true => FRACTION * text.size / set.scale,
                         false => 0.0,
                     };
-                    set.lone = Some((
-                        drop.max(text.ascent).max(fraction),
-                        (single - drop).max(text.descent),
-                    ));
+                    set.lone = Some((above.max(fraction), below));
                 }
                 // The lines of a block of several paragraphs are not known
                 // by its first.
