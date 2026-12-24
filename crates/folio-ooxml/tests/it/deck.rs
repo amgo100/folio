@@ -264,6 +264,7 @@ fn deck() -> Deck {
             space_before: None,
             raises: Vec::new(),
             line_percent: None,
+            title_line_percent: None,
         },
         layouts,
         frames: Vec::new(),
@@ -605,6 +606,7 @@ fn slides_on_several_masters() {
                 ..TextStyle::default()
             },
             align: Some(Align::End),
+            line_percent: Some(110_000),
         }],
         body: TextStyle::default(),
         space_before: None,
@@ -614,6 +616,7 @@ fn slides_on_several_masters() {
             by: 12_700,
         }],
         line_percent: None,
+        title_line_percent: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -640,7 +643,8 @@ fn slides_on_several_masters() {
         "{second}"
     );
     // On every level, as the master's, for a nested list in a title.
-    let level = |n| format!(r#"<a:lvl{n}pPr algn="r"><a:defRPr b="1"/></a:lvl{n}pPr>"#);
+    let spacing = r#"<a:lnSpc><a:spcPct val="110000"/></a:lnSpc>"#;
+    let level = |n| format!(r#"<a:lvl{n}pPr algn="r">{spacing}<a:defRPr b="1"/></a:lvl{n}pPr>"#);
     let levels: String = (1..=9).map(level).collect();
     let own = format!("<a:lstStyle>{levels}</a:lstStyle>");
     let styled = |(name, data): &&(String, Vec<u8>)| {
@@ -773,6 +777,7 @@ fn each_masters_footer_reads_on_its_background() {
         space_before: None,
         raises: Vec::new(),
         line_percent: None,
+        title_line_percent: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
