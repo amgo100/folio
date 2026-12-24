@@ -50,6 +50,7 @@ pub mod explain;
 pub mod export_json;
 mod first_party_sheets;
 pub mod float_drag;
+mod formulas;
 pub mod ghosts;
 pub mod graphic;
 mod grid;

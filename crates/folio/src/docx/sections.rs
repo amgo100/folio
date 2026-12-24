@@ -93,6 +93,8 @@ pub(super) struct Tracker<'a> {
     /// The styled document, whose masters give the page of the blocks
     /// being written.
     styled: &'a Styled,
+    /// The width its own master's body is measured by ([`body_width`]).
+    body: Abs,
     /// The named masters of the blocks being written, outermost first.
     stack: Vec<EcoString>,
     /// Whether layout sets the columns of the page as one column
@@ -124,6 +126,7 @@ impl<'a> Tracker<'a> {
     pub(super) fn new(styled: &'a Styled) -> Self {
         Self {
             styled,
+            body: body_width(styled),
             stack: Vec::new(),
             one: vec![false],
             runs: HashMap::new(),
@@ -184,7 +187,7 @@ pub(super) fn body_at(cx: &Cx<'_>, index: usize) -> Abs {
     let at = bodies.partition_point(|(from, _)| *from <= index);
     match at.checked_sub(1) {
         Some(at) => bodies[at].1,
-        None => body_width(cx.sections.styled),
+        None => cx.sections.body,
     }
 }
 

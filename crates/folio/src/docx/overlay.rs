@@ -15,7 +15,7 @@ use std::ops::Range;
 use folio_component::{Abs, ExportClass, Location, Mapping, Value};
 use folio_core::layout::{BreakBefore, GridSnap, Line, SpaceHeight};
 use folio_core::style::Properties;
-use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow, TextMath};
+use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Rule, Run};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
@@ -652,8 +652,7 @@ impl Cx<'_> {
     /// Whether anything in `block` is a table, indented or a display
     /// formula, `block` itself among them.
     fn indents(&self, block: &TextBlock) -> bool {
-        let formula = |m: &TextMath| m.display && m.location == block.location;
-        self.collected.maths.iter().any(formula)
+        self.formulas.display(block.location).is_some()
             || block.children.iter().any(|child| match child {
                 TextFlow::Paragraph(_) => false,
                 TextFlow::Block(child) => {
