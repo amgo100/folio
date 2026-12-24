@@ -169,13 +169,18 @@ fn displays_in_items_and_cells_and_notes_stand_as_the_text_there() {
         ),
         paragraphs(""),
     );
-    // The formulas of a footnote are set in 0.7 of the text's size, its
-    // paragraphs in 0.8 of it, with the same leading.
-    let note = |a: &str, b: &str| format!("Text.#footnote[\n  Note.\n\n  {a}\n\n  {b}\n]\n");
-    let style = "footnote { numbering: \"*\"; }";
-    let formulas = apart(style, &note("$ 1 $", "$ 2 $"), "1", "2");
-    let words = apart(style, &note("One.", "Two."), "One", "Two");
-    assert!((formulas - words).abs() < 0.1, "{formulas}, {words}");
+    // Those of a note have the size and the leading of its text.
+    for (note, style) in [
+        ("footnote", "footnote { numbering: \"*\"; }"),
+        (
+            "sidenote",
+            "page { margin-outer: 50mm; margin-column: outer, width 40mm, gap 5mm; }",
+        ),
+    ] {
+        let text = |a: &str, b: &str| format!("Text.#{note}[\n  Note.\n\n  {a}\n\n  {b}\n]\n");
+        let formulas = apart(style, &text("$ 1 $", "$ 2 $"), "1", "2");
+        near(formulas, apart(style, &text("One.", "Two."), "One", "Two"));
+    }
 }
 
 #[test]
