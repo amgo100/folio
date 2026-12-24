@@ -9642,6 +9642,22 @@ impl<'a> Cx<'a> {
             .unwrap_or(style)
     }
 
+    /// Whether a formula is bold on the step being written, `shown` as it is
+    /// there (SPEC §8.2, D-2056-1): by its style on it, and in an alert that
+    /// is bold.
+    fn math_bold(&self, math: &folio_core::text::TextMath, shown: &Shown) -> bool {
+        let restyled = (self.step.as_ref()).and_then(|step| step.restyled.get(&math.location));
+        let (weight, bold) = match restyled {
+            Some(style) => (
+                folio_core::text::math_weight(&math.formula, style, self.props),
+                run_style(self.props, style).bold == Some(true),
+            ),
+            None => (math.settings.weight, math.settings.bold),
+        };
+        let alert = matches!(shown, Shown::Visible(Some(effect)) if effect.name.as_str() == "bold");
+        weight.unwrap_or(bold || alert)
+    }
+
     /// How text of `location` in `style` is set on the step being written.
     /// At a moment, text of a part of its template keeps the part's own
     /// style, in the colour the element's states give where it has the
@@ -10632,6 +10648,7 @@ impl<'a> Cx<'a> {
             color: style.color,
             ..TextStyle::default()
         };
+        let bold = self.math_bold(math, &self.shown(math.location));
         let number = |line: Option<u32>| {
             let target = folio_core::resolve::Target {
                 location: math.location,
@@ -10643,6 +10660,7 @@ impl<'a> Cx<'a> {
             at: 0,
             math: folio_ooxml::omml::Math {
                 paragraph,
+                bold,
                 ..omml(math, line, true, provenance)
             },
             style: style.clone(),
@@ -12445,6 +12463,8 @@ impl<'a> Cx<'a> {
                                 // too (D-2056-1).
                                 if math.settings.bold {
                                     plain.bold = Some(true);
+                                }
+                                if self.math_bold(math, &shown) {
                                     style.bold = Some(true);
                                 }
                                 let set = merge(&style, base);
@@ -12493,7 +12513,10 @@ impl<'a> Cx<'a> {
                                 let set = merge(&style, base);
                                 self.inline_math.push(InlineMath {
                                     at: runs.len(),
-                                    math: omml(math, None, false, id),
+                                    math: folio_ooxml::omml::Math {
+                                        bold: self.math_bold(math, &shown),
+                                        ..omml(math, None, false, id)
+                                    },
                                     style: TextStyle {
                                         size: set.size,
                                         color: style.color,

@@ -221,9 +221,28 @@ pub struct MathSettings {
     /// Whether it is set in bold (SPEC §8.2, D-2056-1): by `math-weight`
     /// and the weight of its text.
     pub bold: bool,
+    /// The weight it has whatever its text's: [`math_weight`].
+    pub weight: Option<bool>,
     /// The language of its text, as a BCP 47 tag: what its speech is
     /// said in (`folio_math::speech`, #164).
     pub lang: EcoString,
+}
+
+/// Whether `math-weight` sets `formula` bold or light, or `None` where it has
+/// the weight of its text (SPEC §8.2, D-2056-1): `auto`, or `regular` on a
+/// quantity alone, which is text.
+pub fn math_weight(
+    formula: &folio_math::Formula,
+    style: &ComputedStyle,
+    props: &Properties,
+) -> Option<bool> {
+    match style.value(props, crate::style::builtin(props, "math-weight")) {
+        Some(Value::Keyword(k)) if k.as_str() == "bold" => Some(true),
+        Some(Value::Keyword(k)) if k.as_str() == "regular" => {
+            formula.lone_text_call().is_none().then_some(false)
+        }
+        _ => None,
+    }
 }
 
 /// What `formula` is set with, from the computed style of its element.
@@ -269,16 +288,7 @@ pub(crate) fn math_settings(
         Some(Value::Keyword(k)) if k.as_str() == "arrow" => VectorStyle::Arrow,
         _ => VectorStyle::BoldUpright,
     };
-    let bold = match value(style, "math-weight") {
-        Some(Value::Keyword(k)) if k.as_str() == "bold" => true,
-        // A quantity alone is text, in the weight of its text.
-        Some(Value::Keyword(k))
-            if k.as_str() == "regular" && !formula.lone_text_call().is_some() =>
-        {
-            false
-        }
-        _ => Request::of(style, props).variant.weight >= BOLD,
-    };
+    let weight = math_weight(formula, style, props);
     MathSettings {
         size: length(style, props, "font-size"),
         fill,
@@ -290,7 +300,8 @@ pub(crate) fn math_settings(
             value(style, "math-display"),
             Some(Value::Keyword(k)) if k.as_str() == "display"
         ),
-        bold,
+        bold: weight.unwrap_or_else(|| Request::of(style, props).variant.weight >= BOLD),
+        weight,
         lang: lang.as_str().into(),
     }
 }

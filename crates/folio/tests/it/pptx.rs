@@ -1897,12 +1897,52 @@ fn step_rules_restyle_quantities_and_formulas() {
     let kg = &second[..second.find("kg</a:t>").expect("the quantity")];
     let kg = &kg[kg.rfind("<a:r>").unwrap()..];
     assert!(kg.contains(red) && kg.contains("b=\"1\""), "{kg}");
-    // The formula, in the step's colour.
-    let math = &second[second.find("<m:oMath").expect("a formula")..];
-    assert!(
-        math[..math.find("</m:oMath>").unwrap()].contains(red),
-        "{math}"
-    );
+    // The formula, in the step's colour and bold with its text, which the
+    // display is not.
+    let maths = |slide: &'_ str| {
+        let maths = slide.split("<a14:m ").skip(1);
+        let maths = maths.map(|math| math.split("</a14:m>").next().unwrap().to_owned());
+        maths.collect::<Vec<_>>()
+    };
+    let sty = r#"<m:sty m:val="bi"/>"#;
+    let [inline, display] = &maths(second)[..] else {
+        panic!("two formulas: {second}")
+    };
+    assert!(inline.contains(red) && inline.contains(sty), "{inline}");
+    assert!(!display.contains(sty), "{display}");
+    assert!(maths(first).iter().all(|math| !math.contains(sty)));
+}
+
+/// Formulas are bold on the steps that make their text bold, and light on
+/// those that make it light (D-2056-1, #2056).
+#[test]
+fn formulas_take_the_weight_of_their_text_on_each_step() {
+    let bold_on = |rules: &str, body: &str| {
+        let world = world(
+            &format!("{MASTER}\n{rules}\n"),
+            &format!("#slide[\n  == Mass\n\n  First. #pause Then.\n\n  {body}\n]\n"),
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        [1, 2].map(|n| {
+            let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+            let run = |text: &str, open: &str| {
+                let at = slide
+                    .find(text)
+                    .unwrap_or_else(|| panic!("{text}: {slide}"));
+                slide[slide[..at].rfind(open).unwrap()..at].contains(" b=\"1\"")
+            };
+            [run(">x</m:t>", "<m:r>"), run("kg</a:t>", "<a:r>")]
+        })
+    };
+    let body = "_At $x = 2$ and #qty(3, \"kg\")_.";
+    let light = "emph { font-weight: bold; }\nemph:step(2) { font-weight: 400; }";
+    assert_eq!(bold_on(light, body), [[true; 2], [false; 2]]);
+    let alert = "alert { emphasis-effect: bold; }";
+    let body = "#alert(on: \"2\")[At $x = 2$ and #qty(3, \"kg\")].";
+    assert_eq!(bold_on(alert, body), [[false; 2], [true; 2]]);
+    let kept = format!("{alert}\nmath {{ math-weight: regular; }}");
+    assert_eq!(bold_on(&kept, body), [[false; 2], [false, true]]);
 }
 
 #[test]
