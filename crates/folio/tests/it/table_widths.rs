@@ -641,7 +641,7 @@ fn lines_of_a_table_in_a_footnote_are_reported_where_they_are_set() {
     let note = format!(
         "Text#footnote[Note.\n\n#grid(column-tracks: (100%,))[\n| {word}{word} |\n]\n\n] here.\n"
     );
-    let style = format!("{MASTERS}cell {{ hyphenate: false; }}\n");
+    let style = format!("{MASTERS}cell {{ hyphenate: false; font-size: 6.3pt; }}\n");
     let count = |style: &str, text: &str| overfull(&world(style, text));
     // Wider than the slim page's body, narrower than the others'.
     assert_eq!(count(&style, &on("slim", &note)), 1);
@@ -729,6 +729,18 @@ fn displays_of_a_table_or_set_in_a_note_are_reported_where_they_are_set() {
     let plain = |math: &str| math.to_owned();
     assert_eq!(count("broad", "sidenote", &plain, 8), 0);
     assert_eq!(count("slim", "sidenote", &plain, 8), 1);
+}
+
+/// A table that runs through the columns of a note's set is reported once.
+#[test]
+fn a_table_through_the_columns_of_a_note_is_reported_once() {
+    let table = format!("#grid(column-tracks: (60mm,))[\n{}]", "| x |\n".repeat(8));
+    let set = format!("#section(class: \"bal\")[\n\n{table}\n\n]");
+    let style = "section.bal { columns: 2; column-gap: 2mm; }\n";
+    for note in ["footnote", "sidenote"] {
+        let text = format!("Text#{note}[Note.\n\n{set}\n\n] here.");
+        assert_eq!(overfull(&world(style, &text)), 1, "{note}");
+    }
 }
 
 /// What fits a block of a note that has a `width` of its own is not

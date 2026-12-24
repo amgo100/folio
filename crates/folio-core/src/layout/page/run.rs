@@ -766,7 +766,8 @@ pub(in crate::layout) struct Run<'a> {
     /// Where the leaf it reads next would start, from the top of the body,
     /// before the space before it: the page builder says, before it reads
     /// a layout container, so that the container's regions get the
-    /// page's baseline grid as it stands from their top (SPEC §7.3).
+    /// page's baseline grid as it stands from their top (SPEC §7.3). In an
+    /// area of a slide, from the area's top ([`Self::snap_area`]).
     pub(super) at: Abs,
     /// Where the region of the layout container read last starts, from the
     /// top of the body, as its grid was worked out from.
@@ -933,7 +934,15 @@ impl<'a> Run<'a> {
         if !self.main {
             // One that starts an area of a slide starts as at a page's top.
             let top = page.drops_start && self.leaves.is_empty();
-            let laid = lay_alone(leaf, page.caches, width, false, top);
+            // In an area, its lines stand on the slide's grid (SPEC §7.3).
+            let grid = page.area_grid.map(|grid| {
+                let space = match top {
+                    true => before.walk(Walk::Top, |_, _| {}),
+                    false => before.gap(),
+                };
+                grid.below(self.at + space)
+            });
+            let laid = lay_alone(leaf, page.caches, width, false, top, grid);
             self.leaves.push(Placed {
                 before,
                 item: k,
@@ -964,20 +973,7 @@ impl<'a> Run<'a> {
         // The page's grid as it stands from the top of the container's
         // region, so that its child flow's lines land on it (SPEC §7.3).
         self.container_top = self.at + top;
-        let grid = page.grid.map(|grid| {
-            let step = grid.step.to_pt();
-            let offset = (grid.offset - self.container_top).to_pt().rem_euclid(step);
-            BaselineGrid {
-                step: grid.step,
-                // From zero up to the step: float noise near a line of the
-                // grid can make the remainder the step itself.
-                offset: Abs::pt(if offset >= step - EPSILON {
-                    0.0
-                } else {
-                    offset
-                }),
-            }
-        });
+        let grid = page.grid.map(|grid| grid.below(self.container_top));
         // Over the lines of a space, that of the space.
         let grid = over.map_or(grid, |over| over.grid);
         // Each part ends on one of its lines.
@@ -1088,23 +1084,12 @@ impl<'a> Run<'a> {
         let Some(grid) = self.page.grid else {
             return vec![area_page()];
         };
-        let step = grid.step.to_pt();
         areas
             .areas
             .iter()
-            .map(|area| {
-                let offset = (grid.offset - area.rect.origin.y).to_pt().rem_euclid(step);
-                PageRequest {
-                    area_grid: Some(BaselineGrid {
-                        step: grid.step,
-                        offset: Abs::pt(if offset >= step - EPSILON {
-                            0.0
-                        } else {
-                            offset
-                        }),
-                    }),
-                    ..area_page()
-                }
+            .map(|area| PageRequest {
+                area_grid: Some(grid.below(area.rect.origin.y)),
+                ..area_page()
             })
             .collect()
     }
@@ -1915,7 +1900,7 @@ impl<'a> Run<'a> {
                     };
                     parts.unwrap_or_else(|| {
                         let width = (leaf.width + placing.dw()).max(Abs::zero());
-                        let laid = lay_alone(leaf, page.caches, width, self.main, false);
+                        let laid = lay_alone(leaf, page.caches, width, self.main, false, None);
                         laid.fragment.size.height
                     })
                 }
@@ -2259,13 +2244,16 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Snaps the first `len` leaves of an area of a slide, whose flow the
-    /// run reads from its start, to its grid, and returns how tall they
-    /// are, with what ends after them: without the spaces and leading at
-    /// its ends, as a page is (D-1977-1).
+    /// Reads the first `len` leaves of an area of a slide, whose flow the
+    /// run starts at, and snaps them to its grid, each before the next is
+    /// read, so that a layout container's lines land on the grid where it
+    /// stands (SPEC §3.3). Returns how tall they are, with what ends after
+    /// them: without the spaces and leading at its ends, as a page is
+    /// (D-1977-1).
     pub(super) fn snap_area(&mut self, len: usize) -> Abs {
         let mut y = Abs::zero();
         for i in 0..len {
+            self.at = y;
             if self.get(i).is_none() {
                 break;
             }

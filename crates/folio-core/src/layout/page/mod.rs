@@ -1163,9 +1163,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         );
     }
     if !quiet {
-        for table in &placements.margin_overfull {
-            diag::report(db, super::overfull_grid(table.span, table.by));
-        }
+        report_tables(db, &placements.margin_overfull, &mut overfull);
     }
     // The lines of margin notes, at the width of the margin column they are
     // set in, and those of the tables in footnotes, at the width of the page
@@ -5193,6 +5191,17 @@ fn report_spreads(db: &dyn Db, crossings: &[spread::Crossing]) {
     }
 }
 
+/// Reports the overfull `tables`, one that goes on once for all the pages
+/// and regions that continue it at a width: `known` holds those reported.
+fn report_tables(db: &dyn Db, tables: &[Overfull], known: &mut HashSet<(Span, Abs)>) {
+    for table in tables {
+        let first = known.insert((table.span, table.by));
+        if first || !table.continues {
+            diag::report(db, super::overfull_grid(table.span, table.by));
+        }
+    }
+}
+
 fn report(db: &dyn Db, out: &PageOut, overfull: &mut HashSet<(Span, Abs)>) {
     for constraint in &out.relaxed {
         let (span, code, message, hint) = match *constraint {
@@ -5291,13 +5300,7 @@ fn report(db: &dyn Db, out: &PageOut, overfull: &mut HashSet<(Span, Abs)>) {
             .with_hint("make it smaller, or the page's margins"),
         );
     }
-    for table in &out.reported.overfull {
-        // Once for all the pages that continue it at a width.
-        let first = overfull.insert((table.span, table.by));
-        if first || !table.continues {
-            diag::report(db, super::overfull_grid(table.span, table.by));
-        }
-    }
+    report_tables(db, &out.reported.overfull, overfull);
     for (span, message) in &out.reports {
         diag::report(
             db,

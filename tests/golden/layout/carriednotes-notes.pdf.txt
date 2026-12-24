@@ -49,8 +49,8 @@ page 3 297.64 × 419.53, 2 line(s)
           box (34.29, 0.80) 48.14 × 25.21 main.fol:24:12 baselines 16.11..16.11
             box (5.00, 2.50) 38.14 × 20.21 main.fol:24:12 baselines 13.61..13.61
               text (0.00, 13.61) SourceSerif4-Bold 10.00 w 38.14 6 glyph(s) "Medium"
-    shape (0.00, 46.99) M(0.00, 0.00) L(72.76, 0.00) stroke #000000ff 0.50 Butt Miter
-    box (0.00, 49.99) 218.27 × 295.84 main.fol:5:31 baselines 8.29..291.01
+    shape (0.00, 37.82) M(0.00, 0.00) L(72.76, 0.00) stroke #000000ff 0.50 Butt Miter
+    box (0.00, 40.82) 218.27 × 305.00 main.fol:5:31 baselines 8.29..296.92
       box (0.00, 0.00) 218.27 × 29.74 main.fol:5:40 baselines 8.29..24.46
         text (0.00, 8.29) SourceSerif4-Regular 8.00 w 22.90 7 glyph(s) "(cont.)"
         text (0.00, 24.46) SourceSerif4-Regular 8.00 w 213.78 61 glyph(s) "is greatest where the gap is about as wide as the wavelength."
@@ -73,32 +73,32 @@ page 3 297.64 × 419.53, 2 line(s)
             text (0.00, 59.40) SourceSerif4-Regular 8.00 w 194.26 54 glyph(s) "two neighbouring points in phase. The frequency is the"
             text (0.00, 75.57) SourceSerif4-Regular 8.00 w 194.26 52 glyph(s) "number of oscillations each second. The speed is the"
             text (0.00, 91.74) SourceSerif4-Regular 8.00 w 67.48 19 glyph(s) "product of the two."
-      box (0.00, 227.61) 218.27 × 6.37 main.fol:11:1 baselines 4.94..4.94
-        text (98.66, 4.94) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
-        text (104.08, 4.94) NewCMMath-Regular 7.00 w 5.45 1 glyph(s) "="
-        text (111.47, 4.94) NewCMMath-Regular 7.00 w 4.06 1 glyph(s) "𝑓"
-        text (115.53, 4.94) NewCMMath-Regular 7.00 w 4.08 1 glyph(s) "𝜆"
-      box (0.00, 240.98) 218.27 × 54.86 main.fol:13:2 baselines 14.53..50.03
+      box (0.00, 227.61) 218.27 × 7.28 main.fol:11:1 baselines 5.64..5.64
+        text (97.16, 5.64) NewCMMath-Regular 8.00 w 3.97 1 glyph(s) "𝑣"
+        text (103.35, 5.64) NewCMMath-Regular 8.00 w 6.22 1 glyph(s) "="
+        text (111.80, 5.64) NewCMMath-Regular 8.00 w 4.64 1 glyph(s) "𝑓"
+        text (116.44, 5.64) NewCMMath-Regular 8.00 w 4.66 1 glyph(s) "𝜆"
+      box (0.00, 242.89) 218.27 × 62.11 main.fol:13:2 baselines 13.69..54.03
         shape (0.00, 0.00) M(0.00, 0.40) L(218.27, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:13:2
-        shape (0.00, 0.00) M(0.00, 54.46) L(218.27, 54.46) stroke #000000ff 0.80 Butt Miter main.fol:13:2
-        box (0.00, 0.80) 72.76 × 17.75 main.fol:14:3 baselines 13.73..13.73
-          box (3.50, 1.75) 65.76 × 14.25 main.fol:14:3 baselines 11.98..11.98
-            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 18.02 5 glyph(s) "Radio"
-        box (72.76, 0.80) 145.51 × 17.75 main.fol:14:11 baselines 13.73..13.73
-          box (3.50, 1.75) 138.51 × 14.25 main.fol:14:11 baselines 11.98..11.98
-            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 65.83 20 glyph(s) "Broadcasts and radar"
-        box (0.00, 18.55) 72.76 × 17.75 main.fol:15:3 baselines 13.73..13.73
-          box (3.50, 1.75) 65.76 × 14.25 main.fol:15:3 baselines 11.98..11.98
-            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 37.21 10 glyph(s) "Microwaves"
-        box (72.76, 18.55) 145.51 × 17.75 main.fol:15:16 baselines 13.73..13.73
-          box (3.50, 1.75) 138.51 × 14.25 main.fol:15:16 baselines 11.98..11.98
-            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 80.60 23 glyph(s) "Ovens and mobile phones"
-        box (0.00, 36.30) 72.76 × 17.75 main.fol:16:3 baselines 13.73..13.73
-          box (3.50, 1.75) 65.76 × 14.25 main.fol:16:3 baselines 11.98..11.98
-            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 26.16 8 glyph(s) "Infrared"
-        box (72.76, 36.30) 145.51 × 17.75 main.fol:16:14 baselines 13.73..13.73
-          box (3.50, 1.75) 138.51 × 14.25 main.fol:16:14 baselines 11.98..11.98
-            text (0.00, 9.53) SourceSerif4-Regular 7.00 w 89.19 27 glyph(s) "Remote controls and heaters"
+        shape (0.00, 0.00) M(0.00, 61.71) L(218.27, 61.71) stroke #000000ff 0.80 Butt Miter main.fol:13:2
+        box (0.00, 0.80) 72.76 × 20.17 main.fol:14:3 baselines 12.89..12.89
+          box (4.00, 2.00) 64.75 × 16.17 main.fol:14:3 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 20.59 5 glyph(s) "Radio"
+        box (72.76, 0.80) 145.51 × 20.17 main.fol:14:11 baselines 12.89..12.89
+          box (4.00, 2.00) 137.51 × 16.17 main.fol:14:11 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 75.25 20 glyph(s) "Broadcasts and radar"
+        box (0.00, 20.97) 72.76 × 20.17 main.fol:15:3 baselines 12.89..12.89
+          box (4.00, 2.00) 64.75 × 16.17 main.fol:15:3 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 42.53 10 glyph(s) "Microwaves"
+        box (72.76, 20.97) 145.51 × 20.17 main.fol:15:16 baselines 12.89..12.89
+          box (4.00, 2.00) 137.51 × 16.17 main.fol:15:16 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 92.12 23 glyph(s) "Ovens and mobile phones"
+        box (0.00, 41.14) 72.76 × 20.17 main.fol:16:3 baselines 12.89..12.89
+          box (4.00, 2.00) 64.75 × 16.17 main.fol:16:3 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 29.90 8 glyph(s) "Infrared"
+        box (72.76, 41.14) 145.51 × 20.17 main.fol:16:14 baselines 12.89..12.89
+          box (4.00, 2.00) 137.51 × 16.17 main.fol:16:14 baselines 10.89..10.89
+            text (0.00, 10.89) SourceSerif4-Regular 8.00 w 101.94 27 glyph(s) "Remote controls and heaters"
   box (0.00, 0.00) 297.64 × 419.53 artifact
     box (39.69, 394.20) 218.27 × 10.97
       text (107.13, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "3"

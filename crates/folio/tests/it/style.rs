@@ -771,7 +771,7 @@ fn errors() {
             "unknown property `colour`",
             "unknown token `$acent`",
             "unknown pseudo-class `:frist`; the rule is ignored",
-            "wrong value for `space-before`: expected length, found int; add a unit, such as `12pt`, `1em` or `5mm`",
+            "wrong value for `space-before`: expected auto | length, found int; add a unit, such as `12pt`, `1em` or `5mm`",
             "wrong value for `font-size`: expected length, found a list (length, length)",
             "wrong value for `display`: expected auto | none | block | inline | run-in | hidden | space | overlay | placeholder(..), found keyword `blok`",
             // Stylesheets write keywords bare.
@@ -798,7 +798,9 @@ fn override_errors_name_their_field() {
     let world = world("#figure(override: (space-before: \"wide\"))[]\n", &[]);
     assert_eq!(
         messages(&world),
-        ["wrong value for `space-before` in `override`: expected length, found string"]
+        [
+            "wrong value for `space-before` in `override`: expected auto | length, found \"wide\", which is not one of its keywords"
+        ]
     );
 }
 
