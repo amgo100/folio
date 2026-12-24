@@ -372,7 +372,6 @@ fn a_header_that_starts_a_list_item_has_its_marker_beside_it() {
     let style = "render card { header: field(title); body: slot(); }\n\
                  card { background: #d0e8d8; padding: 6pt 12pt; }\n\
                  card header { background: #a02020; padding: 3pt; }\n";
-    let list = "- One\n- Two";
     let deck = |text: &str| {
         let slide = slide(&world(style, text));
         let two = slide.split("<a:p>").find(|p| p.contains("Two")).unwrap();
@@ -382,11 +381,13 @@ fn a_header_that_starts_a_list_item_has_its_marker_beside_it() {
             .and_then(|m| m.split('"').next());
         (shapes(&slide), margin.map(str::to_owned))
     };
-    let item = format!("- #card(title: [Title])[{}]\n", list.replace('\n', "\n  "));
-    let (inside, margin) = deck(&item);
-    let (_, alone) = deck(&format!("#card(title: [Title])[{list}]\n"));
+    let item = "- #card(title: [Title])[\n    - One\n    - Two\n  ]\n";
+    let (inside, margin) = deck(item);
+    let (_, alone) = deck("#card(title: [Title])[\n  - One\n  - Two\n]\n");
     assert_eq!(margin, alone, "{inside:#?}");
-    let (fill, words) = pair(&inside, "A02020", "Title");
+    let title = inside.iter().find(|s| s.text.ends_with("Title")).unwrap();
+    assert!(title.text.starts_with('\u{2022}'), "{inside:#?}");
+    let (fill, words) = pair(&inside, "A02020", &title.text);
     assert!(fill < words && inside[words].fill.is_none(), "{inside:#?}");
     assert!(inside[words].at[0] < inside[fill].at[0], "{inside:#?}");
 }
