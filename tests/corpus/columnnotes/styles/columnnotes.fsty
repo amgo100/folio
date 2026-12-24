@@ -1,0 +1,40 @@
+// Column sets that keep their footnotes under their columns (SPEC §13.2).
+page {
+  page-size: 120mm 160mm;
+  margin-top: 12mm;
+  margin-bottom: 14mm;
+  margin-inner: 12mm;
+  margin-outer: 12mm;
+  baseline-grid: 15pt;
+}
+
+page footer {
+  content: page-number();
+  font-size: 8pt;
+  align: center;
+}
+
+doc {
+  font: "Source Serif 4";
+  font-size: 10pt;
+}
+
+heading {
+  font-size: 13pt;
+  keep-with-next: true;
+}
+
+footnote {
+  font-size: 8pt;
+}
+
+set {
+  columns: 2;
+  column-gap: 14pt;
+  footnote-columns: per-column;
+}
+
+set.across {
+  columns: auto;
+  column-span: all;
+}
