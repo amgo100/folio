@@ -732,3 +732,20 @@ fn a_header_s_drawings_are_left_out_and_reported() {
         );
     }
 }
+
+/// A header widened over the margin column is as wide as the text in Word,
+/// which the export report says; one on a page without a column is not
+/// widened (D-2051-1).
+#[test]
+fn a_widened_header_is_reported() {
+    let widened = "page header { content: \"Physics\"; extend: outer; }\n";
+    let column = "page { margin-outer: 60mm; margin-column: outer, width 40mm; }\n";
+    let extends = |style: &str| {
+        report(&world(style, BODY))
+            .iter()
+            .filter(|(kind, p, e)| *kind == "omitted" && p == "extend" && e == "page header")
+            .count()
+    };
+    assert_eq!(extends(&format!("{column}{widened}")), 1);
+    assert_eq!(extends(widened), 0);
+}

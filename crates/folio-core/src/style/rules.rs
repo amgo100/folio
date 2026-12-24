@@ -2170,8 +2170,8 @@ impl<'a> Compiler<'a> {
                 _ => Some(Inapplicable::OnPage),
             };
         }
-        // A page's header and footer take `content` and the text and
-        // paragraph properties; their boxes are not drawn.
+        // A page's header and footer take `content`, the text and paragraph
+        // properties and `extend` (D-2051-1); their boxes are not drawn.
         if is_furniture(&selector.steps)
             && matches!(
                 applies,
@@ -2180,6 +2180,7 @@ impl<'a> Compiler<'a> {
             && !(matches!(applies, Applies::Blocks | Applies::Boxes)
                 && is_furniture_piece(&selector.steps)
                 && PIECE_BOX.contains(&property))
+            && !(property == "extend" && selector.steps.len() == 2)
         {
             return Some(Inapplicable::Furniture);
         }
@@ -4148,7 +4149,7 @@ impl Inapplicable {
                 ),
             )
             .with_hint(
-                "a header or footer takes `content` and the text properties, such as \
+                "a header or footer takes `content`, `extend` and the text properties, such as \
                  `font-size` and `align`",
             ),
             Self::OnPage => Diagnostic::warning(

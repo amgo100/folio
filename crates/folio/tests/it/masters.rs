@@ -1106,3 +1106,82 @@ fn furniture_s_drawings_are_checked() {
     assert!(close(x(&hidden), body.origin.x));
     assert!(x(&shown) > x(&hidden) + Abs::pt(10.0));
 }
+
+/// A header or footer with `extend` is as wide as the body with the margin
+/// column on that side, mirrored on left-hand pages, and one without, or on
+/// a page without a column, is as wide as the body (D-2051-1).
+#[test]
+fn a_header_extends_over_the_margin_column() {
+    let column = "page { page-size: A4; margin-inner: 20mm; margin-outer: 60mm; \
+                  margin-column: outer, width 40mm, gap 6mm; sides: two; }\n";
+    let items = "page header start { content: \"Start\"; }\n\
+                 page header center { content: \"Middle\"; }\n\
+                 page header end { content: \"Ending\"; }\n\
+                 page footer { content: \"Foot\"; align: end; }\n";
+    let text = "One.\n\n= Two\n";
+    let new = "section { break-before: page; }\n";
+    // The left edge of `start` and the right edges of `end` and the footer,
+    // in millimetres, page by page.
+    let edges = |style: &str| -> Vec<[f64; 4]> {
+        let world = world(&format!("{column}{items}{new}{style}"), text);
+        let found = faults(&world);
+        assert!(found.is_empty(), "{found:?}");
+        pages(&world)
+            .pages
+            .iter()
+            .map(|page| {
+                let part = |text: &str| {
+                    let part = page
+                        .furniture
+                        .iter()
+                        .find(|p| p.runs.iter().any(|(run, _)| run == text))
+                        .unwrap_or_else(|| panic!("{text}"));
+                    let left = part.at.x;
+                    let mm = |at: Abs| at.to_pt() / Abs::mm(1.0).to_pt();
+                    (mm(left), mm(left + part.fragment.size.width))
+                };
+                let middle = part("Middle");
+                [
+                    part("Start").0,
+                    (middle.0 + middle.1) / 2.0,
+                    part("Ending").1,
+                    part("Foot").1,
+                ]
+            })
+            .collect()
+    };
+    let near = |found: &[[f64; 4]], expected: [[f64; 4]; 2]| {
+        assert_eq!(found.len(), 2);
+        for (a, b) in found.iter().flatten().zip(expected.iter().flatten()) {
+            assert!((a - b).abs() < 0.6, "{found:?} {expected:?}");
+        }
+    };
+    // The body is 130mm wide, from 20mm on a right-hand page and from 60mm
+    // on a left-hand one; the column reaches to 196mm and from 14mm.
+    near(
+        &edges(""),
+        [[20.0, 85.0, 150.0, 150.0], [60.0, 125.0, 190.0, 190.0]],
+    );
+    near(
+        &edges("page header { extend: outer; }\n"),
+        [[20.0, 108.0, 196.0, 150.0], [14.0, 102.0, 190.0, 190.0]],
+    );
+    near(
+        &edges("page footer { extend: both; }\n"),
+        [[20.0, 85.0, 150.0, 196.0], [60.0, 125.0, 190.0, 190.0]],
+    );
+    // No column stands on the inner side.
+    near(
+        &edges("page header { extend: inner; }\n"),
+        [[20.0, 85.0, 150.0, 150.0], [60.0, 125.0, 190.0, 190.0]],
+    );
+    // An item shares its header's line.
+    let found = faults(&world(
+        &format!("{column}{items}page header end {{ extend: outer; }}\n"),
+        "One.\n",
+    ));
+    assert!(
+        found.iter().any(|m| m.contains("`extend` does not apply")),
+        "{found:?}"
+    );
+}

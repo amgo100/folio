@@ -901,6 +901,23 @@ pub(super) fn make(
                 drafts[at + 2] =
                     furniture(cx, part, &of(left), &left.parts, numbers[2], &mut pending);
             }
+            // A header or footer widened over the margin column stays as
+            // wide as the text (D-2051-1).
+            let set = |style: &ComputedStyle, name: &str| {
+                !matches!(
+                    style.value(cx.props, cx.props.builtin(name)),
+                    None | Some(Value::None)
+                )
+            };
+            let widened = [right, first, left]
+                .iter()
+                .zip(&drafts[at..at + 3])
+                .any(|(m, draft)| {
+                    draft.is_some() && set(&m.page, "margin-column") && set(&of(m), "extend")
+                });
+            if widened {
+                omit(cx, "extend", &format!("page {part}"));
+            }
         }
         furnished.push(drafts);
         // A backdrop is placed on Folio's page and written in a header of the

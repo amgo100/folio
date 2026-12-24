@@ -268,6 +268,8 @@ page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; color: #c00; }
 
 `field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists.
 
+On pages with a margin column, `page header { extend: outer; }` sets the header across the text and the column, so its end stands over the notes' far edge; `page footer` takes it too. On two-sided pages it mirrors with the column. In Word the header stays as wide as the text for now, which the export report lists.
+
 A header, a footer or a piece can hold small drawings beside its text, made with the primitives a template draws with:
 
 ```

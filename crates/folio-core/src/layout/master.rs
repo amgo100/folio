@@ -306,6 +306,25 @@ impl PageMaster {
         ))
     }
 
+    /// The region of a header or footer that takes in the margin column on
+    /// the sides `extend` says (SPEC §7.8, D-2051-1): `region` out to the
+    /// column's far edge, or as it is where the page has no column there.
+    pub fn furniture_region(&self, region: Region, extend: Extend) -> Rect {
+        let rect = self.region(region);
+        let covered = self
+            .margin_column
+            .is_some_and(|column| extend.covers(column.outer));
+        let Some(column) = self.margin_column().filter(|_| covered) else {
+            return rect;
+        };
+        let left = rect.origin.x.min(column.origin.x);
+        let right = (rect.origin.x + rect.size.width).max(column.origin.x + column.size.width);
+        Rect::new(
+            Point::new(left, rect.origin.y),
+            Size::new(right - left, rect.size.height),
+        )
+    }
+
     /// A region of a page, relative to its top-left corner: the body; the
     /// header and footer above and below it, as wide as it; and the inner
     /// and outer margins beside it, as tall as it. A margin of no width
@@ -599,6 +618,20 @@ pub enum Extend {
 }
 
 impl Extend {
+    /// What the `extend` of a block's style, or of a header's or footer's,
+    /// gives.
+    pub fn of(style: &ComputedStyle, props: &Properties) -> Self {
+        match style.value(props, super::builtin(props, "extend")) {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "outer" => Self::Outer,
+                "inner" => Self::Inner,
+                "both" => Self::Both,
+                _ => Self::None,
+            },
+            _ => Self::None,
+        }
+    }
+
     /// Whether it takes in a margin column that stands in the outer margin
     /// (`outer`) or the inner one.
     pub fn covers(self, outer: bool) -> bool {
@@ -901,15 +934,7 @@ impl BlockBox {
             fit: None,
             in_body: false,
             frames: false,
-            extend: match value("extend") {
-                Some(Value::Keyword(k)) => match k.as_str() {
-                    "outer" => Extend::Outer,
-                    "inner" => Extend::Inner,
-                    "both" => Extend::Both,
-                    _ => Extend::None,
-                },
-                _ => Extend::None,
-            },
+            extend: Extend::of(style, props),
         }
     }
 

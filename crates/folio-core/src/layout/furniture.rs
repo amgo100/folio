@@ -13,7 +13,7 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, Fragment, FragmentItem, Name, PageView, Point, Size, Value};
 
 use super::flow::{Caches, Flow, Leaf, NoteWidths, Sizes};
-use super::master::{BlockBox, PageMaster, Region};
+use super::master::{BlockBox, Extend, PageMaster, Region};
 use super::math::{LaidImage, Maths, drawn_alone};
 use super::set::set_line;
 use crate::component::ComponentHost;
@@ -457,7 +457,12 @@ impl Furnisher<'_, '_> {
                 continue;
             }
             let in_footer = region == Region::Footer;
-            let rect = master.region(region);
+            // Out over the margin column where its `extend` says so
+            // (D-2051-1); a blank page's text keeps to the body.
+            let rect = match region {
+                Region::Body => master.region(region),
+                _ => master.furniture_region(region, Extend::of(part_style, self.props)),
+            };
             let width = rect.size.width;
             // The items at the start, the centre and the end of the line
             // (D-1331-1), where any prints something; else the part's own
