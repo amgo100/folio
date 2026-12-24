@@ -402,7 +402,7 @@ fn how_far_a_formula_reaches_goes_by_its_first_and_last_line() {
 
 #[test]
 fn a_formula_goes_up_in_its_line_by_its_kind() {
-    let lift = |latex: &str| omml::lift(&math(latex).formula);
+    let lift = |latex: &str| omml::lift(&math(latex).formula, false);
     assert_eq!(lift("x = c"), None);
     let (fraction, room) = lift(r"\frac{a}{b}").unwrap();
     let (root, further) = lift(r"\sqrt{x}").unwrap();
@@ -412,4 +412,8 @@ fn a_formula_goes_up_in_its_line_by_its_kind() {
     // A sum stays where it is, whatever stands beside it.
     assert_eq!(lift(r"\sum_{k=1}^n k"), Some((0.0, 0.0)));
     assert_eq!(lift(r"\frac{a}{b} \\ \sum_{k=1}^n k"), Some((0.0, 0.0)));
+    // Lines that are paragraphs of their own go up each by itself.
+    let first = |latex: &str| omml::lift(&math(latex).formula, true);
+    assert_eq!(first(r"a \\ \sum_{k=1}^n k"), None);
+    assert_eq!(first(r"\sqrt{x} \\ a"), Some((root, further)));
 }

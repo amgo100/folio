@@ -1057,11 +1057,14 @@ pub(super) enum Within {
 /// A paragraph of a footnote among those of it.
 #[derive(Debug, Clone)]
 pub(super) struct InNote {
-    pub(super) note: Location,
+    /// The note, and the table's cell in it.
+    pub(super) place: (Location, usize),
     /// The innermost block it is in.
     pub(super) block: (Location, Option<Name>),
     /// What its lines hold.
     pub(super) lines: Lines,
+    /// How it stands above another display, where it is one.
+    pub(super) under: Option<Beside>,
     /// Half of what a line of its text has beyond it, in twentieths of a
     /// point.
     pub(super) half: u32,
@@ -1257,6 +1260,11 @@ impl FormulaLine {
     /// reaches in Word, in twentieths of a point.
     fn past(self) -> i32 {
         self.in_row.map_or(0, |(over, _)| over.past)
+    }
+
+    /// How it stands above another display.
+    pub(super) fn under(self) -> Option<Beside> {
+        self.in_row.map(|(_, under)| under)
     }
 
     /// The multiple of single spacing that sets it `up` higher, as far as one
@@ -2525,7 +2533,14 @@ fn first_formulas(
         // Nothing below a table makes up for Word's line either.
         let leads = match above.get(&i) {
             _ if starts[i] => true,
-            Some(_) => held.is_none(),
+            // [`beside_formulas`] took it off below one that ends with a
+            // display.
+            Some(&at) => {
+                let table = paragraphs[at].flow.as_ref();
+                let row =
+                    table.is_some_and(|flow| flow.frame.is_none() && flow.display.1.is_some());
+                held.is_none() && !(row && !framed_between(paragraphs, at, i))
+            }
             None => flow.cell != 0 && !follows(paragraphs, i),
         };
         let past = line.past() - used.held as i32;
@@ -2574,8 +2589,8 @@ fn follows(paragraphs: &[ParagraphUse], i: usize) -> bool {
 /// the lines of one, what Folio has. What Word's line reaches further than
 /// Folio's comes off it, and past that the formula goes up in its line.
 fn note_formulas(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
-    // What each note ends with so far.
-    let mut ended: HashMap<Location, usize> = HashMap::new();
+    // What each note, and each cell in one, ends with so far.
+    let mut ended: HashMap<(Location, usize), usize> = HashMap::new();
     for (i, used) in paragraphs.iter().enumerate() {
         let Some(own) = &used.noted else {
             // A space or a line of an answer, in some note.
@@ -2584,7 +2599,7 @@ fn note_formulas(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
             }
             continue;
         };
-        let before = ended.insert(own.note, i);
+        let before = ended.insert(own.place, i);
         let (Some(before), Lines::Formula(line)) = (before, own.lines) else {
             continue;
         };
@@ -2596,13 +2611,16 @@ fn note_formulas(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
             Lines::Formula(_) if above.block == own.block => {
                 line.leading as i32 - line.above as i32
             }
-            Lines::Formula(other) => match other.in_row.zip(line.in_row) {
-                Some(((_, under), (over, _))) => {
+            Lines::Formula(_) | Lines::Other => match above.under.zip(line.in_row) {
+                Some((under, (over, _))) => {
                     under.apart(over, 0, true) as i32 - under.past - over.past
                 }
-                None => 0,
+                // Below a picture, it keeps the text's line.
+                None => {
+                    signatures[i].paragraph.line = Some(line.text);
+                    continue;
+                }
             },
-            Lines::Other => 0,
         };
         // On the paragraph above, as in the body.
         let after = &mut signatures[before].paragraph.space_after;
@@ -3416,10 +3434,11 @@ impl Styles {
         }
     }
 
-    /// Whether the last paragraph noted is one of the footnote at `note`.
-    pub(super) fn goes_on(&self, note: Location) -> bool {
+    /// Whether the last paragraph noted is one of the footnote, and of the
+    /// cell in it, at `place`.
+    pub(super) fn goes_on(&self, place: (Location, usize)) -> bool {
         let last = self.paragraphs.last().and_then(|used| used.noted.as_ref());
-        last.is_some_and(|last| last.note == note)
+        last.is_some_and(|last| last.place == place)
     }
 
     fn note(

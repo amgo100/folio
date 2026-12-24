@@ -1426,11 +1426,12 @@ impl<'a> Cx<'a> {
         let note = self
             .enclosing
             .iter()
-            .rfind(|b| super::notes::is_footnote(b));
+            .rfind(|b| super::notes::is_footnote(b) || super::notes::is_margin_note(b));
         let (Some(note), Some(block)) = (note, self.enclosing.last()) else {
             return (styles::Within::Note(None), text);
         };
-        let starts = !self.styles.goes_on(note.location);
+        let place = (note.location, self.cell.1);
+        let starts = !self.styles.goes_on(place);
         let free = self.over.is_empty() && !super::grid::gridded(self);
         let lines = match holds {
             Holds::Text if free => styles::Lines::Text(None),
@@ -1439,14 +1440,22 @@ impl<'a> Cx<'a> {
             }
             _ => styles::Lines::Other,
         };
+        // What starts the note is beside another display all the same.
+        let under = match holds {
+            Holds::Formula(reach) if free => {
+                styles::FormulaLine::new(self.props, style, height, reach).under()
+            }
+            _ => None,
+        };
         let line = match lines {
             styles::Lines::Formula(_) => Some(folio_ooxml::docx::LineHeight::Multiple(240)),
             _ => text,
         };
         let within = styles::InNote {
-            note: note.location,
+            place,
             block: (block.location, block.part.clone()),
             lines,
+            under,
             half: height.extra() / 2,
         };
         (styles::Within::Note(Some(within)), line)
@@ -2591,10 +2600,7 @@ impl<'a> Cx<'a> {
             above,
             below,
             past: past.unwrap_or_default(),
-            lift: match split {
-                true if past.is_none() => None,
-                _ => folio_ooxml::omml::lift(formula),
-            },
+            lift: folio_ooxml::omml::lift(formula, split),
             array: !split && lines > 1,
             aligned: folio_ooxml::omml::aligned(formula),
             // Only lines of text alone are known to stand as far apart in

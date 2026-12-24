@@ -265,10 +265,14 @@ fn highest(formula: &Formula) -> Vec<Option<High>> {
 /// its font size, before a table's cell that it starts cuts off its top; at a
 /// page's top nothing is cut off. `None` for one line of text's height, which
 /// goes up most and as far as Word's line reaches further than Folio's
-/// without a cut. A sum with its limits does not go up. Measured in Word
+/// without a cut. Where its lines are `split` into paragraphs, this is its
+/// first one. A sum with its limits does not go up. Measured in Word
 /// (#1993); what is not is taken to go up as fractions do.
-pub fn lift(formula: &Formula) -> Option<(f64, f64)> {
-    let lines = highest(formula);
+pub fn lift(formula: &Formula, split: bool) -> Option<(f64, f64)> {
+    let mut lines = highest(formula);
+    if split {
+        lines.truncate(1);
+    }
     let high = lines.iter().copied().flatten().max();
     // Several lines are one array, which goes up as a fraction does.
     if high.is_none() && lines.len() < 2 {

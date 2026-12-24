@@ -437,3 +437,50 @@ fn word_sets_a_formula_in_a_footnote_as_high() {
         assert!((apart - row).abs() < 0.3, "{style}: {apart}, not {row}");
     }
 }
+
+/// How far the baseline of the display `2` stands below that of `1` in Word,
+/// both of `size`, the second at single spacing or less.
+fn in_word(document: &str, styles: &str, size: f64) -> f64 {
+    let read = |word, side| f64::from(twips(document, styles, word, side));
+    let after = read(">1</m:t>", "after") / 20.0;
+    let off = 1.172 * size * (1.0 - read(">2</m:t>", "line") / 240.0);
+    after + 1.172 * size - 0.79 * off
+}
+
+#[test]
+fn word_keeps_the_room_below_a_formula_that_starts_a_footnote() {
+    let text = "Text.#footnote[$ 1 $\n\n$ 2 $]\n";
+    let style = "footnote { numbering: \"a\"; }";
+    let laid = pages(style, text);
+    let wanted = baseline(&laid, 0, "2") - baseline(&laid, 0, "1");
+    let (notes, styles) = parts(style, text, "word/footnotes.xml");
+    let stands = in_word(&notes, &styles, 8.0);
+    assert!((stands - wanted).abs() < 0.5, "{stands}, not {wanted}");
+}
+
+#[test]
+fn word_sets_a_formula_in_a_sidenote_that_is_a_footnote_as_one() {
+    let read = |note: &str| {
+        let text = format!("Text.#{note}[Note\n\n$ 1 $]\n");
+        let style = "page { margin-column: outer width 20mm; } sidenote { docx-note: footnote; }";
+        let (notes, styles) = parts(style, &text, "word/footnotes.xml");
+        twips(&notes, &styles, ">1</m:t>", "line")
+    };
+    assert_eq!(read("footnote"), read("sidenote"));
+}
+
+#[test]
+fn word_takes_its_room_off_once_below_an_item_that_is_a_formula() {
+    let text = "- $ 1 $\n\n$ 2 $\n";
+    let laid = pages("", text);
+    let wanted = baseline(&laid, 0, "2") - baseline(&laid, 0, "1");
+    let (document, styles) = word("", text);
+    // Word counts its space before twice.
+    let before = f64::from(twips(&document, &styles, ">2</m:t>", "before")) / 10.0;
+    // The item is in the middle of its row, whose least height is a line's.
+    let row = document.split("<w:trHeight w:val=\"").nth(1).unwrap();
+    let row: f64 = row[..row.find('"').unwrap()].parse().unwrap();
+    let middle = (row / 20.0 - 11.72) / 2.0;
+    let stands = middle + before + in_word(&document, &styles, 10.0);
+    assert!((stands - wanted).abs() < 0.5, "{stands}, not {wanted}");
+}
