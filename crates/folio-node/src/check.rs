@@ -54,7 +54,7 @@ impl Host {
 impl EditPages {
     /// A key of the faces the display lists' font ids name, in id order:
     /// each face's origin, names, pin and size, and for the faces held in
-    /// memory (bundled and the project's own) their first and last 4 KB, so
+    /// memory (bundled, the project's own and its packages') their first and last 4 KB, so
     /// that a project font replaced by another file changes it. System
     /// faces are not read for it: one changed on disk while the project is
     /// open keeps its key.
@@ -63,8 +63,10 @@ impl EditPages {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for face in self.font_table().faces() {
             face.hash(&mut hasher);
-            if matches!(face.pin, folio::Pin::Bundled | folio::Pin::Project)
-                && let Some(font) = face.font()
+            if matches!(
+                face.pin,
+                folio::Pin::Bundled | folio::Pin::Project | folio::Pin::Package
+            ) && let Some(font) = face.font()
             {
                 let data = font.data();
                 data[..data.len().min(4096)].hash(&mut hasher);

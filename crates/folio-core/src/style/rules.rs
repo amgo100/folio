@@ -29,8 +29,8 @@ use crate::eval;
 use crate::layout::AlignContent;
 use crate::model::{builtin, builtins};
 use crate::pipeline::slides::{
-    Area, DEFAULT_SLIDE_SIZE, Placeholder, PptxTemplate, SlideLayout, SlideMaster, SlideSheet,
-    checked_slide_size,
+    ALIGN_AREAS, Area, DEFAULT_SLIDE_SIZE, Placeholder, PptxTemplate, SlideLayout, SlideMaster,
+    SlideSheet, checked_slide_size,
 };
 use crate::project::{Manifest, ProjectPath};
 use crate::variants::condition;
@@ -2696,13 +2696,16 @@ impl<'a> Compiler<'a> {
 
     /// Compiles a slide layout (SPEC §11.3): an area for each placeholder,
     /// `title: area(5%, 5%, 90%, 15%)`, its left and top edges, width and
-    /// height as percentages of the slide's width and height.
+    /// height as percentages of the slide's width and height, and
+    /// `align-areas`, where those that share a top stand (D-2059-1).
     pub(super) fn slide_layout(
         &self,
         values: &Values<'_>,
         layout: ast::SlideLayout<'_>,
     ) -> Option<SlideLayout> {
         let mut areas = EcoVec::new();
+        let mut align_areas = None;
+        let mut aligned_at = None;
         for decl in layout.declarations() {
             if decl.to_untyped().diagnosis().errors {
                 continue;
@@ -2714,6 +2717,20 @@ impl<'a> Compiler<'a> {
             let Some(declared) = values.declaration(decl) else {
                 continue;
             };
+            if name.as_str() == ALIGN_AREAS {
+                let value = compute(&declared, folio_component::Abs::pt(12.0)).ok();
+                let auto = matches!(value, Some(folio_component::Value::Auto));
+                align_areas = value.as_ref().and_then(AlignContent::of_value);
+                aligned_at = align_areas.map(|_| span);
+                if !auto && align_areas.is_none() {
+                    self.error(
+                        span,
+                        "wrong value for `align-areas`: it takes `auto`, `start`, `center` or \
+                         `end`",
+                    );
+                }
+                continue;
+            }
             let fraction = |v: &folio_component::Value| match v {
                 folio_component::Value::Ratio(r) => Some(r.get()),
                 _ => None,
@@ -2762,11 +2779,27 @@ impl<'a> Compiler<'a> {
         for rule in layout.rules() {
             self.area_rule(values, rule, &mut areas);
         }
-        Some(SlideLayout {
+        let layout = SlideLayout {
             name: layout.name().get(),
             span: layout.span(),
             areas,
-        })
+            align_areas,
+        };
+        if let Some(span) = aligned_at
+            && !layout.has_rows()
+        {
+            self.report(
+                Diagnostic::warning(
+                    span,
+                    "`align-areas` does nothing here: no areas it could place share a top",
+                )
+                .with_hint(
+                    "it places areas whose second value is the same, `area(x, y, width, \
+                     height)`, without `title` and those with a rule of their own",
+                ),
+            );
+        }
+        Some(layout)
     }
 
     /// Compiles the rule of an area of a slide layout, `timer {

@@ -1203,6 +1203,8 @@ impl Engine {
             path == loader::LOCKFILE
                 || path == PROJECT_FONT_DIR
                 || path.starts_with(&format!("{PROJECT_FONT_DIR}/"))
+                // A package's font (D-2045-1).
+                || folio::is_font_path(path)
         });
         if fonts {
             // A font file replaced by one of the same names and length

@@ -75,7 +75,7 @@ use super::paragraph::{
     PicturePlace, SegmentMetrics, text_heights,
 };
 use super::set::set_line;
-use super::{FaceMetrics, Room, input_with, paragraph_style};
+use super::{FaceMetrics, Room, input_with};
 use crate::fonts::Fonts;
 use crate::pipeline::slides::{PlacedArea, SlideAreas};
 use crate::style::{ComputedStyle, Properties};
@@ -7411,11 +7411,11 @@ impl Builder<'_> {
             let on_grid = self.over.as_ref().and_then(|over| {
                 let (block, _) = self.stack.last()?;
                 let top = self.reached()?;
-                over.paragraph(block.grid_snap, top, &info.metrics, info.style.font_size)
+                over.paragraph(block.grid_snap, top, &info.metrics, &info.style)
             });
             let in_regions = self.regions_over.as_ref().and_then(|over| {
                 let (block, _) = self.stack.last()?;
-                over.in_regions(block.grid_snap, &info.metrics, info.style.font_size)
+                over.in_regions(block.grid_snap, &info.metrics, &info.style)
             });
             let info = match (on_grid, in_regions) {
                 (None, Some(grid)) => self.shared.paragraph(
@@ -7508,7 +7508,7 @@ impl Builder<'_> {
         };
         let reslotted = slot.width != self.slots[index].width;
         let mut input = input_with(paragraph, self.props, &mut self.metrics);
-        let style = paragraph_style(paragraph, self.props);
+        let style = input.style;
         let mut objects: EcoVec<InlineObject> = EcoVec::new();
         let maths = self.sizes.maths;
         let hooked = self

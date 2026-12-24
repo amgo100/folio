@@ -10,6 +10,8 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, ContainerState, FlowStretch, Size};
 use folio_syntax::Span;
 
+use crate::pipeline::slides::PlacedArea;
+
 use super::super::container::{ContainerLeaf, ContainerRead};
 use super::super::flow::{AlignPoint, FloatPlace, Level, WrapRules, WrapSide};
 use super::super::flow::{
@@ -3405,7 +3407,9 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
 /// each area's where its `align-content` asks in what they leave of the
 /// area, by whole lines of the page's baseline grid, and from its top where
 /// it is taller. A step before the slide's last sets it where the last
-/// does, as far as it fits. A slide that holds nothing but its areas takes
+/// does, as far as it fits. The areas of a row (`align-areas`, D-2059-1)
+/// start at one height: where the tallest of them asks to stand, no lower
+/// than each has room for. A slide that holds nothing but its areas takes
 /// the rest of the page, which its box draws. Returns where the content
 /// stands, and the areas too small for theirs, each reported at its first
 /// element.
@@ -3428,33 +3432,72 @@ fn align_areas(
         };
         let mut starts = piece.starts.clone();
         let pages = run.band_pages(&band);
+        let room = |area: &PlacedArea| {
+            let whole = area.rect.size.height;
+            (foot - area.rect.origin.y).min(whole).max(Abs::zero())
+        };
+        let heights: Vec<Abs> = areas
+            .areas
+            .iter()
+            .zip(&band.cells)
+            .enumerate()
+            .map(|(c, (_, cell))| {
+                let page = pages.get(c).unwrap_or(&pages[0]);
+                let mut content = Run::new(page, &cell.flow, State::START, false);
+                content.snap_area(piece.total[c])
+            })
+            .collect();
         for (c, (area, cell)) in areas.areas.iter().zip(&band.cells).enumerate() {
-            let page = pages.get(c).unwrap_or(&pages[0]);
             let start = &mut starts.make_mut()[c];
-            let mut content = Run::new(page, &cell.flow, State::START, false);
-            let height = content.snap_area(piece.total[c]);
+            let height = heights[c];
             // Nothing stands in it on this step.
             if height <= Abs::zero() {
                 continue;
             }
             let top = area.rect.origin.y;
             let whole = area.rect.size.height;
-            let room = (foot - top).min(whole).max(Abs::zero());
-            let left = (room - height).max(Abs::zero());
-            let last = run
-                .page
-                .area_tops
+            // The areas that start with it: itself, or those of its row
+            // that hold something.
+            let level: Vec<(&PlacedArea, Abs)> = areas
+                .areas
                 .iter()
-                .find(|aligned| aligned.area.as_ref() == Some(&area.name));
+                .zip(heights.iter().copied())
+                .filter(|&(other, tall)| {
+                    std::ptr::eq(other, area)
+                        || area.row.is_some() && other.row == area.row && tall > Abs::zero()
+                })
+                .collect();
+            let left = |&(area, tall): &(&PlacedArea, Abs)| (room(area) - tall).max(Abs::zero());
+            let least = level.iter().map(left).fold(left(&(area, height)), Abs::min);
+            // Where the last step sets it, or its row.
+            let last = run.page.area_tops.iter().find(|aligned| {
+                areas.areas.iter().any(|other| {
+                    aligned.area.as_ref() == Some(&other.name)
+                        && (std::ptr::eq(other, area)
+                            || area.row.is_some() && other.row == area.row)
+                })
+            });
             let mut moved = match last {
-                Some(last) => last.moved.min(left),
-                None => area.align.above(left),
-            };
+                Some(last) => last.moved,
+                None => {
+                    // The tallest, in the most room where two are as tall.
+                    let tallest = level.iter().fold((area, height), |tallest, &other| {
+                        match other.1 > tallest.1
+                            || other.1 == tallest.1 && left(&other) > left(&tallest)
+                        {
+                            true => other,
+                            false => tallest,
+                        }
+                    });
+                    area.align.above(left(&tallest))
+                }
+            }
+            .min(least);
             if let Some(grid) = run.page.grid {
                 moved = grid.step * (moved.to_pt() / grid.step.to_pt() + EPSILON).floor();
             }
             start.wait = top + moved;
-            if area.align != AlignContent::Start {
+            if area.align != AlignContent::Start || area.row.is_some() {
                 aligned.push(Aligned {
                     slide: *slide,
                     area: Some(area.name.clone()),
@@ -3462,6 +3505,7 @@ fn align_areas(
                     moved,
                 });
             }
+            let room = room(area);
             let by = (height - room).to_pt();
             if by > EPSILON {
                 let span = cell
