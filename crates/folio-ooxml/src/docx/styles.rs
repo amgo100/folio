@@ -198,7 +198,7 @@ impl RunFormat {
             out.push("tracking");
         }
         if self.position.is_some() {
-            out.push("baseline-shift");
+            out.push("align-point");
         }
         out
     }

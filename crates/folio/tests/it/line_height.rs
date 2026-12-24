@@ -462,8 +462,9 @@ fn a_fill_leaves_the_tails_of_tight_lines() {
     let raised = |height: &str, card: &str| {
         let style = format!("card {{ padding: 8pt; line-height: {height}; {card} }}\n");
         let file = word(&style, "Before.\n\n#card[Gypsy\\\nquay]\n");
-        assert!(!file[0].contains("<w:position"), "{}", file[0]);
-        let (_, rest) = file[1].split_once("<w:position w:val=\"")?;
+        // LibreOffice makes text that a style raises small.
+        assert!(!file[1].contains("<w:position"), "{}", file[1]);
+        let (_, rest) = file[0].split_once("<w:position w:val=\"")?;
         rest[..rest.find('"')?].parse::<u32>().ok()
     };
     let fill = "background: #eeeeee;";
@@ -476,24 +477,19 @@ fn a_fill_leaves_the_tails_of_tight_lines() {
     assert_eq!(raised("auto", fill), None);
 }
 
-/// Text on lines that grow is not raised by a variant of a style whose text
-/// is.
+/// Text on lines that grow is not raised; a list's number is as high as its
+/// text.
 #[test]
-fn a_variant_of_a_raised_style_is_level() {
-    let style =
-        "card { padding: 8pt; line-height: 1; background: #eeeeee; export-name: \"Card\"; }\n";
-    let text = "#card[One]\n\n#card[Two]\n\n#card[Three $x$]\n";
-    let [document, styles] = word(style, text);
-    let position = |text: &str| {
-        let at = document.find(text).unwrap();
-        let (_, id) = document[..at].rsplit_once("<w:pStyle w:val=\"").unwrap();
-        let id = &id[..id.find('"').unwrap()];
-        let (_, rest) = styles.split_once(&format!("w:styleId=\"{id}\"")).unwrap();
-        let rest = &rest[..rest.find("</w:style>").unwrap()];
-        let (_, value) = rest.split_once("<w:position w:val=\"").unwrap();
-        value[..value.find('"').unwrap()].to_owned()
+fn only_text_on_tight_lines_is_raised() {
+    let style = "card { padding: 8pt; line-height: 1; background: #eeeeee; }\n";
+    let raised = |text: &str| {
+        let [document, _] = word(style, text);
+        document.matches("<w:position w:val=\"2\"/>").count()
     };
-    assert_eq!(["One", "Three"].map(position), ["2", "0"]);
+    // Its run and its mark.
+    assert_eq!(raised("#card[One]\n"), 2);
+    assert_eq!(raised("#card[+ One]\n"), 2);
+    assert_eq!(raised("#card[Three $x$]\n"), 0);
 }
 
 /// A fill whose own padding is too small for a side keeps the space of the

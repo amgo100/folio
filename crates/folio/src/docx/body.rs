@@ -3367,6 +3367,22 @@ fn in_footnote(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes
     }
 }
 
+/// Raises the text of a paragraph by `up` half points
+/// ([`styles::TextLine::shaded`]), but for scripts and what has a place of
+/// its own.
+fn raise_text(content: &mut [Inline], up: i32) {
+    for inline in content {
+        let format = match inline {
+            Inline::Run(run) => &mut run.format,
+            Inline::Field(field) => &mut field.format,
+            _ => continue,
+        };
+        if format.vert.is_none() {
+            format.position.get_or_insert(up);
+        }
+    }
+}
+
 /// A picture in the line, raised by `position` ([`RunFormat::position`]).
 fn raised(picture: folio_ooxml::content::Picture, position: Option<i32>) -> Inline {
     match position {
@@ -3937,6 +3953,9 @@ pub(super) fn finish(
                     paragraph.format.line_exact = Some(left.max(20));
                 }
             }
+        }
+        if let Some(up) = para_run.as_ref().and_then(|run| run.position) {
+            raise_text(&mut paragraph.content, up);
         }
         if empty_space && only_space {
             carried |= made.starts_page(&draft_style);

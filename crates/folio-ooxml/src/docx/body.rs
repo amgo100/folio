@@ -547,7 +547,11 @@ pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
     let styled = paragraph.style != "Normal";
     let mark = match paragraph.stays && !paragraph.run_in {
         true => shared_format(&paragraph.content),
-        false => RunFormat::default(),
+        // A list's number stands as high as text that is all raised.
+        false => RunFormat {
+            position: shared_format(&paragraph.content).position,
+            ..RunFormat::default()
+        },
     };
     if !styled && paragraph.format.is_empty() && !paragraph.run_in && mark.is_empty() {
         return;

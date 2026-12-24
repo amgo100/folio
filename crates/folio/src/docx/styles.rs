@@ -4100,11 +4100,9 @@ impl Styles {
             style.based_on = base.map(|b| groups[b].id.clone());
             let signature = &group.signature.0;
             style.run = run_diff(&signature.run, &base_signature.run);
-            // Text of its own that is not raised, on a style whose text is
-            // ([`TextLine::shaded`]).
-            if signature.run.position.is_none() && base_signature.run.position.is_some() {
-                style.run.position = Some(0);
-            }
+            // The runs say it ([`super::body::raise_text`]): LibreOffice
+            // sets text that a style raises as a small superscript.
+            style.run.position = None;
             style.run.vert = None;
             let mut paragraph = paragraph_diff(&signature.paragraph, &base_signature.paragraph);
             // A frame's sides indent its paragraph where they are written.
