@@ -2526,7 +2526,7 @@ fn first_formulas(
             }
         }
         // The shapes behind it are set from all of the space above it.
-        if used.anchors && own > 0 && !starts[i] {
+        if used.anchors && own > 0 && (!starts[i] || Some(i) == first) {
             continue;
         }
         // Folio drops the space at the top of a page, but the first.

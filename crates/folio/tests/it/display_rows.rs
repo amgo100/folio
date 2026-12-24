@@ -504,20 +504,21 @@ fn word_keeps_a_later_line_of_a_formula_in_a_footnote_whole() {
 }
 
 #[test]
-fn word_draws_a_box_behind_a_formula_below_a_table_where_it_draws_one_behind_text() {
-    let offset = |body: &str| {
+fn word_draws_a_box_behind_a_formula_where_it_draws_one_behind_text() {
+    let offset = |above: &str, body: &str| {
         let style = "cell { padding: 8pt; } card { space-before: 40pt; } \
                      render card { backdrop: shape(rect((0%, 0%), (100%, 100%))); } \
                      card > backdrop shape { stroke: 1pt #ff0000; }";
-        let text = format!(
-            "#grid(column-tracks: (1fr,))[\n#cell[Text]\n]\n\n\
-             #card[{body}]\n"
-        );
+        let text = format!("{above}#card[{body}]\n");
         let (document, _) = word(style, &text);
         let at = document.find("<wp:positionV").expect("a drawn box");
         let at = &document[at..];
         let at = &at[at.find("<wp:posOffset>").unwrap() + 14..];
         at[..at.find('<').unwrap()].parse::<i64>().unwrap()
     };
-    assert_eq!(offset("$ 1 $"), offset("Words."));
+    // Below a table, and at the document's start.
+    let table = "#grid(column-tracks: (1fr,))[\n#cell[Text]\n]\n\n";
+    for above in [table, ""] {
+        assert_eq!(offset(above, "$ 1 $"), offset(above, "Words."));
+    }
 }
