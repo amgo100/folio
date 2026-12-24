@@ -18,7 +18,7 @@
 //! [`MAX_DEPTH`], as a script can build from shared parts, is not written
 //! ([`fits`]): the caller writes its fallback instead.
 
-use folio_math::layout::{VectorStyle, lost_spaces};
+use folio_math::layout::{VectorStyle, office_row};
 use folio_math::{
     Attach, CancelStroke, ColumnAlign, DecorationKind, Formula, MathClass, MathVariant, Node,
     NumberFormat, Row,
@@ -923,19 +923,30 @@ impl Writer<'_, '_> {
         self.w.end(name);
     }
 
-    /// An argument element holding a row, with the `spaces` before and after
-    /// it, if any.
-    fn arg_between(&mut self, name: &str, nodes: &[Node], spaces: [Option<char>; 2]) {
-        if spaces == [None; 2] {
-            return self.arg(name, nodes, false);
-        }
+    /// An argument element holding a row as [`Writer::spaced_row`] takes it.
+    fn spaced_arg(&mut self, name: &str, nodes: &[Node], spaces: &[Option<char>]) {
         self.flush();
+        if nodes.is_empty() && spaces.iter().all(Option::is_none) {
+            self.w.empty(name, &[]);
+            return;
+        }
         self.w.start(name, &[]);
-        self.space(spaces[0]);
-        self.row(nodes, false);
-        self.space(spaces[1]);
+        self.spaced_row(nodes, spaces, false);
         self.flush();
         self.w.end(name);
+    }
+
+    /// The `m:e` of an operator, its operand. The space after it is written
+    /// by the row it is part of.
+    /// `spaces` are those before its nodes.
+    fn operand(&mut self, nodes: &[Node], spaces: &[Option<char>]) {
+        let mut spaces = spaces.to_vec();
+        spaces.push(None);
+        // The operator brings the thin space of a differential.
+        if let Some(Node::Differential(_)) = nodes.first() {
+            spaces[0] = None;
+        }
+        self.spaced_arg("m:e", nodes, &spaces);
     }
 
     /// A space, if any, as normal text, which keeps it.
@@ -964,7 +975,7 @@ impl Writer<'_, '_> {
     fn row(&mut self, nodes: &[Node], align: bool) {
         let flat = flat(nodes);
         let nodes = folio_math::number::format_numbers(&flat, &self.number);
-        let mut spaces = lost_spaces(&nodes, self.script);
+        let (nodes, mut spaces) = office_row(&nodes, self.script);
         if align {
             // What an odd point aligns starts at it, so a space before that
             // goes before the point, as in layout.
@@ -975,20 +986,26 @@ impl Writer<'_, '_> {
                 }
             }
         }
+        self.spaced_row(&nodes, &spaces, align);
+    }
+
+    /// The nodes of a row as [`office_row`] gives them, with the space before
+    /// each and the one at the end.
+    fn spaced_row(&mut self, nodes: &[Node], spaces: &[Option<char>], align: bool) {
         let mut i = 0;
         while i < nodes.len() {
             let node = &nodes[i];
             self.space(spaces[i]);
             match node {
                 Node::Nary(nary) => {
-                    let end = operand_run(&nodes, i + 1);
-                    self.nary(nary, &nodes[i + 1..end]);
+                    let end = operand_run(nodes, i + 1);
+                    self.nary(nary, &nodes[i + 1..end], &spaces[i + 1..end]);
                     i = end;
                 }
                 Node::Operator(_) | Node::Attach(_) if function_name(node) => {
-                    let end = operand(&nodes, i + 1);
+                    let end = operand(nodes, i + 1);
                     if end > i + 1 {
-                        self.func(node, &nodes[i + 1..end]);
+                        self.func(node, &nodes[i + 1..end], &spaces[i + 1..end]);
                         i = end;
                     } else {
                         self.node(node, align);
@@ -1001,6 +1018,7 @@ impl Writer<'_, '_> {
                 }
             }
         }
+        self.space(spaces[nodes.len()]);
     }
 
     fn node(&mut self, node: &Node, align: bool) {
@@ -1059,7 +1077,7 @@ impl Writer<'_, '_> {
                 self.w.end("m:d");
             }
             Node::Attach(attach) => self.attach(attach),
-            Node::Nary(nary) => self.nary(nary, &[]),
+            Node::Nary(nary) => self.nary(nary, &[], &[]),
             Node::Root(root) => {
                 self.flush();
                 self.w.start("m:rad", &[]);
@@ -1090,7 +1108,8 @@ impl Writer<'_, '_> {
             Node::Delimited(delimited) => {
                 // The body parted at its middle delimiters.
                 let nodes = flat(delimited.body.nodes());
-                let spaces = lost_spaces(&nodes, self.script);
+                let nodes = folio_math::number::format_numbers(&nodes, &self.number);
+                let (nodes, spaces) = office_row(&nodes, self.script);
                 let mut parts: Vec<std::ops::Range<usize>> = Vec::new();
                 let mut sep = None;
                 let mut start = 0;
@@ -1109,10 +1128,8 @@ impl Writer<'_, '_> {
                 self.delimited(delimited.open, delimited.close, sep.as_deref(), |this| {
                     for part in parts {
                         // The spaces beside a separator are its parts'.
-                        let at = |i: usize| spaces.get(i).copied().flatten();
-                        let before = at(part.start).filter(|_| part.start > 0);
-                        let after = at(part.end);
-                        this.arg_between("m:e", &nodes[part], [before, after]);
+                        let spaces = &spaces[part.start..=part.end];
+                        this.spaced_arg("m:e", &nodes[part], spaces);
                     }
                 });
             }
@@ -1429,7 +1446,7 @@ impl Writer<'_, '_> {
     /// sign as tall as a display's where it is set as one. Its limits stay
     /// beside it in an inline formula, where Word and PowerPoint set them
     /// so whatever `m:limLoc` says (#1333).
-    fn nary(&mut self, nary: &folio_math::Nary, operand: &[Node]) {
+    fn nary(&mut self, nary: &folio_math::Nary, operand: &[Node], spaces: &[Option<char>]) {
         self.flush();
         let below = self.display && !folio_math::is_integral(nary.op);
         let size = match self.level {
@@ -1465,20 +1482,20 @@ impl Writer<'_, '_> {
         self.w.end("m:naryPr");
         self.opt("m:sub", nary.sub.as_ref());
         self.opt("m:sup", nary.sup.as_ref());
-        self.arg("m:e", operand, false);
+        self.operand(operand, spaces);
         self.w.end("m:nary");
     }
 
     /// A function: an operator, or an operator with scripts or limits, and
     /// its operand.
-    fn func(&mut self, name: &Node, operand: &[Node]) {
+    fn func(&mut self, name: &Node, operand: &[Node], spaces: &[Option<char>]) {
         self.flush();
         self.w.start("m:func", &[]);
         self.w.start("m:fName", &[]);
         self.node(name, false);
         self.flush();
         self.w.end("m:fName");
-        self.arg("m:e", operand, false);
+        self.operand(operand, spaces);
         self.w.end("m:func");
     }
 

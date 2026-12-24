@@ -397,15 +397,17 @@ impl Writer<'_> {
                 styled(&atom.text, alphabet),
                 vec![glyphs(&atom.text, atom.span)],
             ),
+            Node::Text(atom) if !atom.text.is_empty() && atom.text.trim().is_empty() => {
+                space(crate::layout::typed_width(&atom.text))
+            }
             Node::Text(atom) => Element::token(
                 "mtext",
                 spaced(&styled(&atom.text, alphabet)),
-                vec![glyphs(&atom.text, atom.span)],
+                // Layout sets the spaces at its ends as gaps (D-2023-1).
+                vec![glyphs(atom.text.trim(), atom.span)],
             ),
             Node::Symbol(atom) if atom.text.chars().all(char::is_whitespace) => {
-                let em: f64 = atom.text.chars().map(crate::layout::space_width).sum();
-                let em = (em * 1000.0).round() / 1000.0;
-                Element::new("mspace", Vec::new()).with("width", ecow::eco_format!("{em}em"))
+                space(atom.text.chars().map(crate::layout::space_width).sum())
             }
             Node::Symbol(atom) => symbol(atom, alphabet),
             Node::Operator(op) => {
@@ -835,20 +837,35 @@ fn accented(base: Element, accent: char, span: Span) -> Element {
     }
 }
 
+/// A space of a width in ems.
+fn space(em: f64) -> Element {
+    let em = (em * 1000.0).round() / 1000.0;
+    Element::new("mspace", Vec::new()).with("width", ecow::eco_format!("{em}em"))
+}
+
 /// Text whose spaces MathML keeps: it leaves out those at the ends of a
-/// token and takes several for one, unless they do not break.
+/// token and takes several for one, unless they do not break. Those at an
+/// end are one, as layout sets them (D-2023-1).
 fn spaced(text: &str) -> EcoString {
-    let inner = text.trim_matches(' ');
-    let start = text.len() - text.trim_start_matches(' ').len();
+    let inner = text.trim();
+    let start = text.len() - text.trim_start().len();
+    let mut out = EcoString::new();
+    if start > 0 {
+        out.push('\u{A0}');
+    }
     let mut last = None;
-    text.char_indices()
-        .map(|(at, c)| {
-            let outer = at < start || at >= start + inner.len();
-            let kept = c == ' ' && (outer || last == Some(' '));
-            last = Some(c);
-            if kept { '\u{A0}' } else { c }
-        })
-        .collect()
+    for c in inner.chars() {
+        out.push(if c == ' ' && last == Some(' ') {
+            '\u{A0}'
+        } else {
+            c
+        });
+        last = Some(c);
+    }
+    if start + inner.len() < text.len() {
+        out.push('\u{A0}');
+    }
+    out
 }
 
 /// Text as it is before math layout maps it to an alphabet, by which the
@@ -1006,8 +1023,12 @@ mod tests {
             mathml(r"x\text{ if so }y"),
             "<mi>x</mi><mtext>\u{A0}if so\u{A0}</mtext><mi>y</mi>"
         );
-        assert_eq!(spaced("  a  b c "), "\u{A0}\u{A0}a \u{A0}b c\u{A0}");
-        assert_eq!(spaced("  "), "\u{A0}\u{A0}");
+        assert_eq!(spaced("  a  b c "), "\u{A0}a \u{A0}b c\u{A0}");
+        // Text of nothing but spaces is a space.
+        assert_eq!(
+            mathml(r"x\text{  }y"),
+            "<mi>x</mi><mspace width=\"0.333em\"/><mi>y</mi>"
+        );
     }
 
     /// The LaTeX reader leaves out the centred columns at the end, and layout
