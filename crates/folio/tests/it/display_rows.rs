@@ -169,13 +169,18 @@ fn displays_in_items_and_cells_and_notes_stand_as_the_text_there() {
         ),
         paragraphs(""),
     );
-    // The formulas of a footnote are set in 0.7 of the text's size, its
-    // paragraphs in 0.8 of it, with the same leading.
-    let note = |a: &str, b: &str| format!("Text.#footnote[\n  Note.\n\n  {a}\n\n  {b}\n]\n");
-    let style = "footnote { numbering: \"*\"; }";
-    let formulas = apart(style, &note("$ 1 $", "$ 2 $"), "1", "2");
-    let words = apart(style, &note("One.", "Two."), "One", "Two");
-    assert!((formulas - words).abs() < 0.1, "{formulas}, {words}");
+    // Those of a note have the size and the leading of its text.
+    for (note, style) in [
+        ("footnote", "footnote { numbering: \"*\"; }"),
+        (
+            "sidenote",
+            "page { margin-outer: 50mm; margin-column: outer, width 40mm, gap 5mm; }",
+        ),
+    ] {
+        let text = |a: &str, b: &str| format!("Text.#{note}[\n  Note.\n\n  {a}\n\n  {b}\n]\n");
+        let formulas = apart(style, &text("$ 1 $", "$ 2 $"), "1", "2");
+        near(formulas, apart(style, &text("One.", "Two."), "One", "Two"));
+    }
 }
 
 #[test]
@@ -419,16 +424,16 @@ fn word_sets_a_formula_in_a_footnote_as_high() {
         let wanted = baseline(&laid, 0, "1") - baseline(&laid, 0, "Note");
         let (notes, styles) = parts(style, text, "word/footnotes.xml");
         let after = |word| f64::from(twips(&notes, &styles, word, "after")) / 20.0;
-        // The text is of 8pt, the formula of 7pt.
-        let stands = 8.0 * 0.335 + after("Note") + first(&notes, &styles, 7.0);
+        // Both are of 8pt.
+        let stands = 8.0 * 0.335 + after("Note") + first(&notes, &styles, 8.0);
         assert!(
             (stands - wanted).abs() < 0.6,
             "{style}: {stands}, not {wanted}"
         );
         let row = baseline(&laid, 0, "2") - baseline(&laid, 0, "1");
         let line = f64::from(twips(&notes, &styles, ">1</m:t>", "line")) / 240.0;
-        let below = after(">1</m:t>") - 0.21 * 1.172 * 7.0 * (1.0 - line);
-        let apart = 1.172 * 7.0 + below;
+        let below = after(">1</m:t>") - 0.21 * 1.172 * 8.0 * (1.0 - line);
+        let apart = 1.172 * 8.0 + below;
         assert!((apart - row).abs() < 0.3, "{style}: {apart}, not {row}");
     }
 }

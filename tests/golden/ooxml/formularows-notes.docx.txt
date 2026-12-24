@@ -1247,7 +1247,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="16" w:before="0" w:line="323" w:lineRule="atLeast"/>
+      <w:spacing w:after="11" w:before="0" w:line="323" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="16"/>
@@ -1260,12 +1260,8 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="157" w:line="240" w:lineRule="auto"/>
+      <w:spacing w:after="136" w:line="240" w:lineRule="auto"/>
     </w:pPr>
-    <w:rPr>
-      <w:sz w:val="14"/>
-      <w:szCs w:val="14"/>
-    </w:rPr>
   </w:style>
   <w:style w:styleId="FootnoteText3" w:type="paragraph">
     <w:name w:val="Footnote Text 3"/>
@@ -1275,10 +1271,6 @@
     <w:pPr>
       <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
     </w:pPr>
-    <w:rPr>
-      <w:sz w:val="14"/>
-      <w:szCs w:val="14"/>
-    </w:rPr>
   </w:style>
   <w:style w:styleId="FootnoteReference" w:type="character">
     <w:name w:val="footnote reference"/>
