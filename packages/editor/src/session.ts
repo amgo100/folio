@@ -19,6 +19,18 @@ import {
   applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, unmapOffset, utf16At,
 } from "./text.ts";
 
+/**
+ * How much of the blank before byte `offset` of `text` one Backspace takes
+ * where nothing but blanks stand in the brackets around it (an element's
+ * empty body): the space or the break last typed. Null anywhere else.
+ */
+function blankBefore(text: string, offset: number): number | null {
+  const at = utf16At(text, offset);
+  const blanks = /\[(\s+)$/u.exec(text.slice(0, at))?.[1];
+  if (blanks === undefined || text[at] !== "]") return null;
+  return /(?:(?:\n[ \t]*){1,2}|\s)$/u.exec(blanks)![0].length;
+}
+
 /** A place in a source: a file's project path and a byte offset in its text. */
 export interface Position { path: string; offset: number }
 
@@ -128,7 +140,9 @@ export function itemLine(line: string): boolean {
 
 /** Text of several lines on one: its line breaks and the blanks around them as spaces, those at its ends left out. */
 function oneLine(text: string): string {
-  return text.replace(/^\s*[\r\n]\s*|\s*[\r\n]\s*$/gu, "").replace(/\s*[\r\n]\s*/gu, " ");
+  const lines = text.split(/[\r\n]+/u);
+  return lines.map((l, i) => (i > 0 ? l.trimStart() : l)).map((l, i) => (i + 1 < lines.length ? l.trimEnd() : l))
+    .filter((l) => l !== "").join(" ");
 }
 
 /** A page-view editing session on one core. */
@@ -171,6 +185,8 @@ export class EditorSession {
   private layoutToken: number | undefined = undefined;
   /** The caret: where the selection ends and the caret stands. */
   focus: Position | null = null;
+  /** The file the caret was in when a click took it away: undo and redo go on in it. */
+  private left: string | null = null;
   /**
    * The stop the caret was placed at, while its offset is the caret's:
    * which of the stops at one offset it is (the end of a line or the start
@@ -745,6 +761,7 @@ export class EditorSession {
       lines: data.lines.map((l) => ({ ...l, page: index })),
       stops: data.stops.map((s) => ({ ...s, page: index })),
       cells: (data.cells ?? []).map((c) => ({ ...c, page: index })),
+      spaces: (data.spaces ?? []).map((c) => ({ ...c, page: index })),
       places: (data.places ?? []).map((c) => ({ ...c, page: index })),
     };
     this.map = new CaretMap(moveCaret(this.map, (path, at, bias) => this.through(path, at, seq, Infinity, bias))).with(page);
@@ -913,7 +930,12 @@ export class EditorSession {
     }).then(() => undefined);
   }
 
-  /** Places the caret at the stop nearest a point of a page, in points; extends with `extend`. */
+  /**
+   * Places the caret at the stop nearest a point of a page, in points;
+   * extends with `extend`. In the space of content the variant leaves out
+   * (a paper's answer space) there is no text to stand in: the caret goes,
+   * so that what is typed next is not written into the text beside it.
+   */
   click(page: number, x: number, y: number, extend = false): Promise<void> {
     return this.pressed(page, x, y, extend)();
   }
@@ -939,6 +961,16 @@ export class EditorSession {
       } else if (same()) map = this.map;
       const stop = map.hit(page, x, y);
       const path = stop === null ? null : map.path(stop);
+      if (stop === null && !extend && map.inSpace(page, x, y)) {
+        this.left = this.focus?.path ?? this.left;
+        this.focus = null;
+        this.anchor = null;
+        this.hint = null;
+        this.goalX = null;
+        this.typing = null;
+        this.emit({ kind: "selection" });
+        return;
+      }
       if (stop === null || path === null) return;
       const offset = this.current(map, since, stop);
       await this.ensureOpen(path);
@@ -1109,7 +1141,7 @@ export class EditorSession {
     return this.run(async () => {
       await this.endComposition();
       await this.fresh();
-      const path = this.focus?.path;
+      const path = this.focus?.path ?? this.left;
       if (!path) return;
       await this.fetch({ range: { path, start: 0, end: 0xffff_ffff } });
       const map = this.map;
@@ -1453,6 +1485,9 @@ export class EditorSession {
       await this.endComposition();
       const now = this.texts.get(path);
       if (now === undefined) return false;
+      // A click made before took the caret away: the range is of a selection
+      // that is no more.
+      if (this.focus === null && this.left !== null) return false;
       if (now !== against) {
         let p = 0;
         const max = Math.min(now.length, against.length);
@@ -1653,12 +1688,16 @@ export class EditorSession {
    * where a paragraph can start.
    */
   private async inPipeRow(): Promise<boolean> {
-    if (!this.focus || !this.inCell()) return false;
+    return this.focus !== null && this.inCell() && this.pipeRowAt(this.focus.path, this.focus.offset);
+  }
+
+  /** Whether byte `at` of a file stands in a cell of a pipe row, as `inPipeRow` says of the caret. */
+  private async pipeRowAt(path: string, at: number): Promise<boolean> {
     // The core is asked for a split in a step whose last operation it always
     // refuses, so that nothing is changed: it says why it refused the first.
-    const ops: Op[] = [{ op: "splitBlock", at: this.focus.offset }, { op: "insertText", at: 0, text: "\n" }];
+    const ops: Op[] = [{ op: "splitBlock", at }, { op: "insertText", at: 0, text: "\n" }];
     try {
-      await this.core.transact(this.focus.path, LABELS.split, ops, null);
+      await this.core.transact(path, LABELS.split, ops, null);
       return false;
     } catch (error) {
       return /in a pipe row of a table/u.test(error instanceof Error ? error.message : String(error));
@@ -1676,6 +1715,12 @@ export class EditorSession {
     const { path, offset } = this.focus!;
     const from = this.map.cellAt(path, this.back(path, offset, this.mapSeq));
     if (!from) return;
+    if (!this.map.takesCaret(from)) {
+      const here = this.stop();
+      const stop = here === null ? null : this.rowBelow(path, from, here);
+      if (stop !== null) await this.placeEnd(stop, false);
+      return;
+    }
     let page: number | null = null;
     for (;;) {
       const here = this.stop();
@@ -1693,6 +1738,31 @@ export class EditorSession {
       if (after.length === 0) return;
       page = Math.min(...after);
     }
+  }
+
+  /**
+   * The last stop of the cell as far along the next row written below
+   * `cell`'s as `cell` is along its own, which holds no stop to be placed on
+   * the page by (one of only a formula), or null.
+   */
+  private rowBelow(path: string, cell: CellPlace, here: number): number | null {
+    const text = this.texts.get(path) ?? "";
+    const line = (c: CellPlace) => text.lastIndexOf("\n", utf16At(text, c.start) - 1);
+    const own = line(cell);
+    const before = new Set(this.map.cellsBeside(cell, true).filter((c) => line(c) === own).map((c) => c.start)).size;
+    const rows = new Map<number, Map<number, CellPlace>>();
+    for (const c of this.map.cellsBeside(cell, false)) {
+      const at = line(c);
+      if (at === own) continue;
+      const row = rows.get(at) ?? new Map<number, CellPlace>();
+      rows.set(at, row.set(c.start, c));
+    }
+    for (const row of rows.values()) {
+      const cells = [...row.values()];
+      const stop = this.map.lastIn(cells[Math.min(before, cells.length - 1)]!, here);
+      if (stop !== null) return stop;
+    }
+    return null;
   }
 
   /**
@@ -1778,8 +1848,10 @@ export class EditorSession {
         const start = Math.min(offset, other);
         const end = Math.max(offset, other);
         if (!this.deletable(path, start, end)) return false;
-        // A pipe between two cells stays; one of a cell's text is escaped.
-        if (/(?:^|[^\\])(?:\\\\)*\|$/u.test(sliceBytes(text, 0, end)) && await this.inPipeRow()) return false;
+        // A row's pipes stay, the outer ones too: one of its sides is in a
+        // cell. A pipe of a cell's text is escaped.
+        if (/(?:^|[^\\])(?:\\\\)*\|$/u.test(sliceBytes(text, 0, end))
+          && (await this.pipeRowAt(path, start) || await this.pipeRowAt(path, end))) return false;
         this.focus = { path, offset: start };
         this.anchor = { ...this.focus };
         await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
@@ -1809,7 +1881,13 @@ export class EditorSession {
       if (other === null) return true;
       let start = Math.min(offset, other);
       let end = Math.max(offset, other);
-      if (!map.shows(path, text, start, end)) {
+      const blank = forward ? null : blankBefore(text, offset);
+      if (blank !== null && !map.shows(path, text, start, end)) {
+        // Nothing on the page stands for the space or the break typed first
+        // in an empty body.
+        start = offset - blank;
+        end = offset;
+      } else if (!map.shows(path, text, start, end)) {
         // Markup stands between the caret and the character beside it on
         // its line (the `*` of `*bold*`): that character goes, the markup
         // stays.
@@ -1843,7 +1921,7 @@ export class EditorSession {
   private history(which: "undo" | "redo"): Promise<boolean> {
     return this.told(which, async () => {
       this.sourceTyping = null;
-      const path = this.focus?.path;
+      const path = this.focus?.path ?? this.left;
       if (!path || this.composition) return true;
       this.typing = null;
       const c = this.cancelled?.path === path ? this.cancelled : null;

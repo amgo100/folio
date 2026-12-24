@@ -24,6 +24,15 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.57
+
+A build's caret map gives the empty body of an element that has a box on the
+page, such as a mark scheme's empty answer, a stop in that box, on a line
+with its box as `cell`, as an empty table cell's. It gives `spaces` too, the
+boxes that keep the space of content the variant leaves out, each `{ page,
+box }`: a click in one finds no stop (SPEC §12.4, D-2041-1, #2041). Breaks
+nothing.
+
 ## 0.2.56
 
 A build's caret map (`Pages.caret`, `caretPages`, `Typing`'s) gives `places`,

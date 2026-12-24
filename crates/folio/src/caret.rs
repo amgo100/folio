@@ -23,6 +23,13 @@
 //! whole of a node shown as something other than its text, such as a
 //! formula's symbol or an escape, covers its glyphs.
 //!
+//! An empty table cell and, on a map made with the build's [`Bodies`], the
+//! empty body of an element that has a box on the page (a mark scheme's
+//! empty answer) show no text: each has a stop of its own in its box,
+//! where typing writes its text. The box of an element whose content the
+//! variant leaves out but keeps the space of (a paper's answer space) has
+//! none, and a point in it hits no stop (D-2041-1).
+//!
 //! The stops are in *reading order*: page by page, and on each page in the
 //! order of the source they show, which is document order, the order in
 //! which the PDF writer's structure tree reads the page (SPEC §11.1). So
@@ -74,13 +81,20 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use ecow::EcoString;
-use folio_component::{Abs, Fragment, Glyph, GlyphRun, Point, Rect, Size, SourceRef};
+use folio_component::{
+    Abs, BODY, ElementSchema, Fragment, FragmentItem, Glyph, GlyphRun, Location, Point,
+    QualifiedName, Rect, Size, SourceRef, Target,
+};
+use folio_core::db::Build;
+use folio_core::eval::{Element, Node, Value};
+use folio_core::style::StyledNode;
+use folio_edit::{given_by_name, may_be_content};
 use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind};
 use icu_segmenter::GraphemeClusterSegmenter;
 
-use crate::Fonts;
 use crate::diag::Files;
 use crate::span_map::{Index, NodeMap, glyphs, span};
+use crate::{Failed, Fonts, Name, World};
 
 /// A place where a caret can stand, from [`CaretMap::stop`].
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -147,8 +161,8 @@ struct Line {
     /// furniture), whose text is written for another place; a line with
     /// a decorative drawing in it (a badge) is the document's own.
     artifact: bool,
-    /// For the line of an empty table cell's one stop, which ends no line
-    /// of text, the cell's box, where a click finds it.
+    /// For the line of the one stop of an empty table cell or body, which
+    /// ends no line of text, its box, where a click finds it.
     cell: Option<Rect>,
 }
 
@@ -175,9 +189,134 @@ pub struct CaretMap {
     /// The boxes of table cells that hold text, by page: a click in one
     /// stays out of the empty cells beside it.
     cells: Vec<(usize, Rect)>,
+    /// The boxes that keep the space of content the variant leaves out, by
+    /// page: a click in one finds no stop.
+    spaces: Vec<(usize, Rect)>,
     /// Where the table cells of each page are written, those that hold text
     /// and empty ones, for Tab to move the caret from one to the next.
     places: Vec<CellPlace>,
+}
+
+/// What a build's elements without text of their own on its pages are to a
+/// caret, for the maps of those pages: the elements whose body is there to
+/// type in, and those whose content the variant leaves out. Take it from
+/// the build the pages are of, before the next edit.
+#[derive(Debug, Clone, Default)]
+pub struct Bodies {
+    /// The elements shown whose body has nothing in it, with their schemas,
+    /// by which a map finds the body's empty `[]` in the source.
+    empty: HashMap<Location, Arc<ElementSchema>>,
+    /// The elements whose content `display: hidden`, `space` or
+    /// `placeholder(..)` leaves out, with a box in its place.
+    closed: HashSet<Location>,
+}
+
+impl Bodies {
+    /// Those of a version of a variant for a target; with `ghosts`, of the
+    /// build that shows what the variant hides ([`crate::ghosts`]). None
+    /// where the build fails before its content is selected. Fails as
+    /// [`crate::pages_versioned`] does.
+    pub fn new(
+        world: &World,
+        target: Target,
+        variant: Option<&Name>,
+        version: Option<&Name>,
+        ghosts: bool,
+    ) -> Result<Self, Failed> {
+        crate::stage(world, || {
+            let db = world.db();
+            let project = world.project();
+            let mut build =
+                Build::versioned(db, project, target, variant.cloned(), version.cloned());
+            if ghosts {
+                build = build.with_ghosts(db);
+            }
+            let mut bodies = Self::default();
+            let Some(selected) = folio_core::pipeline::select(db, build) else {
+                return bodies;
+            };
+            let mut elements = HashSet::new();
+            let mut bare = Vec::new();
+            if let Some(root) = folio_core::pipeline::selected_root(db, build) {
+                walk(root, &mut elements, &mut bare);
+            }
+            // The space of a part has the location of its element, which
+            // may show the rest, and that of a template's block its own.
+            bodies.closed.extend(
+                selected
+                    .spaces
+                    .iter()
+                    .filter(|s| s.part.is_none() || !elements.contains(&s.location))
+                    .map(|s| s.location),
+            );
+            bodies.closed.extend(selected.replaced.iter().copied());
+            let mut unplaced = HashSet::new();
+            leave_body_out(&selected.styled.root, &mut unplaced);
+            let mut schemas: HashMap<&QualifiedName, Option<Arc<ElementSchema>>> = HashMap::new();
+            for element in bare {
+                let at = element.location;
+                if bodies.closed.contains(&at) || unplaced.contains(&at) {
+                    continue;
+                }
+                let schema = schemas.entry(&element.name).or_insert_with(|| {
+                    folio_core::model::schema(db, project, &element.name)
+                        .cloned()
+                        .map(Arc::new)
+                });
+                if let Some(schema) = schema {
+                    bodies.empty.insert(at, schema.clone());
+                }
+            }
+            bodies
+        })
+    }
+
+    /// Takes the new numbers a reparse gave the nodes that name elements.
+    pub(crate) fn renumber(&mut self, renumbered: &HashMap<SourceRef, SourceRef>) {
+        let new = |at: &Location| {
+            let source = *renumbered.get(&at.source)?;
+            Some((*at, Location { source, ..*at }))
+        };
+        let moved: Vec<_> = self.closed.iter().filter_map(new).collect();
+        for (old, _) in &moved {
+            self.closed.remove(old);
+        }
+        self.closed.extend(moved.into_iter().map(|(_, at)| at));
+        let moved: Vec<_> = self.empty.keys().filter_map(new).collect();
+        let moved: Vec<_> = moved
+            .into_iter()
+            .filter_map(|(old, at)| Some((at, self.empty.remove(&old)?)))
+            .collect();
+        self.empty.extend(moved);
+    }
+}
+
+/// Adds to `bare` the elements with an empty body among `element` and those
+/// in it, and to `elements` where they all are.
+fn walk<'a>(element: &'a Element, elements: &mut HashSet<Location>, bare: &mut Vec<&'a Element>) {
+    elements.insert(element.location);
+    // A drawing and a table hold primitives and cells, not text.
+    let textless = element.name.namespace.is_none()
+        && matches!(element.name.name.as_str(), "draw" | "group" | "grid");
+    for (name, value) in element.fields.iter() {
+        let Value::Content(content) = value else {
+            continue;
+        };
+        let mut empty = !textless && name.as_str() == BODY;
+        for node in content.nodes() {
+            match node {
+                Node::Element(child) => {
+                    empty = false;
+                    walk(child, elements, bare);
+                }
+                Node::Space(_) | Node::Parbreak(_) => {}
+                _ => empty = false,
+            }
+        }
+        if empty {
+            bare.push(element);
+        }
+    }
 }
 
 /// How the text of a node maps to its file, found once per node.
@@ -199,7 +338,7 @@ impl CaretMap {
     /// The caret stops of the pages, against the files they were made
     /// from, each ligature split evenly between its graphemes.
     pub fn new(files: &dyn Files, pages: &[&Fragment]) -> Self {
-        Self::build(files, pages, None)
+        Self::build(files, pages, None, &Bodies::default())
     }
 
     /// The caret stops of the pages, as [`new`](Self::new) finds them,
@@ -211,11 +350,28 @@ impl CaretMap {
     ///
     /// [`Font::ligature_carets`]: folio_fonts::Font::ligature_carets
     pub fn with_fonts(files: &dyn Files, pages: &[&Fragment], fonts: &Fonts) -> Self {
-        Self::build(files, pages, Some(fonts))
+        Self::build(files, pages, Some(fonts), &Bodies::default())
     }
 
-    fn build(files: &dyn Files, pages: &[&Fragment], fonts: Option<&Fonts>) -> Self {
-        let mut builder = Builder::new(files, fonts);
+    /// The caret stops of the pages, as [`with_fonts`](Self::with_fonts)
+    /// finds them, with those of the empty bodies of `bodies`, which must
+    /// be of the build the pages are.
+    pub fn with_bodies(
+        files: &dyn Files,
+        pages: &[&Fragment],
+        fonts: &Fonts,
+        bodies: &Bodies,
+    ) -> Self {
+        Self::build(files, pages, Some(fonts), bodies)
+    }
+
+    fn build(
+        files: &dyn Files,
+        pages: &[&Fragment],
+        fonts: Option<&Fonts>,
+        bodies: &Bodies,
+    ) -> Self {
+        let mut builder = Builder::new(files, fonts, bodies);
         let mut map = Self::default();
         for (page, fragment) in pages.iter().enumerate() {
             builder.rank(fragment);
@@ -243,6 +399,7 @@ impl CaretMap {
         self.paths.extend(page.paths);
         self.names.extend(page.names);
         self.cells.extend(page.cells);
+        self.spaces.extend(page.spaces);
         self.places.extend(page.places);
     }
 
@@ -312,7 +469,7 @@ impl CaretMap {
         self.lines.len() - 1
     }
 
-    /// A line of its own for an empty cell's stop at `x`, in its box on
+    /// A line of its own for an empty cell's or body's stop at `x`, in its box on
     /// `page`, which it keeps, so that a click anywhere in the cell finds
     /// it:
     /// as high as the text of a line of the page's beside
@@ -348,8 +505,20 @@ impl CaretMap {
                 (l.top, l.bottom, l.size, rtl(i))
             }
             None => {
-                let size = Abs::pt(10.0).min(rect.size.height);
-                let top = top + size / 4.0;
+                let whole = rect.size.height;
+                // A body below its element's header has a box of no height.
+                let below = whole == Abs::zero();
+                let size = Abs::pt(10.0);
+                let size = if below { size } else { size.min(whole) };
+                let height = size + size / 4.0;
+                // In a box lower than the line (an empty answer's, of its
+                // padding alone) about its middle.
+                let inset = if below {
+                    Abs::zero()
+                } else {
+                    (size / 4.0).min((whole - height) / 2.0)
+                };
+                let top = top + inset;
                 // A row of empty cells reads as the page's nearest line.
                 let nearest = (0..self.lines.len())
                     .filter(|&i| self.lines[i].cell.is_none())
@@ -359,12 +528,7 @@ impl CaretMap {
                         let cell = rect.origin.y + rect.size.height / 2.0;
                         ((middle - cell).to_pt().abs() * 64.0) as i64
                     });
-                (
-                    top,
-                    top + size + size / 4.0,
-                    size,
-                    nearest.is_some_and(&rtl),
-                )
+                (top, top + height, size, nearest.is_some_and(&rtl))
             }
         };
         let inset = (size / 2.0).min(rect.size.width / 2.0);
@@ -540,19 +704,29 @@ impl CaretMap {
     }
 
     /// The stop nearest a point of page `page`, as a click places a caret:
-    /// on the line whose band holds the point (an empty table cell's line,
-    /// a point anywhere in its box, and none in the box of a cell that
-    /// holds text), or else the nearest line,
-    /// the nearest of its stops across. Lines side by side, as in columns,
+    /// on the line whose band holds the point (an empty table cell's or
+    /// body's line, a point anywhere in its box, and none in the box of a
+    /// cell that holds text), or else the nearest line,
+    /// the nearest of its stops across. `None` in a box that keeps the
+    /// space of content the variant leaves out, off any line in it: text
+    /// typed there is not of the text beside it. Lines side by side, as in columns,
     /// are told apart by how far across the point is from each.
     pub fn hit(&self, page: usize, point: Point) -> Option<usize> {
         let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
-        let inside = |cell: Rect| {
-            cell.origin.x <= point.x
-                && point.x <= cell.origin.x + cell.size.width
-                && cell.origin.y <= point.y
-                && point.y <= cell.origin.y + cell.size.height
-        };
+        let inside = |cell: Rect| holds(cell, point);
+        // Where the innermost cell that holds the point holds an empty body
+        // too, only the lines in it take the click.
+        let own = self
+            .cells
+            .iter()
+            .filter(|&&(p, cell)| p == page && inside(cell))
+            .map(|&(_, cell)| cell)
+            .min_by_key(|cell| (cell.size.height, cell.size.width))
+            .filter(|&cell| {
+                self.lines
+                    .iter()
+                    .any(|l| l.page == page && l.cell.is_some_and(|b| within(b, cell)))
+            });
         let in_filled = self
             .cells
             .iter()
@@ -561,29 +735,58 @@ impl CaretMap {
             .lines
             .iter()
             .filter(|l| l.page == page && !l.stops.is_empty())
-            .min_by_key(|l| {
+            .filter(|l| {
+                let Some(own) = own else { return true };
+                match l.cell {
+                    Some(body) => within(body, own),
+                    // A long word's line may reach past the cell.
+                    None => {
+                        let middle = (l.top + l.bottom) / 2.0;
+                        l.left <= own.origin.x + own.size.width
+                            && own.origin.x <= l.right
+                            && own.origin.y <= middle
+                            && middle <= own.origin.y + own.size.height
+                    }
+                }
+            })
+            .map(|l| {
                 // An empty cell's line takes a click anywhere in its box.
                 match l.cell {
-                    Some(cell) if inside(cell) => return (Abs::zero(), Abs::zero()),
+                    Some(cell) if inside(cell) => return ((Abs::zero(), Abs::zero()), l),
                     // A click in the blank of a cell that holds text stays
                     // in that cell.
-                    Some(_) if in_filled => return (Abs::inf(), Abs::zero()),
+                    Some(_) if in_filled && own.is_none() => return ((Abs::inf(), Abs::zero()), l),
                     // Elsewhere, by how far the box is.
                     Some(cell) => {
-                        return (
+                        let far = (
                             distance(cell.origin.y, cell.origin.y + cell.size.height, point.y),
                             distance(cell.origin.x, cell.origin.x + cell.size.width, point.x),
                         );
+                        return (far, l);
                     }
                     None => {}
                 }
-                (
+                let far = (
                     distance(l.top, l.bottom, point.y),
                     distance(l.left, l.right, point.x),
-                )
-            })?;
+                );
+                (far, l)
+            })
+            .min_by_key(|&(far, _)| far)?;
+        let (far, line) = line;
+        if far != (Abs::zero(), Abs::zero()) && self.in_space(page, point) {
+            return None;
+        }
         let line = self.stops[*line.stops.first()?].line;
         self.nearest(line, point.x)
+    }
+
+    /// Whether a point of page `page` is in a box that keeps the space of
+    /// content the variant leaves out.
+    fn in_space(&self, page: usize, point: Point) -> bool {
+        self.spaces
+            .iter()
+            .any(|&(p, space)| p == page && holds(space, point))
     }
 
     /// The lines of page `page` whose middle stands within `within` (a
@@ -592,12 +795,7 @@ impl CaretMap {
     /// repeated from an earlier page, each as its box and the last of its
     /// stops in reading order, top to bottom.
     pub fn line_ends(&self, page: usize, within: Rect) -> Vec<(Rect, usize)> {
-        let inside = |x: Abs, y: Abs| {
-            within.origin.x <= x
-                && x <= within.origin.x + within.size.width
-                && within.origin.y <= y
-                && y <= within.origin.y + within.size.height
-        };
+        let inside = |x: Abs, y: Abs| holds(within, Point::new(x, y));
         self.lines
             .iter()
             .filter(|l| {
@@ -758,14 +956,15 @@ impl CaretMap {
     /// of a process boundary at every key (SPEC §12.4): `paths`, the
     /// project paths of its files in the order they first appear; `lines`,
     /// each `{ page, top, bottom, left, right, size }` and, for an empty
-    /// table cell's line, `cell`, its box as `[left, top, right, bottom]`;
+    /// table cell's or body's line, `cell`, its box as `[left, top, right, bottom]`;
     /// `stops`, in reading order, each `{ page, line, x, file, offset, rtl }`;
     /// `segments`, each glyph's stretch between two neighbouring stops,
     /// `{ line, file, start, end, left, right }`; `cells`, the boxes of
     /// table cells that hold text, each `{ page, box }` as a line's
-    /// `cell`; and `places`, where each table cell is written, `{ page,
-    /// file, start, end, grid }`: the bytes between its pipes or brackets,
-    /// and where the call of its grid starts. Lengths are in points
+    /// `cell`; `spaces`, likewise, those that keep the space of content the
+    /// variant leaves out; and `places`, where each table cell is written,
+    /// `{ page, file, start, end, grid }`: the bytes between its pipes or
+    /// brackets, and where the call of its grid starts. Lengths are in points
     /// from the page's top-left corner, `file` is an index into `paths`,
     /// `line` into `lines`, and `offset`, `start` and `end` are byte
     /// offsets in the file's text. What [`next`](Self::next),
@@ -782,6 +981,7 @@ struct Data<'a> {
     paths: Vec<&'a str>,
     lines: Vec<LineData>,
     cells: Vec<CellData>,
+    spaces: Vec<CellData>,
     places: Vec<PlaceData>,
     stops: Vec<StopData>,
     segments: Vec<SegmentData>,
@@ -848,6 +1048,7 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
         paths: Vec::new(),
         lines: Vec::new(),
         cells: Vec::new(),
+        spaces: Vec::new(),
         places: Vec::new(),
         stops: Vec::new(),
         segments: Vec::new(),
@@ -895,11 +1096,12 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
             size: l.size.to_pt(),
             cell: l.cell.map(edges),
         }));
-        data.cells
-            .extend(map.cells.iter().map(|&(page, cell)| CellData {
-                page,
-                r#box: edges(cell),
-            }));
+        let boxed = |&(page, rect): &(usize, Rect)| CellData {
+            page,
+            r#box: edges(rect),
+        };
+        data.cells.extend(map.cells.iter().map(boxed));
+        data.spaces.extend(map.spaces.iter().map(boxed));
         data.places.extend(map.places.iter().map(|c| PlaceData {
             page: c.page,
             file: index(map, c.file),
@@ -965,6 +1167,7 @@ pub struct CaretPages {
     pages: Arc<Vec<Fragment>>,
     index: Arc<Index>,
     fonts: Fonts,
+    bodies: Bodies,
     /// The order in which files first appear in the pages.
     rank: HashMap<FileId, usize>,
     maps: Vec<OnceLock<CaretMap>>,
@@ -1028,9 +1231,9 @@ pub struct CaretRange {
 impl CaretPages {
     /// The caret maps of `pages`, none of them made yet. `index` is the
     /// pages' index, whose files the maps are made against, and `fonts`
-    /// are those the pages were laid out with.
-    pub fn new(pages: Arc<Vec<Fragment>>, index: Arc<Index>, fonts: Fonts) -> Self {
-        let mut builder = Builder::new(&*index, None);
+    /// are those the pages were laid out with. `bodies` are their build's.
+    pub fn new(pages: Arc<Vec<Fragment>>, index: Arc<Index>, fonts: Fonts, bodies: Bodies) -> Self {
+        let mut builder = Builder::new(&*index, None, &bodies);
         for page in pages.iter() {
             // Mostly the first pages show every file.
             if builder.rank.len() == index.files() {
@@ -1044,6 +1247,7 @@ impl CaretPages {
             pages,
             index,
             fonts,
+            bodies,
             rank,
             maps,
         }
@@ -1054,7 +1258,7 @@ impl CaretPages {
     pub fn page(&self, page: usize) -> Option<&CaretMap> {
         let fragment = self.pages.get(page)?;
         Some(self.maps[page].get_or_init(|| {
-            let mut builder = Builder::new(&*self.index, Some(&self.fonts));
+            let mut builder = Builder::new(&*self.index, Some(&self.fonts), &self.bodies);
             builder.rank.clone_from(&self.rank);
             builder.page(page, fragment)
         }))
@@ -1063,7 +1267,7 @@ impl CaretPages {
     /// The map of all the pages as data ([`CaretMap::to_json`]), which it
     /// makes but does not keep.
     pub fn to_json(&self) -> serde_json::Value {
-        let mut builder = Builder::new(&*self.index, Some(&self.fonts));
+        let mut builder = Builder::new(&*self.index, Some(&self.fonts), &self.bodies);
         builder.rank.clone_from(&self.rank);
         let maps: Vec<CaretMap> = self
             .pages
@@ -1200,6 +1404,8 @@ struct Builder<'a> {
     rank: HashMap<FileId, usize>,
     /// What each group's node is, as tables go.
     kinds: HashMap<SourceRef, Option<TableCell>>,
+    /// The elements of the pages' build that show no text of their own.
+    bodies: &'a Bodies,
 }
 
 /// A file that pages show.
@@ -1225,9 +1431,10 @@ enum Shown {
 }
 
 impl<'a> Builder<'a> {
-    fn new(files: &'a dyn Files, fonts: Option<&'a Fonts>) -> Self {
+    fn new(files: &'a dyn Files, fonts: Option<&'a Fonts>, bodies: &'a Bodies) -> Self {
         Self {
             files,
+            bodies,
             graphemes: GraphemeClusterSegmenter::new(),
             carets: LigatureCarets::new(fonts),
             sources: HashMap::new(),
@@ -1309,6 +1516,90 @@ impl<'a> Builder<'a> {
         kind
     }
 
+    /// The empty bodies on a page laid out as `fragment`, outside tables'
+    /// empty cells: each with its element's node, the offset where typing
+    /// writes its text, the box to do it in and the box around that one.
+    fn empty_bodies(&mut self, fragment: &Fragment) -> Vec<(SourceRef, usize, Rect, Rect)> {
+        if self.bodies.empty.is_empty() {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        let page = Rect::new(Point::zero(), fragment.size);
+        outer_boxes(
+            fragment,
+            Point::zero(),
+            page,
+            &|at| self.bodies.empty.contains_key(at),
+            &mut found,
+        );
+        let mut out = Vec::new();
+        for (group, rect, around) in found {
+            if self.cell(group.source).is_some() {
+                continue;
+            }
+            let bodies = self.bodies;
+            let Some(offset) = bodies.empty.get(&group.location()).and_then(|schema| {
+                let file = self.file(span(group.source).id()?)?;
+                empty_body(&file.source, group.source, schema)
+            }) else {
+                continue;
+            };
+            let mut best = None;
+            let written = self.body_box(group, group.source, rect, around, 0, &mut best);
+            let Some((key, mut rect, around)) = best else {
+                continue;
+            };
+            if written && !key.0 {
+                // Every box shows text written elsewhere, as a header's
+                // title: clicks there are that text's, and the body starts
+                // below it.
+                rect = Rect::new(
+                    Point::new(rect.origin.x, rect.origin.y + rect.size.height),
+                    Size::new(rect.size.width, Abs::zero()),
+                );
+            }
+            out.push((group.source, offset, rect, around));
+        }
+        out
+    }
+
+    /// Looks for the box where the body of `group`'s element would stand
+    /// among `group`, at `rect`, and the boxes in it that name `node`, the
+    /// element's: one without written text, then one without any (a
+    /// number's cell has some), then the innermost, then the widest.
+    /// Returns whether `group` shows written text.
+    fn body_box(
+        &mut self,
+        group: &Fragment,
+        node: SourceRef,
+        rect: Rect,
+        around: Rect,
+        depth: usize,
+        best: &mut Option<BodyBox>,
+    ) -> bool {
+        let shown = glyphs(group);
+        let written = shown
+            .iter()
+            .any(|g| matches!(self.shown(g.glyph), Some(Shown::Text { .. })));
+        if group.source == node && rect.size.width > Abs::zero() && rect.size.height > Abs::zero() {
+            let key = (!written, shown.is_empty(), depth, rect.size.width);
+            if best.as_ref().is_none_or(|(held, ..)| key > *held) {
+                *best = Some((key, rect, around));
+            }
+        }
+        for (pos, item) in &group.items {
+            if let FragmentItem::Group(inner) = item
+                && !inner.artifact
+                && !self.bodies.closed.contains(&inner.location())
+            {
+                let origin = Point::new(rect.origin.x + pos.x, rect.origin.y + pos.y);
+                let inside = Rect::new(origin, inner.size);
+                self.body_box(inner, node, inside, rect, depth + 1, best);
+            }
+        }
+        written
+    }
+
     /// Ranks the files that `fragment` gives stops of after those of the
     /// pages ranked before it.
     fn rank(&mut self, fragment: &Fragment) {
@@ -1333,6 +1624,13 @@ impl<'a> Builder<'a> {
             };
             if !self.rank.contains_key(&id)
                 && self.cell(node).is_some_and(|cell| cell.empty.is_some())
+            {
+                self.rank.insert(id, self.rank.len());
+            }
+        }
+        for (node, ..) in self.empty_bodies(fragment) {
+            if let Some(id) = span(node).id()
+                && !self.rank.contains_key(&id)
             {
                 self.rank.insert(id, self.rank.len());
             }
@@ -1433,6 +1731,7 @@ impl<'a> Builder<'a> {
         // An empty table cell shows no glyph: a stop of its own where
         // typing writes the cell's text (#150, #160).
         let text_found = found.len();
+        let mut empty = Vec::new();
         let mut cells = Vec::new();
         let whole = Rect::new(Point::zero(), fragment.size);
         group_boxes(fragment, Point::zero(), whole, &mut cells);
@@ -1472,8 +1771,29 @@ impl<'a> Builder<'a> {
                 // after another's last letter.
                 continue;
             }
-            map.see(self, id);
             cells_seen.insert((node, instance));
+            empty.push((id, offset, rect, row));
+        }
+        // So has the empty body of an element with a box (D-2041-1).
+        for (node, offset, rect, around) in self.empty_bodies(fragment) {
+            if let Some(id) = span(node).id() {
+                empty.push((id, offset, rect, around));
+            }
+        }
+        let mut spaces = Vec::new();
+        if !self.bodies.closed.is_empty() {
+            outer_boxes(
+                fragment,
+                Point::zero(),
+                whole,
+                &|at| self.bodies.closed.contains(at),
+                &mut spaces,
+            );
+        }
+        map.spaces
+            .extend(spaces.into_iter().map(|(_, rect, _)| (page, rect)));
+        for (id, offset, rect, row) in empty {
+            map.see(self, id);
             let (line, rtl, x) = map.empty_cell_line(page, rect, row, |line| {
                 // The line's first stop in reading order.
                 found
@@ -1618,7 +1938,7 @@ fn group_boxes(
     out: &mut Vec<(SourceRef, u64, Rect, Rect)>,
 ) {
     for (pos, item) in &fragment.items {
-        if let folio_component::FragmentItem::Group(group) = item {
+        if let FragmentItem::Group(group) = item {
             if group.artifact {
                 continue;
             }
@@ -1634,6 +1954,114 @@ fn group_boxes(
             group_boxes(group, origin, Rect::new(origin, group.size), out);
         }
     }
+}
+
+/// Adds to `out` the elements in `node` whose render template doesn't show
+/// their body, so that text typed in it would show nowhere.
+fn leave_body_out(node: &StyledNode, out: &mut HashSet<Location>) {
+    if let Some(template) = &node.template
+        && template.placed().is_some()
+        && !template
+            .shown_placements()
+            .iter()
+            .any(|(name, only)| only.is_none() && name.as_str() == BODY)
+    {
+        out.insert(node.location);
+    }
+    for child in &node.children {
+        leave_body_out(child, out);
+    }
+}
+
+/// A box an empty body could stand in ([`Builder::body_box`]), with what
+/// chooses between them and the box around it.
+type BodyBox = ((bool, bool, usize, Abs), Rect, Rect);
+
+/// The outermost groups in a fragment, outside artifacts, that name an
+/// element `named` holds for, each with its box and the box around it.
+fn outer_boxes<'f>(
+    fragment: &'f Fragment,
+    at: Point,
+    parent: Rect,
+    named: &dyn Fn(&Location) -> bool,
+    out: &mut Vec<(&'f Fragment, Rect, Rect)>,
+) {
+    for (pos, item) in &fragment.items {
+        if let FragmentItem::Group(group) = item
+            && !group.artifact
+        {
+            let origin = Point::new(at.x + pos.x, at.y + pos.y);
+            let rect = Rect::new(origin, group.size);
+            if named(&group.location()) {
+                out.push((group, rect, parent));
+            } else {
+                outer_boxes(group, origin, rect, named, out);
+            }
+        }
+    }
+}
+
+/// Whether a rectangle stands in another, but for a hair of rounding.
+fn within(rect: Rect, outer: Rect) -> bool {
+    let slack = Abs::pt(0.01);
+    outer.origin.x - slack <= rect.origin.x
+        && rect.origin.x + rect.size.width <= outer.origin.x + outer.size.width + slack
+        && outer.origin.y - slack <= rect.origin.y
+        && rect.origin.y + rect.size.height <= outer.origin.y + outer.size.height + slack
+}
+
+/// Whether a rectangle holds a point, its edges included.
+fn holds(rect: Rect, point: Point) -> bool {
+    rect.origin.x <= point.x
+        && point.x <= rect.origin.x + rect.size.width
+        && rect.origin.y <= point.y
+        && point.y <= rect.origin.y + rect.size.height
+}
+
+/// Where typing writes the body of the element of `schema` that the call
+/// `node` makes, where that body is written empty: in the brackets after
+/// the call's parentheses that evaluation gives to the body, with nothing
+/// but spaces in them: after these, where a space or a break typed first
+/// leaves the caret.
+fn empty_body(source: &Source, node: SourceRef, schema: &ElementSchema) -> Option<usize> {
+    let found = source.find(span(node))?;
+    if found.kind() != SyntaxKind::FuncCall {
+        return None;
+    }
+    let args = found.children().find(|c| c.kind() == SyntaxKind::Args)?;
+    let mut named = Vec::new();
+    // The arguments by position, each with whether it may be content.
+    let mut given = Vec::new();
+    let mut closed = false;
+    for arg in args.children() {
+        match arg.kind() {
+            SyntaxKind::Spread => return None,
+            SyntaxKind::Named => {
+                // `override@exam:` names no field.
+                if arg.children().all(|c| c.kind() != SyntaxKind::At) {
+                    named.extend(arg.children().next().map(|c| c.get().full_text()));
+                }
+            }
+            SyntaxKind::RightParen => closed = true,
+            SyntaxKind::LeftParen | SyntaxKind::Comma => {}
+            kind if kind.is_trivia() => {}
+            kind => {
+                let block = kind == SyntaxKind::ContentBlock;
+                let after = closed || args.children().next()?.kind() == SyntaxKind::ContentBlock;
+                given.push((arg.range(), may_be_content(arg.get()), block && after));
+            }
+        }
+    }
+    let named: Vec<&str> = named.iter().map(EcoString::as_str).collect();
+    let content: Vec<bool> = given.iter().map(|&(_, content, _)| content).collect();
+    let bound = schema.bind_positional(&given_by_name(schema, named), &content);
+    let body = bound.iter().position(|field| *field == Some(BODY))?;
+    let (range, _, true) = given.get(body)? else {
+        return None;
+    };
+    let end = range.end.checked_sub(1)?;
+    let inner = source.text().get(range.start + 1..end)?;
+    inner.trim().is_empty().then_some(end)
 }
 
 /// A table cell a group names.

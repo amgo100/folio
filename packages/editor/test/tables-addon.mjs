@@ -577,5 +577,97 @@ assert.equal(session.text(source), original);
   assert.equal(session.focus.offset, after("r69."));
 }
 
+// A table shown twice: Enter in its last row stays, and does not go on to
+// the next copy's first; the rows of a loop go on below each other. A cell
+// that holds only a formula has a row below it as any other.
+{
+  const doc = "#for i in (1, 2) [\n#grid(column-tracks: 2)[\n  | a | $x$ |\n  | c | d |\n]\n\nBetween\n]\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => doc.indexOf(text) + text.length;
+  for (const [from, to] of [["| a", "| c"], ["| c", "| c"], ["$x$", "| d"], ["| d", "| d"]]) {
+    await session.select(source, after(from), after(from));
+    await session.splitBlock();
+    assert.equal(session.text(source), doc);
+    assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
+  // Many empty lines in what is pasted take no time to join.
+  await session.select(source, after("| c"), after("| c"));
+  const started = performance.now();
+  await session.paste(`1${"\n".repeat(20_000)}2`);
+  assert.ok(session.text(source).includes("| c1 2 |"), session.text(source).slice(0, 200));
+  assert.ok(performance.now() - started < 5_000);
+}
+
+// While the pages cannot be laid out, a row's outer pipes stay too.
+{
+  const doc = "#grid(column-tracks: 2)[\n  | a | b |\n]\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = () => {};
+  session.onRefused = () => {};
+  await session.open(source);
+  await session.settled();
+  session.core.layout = () => Promise.reject(new Error("no pages"));
+  await session.edit(source, "Edit", [{ op: "editSource", range: { start: doc.length, end: doc.length }, text: "\nx" }]);
+  const [first, last] = [doc.indexOf("| a"), doc.indexOf("b |") + 3];
+  await session.select(source, last, last);
+  await session.deleteBackward();
+  await session.select(source, first, first);
+  await session.deleteForward();
+  assert.equal(session.text(source), `${doc}\nx`);
+}
+
 assert.deepEqual(failures, []);
 console.log("tables on the page view: ok");
+
+// A cell that holds an empty answer: Tab goes into the answer and out of it
+// again, and an empty `#cell[]` keeps its one stop (#2041).
+{
+  const doc = [
+    "#grid(column-tracks: (1fr, 1fr, 1fr))[",
+    "  | a | #answer(lines: 2)[] | c |",
+    "  #cell[d] #cell[#answer(lines: 2)[]] #cell[]",
+    "]",
+    "",
+  ].join("\n");
+  const paper = new Project([
+    "[project]", 'entry = "main.fol"', 'edition = "2027"', 'compiler = "0.0.0"', 'lang = "en"', "",
+    "[components]", "exam = {}", "", "[variants.markscheme]", 'targets = ["pdf"]', "",
+  ].join("\n"), null);
+  paper.setSource("main.fol", doc);
+  const session = new EditorSession(addonCore(paper, new Editor(), { target: "pdf", variant: "markscheme", version: null }));
+  const failures = [];
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.settled();
+  const at = (before) => doc.indexOf(before) + before.length;
+  const cells = [at("| a"), at("| #answer(lines: 2)["), at("| c"), at("#cell[d"), at("#cell[#answer(lines: 2)["), at("#cell[#answer(lines: 2)[]] #cell[")];
+  for (const offset of cells) {
+    assert.equal(session.caretMap.stops.filter((s) => s.offset === offset).length, 1, `one stop at ${offset}`);
+  }
+  await session.select("main.fol", cells[0], cells[0]);
+  for (const offset of cells.slice(1)) {
+    assert.ok(session.inCell());
+    await session.moveCell();
+    assert.equal(session.focus.offset, offset, "Tab");
+  }
+  for (const offset of cells.slice(0, -1).reverse()) {
+    await session.moveCell(true);
+    assert.equal(session.focus.offset, offset, "Shift+Tab");
+  }
+  // Typed in the answer, spaces and all, and on to the next cell.
+  await session.moveCell();
+  for (const letter of "It falls") await session.insertText(letter);
+  await session.settled();
+  await session.moveCell();
+  await session.insertText("!");
+  await session.settled();
+  assert.equal(session.text("main.fol").split("\n")[1].replace(/ +/gu, " "), " | a | #answer(lines: 2)[It falls] | c! |");
+  assert.deepEqual(failures, []);
+}

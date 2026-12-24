@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use folio::caret::{CaretMap, CaretPages, CaretRequest};
+use folio::caret::{Bodies, CaretMap, CaretPages, CaretRequest};
 use folio::handles::Handles;
 use folio::span_map::Index;
 use folio::{BuildKey, Name, Override, Target, World};
@@ -342,6 +342,7 @@ pub(crate) fn lay_out(
             Arc::clone(&kept),
             Arc::clone(&index),
             fonts,
+            Bodies::new(world, target, variant, version, ghosts).map_err(failed)?,
         )),
         index,
         overrides: Arc::new(overrides),
