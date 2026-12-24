@@ -64,7 +64,8 @@ presenter view: the current and the next step, your notes and the time.
   them. S starts a countdown that waits for you.
 - B blanks the screen. *Pointer* in the presenter view shows a pointer on
   the slide.
-- *Escape* ends the presentation.
+- *Escape* ends the presentation. After you click a control, the first
+  *Escape* lets go of it and the second ends the presentation.
 
 `folio present` shows the same presentation in a browser, which helps
 where the projector is on another window or browser tab;
