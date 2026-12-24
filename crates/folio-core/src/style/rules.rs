@@ -3193,15 +3193,19 @@ impl<'a> Compiler<'a> {
                     // A page is told apart by being the first and by its
                     // side (SPEC §7.1); its place in the build is known
                     // only once its pages are, so `:last` and `:nth(n)`
-                    // cannot match it.
+                    // cannot match it. It has no place in a table either.
                     if about(&out) == Some(NodeName::Page)
-                        && matches!(name.get().as_str(), "last" | "nth")
+                        && matches!(
+                            name.get().as_str(),
+                            "last" | "nth" | "nth-col" | "nth-row" | "header"
+                        )
                     {
                         // A malformed position is still an error.
-                        let written = if name.get().as_str() == "nth" {
-                            eco_format!("nth({})", position("nth")?)
-                        } else {
-                            name.get().clone()
+                        let written = match name.get().as_str() {
+                            of @ ("nth" | "nth-col" | "nth-row") => {
+                                eco_format!("{of}({})", position(of)?)
+                            }
+                            other => other.into(),
                         };
                         self.warn_not_yet(
                             span,
