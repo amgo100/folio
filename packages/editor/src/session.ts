@@ -1303,6 +1303,9 @@ export class EditorSession {
       await this.endComposition();
       const now = this.texts.get(path);
       if (now === undefined) return false;
+      // A click made before took the caret away: the range is of a selection
+      // that is no more.
+      if (this.focus === null && this.left !== null) return false;
       if (now !== against) {
         let p = 0;
         const max = Math.min(now.length, against.length);

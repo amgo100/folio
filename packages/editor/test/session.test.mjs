@@ -272,6 +272,12 @@ test("a click in the space of content left out takes the caret away", async () =
   assert.equal(session.view().caret, null);
   await session.insertText("x");
   assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  // Nor is a selection replaced that an input method names before the click's turn.
+  await session.select("main.fol", 0, 3);
+  void session.click(0, 50, 70);
+  assert.equal(await session.replaceAgainst("main.fol", "abcdef\nghij\n", 0, 3, "x"), false);
+  assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  assert.equal(session.focus, null);
   // Undo and redo go on where the caret was, and put it back.
   await session.click(0, 10 + 6 * 2, 15);
   await session.insertText("x");
@@ -347,6 +353,15 @@ test("in a table cell with an empty body, a click anywhere is the body's", () =>
   });
   assert.equal(wide.hit(0, 120, 15), 0);
   assert.equal(wide.hit(0, 120, 70), 2);
+  // Tab goes to the end of a cell's text, not to an empty note's box in the margin.
+  const noted = new CaretMap({
+    paths: ["main.fol"],
+    lines: [line(10, 10), line(105, 10), line(305, 10, { cell: [300, 8, 380, 24] })],
+    stops: [stop(0, 10, 5), stop(1, 105, 20), stop(1, 145, 24), stop(2, 305, 35)],
+    segments: [],
+    cells: [{ page: 0, box: [0, 0, 100, 80] }, { page: 0, box: [100, 0, 200, 80] }],
+  });
+  assert.equal(noted.lastIn({ page: 0, file: 0, start: 19, end: 36, grid: 0 }, 0), 2);
 });
 
 test("a composition cancelled after an autosave split it leaves nothing", async () => {
