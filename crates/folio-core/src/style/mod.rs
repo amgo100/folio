@@ -95,7 +95,7 @@ pub use self::state::{
     StateStyles, invisible, is_invisible, repaint, state_style, state_styles,
 };
 pub use self::static_state::shown_styles;
-pub(crate) use self::template::displays_none;
+pub(crate) use self::template::is_shown;
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,

@@ -105,7 +105,7 @@ use crate::model::listed::{self, LIST_VALUE};
 use crate::model::{document, schema};
 use crate::style::{
     Child, ComputedStyle, Languages, NodeName, PropId, Properties, Styled, StyledNode, TextPlace,
-    content_elements, displays_none, languages, styled_children,
+    content_elements, is_shown, languages, styled_children,
 };
 use crate::variants::collect::{Link, Numbered};
 use crate::variants::select::{Measure, Space, WithheldTitle};
@@ -2754,7 +2754,8 @@ impl Walk<'_> {
         if figure && !matches!(element.field("caption"), Some(Value::Content(_))) {
             return;
         }
-        // A marker its part leaves out (D-2050-1).
+        // A marker its part leaves out (D-2050-1): text in a line keeps no
+        // space, so the modes that would keep one leave it out too.
         let owner = match &part {
             None => Some(node),
             Some(part) => node
@@ -2764,7 +2765,7 @@ impl Walk<'_> {
         };
         if owner.is_some_and(|owner| {
             let marker = owner.marker_style();
-            *marker != owner.style && displays_none(marker, self.props)
+            *marker != owner.style && !is_shown(marker, self.props)
         }) {
             return;
         }
@@ -3297,11 +3298,12 @@ pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool 
         }
         _ => false,
     };
-    // Its parts, and theirs: a part is the element's however deep.
-    own || node
-        .children
-        .iter()
-        .any(|child| matches!(child.name, NodeName::Part(_)) && replaces(child, props, display))
+    // Its parts, and theirs: a part is the element's however deep. Its
+    // marker is none of its content.
+    own || node.children.iter().any(|child| {
+        matches!(&child.name, NodeName::Part(name) if name.as_str() != crate::style::MARKER_PART)
+            && replaces(child, props, display)
+    })
 }
 
 /// The text of a reference's supplement (SPEC §4.5), as an outline's

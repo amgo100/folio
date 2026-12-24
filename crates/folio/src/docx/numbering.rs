@@ -711,7 +711,7 @@ fn marked(
             format.numbering = Some(reference);
             // Word's label is written in the look of its paragraph (#2050).
             let set = marks.map_or(paragraph, |lead| &cx.collected.paragraphs[lead]);
-            if marker_styled(cx.props, set, block) {
+            if marker_styled(cx.props, set, &block.style) {
                 cx.omitted.push(folio_ooxml::docx::Omitted {
                     property: "marker".into(),
                     element: block.element.to_string(),
@@ -744,12 +744,12 @@ fn marked(
 }
 
 /// Whether the marker that starts `paragraph` is set in another look than
-/// the text of its element, `block`: a rule for its part `marker` gives it
+/// the text of its element, styled `text`: a rule for its part `marker` gives it
 /// one (SPEC §4.5, D-2050-1), which an Office label does not take.
 pub(crate) fn marker_styled(
     props: &Properties,
     paragraph: &CollectedParagraph,
-    block: &TextBlock,
+    text: &folio_core::style::ComputedStyle,
 ) -> bool {
     const LOOK: [&str; 9] = [
         "font",
@@ -765,7 +765,7 @@ pub(crate) fn marker_styled(
     paragraph.segments.first().is_some_and(|segment| {
         LOOK.iter().any(|name| {
             let property = props.builtin(name);
-            segment.style.value(props, property) != block.style.value(props, property)
+            segment.style.value(props, property) != text.value(props, property)
         })
     })
 }
@@ -1129,6 +1129,14 @@ fn caption_field(
                 cx.numbers.seqs.pop();
                 return Start::default();
             };
+            // The field is written in the look of its paragraph (#2050).
+            if marker_styled(cx.props, paragraph, &paragraph.style) {
+                cx.omitted.push(folio_ooxml::docx::Omitted {
+                    property: "marker".into(),
+                    element: block.element.to_string(),
+                    at: Some(provenance),
+                });
+            }
             let from = at + shown.prefix;
             Start {
                 lead: None,

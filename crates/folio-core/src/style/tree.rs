@@ -1735,7 +1735,6 @@ impl<'a> Walker<'a> {
         // An axis's ticks (SPEC §9.1), what stands for a missing image
         // (§7.2) and an element's marker (§4.5), as their parts.
         let parts: &[&str] = match child {
-            _ if self.marks && self.marked(child, &style) => &[MARKER_PART],
             Child::Element(element) if element.name.namespace.is_none() => {
                 match element.name.name.as_str() {
                     "axis" => &[TICK_PART, MINOR_TICK_PART],
@@ -1745,6 +1744,9 @@ impl<'a> Walker<'a> {
             }
             _ => &[],
         };
+        let marked = self.marks && self.marked(child, &style);
+        let parts = parts.iter().chain(marked.then_some(&MARKER_PART));
+        let parts: Vec<&str> = parts.copied().collect();
         // The marker before a footnote's note, in the note's style.
         let mut note_marker = EcoVec::new();
         if !parts.is_empty() {
@@ -1758,7 +1760,7 @@ impl<'a> Walker<'a> {
                 let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
                 self.scoped_chain.push(view);
             }
-            for &part in parts {
+            for part in parts {
                 children.push(self.virtual_part(part, context, &style, owner));
                 if part == MARKER_PART
                     && let Some(note) = &note

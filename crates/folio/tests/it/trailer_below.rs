@@ -2,6 +2,8 @@
 //! §5.1, D-2054-1, #2054): a paragraph of its own after all the element
 //! holds, styled by the part `trailer`, never alone on a page.
 
+use std::io::{Cursor, Read};
+
 use folio::{BuildKey, Fragment, FragmentItem, GlyphRun, Pages, ReportItem, Target, World};
 use folio_component::Point;
 
@@ -234,4 +236,75 @@ fn an_exams_slide_reports_the_trailer_it_leaves_out() {
     };
     assert_eq!(left_out(Target::Pptx), 1);
     assert_eq!(left_out(Target::Docx), 0);
+}
+
+/// A table shown as a space takes the room of the trailer below it too.
+#[test]
+fn a_hidden_table_keeps_the_room_of_its_trailer() {
+    let main = "Before.\n\n#grid[\n| One | Two |\n| Three | Four |\n]\n\nAfter.\n";
+    let sheet = "grid { trailer: \"END\"; trailer-position: below; }\n";
+    let after = |sheet: &str| lines(&world(main, sheet))[0].last().unwrap().clone();
+    let shown = after(sheet);
+    assert_eq!(shown.0, "After.");
+    assert_eq!(after(&format!("{sheet}grid {{ display: hidden; }}")), shown);
+    assert_eq!(after(&format!("{sheet}grid {{ display: space; }}")), shown);
+    let bare = after("grid { display: hidden; }");
+    assert!(bare.2 < shown.2, "{bare:?}");
+}
+
+/// Layout moves a table placed at the top of the page, so a trailer below
+/// it would stay behind: it is left out, with a warning.
+#[test]
+fn a_table_placed_out_of_the_text_has_no_trailer_below_it() {
+    let main = "Before.\n\n#grid[\n| One | Two |\n]\n\nAfter.\n";
+    let sheet = "grid { placement: top; trailer: \"END\"; trailer-position: below; }";
+    let w = world(main, sheet);
+    let compiled = folio::compile(&w, Target::Pdf, None).unwrap();
+    let messages: Vec<_> = (compiled.diagnostics.iter())
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        ["the trailer below this `grid` is not set, as the `grid` is placed out of the text"]
+    );
+}
+
+/// A placeholder in place of a trailer in a line stays in the line.
+#[test]
+fn a_placeholder_for_a_trailer_stays_in_its_line() {
+    let main = "#exam.question[\n#exam.part(marks: 1)[Find its speed.]\n\nMore.\n]\n";
+    let sheet = "exam.part > trailer { display: placeholder(\"[ ]\"); }";
+    let page = &texts(&world(main, sheet))[0];
+    assert!(
+        page.iter()
+            .any(|l| l.contains("Find its speed.") && l.contains("[ ]")),
+        "{page:?}"
+    );
+}
+
+/// Word's outline lists the heading, not the trailer below it.
+#[test]
+fn a_trailer_below_a_heading_is_no_heading_in_word() {
+    let sheet = "heading { trailer: \"(10 minutes)\"; trailer-position: below; }";
+    let w = world("= Forces\n\nText.\n", sheet);
+    let compiled = folio::compile(&w, Target::Docx, None).unwrap();
+    let parts = parts(&compiled.output.unwrap());
+    let document = &parts.iter().find(|p| p.0 == "word/document.xml").unwrap().1;
+    let headings = document.matches("w:pStyle w:val=\"Heading").count();
+    assert_eq!(headings, 1, "{document}");
+    assert!(document.contains("(10 minutes)"));
+}
+
+/// The XML parts of an Office file, by name.
+fn parts(bytes: &[u8]) -> Vec<(String, String)> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut out = Vec::new();
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let mut text = String::new();
+        if file.read_to_string(&mut text).is_ok() {
+            out.push((file.name().unwrap().into_owned(), text));
+        }
+    }
+    out
 }

@@ -1,6 +1,8 @@
 //! The part `marker` (SPEC §4.5, D-2050-1, #2050): the number, bullet or
 //! word that starts an element, styled by itself.
 
+use std::io::{Cursor, Read};
+
 use folio::{BuildKey, Fragment, FragmentItem, GlyphRun, ReportItem, Severity, Target, World};
 use folio_component::{Paint, Point};
 
@@ -255,4 +257,81 @@ fn office_labels_report_the_look_they_leave_out() {
     let main = "- One\n- Two\n";
     assert_eq!(left_out(&world(main, look), Target::Docx), entry);
     assert_eq!(left_out(&world(main, ""), Target::Docx), []);
+}
+
+/// Every mode that shows no marker leaves it out, and the element stays
+/// one that references link to.
+#[test]
+fn a_hidden_number_is_left_out_and_its_element_is_not() {
+    for mode in ["hidden", "space", "placeholder(\"x\")"] {
+        let sheet =
+            format!("heading {{ numbering: \"1\"; }}\nheading > marker {{ display: {mode}; }}");
+        let w = world("= Forces <f>\n\nSee @f.\n", &sheet);
+        assert_eq!(diagnostics(&w), Vec::<String>::new());
+        let styled = runs(&w);
+        assert_eq!(styled[0].0.text.trim(), "Forces", "{mode}");
+        let resolution = folio::resolve(&w, Target::Pdf, None).unwrap().unwrap();
+        assert!(
+            resolution.labels.iter().all(|label| !label.replaced),
+            "{mode}"
+        );
+    }
+}
+
+/// A rule for markers takes no part of another kind away.
+#[test]
+fn a_missing_image_with_a_marker_keeps_its_placeholder() {
+    let box_of = |sheet: &str| {
+        let w = world("#image(\"none.png\", alt: \"A\")\n", sheet);
+        let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+        format!("{:?}", pages.pages[0].fragment)
+    };
+    let sheet = "image { marker: \"•\"; }\nimage > placeholder { background: #00ff00; }\n";
+    let ruled = format!("{sheet}list-item > marker {{ color: #0000ff; }}");
+    assert_eq!(box_of(sheet), box_of(&ruled));
+}
+
+/// On a step that restyles its heading, a number keeps its own look in
+/// PowerPoint as in the PDF.
+#[test]
+fn a_step_keeps_a_numbers_look_in_powerpoint() {
+    let main = "#slide[\n= Forces\n\n#pause\n\nMore.\n]\n";
+    let sheet = "doc { presentation: deck; }\nheading { numbering: \"1\"; }\n\
+                 heading > marker { color: #0000fe; }\nheading:step(2) { color: #fe0000; }\n";
+    let compiled = folio::compile(&world(main, sheet), Target::Pptx, None).unwrap();
+    let parts = parts(&compiled.output.unwrap());
+    let slides: String = (parts.iter())
+        .filter(|p| p.0.starts_with("ppt/slides/slide"))
+        .map(|p| p.1.as_str())
+        .collect();
+    let runs: Vec<_> = slides
+        .split("<a:r>")
+        .filter(|r| r.contains("<a:t>1"))
+        .collect();
+    assert!(!runs.is_empty(), "{slides}");
+    assert!(runs.iter().all(|r| r.contains("0000FE")), "{runs:#?}");
+    assert!(slides.contains("FE0000"));
+}
+
+/// A figure's number is a field in Word, in the look of its caption: the
+/// export report says that the marker's is left out.
+#[test]
+fn a_captions_field_reports_the_look_it_leaves_out() {
+    let sheet = "figure { numbering: \"1\"; }\nfigure marker { color: #0000ff; }";
+    let left = left_out(&world("#figure[Body][The set-up]\n", sheet), Target::Docx);
+    assert_eq!(left, [("marker".to_owned(), "figure".to_owned(), 1)]);
+}
+
+/// The XML parts of an Office file, by name.
+fn parts(bytes: &[u8]) -> Vec<(String, String)> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut out = Vec::new();
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let mut text = String::new();
+        if file.read_to_string(&mut text).is_ok() {
+            out.push((file.name().unwrap().into_owned(), text));
+        }
+    }
+    out
 }

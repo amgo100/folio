@@ -787,7 +787,7 @@ impl<'a> StylesAt<'a> {
 
 /// The place of a part below its element: its name after those of the parts
 /// it is in, `above`, as in `caption/marker`. `None` for an element.
-fn part_path(node: &StyledNode, above: &str) -> Option<EcoString> {
+pub fn part_path(node: &StyledNode, above: &str) -> Option<EcoString> {
     match &node.name {
         NodeName::Part(name) if above.is_empty() => Some(name.as_str().into()),
         NodeName::Part(name) => Some(eco_format!("{above}/{name}")),

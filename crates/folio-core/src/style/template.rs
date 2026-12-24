@@ -3013,7 +3013,7 @@ pub(super) trait Restyle {
 }
 
 /// Whether a style computes `display: none`.
-pub(crate) fn displays_none(style: &ComputedStyle, props: &Properties) -> bool {
+pub(super) fn displays_none(style: &ComputedStyle, props: &Properties) -> bool {
     match style.value(props, props.builtin("display")) {
         Some(folio_component::Value::None) => true,
         Some(folio_component::Value::Keyword(k)) => k.as_str() == "none",
@@ -3054,6 +3054,12 @@ fn mode(style: &ComputedStyle, props: &Properties) -> Mode {
         Some(V::Keyword(k)) if k.as_str() == "space" => Mode::Space(SpaceKind::Sized),
         _ => Mode::Shown,
     }
+}
+
+/// Whether a style's display mode shows what it styles, which `none`,
+/// `hidden`, `space` and a placeholder do not.
+pub(crate) fn is_shown(style: &ComputedStyle, props: &Properties) -> bool {
+    matches!(mode(style, props), Mode::Shown)
 }
 
 /// Whether a piece holds nothing: a block, other than a rule or a space,
@@ -3905,7 +3911,12 @@ impl<R: Restyle> Expander<'_, '_, R> {
             return EcoVec::new();
         }
         EcoVec::from([Piece::Block(Block {
-            kind: BlockKind::Trailer,
+            // One in a line stays in it, with its placeholder.
+            kind: if below {
+                BlockKind::Trailer
+            } else {
+                BlockKind::Box
+            },
             style,
             children,
             space,

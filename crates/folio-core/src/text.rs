@@ -882,6 +882,7 @@ fn collector<'a>(
         points: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
         run_ins: Vec::new(),
+        trailer_measured: None,
         animations: &styled.frames,
         states: None,
         in_state: false,
@@ -1076,6 +1077,9 @@ struct Collector<'a> {
     /// The run-in elements whose blocks are collected, waiting for the
     /// paragraph that follows them, whose text they start (SPEC §7.2).
     run_ins: Vec<(Element, StyledNode)>,
+    /// The trailer below the table or display just measured
+    /// ([`Self::trailer_after`]).
+    trailer_measured: Option<TextBlock>,
 }
 
 /// The block of a trailer set below its element's content
@@ -1434,10 +1438,13 @@ impl Collector<'_> {
         self.owner = owner;
         self.close();
         if after {
-            self.trailer_unplaced(element, node);
+            self.trailer_after(element, node);
         }
         if let Some(space) = space {
             self.space(space, element);
+            if let Some(trailer) = self.trailer_measured.take() {
+                self.trailer_space(space, trailer);
+            }
         }
     }
 
@@ -2457,6 +2464,66 @@ impl Collector<'_> {
             return;
         }
         self.set_trailer(None, element, node, &trailer);
+    }
+
+    /// Sets the trailer below a table or a display, whose block is closed,
+    /// as a block after it. Below one that layout moves out of the text it
+    /// would stay behind, so it is left out with a warning; and below one
+    /// that is only measured, it is measured on its own
+    /// ([`Self::trailer_space`]).
+    fn trailer_after(&mut self, element: &Element, node: &StyledNode) {
+        if self.measuring == Some(element.location) && self.blocks.is_empty() {
+            let content = self.root.take();
+            self.trailer_unplaced(element, node);
+            self.trailer_measured = self.root.take();
+            self.root = content;
+            return;
+        }
+        let role = self.role(element, &node.style);
+        let moved = matches!(role, LayoutRole::Float | LayoutRole::Margin)
+            && !(self.in_table_cell() || self.in_float());
+        if moved || self.blocks.is_empty() {
+            self.report_once(
+                eco_format!("trailer-moved:{:?}", element.location),
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "the trailer below this `{}` is not set, as the `{}` is placed out of \
+                         the text",
+                        element.name,
+                        element.name
+                    ),
+                )
+                .with_hint("put it in a `figure`, and place the figure and set its trailer"),
+            );
+            return;
+        }
+        self.trailer_unplaced(element, node);
+    }
+
+    /// Keeps the space of the trailer below a table or a display that the
+    /// variant shows as `space`, measured in `trailer`: an empty block
+    /// after its element's, as the trailer stands where it is shown.
+    fn trailer_space(&mut self, space: &Space, trailer: TextBlock) {
+        let block = TextBlock {
+            children: EcoVec::new(),
+            ..trailer.clone()
+        };
+        match self.blocks.last_mut() {
+            Some(parent) => parent.children.push(TextFlow::Block(block)),
+            // Only a whole document is in no block, and it is no table.
+            None => return,
+        }
+        self.measured.push(TextSpace {
+            location: trailer.location,
+            part: trailer.part.clone(),
+            kind: match space.kind {
+                // Its lines are its element's, not its own.
+                SpaceKind::Sized => SpaceKind::Hidden,
+                kind => kind,
+            },
+            measure: Some(trailer),
+        });
     }
 
     /// Whether pieces of a trailer of `element` show text.
