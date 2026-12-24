@@ -85,11 +85,6 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// does not unless the container asks, as its notes go to the foot of
     /// the page (SPEC §3.3, §7.8).
     pub(in crate::layout) places_notes: bool,
-    /// Whether the last line of its flow leaves for the next region with its
-    /// note rather than start a note that finds no room for all of it: in
-    /// a layout container laid out alone, whose notes have no page after it
-    /// to go on in (D-2003-1).
-    pub(in crate::layout) whole_notes: bool,
     /// Whether it is a region of a layout container's child flow.
     pub(in crate::layout) in_container: bool,
     /// Whether that container stands in a note, whose lines the page that
@@ -1001,7 +996,6 @@ impl<'a> Run<'a> {
                 must,
                 resume,
                 true,
-                false,
                 first,
                 page.limits,
                 grid,
@@ -1064,7 +1058,6 @@ impl<'a> Run<'a> {
             note: false,
             sought: None,
             places_notes: true,
-            whole_notes: false,
             in_container: false,
             in_note: false,
             outer_right: self.page.outer_right,
@@ -2701,8 +2694,11 @@ pub(super) fn break_page<'a>(
             });
         // The flow's last line, but not a whole container, leaves for the
         // next region with its note where a region as tall holds both,
-        // unless that parts what is kept together (D-2003-1).
-        let moves_on = run.page.whole_notes
+        // unless that parts what is kept together (D-2003-1): in a region of
+        // a layout container that holds its own notes, as what of them finds
+        // no room there is left out (D-2012-1).
+        let moves_on = run.page.in_container
+            && run.page.places_notes
             && placed.split
             && (last || stop)
             && run.leaves[k].container.is_none()

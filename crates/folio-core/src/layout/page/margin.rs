@@ -521,7 +521,6 @@ pub(super) fn lay(
             _ => None,
         },
         places_notes: true,
-        whole_notes: false,
         in_container: false,
         in_note: false,
         outer_right: true,
