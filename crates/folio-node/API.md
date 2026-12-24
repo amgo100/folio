@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.57
+## 0.2.58
 
 Shows every page of a slide longer than its page (SPEC §11.4, D-2044-1,
 #2044). A place in a deck is a slide, a step and `part`, the page of the
@@ -43,6 +43,16 @@ step than the one shown is `hidden` in both states, though its values
 still reach what binds them. Breaks nothing in a deck whose slides fit
 their pages; a host that draws `lists[0]` shows a longer slide's first page
 at each of its places until it reads `part`.
+
+## 0.2.56
+
+A build's caret map (`Pages.caret`, `caretPages`, `Typing`'s) gives `places`,
+where each table cell its pages show is written, `{ page, file, start, end,
+grid }`: the bytes between its pipes or in the brackets of its `#cell[..]`,
+and where the call of its grid starts, with which `@folio/editor` moves the
+caret from cell to cell by Tab. `insertText` takes a space at the end of a
+cell, an item, a heading or a paragraph before a blank line, and text after
+it, which it refused (SPEC §12.4, #2040). Breaks nothing.
 
 ## 0.2.55
 

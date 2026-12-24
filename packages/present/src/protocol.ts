@@ -17,7 +17,7 @@
 export interface Place {
   slide: number;
   step: number;
-  /** The page of the step; absent from a core before host API 0.2.57, which shows the first. */
+  /** The page of the step; absent from a core before host API 0.2.58, which shows the first. */
   part?: number;
 }
 
