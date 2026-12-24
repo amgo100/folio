@@ -3132,7 +3132,51 @@ fn note_cells(leaves: &[Placed], body: Abs, caches: Caches<'_>, out: &mut Report
             for cell in &piece.band.cells {
                 note_flow(&cell.flow, body, body, piece.repeat, caches, out);
             }
+            if piece.repeat {
+                // The tables in it, on a page or in a column that may be
+                // narrower than the one before.
+                let mut again = Reports::default();
+                for item in piece.band.cells.iter().flat_map(|c| &c.flow.items) {
+                    if let Leaf::Band(inner) = &item.leaf {
+                        super::overfull_grids(inner, &mut again);
+                    }
+                }
+                let again = again.overfull.into_iter();
+                out.overfull.extend(again.map(|table| Overfull {
+                    continues: true,
+                    ..table
+                }));
+            }
         }
+    }
+}
+
+/// Gives `out` the table whose row `run`, the lines of a note, starts with
+/// the rest of, where the row, which keeps the width it started at, is wider
+/// than the table is there (D-1988-1).
+fn torn_row(run: &Run<'_>, leaves: &[Placed], out: &mut Reports) {
+    let rest = leaves.iter().find_map(|leaf| {
+        let piece = leaf.piece.as_ref()?;
+        (!piece.repeat).then_some((leaf.item, piece))
+    });
+    let Some((item, piece)) = rest.filter(|(_, piece)| !piece.starts()) else {
+        return;
+    };
+    let band = &piece.band;
+    let (Some(block), _) = run.placed(item, Reach::default()) else {
+        return;
+    };
+    let cells = band.cells.iter().filter_map(|cell| {
+        let (cell, _) = cell.flow.items.first()?.stack.first()?;
+        Some(cell.x + cell.width - band.x)
+    });
+    let by = cells.fold(Abs::zero(), Abs::max) - block.content().1;
+    if by.to_pt() > EPSILON {
+        out.overfull.push(Overfull {
+            span: band.span,
+            by,
+            continues: true,
+        });
     }
 }
 
@@ -3840,6 +3884,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         if !run.note.blank {
             let leaves = &run.run.leaves[..count];
             let mut of_note = Reports::default();
+            torn_row(&run.run, leaves, &mut of_note);
             overfull_leaves(leaves, true, &mut of_note);
             note_cells(leaves, run.note.body, page.caches, &mut of_note);
             of_note.name(run.note.location);

@@ -633,6 +633,46 @@ fn a_table_that_goes_on_is_reported_overfull_where_the_page_is_narrower() {
     assert_eq!(count(&(on("broad", &table(100)) + &landing("slim"))), 1);
 }
 
+/// The rest of a row keeps the width it started at, and is reported where
+/// the page it goes on to is too narrow for it.
+#[test]
+fn the_rest_of_a_row_is_reported_where_the_page_is_narrower() {
+    let style = format!("{MASTERS}grid {{ row-breakable: true; }}\n");
+    let count = |from, to, tracks: &str, words: usize, after: &str| {
+        let text = "words of a long cell ".repeat(words);
+        let table = format!("#grid(column-tracks: ({tracks},))[\n#cell[{text}]\n{after}]");
+        let text = on(from, &format!("Text#footnote[Note.\n\n{table}\n\n] here."));
+        overfull(&world(&style, &(text + &on(to, "Landing."))))
+    };
+    assert_eq!(count("broad", "slim", "105mm", 180, ""), 1);
+    // Over several pages as narrow, once.
+    assert_eq!(count("broad", "slim", "105mm", 600, ""), 1);
+    assert_eq!(count("broad", "slim", "1fr", 180, ""), 1);
+    // The rows after it are as wide, and part of the same report.
+    assert_eq!(count("broad", "slim", "105mm", 180, "| x |\n"), 1);
+    assert_eq!(count("broad", "slim", "60mm", 400, ""), 0);
+    assert_eq!(count("broad", "broad", "105mm", 180, ""), 0);
+    assert_eq!(count("slim", "broad", "1fr", 180, ""), 0);
+}
+
+/// A table in a header is reported where the header is set again on a page
+/// too narrow for it.
+#[test]
+fn a_table_in_a_header_set_again_is_reported() {
+    let count = |from, to, width: u32| {
+        let inner = format!("#grid(column-tracks: ({width}mm,))[\n| x |\n]");
+        let rows = "| x |\n".repeat(90);
+        let table =
+            format!("#grid(column-tracks: (100%,), header-rows: 1)[\n#cell[{inner}]\n{rows}]");
+        let text = on(from, &format!("Text#footnote[Note.\n\n{table}\n\n] here."));
+        overfull(&world(MASTERS, &(text + &on(to, "Landing."))))
+    };
+    assert_eq!(count("broad", "slim", 105), 1);
+    assert_eq!(count("broad", "slim", 60), 0);
+    assert_eq!(count("broad", "broad", 105), 0);
+    assert_eq!(count("slim", "slim", 105), 1);
+}
+
 /// The lines of the cells of a footnote's table are reported at the width
 /// of the page or column that sets them.
 #[test]
