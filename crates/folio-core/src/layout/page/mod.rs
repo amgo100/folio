@@ -3921,6 +3921,7 @@ fn build_pages(
             note: false,
             sought: None,
             places_notes: true,
+            whole_notes: false,
             in_container: false,
             in_note: false,
             outer_right: !page_master.inner_right,
