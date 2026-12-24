@@ -1485,26 +1485,18 @@ impl FrameEdges {
             true => borders.in_cell(),
             false => borders,
         };
+        // What the text of an exact line stands lower comes off the space
+        // above it first, then off the padding.
+        let up = (-self.raised).max(0).unsigned_abs();
+        let more = (self.above.saturating_add_signed(self.raised.max(0))).saturating_sub(up);
+        let rest = up.saturating_sub(self.above);
+        let top = widened(borders.top, fill, more, most).0;
+        let top = top.map(|side| FrameSide {
+            space: ((side.space * 20).saturating_sub(rest) + 10) / 20,
+            ..side
+        });
         let whole = ParagraphBorders {
-            top: match self.raised < 0 {
-                true => borders.top.map(|side| {
-                    let space = side.space * 20 + self.above;
-                    let space = space.saturating_add_signed(self.raised);
-                    FrameSide {
-                        space: ((space + 10) / 20).min(most),
-                        ..side
-                    }
-                }),
-                false => {
-                    widened(
-                        borders.top,
-                        fill,
-                        self.above + self.raised.unsigned_abs(),
-                        most,
-                    )
-                    .0
-                }
-            },
+            top,
             bottom: bottom.map(|side| FrameSide {
                 space: side
                     .space
@@ -1550,8 +1542,11 @@ impl FrameEdges {
         let most = frame.borders.most_space();
         let room = most.saturating_sub(around.top.map_or(0, |side| side.space));
         let top = points(half.0.max(0).unsigned_abs()).min(room);
+        // As much as there is above the text.
+        let given = around.top.map_or(0, |side| side.space * 20);
+        let up = half.0.min(0).unsigned_abs().min(given);
         let raised = match half.0 < 0 {
-            true => half.0,
+            true => -(up as i32),
             false => top as i32 * 20,
         };
         if half.1 < 0 {
@@ -1559,7 +1554,7 @@ impl FrameEdges {
             // As far down as the first of exact lines, so that the two
             // round to a frame as high as Folio's.
             let foot = match half.0 < 0 {
-                true => half.1.unsigned_abs(),
+                true => half.1.unsigned_abs().min(up),
                 false => points(half.1.unsigned_abs()) * 20,
             };
             (self.raised, self.lowered) = (raised, -(foot.min(room) as i32));

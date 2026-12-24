@@ -371,32 +371,73 @@ fn word_sets_exact_lines_in_boxes() {
     assert_eq!(word_line(&file, "After.").1, "atLeast");
 }
 
+/// The space inside a card's frame at its top and foot, in points, 0 where
+/// it has no side there.
+#[track_caller]
+fn frame_spaces(style: &str, body: &str) -> [u32; 2] {
+    let file = word(style, body);
+    let styles = &file[1];
+    ["top", "bottom"].map(|side| {
+        let (_, rest) = styles.split_once(&format!("<w:{side} ")).unwrap();
+        let side = &rest[..rest.find("/>").unwrap()];
+        let space = side.split_once("w:space=\"").map(|(_, space)| space);
+        space.map_or(0, |s| s[..s.find('"').unwrap()].parse().unwrap())
+    })
+}
+
 /// Word sets the text of an exact line four fifths down it, which is lower
 /// than Folio does: a frame has that much less above its text and more below
 /// it, and is as high as the PDF's.
 #[test]
 fn exact_lines_leave_a_frame_as_high() {
-    let spaces = |value: &str| -> [u32; 2] {
+    let spaces = |value: &str, padding: &str| {
         let style = format!(
-            "doc {{ leading: 8pt; line-height: {value}; }}\ncard {{ padding: 8pt; \
+            "doc {{ leading: 8pt; line-height: {value}; }}\ncard {{ padding: {padding}; \
              border: 1pt solid #000000; background: #eeeeee; }}\n"
         );
-        let file = word(&style, "#card[Framed]\n");
-        let styles = &file[1];
-        ["top", "bottom"].map(|side| {
-            let (_, rest) = styles.split_once(&format!("<w:{side} ")).unwrap();
-            let (_, space) = rest.split_once("w:space=\"").unwrap();
-            space[..space.find('"').unwrap()].parse().unwrap()
-        })
+        frame_spaces(&style, "#card[Framed]\n")
     };
     // 8 pt of padding on each side.
     for value in ["1", "1.2", "1.5", "2"] {
-        let [top, bottom] = spaces(value);
+        let [top, bottom] = spaces(value, "8pt");
         assert_eq!(top + bottom, 16, "{value}: {top}, {bottom}");
         assert!(top <= bottom, "{value}: {top}, {bottom}");
     }
-    let [top, bottom] = spaces("2");
+    let [top, bottom] = spaces("2", "8pt");
     assert!(bottom - top >= 6, "{top}, {bottom}");
+    // No more below than comes off above.
+    assert_eq!(spaces("2", "0pt"), [0, 0]);
+    assert_eq!(spaces("2", "2pt"), [0, 4]);
+}
+
+/// A fill whose own padding is too small for a side keeps the space of the
+/// paragraphs in it.
+#[test]
+fn exact_lines_keep_the_space_in_a_fill() {
+    let style = "doc { leading: 8pt; line-height: 2; }\n\
+                 card { padding: 0.5pt; background: #eeeeee; }\n\
+                 card paragraph { space-before: 12pt; space-after: 12pt; }\n";
+    let [top, bottom] = frame_spaces(style, "#card[Framed\n\nAgain]\n");
+    assert!(top >= 6, "{top}, {bottom}");
+    assert!((24..=26).contains(&(top + bottom)), "{top}, {bottom}");
+}
+
+/// A page's number larger than its footer is not cut off.
+#[test]
+fn a_larger_page_number_grows_its_footer() {
+    let names = ["word/footer1.xml", "word/styles.xml"];
+    let style = |size: &str| {
+        format!(
+            "doc {{ line-height: 1.1; }}\n\
+             page footer end {{ content: page-number(); font-size: {size}; }}\n"
+        )
+    };
+    for (size, rule) in [("30pt", "atLeast"), ("10pt", "exact")] {
+        let [footer, styles] = parts(Target::Docx, &style(size), "Text.\n", names);
+        let at = footer.find("PAGE").unwrap();
+        let text = &footer[at..at + 4];
+        assert_eq!(word_line(&[footer.clone(), styles], text).1, rule, "{size}");
+    }
 }
 
 /// The lines of the paragraph with `text` on the first slide, as a share of
