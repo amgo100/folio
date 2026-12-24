@@ -16,7 +16,8 @@ import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, 
 import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, unmapOffset, utf16At,
+  applyReplacements, byteAt, byteLength, difference, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, unmapOffset,
+  utf16At,
 } from "./text.ts";
 
 /**
@@ -51,6 +52,12 @@ export interface Composition {
   revision: number | null;
   /** Whether it is in a table's pipe row, which holds text of one line. */
   row: boolean;
+  /**
+   * How far from `start` the caret stood: the core puts a letter composed
+   * right beside bold or italic text inside it, past its delimiter, and
+   * the text committed is typed where the caret stood.
+   */
+  aside: number;
 }
 
 /** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
@@ -1328,7 +1335,12 @@ export class EditorSession {
     // The caret goes where the selection started.
     this.focus = { path: range.path, offset: range.start };
     this.anchor = { path: range.path, offset: range.end };
-    await this.transact(label, [{ op: "editSource", range: { start: range.start, end: range.end }, text: "" }], group);
+    try {
+      await this.transact(label, [{ op: "replaceText", range: { start: range.start, end: range.end }, text: "" }], group);
+    } catch (error) {
+      if (refusesText(error)) return "refused";
+      throw error;
+    }
     this.anchor = { ...this.focus! };
     return "deleted";
   }
@@ -1445,7 +1457,7 @@ export class EditorSession {
     }
     // A selection that holds markup is not deleted: the text goes in at the caret.
     const range = this.range();
-    const removed = range ? sliceBytes(this.texts.get(range.path) ?? "", range.start, range.end) : "";
+    const whole = range ? this.texts.get(range.path) ?? "" : "";
     const deleted = await this.deleteSelection(group, label);
     let at = this.focus.offset;
     if (deleted === "refused") this.anchor = { ...this.focus };
@@ -1479,10 +1491,14 @@ export class EditorSession {
       // selection deleted for it is written back where it was, if nothing
       // typed went in before the refusal.
       if (deleted === "deleted" && this.focus.offset === at) {
-        this.apply(await this.core.transact(this.focus.path, label,
-          [{ op: "editSource", range: { start: at, end: at }, text: removed }], group));
-        this.focus = { path: this.focus.path, offset: at };
-        this.anchor = { path: this.focus.path, offset: at + byteLength(removed) };
+        // The markup beside it may have been written otherwise, so all that
+        // changed goes back.
+        const { path } = this.focus;
+        const back = difference(this.texts.get(path) ?? "", whole);
+        this.apply(await this.core.transact(path, label,
+          [{ op: "editSource", range: { start: back.start, end: back.end }, text: back.text }], group));
+        this.focus = { path, offset: range!.start };
+        this.anchor = { path, offset: range!.end };
       }
       this.typing = null;
       throw written && refusesText(error) ? new Partly(REFUSALS.part) : error;
@@ -1866,7 +1882,7 @@ export class EditorSession {
    * where there is nothing to delete.
    */
   private deleteBy(forward: boolean): Promise<boolean> {
-    return this.told("delete", async () => {
+    return this.told("delete", () => this.taken(async () => {
       if (!this.focus) return true;
       await this.endComposition();
       this.typing = null;
@@ -1893,7 +1909,7 @@ export class EditorSession {
           && (await this.pipeRowAt(path, start) || await this.pipeRowAt(path, end))) return false;
         this.focus = { path, offset: start };
         this.anchor = { ...this.focus };
-        await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
+        await this.transact(LABELS.delete, [{ op: "replaceText", range: { start, end }, text: "" }], this.nextGroup());
         return true;
       }
       // From the caret's own stop to the neighbouring stop at another
@@ -1942,9 +1958,9 @@ export class EditorSession {
       }
       this.focus = { path, offset: start };
       this.anchor = { ...this.focus };
-      await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
+      await this.transact(LABELS.delete, [{ op: "replaceText", range: { start, end }, text: "" }], this.nextGroup());
       return true;
-    });
+    }));
   }
 
   /** Undoes the last step of the caret's file. */
@@ -2040,7 +2056,7 @@ export class EditorSession {
       if (await this.deleteSelection(this.nextGroup()) === "refused") this.anchor = { ...this.focus };
       const row = await this.inPipeRow();
       const { path, offset } = this.focus;
-      this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false, revision: null, row };
+      this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false, revision: null, row, aside: 0 };
       this.emit({ kind: "selection" });
     }).then(() => undefined);
   }
@@ -2055,12 +2071,29 @@ export class EditorSession {
       const { start, end } = comp;
       this.focus = { path: comp.path, offset: end };
       this.anchor = { ...this.focus };
-      const event = await this.core.transact(comp.path, LABELS.type,
-        [{ op: "editSource", range: { start, end }, text }], comp.group);
+      const write = async (op: Op) => this.core.transact(comp.path, LABELS.type, [op], comp.group);
+      // The first text goes in as typed text does, so that a letter beside
+      // bold text does not undo it; where the core takes none, as it is.
+      let typed: EditEvent | null = null;
+      const at = start + comp.aside;
+      if (start === end && text !== "") {
+        typed = await write({ op: "insertText", at, text }).catch((error) => {
+          if (refusesText(error)) return null;
+          throw error;
+        });
+      }
+      const event = typed ?? await write({ op: "editSource", range: { start, end }, text });
       comp.made = true;
       this.apply(event);
       comp.revision = event.state.revision;
-      comp.end = start + byteLength(text);
+      if (typed) {
+        // An escape before it may be a change of its own.
+        const put = typed.changes.at(-1)!.at(-1)!;
+        const stood = typed.changes.slice(0, -1).reduce((o, change) => mapOffset(o, change, "before"), at);
+        comp.aside = stood - put.start;
+        comp.start = put.start;
+        comp.end = put.start + byteLength(put.text);
+      } else comp.end = start + byteLength(text);
       this.focus = { path: comp.path, offset: comp.end };
       this.anchor = { ...this.focus };
       this.emit({ kind: "selection" });
@@ -2098,11 +2131,14 @@ export class EditorSession {
     // The provisional text goes, and the committed text is typed in its
     // place, a line break splitting the block, in the composition's group.
     const [head = "", ...rest] = text.split(/\r\n|\r|\n/u);
-    const first = rest.length > 0 ? this.lineBefore(head, comp.path, comp.end) : head;
+    // Where the caret stood: `at` without the provisional text, `caret` with it.
+    const at = comp.start + comp.aside;
+    const caret = comp.aside < 0 ? at : comp.end + comp.aside;
+    const first = rest.length > 0 ? this.lineBefore(head, comp.path, caret) : head;
     const ops: Op[] = [];
     if (comp.end > comp.start) ops.push({ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" });
-    if (first !== "") ops.push({ op: "insertText", at: comp.start, text: first });
-    this.focus = { path: comp.path, offset: comp.end };
+    if (first !== "") ops.push({ op: "insertText", at, text: first });
+    this.focus = { path: comp.path, offset: caret };
     this.anchor = { ...this.focus };
     let event: EditEvent | null = null;
     if (ops.length > 0) {
@@ -2116,7 +2152,7 @@ export class EditorSession {
             [{ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" }], comp.group));
         }
         // The caret is drawn elsewhere, where text can go: typed there.
-        this.focus = { path: comp.path, offset: comp.start };
+        this.focus = { path: comp.path, offset: at };
         this.anchor = { ...this.focus };
         if (text === "" || !refusesText(error) || !(await this.toDrawn())) throw error;
         await this.typeText(text, LABELS.type);
@@ -2156,7 +2192,7 @@ export class EditorSession {
         // Closed whether or not the core took it back.
         this.composition = null;
       }
-      this.focus = { path: comp.path, offset: comp.start };
+      this.focus = { path: comp.path, offset: comp.start + comp.aside };
       this.anchor = { ...this.focus };
       this.emit({ kind: "selection" });
     }).then(() => undefined);

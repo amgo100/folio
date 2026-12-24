@@ -137,7 +137,7 @@ class FakeEditor {
     let text = FakeEditor.buffers.get(path);
     const changes = [];
     for (const op of ops) {
-      const [start, end] = op.op === "editSource" ? [op.range.start, op.range.end] : [op.at, op.at];
+      const [start, end] = op.range ? [op.range.start, op.range.end] : [op.at, op.at];
       text = text.slice(0, start) + op.text + text.slice(end);
       changes.push({ start, end, text: op.text });
     }

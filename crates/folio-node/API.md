@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.61
+
+`Editor.transact` takes `{ op: "replaceText", range, text }`: plain text over
+a range of text, or none to delete it, with the markup beside it kept what it
+is. Without the space, `*bold* word` becomes `#strong[bold]word`; with
+`editSource` the bold text ended nowhere (SPEC §12.4, D-2083-1, #2083). An
+edit that would add a syntax error is refused. `correction()` answers one
+such operation. The other operations keep the markup beside them too. Breaks
+nothing.
+
 ## 0.2.60
 
 A project may list a package's optional stylesheets in `styles`, and a

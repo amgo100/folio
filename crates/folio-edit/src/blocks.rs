@@ -137,7 +137,7 @@ impl Transaction<'_> {
         }
         edits.delete(removed);
         edits.insert(place, inserted);
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 }
 

@@ -8,10 +8,13 @@ use folio_component::{
     BODY, Body, ElementSchema, FieldType, LAYOUT_HINTS, UNIVERSAL_FIELDS, is_ident,
 };
 use folio_syntax::fmt::Edits;
-use folio_syntax::{LinkedNode, NodeId, Side, Source, SyntaxKind, SyntaxNode, parse_code};
+use folio_syntax::{
+    LinkedNode, NodeId, Side, Source, SyntaxKind, SyntaxNode, is_in_word, parse_code,
+};
 
 use crate::EditError;
 use crate::buffer::Buffer;
+use crate::mend::mend;
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
 
@@ -100,7 +103,65 @@ impl<'a> Transaction<'a> {
                 self.revert();
             }
         }
+        // Beside a `*` or `_` that is a character of a word (`a*b`), other
+        // text would make it a delimiter: it is escaped first.
+        if let Some(character) = literal_delimiter(self.buffer.source.root(), at) {
+            let mut edits = Edits::new();
+            edits.insert(character, "\\");
+            self.edit(edits)?;
+            let place = at + usize::from(character < at);
+            return self.insert_text(place, text).map_err(|_| {
+                self.revert();
+                EditError::NotInMarkup(at)
+            });
+        }
         Err(EditError::NotInMarkup(at))
+    }
+
+    /// Replaces a range of text with plain text, as typing over it, deleting
+    /// it (with no text) or correcting its spelling does on the page. Text
+    /// goes in as [`insert_text`](Self::insert_text) writes it, and the
+    /// markup beside the range stays what it is: with the space deleted,
+    /// `*bold* word` becomes `#strong[bold]word`, since a `*` inside a word
+    /// is a character (SPEC §12.4, D-2083-1).
+    ///
+    /// Text is deleted from code and strings too, where they are shown as
+    /// written, but goes only into markup. Fails with
+    /// [`EditError::Unbalanced`] where the file would have more syntax
+    /// errors than before.
+    pub fn replace_text(&mut self, range: Range<usize>, text: &str) -> Result<(), EditError> {
+        check_range(self.text(), &range)?;
+        if text.contains(['\n', '\r']) {
+            return Err(EditError::LineBreakInText);
+        }
+        if range.is_empty() {
+            return self.insert_text(range.start, text);
+        }
+        if !text.is_empty() {
+            // In one patch where only text changes.
+            let before = signature(self.text(), self.buffer.source.root(), range.clone());
+            for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
+                let escaped = level.escape(text);
+                let mut edits = Edits::new();
+                edits.replace(range.clone(), escaped.as_str());
+                self.edit(edits)?;
+                let gap = range.start..range.start + escaped.len();
+                let root = self.buffer.source.root();
+                if signature(self.text(), root, gap.clone()) == before && typed_text(root, gap) {
+                    return Ok(());
+                }
+                self.revert();
+            }
+        }
+        let start = range.start;
+        let mut edits = Edits::new();
+        edits.delete(range);
+        let made = self.edit_checked(edits)?;
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.insert_text(moved(&made, start), text)
+            .inspect_err(|_| self.revert())
     }
 
     /// Splits the block at a byte offset in markup: a list or enum item
@@ -133,7 +194,7 @@ impl<'a> Transaction<'a> {
         };
         let mut edits = Edits::new();
         edits.replace(start..end, insert);
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 
     /// Inserts a call of an element at a byte offset in markup, as the
@@ -311,7 +372,7 @@ impl<'a> Transaction<'a> {
         } else {
             edits.insert(info.args_start, eco_format!("({field}: {value})"));
         }
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 
     /// Removes a field from a call, with its comma; a call left with no
@@ -345,7 +406,7 @@ impl<'a> Transaction<'a> {
         };
         let mut edits = Edits::new();
         edits.delete(range);
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 
     /// Sets the classes of an element's call (`class: "force weight"`);
@@ -420,7 +481,7 @@ impl<'a> Transaction<'a> {
         let range = self.node_range(node)?;
         let mut edits = Edits::new();
         edits.delete(range);
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 
     /// Moves a node, with the `#` before an embedded call, to a byte
@@ -433,11 +494,29 @@ impl<'a> Transaction<'a> {
         if range.start < to && to < range.end {
             return Err(EditError::MoveInsideItself);
         }
-        let moved: EcoString = self.text()[range.clone()].into();
+        let mut moved: EcoString = self.text()[range.clone()].into();
+        // Emphasis moved into a word is written as a call.
+        let element = match self.node(node)?.kind() {
+            SyntaxKind::Strong => Some("strong"),
+            SyntaxKind::Emph => Some("emph"),
+            _ => None,
+        };
+        if let Some(element) = element
+            && moved.len() >= 2
+        {
+            let mut inside = moved[1..moved.len() - 1].chars();
+            let (first, last) = (inside.next(), inside.next_back().or(moved.chars().nth(1)));
+            let text = self.text();
+            if is_in_word(text[..to].chars().next_back(), first)
+                || is_in_word(last, text[to..].chars().next())
+            {
+                moved = eco_format!("#{element}[{}]", &moved[1..moved.len() - 1]);
+            }
+        }
         let mut edits = Edits::new();
         edits.delete(range);
         edits.insert(to, moved);
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 
     /// Deletes a range of markup as a selection is deleted on the page,
@@ -467,7 +546,7 @@ impl<'a> Transaction<'a> {
             &range,
             &mut cuts,
         )?;
-        let start = cuts
+        let mut start = cuts
             .first()
             .map_or(range.start, |c| c.start.min(range.start));
         let mut edits = Edits::new();
@@ -486,7 +565,7 @@ impl<'a> Transaction<'a> {
             edits.delete(last);
         }
         if !edits.is_empty() {
-            self.edit_checked(edits)?;
+            start = moved(&self.edit_checked(edits)?, start);
         }
         Ok(start)
     }
@@ -578,16 +657,27 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
-    /// Makes edits, and takes them back if the file has more syntax errors
-    /// after them than before.
-    pub(crate) fn edit_checked(&mut self, edits: Edits) -> Result<(), EditError> {
-        let before = errors(self.buffer.source.root());
-        self.edit(edits)?;
-        if errors(self.buffer.source.root()) > before {
-            self.revert();
-            return Err(EditError::Unbalanced);
+    /// Makes edits with what keeps the markup beside them as it was
+    /// ([`mend`]), and takes them back if the file has more syntax errors
+    /// after them than before. Returns the edits made.
+    pub(crate) fn edit_checked(&mut self, edits: Edits) -> Result<Edits, EditError> {
+        let root = self.buffer.source.root();
+        let before = errors(root);
+        for edit in &edits {
+            check_range(self.text(), &edit.range)?;
         }
-        Ok(())
+        let mended = mend(self.text(), root, &edits);
+        // What the markup of a file with errors was is a guess: it is mended
+        // only where the edit alone would add one.
+        let plain = (before > 0 && mended != edits).then_some(edits);
+        for edits in plain.into_iter().chain([mended]) {
+            self.edit(edits.clone())?;
+            if errors(self.buffer.source.root()) <= before {
+                return Ok(edits);
+            }
+            self.revert();
+        }
+        Err(EditError::Unbalanced)
     }
 
     /// Takes back the last patch.
@@ -1066,6 +1156,31 @@ fn inside_emphasis(root: &SyntaxNode, at: usize) -> Vec<usize> {
     let starts = delimiter(Side::After).filter(|leaf| leaf.prev_sibling_kind().is_none());
     let places = [ends.map(|l| l.range().start), starts.map(|l| l.range().end)];
     places.into_iter().flatten().collect()
+}
+
+/// The `*` or `_` right before or after `at` that is a character of a word.
+fn literal_delimiter(root: &SyntaxNode, at: usize) -> Option<usize> {
+    let root = LinkedNode::new(root);
+    let found = [at.checked_sub(1), Some(at)];
+    found.into_iter().flatten().find(|&place| {
+        root.leaf_at(place, Side::After).is_some_and(|leaf| {
+            leaf.kind() == SyntaxKind::Text
+                && leaf.parent_kind() == Some(SyntaxKind::Markup)
+                && matches!(
+                    leaf.get().leaf_text().as_bytes().get(place - leaf.offset()),
+                    Some(b'*' | b'_')
+                )
+        })
+    })
+}
+
+/// Where a place stands after edits that leave the byte before it or delete
+/// what follows it: behind what was written up to it.
+pub(crate) fn moved(edits: &Edits, at: usize) -> usize {
+    edits
+        .iter()
+        .take_while(|e| e.range.end <= at)
+        .fold(at, |now, e| now + e.text.len() - e.range.len())
 }
 
 /// Whether `at` stands in a cell of a table's pipe row, not in brackets

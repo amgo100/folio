@@ -108,6 +108,20 @@ export function mapOffset(offset: number, replacements: readonly Replacement[],
   return offset + shift;
 }
 
+/** The smallest replacement, in bytes, that turns `from` into `to`. */
+export function difference(from: string, to: string): Replacement {
+  const a = [...from];
+  const b = [...to];
+  const max = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < max && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < max - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const start = byteLength(a.slice(0, head).join(""));
+  const end = byteLength(a.slice(0, a.length - tail).join(""));
+  return { start, end, text: b.slice(head, b.length - tail).join("") };
+}
+
 /** The end of the last replacement of an edit, in the text after it: where a caret goes after undo or redo. */
 export function endOfEdit(replacements: readonly Replacement[]): number | null {
   if (replacements.length === 0) return null;

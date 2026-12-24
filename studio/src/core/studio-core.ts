@@ -1747,7 +1747,7 @@ function typedEdit(op: unknown): { start: number; end: number; text: string } | 
   const o = op as { op?: string; at?: number; range?: { start: number; end: number }; text?: string };
   if (typeof o.text !== "string") return null;
   if (o.op === "insertText" && typeof o.at === "number") return { start: o.at, end: o.at, text: o.text };
-  if (o.op === "editSource" && o.range) return { start: o.range.start, end: o.range.end, text: o.text };
+  if ((o.op === "editSource" || o.op === "replaceText") && o.range) return { start: o.range.start, end: o.range.end, text: o.text };
   return null;
 }
 

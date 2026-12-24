@@ -494,6 +494,50 @@ assert.equal(session.text(source), original);
     }
   }
 
+  // The space beside bold and italic text deleted, by a key, as a selection
+  // and cut: the words join and nothing else changes (#2083). A letter typed
+  // where it stood goes outside.
+  for (const [from, forward, was, made, typed] of [
+    ["*strong* ", false, "*strong* b", "#strong[strong]b", "#strong[strong]xb"],
+    ["*strong*", true, "*strong* b", "#strong[strong]b", "#strong[strong]xb"],
+    ["A ", false, "A *strong*", "A#strong[strong]", "Ax#strong[strong]"],
+    ["_em_ ", false, "_em_ c", "#emph[em]c", "#emph[em]xc"],
+    ["* b ", false, "b _em_", "b#emph[em]", "bx#emph[em]"],
+  ]) {
+    const at = after(from);
+    const start = forward ? at : at - 1;
+    for (const way of ["key", "selection", "cut", "typed", "composed"]) {
+      if (way === "key") {
+        await put(from);
+        await (forward ? session.deleteForward() : session.deleteBackward());
+      } else {
+        await session.select(source, start, start + 1);
+        await session.settled();
+        if (way === "selection") await session.deleteBackward();
+        else if (way === "cut") assert.equal(await session.copy(true), " ");
+        else if (way === "typed") await session.insertText("x");
+        else {
+          await session.compositionStart();
+          await session.compositionUpdate("n");
+          await session.compositionCommit("x");
+        }
+      }
+      await session.settled();
+      const over = way === "typed" || way === "composed";
+      assert.equal(session.text(source), doc.replace(was, over ? typed : made), `${way} after ${from}`);
+      assert.ok(session.laidOut && session.view().caret, `${way} after ${from}`);
+      await restore();
+    }
+    // The key pressed again takes the letter before or after.
+    await put(from);
+    await (forward ? session.deleteForward() : session.deleteBackward());
+    await session.insertText(" ");
+    await session.settled();
+    assert.equal(session.text(source), doc.replace(was, forward || from.endsWith("* ") || from.startsWith("_")
+      ? made.replace("]", "] ") : made.replace("#", " #")), `a space again after ${from}`);
+    await restore();
+  }
+
   // Lines pasted beside bold text, each a paragraph.
   for (const [from, was, made] of [
     ["A ", "A *strong*", "A one\n\n*twostrong*"],
@@ -514,6 +558,30 @@ assert.equal(session.text(source), original);
   await session.settled();
   assert.equal(session.text(source), doc.replace("*strong*", "*strongé* x"));
   await restore();
+  // A letter an input method shows while it composes keeps the text bold.
+  for (const [from, was, shown, made] of [
+    ["*strong*", "*strong*", ["*strongn*", "*strongni*"], "*strongú*"],
+    ["A ", "*strong*", ["*nstrong*", "*nistrong*"], "*ústrong*"],
+  ]) {
+    for (const commit of [true, false]) {
+      await put(from);
+      await session.compositionStart();
+      for (const [i, text] of ["n", "ni"].entries()) {
+        await session.compositionUpdate(text);
+        await session.settled();
+        assert.equal(session.text(source), doc.replace(was, shown[i]));
+        assert.ok(session.laidOut);
+      }
+      if (commit) await session.compositionCommit("ú");
+      else {
+        await session.compositionCancel();
+        assert.equal(session.focus.offset, after(from));
+      }
+      await session.settled();
+      assert.equal(session.text(source), commit ? doc.replace(was, made) : doc);
+      await restore();
+    }
+  }
 
   // While the pages cannot be laid out, a row's pipes stay too.
   await put("| c");
