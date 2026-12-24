@@ -86,6 +86,7 @@ use folio_component::{
 };
 use folio_core::db::Build;
 use folio_core::eval::{Element, Node, Value};
+use folio_core::style::StyledNode;
 use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind};
 use icu_segmenter::GraphemeClusterSegmenter;
 
@@ -217,38 +218,47 @@ impl Bodies {
             let Some(selected) = folio_core::pipeline::select(db, build) else {
                 return bodies;
             };
-            let mut parts = HashSet::new();
-            for space in &selected.spaces {
-                match &space.part {
-                    None => bodies.closed.insert(space.location),
-                    Some(_) => parts.insert(space.location),
-                };
-            }
-            bodies.closed.extend(selected.replaced.iter().copied());
+            let mut elements = HashSet::new();
             if let Some(root) = folio_core::pipeline::selected_root(db, build) {
-                bodies.walk(root);
+                bodies.walk(root, &mut elements);
             }
-            // A part left out may be what would show the body.
+            // The space of a part has the location of its element, which
+            // may show the rest, and that of a template's block its own.
+            bodies.closed.extend(
+                selected
+                    .spaces
+                    .iter()
+                    .filter(|s| s.part.is_none() || !elements.contains(&s.location))
+                    .map(|s| s.location),
+            );
+            bodies.closed.extend(selected.replaced.iter().copied());
+            let mut unplaced = HashSet::new();
+            leave_body_out(&selected.styled.root, &mut unplaced);
             let closed = &bodies.closed;
             bodies
                 .empty
-                .retain(|at| !closed.contains(at) && !parts.contains(at));
+                .retain(|at| !closed.contains(at) && !unplaced.contains(at));
             bodies
         })
     }
 
-    /// Notes the empty bodies of `element` and the elements in it.
-    fn walk(&mut self, element: &Element) {
+    /// Notes the empty bodies of `element` and the elements in it, and in
+    /// `elements` where they all are.
+    fn walk(&mut self, element: &Element, elements: &mut HashSet<Location>) {
+        elements.insert(element.location);
+        // A drawing and a table hold primitives and cells, not text.
+        let textless = element.name.namespace.is_none()
+            && matches!(element.name.name.as_str(), "draw" | "group" | "grid");
         for (name, value) in element.fields.iter() {
             let Value::Content(content) = value else {
                 continue;
             };
-            let mut empty = name.as_str() == folio_component::BODY;
+            let mut empty = !textless && name.as_str() == folio_component::BODY;
             for node in content.nodes() {
                 match node {
                     Node::Element(child) => {
                         empty = false;
-                        self.walk(child);
+                        self.walk(child, elements);
                     }
                     Node::Space(_) | Node::Parbreak(_) => {}
                     _ => empty = false,
@@ -464,11 +474,20 @@ impl CaretMap {
                 (l.top, l.bottom, l.size, rtl(i))
             }
             None => {
-                let size = Abs::pt(10.0).min(rect.size.height);
+                let whole = rect.size.height;
+                // A body below its element's header has a box of no height.
+                let below = whole == Abs::zero();
+                let size = Abs::pt(10.0);
+                let size = if below { size } else { size.min(whole) };
                 let height = size + size / 4.0;
                 // In a box lower than the line (an empty answer's, of its
                 // padding alone) about its middle.
-                let top = top + (size / 4.0).min((rect.size.height - height) / 2.0);
+                let inset = if below {
+                    Abs::zero()
+                } else {
+                    (size / 4.0).min((whole - height) / 2.0)
+                };
+                let top = top + inset;
                 // A row of empty cells reads as the page's nearest line.
                 let nearest = (0..self.lines.len())
                     .filter(|&i| self.lines[i].cell.is_none())
@@ -1493,6 +1512,7 @@ impl<'a> Builder<'a> {
         for (pos, item) in &group.items {
             if let FragmentItem::Group(inner) = item
                 && !inner.artifact
+                && !self.bodies.closed.contains(&inner.location())
             {
                 let origin = Point::new(rect.origin.x + pos.x, rect.origin.y + pos.y);
                 let inside = Rect::new(origin, inner.size);
@@ -1846,6 +1866,23 @@ fn group_boxes(
     }
 }
 
+/// Adds to `out` the elements in `node` whose render template doesn't show
+/// their body, so that text typed in it would show nowhere.
+fn leave_body_out(node: &StyledNode, out: &mut HashSet<Location>) {
+    if let Some(template) = &node.template
+        && template.placed().is_some()
+        && !template
+            .shown_placements()
+            .iter()
+            .any(|(name, only)| only.is_none() && name.as_str() == folio_component::BODY)
+    {
+        out.insert(node.location);
+    }
+    for child in &node.children {
+        leave_body_out(child, out);
+    }
+}
+
 /// A box an empty body could stand in ([`Builder::body_box`]), with what
 /// chooses between them and the box around it.
 type BodyBox = ((bool, bool, usize, Abs), Rect, Rect);
@@ -1884,7 +1921,8 @@ fn holds(rect: Rect, point: Point) -> bool {
 
 /// Where typing writes the body of the element that the call `node` makes,
 /// where that body is written empty: in the call's last brackets, which
-/// evaluation gives to the body, with nothing but spaces in them.
+/// evaluation gives to the body, with nothing but spaces in them: after
+/// these, where a space or a break typed first leaves the caret.
 fn empty_body(source: &Source, node: SourceRef) -> Option<usize> {
     let found = source.find(span(node))?;
     if found.kind() != SyntaxKind::FuncCall {
@@ -1896,10 +1934,9 @@ fn empty_body(source: &Source, node: SourceRef) -> Option<usize> {
         return None;
     }
     let range = block.range();
-    let inner = source
-        .text()
-        .get(range.start + 1..range.end.checked_sub(1)?)?;
-    inner.trim().is_empty().then_some(range.start + 1)
+    let end = range.end.checked_sub(1)?;
+    let inner = source.text().get(range.start + 1..end)?;
+    inner.trim().is_empty().then_some(end)
 }
 
 /// A table cell a group names.

@@ -255,7 +255,7 @@ test("clicks and drags select by the caret map", async () => {
 
 test("a click in the space of content left out takes the caret away", async () => {
   const core = toyCore({ "main.fol": "abcdef\nghij\n" });
-  const layout = core.layout;
+  const layout = core.layout.bind(core);
   core.layout = () => {
     const laid = layout();
     return { ...laid, caret: { ...laid.caret, spaces: [{ page: 0, box: [10, 60, 200, 90] }] } };
@@ -272,6 +272,20 @@ test("a click in the space of content left out takes the caret away", async () =
   assert.equal(session.view().caret, null);
   await session.insertText("x");
   assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  // Undo and redo go on where the caret was, and put it back.
+  await session.click(0, 10 + 6 * 2, 15);
+  await session.insertText("x");
+  await session.click(0, 50, 70);
+  await session.undo();
+  assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  assert.equal(session.focus.offset, 2);
+  await session.click(0, 50, 70);
+  await session.redo();
+  assert.equal(core.files.get("main.fol"), "abxcdef\nghij\n");
+  await session.undo();
+  await session.click(0, 50, 70);
+  await session.selectAll();
+  assert.equal(session.selectedText(), "abcdef\nghij");
   // Below it, the nearest line as before.
   await session.click(0, 10, 95);
   assert.equal(session.focus.offset, 7);

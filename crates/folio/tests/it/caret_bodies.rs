@@ -159,10 +159,11 @@ fn any_element_with_a_box_has_a_stop_in_its_empty_body() {
         .at("main.fol", text.find("Title]").unwrap() + 5)
         .unwrap();
     let title_line = map.caret(title).unwrap();
-    assert!(card.pos.y >= title_line.pos.y);
+    assert!(card.pos.y > title_line.pos.y);
+    assert!(card.height >= Abs::pt(10.0));
     let on_title = Point::new(Abs::pt(400.0), title_line.pos.y + title_line.height / 2.0);
     assert_eq!(map.hit(0, on_title), Some(title));
-    assert!(map.at("main.fol", text.find("[\n]").unwrap() + 1).is_some());
+    assert!(map.at("main.fol", text.find("[\n]").unwrap() + 2).is_some());
     // An element that draws nothing and takes no room has none.
     assert_eq!(stop("#bare[]"), None);
     // A part's and a question's start past their number, level with it.
@@ -183,4 +184,64 @@ fn a_reparse_and_an_edit_elsewhere_keep_the_stop() {
         map.at("main.fol", inside(&text, "#answer(lines: 2)[]"))
             .is_some()
     );
+}
+
+#[test]
+fn a_block_of_a_template_that_keeps_its_space_takes_no_click() {
+    let sheet = "answer { template: boxed; }\nrender answer as boxed { body: box(slot()); }\n\
+                 answer > box { display: space; space-height: 3cm; }\n";
+    for text in [
+        QUESTION.to_owned(),
+        QUESTION.replace("(lines: 2)[]", "(lines: 2)[Two.]"),
+    ] {
+        let world = world(sheet, &text);
+        let map = map(&world, "markscheme");
+        let spaces = map.to_json()["spaces"].clone();
+        let space: Vec<f64> = serde_json::from_value(spaces[0]["box"].clone()).unwrap();
+        assert!(space[3] - space[1] > 80.0);
+        assert_eq!(clicks(&map, 300.0, space[1] + 1.0, space[3] - 1.0), [None]);
+        let answer = text.find("(lines: 2)[").unwrap() + "(lines: 2)[".len();
+        assert_eq!(map.at("main.fol", answer), None);
+    }
+}
+
+#[test]
+fn a_part_left_out_beside_the_body_leaves_its_stop() {
+    let text = "Before.\n\n#figure(caption: [Title])[]\n";
+    let at = inside(text, "#figure(caption: [Title])[]");
+    for sheet in ["", "figure > caption { display: hidden; }\n"] {
+        let sheet = format!("figure {{ padding: 8pt; }}\n{sheet}");
+        let world = world(&sheet, text);
+        assert!(map(&world, "markscheme").at("main.fol", at).is_some());
+    }
+}
+
+#[test]
+fn a_body_that_shows_no_text_has_no_stop() {
+    let text = "#element tag(title: content) {\n  kind: block\n  body: blocks\n}\n\n\
+                Before.\n\n#tag(title: [Title])[]\n\n#draw(alt: \"Nothing\")[]\n";
+    let sheet = "tag { padding: 8pt; template: titled; }\n\
+                 draw { width: 3cm; }\n\
+                 render tag as titled { body: box(field(title)); }\n";
+    let world = world(sheet, text);
+    let map = map(&world, "markscheme");
+    assert_eq!(
+        map.at("main.fol", inside(text, "#tag(title: [Title])[]")),
+        None
+    );
+    assert_eq!(
+        map.at("main.fol", inside(text, "#draw(alt: \"Nothing\")[]")),
+        None
+    );
+}
+
+#[test]
+fn a_space_or_a_line_typed_first_keeps_the_caret_in_the_body() {
+    for blank in [" ", "\n\n", "\n  "] {
+        let text = QUESTION.replace("(lines: 2)[]", &format!("(lines: 2)[{blank}]"));
+        let world = world("", &text);
+        let map = map(&world, "markscheme");
+        let end = text.find("(lines: 2)[").unwrap() + "(lines: 2)[".len() + blank.len();
+        assert!(map.at("main.fol", end).is_some(), "{blank:?}");
+    }
 }

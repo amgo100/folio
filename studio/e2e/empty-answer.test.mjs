@@ -45,10 +45,10 @@ async function endOfQuestion() {
 }
 
 /** Types on the page, and undoes it. */
-async function typed(what, want) {
+async function typed(what, want, text = "Its weight.") {
   const { window, until, state } = studio;
   const start = (await state()).text;
-  await window.keyboard.type("Its weight.", { delay: 30 });
+  await window.keyboard.type(text, { delay: 30 });
   await settled();
   const now = await until(`${what}: the text is typed`, (s) => s.text !== start && s.laidOut);
   assert.ok(now.text.includes(want), `${what}: ${now.text.slice(now.text.indexOf("Why does"), start.length).slice(0, 120)}`);
@@ -94,6 +94,11 @@ test("a new question's empty answer is clicked, reached by keys and typed in", {
     await settled();
     await typed(key, want);
   }
+  // A space typed first shows nothing: the caret stays in the answer.
+  await endOfQuestion();
+  await window.keyboard.press("ArrowDown");
+  await settled();
+  await typed("a space first", "#answer(lines: 2)[ Its weight.]", " Its weight.");
 });
 
 test("a click in the paper's answer space writes nothing into the question", { skip }, async () => {
@@ -105,6 +110,13 @@ test("a click in the paper's answer space writes nothing into the question", { s
   await window.mouse.click(line.left + 60, line.bottom + 25);
   await settled();
   await window.keyboard.type("Its weight.", { delay: 30 });
+  await settled();
+  assert.equal((await state()).text, text);
+  // Undo still takes back the last edit, and redo makes it again.
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await settled();
+  assert.notEqual((await state()).text, text);
+  await window.keyboard.press("ControlOrMeta+Shift+KeyZ");
   await settled();
   assert.equal((await state()).text, text);
   // A click on the question's text takes the caret back to it.

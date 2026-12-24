@@ -135,6 +135,8 @@ export class EditorSession {
   private layoutToken: number | undefined = undefined;
   /** The caret: where the selection ends and the caret stands. */
   focus: Position | null = null;
+  /** The file the caret was in when a click took it away: undo and redo go on in it. */
+  private left: string | null = null;
   /**
    * The stop the caret was placed at, while its offset is the caret's:
    * which of the stops at one offset it is (the end of a line or the start
@@ -748,6 +750,7 @@ export class EditorSession {
       const stop = map.hit(page, x, y);
       const path = stop === null ? null : map.path(stop);
       if (stop === null && !extend && map.inSpace(page, x, y)) {
+        this.left = this.focus?.path ?? this.left;
         this.focus = null;
         this.anchor = null;
         this.hint = null;
@@ -926,7 +929,7 @@ export class EditorSession {
     return this.run(async () => {
       await this.endComposition();
       await this.fresh();
-      const path = this.focus?.path;
+      const path = this.focus?.path ?? this.left;
       if (!path) return;
       await this.fetch({ range: { path, start: 0, end: 0xffff_ffff } });
       const map = this.map;
@@ -1426,7 +1429,7 @@ export class EditorSession {
   private history(which: "undo" | "redo"): Promise<void> {
     return this.run(async () => {
       this.sourceTyping = null;
-      const path = this.focus?.path;
+      const path = this.focus?.path ?? this.left;
       if (!path || this.composition) return;
       this.typing = null;
       const c = this.cancelled?.path === path ? this.cancelled : null;
