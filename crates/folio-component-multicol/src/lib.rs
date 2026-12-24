@@ -1072,13 +1072,29 @@ fn em(cx: &dyn LayoutCx, flow: &ChildFlow, ems: Em) -> Abs {
 }
 
 /// The height of a line of the set's text: its font size and its
-/// leading.
+/// leading, or its `line-height`.
 fn line_height(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
-    (font_size(cx, flow) * 1.2 + leading(cx, flow)).max(Abs::zero())
+    set_height(cx, flow)
+        .unwrap_or_else(|| font_size(cx, flow) * 1.2 + leading(cx, flow))
+        .max(Abs::zero())
+}
+
+/// The `line-height` of the set's text, where it has one.
+fn set_height(cx: &dyn LayoutCx, flow: &ChildFlow) -> Option<Abs> {
+    match cx.value(flow, "line-height")? {
+        Value::Length(l) => Some(l),
+        Value::Em(e) => Some(em(cx, flow, e)),
+        Value::Number(n) => Some(font_size(cx, flow) * n.get()),
+        Value::Int(n) => Some(font_size(cx, flow) * n as f64),
+        _ => None,
+    }
 }
 
 /// The set's leading: the space between two of its lines.
 fn leading(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
+    if let Some(height) = set_height(cx, flow) {
+        return (height - font_size(cx, flow) * 1.2).max(Abs::zero());
+    }
     match cx.value(flow, "leading") {
         Some(Value::Length(l)) => l.max(Abs::zero()),
         Some(Value::Em(e)) => e.at(font_size(cx, flow)).max(Abs::zero()),

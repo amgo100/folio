@@ -43,7 +43,7 @@ use super::length;
 use super::paragraph::{ObjectBreak, ObjectMetrics, PicturePlace, PicturePoint, TextLevel};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
-use crate::fonts::{Fonts, MATH_FONT, Request, chosen_family, fonts};
+use crate::fonts::{Fonts, MATH_FONT, chosen_family, fonts};
 use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
@@ -281,12 +281,7 @@ pub(super) fn in_row_with(
     props: &Properties,
     reach: (Abs, Abs),
 ) -> (InRow, InRow) {
-    let request = Request::of(style, props);
-    let select = |family: &EcoString| faces.fonts.select(family, request.variant);
-    let face = request.families.iter().find_map(select);
-    let heights = face
-        .and_then(|face| faces.get(face))
-        .unwrap_or(super::FALLBACK_HEIGHTS);
+    let heights = faces.of_style(style, props);
     let size = length(style, props, "font-size");
     let leading = length(style, props, "leading").max(Abs::zero()) / 2.0;
     let side = |text: f64, reach: Abs, space: &str| InRow {

@@ -661,6 +661,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
     prop("leading", Length, Value::Em(Em::new(0.65)), Layout);
+    // SPEC §7.2 (D-2052-1): the distance between baselines, in place of the
+    // font's ascent and descent and `leading`; a number is a multiple of the
+    // font size and inherits as that.
+    prop(
+        "line-height",
+        any_of([Auto, Number, Length]),
+        Value::Auto,
+        Layout,
+    );
     prop("indent", Length, pt(0.0), Layout);
     prop(
         "align",

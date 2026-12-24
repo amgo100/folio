@@ -51,6 +51,7 @@ Applies to blocks that hold text, and inherits into them.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `leading` | A length that is not negative: the space between lines | `0.65em` | yes | yes |
+| `line-height` | `auto`, or the distance from one line to the next, in place of the font's height and `leading`: a number of font sizes such as `1.15`, or a length. Lines with larger text, tall formulas or pictures still grow | `auto` | yes | PDF and live; Word and PowerPoint keep `leading` |
 | `indent` | A length: the first line's indent | `0pt` | yes | yes |
 | `align` | `start`, `center`, `end` | `start` | yes | yes |
 | `justify` | `true`, `false` | `true` | yes | yes |

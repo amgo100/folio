@@ -510,6 +510,15 @@ fn out_of_range(
             }
             _ => None,
         },
+        "line-height" => {
+            let positive = match signs(declared, computed) {
+                Some((abs, em)) => abs >= 0.0 && em >= 0.0 && (abs > 0.0 || em > 0.0),
+                None => number(computed).is_none_or(|n| n > 0.0),
+            };
+            (!positive).then(|| {
+                "a line height must be positive, whatever the size of the font".into()
+            })
+        }
         "widows" | "orphans" => match computed {
             Value::Int(n) if *n < 0 => Some(eco_format!(
                 "`{name}` counts lines and must not be negative"
