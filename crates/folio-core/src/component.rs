@@ -10,7 +10,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
-use ecow::{EcoString, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     ComponentName, ElementSchema, Name, PropertyDecl, QualifiedName, Registered, Registry, Target,
     TemplateDecl,
@@ -20,7 +20,9 @@ use folio_syntax::{DiagSpan, DiagSpanKind, Source, Span};
 
 use crate::diag::{Diagnostic, Fix};
 use crate::package::UndeclaredNames;
-use crate::project::{Bindings, ComponentSource, Components, Insertion, is_first_party};
+use crate::project::{
+    Bindings, ComponentSource, Components, Insertion, ProjectPath, is_first_party,
+};
 
 /// Errors for the components a project declares in `[components]` that the
 /// compiler cannot host, at each one's key: a component declared by
@@ -68,6 +70,19 @@ struct Hosted {
     registered: Registered,
     templates: Vec<Template>,
     stylesheet: Option<DefaultSheet>,
+    /// The stylesheets of a package; `None` for a native component.
+    sheets: Option<PackageSheets>,
+}
+
+/// The stylesheets of a package in use: files of the world, which the
+/// cascade reads there, so that what it reports about one names the file
+/// and the place (D-2048-1).
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct PackageSheets {
+    /// Where the package's files are.
+    root: ProjectPath,
+    /// The files of its default stylesheet, in source order.
+    default: EcoVec<ProjectPath>,
 }
 
 impl ComponentHost {
@@ -110,6 +125,7 @@ impl ComponentHost {
                 registered: registered.clone(),
                 templates,
                 stylesheet,
+                sheets: None,
             });
         }
         if !errors.is_empty() {
@@ -159,16 +175,14 @@ impl ComponentHost {
                 );
                 continue;
             }
-            let registered = &package.registered;
-            let stylesheet = registered
-                .declarations
-                .stylesheet
-                .as_ref()
-                .map(|text| DefaultSheet::parse(registered.name(), text));
             self.components.push(Hosted {
-                registered: registered.clone(),
+                registered: package.registered.clone(),
                 templates: Vec::new(),
-                stylesheet,
+                stylesheet: None,
+                sheets: Some(PackageSheets {
+                    root: package.root.clone(),
+                    default: package.sheets.clone(),
+                }),
             });
         }
         errors
@@ -201,6 +215,7 @@ impl ComponentHost {
             registered: project.clone(),
             templates: Vec::new(),
             stylesheet: None,
+            sheets: None,
         });
         None
     }
@@ -211,8 +226,42 @@ impl ComponentHost {
         self.components.iter().map(|c| &c.registered)
     }
 
-    /// The default stylesheets of the components in use, parsed, in
-    /// registration order (SPEC §3.2).
+    /// The default stylesheets of the packages in use, in declaration
+    /// order (SPEC §3.4): each package's namespace and the files of its
+    /// sheet, in source order.
+    pub fn package_sheets(&self) -> impl Iterator<Item = (Name, &EcoVec<ProjectPath>)> {
+        self.components.iter().filter_map(|c| {
+            Some((
+                c.registered.manifest.namespace(),
+                &c.sheets.as_ref()?.default,
+            ))
+        })
+    }
+
+    /// The namespace of the component whose stylesheet is at `file`, in
+    /// which the names and tokens written there resolve (SPEC §3.2,
+    /// §5.1): a package's for each of its stylesheets, those a project
+    /// lists too, and a native component's for its default sheet or
+    /// templates, which the cascade gives the path
+    /// `folio-component-<namespace>.fsty`.
+    pub fn sheet_component(&self, file: &ProjectPath) -> Option<Name> {
+        let native = file
+            .as_str()
+            .strip_suffix(".fsty")?
+            .strip_prefix("folio-component-");
+        self.components.iter().find_map(|c| {
+            let namespace = c.registered.manifest.namespace();
+            match &c.sheets {
+                Some(sheets) => crate::package::is_under(file, &sheets.root),
+                None => native == Some(namespace.as_str()),
+            }
+            .then_some(namespace)
+        })
+    }
+
+    /// The default stylesheets of the native components in use, parsed, in
+    /// registration order (SPEC §3.2). A package's are files
+    /// ([`Self::package_sheets`]).
     pub fn stylesheets(&self) -> impl Iterator<Item = (&Registered, &DefaultSheet)> {
         self.components
             .iter()
@@ -647,7 +696,7 @@ impl Display for ResolveError {
 
 impl std::error::Error for ResolveError {}
 
-/// A component's default stylesheet (SPEC §3.2), parsed when the component
+/// A native component's default stylesheet (SPEC §3.2), parsed when the component
 /// is hosted, with what is wrong with it. A sheet compiled ahead of time
 /// (`style::precompiled`, #438) is not parsed: its rules are known, and it
 /// was checked when they were compiled.
@@ -1006,7 +1055,7 @@ pub const FURNITURE_NAMESPACE: &str = "namespace";
 pub fn furniture_namespace_arg(namespace: Name) -> folio_component::Value {
     folio_component::Value::Call(
         Name::new(FURNITURE_NAMESPACE).expect("an identifier"),
-        ecow::EcoVec::from([folio_component::Value::Keyword(namespace)]),
+        EcoVec::from([folio_component::Value::Keyword(namespace)]),
     )
 }
 

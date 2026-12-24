@@ -929,7 +929,8 @@ fn emphasis_of(
             None => (None, None),
         },
         (None, Some(Mask::Bold)) => {
-            let plain = look.runs.iter().all(|r| r.style.bold != Some(true));
+            let plain = look.runs.iter().all(|r| r.style.bold != Some(true))
+                && look.math.iter().all(|m| !m.math.bold);
             (None, plain.then_some(Mask::Bold))
         }
         // One that a moment restyles: its colour is what changes.
@@ -966,9 +967,10 @@ fn unpaint(look: &mut Paragraph, mask: Mask) {
             Mask::Bold => run.style.bold = None,
         }
     }
-    if mask == Mask::Colour {
-        for math in &mut look.math {
-            math.style.color = None;
+    for math in &mut look.math {
+        match mask {
+            Mask::Colour => math.style.color = None,
+            Mask::Bold => math.math.bold = false,
         }
     }
 }

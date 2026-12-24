@@ -763,6 +763,10 @@ fn check_strict(db: &dyn Db, build: Build<'_>) {
     let sheet = formatting.overrides_sheet.is_some() && formatting.allow_overrides_sheet.v;
     for &file in build_files(db, build) {
         let path = file.path(db);
+        // A package's stylesheet is its author's to change.
+        if crate::package::package_of(crate::package::packages(db, project), path).is_some() {
+            continue;
+        }
         match path.extension() {
             Some("fol") if in_strict_paths(&formatting.strict_paths, path.as_str()) => {
                 for found in content_formatting(db, file) {

@@ -102,6 +102,18 @@ test("the master editor lists masters and writes a new one", async () => {
   assert.equal(await masters.addPageMaster("landscape"), true);
   assert.match(editing.files.get("main.fsty"), /page\.landscape \{\n {2}page-size: A4 landscape;\n\}/u);
   assert.equal(await masters.addPageMaster("bad name"), false);
+  // A package's slide master is shown and not changed; its page rules
+  // stand before the project's.
+  const ours = styles.masters;
+  const rule = (kind, selector, extra = {}) => ({ path: "@school/theme/slides.fsty", package: "@school/theme",
+    range: { start: 0, end: 1 }, kind, selector, master: null, scopes: [], declarations: [], ...extra });
+  styles.masters = () => ({ ...ours.call(styles), slides: [{ name: "Lesson", rules: [rule("slide-master", "Lesson")], placeholders: [] }],
+    pages: [{ master: { kind: "default", selector: "page" }, rules: [rule("style", "page")], header: [], footer: [] }] });
+  await masters.refresh();
+  assert.deepEqual(masters.entries().map((e) => [e.title, e.readOnly]),
+    [["page", false], ["page header", false], ["page footer", false], ['slide-master "Lesson"', true]]);
+  assert.equal(await masters.setRuleProperty(rule("slide-master", "Lesson"), "slide-size", "4:3"), false);
+  assert.match(masters.error, /package `@school\/theme`/);
   masters.dispose();
 });
 

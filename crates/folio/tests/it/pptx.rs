@@ -1718,6 +1718,24 @@ fn a_footer_s_look_and_missing_fields_are_warned_of() {
     assert!(slide.contains("<a:t>x</a:t>"), "{slide}");
 }
 
+/// The slide master's footer prints what the document says of itself
+/// (D-2053-1).
+#[test]
+fn a_footer_prints_the_document_s_own_fields() {
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: field(doc.course); }",
+    );
+    let world = world(&styles, "#doc(course: [Physics A])\n\n== One\n\nText.\n");
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("field")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>Physics A</a:t>"), "{slide}");
+}
+
 #[test]
 fn a_header_and_body_template_is_grouped_shapes() {
     // SPEC §5.3: an element shown with a template of a header and a body
@@ -3693,4 +3711,28 @@ fn the_master_s_footer_reads_its_slide() {
     let all: String = slides.iter().map(|(_, x)| x.as_str()).collect();
     assert!(all.contains("Worked 1/2"), "{all}");
     assert!(all.contains("Practice 2/2"), "{all}");
+}
+
+/// A drawing in a slide's header is left out of its text box, which the
+/// export report says (D-2058-1).
+#[test]
+fn a_header_s_drawing_is_left_out_and_reported() {
+    let world = world(
+        "page header { content: shape(circle((0, 0), 1)) \" Physics\"; }\n",
+        "#slide[Alpha.]\n",
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("Physics<"), "{slide}");
+    let key = folio::BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let left_out = reports[0].items.iter().filter(|item| {
+        matches!(&item.item, folio::ReportItem::Unsupported { property, element, .. }
+            if property == "drawing" && element == "page header")
+    });
+    assert_eq!(left_out.count(), 1);
 }

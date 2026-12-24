@@ -125,6 +125,7 @@ test("a click in the paper's answer space writes nothing into the question", { s
   await window.keyboard.type("Its weight.", { delay: 30 });
   await settled();
   assert.equal((await state()).text, text);
+  assert.equal((await state()).status, "Nothing was typed: text cannot go there.");
   // Undo still takes back the last edit, and redo makes it again.
   await window.keyboard.press("ControlOrMeta+KeyZ");
   await settled();

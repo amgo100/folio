@@ -199,3 +199,15 @@ test("the caret shows on its page after a jump while the pages wait to be laid o
   assert.deepEqual(session.view().caret, whole.view().caret);
   assert.deepEqual(session.view().selection, whole.view().selection);
 });
+
+test("the glyph at a point of a page whose caret map is still to come is found", async () => {
+  const [whole, parts] = await pair({ "main.fol": lines(30) }, 4);
+  const page = 5;
+  assert.ok(parts.session.caretMap.segments.every((s) => parts.session.caretMap.lines[s.line].page !== page));
+  const segment = whole.session.caretMap.segments.find((s) => whole.session.caretMap.lines[s.line].page === page);
+  const line = whole.session.caretMap.lines[segment.line];
+  const at = [page, (segment.left + segment.right) / 2, (line.top + line.bottom) / 2];
+  const found = await parts.session.glyphAt(...at)();
+  assert.notEqual(found, null);
+  assert.deepEqual(found, await whole.session.glyphAt(...at)());
+});

@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.60
+
+A project may list a package's optional stylesheets in `styles`, and a
+package may define masters (SPEC §3.4, §11.3, D-2046-1, D-2047-1, #2046,
+#2047). A rule in `masters()` carries `package`, the package that
+defines it, or `null` for the project's: a host shows such a rule read-only,
+and setting a property of a package's slide master or layout is refused with
+a message. Errors in a package's stylesheets carry the file and place
+(D-2048-1, #2048). Breaks nothing.
+
 ## 0.2.59
 
 A build's caret map gives the empty body of an element that has a box on the
