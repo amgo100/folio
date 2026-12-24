@@ -45,6 +45,14 @@ slide-layout "Timed Task" {
   }
 }
 
+// Two columns centred together, their first lines level.
+slide-layout "Two Columns" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 25%, 55%, 65%);
+  aside: area(65%, 25%, 30%, 65%);
+  align-areas: center;
+}
+
 // Text too long for a slide shrinks in PowerPoint, keeping a twentieth of
 // the body free.
 doc {

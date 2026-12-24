@@ -111,3 +111,25 @@ fn an_element_left_out_shows_its_schema() {
         assert!(found.text.contains(&format!("`{title}`")), "{}", found.text);
     }
 }
+
+#[test]
+fn align_areas_shows_its_values_in_a_slide_layout() {
+    let mut world = World::new(&format!("{MANIFEST}styles = [\"s.fsty\"]\n")).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let sheet = "slide-layout \"L\" { align-areas: center; body: area(5%, 5%, 40%, 90%); }\n\
+                 p { align-areas: center; }\n";
+    world.set_source("s.fsty", sheet).unwrap();
+    let at = sheet.find("align-areas").unwrap() + 2;
+    let found = hover::hover(&world, "s.fsty", at).unwrap();
+    assert_eq!(&sheet[found.range.clone()], "align-areas");
+    assert!(
+        found
+            .text
+            .starts_with("`align-areas`: `auto`, `start`, `center`, `end`"),
+        "{}",
+        found.text
+    );
+    // It is no property of a rule.
+    let at = sheet.rfind("align-areas").unwrap() + 2;
+    assert!(hover::hover(&world, "s.fsty", at).is_none());
+}
