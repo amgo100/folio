@@ -1,0 +1,182 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 13 line(s)
+  box (56.69, 56.69) 306.14 × 481.89 main.fol:1:2 baselines 23.52..426.45
+    box (0.00, 0.00) 306.14 × 433.99 main.fol:1:2 baselines 23.52..426.45
+      box (0.00, 0.00) 306.14 × 32.28 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
+        text (0.00, 23.52) NewCM10-Bold 17.60 w 123.75 13 glyph(s) "Bold formulas"
+      box (0.00, 50.76) 306.14 × 383.23 main.fol:3:1 baselines 21.02..375.68
+        box (0.00, 0.00) 306.14 × 29.14 main.fol:3:1 baselines 21.02..21.02 keep penalty 10000
+          text (0.00, 21.02) NewCM10-Bold 15.40 w 102.39 12 glyph(s) "Motion with "
+          box (102.39, 14.06) 30.28 × 7.08 main.fol:3:15
+            text (0.00, 6.96) NewCMMath-Regular 15.40 w 9.75 1 glyph(s) "𝑎"
+            text (14.03, 6.96) NewCMMath-Regular 15.40 w 11.98 1 glyph(s) "="
+          box (132.68, 10.94) 21.99 × 10.26 main.fol:3:15
+            text (0.00, 10.09) NewCMMath-Regular 15.40 w 21.99 3 glyph(s) "2.5"
+          text (154.67, 21.02) NewCM10-Bold 15.40 w 40.09 5 glyph(s) " and "
+          box (194.76, 8.37) 36.33 × 12.77 main.fol:3:29
+            text (0.00, 12.65) NewCMMath-Regular 15.40 w 8.73 1 glyph(s) "𝑣"
+            text (8.73, 7.06) NewCMMath-Regular 10.78 w 6.20 1 glyph(s) "2"
+            text (20.07, 12.65) NewCMMath-Regular 15.40 w 11.98 1 glyph(s) "="
+          box (231.09, 8.37) 36.37 × 13.93 main.fol:3:29
+            text (0.00, 12.65) NewCMMath-Regular 15.40 w 10.49 1 glyph(s) "𝑢"
+            text (10.49, 7.06) NewCMMath-Regular 10.78 w 6.20 1 glyph(s) "2"
+            text (20.97, 12.65) NewCMMath-Regular 15.40 w 11.98 1 glyph(s) "+"
+          box (267.46, 10.94) 26.78 × 10.21 main.fol:3:29
+            text (0.00, 10.09) NewCMMath-Regular 15.40 w 8.85 1 glyph(s) "2"
+            text (8.85, 10.09) NewCMMath-Regular 15.40 w 9.75 1 glyph(s) "𝑎"
+            text (18.60, 10.09) NewCMMath-Regular 15.40 w 8.18 1 glyph(s) "𝑠"
+        box (0.00, 36.84) 306.14 × 68.57 main.fol:5:1 baselines 16.04..61.75
+          text (0.00, 16.04) NewCM10-Bold 11.00 w 87.20 15 glyph(s) "A car moves at "
+          box (87.20, 7.00) 42.94 × 9.16 main.fol:5:18
+            text (0.00, 9.04) NewCMMath-Regular 11.00 w 12.65 2 glyph(s) "30"
+            text (14.48, 9.04) NewCMMath-Regular 11.00 w 10.59 1 glyph(s) "m"
+            text (26.91, 9.04) NewCMMath-Regular 11.00 w 4.99 1 glyph(s) "s"
+            text (31.90, 5.04) NewCMMath-Regular 7.70 w 5.99 1 glyph(s) "−"
+            text (37.89, 5.04) NewCMMath-Regular 7.70 w 4.43 1 glyph(s) "1"
+          text (130.14, 16.04) NewCM10-Bold 11.00 w 72.18 13 glyph(s) " along a road"
+          text (202.32, 16.04) NewCM10-Regular 11.00 w 49.03 11 glyph(s) ", a van at "
+          box (251.35, 6.92) 38.71 × 9.36 main.fol:6:2
+            text (0.00, 9.12) NewCMMath-Regular 11.00 w 11.00 2 glyph(s) "20"
+            text (12.83, 9.12) NewCMMath-Regular 11.00 w 9.25 1 glyph(s) "m"
+            text (23.92, 9.12) NewCMMath-Regular 11.00 w 4.33 1 glyph(s) "s"
+            text (28.25, 5.13) NewCMMath-Regular 7.70 w 5.99 1 glyph(s) "−"
+            text (34.24, 5.13) NewCMMath-Regular 7.70 w 3.85 1 glyph(s) "1"
+          text (290.05, 16.04) NewCM10-Regular 11.00 w 6.53 2 glyph(s) ". "
+          text (296.58, 16.04) NewCM10-Bold 11.00 w 9.56 1 glyph(s) "A"
+          text (0.00, 38.90) NewCM10-Bold 11.00 w 124.99 22 glyph(s) "proton has the charge "
+          box (124.99, 29.86) 74.57 × 9.16 main.fol:6:47
+            text (0.00, 9.04) NewCMMath-Regular 11.00 w 22.03 4 glyph(s) "1.60"
+            text (24.48, 9.04) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "×"
+            text (35.48, 9.04) NewCMMath-Regular 11.00 w 12.65 2 glyph(s) "10"
+            text (48.13, 5.04) NewCMMath-Regular 7.70 w 5.99 1 glyph(s) "−"
+            text (54.12, 5.04) NewCMMath-Regular 7.70 w 8.85 2 glyph(s) "19"
+            text (65.42, 9.04) NewCMMath-Regular 11.00 w 9.14 1 glyph(s) "C"
+          text (199.56, 38.90) NewCM10-Bold 11.00 w 106.58 21 glyph(s) " and this resistor is"
+          box (0.00, 54.09) 33.48 × 7.79 main.fol:7:14
+            text (0.00, 7.67) NewCMMath-Regular 11.00 w 15.83 3 glyph(s) "4.7"
+            text (17.66, 7.67) NewCMMath-Regular 11.00 w 15.82 2 glyph(s) "kΩ"
+          text (33.48, 61.75) NewCM10-Bold 11.00 w 45.48 9 glyph(s) ", one of "
+          box (78.97, 54.55) 33.83 × 7.33 main.fol:7:40
+            text (0.00, 7.21) NewCMMath-Regular 11.00 w 33.82 6 glyph(s) "12\u{202f}500"
+          text (112.79, 61.75) NewCM10-Bold 11.00 w 3.51 1 glyph(s) "."
+        box (0.00, 110.92) 306.14 × 54.78 main.fol:9:1 baselines 16.57..43.95
+          text (0.00, 16.57) NewCM10-Bold 11.00 w 68.37 12 glyph(s) "The time is "
+          box (68.37, 9.50) 19.23 × 7.16 main.fol:9:14
+            text (0.00, 7.07) NewCMMath-Regular 11.00 w 4.56 1 glyph(s) "𝑡"
+            text (7.62, 7.07) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+          box (87.60, 3.58) 37.44 × 20.24 main.fol:9:14
+            text (0.00, 13.09) NewCMMath-Regular 11.00 w 11.00 1 glyph(s) "√"
+            shape (11.00, 0.44) M(0.00, 0.00) L(11.77, 0.00) L(11.77, 0.44) L(0.00, 0.44) Z fill #000000ff NonZero main.fol:9:19
+            text (12.10, 8.66) NewCMMath-Regular 7.70 w 4.43 1 glyph(s) "2"
+            text (16.53, 8.66) NewCMMath-Regular 7.70 w 5.14 1 glyph(s) "ℎ"
+            text (14.72, 16.79) NewCMMath-Regular 7.70 w 4.33 1 glyph(s) "𝑔"
+            shape (12.10, 10.03) M(0.00, 0.00) L(9.57, 0.00) L(9.57, 0.44) L(0.00, 0.44) Z fill #000000ff NonZero main.fol:9:24
+            text (25.83, 13.00) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+          box (125.04, 9.36) 24.37 × 7.28 main.fol:9:14
+            text (0.00, 7.22) NewCMMath-Regular 11.00 w 15.71 3 glyph(s) "1.4"
+            text (19.37, 7.22) NewCMMath-Regular 11.00 w 4.99 1 glyph(s) "s"
+          text (149.41, 16.57) NewCM10-Bold 11.00 w 32.70 6 glyph(s) ", and "
+          box (182.11, 9.09) 23.88 × 7.48 main.fol:9:51
+            text (0.00, 7.48) NewCMMath-Regular 11.00 w 9.21 1 glyph(s) "𝐹"
+            text (12.26, 7.48) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+          box (205.99, 6.30) 14.30 × 14.13 main.fol:9:51
+            text (1.10, 5.37) NewCMMath-Regular 7.70 w 7.38 1 glyph(s) "Δ"
+            text (8.48, 5.37) NewCMMath-Regular 7.70 w 4.73 1 glyph(s) "𝑝"
+            text (1.87, 14.07) NewCMMath-Regular 7.70 w 7.38 1 glyph(s) "Δ"
+            text (9.24, 14.07) NewCMMath-Regular 7.70 w 3.20 1 glyph(s) "𝑡"
+            shape (1.10, 7.31) M(0.00, 0.00) L(12.10, 0.00) L(12.10, 0.44) L(0.00, 0.44) Z fill #000000ff NonZero main.fol:9:56
+          text (220.29, 16.57) NewCM10-Bold 11.00 w 41.96 7 glyph(s) " where "
+          box (262.26, 9.09) 22.63 × 7.48 main.fol:10:7
+            text (0.00, 7.48) NewCMMath-Regular 11.00 w 7.96 1 glyph(s) "𝐅"
+            text (11.02, 7.48) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+          box (284.89, 11.59) 17.74 × 5.07 main.fol:10:7
+            text (0.00, 4.98) NewCMMath-Regular 11.00 w 11.35 1 glyph(s) "𝑚"
+            text (11.35, 4.98) NewCMMath-Regular 11.00 w 6.39 1 glyph(s) "𝐚"
+          text (302.63, 16.57) NewCM10-Bold 11.00 w 3.51 1 glyph(s) "."
+          text (0.00, 43.95) NewCM10-Regular 11.00 w 96.06 22 glyph(s) "In regular text it is "
+          box (96.06, 37.07) 18.64 × 7.01 main.fol:10:51
+            text (0.00, 6.89) NewCMMath-Regular 11.00 w 3.97 1 glyph(s) "𝑡"
+            text (7.03, 6.89) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+          box (114.70, 30.97) 21.49 × 20.24 main.fol:10:51
+            text (0.00, 13.09) NewCMMath-Regular 11.00 w 11.00 1 glyph(s) "√"
+            shape (11.00, 0.44) M(0.00, 0.00) L(10.49, 0.00) L(10.49, 0.44) L(0.00, 0.44) Z fill #000000ff NonZero main.fol:10:56
+            text (12.10, 8.65) NewCMMath-Regular 7.70 w 3.85 1 glyph(s) "2"
+            text (15.95, 8.65) NewCMMath-Regular 7.70 w 4.44 1 glyph(s) "ℎ"
+            text (14.31, 16.78) NewCMMath-Regular 7.70 w 3.87 1 glyph(s) "𝑔"
+            shape (12.10, 10.02) M(0.00, 0.00) L(8.29, 0.00) L(8.29, 0.44) L(0.00, 0.44) Z fill #000000ff NonZero main.fol:10:61
+          text (136.19, 43.95) NewCM10-Regular 11.00 w 3.06 1 glyph(s) "."
+        box (0.00, 171.20) 306.14 × 47.48 main.fol:12:1 baselines 16.04..40.66
+          text (0.00, 16.04) NewCM10-Bold 11.00 w 148.14 23 glyph(s) "Accents and alphabets: "
+          box (148.14, 8.57) 20.70 × 8.38 main.fol:12:25
+            text (0.00, 7.47) NewCMMath-Regular 11.00 w 7.25 1 glyph(s) "𝑥"
+            text (6.86, 7.45) NewCMMath-Regular 11.00 w 0.00 1 glyph(s) "\u{307}"
+            text (9.69, 7.47) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "+"
+          box (168.83, 5.84) 16.96 × 11.11 main.fol:12:25
+            text (0.00, 10.20) NewCMMath-Regular 11.00 w 3.51 1 glyph(s) "𝐢"
+            text (-0.99, 7.61) NewCMMath-Regular 11.00 w 5.50 1 glyph(s) "\u{302}"
+            text (5.95, 10.20) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "+"
+          box (185.79, 8.23) 22.92 × 8.72 main.fol:12:25
+            text (0.00, 7.81) NewCMMath-Regular 11.00 w 9.47 1 glyph(s) "ℒ"
+            text (11.92, 7.81) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "+"
+          box (208.71, 8.50) 7.94 × 7.54 main.fol:12:25
+            text (0.00, 7.54) NewCMMath-Regular 11.00 w 7.94 1 glyph(s) "ℝ"
+          text (216.65, 16.04) NewCM10-Bold 11.00 w 39.30 5 glyph(s) " and "
+          box (255.94, 7.06) 53.25 × 13.99 main.fol:13:1
+            text (0.00, 8.98) NewCMMath-Regular 11.00 w 11.62 1 glyph(s) "∑"
+            text (11.62, 3.48) NewCMMath-Regular 7.70 w 5.49 1 glyph(s) "𝑛"
+            text (11.62, 13.93) NewCMMath-Regular 7.70 w 3.12 1 glyph(s) "𝑖"
+            text (14.73, 13.93) NewCMMath-Regular 7.70 w 5.99 1 glyph(s) "="
+            text (20.73, 13.93) NewCMMath-Regular 7.70 w 4.43 1 glyph(s) "1"
+            text (27.60, 8.98) NewCMMath-Regular 11.00 w 7.25 1 glyph(s) "𝑥"
+            text (34.85, 11.70) NewCMMath-Regular 7.70 w 3.12 1 glyph(s) "𝑖"
+            text (41.64, 8.98) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "≥"
+          box (0.00, 32.43) 36.78 × 10.96 main.fol:13:1
+            text (0.00, 8.23) NewCMMath-Regular 11.00 w 15.58 3 glyph(s) "sin"
+            text (15.58, 8.23) NewCMMath-Regular 11.00 w 4.28 1 glyph(s) "("
+            text (19.85, 8.23) NewCMMath-Regular 11.00 w 6.32 1 glyph(s) "2"
+            text (26.18, 8.23) NewCMMath-Regular 11.00 w 6.33 1 glyph(s) "𝜃"
+            text (32.50, 8.23) NewCMMath-Regular 11.00 w 4.28 1 glyph(s) ")"
+          text (36.78, 40.66) NewCM10-Bold 11.00 w 3.51 1 glyph(s) "."
+        box (0.00, 234.52) 306.14 × 78.07 main.fol:15:2 baselines 18.53..71.31
+          box (0.00, 0.00) 306.14 × 26.00 main.fol:16:1 baselines 18.53..18.53 keep penalty 10000
+            text (0.00, 18.53) NewCM10-Bold 13.20 w 102.05 15 glyph(s) "Light symbols, "
+            box (102.05, 9.55) 28.06 × 8.98 main.fol:16:19
+              text (0.00, 8.98) NewCMMath-Regular 13.20 w 10.45 1 glyph(s) "𝐸"
+              text (14.12, 8.98) NewCMMath-Regular 13.20 w 10.27 1 glyph(s) "="
+            box (130.11, 7.59) 22.99 × 11.09 main.fol:16:19
+              text (0.00, 10.95) NewCMMath-Regular 13.20 w 11.59 1 glyph(s) "𝑚"
+              text (11.59, 10.95) NewCMMath-Regular 13.20 w 6.05 1 glyph(s) "𝑐"
+              text (17.64, 6.15) NewCMMath-Regular 9.24 w 4.62 1 glyph(s) "2"
+            text (153.10, 18.53) NewCM10-Bold 13.20 w 38.57 6 glyph(s) ", and "
+            box (191.67, 9.88) 22.50 × 8.79 main.fol:16:37
+              text (0.00, 8.65) NewCMMath-Regular 13.20 w 7.59 1 glyph(s) "3"
+              text (9.79, 8.65) NewCMMath-Regular 13.20 w 12.71 1 glyph(s) "m"
+          box (0.00, 32.60) 306.14 × 45.47 main.fol:18:1 baselines 15.97..38.71
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 306.14 62 glyph(s) "A heading whose symbols keep the weight they have in the text:"
+            box (0.00, 31.23) 23.38 × 7.48 main.fol:18:64
+              text (0.00, 7.48) NewCMMath-Regular 11.00 w 8.71 1 glyph(s) "𝐸"
+              text (11.77, 7.48) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+            box (23.38, 29.59) 19.16 × 9.24 main.fol:18:64
+              text (0.00, 9.12) NewCMMath-Regular 11.00 w 9.66 1 glyph(s) "𝑚"
+              text (9.66, 9.12) NewCMMath-Regular 11.00 w 5.04 1 glyph(s) "𝑐"
+              text (14.70, 5.13) NewCMMath-Regular 7.70 w 3.85 1 glyph(s) "2"
+            text (42.54, 38.71) NewCM10-Regular 11.00 w 3.06 1 glyph(s) "."
+        box (0.00, 328.43) 306.14 × 54.80 main.fol:21:2 baselines 18.53..47.25
+          box (0.00, 0.00) 306.14 × 26.00 main.fol:22:1 baselines 18.53..18.53 keep penalty 10000
+            text (0.00, 18.53) NewCM10-Bold 13.20 w 68.76 10 glyph(s) "The result"
+          box (0.00, 32.60) 306.14 × 22.20 main.fol:24:1 baselines 14.65..14.65
+            text (92.04, 14.65) NewCMMath-Regular 11.00 w 5.84 1 glyph(s) "𝑠"
+            text (100.93, 14.65) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+            text (112.55, 14.65) NewCMMath-Regular 11.00 w 7.49 1 glyph(s) "𝑢"
+            text (120.04, 14.65) NewCMMath-Regular 11.00 w 4.56 1 glyph(s) "𝑡"
+            text (127.05, 14.65) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "+"
+            text (139.15, 7.20) NewCMMath-Regular 11.00 w 6.32 1 glyph(s) "1"
+            text (139.15, 22.20) NewCMMath-Regular 11.00 w 6.32 1 glyph(s) "2"
+            shape (139.15, 11.68) M(0.00, 0.00) L(6.32, 0.00) L(6.32, 0.44) L(0.00, 0.44) Z fill #000000ff NonZero main.fol:24:13
+            text (146.57, 14.65) NewCMMath-Regular 11.00 w 6.96 1 glyph(s) "𝑎"
+            text (153.54, 14.65) NewCMMath-Regular 11.00 w 4.56 1 glyph(s) "𝑡"
+            text (158.10, 10.66) NewCMMath-Regular 7.70 w 4.43 1 glyph(s) "2"
+            text (166.20, 14.65) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
+            text (177.81, 14.65) NewCMMath-Regular 11.00 w 22.03 4 glyph(s) "12.5"
+            text (203.51, 14.65) NewCMMath-Regular 11.00 w 10.59 1 glyph(s) "m"

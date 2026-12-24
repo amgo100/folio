@@ -10567,6 +10567,9 @@ impl<'a> Cx<'a> {
             let style = fonts.refer(&run_style(self.props, style));
             let body = folio_ooxml::omml::fits(&math.formula)
                 .then(|| self.display_math(math, &style, provenance));
+            if body.is_some() {
+                self.report_weight(math, provenance);
+            }
             if body.is_none() {
                 self.warn_once(
                     "math-too-large-display",
@@ -10582,6 +10585,16 @@ impl<'a> Cx<'a> {
                     math: body.map(Box::new),
                 },
             });
+        }
+    }
+
+    /// Reports a bold formula, which Office Math does not show in bold
+    /// yet (D-2056-1), once however many steps' slides hold it.
+    fn report_weight(&mut self, math: &folio_core::text::TextMath, at: ProvenanceId) {
+        let met = (math.span, math.location);
+        if math.settings.bold && self.render.reported_boxes.insert(met) {
+            let what = ("math-weight", "math".into(), at);
+            self.render.unsupported.push(what);
         }
     }
 
@@ -12456,6 +12469,7 @@ impl<'a> Cx<'a> {
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
                             if folio_ooxml::omml::fits(&math.formula) {
+                                self.report_weight(math, id);
                                 // As Office Math, in the text's size and
                                 // colour (SPEC §8.3).
                                 let set = merge(&style, base);
@@ -14549,7 +14563,8 @@ struct Render<'a> {
     unsupported: Vec<(&'static str, String, ProvenanceId)>,
     /// The blocks whose ruled lines a slide has.
     ruled: HashSet<ruled::RuledId>,
-    /// The inline boxes reported, which each step's slide meets again.
+    /// The inline boxes and bold formulas reported, which each step's slide
+    /// meets again.
     reported_boxes: HashSet<(Span, Location)>,
 }
 

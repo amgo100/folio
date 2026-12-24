@@ -132,6 +132,45 @@ pub(crate) fn map(c: char, alphabet: Alphabet) -> char {
     mapped.and_then(char::from_u32).unwrap_or(c)
 }
 
+/// A character of a formula in bold, whatever alphabet it is mapped to:
+/// `𝒙` for `𝑥`, `𝟐` for `2`. Itself where Unicode has no bold form of it,
+/// as for operators, brackets and double-struck letters.
+pub(crate) fn bolder(c: char) -> char {
+    // The bold script, Fraktur and sans-serif alphabets, which no variant
+    // of the source names: where their capitals and their digits start.
+    let offset = match c {
+        '\u{1D7E2}'..='\u{1D7EB}' => 0x1D7EC - 0x1D7E2,
+        '\u{1D5A0}'..='\u{1D5D3}' => 0x1D5D4 - 0x1D5A0,
+        _ => 0,
+    };
+    if offset > 0 {
+        return char::from_u32(c as u32 + offset).unwrap_or(c);
+    }
+    let plain = unmap(c);
+    let latin = |upper: u32| match plain {
+        'A'..='Z' => char::from_u32(upper + (plain as u32 - 'A' as u32)),
+        'a'..='z' => char::from_u32(upper + 26 + (plain as u32 - 'a' as u32)),
+        _ => None,
+    };
+    if c == plain {
+        return map(c, Alphabet::Bold);
+    }
+    let is = |alphabet| map(plain, alphabet) == c;
+    if is(Alphabet::Italic) {
+        // Without a form of its own, such as a dotless `i`, it stays.
+        match map(plain, Alphabet::BoldItalic) {
+            bold if bold != plain => bold,
+            _ => c,
+        }
+    } else if is(Alphabet::Script) {
+        latin(0x1D4D0).unwrap_or(c)
+    } else if is(Alphabet::Fraktur) {
+        latin(0x1D56C).unwrap_or(c)
+    } else {
+        c
+    }
+}
+
 /// The character that [`map`] maps to `c` in some alphabet, or `c` itself:
 /// `x` for `𝑥`.
 pub(crate) fn unmap(c: char) -> char {
@@ -188,6 +227,13 @@ mod tests {
         assert_eq!(map('2', Alphabet::Italic), '2');
         assert_eq!(map('+', Alphabet::Bold), '+');
         assert_eq!(auto('Γ'), Alphabet::Upright);
+        for (c, bold) in "x2ΔΩ𝑥ℎ𝛼𝛺ℒ𝒜𝒶ℭ𝔤𝖠𝟤".chars().zip("𝐱𝟐𝚫𝛀𝒙𝒉𝜶𝜴𝓛𝓐𝓪𝕮𝖌𝗔𝟮".chars())
+        {
+            assert_eq!(bolder(c), bold, "{c}");
+        }
+        for c in "𝐱𝟐𝒙ℝ𝟚𝚡𝚤+=(×.,Ż".chars() {
+            assert_eq!(bolder(c), c, "{c} has no bolder form");
+        }
         assert_eq!(auto('γ'), Alphabet::Italic);
     }
 }

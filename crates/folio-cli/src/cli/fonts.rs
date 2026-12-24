@@ -202,16 +202,9 @@ fn lock(args: &LockArgs) -> ExitCode {
                 Err(e) => return fail(e.to_string()),
             }
             // Formulas are set in the first available family of their
-            // `math-font` chain (SPEC §8.2).
+            // `math-font` chain, bold ones in its bold face (SPEC §8.2).
             for math in &text.maths {
-                if let Some(face) = math
-                    .settings
-                    .families
-                    .iter()
-                    .find_map(|family| fonts.select(family, FontVariant::default()))
-                {
-                    used.insert(face);
-                }
+                used.extend(fonts.math_face(&math.settings.families, math.settings.bold));
             }
             for face in used {
                 want(face);

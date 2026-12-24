@@ -27,6 +27,7 @@ fn options(font: MathFont) -> MathOptions {
         number: folio_math::NumberFormat::POINT,
         display_style: false,
         limits_beside: false,
+        bold: false,
     }
 }
 

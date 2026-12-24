@@ -281,7 +281,9 @@ scripts, matrices, `align`, `cases`, delimiters, accents, operators and
 `\text`. An unknown command is an error that suggests the nearest known
 one. `\displaystyle` at the start of an inline formula sets it as large as
 a display; the property `math-display: display` does so from a stylesheet,
-for LaTeX and Folio formulas alike. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
+for LaTeX and Folio formulas alike. A formula in bold text is bold; to keep
+symbols light in headings, write `heading math { math-weight: regular; }`,
+which leaves quantities as bold as their text. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
 
 ## Quantities and units
 

@@ -380,6 +380,114 @@ fn office_builds_measure_display_style_and_warn_once_of_stacked_limits() {
     }
 }
 
+/// The text of the first formula's runs, their glyphs and their fonts.
+fn first_runs(
+    style: &str,
+    text: &str,
+    target: Target,
+) -> (String, Vec<u16>, Vec<folio_component::FontId>) {
+    let world = world(style, text);
+    let laid = folio::lines(&world, target, None).unwrap().unwrap();
+    let Some(folio::layout::LaidMath::Inline(math)) = &laid.maths.formulas[0] else {
+        panic!("an inline formula");
+    };
+    let mut out = (String::new(), Vec::new(), Vec::new());
+    for (_, item) in math.chunks.iter().flat_map(|c| &c.items) {
+        if let FragmentItem::Text(run) = item {
+            for glyph in &run.glyphs {
+                assert!(run.text.is_char_boundary(glyph.range.start as usize));
+                assert!(run.text.is_char_boundary(glyph.range.end as usize));
+                assert!(glyph.range.start < glyph.range.end);
+            }
+            out.0.push_str(&run.text);
+            out.1.extend(run.glyphs.iter().map(|g| g.id));
+            out.2.push(run.font);
+        }
+    }
+    out
+}
+
+#[test]
+fn formulas_take_the_weight_of_their_text() {
+    let runs = |style: &str, text: &str| first_runs(style, text, Target::Pdf);
+    for formula in ["$v^2 = 2.5 a \"m\"$", "#qty(30, \"m s^-1\")", "#num(12.5)"] {
+        let (light, bold) = (
+            format!("At {formula} here.\n"),
+            format!("*At {formula} here.*\n"),
+        );
+        let regular = runs("", &light);
+        let heavy = runs("", &bold);
+        assert_ne!(heavy.1, regular.1, "{formula} is set in other glyphs");
+        assert_eq!(heavy.0, regular.0, "{formula} stands for the same text");
+        assert_eq!(heavy.2, regular.2, "from the same font");
+        assert_eq!(runs("math { math-weight: bold; }\n", &light), heavy);
+        assert_eq!(runs("strong { font-weight: 600; }\n", &bold), heavy);
+        assert_eq!(runs("strong { font-weight: 500; }\n", &bold), regular);
+        assert_eq!(first_runs("", &bold, Target::Docx), heavy);
+        // A quantity alone is text, and keeps its weight.
+        let kept = runs("math { math-weight: regular; }\n", &bold);
+        assert_eq!(
+            kept,
+            if formula.starts_with('$') {
+                regular
+            } else {
+                heavy
+            }
+        );
+    }
+}
+
+#[test]
+fn bold_formulas_keep_what_has_no_bold_form_and_the_bold_that_means_something() {
+    let glyphs = |style: &str, text: &str| first_runs(style, text, Target::Pdf).1;
+    let bold = "math { math-weight: bold; }\n";
+    let signs = "$= + (.) -> bb(R)$";
+    assert_eq!(glyphs(bold, signs), glyphs("", signs));
+    // A vector is upright, a variable italic, in either weight.
+    assert_eq!(glyphs(bold, "$vec(F)$"), glyphs("", "$vec(F)$"));
+    assert_ne!(glyphs(bold, "$vec(F)$"), glyphs(bold, "$F$"));
+    let (_, missing) = drawn(&world(
+        bold,
+        "All $x + 2 Omega cal(L) dot(i) sqrt(sin 3)$.\n",
+    ));
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
+#[test]
+fn bold_formulas_are_set_in_the_bold_face_of_their_font() {
+    let family = "math { math-font: \"Source Serif 4\"; }\n";
+    let regular = first_runs(family, "At $x = 2$ here.\n", Target::Pdf);
+    let bold = first_runs(family, "*At $x = 2$ here.*\n", Target::Pdf);
+    assert_eq!(bold.0, regular.0);
+    assert!(
+        bold.2.iter().all(|font| !regular.2.contains(font)),
+        "{bold:?}"
+    );
+}
+
+#[test]
+fn office_reports_name_the_bold_formulas_they_do_not_write() {
+    let text = "*At $x = 2$ and #qty(3, \"m\")* and $y$.\n";
+    for target in [Target::Docx, Target::Pptx] {
+        let world = world("", text);
+        let build = folio::BuildKey {
+            target,
+            variant: None,
+            version: None,
+        };
+        let reports = folio::export_report(&world, [build]).unwrap();
+        let counts: Vec<u32> = (reports[0].items.iter())
+            .filter_map(|item| match &item.item {
+                folio::ReportItem::Unsupported {
+                    property, count, ..
+                } if property == "math-weight" => Some(*count),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(counts, [1], "{target:?}");
+    }
+}
+
 #[test]
 fn math_font_chooses_the_family_and_warns_of_what_it_cannot_use() {
     let width = |style: &str| {
