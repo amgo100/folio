@@ -3186,6 +3186,18 @@ fn text_below_a_tall_shape_in_an_area_stands_below_it() {
     }
 }
 
+/// Text after a shape that breaks across the pages of its PDF slide stands
+/// below the part of it that is drawn.
+#[test]
+fn text_after_a_tall_shape_across_pages_stands_below_what_is_drawn() {
+    let world = below_card(300, "", "Below\n\n  More");
+    let slides = slides(&world);
+    let [top, _] = stretch(shape(&slides[0], "Below"));
+    let foot = card(&slides[0])[1];
+    assert!((foot - 3.6..foot + 20.0).contains(&top), "{top} {foot}");
+    assert!(!slides[0].contains("fontScale"), "{}", slides[0]);
+}
+
 /// Text that does not fit below the shape follows `slide-overflow`: shrunk
 /// where that is enough, else on a slide of its own, never over the shape.
 #[test]

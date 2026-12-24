@@ -5960,10 +5960,15 @@ fn body_at_text(
             && x(f.x) < frame.x + frame.width
             && x(f.x + f.width) > frame.x
     });
-    let foot = above_text.clone().map(|(.., f)| y(f.y + f.height)).max();
     // On a page after what stands above it, which PowerPoint's one slide
     // does not have.
     let later = above_text.clone().any(|(_, p, _)| *p < page);
+    // What breaks across pages is drawn where it starts.
+    let drawn = |(l, _, f): &(Location, usize, Frame)| match later {
+        true => laid.iter().find(|(of, ..)| of == l).map_or(*f, |l| l.2),
+        false => *f,
+    };
+    let foot = above_text.map(drawn).map(|f| y(f.y + f.height)).max();
     // Its first line is below half its leading, which PowerPoint leaves out
     // but where the lines have layout's spacing.
     let top = top + above;
