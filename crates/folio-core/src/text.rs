@@ -439,6 +439,10 @@ pub struct TextParagraph {
     /// paragraph is: its paragraph properties (`leading`, `indent`,
     /// `align`, `justify`) are the paragraph's.
     pub style: ComputedStyle,
+    /// Whether `line-height` sets how far apart its lines are: not yet in
+    /// Word and PowerPoint files, whose text layout sets as if it were
+    /// `auto` (SPEC §7.2, #2052).
+    pub line_height: bool,
     /// The element whose content the paragraph is.
     pub span: Span,
     /// The location of that element. The paragraphs of its body and of its
@@ -640,6 +644,11 @@ impl TextSource {
     }
 }
 
+/// Whether Folio's own layout sets a target's lines.
+fn lays_out(target: Target) -> bool {
+    matches!(target, Target::Pdf | Target::Live)
+}
+
 /// The paragraphs of a build, shaped, or `None` when the document could not
 /// be styled: those of [`collect_text`], each shaped.
 #[salsa::tracked(returns(ref))]
@@ -654,6 +663,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
     let shaped = db
         .text_cache()
         .shape_all_checked(&inputs, &mut || db.unwind_if_revision_cancelled());
+    let line_height = lays_out(build.target(db));
     let paragraphs = collected
         .paragraphs
         .iter()
@@ -662,6 +672,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style.clone(),
+            line_height,
             span: p.span,
             location: p.location,
             segments: p.segments.clone(),
@@ -852,7 +863,7 @@ fn collector<'a>(
         chains: crate::hash::FastMap::default(),
         settings: HashMap::new(),
         reported: HashSet::new(),
-        laid_out: matches!(build.target(db), Target::Pdf | Target::Live),
+        laid_out: lays_out(build.target(db)),
         handout: !build.deck(db) && crate::pipeline::slides::is_handout(styled),
         areas: crate::pipeline::sequence(db, build)
             .as_ref()
@@ -932,6 +943,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         .map(|p| p.paragraph.clone())
         .collect();
     let shaped = db.text_cache().shape_all_checked(&inputs, &mut || {});
+    let line_height = lays_out(build.target(db));
     let paragraphs = collector
         .pending
         .into_iter()
@@ -940,6 +952,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style,
+            line_height,
             span: p.span,
             location: p.location,
             segments: p.segments,
