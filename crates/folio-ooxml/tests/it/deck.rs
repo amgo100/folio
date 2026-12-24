@@ -86,10 +86,12 @@ fn deck() -> Deck {
             name: "Title and Content".into(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Body,
                     frame: content,
                 },
@@ -99,14 +101,17 @@ fn deck() -> Deck {
             name: "Picture with Caption".into(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Picture,
                     frame: frame(w / 2, h / 4, w * 2 / 5, h / 2),
                 },
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Other("caption".into()),
                     frame: frame(w / 20, h / 4, w * 2 / 5, h / 2),
                 },
@@ -250,6 +255,7 @@ fn deck() -> Deck {
                 ..TextStyle::default()
             },
             space_before: None,
+            raises: Vec::new(),
             line_percent: None,
         },
         layouts,
@@ -586,6 +592,11 @@ fn slides_on_several_masters() {
         },
         body: TextStyle::default(),
         space_before: None,
+        raises: vec![folio_ooxml::deck::Raise {
+            layout: 0,
+            kind: PlaceholderKind::Title,
+            by: 12_700,
+        }],
         line_percent: None,
     });
     deck.slides[1].master = 1;
@@ -606,6 +617,14 @@ fn slides_on_several_masters() {
     assert!(second.contains(r#"name="Recap""#), "{second}");
     assert!(second.contains("102030"), "{second}");
     assert!(second.contains(r#"sz="4000""#), "{second}");
+    // Its titles start a point higher than the first master's.
+    let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    let top = |xml: &str| -> i64 {
+        let title = xml.split("type=\"title\"").nth(1).unwrap();
+        let y = title.split(" y=\"").nth(1).unwrap();
+        y.split('"').next().unwrap().parse().unwrap()
+    };
+    assert_eq!(top(&first) - top(&second), 12_700);
     let rels = part(&entries, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
     assert!(rels.contains("theme3.xml"), "{rels}");
     // The ids of the masters and their layouts are unique.
@@ -714,6 +733,7 @@ fn each_masters_footer_reads_on_its_background() {
             ..TextStyle::default()
         },
         space_before: None,
+        raises: Vec::new(),
         line_percent: None,
     });
     deck.slides[1].master = 1;

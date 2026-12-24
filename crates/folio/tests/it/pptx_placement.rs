@@ -5,6 +5,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
 
 const ELEMENTS: &str = "#element card() {\n  kind: block\n  body: blocks\n}\n\n";
@@ -46,6 +47,10 @@ fn parts(world: &World, prefix: &str) -> Vec<String> {
             let mut out = String::new();
             let mut file = archive.by_name(&format!("{prefix}{n}.xml")).ok()?;
             file.read_to_string(&mut out).unwrap();
+            drop(file);
+            if prefix == "ppt/slides/slide" {
+                out = with_layout_frames(&mut archive, &out, n);
+            }
             Some(out)
         })
         .collect()
@@ -99,13 +104,8 @@ fn shape<'a>(slide: &'a str, text: &str) -> &'a str {
 /// own, or where it has none its layout's, the declared area of [`STYLES`]
 /// (75pt down, 195pt tall) with PowerPoint's insets around it.
 fn stretch(shape: &str) -> [f64; 2] {
-    match shape.contains("<p:spPr/>") {
-        true => [71.4, 202.2],
-        false => {
-            let [_, top, _, height] = frame(shape);
-            [top, height]
-        }
-    }
+    let [_, top, _, height] = frame(shape);
+    [top, height]
 }
 
 /// The left, top, width and height of the first frame in `xml`, in points.
@@ -139,32 +139,25 @@ fn space_before(shape: &str, text: &str) -> Option<u32> {
 const TABLE: &str = "  #grid[\n  #cell[One]\n  #cell[Two]\n  ]\n";
 
 #[test]
-fn a_title_ends_above_the_content_below_it() {
+fn a_title_stands_at_the_top_of_a_tall_area_above_the_content() {
     // The title's area reaches 105pt down, past where layout starts the
-    // table below a title of one line.
+    // table below a title of one line, which stands above it.
     let world = world(
         "slide { slide-layout: \"Tall\"; }\n\
          slide-layout \"Tall\" { title: area(5%, 5%, 90%, 30%); }\n",
         &format!("  = Title\n\n{TABLE}"),
     );
     let slide = slides(&world).remove(0);
-    let [_, top, _, height] = frame(shape(&slide, "Title"));
+    assert!(shape(&slide, "Title").contains("<p:spPr/>"), "{slide}");
+    let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+    let layout = layouts.iter().find(|l| l.contains("name=\"Tall\""));
+    let [_, top, _, height] = frame(shape(layout.unwrap(), "type=\"title\""));
+    assert!((top - 11.4).abs() < 4.0, "{top}");
+    assert!((top + height - 108.6).abs() < 0.1, "{top} {height}");
+    // Below a line of the title's 15.4pt.
     let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
-    let below = table.split("<a:off").nth(1).unwrap();
-    let below = below
-        .split(" y=\"")
-        .nth(1)
-        .unwrap()
-        .split('"')
-        .next()
-        .unwrap();
-    let below = below.parse::<f64>().unwrap() / 12700.0;
-    // Its text's room, above PowerPoint's inset.
-    assert!(
-        top + height - 3.6 <= below + 0.01,
-        "{top} + {height} > {below}"
-    );
-    assert!(height >= 16.0, "{height}");
+    let below = frame(&table.replace("p:xfrm", "a:xfrm"))[1];
+    assert!(top + 3.6 + 1.2 * 15.4 <= below + 0.01, "{top} {below}");
 }
 
 #[test]
@@ -1571,26 +1564,43 @@ fn text_starts_on_the_edges_of_a_declared_layouts_areas() {
                 assert!((own - wanted).abs() < 0.1, "{own} is not {wanted}: {xml}");
             }
         };
-        at(shape(layout, "type=\"title\""), [left, 15.0, width, 45.0]);
-        at(shape(layout, "idx=\"1\""), [left, 75.0, width, 195.0]);
-        at(shape(layout, "idx=\"10\""), [200.0, 75.0, 180.0, 105.0]);
+        // The title's starts where that puts its first line on layout's
+        // baseline (D-1969-1).
+        let title = shape(layout, "type=\"title\"");
+        let [_, top, _, height] = frame(title);
+        assert!((top - 11.4).abs() < 4.0, "{title}");
+        at(title, [left, top + 3.6, width, height - 7.2]);
+        assert!((top + height - 63.6).abs() < 0.1, "{title}");
+        // So do the texts', a little above their areas.
+        for (idx, area) in [
+            (1, [left, 75.0, width, 195.0]),
+            (10, [200.0, 75.0, 180.0, 105.0]),
+        ] {
+            let text = shape(layout, &format!("idx=\"{idx}\""));
+            let [_, top, _, height] = frame(text);
+            let up = 71.4 - top;
+            assert!((0.0..8.0).contains(&up), "{text}");
+            let [x, y, width, tall] = area;
+            at(text, [x, y - up, width, tall + up]);
+            assert!((top + height - (y + tall + 3.6)).abs() < 0.1, "{text}");
+        }
         let picture = frame(shape(layout, "type=\"pic\""));
         assert_eq!(picture, [200.0, 180.0, 180.0, 90.0]);
         // The title and the texts keep their layout's places across.
-        for text in ["Title", "Beside"] {
-            assert!(shape(&slide, text).contains("<p:spPr/>"), "{slide}");
-        }
-        let body = shape(&slide, "First");
-        if !body.contains("<p:spPr/>") {
-            let [x, _, across, _] = frame(body);
-            assert!((x + 7.2 - left).abs() < 0.1 && (across - 14.4 - width).abs() < 0.1);
+        assert!(shape(&slide, "Title").contains("<p:spPr/>"), "{slide}");
+        for (text, left, width) in [("First", left, width), ("Beside", 200.0, 180.0)] {
+            let body = shape(&slide, text);
+            if !body.contains("<p:spPr/>") {
+                let [x, _, across, _] = frame(body);
+                assert!((x + 7.2 - left).abs() < 0.1 && (across - 14.4 - width).abs() < 0.1);
+            }
         }
     }
 }
 
 /// Where the title's area touches the body's, the title keeps its
-/// placeholder though a step moves the body down, and one at the slide's
-/// top edge that must end higher keeps its top (#1903).
+/// placeholder though a step moves the body down, and so does one at the
+/// slide's top edge though the body starts higher (#1903, D-1969-1).
 #[test]
 fn a_title_keeps_its_place_above_a_touching_body() {
     // The space below the title brings the text down to the body's area.
@@ -1608,8 +1618,7 @@ fn a_title_keeps_its_place_above_a_touching_body() {
     let own = title("area(5%, 5%, 90%, 20%)", "area(5%, 25%, 90%, 65%)", stepped);
     assert!(own.iter().all(|t| t.contains("<p:spPr/>")), "{own:?}");
     let own = title("area(0%, 0%, 100%, 40%)", "area(5%, 40%, 90%, 50%)", TABLE);
-    let [_, top, ..] = frame(&own[0]);
-    assert!((top + 3.6).abs() < 0.1, "{top}");
+    assert!(own[0].contains("<p:spPr/>"), "{own:?}");
 }
 
 /// Text in columns narrower than its area keeps the width of its set where
@@ -2112,6 +2121,247 @@ fn lines_closer_than_powerpoints_have_no_space_between() {
     assert!(!styles.contains("spcBef"), "{styles}");
 }
 
+/// Titles stand on one height in PowerPoint, the PDF's, whatever their slides
+/// hold and however long they are: at the top of the master's title, whose box
+/// starts where that puts their first line on layout's baseline (#1969,
+/// D-1969-1). Text alone on its slide starts where layout sets it too.
+#[test]
+fn titles_and_text_stand_as_high_as_layout_sets_them() {
+    let next = "]\n\n#slide[\n";
+    let long = "A title that is so long that it needs a second line of its own on the slide";
+    let text = format!(
+        "  = One\n\n  Alone\n{next}  = Two\n\n  Beside\n\n{TABLE}\n{next}  = {long}\n\n  Under\n"
+    );
+    let world = world("heading { font-size: 20pt; }\n", &text);
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 3);
+    // Titles follow the master, whose box ends where its area does.
+    for (slide, title) in slides.iter().zip(["One", "Two"]) {
+        let title = shape(slide, title);
+        assert!(title.contains("<p:spPr/>"), "{title}");
+        assert!(!title.contains("anchor="), "{title}");
+    }
+    let master = parts(&world, "ppt/slideMasters/slideMaster").remove(0);
+    let layout = parts(&world, "ppt/slideLayouts/slideLayout").remove(0);
+    let title = shape(&master, "type=\"title\"");
+    assert!(title.contains("anchor=\"t\""), "{title}");
+    let [_, top, _, height] = frame(title);
+    assert_eq!(frame(shape(&layout, "type=\"title\""))[1], top);
+    // One too tall for its area starts there too, in a taller box.
+    let taller = frame(shape(&slides[2], "A title"));
+    assert_eq!(taller[1], top);
+    assert!(taller[3] > height, "{taller:?}");
+    assert!((top + height - 63.6).abs() < 0.1, "{title}");
+    // Below the area's top by what layout's 20pt line is lower than
+    // PowerPoint's.
+    assert!((top - 11.4).abs() < 4.0, "{title}");
+    // The text of the first two starts alike, right under the title and above
+    // the area declared for it; that of the third below the second line.
+    let [alone, beside, under] = [
+        frame(shape(&slides[0], "Alone")),
+        frame(shape(&slides[1], "Beside")),
+        frame(shape(&slides[2], "Under")),
+    ];
+    assert!((alone[1] - beside[1]).abs() < 0.1, "{alone:?} {beside:?}");
+    assert!(alone[1] < 71.4 - 10.0, "{alone:?}");
+    assert!(under[1] > alone[1] + 20.0, "{under:?}");
+    // Down to the foot of the area.
+    assert!((alone[1] + alone[3] - 273.6).abs() < 0.1, "{alone:?}");
+    // The first line on the PDF's baseline, which is lower in a line of the
+    // deck's spacing than in PowerPoint's own (D-1960-1).
+    let line = 13.2 * spacing(&world, shape(&slides[0], "Alone"), "Alone");
+    close(alone[1] + 3.6 + 0.75 * line, baseline(&world, "Alone"));
+}
+
+/// A title that its layout sets in the middle of its area stands there by
+/// PowerPoint's own anchor (D-1969-1).
+#[test]
+fn a_title_set_in_the_middle_of_its_area_keeps_its_anchor() {
+    let styles = "slide-layout \"C\" { title: area(5%, 5%, 90%, 15%); \
+                  body: area(5%, 25%, 90%, 65%); aside: area(5%, 95%, 5%, 5%); \
+                  title { align-content: center; } }\nslide { slide-layout: \"C\"; }\n";
+    let world = world(styles, "  = Title\n\n  Text\n");
+    let slide = slides(&world).remove(0);
+    let title = shape(&slide, "Title");
+    assert!(title.contains("anchor=\"ctr\""), "{title}");
+    assert!(title.contains("<p:spPr/>"), "{title}");
+    // And in PowerPoint's own new slides of that layout.
+    let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+    let layout = layouts.iter().find(|l| l.contains("name=\"C\"")).unwrap();
+    assert!(shape(layout, "type=\"title\"").contains("anchor=\"ctr\""));
+    assert!(!shape(layout, "idx=\"1\"").contains("anchor="));
+    let master = parts(&world, "ppt/slideMasters/slideMaster").remove(0);
+    // No title moved the master's box.
+    let [_, top, _, height] = frame(shape(&master, "type=\"title\""));
+    assert!((top - 11.4).abs() < 0.1 && (height - 52.2).abs() < 0.1);
+}
+
+/// Text beside a picture that its layout's placeholder holds stands in its own
+/// placeholder, not below where the PDF slide sets the picture in the text
+/// (D-1969-1).
+#[test]
+fn text_beside_a_picture_in_its_placeholder_stays_in_its_own() {
+    let text = "  = Title\n\n  #figure[#image(\"a.svg\", alt: \"A box\")][The box]\n\n  Below\n";
+    let slide = slides(&captioned("", text)).remove(0);
+    let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+    assert!(frame(picture)[0] >= 220.0, "{picture}");
+    assert!(shape(&slide, "Below").contains("<p:spPr/>"), "{slide}");
+}
+
+/// A title that follows such a picture stays in its placeholder too, not
+/// over the text (D-1969-1).
+#[test]
+fn a_title_after_a_picture_in_its_placeholder_stays_in_its_own() {
+    let text = "  #figure[#image(\"a.svg\", alt: \"A box\")][The box]\n\n  = Title\n\n  Below\n";
+    let slide = slides(&captioned("", text)).remove(0);
+    assert!(shape(&slide, "Title").contains("<p:spPr/>"), "{slide}");
+}
+
+/// A title that only a later step shows stands as high as other slides' do
+/// (D-1969-1).
+#[test]
+fn a_title_from_a_later_step_stands_as_high_as_the_others() {
+    let styles = "slide { slide-layout: \"Tall\"; }\n\
+                  slide-layout \"Tall\" { title: area(5%, 5%, 90%, 30%); }\n";
+    let text = format!("  #only(\"2-\")[= Late]\n\n{TABLE}\n]\n\n#slide[\n  = Plain\n\n{TABLE}");
+    let slides = slides(&world(styles, &text));
+    let late = slides.iter().find(|s| s.contains("Late")).unwrap();
+    for (slide, title) in [(late, "Late"), (slides.last().unwrap(), "Plain")] {
+        assert!(shape(slide, title).contains("<p:spPr/>"), "{slide}");
+    }
+}
+
+/// The later parts of a split slide whose text layout aligns end in the
+/// body's area (D-1969-1).
+#[test]
+fn aligned_text_of_a_split_slide_stays_in_its_area() {
+    let styles = "slide { slide-overflow: split; align-content: center; slide-fit-margin: 30%; }\n";
+    let lines = "  A line of the text.\n\n".repeat(5);
+    let slides = slides(&world(
+        styles,
+        &format!("  = Title\n\n{lines}  #pause\n\n{lines}"),
+    ));
+    assert!(slides.len() > 2, "{}", slides.len());
+    for slide in &slides {
+        let body = shape(slide, "A line");
+        if !body.contains("<p:spPr/>") {
+            let [_, y, _, height] = frame(body);
+            assert!(y + height < 273.6 + 0.1, "{body}");
+        }
+    }
+}
+
+/// Text that starts with another block on each step starts under the title on
+/// each, not where the blocks of all steps would (D-1969-1).
+#[test]
+fn text_alone_starts_as_high_on_steps_that_show_other_blocks() {
+    let text = "  = Title\n\n  #only(\"1\")[\n    One\n\n    Two\n\n    Three\n  ]\n\n  \
+                #only(\"2\")[Alone]\n]\n\n#slide[\n  = Plain\n\n  Text\n";
+    let slides = slides(&world("", text));
+    let plain = frame(shape(slides.last().unwrap(), "Text"));
+    assert!(slides.len() >= 2, "{slides:?}");
+    for text in ["One", "Alone"] {
+        let slide = slides.iter().find(|s| s.contains(text)).unwrap();
+        let body = shape(slide, text);
+        assert!((frame(body)[1] - plain[1]).abs() < 0.1, "{body}");
+        assert!(!body.contains("fontScale"), "{body}");
+    }
+}
+
+/// The parts of a slide split by its text's length start as high as each
+/// other (D-1969-1).
+#[test]
+fn text_alone_starts_as_high_on_the_parts_of_a_split_slide() {
+    let lines = "  A line of the text.\n\n".repeat(40);
+    let styles = "slide { slide-overflow: split; }\n";
+    let slides = slides(&world(styles, &format!("  = Title\n\n{lines}")));
+    assert!(slides.len() > 1);
+    let first = frame(shape(&slides[0], "A line"));
+    assert!(first[1] < 71.4 - 5.0, "{first:?}");
+    for slide in &slides {
+        assert_eq!(frame(shape(slide, "A line")), first);
+    }
+}
+
+/// Text that layout sets on a page after the title's stays in its placeholder
+/// rather than over the title (D-1969-1).
+#[test]
+fn text_alone_that_layout_sets_on_the_next_page_stays_below_the_title() {
+    let lines = "Line\\\n  ".repeat(16);
+    let styles = "paragraph { breakable: false; }\n";
+    let slide = slides(&world(styles, &format!("  = Title\n\n  {lines}End\n"))).remove(0);
+    let title = frame(&parts(&world("", "  = Title\n"), "ppt/slideLayouts/slideLayout")[0]);
+    assert!(
+        stretch(shape(&slide, "Line"))[0] >= title[1] + 15.0,
+        "{slide}"
+    );
+}
+
+/// Each layout's title box starts where its own slides need it, so that a
+/// title laid out far from one layout's area moves no other's, and one that
+/// its layout centres stays in the middle of its area (D-1969-1).
+#[test]
+fn a_layouts_title_box_starts_where_its_own_slides_need_it() {
+    let styles = "slide-layout \"Low\" { title: area(5%, 60%, 90%, 15%); }\n\
+                  slide-layout \"Middle\" { title: area(5%, 5%, 90%, 15%); \
+                  body: area(5%, 25%, 40%, 65%); aside: area(50%, 25%, 45%, 65%); \
+                  title { align-content: center; } }\n\
+                  slide-layout \"Unused\" { title: area(5%, 5%, 40%, 15%); }\n\
+                  slide { slide-layout: \"L\"; }\nslide.low { slide-layout: \"Low\"; }\n\
+                  slide.middle { slide-layout: \"Middle\"; }\nheading { font-size: 24pt; }\n";
+    let text = "  = One\n]\n\n#slide(class: \"low\")[\n  = Two\n]\n\n\
+                #slide(class: \"middle\")[\n  = Three\n\n  Text\n";
+    let world = world(styles, text);
+    let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+    let top = |name: &str| {
+        let layout = layouts
+            .iter()
+            .find(|l| l.contains(&format!("name=\"{name}\"")));
+        frame(shape(layout.unwrap(), "type=\"title\""))[1]
+    };
+    let raised = 11.4 - top("L");
+    assert!((0.5..12.0).contains(&raised.abs()), "{raised}");
+    // A layout no slide is on starts as those do.
+    assert!((top("Unused") - top("L")).abs() < 0.1, "{}", top("Unused"));
+    assert!((top("Middle") - 11.4).abs() < 0.1, "{}", top("Middle"));
+    let slides = slides(&world);
+    assert!(shape(&slides[2], "Three").contains("anchor=\"ctr\""));
+    assert!(shape(&slides[2], "Three").contains("<p:spPr/>"));
+}
+
+/// The part of a template that is its slide's title stands on layout's
+/// baseline too, in the master's title size (D-1969-1).
+#[test]
+fn a_title_that_a_template_makes_stands_on_layouts_baseline() {
+    let set = |size: &str, name: &str, area: &str| {
+        let styles = format!(
+            "slide-master \"M\" {{ slide-size: 400pt 300pt; title {{ font-size: {size}; }} }}\n\
+             slide-layout \"L\" {{ title: area(5%, {area}, 90%, 15%); \
+             body: area(5%, 60%, 90%, 35%); }}\nslide {{ slide-layout: \"L\"; }}\n\
+             card header box {{ slide-role: title; }}\n\
+             render card {{ header: stack(box(\"{name}\")); body: slot(body); }}\n"
+        );
+        let world = world(&styles, "  #card[Text]\n");
+        let slide = slides(&world).remove(0);
+        assert!(shape(&slide, "Named").contains("type=\"title\""), "{slide}");
+        assert!(shape(&slide, "Named").contains("<p:spPr/>"), "{slide}");
+        let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+        let layout = layouts.iter().find(|l| l.contains("name=\"L\"")).unwrap();
+        let text = baseline(&world, "Text") - 11.0 * 1.036;
+        (frame(shape(layout, "type=\"title\""))[1] + 3.6, text)
+    };
+    let top = |size: &str| set(size, "Named", "5%").0;
+    // One so large that it would leave the slide starts at its top.
+    close(top("44pt"), 0.0);
+    // One that takes two lines in its size and would reach the text below it
+    // ends there.
+    let (large, text) = set("44pt", "Named in quite a few words", "35%");
+    close(large + 2.0 * 1.2 * 44.0, text);
+    // Text twice as large reaches higher from the same baseline.
+    let (own, large) = (top("11pt"), top("22pt"));
+    assert!((8.0..13.2).contains(&(own - large)), "{own} {large}");
+}
+
 /// A paragraph of the fixture's body long enough for several lines.
 const LONG: &str = "Alpha words that go on until the line is full, and then on over \
                     several more of them, so that the distance between two lines of the paragraph \
@@ -2194,8 +2444,12 @@ fn a_deck_whose_text_mostly_holds_formulas_sets_new_text_as_the_pdf_does() {
 fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
     // PowerPoint takes what it brings the lines closer by off their
     // percentage, which is less of a line the higher that is.
-    let text = "  - An item\n".repeat(16);
-    for leading in ["2pt", "8pt", "14pt"] {
+    let leadings = ["2pt", "8pt", "14pt"].map(|leading| (leading, 16, ""));
+    // The heights of formulas in PowerPoint are not known: such text is
+    // fitted by layout's (#1969).
+    let formulas = (14..22).map(|count| ("8pt", count, " $x$"));
+    for (leading, count, formula) in leadings.into_iter().chain(formulas) {
+        let text = format!("  - An item{formula}\n").repeat(count);
         let world = world(
             &format!("doc {{ leading: {leading}; }}\nslide {{ slide-overflow: shrink; }}\n"),
             &format!("  = Title\n\n{text}"),
@@ -2221,11 +2475,12 @@ fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
                 })
             })
             .sum();
-        let tall = 16.0 * 13.2 * font * line + spaces;
-        let room = stretch(body)[1] - 7.2;
+        let tall = count as f64 * 13.2 * font * line + spaces;
+        // 5% of it is kept free.
+        let room = 0.95 * (stretch(body)[1] - 7.2);
         assert!(
-            tall <= room && tall > 0.7 * room,
-            "{leading}: {tall} in {room}"
+            tall <= room + 0.5 && tall > 0.7 * room,
+            "{leading} {count}{formula}: {tall} in {room}"
         );
     }
 }
@@ -2283,4 +2538,67 @@ fn wrapped_text_shrinks_no_more_than_its_fewer_lines_need() {
     let scale = slide.split("fontScale=\"").nth(1).expect("shrunk text");
     let scale: u32 = scale.split('"').next().unwrap().parse().unwrap();
     assert!((60_000..100_000).contains(&scale), "{scale}");
+}
+
+/// A layout's box of text starts where most of its slides' texts do (#1969):
+/// one of its slides given its layout again keeps its text there, and a new
+/// one starts it there. A text that something above it moves down, or that its
+/// slide aligns, says nothing of the layout.
+#[test]
+fn a_layouts_text_box_starts_where_its_slides_texts_do() {
+    let styles = "slide.low { align-content: end; }\n";
+    let text = "  = One\n\n  Text.\n]\n\n#slide[\n  = Two\n\n  Text.\n]\n\n\
+                #slide[\n  = Three\n\n  #draw(unit: 10pt, alt: \"A box.\")[\n    \
+                #shape(rect((0, 0), (6, 4)))\n  ]\n\n  Below.\n]\n\n\
+                #slide(class: \"low\")[\n  = Four\n\n  Low.";
+    let world = world(styles, text);
+    let slides = slides(&world);
+    let layout = parts(&world, "ppt/slideLayouts/slideLayout").remove(0);
+    let laid = frame(shape(&layout, "idx=\"1\""));
+    for slide in &slides[..2] {
+        let body = shape(slide, "Text.");
+        assert!(body.contains("<p:spPr/>"), "{slide}");
+        assert_eq!(frame(body), laid);
+    }
+    let foot = |[_, top, _, height]: [f64; 4]| top + height;
+    for (slide, text) in slides[2..].iter().zip(["Below.", "Low."]) {
+        let body = shape(slide, text);
+        assert!(!body.contains("<p:spPr/>"), "{slide}");
+        let own = frame(body);
+        assert!(own[1] > laid[1] + 5.0, "{own:?} {laid:?}");
+        assert!((foot(own) - foot(laid)).abs() < 0.1, "{own:?} {laid:?}");
+    }
+    // The master's, too.
+    let master = parts(&world, "ppt/slideMasters/slideMaster").remove(0);
+    assert_eq!(frame(shape(&master, "type=\"body\"")), laid);
+}
+
+/// Slides without a title start their text at the top: their layout, which has
+/// a title, does not put a new slide's text over it (#1969).
+#[test]
+fn slides_without_titles_leave_their_layouts_text_below_its_title() {
+    let world = world("", "  Text.\n]\n\n#slide[\n  Text.");
+    let layout = parts(&world, "ppt/slideLayouts/slideLayout").remove(0);
+    let [title, body] = ["type=\"title\"", "idx=\"1\""].map(|ph| frame(shape(&layout, ph)));
+    for slide in slides(&world) {
+        let own = frame(shape(&slide, "Text."));
+        assert!(own[1] < title[1] + title[3], "{own:?} {title:?}");
+    }
+    // They may overlap by PowerPoint's insets.
+    assert!(body[1] + 7.3 > title[1] + title[3], "{body:?} {title:?}");
+}
+
+/// Slides whose text stands where their layout says count too: one whose text
+/// starts elsewhere does not move the layout's box (#1969).
+#[test]
+fn a_layouts_text_box_stays_where_most_of_its_slides_leave_it() {
+    let picture = "  #figure[#image(\"a.svg\", alt: \"A box\")][The box]\n\n";
+    let text = format!(
+        "  = One\n\n{picture}  Beside.\n]\n\n#slide[\n  = Two\n\n{picture}  Beside.\n]\n\n\
+         #slide[\n  = Three\n\n  Alone."
+    );
+    let slides = slides(&captioned("", &text));
+    for slide in &slides[..2] {
+        assert!(shape(slide, "Beside.").contains("<p:spPr/>"), "{slide}");
+    }
 }

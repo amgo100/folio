@@ -109,6 +109,38 @@ pub struct Master {
     /// percent of PowerPoint's single spacing, where it is another
     /// ([`Paragraph::line_percent`]).
     pub line_percent: Option<u32>,
+    /// Which placeholders its copies of the layouts have higher than the
+    /// layouts say.
+    pub raises: Vec<Raise>,
+}
+
+/// How much higher than a layout says a master's copy of it has the top of a
+/// placeholder's box, whose foot stays where it is: what sets the first line
+/// of a text at the top of its box where the caller wants it (D-1969-1).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Raise {
+    /// The layout, as an index into [`Deck::layouts`]; 0 in a deck without
+    /// any.
+    pub layout: usize,
+    /// What the placeholder holds.
+    pub kind: PlaceholderKind,
+    /// How much, in EMU; lower where negative.
+    pub by: i64,
+}
+
+impl Master {
+    /// The box of the `layout`th layout's placeholder of `kind`, which the
+    /// layout puts at `frame`.
+    pub fn text_box(&self, kind: &PlaceholderKind, layout: usize, frame: Frame) -> Frame {
+        let mut raises = self.raises.iter();
+        let raise = raises.find(|r| r.layout == layout && r.kind == *kind);
+        let by = raise.map_or(0, |r| r.by);
+        Frame {
+            y: frame.y - by,
+            height: frame.height + by,
+            ..frame
+        }
+    }
 }
 
 impl Default for Master {
@@ -130,6 +162,7 @@ impl Default for Master {
                 ..TextStyle::default()
             },
             space_before: None,
+            raises: Vec::new(),
             line_percent: None,
         }
     }
@@ -157,6 +190,8 @@ pub struct LayoutPlaceholder {
     pub kind: PlaceholderKind,
     /// Where it is on the slide.
     pub frame: Frame,
+    /// Where its text stands in it; `None` as in the master's.
+    pub anchor: Option<Anchor>,
 }
 
 /// A slide layout: a name, matched by name when a slide asks for it, and
@@ -2049,10 +2084,12 @@ impl Deck {
             name: "Title and Content".to_owned(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Body,
                     frame: body,
                 },
@@ -2138,7 +2175,12 @@ impl Deck {
                         let part = pkg.add_part(
                             &name,
                             content_type::PPTX_SLIDE_LAYOUT,
-                            self.layout_xml(layout, backdrops.map_or(&[], Vec::as_slice), &mut log),
+                            self.layout_xml(
+                                (master_style, l),
+                                layout,
+                                backdrops.map_or(&[], Vec::as_slice),
+                                &mut log,
+                            ),
                         )?;
                         layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
                         pkg.relate(part, rel_type::SLIDE_MASTER, master);
@@ -2541,8 +2583,12 @@ impl Deck {
             // After the ids of the placeholders below.
             self.write_backdrops(&mut w, &backdrops.master, 6, log);
         }
-        let title = self.master_frame(layouts, &PlaceholderKind::Title);
-        let body = self.master_frame(layouts, &PlaceholderKind::Body);
+        // Each as on the first layout that has one.
+        let [title, body] = [PlaceholderKind::Title, PlaceholderKind::Body].map(|kind| {
+            let on = layouts.iter().position(|l| l.frame(&kind).is_some());
+            let frame = self.master_frame(layouts, &kind);
+            on.map_or(frame, |layout| master.text_box(&kind, layout, frame))
+        });
         write_placeholder_shape(
             &mut w,
             2,
@@ -2550,7 +2596,7 @@ impl Deck {
             &[("type", "title")],
             Some(title),
             PlaceholderText::Prompt {
-                anchor: "ctr",
+                anchor: "t",
                 lines: &["Click to edit Master title style"],
                 language: &self.language,
             },
@@ -2622,6 +2668,7 @@ impl Deck {
 
     fn layout_xml(
         &self,
+        (master, index): (&Master, usize),
         layout: &Layout,
         backdrops: &[BackdropShape],
         log: &mut Log<'_>,
@@ -2651,8 +2698,8 @@ impl Deck {
                 id,
                 &name,
                 &attrs,
-                Some(placeholder.frame),
-                PlaceholderText::Empty(&self.language),
+                Some(master.text_box(&placeholder.kind, index, placeholder.frame)),
+                PlaceholderText::Empty(&self.language, placeholder.anchor),
             );
         }
         // The footer's placeholders, as the master's (#1067), with its
@@ -4077,7 +4124,7 @@ enum PlaceholderText<'a> {
     /// what the placeholder inherits: a layout's placeholders, as
     /// PowerPoint writes them. Without one, PowerPoint sets a slide's text
     /// in its own defaults rather than the master's text styles (#1058).
-    Empty(&'a str),
+    Empty(&'a str, Option<Anchor>),
     /// The prompt PowerPoint shows in an empty placeholder of a master,
     /// one paragraph per level from the first, with the text's anchor
     /// (`ctr`, `t`) and language. A body's prompt names each level of the
@@ -4120,9 +4167,10 @@ fn write_placeholder_shape(
     }
     match text {
         PlaceholderText::None => {}
-        PlaceholderText::Empty(language) => {
+        PlaceholderText::Empty(language, anchor) => {
             w.start("p:txBody", &[]);
-            w.empty("a:bodyPr", &[]);
+            let anchor: Vec<_> = Anchor::attr(anchor).into_iter().collect();
+            w.empty("a:bodyPr", &anchor);
             w.empty("a:lstStyle", &[]);
             w.start("a:p", &[]);
             w.empty("a:endParaRPr", &[("lang", language)]);

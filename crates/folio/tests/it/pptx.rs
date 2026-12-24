@@ -6,6 +6,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{Name, Target, World};
 
 const MASTER: &str = r#"
@@ -78,7 +79,7 @@ fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
+    let mut parts: Vec<(String, String)> = (0..archive.len())
         .map(|i| {
             let mut file = archive.by_index(i).unwrap();
             let name = file.name().unwrap().into_owned();
@@ -87,6 +88,13 @@ fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
             (name, String::from_utf8_lossy(&data).into_owned())
         })
         .collect();
+    for (name, xml) in &mut parts {
+        let n = name.strip_prefix("ppt/slides/slide");
+        let n = n.and_then(|n| n.strip_suffix(".xml")?.parse().ok());
+        if let Some(n) = n {
+            *xml = with_layout_frames(&mut archive, xml, n);
+        }
+    }
     (parts, messages)
 }
 
@@ -1148,8 +1156,8 @@ fn nested_lists_are_measured_once() {
     assert_eq!(slide_count(&parts), 1);
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("After the subs of 2."), "{slide}");
-    // The seven lines overfill the body by a few points alone.
-    assert!(font_scale(slide) >= 95_000, "{slide}");
+    // The seven lines fill the body but for a few points.
+    assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
 }
 
 #[test]
@@ -2045,8 +2053,12 @@ fn a_text_box_in_columns_stays_where_its_slide_aligns_it() {
     let (start, center, end) = (at("start"), at("center"), at("end"));
     assert_eq!(start.1, box_of(2));
     assert_eq!((start.1, start.1), (center.1, end.1));
-    // Half as far down in the middle as at the foot.
-    assert!(((center.0 - start.0) * 2 - (end.0 - start.0)).abs() <= 2);
+    // Half as far down its area in the middle as at the foot: the area
+    // starts 118.8pt down, PowerPoint's inset above it. At the start it
+    // stands where layout sets it, right under the title (D-1969-1).
+    let area = 1_463_040;
+    assert!(((center.0 - area) * 2 - (end.0 - area)).abs() <= 2);
+    assert!(start.0 < area);
     assert!(center.2.contains("anchor=\"ctr\"") && end.2.contains("anchor=\"b\""));
 }
 

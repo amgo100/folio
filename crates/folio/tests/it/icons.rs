@@ -3,6 +3,7 @@
 //! one em high, its bottom on the baseline, and `height` sizes any image
 //! whose `width` does not.
 
+use crate::pptx_layouts::placed;
 use folio::{Fragment, FragmentItem, Target, World};
 use folio_component::{ImageBox, Point};
 
@@ -359,7 +360,8 @@ fn item_with_icon(sheet: &str, fields: &str) -> (i64, i64, i64) {
         "deck",
         Target::Pptx,
     );
-    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    let read = |name: &str| text_of(&parts, name).to_string();
+    let slide = placed(read, &read("ppt/slides/slide1.xml"), 1);
     let number = |xml: &str, attribute: &str| -> i64 {
         let start = xml.find(attribute).unwrap() + attribute.len();
         let end = start + xml[start..].find('"').unwrap();

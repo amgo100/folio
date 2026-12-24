@@ -463,6 +463,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         body: body_master.clone(),
         // Read from its slides once they are made.
         space_before: None,
+        raises: Vec::new(),
         line_percent: None,
     };
     // The other slide masters the slides are on (SPEC §11.3, #1321), in
@@ -516,6 +517,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
                     body: fonts.refer(&slide_base),
                     space_before: None,
+                    raises: Vec::new(),
                     line_percent: None,
                 },
             ));
@@ -1436,6 +1438,21 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .collect()
         }
     };
+    // Text that starts with another block on another step stands where that
+    // step's pages set it: the build's own layout sets the blocks one below
+    // the other (D-1969-1).
+    if !on_template {
+        let mut starts: HashMap<(usize, Option<usize>), Location> = HashMap::new();
+        for made in &deck_slides {
+            for (area, owners, _) in made.parts() {
+                if let Some(first) = owners.first()
+                    && starts.entry((made.group, area)).or_insert(*first) != first
+                {
+                    changed.insert(made.group);
+                }
+            }
+        }
+    }
     // The slides a step of which changes a drawing on them place their
     // free content from the step's pages as PDF shows them, and write their
     // native drawings as the step's build resolves them (SPEC §10.4,
@@ -1537,6 +1554,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             Some((lines, folio_core::text::text(db, pass).as_ref()?))
         });
         set.map_or_else(HashMap::new, |(lines, text)| {
+            // How each face shares PowerPoint's single spacing, read once.
+            let drops = std::cell::RefCell::new(HashMap::<usize, Option<f64>>::new());
             let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
                 let length = |name: &str| match block.style.value(props, props.builtin(name)) {
                     Some(Value::Length(l)) => *l,
@@ -1550,14 +1569,21 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 input.objects = laid.maths.metrics(&paragraph.objects);
                 // Its text on the line, not raised, and no objects, which
                 // have no face.
-                let texts = || {
-                    let ranges = paragraph.shaped.paragraph.segments.iter();
-                    let segments = paragraph.segments.iter().zip(&input.segments);
-                    ranges
-                        .zip(segments)
-                        .filter(|(_, (s, m))| s.face.is_some() && m.shift == Abs::zero())
-                        .map(|(t, (_, m))| (&t.range, TextLine::of(m.size, m.ascent, m.descent)))
-                };
+                let ranges = paragraph.shaped.paragraph.segments.iter();
+                let segments = paragraph.segments.iter().zip(&input.segments);
+                let texts: Vec<_> = ranges
+                    .zip(segments)
+                    .filter(|(_, (_, m))| m.shift == Abs::zero())
+                    .filter_map(|(t, (s, m))| {
+                        let drop = *drops.borrow_mut().entry(s.face?).or_insert_with(|| {
+                            let font = cx.render.fonts.faces().get(s.face?)?.font()?;
+                            let spacing = font.office_spacing();
+                            (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
+                        });
+                        Some((&t.range, TextLine::of(m.size, m.ascent, m.descent, drop)))
+                    })
+                    .collect();
+                let texts = || texts.iter().copied();
                 // The largest text on a line is what PowerPoint spaces it by.
                 let on = |line: &folio_core::layout::Line| {
                     texts()
@@ -2076,14 +2102,57 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
-        let (moved_title, shared_title) = first.title_in.unwrap_or_default();
-        let title_at = first.own_title;
-        let (first_frame, title_frame, fitting, span, group, text) = (
+        let group = first.group;
+        let made: Vec<Draft> = std::iter::once(first)
+            .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
+            .collect();
+        let first = &made[0];
+        // Its title's place is read from the first step that has one.
+        let titled = (made.iter()).find(|d| d.out.title.is_some());
+        let titled = titled.unwrap_or(first);
+        let (moved_title, shared_title) = titled.title_in.unwrap_or_default();
+        let title_at = titled.own_title;
+        // The part of an element that a template makes the title takes the
+        // master's title size.
+        let title_size = match (title_at, titled.out.master) {
+            (Some(_), _) => None,
+            (None, 0) => master.title.size,
+            (None, n) => others.get(n - 1).and_then(|(_, m)| m.title.size),
+        };
+        // Text stands where layout sets it, but in its placeholder on a
+        // template and beside the placeholder of a picture, which layout set
+        // in the text.
+        let beside_picture = (slides.slides.get(first.group))
+            .is_some_and(|s| s.areas.is_none() && !s.pictures.is_empty())
+            && layouts.get(first.out.layout).is_some_and(|l| {
+                (l.placeholders.iter()).any(|p| p.kind == PlaceholderKind::Picture)
+            });
+        let alone = !on_template && !beside_picture;
+        // A title at the top of its box stands where layout sets it
+        // (D-1969-1); one its area's rule aligns stands where PowerPoint's
+        // anchor puts it, as on a template, whose placeholder is its own.
+        // One that layout sets below a picture, which leaves for its own
+        // placeholder, stays in its own too.
+        let below_picture = beside_picture
+            && title_at
+                .and_then(|title| extents.get(&title)?.first())
+                .zip(slides.slides.get(group))
+                .is_some_and(|((page, title), slide)| {
+                    let pictures = slide.pictures.iter();
+                    let boxes = pictures.filter_map(|p| extents.get(p)?.first());
+                    boxes.into_iter().any(|(on, f)| (on, f.y) < (page, title.y))
+                });
+        let title_starts = !on_template
+            && !below_picture
+            && titled.out.title.as_ref().is_some_and(|title| {
+                matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
+            });
+        let title_line = titled.title.filter(|_| title_starts);
+        let (first_frame, title_frame, fitting, span, text) = (
             first.body_frame,
-            first.title_frame,
+            titled.title_frame,
             first.fitting,
             first.span,
-            first.group,
             first.text,
         );
         let mut frame = first_frame;
@@ -2110,9 +2179,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let mut step_lined: Vec<bool> = Vec::new();
         let mut step_laid: Vec<Vec<Location>> = Vec::new();
         let mut step_parts: Vec<Vec<Part>> = Vec::new();
-        for made in std::iter::once(first)
-            .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
-        {
+        for made in made {
             let Draft {
                 mut out,
                 title,
@@ -2154,6 +2221,12 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let cut = of.iter().filter(|r| last_page(r.location()) != whole);
                 cx.lines_cut.extend(cut.map(ruled::Ruled::id));
             }
+            // Text alone that layout sets on a later page than the title's
+            // has no place below it.
+            let below_title = |owners: &[Location]| {
+                let text = owners.iter().filter_map(|o| page(*o)).min();
+                title.and_then(page).is_none_or(|on| text == Some(on))
+            };
             let mut own_lift = None;
             let align = slides
                 .slides
@@ -2215,6 +2288,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     sides: sides.get(&(group, None)).copied(),
                     align,
                     moved: moved_in(None),
+                    alone: alone && below_title(&owners),
                     least: LEAST_BODY,
                 };
                 own_lift = Some(part.set(body, body_frame, measured, scale));
@@ -2234,6 +2308,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     sides: sides.get(&(group, Some(part.area))).copied(),
                     align,
                     moved: moved_in(Some(part.area)),
+                    alone: alone && below_title(&part.owners),
                     least: LEAST_AREA,
                 };
                 let lift = seat.set(&mut text.body, text.frame, measured, scale);
@@ -2344,8 +2419,29 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .filter(|f| across(text_across(title_frame), *f) && f.y >= below)
             .map(|f| f.y);
         let highest = shapes.chain(highest).min();
+        // Its lines, the first on layout's baseline.
+        let set_title = title_line.and_then(|title| {
+            let (_, top, foot) = measured.title_lines(title, title_size)?;
+            let (top, foot) = (y(top), y(foot));
+            if title_at.is_some() {
+                return Some((top, foot));
+            }
+            // One in another size than layout's, and so taller, ends above
+            // what follows it, a text of which starts its inset below its
+            // box, and stays on the slide.
+            let next = highest.map_or(foot, |next| next + INSET_Y);
+            let past = (foot - next).max(0).min(top);
+            Some((top - past, foot - past))
+        });
         // As tall as layout sets it, where it takes several lines.
-        let least = laid_title.map_or(0, |(_, height)| height + 2 * INSET_Y);
+        let least = match (laid_title, set_title) {
+            (Some((_, height)), _) => height + 2 * INSET_Y,
+            (None, Some((top, foot))) => foot - top + 2 * INSET_Y,
+            (None, None) => 0,
+        };
+        // A title set by its first line is clear of what follows it, as in
+        // layout, without a shorter box.
+        let highest = highest.filter(|_| set_title.is_none());
         if let Some(title) = highest.and_then(|top| title_above(title_frame, top, least)) {
             for (out, ..) in &mut steps {
                 if out.title.is_some() {
@@ -2460,9 +2556,24 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 }
             })
             .or(moved_title);
+        // Its first line on layout's baseline, down to its box's foot. A
+        // slide that needs no box of its own for that follows its master
+        // ([`raises`]).
+        let set_title = set_title.map(|(top, _)| {
+            let within = own_title.unwrap_or(title_frame);
+            let y = top - INSET_Y;
+            Frame {
+                y,
+                height: (within.y + within.height - y).max(least).max(2 * INSET_Y),
+                ..within
+            }
+        });
+        let own_title = set_title.or(own_title);
         if let Some(own_title) = own_title {
             for (out, ..) in &mut steps {
-                if out.title.is_some() && (shared_title.is_some() || out.title_frame.is_none()) {
+                if out.title.is_some()
+                    && (set_title.is_some() || shared_title.is_some() || out.title_frame.is_none())
+                {
                     out.title_frame = Some(own_title);
                 }
             }
@@ -2476,9 +2587,17 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .and_then(|s| s.areas.as_deref())
                 .zip(shared_title)
                 .is_some_and(|(areas, title)| areas.of(title) == areas.body());
+        // Text with nothing beside it starts as high on each of them,
+        // but where layout aligned them all together.
+        let text_alone = alone
+            && !placed_text
+            && lowest(&lifts).is_some()
+            && step_laid.iter().all(Vec::is_empty)
+            && !step_lined.contains(&true);
+        let keeps_body = body_shared || text_alone;
         let kept = Kept {
             title: own_title,
-            body: body_shared.then_some(frame),
+            body: keeps_body.then_some(frame),
             lines: lines(body_area),
             there: lifts.contains(&Lift::There),
         };
@@ -2539,7 +2658,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let later = fit(
             db,
             steps,
-            [frame, if body_shared { frame } else { first_frame }],
+            [frame, if keeps_body { frame } else { first_frame }],
             kept,
             (fitting, laid_for.get(&group).copied()),
             span,
@@ -2862,6 +2981,11 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             first.transition = transition;
         }
     }
+    if !on_template {
+        for slide in &mut deck_slides {
+            top_against_layout(slide, &layouts);
+        }
+    }
     // The space most of a master's paragraphs keep above them is their
     // style's, on the master, and only what differs direct formatting.
     if build.sample(db).is_none() {
@@ -2871,6 +2995,24 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         {
             master.space_before = common_space(&mut deck_slides, &layouts, n);
             if !on_template {
+                let own = frames.get(n);
+                let mut kinds = vec![PlaceholderKind::Title, PlaceholderKind::Body];
+                for placeholder in layouts.iter().flat_map(|l| &l.placeholders) {
+                    if matches!(placeholder.kind, PlaceholderKind::Other(_))
+                        && !kinds.contains(&placeholder.kind)
+                    {
+                        kinds.push(placeholder.kind.clone());
+                    }
+                }
+                for kind in kinds {
+                    let own = own.and_then(|[title, body]| match kind {
+                        PlaceholderKind::Title => Some(*title),
+                        PlaceholderKind::Body => Some(*body),
+                        _ => None,
+                    });
+                    let raised = raises(&kind, &mut deck_slides, &layouts, own, n);
+                    master.raises.extend(raised);
+                }
                 master.line_percent = common_lines(&mut deck_slides, &layouts, n);
             }
         }
@@ -3434,6 +3576,7 @@ impl Draft {
             .chain(&self.elsewhere)
             .chain(self.areas.iter().flat_map(|part| &part.elsewhere))
             .copied()
+            .chain(self.title)
             .chain(self.own_title)
             .chain(self.free.iter().flat_map(Free::measured))
     }
@@ -3997,14 +4140,22 @@ struct TextLine {
     /// How far it reaches above its baseline and below it.
     ascent: f64,
     descent: f64,
+    /// The share of PowerPoint's single spacing above its baseline.
+    drop: f64,
 }
 
 impl TextLine {
-    fn of(size: Abs, ascent: Abs, descent: Abs) -> Self {
+    /// Text of a face that shares single spacing by `drop`, else by its
+    /// ascent and descent.
+    fn of(size: Abs, ascent: Abs, descent: Abs, drop: Option<f64>) -> Self {
+        let (ascent, descent) = (ascent.to_pt(), descent.to_pt());
+        let height = ascent + descent;
+        let own = if height > 0.0 { ascent / height } else { 0.0 };
         Self {
             size: size.to_pt(),
-            ascent: ascent.to_pt(),
-            descent: descent.to_pt(),
+            ascent,
+            descent,
+            drop: drop.unwrap_or(own),
         }
     }
 
@@ -4014,11 +4165,12 @@ impl TextLine {
 
     /// Its height in PowerPoint's own single spacing, 1.2 times the font's
     /// size, and how far below its top its baseline is there: the font's
-    /// ascent and descent share it. In points of layout's page, on a slide
-    /// `scale` times its size.
+    /// metrics share it, its line gap above the text as in Word
+    /// ([`folio_fonts::Font::office_descent`]). In points of layout's page, on
+    /// a slide `scale` times its size.
     fn single(&self, scale: f64) -> (f64, f64) {
         let single = 1.2 * self.size / scale;
-        (single, single * self.ascent / self.height())
+        (single, single * self.drop)
     }
 
     /// That height where the paragraph has `percent` of single spacing.
@@ -4072,7 +4224,7 @@ impl LineSet {
         let first = on(line)
             .or(own)
             .filter(plain)
-            .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent));
+            .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent, None));
         let ending = on(last).or(own).filter(plain).unwrap_or(first);
         let rest = own.filter(plain).unwrap_or(first);
         // To a tenth of a percent, a font's metrics halfway between two alike
@@ -4511,37 +4663,62 @@ impl Measured<'_> {
         }
     }
 
-    /// The share of their height that `texts`, each `lifted` or not, shrink
-    /// to for all of them to be `available` tall: the largest at which their
-    /// words take few enough lines, where those are known, else `ratio`,
-    /// that of the heights.
-    fn shrunk_to(
-        &self,
-        texts: &[(&TextBody, &[Location], bool)],
-        available: i64,
-        ratio: f64,
-        percent: u32,
-    ) -> f64 {
+    /// The share of their height that `texts` shrink to for all of them to be
+    /// `available` tall: the largest at which their words take few enough
+    /// lines, where those are known, else the largest up to `ratio`, that of
+    /// the heights, at which each fits.
+    fn shrunk_to(&self, texts: &[TooTall<'_>], available: i64, ratio: f64, percent: u32) -> f64 {
+        let sinks = |of: &TooTall<'_>, shrunk| match of.lifted {
+            true => self.sinks(of.text, of.owners, shrunk),
+            false => 0,
+        };
         let fits = |ratio: f64| {
             let shrunk = shrinking(ratio, percent);
-            texts.iter().try_fold(true, |fits, (text, owners, lifted)| {
-                let sinks = match lifted {
-                    true => self.sinks(text, owners, shrunk),
-                    false => 0,
-                };
-                let (_, tall) = self.tall(text, owners, (shrunk, percent))?;
-                Some(fits && tall + sinks <= available)
+            texts.iter().try_fold(true, |fits, of| {
+                let (_, tall) = self.tall(of.text, of.owners, (shrunk, percent))?;
+                Some(fits && tall + sinks(of, shrunk) <= available)
             })
         };
-        let steps = (1..=80).rev().map(|step| f64::from(step) / 80.0);
-        for ratio in steps {
+        let steps = || (1..=80).rev().map(|step| f64::from(step) / 80.0);
+        for ratio in steps() {
             match fits(ratio) {
                 Some(true) => return ratio,
                 Some(false) => {}
                 None => break,
             }
         }
-        ratio
+        // PowerPoint's whole sizes may be larger than the scale says, and a
+        // text that starts lower has less room (#1969).
+        let holds = |ratio: f64| {
+            let shrunk = shrinking(ratio, percent);
+            let lines = line_share(shrunk.line_reduction, percent);
+            texts.iter().all(|of| {
+                let kept = of.kept();
+                let share = self.shrunk_share(of.owners, shrunk) * lines;
+                let tall = ((of.needed - kept) as f64 * share).floor() as i64 + kept;
+                tall + sinks(of, shrunk) <= available
+            })
+        };
+        let smaller = steps().filter(|at| *at < ratio);
+        let mut steps = std::iter::once(ratio).chain(smaller);
+        steps.find(|at| holds(*at)).unwrap_or(ratio)
+    }
+
+    /// The share of its size that PowerPoint sets the text of blocks at where
+    /// it is shrunk ([`LineSet::shrunk_font`]), by how tall each block is.
+    fn shrunk_share(&self, owners: &[Location], shrunk: Shrink) -> f64 {
+        // A block written as several paragraphs counts once.
+        let mut seen = HashSet::new();
+        let blocks = owners.iter().filter(|owner| seen.insert(**owner));
+        let sets = blocks.filter_map(|owner| self.line_sets.get(owner));
+        let (share, tall) = sets.fold((0.0, 0.0), |(share, tall), set| {
+            let height = set.baselines.len() as f64 * set.pitch;
+            (share + height * set.shrunk_font(shrunk), tall + height)
+        });
+        match tall > 0.0 {
+            true => share / tall,
+            false => f64::from(shrunk.font_scale) / 100_000.0,
+        }
     }
 
     /// Where PowerPoint's text of a block starts and ends down layout's
@@ -4584,6 +4761,38 @@ impl Measured<'_> {
         let top = first.baseline - points(set.raised + drop);
         let foot = first.baseline + points(single - drop + more as f64 * after) + taller;
         Some((first.page, top, foot))
+    }
+
+    /// Where PowerPoint's text of a title starts and ends down layout's page,
+    /// as [`Self::on_first_line`], in the font size `size`, in hundredths of
+    /// a point, where that is not layout's. Titles have PowerPoint's single
+    /// spacing (D-1960-1).
+    fn title_lines(&self, title: Location, size: Option<u32>) -> Option<(usize, i64, i64)> {
+        let single = Measured {
+            natural: true,
+            ..*self
+        };
+        let (page, top, foot) = single.on_first_line(title)?;
+        let Some(size) = size else {
+            return Some((page, top, foot));
+        };
+        let set = self.line_sets.get(&title)?;
+        let text = TextLine {
+            size: f64::from(size) / 100.0,
+            ..set.first
+        };
+        let ((line, drop), (own, own_drop)) = (set.first.single(set.scale), text.single(set.scale));
+        let points = |pt: f64| emu(Abs::pt(pt));
+        // Every line is as much taller, and larger words may take more.
+        let count = set.count(self.extents.first_lines.get(&title)?).max(1);
+        let lines = match set.first.size > 0.0 && text.size > set.first.size {
+            true => set.breaks(text.size / set.first.size).max(count),
+            false => count,
+        };
+        let below = (own - own_drop) - (line - drop)
+            + (count - 1) as f64 * (own - line)
+            + (lines - count) as f64 * own;
+        Some((page, top - points(own_drop - drop), foot + points(below)))
     }
 
     /// Where a column set starts across a slide and how wide it is, in EMU,
@@ -5019,6 +5228,10 @@ struct Seat<'a> {
     /// How far down layout moves it to align it, if it does, and whether
     /// PowerPoint's own anchor would not set it there on every step.
     moved: Option<(i64, bool)>,
+    /// Whether text with nothing beside it stands where layout sets it too
+    /// (D-1969-1), not where its placeholder starts, as on a template and
+    /// beside a picture in its placeholder.
+    alone: bool,
     /// How tall its frame must be inside its insets.
     least: i64,
 }
@@ -5055,7 +5268,11 @@ impl Seat<'_> {
             (self.laid, self.lined.then_some(self.sides)),
             measured,
             scale,
-            self.moved,
+            // Text that PowerPoint's own anchor aligns keeps its placeholder.
+            match self.moved {
+                None => (0, self.alone),
+                Some(moved) => moved,
+            },
             self.least,
         );
         // Text in columns spans its column set, which PowerPoint divides.
@@ -5228,9 +5445,10 @@ type Sides = Option<(i64, i64)>;
 /// boxes do (SPEC §7.2), or behind them, which the text must then start
 /// where layout starts it to meet: where layout sets the text across the
 /// slide.
-/// On a slide whose content layout aligns (`align-content`), `aligned` is
-/// how far down it moved it and whether text alone is placed too; the frame
-/// is then as tall as before the move, as far as the slide's body can be.
+/// `moved` is how far down layout moved it on a slide whose content it aligns
+/// (`align-content`), whose frame is then as tall as before the move, as far
+/// as the slide's body can be, and `alone` whether text with nothing beside it
+/// is placed too.
 /// `least` is how tall the frame must be inside its insets.
 #[allow(clippy::too_many_arguments)]
 fn body_at_text(
@@ -5239,12 +5457,11 @@ fn body_at_text(
     (laid, sides): (&[Location], Option<Sides>),
     measured: Measured<'_>,
     scale: (f64, f64),
-    aligned: Option<(i64, bool)>,
+    (moved, alone): (i64, bool),
     least: i64,
 ) -> Lift {
     let laid = measured.laid(owners, laid);
     let lined = sides.is_some();
-    let (moved, alone) = aligned.unwrap_or_default();
     if laid.is_empty() && !lined && !alone {
         return Lift::Nothing;
     }
@@ -5443,14 +5660,16 @@ fn across(a: Frame, b: Frame) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width
 }
 
-/// The title's frame on a slide whose body ([`body_at_text`]), or a shape
-/// layout sets below the title, starts above the foot of the room of its
-/// title placeholder's text: the placeholder's frame, its text's room ending
-/// where that starts, so that the title, centred in it, keeps clear of it as
-/// on the PDF slide, and starting higher where it would be thinner than a
-/// line or than `least`. Only the inset below its text reaches further, as
-/// the boxes of areas one below the other reach into each other (#1903).
-/// `None` where the body starts below that room or above the frame's top.
+/// The frame of a title that PowerPoint may not set at the top of it, a
+/// template's or one its area's rule aligns, on a slide whose body
+/// ([`body_at_text`]), or a shape layout sets below the title, starts above
+/// the foot of the room of its title placeholder's text: the placeholder's
+/// frame, its text's room ending where that starts, so that the title,
+/// wherever in it, keeps clear of it as on the PDF slide, and starting higher
+/// where it would be thinner than a line or than `least`. Only the inset below
+/// its text reaches further, as the boxes of areas one below the other reach
+/// into each other (#1903). `None` where the body starts below that room or
+/// above the frame's top.
 fn title_above(title: Frame, body_top: i64, least: i64) -> Option<Frame> {
     // Never thinner than a line of a large title with its insets: a frame
     // that would be starts higher, as far as the slide's top.
@@ -5536,6 +5755,26 @@ fn measure_in(
     (starts, total)
 }
 
+/// A text that is to shrink to the room it has ([`Measured::shrunk_to`]).
+struct TooTall<'a> {
+    text: &'a TextBody,
+    owners: &'a [Location],
+    /// Whether it starts where layout sets it.
+    lifted: bool,
+    /// How tall it is, in EMU.
+    needed: i64,
+}
+
+impl TooTall<'_> {
+    /// What its paragraphs keep between them for what layout sets there
+    /// (D-1432-1), which does not shrink.
+    fn kept(&self) -> i64 {
+        let spaces = self.text.paragraphs.iter().filter_map(|p| p.space_before);
+        let kept: i64 = spaces.map(|space| i64::from(space) * 127).sum();
+        kept.min(self.needed)
+    }
+}
+
 /// Fits the text of an area, `texts` by step and place among the step's
 /// areas, to its frame (SPEC §11.3): shrunk by one scale on every step, as
 /// a body is, but never split, as its slide's other areas would be too.
@@ -5556,7 +5795,6 @@ fn fit_area(
     let mut keeps = false;
     for &(at, n) in texts {
         let (text, part) = (&steps[at].0.areas[n], &parts[at][n]);
-        let one = [(&text.body, &part.owners[..], text.moved)];
         let exact = exact_lines(&text.body);
         let measured = Measured {
             exact: &exact,
@@ -5566,22 +5804,19 @@ fn fit_area(
         let (_, needed) = measure_in(text.frame, text.moved || there, of, measured);
         let known = measured.tall(&text.body, &part.owners, (WHOLE, percent));
         let needed = needs(known.map(|(_, tall)| tall), needed, text.frame);
-        // What its paragraphs keep between them for what layout sets there
-        // does not shrink.
-        let kept: i64 = text
-            .body
-            .paragraphs
-            .iter()
-            .filter_map(|p| p.space_before)
-            .map(|space| i64::from(space) * 127)
-            .sum::<i64>()
-            .min(needed);
+        let one = TooTall {
+            text: &text.body,
+            owners: &part.owners,
+            lifted: text.moved,
+            needed,
+        };
+        let kept = one.kept();
         let available = room(text.frame, fitting);
         let whole = (text.frame.height - 2 * INSET_Y).max(0);
         if needed > available && !(lines && needed <= whole) {
             keeps |= kept > 0;
             let scale = shrink_scale(available - kept, needed - kept);
-            ratio = ratio.min(measured.shrunk_to(&one, available, scale, percent));
+            ratio = ratio.min(measured.shrunk_to(&[one], available, scale, percent));
         }
     }
     if ratio >= 1.0 {
@@ -5589,7 +5824,9 @@ fn fit_area(
     }
     // An area too full even so keeps no room between its paragraphs, as a
     // body does not ([`fit`]).
-    if keeps && (ratio < MIN_AUTO_SCALE || fitting.overflow == Overflow::Error) {
+    let least = (MIN_AUTO_SCALE * 100_000.0) as u32;
+    let mut shrunk = shrinking(ratio, percent);
+    if keeps && (shrunk.font_scale < least || fitting.overflow == Overflow::Error) {
         for &(at, n) in texts {
             for paragraph in &mut steps[at].0.areas[n].body.paragraphs {
                 drop_room(paragraph);
@@ -5625,7 +5862,7 @@ fn fit_area(
         );
         return;
     }
-    let shrunk = shrinking(ratio.max(MIN_AUTO_SCALE), percent);
+    shrunk.font_scale = shrunk.font_scale.max(least);
     if f64::from(shrunk.font_scale) / 100_000.0 < WARN_SCALE {
         diag::report(
             db,
@@ -5764,14 +6001,16 @@ fn fit(
         .unwrap_or(0)
         .min(most);
     let ratio = shrink_scale(available - kept, most - kept);
-    let texts: Vec<_> = steps
+    let texts: Vec<TooTall<'_>> = steps
         .iter()
-        .filter_map(|(slide, owners, _)| {
-            Some((
-                slide.body.as_ref()?,
-                &owners[..],
-                slide.body_frame.is_some(),
-            ))
+        .enumerate()
+        .filter_map(|(i, (slide, owners, _))| {
+            Some(TooTall {
+                text: slide.body.as_ref()?,
+                owners,
+                lifted: slide.body_frame.is_some(),
+                needed: needed(i),
+            })
         })
         .collect();
     let ratio = measured.shrunk_to(&texts, available, ratio, percent);
@@ -6706,6 +6945,7 @@ fn layouts(sheet: &[SlideLayout], size: (i64, i64)) -> (Vec<Layout>, HashMap<Eco
                         PlaceholderKind::Picture => frame,
                         _ => text_box(frame),
                     },
+                    anchor: area.align.and_then(anchor),
                     kind,
                 }
             })
@@ -7707,6 +7947,175 @@ fn inline_parts(
         });
     }
     out
+}
+
+/// Says that a text stands at the top of its box where the slide's layout
+/// aligns its placeholder's text (D-1969-1), which it would follow.
+fn top_against_layout(slide: &mut DeckSlide, layouts: &[Layout]) {
+    let Some(layout) = layouts.get(slide.layout) else {
+        return;
+    };
+    let aligns = |kind: &PlaceholderKind| {
+        let mut own = layout.placeholders.iter().filter(|p| p.kind == *kind);
+        own.any(|p| p.anchor.is_some())
+    };
+    let areas = slide.areas.iter_mut().map(|area| {
+        let kind = PlaceholderKind::Other(area.name.clone());
+        (kind, &mut area.body)
+    });
+    let title = slide.title.as_mut().map(|t| (PlaceholderKind::Title, t));
+    let body = slide.body.as_mut().map(|b| (PlaceholderKind::Body, b));
+    for (kind, text) in title.into_iter().chain(body).chain(areas) {
+        if text.anchor.is_none() && aligns(&kind) {
+            text.anchor = Some(folio_ooxml::deck::Anchor::Top);
+        }
+    }
+}
+
+/// How much higher than each layout says the text of its placeholder of `kind`
+/// starts on most of its slides under the `master`th
+/// master, in EMU (D-1969-1), whose slides follow that layout then: the others
+/// keep boxes of their own. Body text below something else, such as a picture,
+/// starts where that ends, and says nothing of its layout, nor does text on a
+/// slide that has no title above it. A layout without
+/// slides takes what most of the master's do, where that is about where their
+/// layouts say. `own` is where the text stands in a deck without layouts.
+fn raises(
+    kind: &PlaceholderKind,
+    slides: &mut [DeckSlide],
+    layouts: &[Layout],
+    own: Option<Frame>,
+    master: usize,
+) -> Vec<folio_ooxml::deck::Raise> {
+    let title = *kind == PlaceholderKind::Title;
+    let area = |slide: &DeckSlide| match kind {
+        PlaceholderKind::Other(name) => {
+            (slide.areas.iter()).position(|area| area.name == *name && area.placeholder.is_some())
+        }
+        _ => None,
+    };
+    let text = |slide: &DeckSlide| {
+        let text = match kind {
+            PlaceholderKind::Title => slide.title.as_ref(),
+            PlaceholderKind::Body => slide.body.as_ref(),
+            _ => area(slide).map(|n| &slide.areas[n].body),
+        };
+        text.map(|text| (text.anchor, text.grows))
+    };
+    let top = |anchor| matches!(anchor, None | Some(folio_ooxml::deck::Anchor::Top));
+    let placed = |slide: &DeckSlide| match kind {
+        PlaceholderKind::Title => slide.title_frame,
+        PlaceholderKind::Body => slide.body_frame,
+        _ => (area(slide).map(|n| &slide.areas[n]))
+            .filter(|area| area.moved)
+            .map(|area| area.frame),
+    };
+    let foot = |f: Frame| f.y + f.height;
+    let laid = |layout: usize| match layouts.get(layout) {
+        Some(layout) => layout.frame(kind),
+        None => own,
+    };
+    let raise = |slide: &DeckSlide| {
+        let (anchor, grows) = text(slide)?;
+        let laid = laid(slide.layout)?;
+        let set = match placed(slide) {
+            // Not body text in a box as tall as its columns (D-1902-1) or one
+            // that the slide aligns.
+            Some(set) if title || (!grows && top(anchor)) => set,
+            // One without a box of its own stands where the layout says.
+            None if !grows && top(anchor) => laid,
+            _ => return None,
+        };
+        // Nor a text in another place, such as another area.
+        let alike = (set.x, set.width, foot(set)) == (laid.x, laid.width, foot(laid));
+        alike.then_some(laid.y - set.y)
+    };
+    let below_others = |slide: &DeckSlide| {
+        let pictures = slide.pictures.iter().map(|(_, frame)| *frame);
+        let mut others = slide.shapes.iter().map(native::frame_of).chain(pictures);
+        !title
+            && placed(slide).is_some_and(|set| {
+                others.any(|f| f.y < set.y && f.x < set.x + set.width && set.x < f.x + f.width)
+            })
+    };
+    // The least of those as common.
+    let most = |raises: &mut dyn Iterator<Item = i64>| {
+        let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
+        for raise in raises {
+            *counts.entry(raise).or_default() += 1;
+        }
+        let common = counts
+            .into_iter()
+            .max_by_key(|(raise, count)| (*count, std::cmp::Reverse(raise.abs())));
+        common.map(|(raise, _)| raise)
+    };
+    let of_master = |slide: &&DeckSlide| slide.master == master && text(slide).is_some();
+    // Text on a slide without the title its layout has a place for starts
+    // where the title would be.
+    let untitled = |slide: &DeckSlide| {
+        let layout = layouts.get(slide.layout);
+        !title
+            && slide.title.is_none()
+            && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    };
+    let says = |slide: &&DeckSlide| of_master(slide) && !below_others(slide) && !untitled(slide);
+    let near = most(
+        &mut (slides.iter().filter(says))
+            .filter_map(raise)
+            .filter(|raise| raise.abs() <= OPENS),
+    );
+    let raises: Vec<i64> = (0..layouts.len().max(1))
+        .map(|n| {
+            // One whose rule aligns its text sets it in its own area.
+            let placeholders = layouts.get(n).map(|l| l.placeholders.iter());
+            let mut aligned = placeholders
+                .into_iter()
+                .flatten()
+                .filter(|p| p.kind == *kind);
+            if aligned.any(|p| p.anchor.is_some()) {
+                return 0;
+            }
+            let on = || slides.iter().filter(says).filter(|s| s.layout == n);
+            match slides.iter().filter(of_master).any(|s| s.layout == n) {
+                true => most(&mut on().filter_map(raise)),
+                false => near,
+            }
+            .unwrap_or(0)
+        })
+        .collect();
+    for slide in slides.iter_mut().filter(|s| s.master == master) {
+        let common = raises.get(slide.layout).copied().unwrap_or(0);
+        let frame = if raise(slide).is_some_and(|own| (own - common).abs() <= TEXT_SLACK) {
+            None
+        } else if common != 0
+            && placed(slide).is_none()
+            && let Some((anchor, _)) = text(slide)
+            && (!title || !top(anchor))
+        {
+            // A title that PowerPoint aligns, and body text in its layout's
+            // place, stand so in the layout's own area.
+            laid(slide.layout)
+        } else {
+            continue;
+        };
+        match kind {
+            PlaceholderKind::Title => slide.title_frame = frame,
+            PlaceholderKind::Body => slide.body_frame = frame,
+            _ => {
+                if let Some(n) = area(slide) {
+                    slide.areas[n].moved = frame.is_some();
+                }
+            }
+        }
+    }
+    (raises.into_iter().enumerate())
+        .filter(|(_, by)| *by != 0)
+        .map(|(layout, by)| folio_ooxml::deck::Raise {
+            layout,
+            kind: kind.clone(),
+            by,
+        })
+        .collect()
 }
 
 /// The body text on the slides of the `master`th master that takes its style

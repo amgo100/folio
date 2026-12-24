@@ -81,15 +81,15 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="297180"/>
-            <a:ext cx="11155680" cy="1387602"/>
+            <a:off x="518160" y="314920"/>
+            <a:ext cx="11155680" cy="1369862"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr anchor="ctr" vert="horz">
+          <a:bodyPr anchor="t" vert="horz">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
@@ -113,8 +113,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1778508"/>
-            <a:ext cx="11155680" cy="4782312"/>
+            <a:off x="518160" y="660799"/>
+            <a:ext cx="11155680" cy="5900021"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -545,8 +545,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="297180"/>
-            <a:ext cx="11155680" cy="1387602"/>
+            <a:off x="518160" y="314920"/>
+            <a:ext cx="11155680" cy="1369862"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -572,8 +572,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1778508"/>
-            <a:ext cx="11155680" cy="4782312"/>
+            <a:off x="518160" y="660799"/>
+            <a:ext cx="11155680" cy="5900021"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -734,12 +734,7 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="297180"/>
-            <a:ext cx="11155680" cy="473294"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -773,12 +768,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="660799"/>
-            <a:ext cx="11155680" cy="5900021"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
