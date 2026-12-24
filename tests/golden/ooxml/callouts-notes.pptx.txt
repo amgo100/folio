@@ -898,11 +898,8 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
-                    <a:lnSpc>
-                      <a:spcPct val="168400"/>
-                    </a:lnSpc>
                     <a:spcBef>
-                      <a:spcPts val="480"/>
+                      <a:spcPts val="1110"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1011,11 +1008,8 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
-                    <a:lnSpc>
-                      <a:spcPct val="168400"/>
-                    </a:lnSpc>
                     <a:spcBef>
-                      <a:spcPts val="290"/>
+                      <a:spcPts val="1120"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1135,11 +1129,8 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
-                    <a:lnSpc>
-                      <a:spcPct val="168400"/>
-                    </a:lnSpc>
                     <a:spcBef>
-                      <a:spcPts val="290"/>
+                      <a:spcPts val="1120"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1468,11 +1459,8 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
-                    <a:lnSpc>
-                      <a:spcPct val="168400"/>
-                    </a:lnSpc>
                     <a:spcBef>
-                      <a:spcPts val="480"/>
+                      <a:spcPts val="1110"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1518,11 +1506,8 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
-                    <a:lnSpc>
-                      <a:spcPct val="168400"/>
-                    </a:lnSpc>
                     <a:spcBef>
-                      <a:spcPts val="290"/>
+                      <a:spcPts val="1120"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1568,11 +1553,8 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
-                    <a:lnSpc>
-                      <a:spcPct val="168400"/>
-                    </a:lnSpc>
                     <a:spcBef>
-                      <a:spcPts val="290"/>
+                      <a:spcPts val="1120"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>

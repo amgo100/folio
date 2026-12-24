@@ -1565,7 +1565,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let lines = &laid.paragraphs.get(*index)?.lines;
                 let (size, leading) = (length("font-size"), length("leading"));
                 let paragraph = text.paragraphs.get(*index)?;
-                let input = folio_core::layout::input(paragraph, props, cx.render.fonts);
+                let mut input = folio_core::layout::input(paragraph, props, cx.render.fonts);
+                input.objects = laid.maths.metrics(&paragraph.objects);
                 // Its text on the line, not raised, and no objects, which
                 // have no face.
                 let ranges = paragraph.shaped.paragraph.segments.iter();
@@ -1596,8 +1597,20 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     .map(|(_, text)| text)
                     .find(|t| t.size == size.to_pt());
                 let mut set = LineSet::of(lines, on, own, size, leading, scale)?;
-                // A template spaces its lines itself.
-                if on_template {
+                // A template spaces its lines itself, and the percentage would
+                // widen a line that holds a tall formula by more than
+                // layout's leading: a block without a second line does not
+                // need it.
+                let mut wraps = false;
+                let mut tall = false;
+                for child in &block.children {
+                    let TextFlow::Paragraph(index) = child else {
+                        continue;
+                    };
+                    wraps |= laid.paragraphs.get(*index)?.lines.len() > 1;
+                    tall |= holds_tall(text.paragraphs.get(*index)?, &laid.maths, size);
+                }
+                if on_template || (tall && !wraps) {
                     set.percent = SINGLE;
                 }
                 // The lines of a block of several paragraphs are not known
@@ -4084,6 +4097,26 @@ impl Whole {
         }
         whole
     }
+}
+
+/// How tall a formula on a line may be, as a share of the font size, before
+/// PowerPoint's line grows for it, whose fractions stand taller than layout's.
+const TALL: f64 = 1.0;
+
+/// Whether a paragraph set at `size` holds a formula that PowerPoint's line
+/// grows for, or is formulas alone, with no text to measure its line by. A
+/// picture stands beside the text, not in its line.
+fn holds_tall(
+    paragraph: &folio_core::text::TextParagraph,
+    maths: &folio_core::layout::Maths,
+    size: Abs,
+) -> bool {
+    let alone = paragraph.segments.iter().all(|s| s.face.is_none());
+    let sizes = maths.metrics(&paragraph.objects);
+    paragraph.objects.iter().zip(&sizes).any(|(object, m)| {
+        let high = (m.ascent + m.descent).to_pt() > TALL * size.to_pt();
+        object.math.is_some() && (alone || high)
+    })
 }
 
 /// The widths of a paragraph's lines, in points, from one forced break to
@@ -8060,8 +8093,8 @@ fn body_texts<'a>(
 }
 
 /// The spacing of the lines of most paragraphs of the body text on the slides
-/// of the `master`th master, in thousandths of a percent of PowerPoint's
-/// single spacing, taken off those that have it; `None` for single spacing.
+/// of the `master`th master that are not in single spacing, in thousandths of
+/// a percent of it, taken off those that have it; `None` where all are.
 /// The others say theirs, single spacing too.
 fn common_lines(slides: &mut [DeckSlide], layouts: &[Layout], master: usize) -> Option<u32> {
     let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
@@ -8071,10 +8104,11 @@ fn common_lines(slides: &mut [DeckSlide], layouts: &[Layout], master: usize) -> 
         let percent = paragraph.line_percent.unwrap_or(SINGLE);
         *counts.entry(percent).or_default() += 1;
     }
-    // The smallest of those as common.
+    // New text takes it: not the single spacing of paragraphs with formulas,
+    // unless all have it. The smallest of those as common.
     let (common, _) = counts
         .into_iter()
-        .max_by_key(|(percent, count)| (*count, std::cmp::Reverse(*percent)))?;
+        .max_by_key(|(percent, count)| (*percent != SINGLE, *count, std::cmp::Reverse(*percent)))?;
     for paragraph in texts.iter_mut().flat_map(|text| &mut text.paragraphs) {
         let percent = paragraph.line_percent.unwrap_or(SINGLE);
         paragraph.line_percent = (percent != common).then_some(percent);

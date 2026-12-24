@@ -80,6 +80,19 @@ impl BaselineGrid {
         }
     }
 
+    /// The grid as it stands from `top`, below the top it stands from now,
+    /// so that what is laid out there on its own lands on it.
+    pub fn below(self, top: Abs) -> Self {
+        let step = self.step.to_pt();
+        let offset = (self.offset - top).to_pt().rem_euclid(step);
+        Self {
+            step: self.step,
+            // From zero up to the step: float noise near a line of the grid
+            // can make the remainder the step itself.
+            offset: Abs::pt(if offset >= step - 1e-6 { 0.0 } else { offset }),
+        }
+    }
+
     /// `height` rounded up to a whole number of the grid's steps.
     pub fn whole(self, height: Abs) -> Abs {
         let steps = (height.to_pt() / self.step.to_pt() - 1e-6).ceil().max(0.0);

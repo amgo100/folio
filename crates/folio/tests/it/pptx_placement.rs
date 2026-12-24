@@ -789,7 +789,15 @@ fn what_a_line_holds_does_not_count_as_another_line() {
         let world = world("emph { baseline-shift: 6pt; font-size: 7pt; }\n", &text);
         let slide = slides(&world).remove(0);
         let room = space_before(shape(&slide, "Below"), "Below").expect("the formula's room");
-        f64::from(room) / 100.0
+        // From the baseline above, not from the foot of its line, which a
+        // paragraph with a tall formula has in PowerPoint's own spacing.
+        let share = spacing(&world, shape(&slide, "Above"), "Above");
+        let foot = if share == 1.0 {
+            13.2 - DROP
+        } else {
+            0.25 * 13.2 * share
+        };
+        f64::from(room) / 100.0 + foot
     };
     let plain = room("Above");
     for more in [
@@ -2383,6 +2391,53 @@ fn lines_of_a_paragraph_stand_as_far_apart_as_in_the_pdf() {
     close(13.2 * spacing(&world, body, "Apart"), apart);
     let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
     assert!(!table.contains("<a:lnSpc>"), "{table}");
+}
+
+#[test]
+fn a_line_with_a_tall_formula_keeps_powerpoints_spacing() {
+    // PowerPoint would widen the formula's line by the percentage as a whole.
+    let above = |formula: &str| {
+        let text = format!("  = Title\n\n  First\n\n  Tall ${formula}$\n\n  Third\n\n  Fourth\n");
+        let world = world("paragraph { space-before: 24pt; }\n", &text);
+        let slide = slides(&world).remove(0);
+        let body = shape(&slide, "First");
+        let whole = spacing(&world, body, "First");
+        assert!(whole > 1.4, "{whole}");
+        assert!((spacing(&world, body, "Fourth") - whole).abs() < 1e-9);
+        spacing(&world, body, "Tall") == 1.0
+    };
+    for tall in [
+        "(a + b) / (c + d)",
+        "a / b",
+        "integral_a^b x",
+        "sqrt(a / b)",
+    ] {
+        assert!(above(tall), "{tall}");
+    }
+    for low in ["x", "x^2", "u_y", "(u + v)"] {
+        assert!(!above(low), "{low}");
+    }
+}
+
+#[test]
+fn a_wrapped_paragraph_with_a_tall_formula_has_the_distance_of_the_others() {
+    let text = format!("  = Title\n\n  Plain\n\n  {LONG} $(a + b) / (c + d)$ or $a / b$\n");
+    let world = world("", &text);
+    let slide = slides(&world).remove(0);
+    let body = shape(&slide, "Plain");
+    let share = |text: &str| spacing(&world, body, text);
+    assert!((share("Alpha") - share("Plain")).abs() < 1e-9, "{body}");
+    assert!(share("Plain") > 1.4, "{body}");
+}
+
+#[test]
+fn a_deck_whose_text_mostly_holds_formulas_sets_new_text_as_the_pdf_does() {
+    let text = "  = Title\n\n  Tall $a / b$\n\n  And $c / d$\n\n  Plain\n";
+    let world = world("", text);
+    let slide = slides(&world).remove(0);
+    let plain = slide.split("<a:p>").find(|p| p.contains("Plain")).unwrap();
+    assert!(!plain.contains("<a:lnSpc>"), "{plain}");
+    assert!(spacing(&world, shape(&slide, "Plain"), "Plain") > 1.4);
 }
 
 #[test]

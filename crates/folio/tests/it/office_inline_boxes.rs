@@ -308,8 +308,7 @@ fn a_line_with_an_inline_formula_stands_on_layouts_baseline() {
     let pages = folio::pages(&world("pdf", text), Target::Pdf, Some(&name))
         .unwrap()
         .unwrap();
-    // Its baseline in layout: below the font's ascent, 1.036em beside a
-    // descent of 0.335em. The half of the leading is dropped at the
+    // Its baseline in layout: below the font's ascent, 1.036em. The half of the leading is dropped at the
     // slide's top.
     let ascent = 1.036;
     let line = text_top(&pages.pages[0].fragment, 0.0).unwrap();

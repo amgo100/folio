@@ -261,24 +261,33 @@ fn lay_from(
 /// set as one column, where it is not set on the page itself: in a table
 /// cell or a note, or to know how tall it is.
 /// `page_notes` where its notes go to the foot of the page, not into it,
-/// and `top` where its start drops the spaces before its first leaf, as in
-/// [`lay_container`].
+/// and `top` where its start drops the spaces before its first leaf, and
+/// `grid`, the baseline grid from its top, as in [`lay_container`]; one
+/// over the lines of a space keeps to theirs.
 pub(in crate::layout) fn lay_alone(
     leaf: &ContainerLeaf,
     caches: Caches<'_>,
     width: Abs,
     page_notes: bool,
     top: bool,
+    grid: Option<BaselineGrid>,
 ) -> Laid {
-    // Over the lines of a space, its lines may stand further apart.
-    let lines = |item: &Item| match &item.leaf {
-        Leaf::Paragraph(info) => info.layout.lines.len(),
-        _ => 1,
+    let grid = leaf.over.map_or(grid, |over| over.grid);
+    // On a slide's grid, as tall as it is there; over the lines of a space,
+    // its lines may stand further apart.
+    let on_grid = grid.filter(|_| leaf.over.is_none());
+    let height = match on_grid {
+        Some(_) => {
+            let column = lay_column(leaf, caches, width, Abs::inf(), true, top, grid);
+            column.fragment.size.height
+        }
+        None => {
+            let spread = |over: SetOver| over.spread(line_count(&leaf.flow));
+            leaf.height + leaf.over.map_or(Abs::zero(), spread)
+        }
     };
-    let lines: usize = leaf.flow.items.iter().map(lines).sum();
-    let spread = leaf.over.map_or(Abs::zero(), |over| over.spread(lines));
-    let room = leaf.height + spread + Abs::pt(1.0);
-    let lay = |room| {
+    let mut room = height + Abs::pt(1.0);
+    let lay = |room: Abs| {
         lay_container(
             leaf,
             caches,
@@ -290,7 +299,7 @@ pub(in crate::layout) fn lay_alone(
             page_notes,
             top,
             Limits::DEFAULT,
-            leaf.over.and_then(|over| over.grid),
+            grid,
             None,
         )
         .ok()
@@ -302,14 +311,56 @@ pub(in crate::layout) fn lay_alone(
     if laid.as_ref().is_none_or(|laid| laid.notes_left) {
         let notes = notes_height(&leaf.flow);
         if notes > Abs::zero() {
-            laid = lay(room + notes).or(laid);
+            room += notes;
+            laid = lay(room).or(laid);
+        }
+    }
+    // The grid may move each line, and each part of the container, by a step
+    // more than in one column. Only as much as it needs: notes stand at the
+    // region's foot, and a set filled in order fills its first column first.
+    let whole_in = |laid: &Option<Laid>| laid.as_ref().is_some_and(|laid| !laid.notes_left);
+    if let Some(grid) = on_grid
+        && !whole_in(&laid)
+    {
+        let most = 2 * line_count(&leaf.flow) + 1;
+        let (mut short, mut steps) = (0, 1);
+        loop {
+            let more = lay(room + grid.step * steps as f64);
+            let fits = whole_in(&more);
+            laid = more.or(laid);
+            if fits || steps == most {
+                break;
+            }
+            short = steps;
+            steps = (steps * 2).min(most);
+        }
+        // The least of the steps between that holds it.
+        while whole_in(&laid) && steps - short > 1 {
+            let middle = short + (steps - short) / 2;
+            let less = lay(room + grid.step * middle as f64);
+            if whole_in(&less) {
+                (laid, steps) = (less, middle);
+            } else {
+                short = middle;
+            }
         }
     }
     let laid = laid
         // Its room is the height of the whole child flow.
         .map(|laid| Laid { read: None, ..laid })
-        .unwrap_or_else(|| lay_whole(leaf, caches, width, top));
+        .unwrap_or_else(|| lay_whole(leaf, caches, width, top, grid));
     whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
+}
+
+/// How many lines of text `flow` has, a leaf that is no paragraph counted
+/// as one, and the leaves of a layout container in it one by one.
+fn line_count(flow: &Flow) -> usize {
+    let lines = |item: &Item| match &item.leaf {
+        Leaf::Paragraph(info) => info.layout.lines.len(),
+        Leaf::Container(leaf) => 1 + line_count(&leaf.flow),
+        _ => 1,
+    };
+    flow.items.iter().map(lines).sum()
 }
 
 /// How tall the notes anchored in the paragraphs of `flow` are at a region's
@@ -336,7 +387,7 @@ pub(in crate::layout) fn alone_height(
     caches: Caches<'_>,
     page_notes: bool,
 ) -> Abs {
-    let laid = lay_alone(leaf, caches, leaf.width, page_notes, false);
+    let laid = lay_alone(leaf, caches, leaf.width, page_notes, false, None);
     let over = leaf.over.filter(|over| over.grid.is_some());
     whole(laid, over).fragment.size.height
 }
@@ -354,29 +405,68 @@ pub(super) fn whole(mut laid: Laid, over: Option<SetOver>) -> Laid {
 /// The whole of `leaf` as one column `width` wide, without its container:
 /// how a container is set inside a table cell or a note, whose flows are
 /// read whole, when the container does not fit it in one region as tall
-/// as its content set as one column.
-fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs, top: bool) -> Laid {
+/// as its content set as one column. Its notes stand below its content.
+fn lay_whole(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    width: Abs,
+    top: bool,
+    grid: Option<BaselineGrid>,
+) -> Laid {
+    let lay = |height| lay_column(leaf, caches, width, height, false, top, grid);
+    let mut laid = lay(Abs::inf());
+    // Notes stand at the foot of the region, which one without an end lacks:
+    // in the lowest of regions ever taller that holds all of it.
+    if !laid.fragment.size.height.is_finite() {
+        let content = lay_column(leaf, caches, width, Abs::inf(), true, top, grid);
+        let content = content.fragment.size.height;
+        let mut more = notes_height(&leaf.flow) + Abs::pt(1.0);
+        for _ in 0..MAX_TALLER {
+            laid = lay(content + more);
+            if laid.resume.is_none() && !laid.notes_left {
+                break;
+            }
+            more = more * 2.0;
+        }
+    }
+    laid.resume = None;
+    laid.read = None;
+    laid
+}
+
+/// How many regions, each with twice the room for notes of the one before,
+/// [`lay_whole`] tries at most.
+const MAX_TALLER: usize = 24;
+
+/// `leaf` as one column `width` wide in a region `height` tall, without its
+/// container. Its notes stand at the region's foot, or are left out of it
+/// with `page_notes`.
+fn lay_column(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    width: Abs,
+    height: Abs,
+    page_notes: bool,
+    top: bool,
+    grid: Option<BaselineGrid>,
+) -> Laid {
     let cx = Cx {
         leaf,
         caches,
         containers: caches.containers,
         reports: EcoVec::new(),
-        in_regions: true,
+        in_regions: !page_notes,
         top,
         limits: Limits::DEFAULT,
         columns: false,
         edges: None,
-        grid: leaf.over.and_then(|over| over.grid),
+        grid,
         note_grid: None,
         pieces: Vec::new(),
         read: ContainerRead::NONE,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
-    let size = Size::new(width, Abs::inf());
-    let mut laid = fallback(cx, &flow, None, size);
-    laid.resume = None;
-    laid.read = None;
-    laid
+    fallback(cx, &flow, None, Size::new(width, height))
 }
 
 /// The earliest place in the child flow that a container's state holds,
