@@ -281,10 +281,7 @@ pub(super) fn in_row_with(
     props: &Properties,
     reach: (Abs, Abs),
 ) -> (InRow, InRow) {
-    let heights = faces
-        .text_face(style, props)
-        .and_then(|face| faces.get(face))
-        .unwrap_or(super::FALLBACK_HEIGHTS);
+    let heights = faces.of_style(style, props);
     let size = length(style, props, "font-size");
     let leading = length(style, props, "leading").max(Abs::zero()) / 2.0;
     let side = |text: f64, reach: Abs, space: &str| InRow {
