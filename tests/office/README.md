@@ -435,6 +435,26 @@ Measured in Word 16.0.20527 on 22 Dec 2026 with hand-written packages.
 - **A number wider than its gutter** is followed by a tab to the next default stop, half an inch on. A paragraph tab stop where the number and its space end takes the text there, at an indent and in a frame too, where the label starts with a tab of its own.
 - **Indents in a style** (`w:ind`) move its text, frames and display formulas in. A left indent in the paragraph keeps the style's right one. A table with `w:tblInd` 600 starts 30pt in.
 
+### Formulas that nothing stands above (§11.2, #1993): confirmed
+
+Word 16.0 build 20625 on Windows 11, 24 December 2026, on hand-made documents of display formulas of 10pt, exported as PDF and measured.
+
+- **A multiple below single spacing** (`w:line` under 240, `auto`) takes 11.72pt times what it is short of 1 off the line, and what follows goes up by as much, whatever the formula. The formula goes up by a share of it:
+
+| | Share, unnumbered and numbered | Cut in a cell once up by |
+|---|---|---|
+| Text's height | 0.79 | - |
+| Root | 0.81, 0.76 | 2.1pt |
+| Matrix | 0.46 | 1.6pt |
+| Fraction, several lines | 0.43 | 1.3pt |
+| Root of a fraction | 0.33, 0.26 | 2.1pt |
+| Integral with limits | 0.19, 0.16 | 1.9pt |
+| Sum with limits | -0.09 | - |
+
+- **Only a table's cell cuts a formula off**, at the top of its content; a page's top does not at any multiple. A sum that ends its cell loses its lower limit at a multiple of 28/240.
+- **A formula's own space before** moves it down twice and what follows it once, after text, after a table and first in a cell; at a page's top both move once.
+- **In a footnote** a formula with single spacing stands where one in the body does.
+
 ### Line spacing in frames (§11.2, #1763): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of boxes and rules around 9.5pt Arial in lines of 18pt, exported as PDF and measured. In points, beside Folio's PDF:

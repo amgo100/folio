@@ -1750,7 +1750,8 @@ pub(super) fn settle_partings(body: &mut [Block], ends: &[usize], styles: &[Para
 /// bottom margin to the top one. A multiple would make a line with a
 /// fraction or a picture higher than Folio's: text with one keeps its lines,
 /// and what the top margin has no room for comes off the foot of the row
-/// above, as far as that has it.
+/// above, as far as that has it. A display formula that starts a cell takes
+/// off the top margin what Word leaves above it and its line cannot (#1993).
 pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
     let Cx {
         tables: Tables {
@@ -1850,6 +1851,13 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 let past = end.filter(|p| Some(p.story) == story);
                 let past = past.map_or(0, |p| p.past);
                 margins.bottom = margins.bottom.saturating_sub(past);
+                // Nor above one that starts it, which takes what it can in
+                // its own line (D-1993-1).
+                let held = start.map_or(0, |p| p.over).min(margins.top);
+                if held > 0 {
+                    margins.top -= held;
+                    styles.hold(first, held);
+                }
                 let own = |p: &Option<super::styles::Placed>| p.map(|p| p.story) == story;
                 for (id, _) in (placed.iter()).filter(|(_, p)| whole && own(p)) {
                     styles.share(id);

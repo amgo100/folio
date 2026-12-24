@@ -77,7 +77,7 @@ use super::flow::{
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
-use super::math::{Images, LaidImage, shown_spans, state_items};
+use super::math::{Images, InRow, LaidImage, shown_spans, state_items};
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
 use crate::component::ComponentHost;
@@ -282,6 +282,10 @@ pub struct SpaceHeight {
     /// For `display: overlay` over ruled lines, what lies over them, in
     /// order.
     pub over: EcoVec<Overlaid>,
+    /// For `hidden`, where the content starts and where it ends with a
+    /// display, what that takes there beside another one (SPEC §8.2,
+    /// D-1981-1).
+    pub in_row: (Option<InRow>, Option<InRow>),
 }
 
 /// A paragraph, a display or anything else, such as a row of a table, that
