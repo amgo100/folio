@@ -10,7 +10,7 @@ const SOURCE: &str = "Find the speed.\n\n#figure(class: \"answer\")[About 19.6 m
 
 fn host() -> Host {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.4\"\n\
          styles = [\"main.fsty\"]\n\n\
          [variants.exam]\ntargets = [\"pdf\"]\n\n\
          [variants.markscheme]\ntargets = [\"pdf\"]\n",

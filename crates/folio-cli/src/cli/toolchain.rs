@@ -832,7 +832,7 @@ mod tests {
     }
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-        compiler = \"0.1.0-alpha.3\"\n";
+        compiler = \"0.1.0-alpha.4\"\n";
 
     fn checked(pin: &str, current: bool, dispatched: bool, floor: &str) -> Option<Diagnostic> {
         checked_with(pin, current, dispatched, floor, true)

@@ -330,7 +330,7 @@ Lists the components a project can use: those that come with Folio and the packa
 
 ```sh
 $ folio components
-exam 0.1.0-alpha.3: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
+exam 0.1.0-alpha.4: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
 @school/house 1.0.0: package; interface 1; namespace house; targets pdf, docx, pptx, live; local; path house-style; locked at 1.0.0
 ```
 
@@ -398,7 +398,7 @@ Every project has a `folio.toml` in its top folder. This is the manifest of [`ex
 [project]
 entry = "main.fol"
 edition = "2027"
-compiler = "0.1.0-alpha.3"
+compiler = "0.1.0-alpha.4"
 lang = "en-GB"
 styles = ["styles/worksheet.fsty"]
 today = 2026-11-24
@@ -427,7 +427,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 | --- | --- | --- |
 | `entry` | The content file the build starts from | Required |
 | `edition` | The language edition: `"2027"` | Required |
-| `compiler` | The exact compiler version, such as `"0.1.0-alpha.3"` | Required |
+| `compiler` | The exact compiler version, such as `"0.1.0-alpha.4"` | Required |
 | `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
 | `styles` | Stylesheets every build reads, in order | None |
 | `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |

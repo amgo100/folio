@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const { Project, Editor, loadDictionary, dictionaries } = require(process.argv[2]);
 
 const manifest =
-  '[components]\nexam = {}\n\n[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.3"\nlang = "en-GB"\n';
+  '[components]\nexam = {}\n\n[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.4"\nlang = "en-GB"\n';
 const main = "// a comment\nHello world.\n\n#question(marks: 2)[Find it.]\n";
 const edited = "// a comment\nHello big world.\n\n#question(marks: 2)[Find it.]\n";
 

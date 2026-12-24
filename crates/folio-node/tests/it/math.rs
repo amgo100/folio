@@ -7,7 +7,7 @@ use folio_node::host::Host;
 use folio_node::math::{Caret, MathOp};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.1.0-alpha.3\"\nlang = \"en-GB\"\n";
+                        compiler = \"0.1.0-alpha.4\"\nlang = \"en-GB\"\n";
 
 fn op(json: serde_json::Value) -> MathOp {
     serde_json::from_value(json).unwrap()

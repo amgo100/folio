@@ -104,7 +104,7 @@ declares two variants:
 [project]
 entry = "main.fol"
 edition = "2027"
-compiler = "0.1.0-alpha.3"
+compiler = "0.1.0-alpha.4"
 lang = "en-GB"
 styles = ["styles/exam.fsty"]
 
