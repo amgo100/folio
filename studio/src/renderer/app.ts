@@ -1061,7 +1061,9 @@ export class StudioWindow {
     if (change.kind === "unsaved" || change.kind === "conflict") {
       this.saved.delete(change.path);
       this.unwritten.add(change.path);
-    } else if (change.kind === "saved" || change.kind === "reload" || change.kind === "removed") {
+    } else if (change.kind === "saved" || change.kind === "reload" || change.kind === "removed"
+      || (change.kind === "edit" && change.event?.state.modified === false)) {
+      // An edit undone in another window too, of a file not open here.
       this.unwritten.delete(change.path);
     }
     if (change.kind === "saved" && change.event) {

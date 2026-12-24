@@ -20,8 +20,9 @@ ipcRenderer.on("studio:present-ports", (event, role: string) => {
 
 let flushed: ((core: boolean) => Promise<string[]>) | null = null;
 ipcRenderer.on("studio:flush", (_event, id: number, core: boolean) => {
-  // A page still starting holds nothing.
-  void Promise.resolve(flushed?.(core) ?? []).catch(() => []).then((unsaved) => ipcRenderer.send("studio:flushed", id, unsaved));
+  // A page still starting holds nothing; one that fails to hand over what
+  // it holds answers null, which Studio asks about.
+  void Promise.resolve(flushed?.(core) ?? []).catch(() => null).then((unsaved) => ipcRenderer.send("studio:flushed", id, unsaved));
 });
 
 const listen = (channel: string) => (listener: Listener) => {

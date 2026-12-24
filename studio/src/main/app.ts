@@ -58,7 +58,7 @@ const ANSWER_LIMIT = 10_000;
 /** How long a window has of that to hand over what it holds, in ms: the core saves what it has all the same. */
 const WINDOW_LIMIT = 5_000;
 
-/** What saving everything left: the files not saved, and whether a window did not answer. */
+/** What saving everything left: the files not saved, and whether a window did not answer, or could not hand over what it holds. */
 interface Left { unsaved: Unsaved[]; silent: boolean }
 
 /** `promise`, or null once `ms` have passed. */
@@ -119,7 +119,7 @@ export class Studio {
   /** One end at a time: each may ask. */
   private leaving: Promise<unknown> = Promise.resolve();
   /** What was asked of the windows (`flush`) and the core (`save-all`), by id. */
-  private readonly flushes = new Map<number, (unsaved: string[]) => void>();
+  private readonly flushes = new Map<number, (unsaved: string[] | null) => void>();
   private readonly saves = new Map<number, (unsaved: Unsaved[] | null) => void>();
   private asked = 0;
   /** How many buffers' saves the core sent to be written. */
@@ -191,7 +191,7 @@ export class Studio {
       this.core?.kill();
     });
     ipcMain.on("studio:flushed", (_event, id: unknown, unsaved: unknown) => {
-      this.flushes.get(Number(id))?.(Array.isArray(unsaved) ? unsaved.map(String) : []);
+      this.flushes.get(Number(id))?.(Array.isArray(unsaved) ? unsaved.map(String) : null);
     });
     ipcMain.handle("studio:open-project", async (event) => {
       const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
@@ -365,14 +365,14 @@ export class Studio {
       message: "the Folio core stopped, so Studio cannot save it. Cancel to copy your text from the window" })) };
   }
 
-  /** Has a window hand the core every edit it still holds; answers the files it shows as unsaved. */
-  private async flush(window: BrowserWindow): Promise<string[]> {
+  /** Has a window hand the core every edit it still holds; answers the files it shows as unsaved, or null where it could not hand them over. */
+  private async flush(window: BrowserWindow): Promise<string[] | null> {
     const contents = window.webContents;
     if (!this.up.has(contents) || contents.isCrashed()) return [];
     const id = ++this.asked;
     let gone = () => {};
     try {
-      return await new Promise<string[]>((done) => {
+      return await new Promise<string[] | null>((done) => {
         gone = () => done([]);
         this.flushes.set(id, done);
         contents.once("render-process-gone", gone);
