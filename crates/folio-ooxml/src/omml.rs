@@ -1641,31 +1641,44 @@ impl Math {
     /// one in a root there: Cambria Math sets their parts further apart than
     /// Folio. Those in scripts, limits, notes and cells do not count.
     pub(crate) fn small_fractions(&self) -> (bool, bool) {
-        fn find(row: &Row, rooted: bool, found: &mut (bool, bool)) {
-            for node in row.nodes() {
-                match node {
-                    Node::Frac(frac) if frac.linear => {}
-                    Node::Frac(_) | Node::Binom(_) => match rooted {
-                        true => found.1 = true,
-                        false => found.0 = true,
-                    },
-                    Node::Root(root) => find(&root.radicand, true, found),
-                    Node::Attach(attach) => find(&attach.base, rooted, found),
-                    Node::Decoration(decoration) => find(&decoration.body, rooted, found),
-                    Node::Limits(_) | Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) => {}
-                    node => {
-                        for row in node.rows() {
-                            find(row, rooted, found);
-                        }
-                    }
+        let mut found = (false, false);
+        if let ([line], false, None) = (self.formula.lines(), self.display, self.enlarge) {
+            find_fractions(&line.row, false, &mut found);
+        }
+        found
+    }
+}
+
+/// Whether a formula set in a line of text has a stacked fraction on that
+/// line, not in a script, a limit or a cell.
+pub fn has_fraction(formula: &Formula) -> bool {
+    let mut found = (false, false);
+    for line in formula.lines() {
+        find_fractions(&line.row, false, &mut found);
+    }
+    found.0
+}
+
+/// Notes in `found` whether a row holds a fraction on its line, and whether
+/// one in a root there.
+fn find_fractions(row: &Row, rooted: bool, found: &mut (bool, bool)) {
+    for node in row.nodes() {
+        match node {
+            Node::Frac(frac) if frac.linear => {}
+            Node::Frac(_) | Node::Binom(_) => match rooted {
+                true => found.1 = true,
+                false => found.0 = true,
+            },
+            Node::Root(root) => find_fractions(&root.radicand, true, found),
+            Node::Attach(attach) => find_fractions(&attach.base, rooted, found),
+            Node::Decoration(decoration) => find_fractions(&decoration.body, rooted, found),
+            Node::Limits(_) | Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) => {}
+            node => {
+                for row in node.rows() {
+                    find_fractions(row, rooted, found);
                 }
             }
         }
-        let mut found = (false, false);
-        if let ([line], false, None) = (self.formula.lines(), self.display, self.enlarge) {
-            find(&line.row, false, &mut found);
-        }
-        found
     }
 }
 

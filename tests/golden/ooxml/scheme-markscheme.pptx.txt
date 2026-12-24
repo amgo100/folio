@@ -878,7 +878,7 @@
                     <a:spcPct val="100000"/>
                   </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="1330"/>
+                    <a:spcPts val="1100"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -1387,7 +1387,7 @@
                     <a:spcPct val="100000"/>
                   </a:lnSpc>
                   <a:spcBef>
-                    <a:spcPts val="1330"/>
+                    <a:spcPts val="1100"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>

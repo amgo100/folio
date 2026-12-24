@@ -899,7 +899,7 @@
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
                     <a:spcBef>
-                      <a:spcPts val="1110"/>
+                      <a:spcPts val="920"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1009,7 +1009,7 @@
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
                     <a:spcBef>
-                      <a:spcPts val="1120"/>
+                      <a:spcPts val="930"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1130,7 +1130,7 @@
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
                     <a:spcBef>
-                      <a:spcPts val="1120"/>
+                      <a:spcPts val="930"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1460,7 +1460,7 @@
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
                     <a:spcBef>
-                      <a:spcPts val="1110"/>
+                      <a:spcPts val="920"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1507,7 +1507,7 @@
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
                     <a:spcBef>
-                      <a:spcPts val="1120"/>
+                      <a:spcPts val="930"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
@@ -1554,7 +1554,7 @@
                 <a:p>
                   <a:pPr indent="-190500" marL="381000">
                     <a:spcBef>
-                      <a:spcPts val="1120"/>
+                      <a:spcPts val="930"/>
                     </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
