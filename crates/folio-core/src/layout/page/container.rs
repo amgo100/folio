@@ -91,10 +91,7 @@ pub(in crate::layout) struct Laid {
 /// page but the document's first as it starts the flow): the child flow's
 /// start drops the spaces before its first leaf there too. `limits` is
 /// what the page's master gives floats, which the floats placed in the
-/// container's regions keep to. `alone` where nothing follows the region,
-/// as in [`lay_alone`]: the last line moves on to the container's next
-/// region rather than start a note that finds no room for all of it
-/// (D-2003-1).
+/// container's regions keep to.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::layout) fn lay_container(
     leaf: &ContainerLeaf,
@@ -105,7 +102,6 @@ pub(in crate::layout) fn lay_container(
     must: bool,
     resume: Option<&ContainerState>,
     page_notes: bool,
-    alone: bool,
     top: bool,
     limits: Limits,
     grid: Option<BaselineGrid>,
@@ -116,8 +112,7 @@ pub(in crate::layout) fn lay_container(
         .and_then(|s| earliest(s, &leaf.flow))
         .map_or(State::START, |p| decode(&p, len));
     let laid = lay_from(
-        leaf, caches, width, room, full, must, resume, page_notes, alone, top, limits, grid,
-        note_grid,
+        leaf, caches, width, room, full, must, resume, page_notes, top, limits, grid, note_grid,
     )?;
     let to = laid
         .resume
@@ -170,7 +165,6 @@ fn lay_from(
     must: bool,
     resume: Option<&ContainerState>,
     page_notes: bool,
-    alone: bool,
     top: bool,
     limits: Limits,
     grid: Option<BaselineGrid>,
@@ -183,7 +177,6 @@ fn lay_from(
         containers,
         reports: EcoVec::new(),
         in_regions: !page_notes,
-        whole_notes: alone,
         top,
         limits,
         columns: false,
@@ -303,7 +296,6 @@ pub(in crate::layout) fn lay_alone(
             true,
             None,
             page_notes,
-            !page_notes,
             top,
             Limits::DEFAULT,
             grid,
@@ -487,7 +479,6 @@ fn lay_column(
         containers: caches.containers,
         reports: EcoVec::new(),
         in_regions: !page_notes,
-        whole_notes: false,
         top,
         limits: Limits::DEFAULT,
         columns: false,
@@ -557,9 +548,6 @@ struct Cx<'a> {
     /// Whether the footnotes of the child flow are set at the foot of each
     /// region it fills, rather than at the foot of the page.
     in_regions: bool,
-    /// Whether its last line moves on to the next region rather than start
-    /// a note that finds no room for all of it (D-2003-1).
-    whole_notes: bool,
     /// Whether the child flow's start drops the spaces before its first
     /// leaf, as the top of the page the container's leaf starts does.
     top: bool,
@@ -779,7 +767,6 @@ impl Cx<'_> {
             note: false,
             sought: None,
             places_notes: self.in_regions,
-            whole_notes: self.whole_notes,
             in_container: true,
             in_note: self.leaf.in_note,
             outer_right: true,

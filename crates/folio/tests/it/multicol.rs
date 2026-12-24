@@ -1715,6 +1715,105 @@ fn a_set_laid_out_alone_moves_a_line_on_with_its_note() {
     assert!(widest.clone().any(|(_, t)| t.len() > 45), "{runs:?}");
 }
 
+/// A set in the page's body with its notes under its columns uses its
+/// columns where its text's last line anchors a note, on a baseline grid
+/// too; where the page has no room for both, the line goes on to the next
+/// page with its note (SPEC §13.2, D-2012-1).
+#[test]
+fn a_set_in_the_body_moves_a_line_on_with_its_note() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let per = ".bal { footnote-columns: per-column; }\n";
+    let grid = "page { baseline-grid: 12pt; }\n";
+    let lay = |before: usize, words: usize, long: usize, sheet: &str| {
+        let (text, noted) = (prose(3, words), prose(5, long));
+        let set = set_of("bal", &format!("{text} Noted.#footnote[{noted} Its end.]"));
+        let main = set.replace("Before it.", &format!("{} Before it.", prose(7, before)));
+        let world = world_with(&main, sheet);
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{before} {words} {long}: {reported:?}");
+        pages(&world)
+            .pages
+            .iter()
+            .map(page_runs)
+            .collect::<Vec<_>>()
+    };
+    for sheet in [short_sheet(per), short_sheet(&format!("{per}{grid}"))] {
+        for (words, long) in [(20, 12), (20, 60), (26, 30), (38, 60), (80, 60)] {
+            let laid = lay(0, words, long, &sheet);
+            let case = format!("{words} words, a note of {long}: {laid:?}");
+            assert_eq!(laid.len(), 1, "{case}");
+            let noted = laid[0].iter().find(|(_, t)| t.contains("Noted."));
+            assert!(noted.unwrap().0.x > half, "{case}");
+            assert!(laid[0].iter().any(|(_, t)| t.contains("end.")), "{case}");
+        }
+    }
+    // At a page's foot.
+    let laid = lay(440, 68, 30, &short_sheet(&format!("{per}{grid}")));
+    let page = |needle: &str| {
+        let holds = |runs: &Vec<(Point, String)>| runs.iter().any(|(_, t)| t.contains(needle));
+        laid.iter().position(holds).unwrap()
+    };
+    assert!(page("Before it.") < page("Noted."), "{laid:?}");
+    assert_eq!(page("Noted."), page("end."), "{laid:?}");
+}
+
+/// The same holds for a set in the columns of another, in the body and in
+/// a table cell (SPEC §13.2, D-2012-1).
+#[test]
+fn a_set_in_a_set_moves_a_line_on_with_its_note() {
+    let (text, noted) = (prose(3, 26), prose(5, 12));
+    let inner = format!("#set(class: \"in\")[{text} Noted.#footnote[{noted} Its end.]]");
+    let body = set_of("bal", &inner);
+    let set = format!("#grid(column-tracks: (1fr,))[\n#cell[#set(class: \"bal\")[{inner}]]\n]");
+    let cell = format!("{ELEMENT}Before it.\n\n{set}\n\nAfter it.\n");
+    let rules = ".in { columns: 2; footnote-columns: per-column; }\n.bal { columns: 1; }\n";
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    for main in [body, cell] {
+        let world = world_with(&main, &short_sheet(rules));
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        let runs = page_runs(&pages(&world).pages[0]);
+        let noted = runs.iter().find(|(_, t)| t.contains("Noted."));
+        assert!(noted.unwrap().0.x > half, "{runs:?}");
+        assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{runs:?}");
+    }
+}
+
+/// Edits of a set in the body with a note under its last line, of the text
+/// above it and of the note, lay it out as a fresh build does.
+#[test]
+fn incremental_layout_of_a_set_with_its_own_notes_matches_a_fresh_build() {
+    let sheet =
+        short_sheet(".bal { footnote-columns: per-column; }\npage { baseline-grid: 12pt; }\n");
+    let body = format!(
+        "Start {} Noted.#footnote[Note {}]",
+        prose(3, 38),
+        prose(5, 30)
+    );
+    let mut text =
+        set_of("bal", &body).replace("Before it.", &format!("Before it. {}", prose(7, 440)));
+    let mut world = world_with(&text, &sheet);
+    pages(&world);
+    let longer = prose(9, 30);
+    let edits = [
+        ("Start ", format!("Start {longer} ")),
+        ("[Note ", format!("[Note {longer} ")),
+        ("Before it. ", format!("Before it. {longer} ")),
+        ("Noted.#", "Noted. More words.#".to_string()),
+        ("Before it. ", "Before it.\n\n".to_string()),
+    ];
+    for (from, to) in edits {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), &to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), &to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
 /// A set with its notes under its columns, in another set in a table cell,
 /// is as tall as its text and its notes (#2011).
 #[test]
