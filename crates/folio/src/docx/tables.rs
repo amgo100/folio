@@ -855,11 +855,7 @@ fn first_baseline(cx: &Cx<'_>, laid: &Lines, flow: &TextFlow, own: bool) -> Opti
                 .filter(|o| o.image.is_some() || o.drawing.is_some())
                 .any(|o| line.range.contains(&o.at));
             // Half of the leading lies above the line.
-            let leading = paragraph.style.value(cx.props, cx.props.builtin("leading"));
-            let half = match leading {
-                Some(Value::Length(leading)) => *leading / 2.0,
-                _ => Abs::zero(),
-            };
+            let half = super::styles::leading(cx.props, &paragraph.style, cx.faces) / 2.0;
             return (!picture).then_some(half + line.baseline);
         }
         TextFlow::Block(block) => block,

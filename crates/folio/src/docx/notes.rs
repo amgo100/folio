@@ -1931,7 +1931,12 @@ fn separator(cx: &mut Cx<'_>, notes: &[Option<(usize, bool)>], docx: &Docx) -> N
         });
         let (exact, least) = spaced.unwrap_or_default();
         let extra = text(at, line).map_or(0, |text| {
-            let (baseline, _) = super::drawing::word_line(text, exact, least);
+            let index = notes.get(at).copied().flatten().map(|(index, _)| index);
+            let own = index.and_then(|index| cx.collected.paragraphs.get(index));
+            let reach = own.map_or(text, |own| {
+                super::styles::line_height(cx.props, &own.style, cx.faces).whole(text)
+            });
+            let (baseline, _) = super::drawing::word_line(reach, exact, least);
             // On a grid of notes, which exact lines carry, Folio's first
             // baseline is a grid line.
             let ascent = match note_grid.filter(|_| exact.is_some()) {

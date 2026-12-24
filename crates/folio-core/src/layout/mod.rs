@@ -1039,15 +1039,17 @@ pub fn text_line_box(fonts: &Fonts, style: &ComputedStyle, props: &Properties) -
     }
 }
 
-/// How far above its line's baseline raised text of a style reaches, by its
-/// capitals, as a line counts it: zero for text that is not raised.
-pub fn raised_capitals(fonts: &Fonts, style: &ComputedStyle, props: &Properties) -> Abs {
+/// How far raised or lowered text of a style reaches above and below its
+/// line's baseline, as a line counts it, by its capitals: zero for text that
+/// is neither.
+pub fn shifted_reach(fonts: &Fonts, style: &ComputedStyle, props: &Properties) -> (Abs, Abs) {
     let shift = length(style, props, "baseline-shift");
     if shift <= Abs::zero() {
-        return Abs::zero();
+        return (Abs::zero(), -shift);
     }
     let size = length(style, props, "font-size");
-    size * FaceMetrics::new(fonts).of_style(style, props).cap_height + shift
+    let capitals = size * FaceMetrics::new(fonts).of_style(style, props).cap_height;
+    (capitals + shift, Abs::zero())
 }
 
 /// How far apart `line-height` sets the lines of text `size` high (SPEC

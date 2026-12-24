@@ -283,6 +283,15 @@ impl TextLine {
         self.solid
     }
 
+    /// How far a line that reaches `ascent` above and `descent` below its
+    /// baseline in Folio does in Word where it can grow: as far as its font
+    /// at least, which a `line-height` can be less than.
+    pub(super) fn whole(self, (ascent, descent): (Abs, Abs)) -> (Abs, Abs) {
+        let below = self.descent / 20.0;
+        let above = f64::from(self.solid) / 20.0 - below;
+        (ascent.max(Abs::pt(above)), descent.max(Abs::pt(below)))
+    }
+
     /// The lines of a paragraph of text alone: exactly as high as a
     /// `line-height` says, else at least as high as Folio's.
     pub(super) fn lines(self) -> LineHeight {

@@ -1296,23 +1296,27 @@ impl<'a> Cx<'a> {
     /// off in an exact line and whose line grows in Folio (#2052).
     fn grows(&self, paragraph: &CollectedParagraph, at: Option<usize>) -> bool {
         let own = styles::font_size(self.props, &paragraph.style);
-        // Raised text counts by its capitals, as in Folio.
-        let raised = |style: &ComputedStyle| {
-            folio_core::layout::raised_capitals(self.faces, style, self.props)
-        };
         let line = folio_core::layout::text_line_box(self.faces, &paragraph.style, self.props);
         let above = line.height() * styles::EXACT_BASELINE;
+        let below = line.height() - above;
+        // Raised text counts by its capitals, as in Folio.
+        let tall = |style: &ComputedStyle| {
+            let (up, down) = folio_core::layout::shifted_reach(self.faces, style, self.props);
+            styles::font_size(self.props, style) > own || up > above || down > below
+        };
         let grows = |of: &CollectedParagraph| {
             let segments = of.paragraph.segments.iter().zip(&of.segments);
             let larger = segments.clone().any(|(s, style)| {
-                matches!(s.kind, folio_text::SegmentKind::Text { .. })
-                    && (styles::font_size(self.props, &style.style) > own
-                        || raised(&style.style) > above)
+                matches!(s.kind, folio_text::SegmentKind::Text { .. }) && tall(&style.style)
             });
             let hidden =
                 |at: usize| (segments.clone()).any(|(s, _)| s.range.contains(&at) && s.is_hidden());
             // A quantity alone is written as text.
             let text = |object: &folio_core::text::TextObject| {
+                let mut style = segments.clone();
+                if style.any(|(s, style)| s.range.contains(&object.at) && tall(&style.style)) {
+                    return false;
+                }
                 let math = object
                     .math
                     .map(|m| &self.collected.maths[m.formula].formula);
@@ -4449,7 +4453,13 @@ fn anchor_floats(
                 let Block::Paragraph(paragraph) = &body[at] else {
                     return None;
                 };
-                let (baseline, height) = word_line(paragraph, line.ascent, line.descent);
+                // Tight lines that grow in Word are as high as their font.
+                let of = cx.collected.paragraphs.get(line.paragraph);
+                let (ascent, descent) = of.map_or((line.ascent, line.descent), |of| {
+                    let own = styles::line_height(cx.props, &of.style, cx.faces);
+                    own.whole((line.ascent, line.descent))
+                });
+                let (baseline, height) = word_line(paragraph, ascent, descent);
                 // Word sets it from where the line that anchors it stands
                 // before the text wraps around it, and leaves it there when
                 // that moves the line: from its own line, or, where that

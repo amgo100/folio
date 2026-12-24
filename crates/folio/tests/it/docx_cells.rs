@@ -636,6 +636,24 @@ fn a_fill_in_a_cell_is_as_wide_and_as_high_with_a_formula() {
     assert_eq!((start, end), (None, None));
 }
 
+/// Word sets the text of an exact line four fifths down it: cells of one row
+/// with lines of two heights have the margins that level them (#2052).
+#[test]
+fn exact_lines_of_two_sizes_are_level_in_a_row() {
+    let (document, styles) = compile(
+        "doc { line-height: 2; }\n.big { font-size: 30pt; }\ncell { padding: 8pt; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[Small]#cell[#section(class: \"big\")[Large]]\n]\n",
+    );
+    let down = |text: &str| {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "exact");
+        let line = twips(&document, &styles, text, "line");
+        let before = twips(&document, &styles, text, "before");
+        margins(&document, text).unwrap().0 + before + line * 4 / 5
+    };
+    assert!(down("Small").abs_diff(down("Large")) <= 6, "{document}");
+}
+
 /// Text on exact lines stands lower in Word, so that a fill in a cell has
 /// more below it, after a formula too (#2052).
 #[test]

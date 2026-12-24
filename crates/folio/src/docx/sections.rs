@@ -1392,7 +1392,8 @@ fn furniture(
                 element: element.clone(),
             });
         }
-        // An exact line would cut off a drawing or an item of larger text.
+        // An exact line would cut off a drawing or an item of larger text,
+        // or raised or lowered text.
         let size = |run: &RunFormat| styles::complete_run(run, &cx.defaults).size;
         let larger = |item: &Item| {
             let format = match item {
@@ -1400,7 +1401,7 @@ fn furniture(
                 Item::Inline(Inline::Field(field)) => &field.format,
                 _ => return false,
             };
-            format.size > size(&run)
+            format.size > size(&run) || format.vert.is_some()
         };
         if super::body::grows_lines(&content) || content.iter().any(larger) {
             paragraph.line = Some(line.at_least());

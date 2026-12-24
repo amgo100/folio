@@ -15,7 +15,7 @@ const LINES: &str = "One\\\nTwo\\\nThree\n";
 fn world(target: &str, style: &str, text: &str) -> World {
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {{}}\n\n\
+         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {{}}\nunits = {{}}\n\n\
          [variants.notes]\ntargets = [\"{target}\"]\n"
     );
     let mut world = World::new(&manifest).unwrap();
@@ -387,7 +387,8 @@ fn a_run_in_heading_grows_the_line_it_starts() {
     assert_eq!(rule("20pt", "Lead $frac(1, 2)$"), ["atLeast", "atLeast"]);
 }
 
-/// Raised text no larger than its paragraph's reaches out of a tight line.
+/// Raised and lowered text no larger than its paragraph's reaches out of a
+/// tight line.
 #[test]
 fn raised_text_grows_a_tight_line() {
     let rule = |shift: &str| {
@@ -397,6 +398,21 @@ fn raised_text_grows_a_tight_line() {
     };
     assert_eq!(rule("0pt"), "exact");
     assert_eq!(rule("0.3em"), "atLeast");
+    assert_eq!(rule("-0.1em"), "exact");
+    assert_eq!(rule("-0.35em"), "atLeast");
+}
+
+/// A quantity alone is written as text, which grows its line as other text
+/// does where it is larger.
+#[test]
+fn a_larger_quantity_grows_its_line() {
+    let rule = |size: &str| {
+        let style = format!("doc {{ line-height: 1.1; }}\n.big {{ font-size: {size}; }}\n");
+        let text = "Speed #styled(class: \"big\")[$qty(5, \"m\")$] here.\n";
+        word_line(&word(&style, text), "Speed ").1
+    };
+    assert_eq!(rule("20pt"), "exact");
+    assert_eq!(rule("40pt"), "atLeast");
 }
 
 /// The space inside a card's frame at its top and foot, in points, 0 where
@@ -460,7 +476,8 @@ fn a_larger_page_number_grows_its_footer() {
              page footer end {{ content: page-number(); font-size: {size}; }}\n"
         )
     };
-    for (size, rule) in [("30pt", "atLeast"), ("10pt", "exact")] {
+    let raised = "10pt; baseline-shift: 4pt";
+    for (size, rule) in [("30pt", "atLeast"), ("10pt", "exact"), (raised, "atLeast")] {
         let [footer, styles] = parts(Target::Docx, &style(size), "Text.\n", names);
         let at = footer.find("PAGE").unwrap();
         let text = &footer[at..at + 4];
