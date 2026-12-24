@@ -1409,8 +1409,10 @@ export class EditorSession {
     // before other text the usual way types over it.
     const next = sliceBytes(source, range.end, Math.min(byteLength(source), range.end + 1));
     if (!/(^|\n)[ \t]*$/u.test(head) || !(next === "" || /\s/u.test(next))) return false;
-    // Behind bold or italic text the core puts the text inside it, which is deleted.
-    if (/(?:^|[^\\])(?:\\\\)*[*_]$/u.test(sliceBytes(source, range.start, range.end))) return false;
+    // Behind bold or italic text the core puts the text inside it, which is
+    // deleted, and behind a character that the text would make markup it
+    // escapes that character, which is deleted too.
+    if (/(?:^|[^\\])(?:\\\\)*[*_@<]$/u.test(sliceBytes(source, range.start, range.end))) return false;
     this.focus = { path: range.path, offset: range.end };
     this.anchor = { ...this.focus };
     try {

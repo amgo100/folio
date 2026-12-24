@@ -395,6 +395,15 @@ fn deleting_text_keeps_the_markup_beside_it() {
         ("the `code` so", 10..11, "the `code`so"),
         ("the $x$ so", 7..8, "the $x$so"),
         ("a #[b] (c)", 6..7, "a #[b]\\(c)"),
+        // A bracket goes with the one that closes it.
+        ("see @fig [2] now", 8..9, "see #[@fig]\\[2\\] now"),
+        ("a #b [x [y] z] c", 4..5, "a #b\\[x [y] z\\] c"),
+        ("a #b [x) c", 4..5, "a #b\\[x) c"),
+        ("the *a [0, 1) b* is", 16..17, "the #strong[a \\[0, 1) b]is"),
+        ("the *a [b] c* is", 13..14, "the #strong[a [b] c]is"),
+        // A label's name goes on over a colon before a letter.
+        ("see @fig :b", 8..9, "see #[@fig]:b"),
+        ("see @fig : b", 8..9, "see @fig: b"),
         ("meet @ home", 6..7, "meet \\@home"),
         ("a < b > c", 3..4, "a \\<b > c"),
         // The start of the text is no start of a line.
@@ -456,18 +465,48 @@ fn other_edits_keep_the_markup_beside_them() {
     check("_a_*b*", "#emph[a]b", |tx, _| {
         tx.toggle_emphasis(4..5, folio_edit::Emphasis::Strong)
     });
+    // An element inserted beside a star that is a character, or around it.
+    check("a*b", "a\\*#term[]b", |tx, _| {
+        tx.insert_element(2, "term", &[], None)
+    });
+    check("a*b", "a\\*#f()b", |tx, _| tx.insert_call(2..2, "#f()"));
+    check("a*b", "a#term[\\*b]", |tx, _| tx.wrap_in(1..3, "term"));
+}
+
+#[test]
+fn moving_markup_keeps_it_and_what_it_lands_beside() {
+    use folio_syntax::{LinkedNode, SyntaxKind};
+    let moved = |text: &str, kind: SyntaxKind, to: usize| {
+        let mut buffer = open(text);
+        let node = LinkedNode::new(buffer.source().root())
+            .children()
+            .find(|n| n.kind() == kind)
+            .and_then(|n| buffer.node_id(n.span()))
+            .expect("the node");
+        buffer
+            .transact(&schemas(), "move", |tx| tx.move_node(node, to))
+            .expect("moved");
+        let made = buffer.text().to_string();
+        buffer.undo().expect("undone");
+        assert_eq!(buffer.text(), text);
+        made
+    };
     // Emphasis moved into a word, before a bracket.
-    let mut buffer = open("*1. b* and a(c)");
-    let mut strong = None;
-    for node in folio_syntax::LinkedNode::new(buffer.source().root()).children() {
-        if node.kind() == folio_syntax::SyntaxKind::Strong {
-            strong = buffer.node_id(node.span());
-        }
-    }
-    buffer
-        .transact(&schemas(), "move", |tx| tx.move_node(strong.unwrap(), 12))
-        .unwrap();
-    assert_eq!(buffer.text(), " and a#strong[1\\. b]\\(c)");
+    assert_eq!(
+        moved("*1. b* and a(c)", SyntaxKind::Strong, 12),
+        " and a#strong[1\\. b]\\(c)"
+    );
+    assert_eq!(
+        moved("_b [_ and a[c] d", SyntaxKind::Emph, 11),
+        " and a#emph[b \\[]\\[c\\] d"
+    );
+    // Not whole: moved as it is.
+    assert_eq!(moved("a b *café", SyntaxKind::Strong, 1), "a*café b ");
+    // A call behind a link stays out of it.
+    assert_eq!(
+        moved("#term[x] see https://a.b", SyntaxKind::FuncCall, 24),
+        " see #[https://a.b]#term[x]"
+    );
 }
 
 #[test]

@@ -78,20 +78,84 @@ fn block_marker(text: &str) -> Option<usize> {
         .then_some(start + digits)
 }
 
-/// Emphasis written as a call of `element`, to stand before `after`.
-pub(crate) fn emphasis_call(element: &str, body: &str, after: &str) -> EcoString {
-    let (head, tail) = body.split_at(block_marker(body).unwrap_or(0));
-    let escape = if block_marker(body).is_some() {
-        "\\"
-    } else {
-        ""
+/// The parts of strong or emphasised text that has both its delimiters: the
+/// element's name and the range between the delimiters.
+pub(crate) fn emphasis(node: &LinkedNode<'_>) -> Option<(&'static str, Range<usize>)> {
+    let (name, delimiter) = match node.kind() {
+        SyntaxKind::Strong => ("strong", SyntaxKind::Star),
+        SyntaxKind::Emph => ("emph", SyntaxKind::Underscore),
+        _ => return None,
     };
-    let mut chars = after.chars();
-    let apart = match chars.next() {
-        Some(c) if call_takes(c, chars.next()) => "\\",
-        _ => "",
-    };
-    eco_format!("#{element}[{head}{escape}{tail}]{apart}")
+    let range = node.range();
+    let whole = node.children().next()?.kind() == delimiter
+        && node.children().next_back()?.kind() == delimiter
+        && range.len() >= 2;
+    whole.then_some((name, range.start + 1..range.end - 1))
+}
+
+/// The `[` in the body of emphasis that nothing closes, which would take the
+/// bracket that closes a content block.
+fn open_brackets(emphasis: &LinkedNode<'_>) -> Vec<usize> {
+    let mut open = Vec::new();
+    for markup in emphasis.children() {
+        for (at, bracket) in brackets(markup.children()) {
+            match bracket {
+                "[" => open.push(at),
+                _ => _ = open.pop(),
+            }
+        }
+    }
+    open
+}
+
+/// The brackets that are characters among nodes of markup.
+fn brackets<'a>(
+    nodes: impl Iterator<Item = LinkedNode<'a>>,
+) -> impl Iterator<Item = (usize, &'a str)> {
+    nodes
+        .filter(|n| n.kind() == SyntaxKind::Text)
+        .map(|n| (n.offset(), n.get().leaf_text().as_str()))
+        .filter(|(_, text)| matches!(*text, "[" | "]"))
+}
+
+/// The `]` that closes the `[` at a place of markup, both characters.
+fn closing(root: &LinkedNode<'_>, open: usize) -> Option<usize> {
+    let leaf = root.leaf_at(open, Side::After)?;
+    let mut depth = 0;
+    let after = leaf.parent()?.children().filter(|n| n.offset() >= open);
+    for (at, bracket) in brackets(after) {
+        match bracket {
+            "[" => depth += 1,
+            _ => depth -= 1,
+        }
+        if depth <= 0 {
+            return (at > open).then_some(at);
+        }
+    }
+    None
+}
+
+/// Emphasis written as a call, to stand at `to` in `text`, with where a
+/// bracket after it is to be escaped as well.
+pub(crate) fn emphasis_call(
+    text: &str,
+    root: &LinkedNode<'_>,
+    node: &LinkedNode<'_>,
+    to: usize,
+) -> Option<(EcoString, Option<usize>)> {
+    let (name, body) = emphasis(node)?;
+    let mut escapes = Edits::new();
+    let marker = block_marker(&text[body.clone()]).map(|at| at + body.start);
+    for at in marker.into_iter().chain(open_brackets(node)) {
+        escapes.insert(at - body.start, "\\");
+    }
+    let body = escapes.apply(&text[body]);
+    let mut chars = text[to..].chars();
+    let (next, second) = (chars.next(), chars.next());
+    let taken = next.is_some_and(|c| call_takes(c, second));
+    let apart = if taken { "\\" } else { "" };
+    let bracket = (next == Some('[')).then(|| closing(root, to)).flatten();
+    Some((eco_format!("#{name}[{body}]{apart}"), bracket))
 }
 
 struct Mender<'a> {
@@ -161,6 +225,13 @@ impl Mender<'_> {
         first
     }
 
+    /// Escapes the character at a place, unless an edit takes it away.
+    fn escape(&mut self, at: usize) {
+        if !self.edited(&(at..at + 1)) && self.first(at) {
+            self.mended.insert(at, "\\");
+        }
+    }
+
     /// Keeps the `*`, `_`, `/`, `@` or `<` at a place what it was.
     fn character(&mut self, at: usize) {
         let c = self.text[at..].chars().next();
@@ -186,8 +257,8 @@ impl Mender<'_> {
                     Some('@' | '<') => after.is_some_and(is_id_continue),
                     _ => !in_word,
                 };
-                if changed && self.first(at) {
-                    self.mended.insert(at, "\\");
+                if changed {
+                    self.escape(at);
                 }
             }
             _ => {}
@@ -199,23 +270,22 @@ impl Mender<'_> {
         let Some(node) = delimiter.parent() else {
             return;
         };
-        let name = match node.kind() {
-            SyntaxKind::Strong => "strong",
-            SyntaxKind::Emph => "emph",
-            _ => return,
+        let Some((name, inside)) = emphasis(node) else {
+            return;
         };
         let range = node.range();
-        let (open, close) = (range.start..range.start + 1, range.end - 1..range.end);
+        let (open, close) = (range.start..inside.start, inside.end..range.end);
         // An edit that takes a delimiter away means to change the emphasis.
         if self.edited(&open) || self.edited(&close) || !self.first(range.start) {
             return;
         }
-        let body = self.after(open.end).and_then(|(_, at)| at);
-        if let Some(at) = body.filter(|&at| at < close.start)
-            && let Some(marker) = block_marker(&self.text[at..close.start])
-            && self.first(at + marker)
-        {
-            self.mended.insert(at + marker, "\\");
+        // What the body starts with once the edits are made.
+        let body = self.after(inside.start).and_then(|(_, at)| at);
+        let marker = body
+            .filter(|&at| at < inside.end)
+            .and_then(|at| Some(at + block_marker(&self.text[at..inside.end])?));
+        for at in marker.into_iter().chain(open_brackets(node)) {
+            self.escape(at);
         }
         self.mended.replace(open, eco_format!("#{name}["));
         self.mended.replace(close, "]");
@@ -229,8 +299,14 @@ impl Mender<'_> {
             return;
         };
         let next = self.after(at + c.len_utf8()).map(|(c, _)| c);
-        if call_takes(c, next) && self.first(at) {
-            self.mended.insert(at, "\\");
+        if call_takes(c, next) {
+            self.escape(at);
+            // The bracket that closed it would be left over.
+            if c == '['
+                && let Some(close) = closing(&self.root, at)
+            {
+                self.escape(close);
+            }
         }
     }
 
@@ -256,6 +332,18 @@ impl Mender<'_> {
         }
     }
 
+    /// Whether the name of a reference would go on with what follows `at`
+    /// now: it holds `:` and `-` but does not end with them.
+    fn names_on(&self, mut at: usize) -> bool {
+        while let Some((c, place)) = self.after(at) {
+            match (c, place) {
+                (':' | '-', Some(place)) => at = place + 1,
+                _ => return is_id_continue(c) && c != '-',
+            }
+        }
+        false
+    }
+
     /// Keeps `node` what it is where `next` now follows the text up to `at`,
     /// which holds no more than punctuation after the node.
     fn ends(&mut self, node: &LinkedNode<'_>, at: usize, next: char) {
@@ -267,7 +355,7 @@ impl Mender<'_> {
             // A reference with a supplement ends with its bracket.
             SyntaxKind::Ref => {
                 named
-                    && ((is_id_continue(next) && between.trim_matches([':', '-']).is_empty())
+                    && ((between.trim_matches([':', '-']).is_empty() && self.names_on(at))
                         || (next == '[' && between.is_empty()))
             }
             SyntaxKind::Link => {
@@ -286,7 +374,16 @@ impl Mender<'_> {
                 return;
             }
             self.mended.insert(start, "#[");
-            self.mended.insert(range.end, "]");
+            if self.edits.iter().any(|e| e.range == (range.end..range.end)) {
+                // Before what an edit inserts there.
+                let last = self.text[..range.end].chars().next_back();
+                let last = last.expect("a node with text");
+                let start = range.end - last.len_utf8();
+                self.mended
+                    .replace(start..range.end, eco_format!("{last}]"));
+            } else {
+                self.mended.insert(range.end, "]");
+            }
         } else if !embedded {
             return;
         }

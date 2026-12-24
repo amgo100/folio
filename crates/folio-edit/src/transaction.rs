@@ -14,7 +14,7 @@ use folio_syntax::{
 
 use crate::EditError;
 use crate::buffer::Buffer;
-use crate::mend::{emphasis_call, mend};
+use crate::mend::{emphasis, emphasis_call, mend};
 use crate::patch::{Patch, check_range};
 use crate::schema::Schemas;
 
@@ -260,12 +260,13 @@ impl<'a> Transaction<'a> {
                 call.push_str(&eco_format!("[{}]", body.unwrap_or_default()));
             }
         }
-        let end = at + call.len();
         let mut edits = Edits::new();
         edits.insert(at, call.as_str());
-        self.edit_checked(edits)?;
+        let made = self.edit_checked(edits)?;
+        let start = written(&made, at, &call);
+        let end = start + call.len();
         let placed = LinkedNode::new(self.buffer.source.root())
-            .leaf_at(at, Side::After)
+            .leaf_at(start, Side::After)
             .is_some_and(|leaf| {
                 leaf.kind() == SyntaxKind::Hash
                     && leaf.parent_kind() == Some(SyntaxKind::Markup)
@@ -322,12 +323,13 @@ impl<'a> Transaction<'a> {
             return Err(EditError::NotInMarkup(range.end));
         }
         let at = range.start;
-        let end = at + source.len();
         let mut edits = Edits::new();
         edits.replace(range, source);
-        self.edit_checked(edits)?;
+        let made = self.edit_checked(edits)?;
+        let start = written(&made, at, source);
+        let end = start + source.len();
         let placed = LinkedNode::new(self.buffer.source.root())
-            .leaf_at(at, Side::After)
+            .leaf_at(start, Side::After)
             .is_some_and(|leaf| {
                 leaf.kind() == SyntaxKind::Hash
                     && leaf.parent_kind() == Some(SyntaxKind::Markup)
@@ -465,13 +467,17 @@ impl<'a> Transaction<'a> {
         if !matches!(schema.body, Body::Content(_)) {
             return Err(EditError::NoBody(callee.into()));
         }
-        let body: EcoString = self.text()[range.clone()].into();
+        let open = eco_format!("#{callee}[");
         let mut edits = Edits::new();
-        edits.insert(range.start, eco_format!("#{callee}["));
+        edits.insert(range.start, open.as_str());
         edits.insert(range.end, "]");
-        self.edit_checked(edits)?;
+        let made = self.edit_checked(edits)?;
+        let start = written(&made, range.start, &open);
+        // The range, with what keeps its markup what it is.
+        let body = start + open.len()..written(&made, range.end, "]");
+        let body: EcoString = self.text()[body].into();
         let wrapped = LinkedNode::new(self.buffer.source.root())
-            .leaf_at(range.start + 1, Side::After)
+            .leaf_at(start + 1, Side::After)
             .and_then(|leaf| ancestor(leaf, SyntaxKind::FuncCall))
             .and_then(|call| {
                 let block = call.get().children().last()?.children().last()?.clone();
@@ -507,25 +513,22 @@ impl<'a> Transaction<'a> {
             return Err(EditError::MoveInsideItself);
         }
         let mut moved: EcoString = self.text()[range.clone()].into();
+        let mut edits = Edits::new();
         // Emphasis moved into a word is written as a call.
-        let element = match self.node(node)?.kind() {
-            SyntaxKind::Strong => Some("strong"),
-            SyntaxKind::Emph => Some("emph"),
-            _ => None,
-        };
-        if let Some(element) = element
-            && moved.len() >= 2
+        let text = self.text();
+        let found = self.node(node)?;
+        if let Some((_, body)) = emphasis(&found)
+            && let mut inside = text[body.clone()].chars()
+            && (is_in_word(text[..to].chars().next_back(), inside.next())
+                || is_in_word(text[body].chars().next_back(), text[to..].chars().next()))
+            && let root = LinkedNode::new(self.buffer.source.root())
+            && let Some((call, bracket)) = emphasis_call(text, &root, &found, to)
         {
-            let mut inside = moved[1..moved.len() - 1].chars();
-            let (first, last) = (inside.next(), inside.next_back().or(moved.chars().nth(1)));
-            let text = self.text();
-            if is_in_word(text[..to].chars().next_back(), first)
-                || is_in_word(last, text[to..].chars().next())
-            {
-                moved = emphasis_call(element, &moved[1..moved.len() - 1], &text[to..]);
+            moved = call;
+            if let Some(at) = bracket.filter(|at| !range.contains(at)) {
+                edits.insert(at, "\\");
             }
         }
-        let mut edits = Edits::new();
         edits.delete(range);
         edits.insert(to, moved);
         self.edit_checked(edits).map(|_| ())
@@ -1194,6 +1197,14 @@ pub(crate) fn moved(edits: &Edits, at: usize) -> usize {
     edits
         .iter()
         .take_while(|e| e.range.end <= at)
+        .fold(at, |now, e| now + e.text.len() - e.range.len())
+}
+
+/// Where the text an edit wrote at a place starts once all of them are made.
+fn written(edits: &Edits, at: usize, text: &str) -> usize {
+    edits
+        .iter()
+        .take_while(|e| e.range.start != at || e.text != text)
         .fold(at, |now, e| now + e.text.len() - e.range.len())
 }
 

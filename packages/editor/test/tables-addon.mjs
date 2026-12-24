@@ -645,6 +645,15 @@ assert.equal(session.text(source), original);
   await session.insertText("x");
   assert.equal(session.text(source), doc.replace("Take", "Take\\`x"));
   await restore();
+  // Typed over a whole line that ends in a character a letter would make markup.
+  for (const line of ["meet @", "a <"]) {
+    await session.edit(source, "Edit", [{ op: "editSource", range: { start: 0, end: doc.length - 1 }, text: line }]);
+    await session.settled();
+    await session.select(source, 0, line.length);
+    assert.ok(await session.insertText("b"), line);
+    assert.equal(session.text(source), "b\n");
+    await restore();
+  }
   // Where the core keeps the text, the caret and the selection stay, and
   // nothing goes in beside the selection.
   const { transact } = core;
