@@ -1061,7 +1061,11 @@ fn joined(
     };
     let first = &made[0].slide;
     let mut slide = first.clone();
-    slide.title = source(Key::Title).and_then(|n| made[n].slide.title.clone());
+    // The title and its place from the step that shows it first (#2007).
+    if let Some(step) = source(Key::Title) {
+        slide.title = made[step].slide.title.clone();
+        slide.title_frame = made[step].slide.title_frame;
+    }
     // The body: its settings from the first step that has one, each place
     // its paragraph from the step that shows it first, in view.
     let text_of = |texts: &[Option<&TextBody>], key: &dyn Fn(usize) -> Key| {

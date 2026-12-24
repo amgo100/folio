@@ -2368,8 +2368,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         }
         let lifts: Vec<Lift> = own_lifts.iter().flatten().copied().collect();
         // The highest of what must stand clear of the title: a lifted body,
-        // on any step.
+        // on any step, and where its text starts.
         let mut highest: Option<i64> = None;
+        let mut text_top: Option<i64> = None;
         if let Some(lifted) = lowest(&lifts) {
             for ((out, ..), own) in steps.iter_mut().zip(&own_lifts) {
                 if let Some(own) = own {
@@ -2387,19 +2388,25 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             // step alike, so that the steps still look like one slide.
             // Not a title beside the body.
             if across(text_across(title_frame), text_across(first_frame)) {
-                highest = steps
-                    .iter()
-                    .filter(|(out, ..)| out.body.is_some())
-                    // In its placeholder, its text, as its box may reach into
-                    // the title's.
+                let bodies = || steps.iter().filter(|(out, ..)| out.body.is_some());
+                // Its box starts higher by what its first line has above its
+                // text, which shows nothing.
+                let top = |own: Frame, owners: &[Location]| {
+                    let set = owners.first().and_then(|owner| line_sets.get(owner));
+                    let set = set.filter(|_| !on_template);
+                    own.y + (set.map_or(0, LineSet::blank) as f64 * scale.1) as i64
+                };
+                // In its placeholder, its text, as its box may reach into
+                // the title's.
+                highest = bodies()
                     .map(|(out, owners, _)| match out.body_frame {
-                        // Its box starts higher by what its first line has
-                        // above its text, which shows nothing.
-                        Some(own) => {
-                            let set = owners.first().and_then(|owner| line_sets.get(owner));
-                            let set = set.filter(|_| !on_template);
-                            own.y + (set.map_or(0, LineSet::blank) as f64 * scale.1) as i64
-                        }
+                        Some(own) => top(own, owners),
+                        None => first_frame.y + INSET_Y,
+                    })
+                    .min();
+                text_top = bodies()
+                    .map(|(out, owners, _)| match out.body_frame {
+                        Some(own) => top(own, owners) + INSET_Y,
                         None => first_frame.y + INSET_Y,
                     })
                     .min();
@@ -2417,8 +2424,10 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .flat_map(|(out, ..)| out.shapes.iter().chain(&out.behind))
             .map(native::frame_of)
             .filter(|f| across(text_across(title_frame), *f) && f.y >= below)
-            .map(|f| f.y);
-        let highest = shapes.chain(highest).min();
+            .map(|f| f.y)
+            .min();
+        let next = shapes.into_iter().chain(text_top).min();
+        let highest = shapes.into_iter().chain(highest).min();
         // Its lines, the first on layout's baseline.
         let set_title = title_line.and_then(|title| {
             let (_, top, foot) = measured.title_lines(title, title_size)?;
@@ -2427,10 +2436,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 return Some((top, foot));
             }
             // One in another size than layout's, and so taller, ends above
-            // what follows it, a text of which starts its inset below its
-            // box, and stays on the slide.
-            let next = highest.map_or(foot, |next| next + INSET_Y);
-            let past = (foot - next).max(0).min(top);
+            // what follows it, a shape's box or the body's text, and stays
+            // on the slide.
+            let past = next.map_or(0, |next| (foot - next).max(0)).min(top);
             Some((top - past, foot - past))
         });
         // As tall as layout sets it, where it takes several lines.
@@ -4626,8 +4634,14 @@ impl Measured<'_> {
         for (i, (paragraph, owner)) in text.paragraphs.iter().zip(owners).enumerate() {
             let set = self.line_sets.get(owner)?;
             let first = self.extents.first_lines.get(owner)?;
+            // One that layout breaks across pages is all of its lines, but
+            // not one it breaks between columns, which are narrower.
+            let boxes = self.extents.get(owner);
+            let paged = boxes.is_some_and(|boxes| {
+                boxes.len() > 1 && boxes.windows(2).all(|two| two[0].0 != two[1].0)
+            });
             let known = !set.pieces.is_empty()
-                && set.count(first) == set.heights.len()
+                && (set.count(first) == set.heights.len() || paged)
                 && paragraph.math.is_empty()
                 && paragraph.line_spacing.is_none()
                 && !owners[..i].contains(owner);
@@ -6164,7 +6178,9 @@ fn split(
         .enumerate()
         .map(|(k, top)| tops.get(k + 1).copied().unwrap_or(total) - top)
         .collect();
-    let mut parts: Vec<Vec<DeckSlide>> = (0..tops.len()).map(|_| Vec::new()).collect();
+    // Each part's slides, with the blocks of their paragraphs.
+    let mut parts: Vec<Vec<(DeckSlide, Vec<Location>)>> =
+        (0..tops.len()).map(|_| Vec::new()).collect();
     let around = around.map(|around| {
         let starts = around.starts(&openers, &steps);
         (around, starts)
@@ -6259,21 +6275,62 @@ fn split(
                     grows: false,
                 });
             }
-            if heights[k] > room(k) {
-                let ratio = shrink_scale(room(k), heights[k]);
-                if let Some(body) = slide.body.as_ref().filter(|_| k == 0) {
-                    let owners = owners.get(..body.paragraphs.len()).unwrap_or_default();
-                    let sinks = measured.sinks(body, owners, shrinking(ratio, percent));
-                    slide.body_frame = slide.body_frame.map(|frame| lowered(frame, sinks));
-                }
-                shrink(&mut slide, ratio, percent);
-            }
-            parts[k].push(slide);
+            let count = slide.body.as_ref().map_or(0, |b| b.paragraphs.len());
+            let of = firsts[k].and_then(|first| owners.get(first..first + count));
+            parts[k].push((slide, of.unwrap_or_default().to_vec()));
         }
     }
-    out.extend(parts.into_iter().flatten());
+    for (k, part) in parts.iter_mut().enumerate() {
+        if heights[k] > room(k) {
+            shrink_part(part, k == 0, (heights[k], room(k)), percent, measured);
+        }
+    }
+    out.extend(parts.into_iter().flatten().map(|(slide, _)| slide));
     part_of.retain(|_, part| *part > 0);
     part_of.into_keys().collect()
+}
+
+/// Shrinks the text of a part of a split slide, `needed` tall and a slide per
+/// step, to the room `available` for it, by one scale on every step: by the
+/// whole sizes PowerPoint sets, as text on one slide is (#2007). That of the
+/// `first` part starts where layout sets it in a frame of its own.
+fn shrink_part(
+    part: &mut [(DeckSlide, Vec<Location>)],
+    first: bool,
+    (needed, available): (i64, i64),
+    percent: u32,
+    measured: Measured<'_>,
+) {
+    let texts: Vec<TooTall<'_>> = part
+        .iter()
+        .filter_map(|(slide, owners)| {
+            Some(TooTall {
+                text: slide.body.as_ref()?,
+                owners,
+                lifted: first && slide.body_frame.is_some(),
+                needed,
+            })
+        })
+        .collect();
+    // The room its paragraphs keep between them does not shrink; where that
+    // is all there is, nothing holds the text.
+    let kept = texts.iter().map(TooTall::kept).max().unwrap_or(0);
+    let kept = if kept < available { kept } else { 0 };
+    let ratio = shrink_scale(available - kept, needed - kept);
+    let ratio = measured.shrunk_to(&texts, available, ratio, percent);
+    if ratio >= 1.0 {
+        return;
+    }
+    let shrunk = shrinking(ratio, percent);
+    for (slide, owners) in part {
+        if let Some(body) = &mut slide.body {
+            if first {
+                let sinks = measured.sinks(body, owners, shrunk);
+                slide.body_frame = slide.body_frame.map(|frame| lowered(frame, sinks));
+            }
+            shrink_text(body, shrunk, percent);
+        }
+    }
 }
 
 /// Splits a tall slide set as one page ([`tall::LaidFor::Parts`]) with the
@@ -6462,13 +6519,6 @@ fn lowered(frame: Frame, down: i64) -> Frame {
         y: frame.y + down,
         height: frame.height - down,
         ..frame
-    }
-}
-
-/// Shrinks a slide's body text to `ratio` of its height.
-fn shrink(slide: &mut DeckSlide, ratio: f64, percent: u32) {
-    if let Some(body) = &mut slide.body {
-        shrink_text(body, shrinking(ratio, percent), percent);
     }
 }
 
@@ -13514,14 +13564,19 @@ fn place(
                 });
                 let mut lines = Vec::new();
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
-                // Its text starts where its first line stands on layout's
-                // baseline, inside its box.
                 let inside = |top: i64, of: Frame| {
                     let down = top - of.y;
                     (down >= 0 && down < of.height).then_some(down)
                 };
+                // Its text starts where its first line stands on layout's
+                // baseline: in a box without much padding above its top, by
+                // the room PowerPoint has above the text (#2007).
+                let on_line = |top: i64, of: Frame| {
+                    let down = top - of.y;
+                    (down < of.height).then_some(down)
+                };
                 let above = top
-                    .and_then(|top| inside(top, frame))
+                    .and_then(|top| on_line(top, frame))
                     .or(header.is_some().then_some(above));
                 let mut panels = vec![body_look.panel(frame, above, body, &mut lines)];
                 if let Some(GroupHeader {
@@ -13551,7 +13606,7 @@ fn place(
                         .filter_map(|inner| found(&inner.path).map(|at| (inner, at)))
                         .collect();
                     if boxed.is_empty() && cells.is_empty() {
-                        let above = top.and_then(|top| inside(top, header_frame));
+                        let above = top.and_then(|top| on_line(top, header_frame));
                         panels.push(head_look.panel(header_frame, above, head.body, &mut lines));
                     } else {
                         panels.push(head_look.panel(
@@ -13589,13 +13644,15 @@ fn place(
                             }
                             let (at, look, foot) = set(&piece, &own);
                             // The first line where layout sets it.
-                            let start = match foot {
+                            let above = match foot {
                                 Some(foot) => {
-                                    Some(top.filter(|top| i == 0 && *top > foot).unwrap_or(foot))
+                                    let first = top.filter(|top| i == 0 && *top > foot);
+                                    inside(first.unwrap_or(foot), at)
                                 }
-                                None => first.filter(|_| i == 0),
+                                None => {
+                                    (first.filter(|_| i == 0)).and_then(|first| on_line(first, at))
+                                }
                             };
-                            let above = start.and_then(|start| inside(start, at));
                             panels.push(look.panel(at, above, piece.text, &mut lines));
                         }
                         // Each cell's other text in the cell; where layout

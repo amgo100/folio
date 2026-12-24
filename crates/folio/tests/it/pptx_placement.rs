@@ -2602,3 +2602,92 @@ fn a_layouts_text_box_stays_where_most_of_its_slides_leave_it() {
         assert!(shape(slide, "Beside.").contains("<p:spPr/>"), "{slide}");
     }
 }
+
+/// Text whose lines are close together stands on layout's baseline in a box
+/// without padding, by an inset above the box (#2007).
+#[test]
+fn text_of_a_tight_header_stands_on_layouts_baseline() {
+    let styles = "card { background: #eeeeee; leading: 0pt; }\n\
+                  card paragraph { space-before: 0pt; }\n\
+                  card header { background: #1f5fa8; color: #ffffff; }\n\
+                  render card { header: row(\"Heading\"); body: slot(body); }\n";
+    // PowerPoint's single line has more above the ascent of this font than
+    // layout's has.
+    let world = world(
+        &format!("doc {{ font: \"STIX Two Text\"; }}\n{styles}"),
+        "  = Title\n\n  #card[Inside]\n",
+    );
+    let slide = slides(&world).remove(0);
+    let heading = shape(&slide, "Heading");
+    let [_, top, ..] = frame(heading);
+    let start = first_top(&slide, "Heading");
+    assert!(start < top - 0.5, "{start} in a box from {top}");
+    // The font shares 1.2 times its size as its ascent, line gap and descent
+    // do: 0.762, 0.2 and 0.238.
+    close(start + 11.0 * (1.2 - 0.238), baseline(&world, "Heading"));
+}
+
+/// A title larger than layout's ends where a drawing below it starts, not
+/// PowerPoint's inset below that (#2007).
+#[test]
+fn a_title_that_a_template_makes_ends_above_a_drawing() {
+    let styles = "slide-master \"M\" { slide-size: 400pt 300pt; title { font-size: 44pt; } }\n\
+                  slide-layout \"L\" { title: area(5%, 35%, 90%, 15%); \
+                  body: area(5%, 60%, 90%, 35%); }\nslide { slide-layout: \"L\"; }\n\
+                  card header box { slide-role: title; }\n\
+                  render card { header: stack(box(\"Named in quite a few words\")); \
+                  body: slot(body); }\n";
+    let text = "  #card[#draw(width: 60pt)[#shape(rect((0, 0), (3, 2)))]]\n";
+    let slide = slides(&world(styles, text)).remove(0);
+    let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+    let [_, drawing, ..] = frame(picture);
+    let title = first_top(&slide, "Named");
+    close(title + 2.0 * 1.2 * 44.0, drawing);
+}
+
+/// A paragraph taller than its placeholder shrinks by the whole sizes that
+/// PowerPoint sets, on a part of a split slide too (#2007).
+#[test]
+fn a_tall_paragraph_of_a_split_slide_stays_in_its_box() {
+    for count in 12..40 {
+        let lines = vec!["Line"; count].join("\\\n  ");
+        let world = world(
+            "slide { slide-overflow: split; slide-fit-margin: 0%; }\n",
+            &format!("  = Title\n\n  {lines}\n\n  After\n"),
+        );
+        let slide = slides(&world).remove(0);
+        let body = shape(&slide, "Line");
+        let value = |name: &str| {
+            let value = body.split(&format!(" {name}=\"")).nth(1)?;
+            Some(value.split('"').next()?.parse::<f64>().unwrap() / 100_000.0)
+        };
+        let font = value("fontScale").unwrap_or(1.0);
+        let font = (11.0 * font + 0.501).floor() / 11.0;
+        let line = spacing(&world, body, "Line") - value("lnSpcReduction").unwrap_or(0.0);
+        let tall = count as f64 * 13.2 * font * line;
+        let room = stretch(body)[1] - 7.2;
+        assert!(tall <= room + 0.1, "{count}: {tall} in {room}");
+    }
+}
+
+/// A title that a click brings in has the place of the step that shows it
+/// (#2007).
+#[test]
+fn a_title_that_enters_by_a_click_stands_on_layouts_baseline() {
+    let styles = "banner { slide-area: title; font-size: 20pt; }\nslide { slide-layout: \"L\"; }\n";
+    let make = |banner: &str| {
+        let elements = "#element banner() {\n  kind: block\n  body: inline\n}\n\n";
+        let mut world = world(styles, "");
+        let text = format!("{elements}#slide[\n  {banner}\n\n  Text\n]\n");
+        world.set_source("main.fol", &text).unwrap();
+        slides(&world)
+    };
+    let plain = make("#banner[Late]").remove(0);
+    let entering = make("#only(\"2-\")[#banner[Late]]");
+    assert_eq!(entering.len(), 1, "{entering:?}");
+    assert!(entering[0].contains("<p:timing"), "{}", entering[0]);
+    let [plain, entering] = [&plain, &entering[0]].map(|slide| frame(shape(slide, "Late")));
+    assert_eq!(entering, plain);
+    // Not at the top of its area, 15pt down.
+    assert!((plain[1] - 11.4).abs() > 0.5, "{plain:?}");
+}
