@@ -1008,6 +1008,69 @@ fn nth_col_styles_grid_columns() {
     );
 }
 
+/// Whether each cell of a grid, in order, has the indent 7pt that `selector`
+/// sets, with the exam's stylesheet and `more` rules.
+fn cells_styled(selector: &str, more: &str, text: &str) -> Vec<bool> {
+    let sheet = format!("{selector} {{ indent: 7pt; }}\n{more}");
+    let world = world(text, &[("styles/main.fsty", &sheet)]);
+    let exam = styled(&world, "exam", Target::Pdf);
+    (all(&exam, "cell").iter())
+        .map(|cell| get(&exam, cell, "indent") == pt(7.0))
+        .collect()
+}
+
+/// `:nth-row(n)` styles the cells that start in row n, and `:header` those
+/// of the header rows, as layout counts both (D-2049-1).
+#[test]
+fn rows_and_header_rows_style_their_cells() {
+    let (y, n) = (true, false);
+    // The rows a table writes: its first is the header.
+    let written = "#grid(column-tracks: 2)[\n| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n]\n";
+    assert_eq!(cells_styled("cell:header", "", written), [y, y, n, n, n, n]);
+    assert_eq!(
+        cells_styled("cell:nth-row(1)", "", written),
+        [y, y, n, n, n, n]
+    );
+    assert_eq!(
+        cells_styled("cell:nth-row(2)", "", written),
+        [n, n, y, y, n, n]
+    );
+    assert_eq!(
+        cells_styled("cell:not(:header):nth-col(1)", "", written),
+        [n, n, y, n, y, n]
+    );
+    // Without a header line there is no header row.
+    let plain = "#grid(column-tracks: 2)[\n| A | B |\n| 1 | 2 |\n]\n";
+    assert_eq!(cells_styled("cell:header", "", plain), [n; 4]);
+    assert_eq!(cells_styled("cell:not(:header)", "", plain), [y; 4]);
+    // A is in rows 1 and 2, so C starts in row 2, column 2, and the span
+    // makes row 2 a header row too.
+    let spans = "#grid(column-tracks: 2, header-rows: 1)[\n  #cell(rowspan: 2)[A] #cell[B]\n  \
+                 #cell[C]\n  #cell[D] #cell[E]\n]\n";
+    assert_eq!(cells_styled("cell:nth-row(2)", "", spans), [n, n, y, n, n]);
+    assert_eq!(cells_styled("cell:header", "", spans), [y, y, y, n, n]);
+    // A hidden cell takes no place: those after it move up.
+    let hidden = "#grid(column-tracks: 2, header-rows: 1)[\n  #cell(class: \"gone\")[A] #cell[B]\n  \
+                  #cell[C]\n  #cell[D] #cell[E]\n]\n";
+    let gone = "cell.gone { display: none; }\n";
+    assert_eq!(cells_styled("cell:header", gone, hidden), [n, y, y, n, n]);
+    assert_eq!(
+        cells_styled("cell:nth-row(2)", gone, hidden),
+        [n, n, n, y, y]
+    );
+    // What a header cell holds.
+    let world = world(
+        &format!("Outside.\n\n{written}"),
+        &[(
+            "styles/main.fsty",
+            "cell:header > paragraph { indent: 7pt; }\nparagraph:not(:header) { indent: 9pt; }\n",
+        )],
+    );
+    let exam = styled(&world, "exam", Target::Pdf);
+    let outside = all(&exam, "paragraph")[0];
+    assert_eq!(get(&exam, outside, "indent"), pt(0.0));
+}
+
 /// `:not(:nth-col(n))` tests the column a cell has: a rule that hides the
 /// others leaves column n in place, and what is in no table has none
 /// (D-1342-1).

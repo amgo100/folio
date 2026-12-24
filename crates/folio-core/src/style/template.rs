@@ -38,7 +38,7 @@ use folio_syntax::ast::{self, AstNode};
 use super::computed::ComputedStyle;
 use super::props::Properties;
 use super::rules::{Decl, DeclValue, Origin};
-use super::selector::NodeName;
+use super::selector::{CellPlace, NodeName};
 use super::value::{Declared, Values};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Element, ops};
@@ -3076,16 +3076,16 @@ pub(super) trait Restyle {
         extra: EcoVec<Decl>,
     ) -> (ComputedStyle, Self::Cx);
 
-    /// The style of a cell of a template's grid, in column `column`
-    /// (counted from 1, for `:nth-col(n)`; 0 for none), after the cells
-    /// in the columns `prev` (in order, the nearest last, for `+`), under
+    /// The style of a cell of a template's grid, at `place`
+    /// (for `:nth-col(n)` and `:nth-row(n)`; the default for none), after the
+    /// cells at `prev` (in order, the nearest last, for `+`), under
     /// `parent` in context `cx`; and the context of its own children.
     fn restyle_cell(
         &mut self,
         cx: Self::Cx,
         parent: &ComputedStyle,
-        column: u32,
-        prev: &[u32],
+        place: CellPlace,
+        prev: &[CellPlace],
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a node no rule matches, such as a cell of a row, under
@@ -4364,26 +4364,34 @@ impl<'r, 'e, R: Restyle> Expander<'r, 'e, R> {
         // A template's cells flow row by row across the grid's columns: as
         // many tracks as its computed `column-tracks` give, or one. A cell
         // that `display: none` hides by the rules that do not test its
-        // column (nor those of the cells before it) takes no column, as in
+        // place (nor those of the cells before it) takes no place, as in
         // a grid of the document (SPEC §7.4), and is left out; a cell
-        // hidden by a column keeps its column and is left out.
-        let columns: Vec<u32> = match layout {
+        // hidden by its place keeps it and is left out. None is in a header
+        // row, which a template's grid has none of.
+        let places: Vec<Option<CellPlace>> = match layout {
             Layout::Grid => {
                 let count = super::tree::column_count(&style, self.restyle.props())
                     .clamp(1, crate::text::MAX_TRACKS);
                 // The cells are probed as the cells before them make them,
-                // with no columns, as a grid of the document is.
-                let none = vec![0; shown.len()];
+                // with no places, as a grid of the document is.
+                let none = vec![CellPlace::default(); shown.len()];
                 let mut placed = 0;
                 (0..shown.len())
                     .map(|i| {
-                        let (probe, _) = self.restyle.restyle_cell(cx, &style, 0, &none[..i]);
+                        let (probe, _) =
+                            self.restyle
+                                .restyle_cell(cx, &style, CellPlace::default(), &none[..i]);
                         if displays_none(&probe, self.restyle.props()) {
-                            return 0;
+                            return None;
                         }
-                        let column = u32::try_from(placed % count + 1).unwrap_or(u32::MAX);
+                        let from_one = |n: usize| u32::try_from(n + 1).unwrap_or(u32::MAX);
+                        let place = CellPlace {
+                            column: from_one(placed % count),
+                            row: from_one(placed / count),
+                            header: Some(false),
+                        };
                         placed += 1;
-                        column
+                        Some(place)
                     })
                     .collect()
             }
@@ -4400,16 +4408,18 @@ impl<'r, 'e, R: Restyle> Expander<'r, 'e, R> {
                 )),
                 Layout::Grid => {
                     // A cell the probe hid stays hidden, though rules that
-                    // see the columns of the cells before it might show it
-                    // again: it has no column to be shown in.
-                    if columns[i] == 0 {
+                    // see the places of the cells before it might show it
+                    // again: it has no place to be shown in.
+                    let Some(place) = places[i] else {
                         self.hidden += 1;
                         self.discards(cell.iter().copied());
                         return None;
-                    }
+                    };
+                    let before: Vec<_> = (places[..i].iter())
+                        .map(|place| place.unwrap_or_default())
+                        .collect();
                     let (cell_style, cell_cx) =
-                        self.restyle
-                            .restyle_cell(cx, &style, columns[i], &columns[..i]);
+                        self.restyle.restyle_cell(cx, &style, place, &before);
                     let Some(space) = self.opens("cell", &cell_style) else {
                         self.leaves_out(cell.iter().copied(), &cell_style);
                         return None;

@@ -109,11 +109,13 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 | `paragraph:first`, `paragraph:last` | The first or last paragraph among its siblings |
 | `enum-item:nth(2)` | The second item among its siblings (counting from 1) |
 | `cell:nth-col(1)` | The cells of a table's first column |
+| `cell:header` | The cells of a table's header rows, also where the next page repeats them |
+| `cell:nth-row(2)` | The cells of a table's second row, header rows counted |
 | `question:has(figure)` | A question with a figure directly inside it |
 | `question:not(:has(part))` | A question with no part directly inside it. `:not(..)` takes one compound selector and counts as specific as it |
 
 - Several selectors can share one block: `list, enum, terms { .. }`.
-- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`, except the cells of a render template's grid: those are siblings for `+` and have columns for `:nth-col(n)`, but no `:first`, `:last` or `:nth`.
+- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`, except the cells of a render template's grid: those are siblings for `+` and have columns for `:nth-col(n)` and rows for `:nth-row(n)`, but no `:first`, `:last` or `:nth`.
 - An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.

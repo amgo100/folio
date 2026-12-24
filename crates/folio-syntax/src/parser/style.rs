@@ -505,13 +505,13 @@ fn pseudo_class(p: &mut Parser<'_>, within: Within) {
 
     let name = p.current_text();
     p.eat();
-    let takes_args = matches!(name, "nth" | "nth-col" | "has" | "not" | "step");
+    let takes_args = matches!(name, "nth" | "nth-col" | "nth-row" | "has" | "not" | "step");
     if p.directly_at(SyntaxKind::LeftParen) {
         let m_args = p.marker();
         p.with_nl_mode(AtNewline::Continue, |p| {
             p.assert(SyntaxKind::LeftParen);
             match name {
-                "nth" | "nth-col" => nth_arg(p),
+                "nth" | "nth-col" | "nth-row" => nth_arg(p),
                 "has" => has_arg(p, within),
                 "not" => not_arg(p, within),
                 "step" => step_spec(p),
@@ -535,6 +535,7 @@ fn pseudo_class(p: &mut Parser<'_>, within: Within) {
         let example = match name {
             "nth" => "`:nth(2)`",
             "nth-col" => "`:nth-col(1)`",
+            "nth-row" => "`:nth-row(1)`",
             "has" => "`:has(answer)`",
             "not" => "`:not(.hard)`",
             _ => "`:step(2-)`",
@@ -556,7 +557,7 @@ fn skip_to_close(p: &mut Parser<'_>) {
     }
 }
 
-/// Parses the argument of `:nth` and `:nth-col`: a position counted from 1.
+/// Parses the argument of `:nth`, `:nth-col` and `:nth-row`: a position counted from 1.
 fn nth_arg(p: &mut Parser<'_>) {
     if p.at(SyntaxKind::Int) {
         let m = p.marker();
