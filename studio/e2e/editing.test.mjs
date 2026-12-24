@@ -85,6 +85,24 @@ test("letters typed right beside bold text are kept (#2067)", { skip }, async ()
   await until("undo takes the word back", shows(start));
 });
 
+test("deleting the space beside bold text joins the words and keeps it bold (#2083)", { skip }, async () => {
+  const { window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  const rest = start.slice(start.indexOf(MARK) + MARK.length);
+  assert.match(rest, /^ \p{L}/u, "a word follows the bold one");
+  const joined = start.replace(MARK + rest.slice(0, 2), `Answer #strong[all]${rest[1]}`);
+  await caretBefore(rest.slice(1, 12));
+  await window.keyboard.press("Backspace");
+  await until("the words join, the first still bold", (s) => s.text === joined && s.laidOut);
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await until("undo brings the space back", shows(start));
+  await caretBefore("*all*");
+  await window.keyboard.press("Backspace");
+  await until("the word before joins it too", (s) => s.text === start.replace(MARK, "Answer#strong[all]") && s.laidOut);
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await until("undo brings that space back", shows(start));
+});
+
 test("cut, copy and paste work on the page from the keyboard", { skip }, async () => {
   const { app, window, until, caretBefore, state } = studio;
   const start = (await state()).text;

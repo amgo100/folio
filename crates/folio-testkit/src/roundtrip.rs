@@ -8,6 +8,7 @@
 //!   for every build of the project;
 //! - the edits each call answered, applied to the original text as views
 //!   apply them, give the buffer's text, and the world holds that text;
+//! - no edit gives a file more syntax errors than it had (#2083);
 //! - undoing every step gives back the original bytes of every source, and
 //!   the world compiles to the outputs it had before the sequence.
 //!
@@ -20,7 +21,9 @@
 //! elements, fields set and removed on the calls of elements by their
 //! schemas, classes and layout hints, words wrapped in an element,
 //! elements inserted, deleted and moved, and words typed through an input
-//! method's composition, committed or cancelled. Typing
+//! method's composition, committed or cancelled, text deleted and typed
+//! over, often right beside emphasis and references, and emphasis toggled.
+//! Typing
 //! runs in undo groups, and some steps are undone and redone at once.
 //!
 //! The generator is a fixed function of its seed ([`Rng`]), so a failing
@@ -29,11 +32,11 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use folio::edit::{Buffer, EditError, Editor, Edits, Schemas, Transaction, WorldSchemas};
+use folio::edit::{Buffer, EditError, Editor, Edits, Emphasis, Schemas, Transaction, WorldSchemas};
 use folio::{BuildMode, Diagnostic, NodeId, World};
 use folio_component::{FieldType, LAYOUT_HINTS};
 use folio_syntax::ast;
-use folio_syntax::{LinkedNode, SyntaxKind};
+use folio_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use crate::corpus;
 
@@ -196,6 +199,7 @@ pub fn check(project: &corpus::Project, seed: u64, edits: usize) -> Outcome {
         }
         let buffer = editor.buffer(&path).expect("open");
         let before = buffer.text().to_owned();
+        let errors = errors(buffer.source().root());
         let Some(op) = Op::random(&mut rng, buffer, &world) else {
             continue;
         };
@@ -207,6 +211,13 @@ pub fn check(project: &corpus::Project, seed: u64, edits: usize) -> Outcome {
             }
         };
         follow(followed.get_mut(&path).expect("followed"), &changes);
+        let after = editor.buffer(&path).expect("open");
+        assert!(
+            self::errors(after.source().root()) <= errors,
+            "{} seed {seed}: {op:?} left a syntax error in {path}, after {log:#?}\n{}",
+            project.name,
+            after.text()
+        );
         // A composition taken back changes nothing in the end, and is no
         // edit.
         if editor.buffer(&path).expect("open").text() == before {
@@ -328,6 +339,14 @@ enum Op {
         at: usize,
         text: &'static str,
     },
+    ReplaceText {
+        range: Range<usize>,
+        text: &'static str,
+    },
+    ToggleEmphasis {
+        range: Range<usize>,
+        emphasis: Emphasis,
+    },
     SplitBlock {
         at: usize,
     },
@@ -383,6 +402,8 @@ impl Op {
     fn kind(&self) -> &'static str {
         match self {
             Self::InsertText { .. } => "insert_text",
+            Self::ReplaceText { .. } => "replace_text",
+            Self::ToggleEmphasis { .. } => "toggle_emphasis",
             Self::SplitBlock { .. } => "split_block",
             Self::JoinBlocks { .. } => "join_blocks",
             Self::DeleteRange { .. } => "delete_range",
@@ -418,10 +439,50 @@ impl Op {
         };
         let id = |node: &LinkedNode<'_>| buffer.node_id(node.span());
         Some(match rng.below(100) {
-            0..23 if !texts.is_empty() => Self::InsertText {
+            0..13 if !texts.is_empty() => Self::InsertText {
                 at: offset(rng),
                 text: rng.word(WORDS),
             },
+            // Text deleted or typed over: a character or a few.
+            13..16 if !texts.is_empty() => {
+                let at = offset(rng);
+                let mut end = (at + 1 + rng.below(4)).min(text.len());
+                while !text.is_char_boundary(end) {
+                    end += 1;
+                }
+                if !texts.iter().any(|t| t.start <= at && end <= t.end) {
+                    return None;
+                }
+                Self::ReplaceText {
+                    range: at..end,
+                    text: rng.word(&["", "", "a", ", ", "#"]),
+                }
+            }
+            // A space beside emphasis, a reference, a link or an embedded
+            // expression, so that a letter comes to stand right beside it.
+            16..20 => {
+                let mut spaces = Vec::new();
+                spaces_beside(&root, &mut spaces);
+                if spaces.is_empty() {
+                    return None;
+                }
+                Self::ReplaceText {
+                    range: rng.pick(&spaces).clone(),
+                    text: rng.word(&["", "", "", "a"]),
+                }
+            }
+            20..23 if !texts.is_empty() => {
+                let range = rng.pick(&texts).clone();
+                let words = words(&text[range.clone()]);
+                if words.is_empty() {
+                    return None;
+                }
+                let word = rng.pick(&words).clone();
+                Self::ToggleEmphasis {
+                    range: word.start + range.start..word.end + range.start,
+                    emphasis: *rng.pick(&[Emphasis::Strong, Emphasis::Emph]),
+                }
+            }
             // The start of a run of text, often a block's start.
             23..27 if !texts.is_empty() => Self::JoinBlocks {
                 at: rng.pick(&texts).start,
@@ -591,6 +652,10 @@ impl Op {
     fn make(&self, tx: &mut Transaction<'_>) -> Result<(), EditError> {
         match self {
             Self::InsertText { at, text } => tx.insert_text(*at, text),
+            Self::ReplaceText { range, text } => tx.replace_text(range.clone(), text),
+            Self::ToggleEmphasis { range, emphasis } => {
+                tx.toggle_emphasis(range.clone(), *emphasis)
+            }
             Self::SplitBlock { at } => tx.split_block(*at),
             Self::JoinBlocks { at } => tx.join_blocks(*at),
             Self::DeleteRange { range } => tx.delete_range(range.clone()),
@@ -632,6 +697,40 @@ fn collect<'a>(
     for child in node.children() {
         collect(&child, texts, calls);
     }
+}
+
+/// Collects the spaces of a line of markup that stand right beside
+/// emphasis, a reference, a link or an embedded expression.
+fn spaces_beside(node: &LinkedNode<'_>, out: &mut Vec<Range<usize>>) {
+    let markup = |kind: Option<SyntaxKind>| {
+        matches!(
+            kind,
+            Some(
+                SyntaxKind::Strong
+                    | SyntaxKind::Emph
+                    | SyntaxKind::Ref
+                    | SyntaxKind::Link
+                    | SyntaxKind::Ident
+                    | SyntaxKind::FieldAccess
+                    | SyntaxKind::FuncCall
+            )
+        )
+    };
+    if node.kind() == SyntaxKind::Space
+        && node.parent_kind() == Some(SyntaxKind::Markup)
+        && !node.get().leaf_text().contains(['\n', '\r'])
+        && (markup(node.prev_sibling_kind()) || markup(node.next_sibling_kind()))
+    {
+        out.push(node.range());
+    }
+    for child in node.children() {
+        spaces_beside(&child, out);
+    }
+}
+
+/// The number of syntax errors in a tree.
+fn errors(node: &SyntaxNode) -> usize {
+    usize::from(node.kind() == SyntaxKind::Error) + node.children().map(errors).sum::<usize>()
 }
 
 /// The name a call calls, as the file's scope names it.

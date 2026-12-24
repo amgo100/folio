@@ -106,6 +106,7 @@ export function toyCore(files) {
     };
     switch (op.op) {
       case "editSource":
+      case "replaceText":
         return { start: check(op.range.start), end: check(op.range.end), text: op.text };
       case "insertText":
         if (core.refuse) throw new Error(`byte ${op.at} is not in the text of markup`);

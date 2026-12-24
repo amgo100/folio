@@ -75,10 +75,11 @@ fn misspellings_squiggles_and_corrections() {
     let ops =
         folio_node::spelling::correction(found[0].bytes.start, found[0].bytes.end, "received")
             .expect("operations");
-    assert_eq!(ops[0]["op"], "editSource");
+    assert_eq!(ops.as_array().map(Vec::len), Some(1));
+    assert_eq!(ops[0]["op"], "replaceText");
     assert_eq!(ops[0]["range"]["start"], found[0].bytes.start);
-    assert_eq!(ops[1]["op"], "insertText");
-    assert_eq!(ops[1]["text"], "received");
+    assert_eq!(ops[0]["range"]["end"], found[0].bytes.end);
+    assert_eq!(ops[0]["text"], "received");
     assert!(folio_node::spelling::correction(5, 2, "x").is_err());
     // Through the host, only while the file still has the word there.
     let m = &found[0];
