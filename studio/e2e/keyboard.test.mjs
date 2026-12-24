@@ -466,3 +466,18 @@ test("an edit that cannot be made is said, and the pages laid out again keep it 
   await studio.until("an edit takes it away", (s) => s.text.includes("So The first sum") && s.laidOut
     && !s.status.startsWith("Nothing"), 10_000);
 });
+
+test("the keyboard stays in the toolbar where its buttons change with the selection", { skip }, async () => {
+  const { window } = studio;
+  await toolbarAt("plain paragraph", 0, "paragraph");
+  await window.keyboard.press("Alt+F10");
+  await window.waitForFunction(() => document.activeElement?.id === "semantic");
+  await window.keyboard.press("Home");
+  await window.waitForFunction(() => document.getElementById("semantic").shadowRoot.activeElement?.dataset.key === "paragraph");
+  // A selection has no block kinds: the button that has the keyboard goes.
+  const start = bytes((await text()).split("plain paragraph")[0]);
+  await window.evaluate(([start]) => window.folioStudio.session.select("main.fol", start, start + 5), [start]);
+  await key("paragraph").waitFor({ state: "detached" });
+  await window.waitForFunction(() => document.getElementById("semantic").shadowRoot.activeElement?.dataset.key === "strong",
+    null, { timeout: 5_000 });
+});
