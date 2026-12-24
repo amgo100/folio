@@ -1291,7 +1291,31 @@ impl<'a> Cx<'a> {
     /// around that one and, in the body, the blocks around it; and the
     /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
-        self.style_for(&paragraph.style, Holds::Text)
+        let (mut noted, mask) = self.style_for(&paragraph.style, Holds::Text);
+        if let Some((_, _, _, styles::Within::Body(flow))) = &mut noted
+            && let Some(room) = self.marker_room(paragraph)
+        {
+            flow.with_marker(room);
+        }
+        (noted, mask)
+    }
+
+    /// The room a larger marker that starts a paragraph lacks in Word's line
+    /// ([`styles::TextLine::marker_room`]); none on a baseline grid, whose
+    /// lines are exact.
+    fn marker_room(&self, paragraph: &CollectedParagraph) -> Option<(u32, u32)> {
+        let first = paragraph.segments.first()?;
+        let size = |style: &ComputedStyle| styles::font_size(self.props, style);
+        if size(&first.style) <= size(&paragraph.style) || super::grid::gridded(self) {
+            return None;
+        }
+        let resolution = folio_core::pipeline::resolution(self.db, self.build)?;
+        let marked = self.enclosing.iter().any(|block| {
+            (resolution.marker(block.location))
+                .is_some_and(|m| paragraph.paragraph.text.starts_with(m.text.as_str()))
+        });
+        let line = |style| styles::line_height(self.props, style, self.faces);
+        marked.then(|| line(&paragraph.style).marker_room(line(&first.style)))
     }
 
     /// The style of a paragraph in the computed style `style`, written now,

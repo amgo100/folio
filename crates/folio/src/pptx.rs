@@ -27,6 +27,7 @@
 //! as numbers and references, is in it, and list markers become
 //! PowerPoint's own bullets and numbers.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -1622,18 +1623,24 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     _ => Abs::zero(),
                 };
                 let laid = lines;
-                let lines = &laid.paragraphs.get(*index)?.lines;
+                let mut lines = Cow::Borrowed(&laid.paragraphs.get(*index)?.lines[..]);
                 let (size, leading) = (length("font-size"), length("leading"));
                 let paragraph = text.paragraphs.get(*index)?;
                 let mut input = folio_core::layout::input(paragraph, props, cx.render.fonts);
                 input.objects = laid.maths.metrics(&paragraph.objects);
+                // The marker that PowerPoint sets as a bullet or a number is
+                // not on its line, but in the room beside the line.
+                let marker = cx.markers.get(owner).map_or(0, |m| m.len());
+                let led = |range: &std::ops::Range<usize>| range.end <= marker;
+                let more = without_marker(&mut lines, &paragraph.shaped, &input, led);
+                let lines = &*lines;
                 // Its text on the line, not raised, and no objects, which
                 // have no face.
                 let ranges = paragraph.shaped.paragraph.segments.iter();
                 let segments = paragraph.segments.iter().zip(&input.segments);
                 let texts: Vec<_> = ranges
                     .zip(segments)
-                    .filter(|(_, (_, m))| m.shift == Abs::zero())
+                    .filter(|(t, (_, m))| m.shift == Abs::zero() && !led(&t.range))
                     .filter_map(|(t, (s, m))| {
                         let drop = *drops.borrow_mut().entry(s.face?).or_insert_with(|| {
                             let font = cx.render.fonts.faces().get(s.face?)?.font()?;
@@ -1657,6 +1664,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     .map(|(_, text)| text)
                     .find(|t| t.size == size.to_pt());
                 let mut set = LineSet::of(lines, on, own, size, leading, scale)?;
+                set.marker = more;
                 // A template spaces its lines itself, and the percentage would
                 // widen a line that holds a tall formula by more than
                 // layout's leading: a block without a second line does not
@@ -1706,7 +1714,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 // One line of a formula alone, which has no face.
                 let alone = collected.paragraphs.get(*index)?.objects.iter();
                 let mut alone = alone.filter(|o| o.math.is_some()).peekable();
-                if let [line] = &lines[..]
+                if let [line] = lines
                     && texts().next().is_none()
                     && alone.peek().is_some()
                     && let Some(font) =
@@ -4317,6 +4325,10 @@ struct LineSet {
     lowered: f64,
     /// How far below its text's descent its first line reaches, in points.
     hangs: f64,
+    /// How much further its first line reaches in layout above and below the
+    /// baseline for a larger marker, in points: PowerPoint's bullets and
+    /// numbers take no room in their line.
+    marker: (f64, f64),
     /// How much higher than `raised` PowerPoint's first line reaches above its
     /// baseline for a fraction in it, in points.
     grown: f64,
@@ -4435,6 +4447,55 @@ fn holds_tall(
         let high = (m.ascent + m.descent).to_pt() > TALL * size.to_pt();
         object.math.is_some() && (alone || high)
     })
+}
+
+/// Takes the segments of the marker, which `led` tells, out of the reach of
+/// a paragraph's first line, and gives how much further it reached above and
+/// below its baseline for them, in points.
+fn without_marker(
+    lines: &mut Cow<'_, [folio_core::layout::Line]>,
+    shaped: &folio_text::Shaped,
+    input: &folio_core::layout::ParagraphInput<'_>,
+    led: impl Fn(&std::ops::Range<usize>) -> bool,
+) -> (f64, f64) {
+    let Some(first) = lines.first() else {
+        return (0.0, 0.0);
+    };
+    let taller = |reach: (Abs, Abs), by: (Abs, Abs)| (reach.0.max(by.0), reach.1.max(by.1));
+    let (mut marker, mut rest) = ((Abs::zero(), Abs::zero()), (Abs::zero(), Abs::zero()));
+    for (segment, m) in shaped.paragraph.segments.iter().zip(&input.segments) {
+        let on = segment.range.start < first.range.end && first.range.start < segment.range.end;
+        if !on || matches!(segment.kind, folio_text::SegmentKind::Object) {
+            continue;
+        }
+        let reach = match led(&segment.range) {
+            true => &mut marker,
+            false => &mut rest,
+        };
+        *reach = taller(*reach, (m.ascent, m.descent));
+    }
+    let offsets = folio_core::layout::object_offsets(shaped);
+    for (at, object) in offsets.iter().zip(&input.objects) {
+        if first.range.contains(at) {
+            rest = taller(rest, (object.ascent, object.descent));
+        }
+    }
+    // Only where nothing else on the line reaches as far.
+    let beyond = |marker: Abs, rest: Abs, line: Abs| match marker >= line && rest > Abs::zero() {
+        true => (line - rest).max(Abs::zero()),
+        false => Abs::zero(),
+    };
+    let more = (
+        beyond(marker.0, rest.0, first.ascent),
+        beyond(marker.1, rest.1, first.descent),
+    );
+    if more == (Abs::zero(), Abs::zero()) {
+        return (0.0, 0.0);
+    }
+    let first = &mut lines.to_mut()[0];
+    first.ascent -= more.0;
+    first.descent -= more.1;
+    (more.0.to_pt(), more.1.to_pt())
 }
 
 /// The widths of a paragraph's lines, in points, from one forced break to
@@ -4586,6 +4647,7 @@ impl LineSet {
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
             hangs: 0.0,
+            marker: (0.0, 0.0),
             grown: 0.0,
             lone: None,
             grows: None,
@@ -4766,6 +4828,8 @@ impl LineSet {
             &mut self.raised,
             &mut self.lowered,
             &mut self.hangs,
+            &mut self.marker.0,
+            &mut self.marker.1,
             &mut self.grown,
         ] {
             *v *= share;
@@ -4791,6 +4855,12 @@ impl LineSet {
     /// PowerPoint's is, for both to have one baseline, in EMU of layout's
     /// page.
     fn lower(&self) -> i64 {
+        emu(Abs::pt(self.marker.0)) + self.start()
+    }
+
+    /// The same without the room of a larger marker, which is no part of
+    /// its text.
+    fn start(&self) -> i64 {
         match self.of_lines(1) {
             Some((drop, _)) => emu(Abs::pt(self.first.ascent + self.raised - drop)),
             None => {
@@ -4818,13 +4888,19 @@ impl LineSet {
     /// of layout's page: room that shows nothing and may overlap what stands
     /// above the text.
     fn blank(&self) -> i64 {
-        (-self.lower()).max(0)
+        (-self.start()).max(0)
     }
 
     /// How far below the foot of its last line's text in layout the foot of
     /// PowerPoint's is, where both have one baseline, in EMU of layout's
     /// page.
     fn deeper(&self) -> i64 {
+        self.foot() - emu(Abs::pt(self.marker.1))
+    }
+
+    /// The same without the room of a larger marker, which moves the foot
+    /// down in layout whichever line it is on.
+    fn foot(&self) -> i64 {
         if self.more > 0
             && let Some((drop, lines)) = self.of_lines(self.heights.len())
         {
@@ -12930,14 +13006,14 @@ impl<'a> Cx<'a> {
                         // the paragraph's text deciding where words end.
                         let lowered = *case == folio_text::Case::Lower;
                         let written = if lowered {
-                            std::borrow::Cow::Owned(folio_text::case::transform_range(
+                            Cow::Owned(folio_text::case::transform_range(
                                 text,
                                 from..to,
                                 *case,
                                 segment.lang.as_ref(),
                             ))
                         } else {
-                            std::borrow::Cow::Borrowed(&text[from..to])
+                            Cow::Borrowed(&text[from..to])
                         };
                         let piece: String = written
                             .chars()

@@ -325,6 +325,53 @@ fn a_label_is_set_against_the_text_it_starts() {
     assert!(numbering.contains("000001"), "{numbering}");
 }
 
+/// The spaces above the paragraphs of a file, in its own units.
+fn spaces(xml: &str, key: &str) -> Vec<i64> {
+    let values = xml.split(key).skip(1);
+    let number = |v: &str| v.split('"').next().unwrap().parse().unwrap();
+    values.map(number).collect()
+}
+
+/// A marker larger than its text makes layout's line higher, and not Word's
+/// or PowerPoint's: the spaces around its paragraph make up for it.
+#[test]
+fn the_room_of_a_larger_marker_is_in_the_spaces() {
+    let look = "marker { font-size: 30pt; }";
+    let main = "#slide[\n- One\n- Two\n- Three\n]\n";
+    // From one item's baseline to the next's in layout.
+    let step = |w: &World| {
+        let runs = runs(w);
+        (run(&runs, "Three").1.y - run(&runs, "Two").1.y).to_pt()
+    };
+    let (plain, large) = (world(main, ""), world(main, look));
+    let more = step(&large) - step(&plain);
+    assert!(more > 5.0, "{more}");
+    let slide = |w: &World| {
+        let key = "<a:spcPts val=\"";
+        let own = spaces(&part(w, Target::Pptx, "ppt/slides/slide1.xml"), key);
+        // The master has the space that all of them share.
+        let master = part(w, Target::Pptx, "ppt/slideMasters/slideMaster1.xml");
+        let shared = master.split("<p:bodyStyle>").nth(1).unwrap();
+        let space = own.last().copied().unwrap_or(spaces(shared, key)[0]);
+        space as f64 / 100.0
+    };
+    let added = slide(&large) - slide(&plain);
+    assert!((added - more).abs() < 0.3, "{added} for {more}");
+
+    let main = "- One\n- Two\n- Three\n";
+    let (plain, large) = (world(main, ""), world(main, look));
+    let word = |w: &World| {
+        let xml = part(w, Target::Docx, "word/styles.xml");
+        let most = |key| spaces(&xml, key).into_iter().max().unwrap() as f64 / 20.0;
+        (most("w:before=\""), most("w:after=\""))
+    };
+    let (was, is) = (word(&plain), word(&large));
+    assert!(is.0 > was.0 && is.1 > was.1, "{was:?} {is:?}");
+    // Colour alone moves nothing.
+    let blue = world(main, "marker { color: #0000fe; }");
+    assert_eq!(word(&blue), was);
+}
+
 /// What neither file has for a label is named in the export report.
 #[test]
 fn a_look_no_label_has_is_reported() {
