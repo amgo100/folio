@@ -252,6 +252,19 @@ fn a_piece_in_a_slides_header_has_its_box() {
     stands_in(&shapes, "205030", "SOLO", 8.0);
     let at = |text: &str| shapes.iter().find(|s| s.text.trim() == text).unwrap().at;
     let [x, _, width, _] = at("SOLO");
+    // On one baseline, layout's: PowerPoint centres each line in its box,
+    // less the piece's insets, and both are as large.
+    let deck = slide(&world);
+    let piece = deck.split("<p:sp>").find(|s| s.contains(">SOLO<")).unwrap();
+    let inset = |name: &str| -> f64 {
+        let value = piece.split(&format!("{name}=\"")).nth(1).unwrap();
+        value.split('"').next().unwrap().parse::<f64>().unwrap() / EMU_PER_PT as f64
+    };
+    let [_, y, _, height] = at("SOLO");
+    let middle = (y + inset("tIns") + y + height - inset("bIns")) / 2.0;
+    let [_, y, _, height] = at("Mode");
+    assert!((middle - (y + height / 2.0)).abs() < 0.1, "{shapes:#?}");
+    assert!((inset("bIns") - inset("tIns")).abs() > 0.5, "{piece}");
     let [before, _, wide, _] = at("Mode");
     assert!((before + wide - x).abs() < 0.1, "{shapes:#?}");
     assert!((at("work")[0] - x - width).abs() < 0.1, "{shapes:#?}");
