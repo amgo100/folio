@@ -241,6 +241,11 @@ fn hidden_content_that_ends_with_a_pause_keeps_its_room() {
 
 /// The document and styles parts of the Word file of `text`.
 fn word(style: &str, text: &str) -> (String, String) {
+    parts(style, text, "word/document.xml")
+}
+
+/// The part `name` and the styles of the Word file of `text`.
+fn parts(style: &str, text: &str, name: &str) -> (String, String) {
     let variant = Name::new("notes").unwrap();
     let world = world("docx", style, text);
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
@@ -253,12 +258,12 @@ fn word(style: &str, text: &str) -> (String, String) {
         part.read_to_string(&mut text).unwrap();
         text
     };
-    (read("word/document.xml"), read("word/styles.xml"))
+    (read(name), read("word/styles.xml"))
 }
 
 #[test]
 fn word_sets_displays_in_a_row_as_far_apart() {
-    let (document, styles) = word("", ROW);
+    let (document, styles) = word("", &format!("Text.\n\n{ROW}"));
     // Word's line of a formula reaches 0.95em above its baseline and
     // 0.222em below (measured, #1941).
     let after = f64::from(twips(&document, &styles, ">1</m:t>", "after"));
@@ -281,4 +286,239 @@ fn word_keeps_the_space_above_a_formula_on_the_paragraph_before_it() {
     let (document, styles) = word("math { space-before: 2em; }", "One.\n\n$ 1 $\n");
     assert!(twips(&document, &styles, "One.", "after") > 300);
     assert_eq!(twips(&document, &styles, ">1</m:t>", "before"), 0);
+}
+
+/// The space of a hidden display is as high as the display, and has the room
+/// of a shown one on both sides (#1993).
+#[test]
+fn word_keeps_the_room_beside_a_hidden_display() {
+    let row = "Text.\n\n$ 1 $\n\n#card[$ 2 $]\n\n$ 3 $\n";
+    for style in [
+        "card { display: hidden; }",
+        "card math { display: hidden; }",
+    ] {
+        let laid = pages(style, row);
+        let wanted = baseline(&laid, 0, "3") - baseline(&laid, 0, "1");
+        let (document, styles) = word(style, row);
+        let line = |document: &str| {
+            let (_, rest) = document.split_once("w:line=\"")?;
+            rest.split_once("\" w:lineRule=\"exact\"")?.0.parse().ok()
+        };
+        let line: u32 = line(&document).expect("the space has an exact line");
+        let hidden = format!("w:line=\"{line}\"");
+        let after = twips(&document, &styles, ">1</m:t>", "after");
+        let below = twips(&document, &styles, &hidden, "after");
+        let apart = f64::from(after + line + below) / 20.0 + 10.0 * (0.95 + 0.222);
+        assert!(
+            (apart - wanted).abs() < 0.2,
+            "{style}: {apart}, not {wanted}"
+        );
+    }
+    // Only the end of a hidden block that has a display there takes it.
+    let text = "$ 1 $\n\n#card[Two.\n\n$ 2 $]\n\n$ 3 $\n";
+    let (document, styles) = word("card { display: hidden; }", text);
+    let after = twips(&document, &styles, ">1</m:t>", "after");
+    assert!(after < 200, "{after}");
+}
+
+/// How far Word sets the baseline of the formula that shows `1`, of `size`,
+/// which comes first, below the top of its line, by what was measured (#1993):
+/// of what a multiple below single spacing takes off, 0.79 comes off above it,
+/// and it goes down by twice its space before.
+fn first(document: &str, styles: &str, size: f64) -> f64 {
+    let read = |side| f64::from(twips(document, styles, ">1</m:t>", side));
+    let off = 1.172 * size * (1.0 - read("line") / 240.0);
+    0.95 * size - 0.79 * off + read("before") / 10.0
+}
+
+#[test]
+fn word_sets_a_formula_at_a_pages_top_as_high() {
+    let text = "Text.\n\n#styled(break-before: page)[$ 1 $]\n\nAfter.\n";
+    let laid = pages("", text);
+    // The page's margin is 20mm.
+    let wanted = baseline(&laid, 1, "1") - 20.0 * 72.0 / 25.4;
+    let (document, styles) = word("", text);
+    let stands = first(&document, &styles, 10.0);
+    assert!((stands - wanted).abs() < 0.2, "{stands}, not {wanted}");
+    // Its space before goes there, as Folio drops it.
+    let style = "math { space-before: 2em; }";
+    let (document, styles) = word(style, text);
+    assert_eq!(twips(&document, &styles, ">1</m:t>", "before"), 0);
+}
+
+#[test]
+fn word_sets_a_formula_that_starts_a_cell_as_high() {
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell[$ 1 $\n\nMore.]\n#cell[Text]\n]\n";
+    let style = "cell { padding: 8pt; }";
+    let laid = pages(style, text);
+    let wanted = baseline(&laid, 0, "1") - baseline(&laid, 0, "Text");
+    let (document, styles) = word(style, text);
+    let stands = first(&document, &styles, 10.0);
+    // The text's line, of 10pt, has all of its leading above it.
+    let line = f64::from(twips(&document, &styles, "Text", "line")) / 20.0;
+    let descent = 10.0 * 0.335;
+    let text = line - descent;
+    assert!(
+        (stands - text - wanted).abs() < 0.5,
+        "{stands}, {text}, {wanted}"
+    );
+}
+
+#[test]
+fn word_cuts_nothing_off_a_high_formula_that_starts_a_cell() {
+    let style = "cell { padding: 8pt; }";
+    let read = |math: &str| {
+        let text = format!("#grid(column-tracks: (1fr,))[\n#cell[$ {math} $]\n]\n");
+        let (document, styles) = word(style, &text);
+        let line = twips(&document, &styles, ">1=</m:t>", "line");
+        let top = document.split("<w:top w:w=\"").nth(1).unwrap();
+        let top: u32 = top[..top.find('"').unwrap()].parse().unwrap();
+        (line, top)
+    };
+    // A fraction goes up 0.13em in its line, by 0.44 of what that loses, and
+    // the margin gives the rest of the 0.24em it reaches further.
+    let (line, top) = read("1 = frac(s, t)");
+    let up = 0.44 * 11.72 * (1.0 - f64::from(line) / 240.0);
+    assert!((up - 1.3).abs() < 0.1, "{up}");
+    assert!((i64::from(top) - (160 - 22)).abs() <= 1, "{top}");
+    // Its line would not move a sum, so the margin gives all.
+    let (line, top) = read("1 = sum_(i = 2)^n i");
+    assert_eq!(line, 240);
+    assert!((i64::from(top) - (160 - 91)).abs() <= 1, "{top}");
+}
+
+#[test]
+fn word_sets_a_formula_below_a_table_as_high() {
+    let text = "#grid(column-tracks: (1fr,))[\n#cell[Text]\n]\n\n$ 1 $\n\nAfter.\n";
+    let style = "cell { padding: 8pt; } math { space-before: 15pt; }";
+    let laid = pages(style, text);
+    let (document, styles) = word(style, text);
+    // The row reaches as far below its text in both, with a rule of 0.8pt.
+    let line = f64::from(twips(&document, &styles, "Text", "line")) / 20.0;
+    let below = 10.0 * 0.335 + (line - 10.0 * 1.371) / 2.0 + 8.0 + 0.8;
+    let wanted = baseline(&laid, 0, "1") - baseline(&laid, 0, "Text") - below;
+    let stands = first(&document, &styles, 10.0);
+    assert!((stands - wanted).abs() < 0.6, "{stands}, not {wanted}");
+}
+
+#[test]
+fn word_adds_nothing_below_a_formula_whose_space_the_one_above_holds() {
+    let text = "$ 2 $\n\n$ 1 $\n\nAfter.\n";
+    let after = |space: &str| {
+        let style = format!("math {{ space-before: {space}; space-after: 20pt; }}");
+        let (document, styles) = word(&style, text);
+        twips(&document, &styles, ">1</m:t>", "after")
+    };
+    assert_eq!(after("10pt"), after("0pt"));
+}
+
+#[test]
+fn word_sets_a_formula_in_a_footnote_as_high() {
+    // One that Folio sets lower than Word's least line would, and one that it
+    // sets higher.
+    for style in ["", "footnote paragraph { leading: 0.2em; }"] {
+        let text = "Text.#footnote[\n  Note\n\n  $ 1 $\n\n  $ 2 $\n]\n";
+        // No mark is a figure.
+        let style = &format!("footnote {{ numbering: \"a\"; }}\n{style}");
+        let laid = pages(style, text);
+        let wanted = baseline(&laid, 0, "1") - baseline(&laid, 0, "Note");
+        let (notes, styles) = parts(style, text, "word/footnotes.xml");
+        let after = |word| f64::from(twips(&notes, &styles, word, "after")) / 20.0;
+        // Both are of 8pt.
+        let stands = 8.0 * 0.335 + after("Note") + first(&notes, &styles, 8.0);
+        assert!(
+            (stands - wanted).abs() < 0.6,
+            "{style}: {stands}, not {wanted}"
+        );
+        let row = baseline(&laid, 0, "2") - baseline(&laid, 0, "1");
+        let line = f64::from(twips(&notes, &styles, ">1</m:t>", "line")) / 240.0;
+        let below = after(">1</m:t>") - 0.21 * 1.172 * 8.0 * (1.0 - line);
+        let apart = 1.172 * 8.0 + below;
+        assert!((apart - row).abs() < 0.3, "{style}: {apart}, not {row}");
+    }
+}
+
+/// How far the baseline of the display `2` stands below that of `1` in Word,
+/// both of `size`, the second at single spacing or less.
+fn in_word(document: &str, styles: &str, size: f64) -> f64 {
+    let read = |word, side| f64::from(twips(document, styles, word, side));
+    let after = read(">1</m:t>", "after") / 20.0;
+    let off = 1.172 * size * (1.0 - read(">2</m:t>", "line") / 240.0);
+    after + 1.172 * size - 0.79 * off
+}
+
+#[test]
+fn word_keeps_the_room_below_a_formula_that_starts_a_footnote() {
+    let text = "Text.#footnote[$ 1 $\n\n$ 2 $]\n";
+    let style = "footnote { numbering: \"a\"; }";
+    let laid = pages(style, text);
+    let wanted = baseline(&laid, 0, "2") - baseline(&laid, 0, "1");
+    let (notes, styles) = parts(style, text, "word/footnotes.xml");
+    let stands = in_word(&notes, &styles, 8.0);
+    assert!((stands - wanted).abs() < 0.5, "{stands}, not {wanted}");
+}
+
+#[test]
+fn word_sets_a_formula_in_a_sidenote_that_is_a_footnote_as_one() {
+    let read = |note: &str| {
+        let text = format!("Text.#{note}[Note\n\n$ 1 $]\n");
+        let style = "page { margin-column: outer width 20mm; } sidenote { docx-note: footnote; }";
+        let (notes, styles) = parts(style, &text, "word/footnotes.xml");
+        twips(&notes, &styles, ">1</m:t>", "line")
+    };
+    assert_eq!(read("footnote"), read("sidenote"));
+}
+
+#[test]
+fn word_takes_its_room_off_once_below_an_item_that_is_a_formula() {
+    let text = "- $ 1 $\n\n$ 2 $\n";
+    let laid = pages("", text);
+    let wanted = baseline(&laid, 0, "2") - baseline(&laid, 0, "1");
+    let (document, styles) = word("", text);
+    // Word counts its space before twice.
+    let before = f64::from(twips(&document, &styles, ">2</m:t>", "before")) / 10.0;
+    // The item is in the middle of its row, whose least height is a line's.
+    let row = document.split("<w:trHeight w:val=\"").nth(1).unwrap();
+    let row: f64 = row[..row.find('"').unwrap()].parse().unwrap();
+    let middle = (row / 20.0 - 11.72) / 2.0;
+    let stands = middle + before + in_word(&document, &styles, 10.0);
+    assert!((stands - wanted).abs() < 0.5, "{stands}, not {wanted}");
+}
+
+#[test]
+fn word_keeps_the_space_above_a_formula_on_a_page_that_its_block_shares() {
+    let style = "page wide { page-size: A4; } .w { break-before: page(wide); } \
+                 math { space-before: 20pt; }";
+    let text = "#section(class: \"w\")[One.]\n\n#section(class: \"w\")[$ 1 $]\n";
+    let (document, styles) = word(style, text);
+    assert_eq!(twips(&document, &styles, ">1</m:t>", "line"), 240);
+    assert!(twips(&document, &styles, "One.", "after") >= 300);
+}
+
+#[test]
+fn word_keeps_a_later_line_of_a_formula_in_a_footnote_whole() {
+    let style = "math { numbering: \"(1)\"; leading: 0pt; }";
+    let text = "Text.#footnote[Note\n\n$ a = b #<one> \\ 1 + sum_(k = 2)^n k #<two> $]\n";
+    let (notes, styles) = parts(style, text, "word/footnotes.xml");
+    assert_eq!(twips(&notes, &styles, ">1+", "line"), 240);
+}
+
+#[test]
+fn word_draws_a_box_behind_a_formula_where_it_draws_one_behind_text() {
+    let offset = |above: &str, body: &str| {
+        let style = "cell { padding: 8pt; } card { space-before: 40pt; } \
+                     render card { backdrop: shape(rect((0%, 0%), (100%, 100%))); } \
+                     card > backdrop shape { stroke: 1pt #ff0000; }";
+        let text = format!("{above}#card[{body}]\n");
+        let (document, _) = word(style, &text);
+        let at = document.find("<wp:positionV").expect("a drawn box");
+        let at = &document[at..];
+        let at = &at[at.find("<wp:posOffset>").unwrap() + 14..];
+        at[..at.find('<').unwrap()].parse::<i64>().unwrap()
+    };
+    // Below a table, and at the document's start.
+    let table = "#grid(column-tracks: (1fr,))[\n#cell[Text]\n]\n\n";
+    for above in [table, ""] {
+        assert_eq!(offset(above, "$ 1 $"), offset(above, "Words."));
+    }
 }

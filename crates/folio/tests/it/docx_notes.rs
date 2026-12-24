@@ -1082,14 +1082,13 @@ fn a_display_in_a_footnote_has_the_size_of_its_text() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
-    // Both paragraphs are in the one style of the notes' text, whose size
-    // the formulas take.
+    // The display is in a variant of the style of the notes' text, whose size
+    // the formulas take, with only lines of its own (D-1993-1).
     let xml = part(&parts, "word/footnotes.xml");
-    assert_eq!(
-        xml.matches("<w:pStyle w:val=\"FootnoteText\"/>").count(),
-        2,
-        "{xml}"
-    );
+    for style in ["FootnoteText", "FootnoteText2"] {
+        let named = format!("<w:pStyle w:val=\"{style}\"/>");
+        assert_eq!(xml.matches(&named).count(), 1, "{xml}");
+    }
     let runs: Vec<&str> = xml
         .split("<m:r>")
         .skip(1)
