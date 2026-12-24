@@ -1713,6 +1713,8 @@ pub(super) struct Band {
     pub width: Abs,
     /// How much wider its grid's columns are than that width.
     pub overflow: Abs,
+    /// How wide its grid's columns are together.
+    pub columns: Abs,
     /// Whether it is its grid's first band.
     pub starts: bool,
     /// The band at the other widths that the pages give its grid's block,
@@ -3690,6 +3692,7 @@ fn blank_band(
         x: band.x,
         width: band.width,
         overflow: Abs::zero(),
+        columns: band.columns,
         starts: true,
         others: EcoVec::new(),
         hash: 0,
@@ -5819,6 +5822,7 @@ impl Builder<'_> {
                 x,
                 width,
                 overflow: layout.overflow,
+                columns: Abs::pt(layout.columns.iter().map(|c| c.to_pt()).sum()),
                 starts: out.is_empty(),
                 others: (others.iter())
                     .filter_map(|bands| Some(bands.get(out.len())?.band.clone()))
@@ -6106,6 +6110,7 @@ impl Builder<'_> {
             x: Abs::zero(),
             width: self.width,
             overflow: Abs::zero(),
+            columns: self.width,
             starts: true,
             others: EcoVec::new(),
             hash: 0,

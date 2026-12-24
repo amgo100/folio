@@ -17,6 +17,7 @@ use super::super::flow::{
     ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
+use super::super::grid;
 use super::super::master::{
     AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap, PageMaster,
 };
@@ -3163,15 +3164,14 @@ fn torn_row(run: &Run<'_>, leaves: &[Placed], out: &mut Reports) {
         return;
     };
     let band = &piece.band;
-    let (Some(block), _) = run.placed(item, Reach::default()) else {
+    let item = &run.flow.items[item];
+    let Leaf::Band(first) = &item.leaf else {
         return;
     };
-    let cells = band.cells.iter().filter_map(|cell| {
-        let (cell, _) = cell.flow.items.first()?.stack.first()?;
-        Some(cell.x + cell.width - band.x)
-    });
-    let by = cells.fold(Abs::zero(), Abs::max) - block.content().1;
-    if by.to_pt() > EPSILON {
+    // The table there, whose rows after this one report the same.
+    let there = placed_band(item, first, run.page.width - run.body);
+    let by = grid::overflow(band.columns, there.width);
+    if by > Abs::zero() {
         out.overfull.push(Overfull {
             span: band.span,
             by,

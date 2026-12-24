@@ -650,7 +650,15 @@ fn the_rest_of_a_row_is_reported_where_the_page_is_narrower() {
     assert_eq!(count("broad", "slim", "1fr", 180, ""), 1);
     // The rows after it are as wide, and part of the same report.
     assert_eq!(count("broad", "slim", "105mm", 180, "| x |\n"), 1);
+    let fixed = "35mm, 45mm, 25mm";
+    assert_eq!(count("broad", "slim", fixed, 80, "#cell[y]\n"), 1);
+    let three = "#cell[y]\n#cell[z]\n| x | y | z |\n";
+    assert_eq!(count("broad", "slim", fixed, 80, three), 1);
+    let two = "#cell[y]\n#cell(column: 1)[x]\n#cell[y]\n#cell[z]\n";
+    assert_eq!(count("broad", "slim", fixed, 80, two), 1);
     assert_eq!(count("broad", "slim", "60mm", 400, ""), 0);
+    // Wider by less than an overfull table is.
+    assert_eq!(count("slim", "slim", "70.02mm", 400, ""), 0);
     assert_eq!(count("broad", "broad", "105mm", 180, ""), 0);
     assert_eq!(count("slim", "broad", "1fr", 180, ""), 0);
 }
