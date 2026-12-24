@@ -118,31 +118,48 @@ fn brackets<'a>(
         .filter(|(_, text)| matches!(*text, "[" | "]"))
 }
 
-/// The `]` that closes the `[` at a place of markup, both characters.
-fn closing(root: &LinkedNode<'_>, open: usize) -> Option<usize> {
-    let leaf = root.leaf_at(open, Side::After)?;
+/// What is escaped with the `[` at a place, so that it is a character by
+/// itself: the `]` that closes it, and in a table's row each `|` between
+/// them, which would end the cell. Nothing where no `]` closes it.
+fn with_bracket(root: &LinkedNode<'_>, open: usize) -> Vec<usize> {
+    let mut bars = Vec::new();
+    let Some(leaf) = root.leaf_at(open, Side::After) else {
+        return bars;
+    };
+    let Some(markup) = leaf.parent().cloned() else {
+        return bars;
+    };
+    let in_row = ancestors(leaf).any(|n| n.kind() == SyntaxKind::TableRow);
     let mut depth = 0;
-    let after = leaf.parent()?.children().filter(|n| n.offset() >= open);
-    for (at, bracket) in brackets(after) {
-        match bracket {
-            "[" => depth += 1,
-            _ => depth -= 1,
+    for node in markup.children().filter(|n| n.offset() >= open) {
+        if node.kind() != SyntaxKind::Text {
+            continue;
         }
-        if depth <= 0 {
-            return (at > open).then_some(at);
+        let text = node.get().leaf_text();
+        match text.as_str() {
+            "[" => depth += 1,
+            "]" => depth -= 1,
+            _ if in_row => bars.extend(text.match_indices('|').map(|(at, _)| node.offset() + at)),
+            _ => {}
+        }
+        if depth == 0 {
+            if node.offset() > open {
+                bars.push(node.offset());
+            }
+            return bars;
         }
     }
-    None
+    Vec::new()
 }
 
 /// Emphasis written as a call, to stand at `to` in `text`, with where a
-/// bracket after it is to be escaped as well.
+/// characters after it are to be escaped as well.
 pub(crate) fn emphasis_call(
     text: &str,
     root: &LinkedNode<'_>,
     node: &LinkedNode<'_>,
     to: usize,
-) -> Option<(EcoString, Option<usize>)> {
+) -> Option<(EcoString, Vec<usize>)> {
     let (name, body) = emphasis(node)?;
     let mut escapes = Edits::new();
     let marker = block_marker(&text[body.clone()]).map(|at| at + body.start);
@@ -154,8 +171,12 @@ pub(crate) fn emphasis_call(
     let (next, second) = (chars.next(), chars.next());
     let taken = next.is_some_and(|c| call_takes(c, second));
     let apart = if taken { "\\" } else { "" };
-    let bracket = (next == Some('[')).then(|| closing(root, to)).flatten();
-    Some((eco_format!("#{name}[{body}]{apart}"), bracket))
+    let others = if next == Some('[') {
+        with_bracket(root, to)
+    } else {
+        Vec::new()
+    };
+    Some((eco_format!("#{name}[{body}]{apart}"), others))
 }
 
 struct Mender<'a> {
@@ -302,10 +323,10 @@ impl Mender<'_> {
         if call_takes(c, next) {
             self.escape(at);
             // The bracket that closed it would be left over.
-            if c == '['
-                && let Some(close) = closing(&self.root, at)
-            {
-                self.escape(close);
+            if c == '[' {
+                for other in with_bracket(&self.root, at) {
+                    self.escape(other);
+                }
             }
         }
     }

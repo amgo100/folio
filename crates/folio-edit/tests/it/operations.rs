@@ -398,6 +398,11 @@ fn deleting_text_keeps_the_markup_beside_it() {
         // A bracket goes with the one that closes it.
         ("see @fig [2] now", 8..9, "see #[@fig]\\[2\\] now"),
         ("a #b [x [y] z] c", 4..5, "a #b\\[x [y] z\\] c"),
+        (
+            "#grid[\n| #b [x | y] | z |\n]",
+            11..12,
+            "#grid[\n| #b\\[x \\| y\\] | z |\n]",
+        ),
         ("a #b [x) c", 4..5, "a #b\\[x) c"),
         ("the *a [0, 1) b* is", 16..17, "the #strong[a \\[0, 1) b]is"),
         ("the *a [b] c* is", 13..14, "the #strong[a [b] c]is"),

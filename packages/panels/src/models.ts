@@ -11,7 +11,7 @@
 
 import type { EditorSession, Op } from "@folio/editor";
 import type { EditEvent } from "@folio/editor";
-import { byteAt, byteLength, mapOffset, utf16At } from "@folio/editor";
+import { byteAt, byteLength, mapOffset, utf16At, writtenAt } from "@folio/editor";
 import type {
   Build, ByteRange, DeckManifest, DeckPage, Diagnostic, FormField, Inspection, InspectedElement, Insertable,
   InspectorForm, PanelsCore, SourceAt, StyleDeclaration, StyleProperty, Styles,
@@ -576,7 +576,7 @@ export class InsertMenu extends Model {
       ops.push({ op: "insertCall", range: before ? { start: at, end: at } : { start, end }, source: out.text });
       const event = await session.edit(path, label, ops);
       if (!event || event.changes.length === 0) return false;
-      const base = start + byteLength(before);
+      const base = writtenAt(event.changes, out.text) ?? start + byteLength(before);
       await session.select(path, base + byteLength(out.text.slice(0, out.caret[0])), base + byteLength(out.text.slice(0, out.caret[1])));
       await this.panels.refreshAround();
       return true;
@@ -626,8 +626,9 @@ export class InsertMenu extends Model {
     if (!event || event.changes.length === 0) return false;
     const call = callOf(it, indent, nl);
     const caret = caretIn(call, headOf(it).length);
-    const start = callAt + byteLength(call.slice(0, caret.start));
-    const end = callAt + byteLength(call.slice(0, caret.end));
+    const base = writtenAt(event.changes, call) ?? callAt;
+    const start = base + byteLength(call.slice(0, caret.start));
+    const end = base + byteLength(call.slice(0, caret.end));
     await session.select(path, start, end);
     await this.panels.refreshAround();
     return true;

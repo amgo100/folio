@@ -141,6 +141,24 @@ export function insertedAt(edits: readonly (readonly Replacement[])[], at: numbe
   return { start, end: start + byteLength(typed.text), aside: at - typed.start };
 }
 
+/**
+ * Where the text that starts with `head`, written by the last of `edits`
+ * that wrote such text, stands after them all, or null where none did: the
+ * core may write more before it, which keeps the markup beside it as it was.
+ */
+export function writtenAt(edits: readonly (readonly Replacement[])[], head: string): number | null {
+  for (let i = edits.length - 1; i >= 0; i--) {
+    let shift = 0;
+    for (const r of [...edits[i]!].sort((a, b) => a.start - b.start || a.end - b.end)) {
+      if (r.text.startsWith(head)) {
+        return edits.slice(i + 1).reduce((at, edit) => mapOffset(at, edit, "before"), r.start + shift);
+      }
+      shift += byteLength(r.text) - (r.end - r.start);
+    }
+  }
+  return null;
+}
+
 /** The end of the last replacement of an edit, in the text after it: where a caret goes after undo or redo. */
 export function endOfEdit(replacements: readonly Replacement[]): number | null {
   if (replacements.length === 0) return null;

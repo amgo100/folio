@@ -522,10 +522,10 @@ impl<'a> Transaction<'a> {
             && (is_in_word(text[..to].chars().next_back(), inside.next())
                 || is_in_word(text[body].chars().next_back(), text[to..].chars().next()))
             && let root = LinkedNode::new(self.buffer.source.root())
-            && let Some((call, bracket)) = emphasis_call(text, &root, &found, to)
+            && let Some((call, others)) = emphasis_call(text, &root, &found, to)
         {
             moved = call;
-            if let Some(at) = bracket.filter(|at| !range.contains(at)) {
+            for at in others.into_iter().filter(|at| !range.contains(at)) {
                 edits.insert(at, "\\");
             }
         }
