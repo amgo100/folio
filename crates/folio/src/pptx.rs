@@ -463,6 +463,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .unwrap_or_else(|| "Folio".to_owned()),
         background: slide_background,
         title: title_master.clone(),
+        title_align: None,
+        layout_titles: Vec::new(),
         body: body_master.clone(),
         // Read from its slides once they are made.
         space_before: None,
@@ -475,6 +477,17 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // deck's, as it does in Folio's layout, and its `title` placeholder.
     // A template's master is every slide's (D-903-2).
     let mut others: Vec<(EcoString, Master)> = Vec::new();
+    // How each of these masters says its titles are aligned: by its `title`
+    // placeholder, or as the text of its slides.
+    let text_align = master_decl
+        .and_then(|master| placeholder_align(props, master, "body", root_size))
+        .or_else(|| grid::alignment(props, &styled.root.style))
+        .unwrap_or(folio_ooxml::deck::Align::Start);
+    let mut title_aligns = vec![
+        master_decl
+            .and_then(|master| placeholder_align(props, master, "title", root_size))
+            .unwrap_or(text_align),
+    ];
     if template.is_none() {
         // Only the slides that are slides: one that holds nothing is none
         // (below).
@@ -512,12 +525,16 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             // Its slides' text inherits its `body` placeholder, which
             // styles them as a rule on the `#slide`, titles included.
             let slide_base = merge(&body, &merge(&body_style, &base));
+            let align = |name| placeholder_align(props, other, name, root_size);
+            title_aligns.push(align("title").or(align("body")).unwrap_or(text_align));
             others.push((
                 other.name.clone(),
                 Master {
                     name: other.name.to_string(),
                     background: background(other),
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
+                    title_align: None,
+                    layout_titles: Vec::new(),
                     body: fonts.refer(&slide_base),
                     space_before: None,
                     raises: Vec::new(),
@@ -1649,6 +1666,46 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     let single = set.first.single(set.scale).1;
                     let reach = FRACTION * set.first.size / set.scale;
                     set.grown = (reach - set.raised - single).max(0.0);
+                }
+                if tall && wraps {
+                    let first = lines.first()?;
+                    let objects = collected.paragraphs.get(*index)?.objects.iter();
+                    let mut maths = objects
+                        .filter(|o| first.range.contains(&o.at))
+                        .filter_map(|o| collected.maths.get(o.math.as_ref()?.formula))
+                        .map(|math| &math.formula);
+                    let above = set.raised + set.first.single(set.scale).1;
+                    let reach = FRACTION * set.first.size / set.scale;
+                    set.grows = Some(match maths.any(folio_ooxml::omml::has_fraction) {
+                        true => (reach - above).max(0.0),
+                        false => 0.0,
+                    });
+                }
+                // One line of a formula alone, which has no face.
+                let alone = collected.paragraphs.get(*index)?.objects.iter();
+                let mut alone = alone.filter(|o| o.math.is_some()).peekable();
+                if let [line] = &lines[..]
+                    && texts().next().is_none()
+                    && alone.peek().is_some()
+                    && let Some(font) =
+                        crate::office_shapes::text_font(props, &block.style, cx.render.fonts)
+                    && font.office_spacing() > 0.0
+                {
+                    let drop = 1.0 - font.office_descent() / font.office_spacing();
+                    let text = TextLine::of(size, line.ascent, line.descent, Some(drop));
+                    let (single, drop) = text.single(set.scale);
+                    let mut maths = alone.filter_map(|o| {
+                        let math = collected.maths.get(o.math.as_ref()?.formula)?;
+                        Some(&math.formula)
+                    });
+                    let fraction = match maths.any(folio_ooxml::omml::has_fraction) {
+                        true => FRACTION * text.size / set.scale,
+                        false => 0.0,
+                    };
+                    set.lone = Some((
+                        drop.max(text.ascent).max(fraction),
+                        (single - drop).max(text.descent),
+                    ));
                 }
                 // The lines of a block of several paragraphs are not known
                 // by its first.
@@ -3091,6 +3148,13 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     master.raises.extend(raised);
                 }
                 master.line_percent = common_lines(&mut deck_slides, &layouts, n);
+                title_looks(
+                    (master, title_aligns[n]),
+                    &mut deck_slides,
+                    &layouts,
+                    &groups,
+                    n,
+                );
             }
         }
     }
@@ -3317,6 +3381,9 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
     for master in std::iter::once(&mut deck.master).chain(&mut deck.others) {
         scheme(&mut master.background);
         scheme(&mut master.title.color);
+        for own in &mut master.layout_titles {
+            scheme(&mut own.style.color);
+        }
         scheme(&mut master.body.color);
     }
     for slide in &mut deck.slides {
@@ -3686,10 +3753,14 @@ impl Draft {
         })
     }
 
-    /// The blocks that hold the text of its grids written as shapes.
+    /// The blocks that hold the text of its grids' cells.
     fn cell_owners(&self) -> impl Iterator<Item = Location> + '_ {
         self.free.iter().flat_map(|f| match &f.kind {
             FreeKind::Cells(cells) => cells.owners().collect(),
+            FreeKind::Table(_, cells) => {
+                let owners = cells.places.iter().flat_map(|c| &c.owners);
+                owners.copied().collect()
+            }
             _ => Vec::new(),
         })
     }
@@ -4177,6 +4248,14 @@ struct LineSet {
     /// How much higher than `raised` PowerPoint's first line reaches above its
     /// baseline for a fraction in it, in points.
     grown: f64,
+    /// How far above and below its baseline PowerPoint's line reaches, in
+    /// points, where it is a formula alone.
+    lone: Option<(f64, f64)>,
+    /// How much higher than its text its first line reaches in single spacing
+    /// for a fraction in it, in points, where it is several lines and one of
+    /// them holds a tall formula, which PowerPoint widens by the percentage as
+    /// a whole.
+    grows: Option<f64>,
     /// The widths of its lines, from one forced break to the next.
     stretches: Vec<Vec<f64>>,
     /// The words of its text, how wide its lines may be, and how much wider
@@ -4430,6 +4509,8 @@ impl LineSet {
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
             hangs: 0.0,
             grown: 0.0,
+            lone: None,
+            grows: None,
             stretches: Vec::new(),
             pieces: Vec::new(),
             slot: 0.0,
@@ -4667,6 +4748,23 @@ impl LineSet {
         emu(Abs::pt(single - drop - last.descent))
     }
 
+    /// How much less of its height its last line takes at the end of a text,
+    /// in EMU of layout's page: spaced wider than single lines, it keeps below
+    /// its baseline only what a single line has there (measured,
+    /// `tests/office/README.md`).
+    fn cut(&self) -> i64 {
+        let Some(last) = self.heights.last().filter(|_| self.percent > SINGLE) else {
+            return 0;
+        };
+        let text = match self.baselines.len() {
+            0 | 1 => self.first,
+            _ => self.rest,
+        };
+        let (single, drop) = text.single(self.scale);
+        let below = text.below(self.scale, self.percent, *last, self.lowered);
+        emu(Abs::pt((below - (single - drop) - self.lowered).max(0.0)))
+    }
+
     /// From one line's baseline to the next's, in points, where the last
     /// of `lines` is `reach` below the first: alike, as PowerPoint sets
     /// them, where a tall object in one spaces them unevenly in layout.
@@ -4794,6 +4892,33 @@ impl Measured<'_> {
             true => 1.0,
             false => self.tighter.get(&owner).copied().unwrap_or(1.0),
         }
+    }
+
+    /// How much less of its height the last line of a block takes at the end
+    /// of a text in PowerPoint, in EMU of layout's page.
+    fn cut(&self, owner: Location) -> i64 {
+        let set = self.line_sets.get(&owner).filter(|_| !self.natural);
+        set.map_or(0, LineSet::cut)
+    }
+
+    /// Whether a text is one line of one block.
+    fn is_one_line(&self, owners: &[Location]) -> bool {
+        let [owner] = owners else {
+            return false;
+        };
+        let set = self.line_sets.get(owner);
+        set.is_some_and(|set| set.heights.len() == 1 && set.more == 0)
+    }
+
+    /// How much higher than its text the first line of a text reaches in
+    /// single spacing for a fraction in it, in EMU of layout's page, where one
+    /// of its wrapped blocks holds a tall formula ([`LineSet::grows`]).
+    fn grows(&self, owners: &[Location]) -> Option<i64> {
+        let sets = owners.iter().map(|owner| self.line_sets.get(owner));
+        let mut rises = sets.map(|set| set.and_then(|set| set.grows));
+        let first = rises.next()?;
+        let any = first.is_some() || rises.any(|rise| rise.is_some());
+        any.then(|| emu(Abs::pt(first.unwrap_or(0.0))))
     }
 
     /// How far above a block's text its first line starts in PowerPoint
@@ -4970,6 +5095,17 @@ impl Measured<'_> {
         let top = first.baseline - points(set.raised + drop + set.grown);
         let foot = first.baseline + points(single - drop + more as f64 * after) + taller;
         Some((first.page, top, foot))
+    }
+
+    /// Where the line of a block that is a formula alone starts and ends down
+    /// layout's page in PowerPoint, as [`Self::on_first_line`].
+    fn on_lone(&self, owner: Location) -> Option<(usize, i64, i64)> {
+        let (above, below) = self.line_sets.get(&owner)?.lone?;
+        let down = self.extents.lone.get(&owner)?;
+        let (page, frame) = self.extents.get(&owner)?.first()?;
+        let baseline = frame.y + down;
+        let points = |pt: f64| emu(Abs::pt(pt));
+        Some((*page, baseline - points(above), baseline + points(below)))
     }
 
     /// Where PowerPoint's text of a title starts and ends down layout's page,
@@ -6967,21 +7103,40 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
 
 /// The values of a placeholder's declarations, computed at the document's
 /// font size.
-fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size: Abs) -> TextStyle {
-    let Some(placeholder) = master.placeholder(name) else {
-        return TextStyle::default();
-    };
-    let values: HashMap<String, Value> = placeholder
-        .declarations
-        .iter()
+fn placeholder_values(
+    props: &Properties,
+    master: &SlideMaster,
+    name: &str,
+    size: Abs,
+) -> HashMap<String, Value> {
+    let declarations = master.placeholder(name).into_iter();
+    declarations
+        .flat_map(|placeholder| &placeholder.declarations)
         .filter_map(|decl| match &decl.value {
             DeclValue::Value(declared) => compute(declared, size)
                 .ok()
                 .map(|v| (props.get(decl.prop).name.name.to_string(), v)),
             DeclValue::Template(_) => None,
         })
-        .collect();
+        .collect()
+}
+
+/// The text style those values make.
+fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size: Abs) -> TextStyle {
+    let values = placeholder_values(props, master, name, size);
     values_style(&|name| values.get(name).cloned())
+}
+
+/// The alignment a placeholder declares, if any.
+fn placeholder_align(
+    props: &Properties,
+    master: &SlideMaster,
+    name: &str,
+    size: Abs,
+) -> Option<folio_ooxml::deck::Align> {
+    let values = placeholder_values(props, master, name, size);
+    let align = values.get("align")?;
+    Some(grid::align_of(align).unwrap_or(folio_ooxml::deck::Align::Start))
 }
 
 /// The master's `background`, where it is a colour.
@@ -8452,6 +8607,157 @@ fn common_space(slides: &mut [DeckSlide], layouts: &[Layout], master: usize) -> 
         }
     }
     (common > 0).then_some(common)
+}
+
+/// A title's look, the properties its master and layout may hold for it: the
+/// font, size, colour, weight, italics and capitals, all said, and the
+/// alignment.
+type TitleLook = (TextStyle, folio_ooxml::deck::Align);
+
+/// Gives the title style of the `master`th master what most of its slides'
+/// titles have, and a layout's title what most of its own have beyond that,
+/// and takes both off the titles, which say only what differs (D-1996-1): a
+/// slide added in PowerPoint then has a title as the deck's own, and a change
+/// of the master reaches them. Each slide of the document counts once, by the
+/// first of the slides it makes (`groups`). `align` is how the master says
+/// its titles are aligned.
+fn title_looks(
+    (master, align): (&mut Master, folio_ooxml::deck::Align),
+    slides: &mut [DeckSlide],
+    layouts: &[Layout],
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+    n: usize,
+) {
+    use folio_ooxml::deck::{Align, LayoutTitle};
+    // A title in a text box of its own takes the master's style, which the
+    // writer repeats on it, but no alignment and nothing of a layout.
+    let follows = |slide: &DeckSlide| {
+        let layout = layouts.get(slide.layout);
+        layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    };
+    let declared: TitleLook = (all_said(&master.title_on(0)), align);
+    let counted: Vec<(usize, Vec<TitleLook>)> = groups
+        .iter()
+        .filter_map(|(_, range, _)| {
+            slides
+                .get(range.clone())?
+                .iter()
+                .find(|s| s.title.is_some())
+        })
+        .filter(|slide| slide.master == n && follows(slide))
+        .map(|slide| {
+            let paragraphs = slide.title.iter().flat_map(|title| &title.paragraphs);
+            let runs = paragraphs.flat_map(|p| {
+                let align = p.align.unwrap_or(Align::Start);
+                // Not a space that keeps room for something.
+                let text = p.runs.iter().filter(|run| !run.text.trim().is_empty());
+                text.map(move |run| (run, align))
+            });
+            let look =
+                |(run, align): (&DeckRun, _)| (all_said(&merge(&run.style, &declared.0)), align);
+            (slide.layout, runs.map(look).collect())
+        })
+        .collect();
+    let all: Vec<&[TitleLook]> = counted.iter().map(|(_, title)| &**title).collect();
+    let common = common_look(&all, &declared);
+    // Only what the master's style does not say already.
+    master.title = merge(&diff(&common.0, &declared.0), &master.title);
+    master.title_align = (common.1 != Align::Start).then_some(common.1);
+    let looks: Vec<TitleLook> = (0..layouts.len().max(1))
+        .map(|layout| {
+            let own = counted.iter().filter(|(on, _)| *on == layout);
+            let own: Vec<&[TitleLook]> = own.map(|(_, title)| &**title).collect();
+            common_look(&own, &common)
+        })
+        .collect();
+    master.layout_titles = looks
+        .iter()
+        .enumerate()
+        .filter(|(_, look)| **look != common)
+        .map(|(layout, look)| LayoutTitle {
+            layout,
+            style: diff(&look.0, &common.0),
+            align: (look.1 != common.1).then_some(look.1),
+        })
+        .collect();
+    for slide in slides.iter_mut().filter(|s| s.master == n) {
+        let follows = follows(slide);
+        let look = looks.get(slide.layout).filter(|_| follows);
+        let (style, align) = look.unwrap_or(&common);
+        for paragraph in slide.title.iter_mut().flat_map(|t| &mut t.paragraphs) {
+            for run in &mut paragraph.runs {
+                run.style = diff(&all_said(&merge(&run.style, &declared.0)), style);
+            }
+            for math in &mut paragraph.math {
+                // A formula in bold text or in capitals stays as it is.
+                let off = |on: Option<bool>| (on == Some(true)).then_some(false);
+                math.style.bold = math.style.bold.or(off(style.bold));
+                math.style.caps = math.style.caps.or(off(style.caps));
+            }
+            if !follows {
+                continue;
+            }
+            let own = paragraph.align.unwrap_or(Align::Start);
+            paragraph.align = (own != *align).then_some(own);
+            // The master's title style has no marker and no indent.
+            if paragraph.bullet == Bullet::None
+                && paragraph.level == 0
+                && paragraph.hang.is_none()
+                && paragraph.inset.0 <= 0
+                && !paragraph.hidden
+            {
+                paragraph.bullet = Bullet::Inherit;
+            }
+        }
+    }
+}
+
+/// `style` with what it leaves out said: not bold, not italic, no capitals.
+fn all_said(style: &TextStyle) -> TextStyle {
+    TextStyle {
+        bold: Some(style.bold == Some(true)),
+        italic: Some(style.italic == Some(true)),
+        caps: Some(style.caps == Some(true)),
+        ..style.clone()
+    }
+}
+
+/// For each property of a look, what most of `titles` have, each the looks of
+/// its runs, those with one value in all of them: `base`'s where as many have
+/// it, else the first of those as common.
+fn common_look(titles: &[&[TitleLook]], base: &TitleLook) -> TitleLook {
+    fn most<T: PartialEq + Clone>(
+        titles: &[&[TitleLook]],
+        base: &TitleLook,
+        of: impl Fn(&TitleLook) -> &T,
+    ) -> T {
+        let mut counts: Vec<(&T, usize)> = vec![(of(base), 0)];
+        for title in titles {
+            let Some(value) = title.first().map(&of) else {
+                continue;
+            };
+            if title.iter().any(|look| of(look) != value) {
+                continue;
+            }
+            match counts.iter_mut().find(|(other, _)| *other == value) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((value, 1)),
+            }
+        }
+        let most = counts.iter().map(|(_, count)| *count).max();
+        let found = counts.iter().find(|(_, count)| Some(*count) == most);
+        found.map_or_else(|| of(base).clone(), |(value, _)| (*value).clone())
+    }
+    let style = TextStyle {
+        font: most(titles, base, |(style, _)| &style.font),
+        size: most(titles, base, |(style, _)| &style.size),
+        color: most(titles, base, |(style, _)| &style.color),
+        bold: most(titles, base, |(style, _)| &style.bold),
+        italic: most(titles, base, |(style, _)| &style.italic),
+        caps: most(titles, base, |(style, _)| &style.caps),
+        ..base.0.clone()
+    };
+    (style, most(titles, base, |(_, align)| align))
 }
 
 /// The box around a path's points, in points; `None` for an empty path.
@@ -11387,6 +11693,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                bottom: None,
                                 left: None,
                                 right: None,
                             });
@@ -12589,6 +12896,7 @@ impl<'a> Cx<'a> {
                     colspan: place.colspan as u32,
                     rowspan: place.rowspan as u32,
                     top: None,
+                    bottom: None,
                     left: None,
                     right: None,
                 });
@@ -12620,7 +12928,12 @@ impl<'a> Cx<'a> {
                     boxed.padding.left + border(&boxed.border.left),
                     boxed.padding.right + border(&boxed.border.right),
                 ),
+                heads: (
+                    boxed.padding.top + border(&boxed.border.top),
+                    boxed.padding.bottom + border(&boxed.border.bottom),
+                ),
                 whole: None,
+                stands: None,
                 at: cell.location,
                 owners: texts,
                 over,
@@ -12652,6 +12965,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                bottom: None,
                                 left: None,
                                 right: None,
                             })
@@ -12793,6 +13107,9 @@ type Extent = Vec<(usize, Frame)>;
 struct Extents {
     boxes: HashMap<Location, Extent>,
     first_lines: HashMap<Location, FirstLine>,
+    /// How far below the top of its first box the first line of each block is
+    /// that has no text in it, such as a formula alone.
+    lone: HashMap<Location, i64>,
     /// The blocks whose first line starts a column set of one column, which
     /// layout keeps the leading above it outside of (SPEC §3.3).
     unled: HashSet<Location>,
@@ -13143,6 +13460,7 @@ fn boxes(
         out: Boxes,
         on: On,
         first_lines: HashMap<Location, FirstLine>,
+        lone: HashMap<Location, i64>,
         led: &'w HashSet<Location>,
         columned: &'w HashSet<Location>,
         /// The innermost column set, where it is one of one column: its
@@ -13215,6 +13533,10 @@ fn boxes(
                     }
                 });
             }
+            if self.measured.contains(&location) && fragment.first_baseline != Abs::zero() {
+                let down = emu(fragment.first_baseline);
+                self.lone.entry(location).or_insert(down);
+            }
             for (at, item) in &fragment.items {
                 match item {
                     FragmentItem::Group(group) => self.walk(group, origin + *at, page),
@@ -13247,6 +13569,7 @@ fn boxes(
         out: HashMap::new(),
         on: Vec::new(),
         first_lines: HashMap::new(),
+        lone: HashMap::new(),
         led,
         columned,
         set: None,
@@ -13262,6 +13585,7 @@ fn boxes(
         mut out,
         on,
         first_lines,
+        lone,
         unled,
         single,
         ..
@@ -13281,6 +13605,7 @@ fn boxes(
     }
     let mut extents = Extents {
         first_lines,
+        lone,
         unled,
         single,
         ..Extents::default()
@@ -13690,7 +14015,7 @@ fn place(
             FreeKind::Table(mut table, cells) => {
                 let frame = match laid {
                     Some((frame, _, _)) => {
-                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale.0);
+                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale);
                         Frame { width, ..frame }
                     }
                     None => {
