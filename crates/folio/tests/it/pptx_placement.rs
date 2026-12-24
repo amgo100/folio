@@ -2582,3 +2582,18 @@ fn slides_without_titles_leave_their_layouts_text_below_its_title() {
     // They may overlap by PowerPoint's insets.
     assert!(body[1] + 7.3 > title[1] + title[3], "{body:?} {title:?}");
 }
+
+/// Slides whose text stands where their layout says count too: one whose text
+/// starts elsewhere does not move the layout's box (#1969).
+#[test]
+fn a_layouts_text_box_stays_where_most_of_its_slides_leave_it() {
+    let picture = "  #figure[#image(\"a.svg\", alt: \"A box\")][The box]\n\n";
+    let text = format!(
+        "  = One\n\n{picture}  Beside.\n]\n\n#slide[\n  = Two\n\n{picture}  Beside.\n]\n\n\
+         #slide[\n  = Three\n\n  Alone."
+    );
+    let slides = slides(&captioned("", &text));
+    for slide in &slides[..2] {
+        assert!(shape(slide, "Beside.").contains("<p:spPr/>"), "{slide}");
+    }
+}

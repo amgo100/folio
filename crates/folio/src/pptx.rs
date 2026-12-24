@@ -7971,14 +7971,17 @@ fn raises(
         None => own,
     };
     let raise = |slide: &DeckSlide| {
-        let (set, laid) = (placed(slide)?, laid(slide.layout)?);
-        // Nor body text in a box as tall as its columns (D-1902-1) or one
-        // that the slide aligns.
         let (anchor, grows) = text(slide)?;
-        if !title && (grows || !top(anchor)) {
-            return None;
-        }
-        // Not a text in another place, such as another area.
+        let laid = laid(slide.layout)?;
+        let set = match placed(slide) {
+            // Not body text in a box as tall as its columns (D-1902-1) or one
+            // that the slide aligns.
+            Some(set) if title || (!grows && top(anchor)) => set,
+            // One without a box of its own stands where the layout says.
+            None if !grows && top(anchor) => laid,
+            _ => return None,
+        };
+        // Nor a text in another place, such as another area.
         let alike = (set.x, set.width, foot(set)) == (laid.x, laid.width, foot(laid));
         alike.then_some(laid.y - set.y)
     };
