@@ -297,6 +297,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         cell_base: None,
         title_part: None,
         title_font: None,
+        title_insets: None,
         on_template: false,
         number,
         faces: folio_core::fonts::fonts(db, build.project(db)),
@@ -844,9 +845,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .filter(|(_, area, _)| area.name.as_str() != "title")
                 .and_then(|(_, area, _)| area_frame(sheet_layout?, area.name.as_str(), size));
             out.title_frame = moved_title;
-            // The block that holds its first line: one of those it is made of,
-            // or itself.
-            let mut title_text = None;
+            // The block that holds each of its paragraphs: one of those it is
+            // made of, or itself.
+            let mut title_owners = Vec::new();
             let title_block = match title {
                 Some(title) => cx.blocks.get(&title).copied(),
                 // Only the `#slide` or the first block it holds gives one,
@@ -885,10 +886,21 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     });
                 }
                 let grouped = cx.grouped.replace(Vec::new());
+                // A template's own title placeholder keeps its indents.
+                cx.title_insets = (part.is_none() && template.is_none()).then(Vec::new);
                 cx.block(block, &title_base, &fonts, 0, &mut body, &mut free, false);
-                let texts = std::mem::replace(&mut cx.grouped, grouped).unwrap_or_default();
-                title_text = texts.first().copied();
+                title_owners = std::mem::replace(&mut cx.grouped, grouped).unwrap_or_default();
                 cx.title_font = None;
+                // Its text stands inside the padding around it, as in layout
+                // (#2014).
+                let insets = cx.title_insets.take().unwrap_or_default();
+                if insets.len() == body.paragraphs.len() {
+                    let x = |v: i64| (v as f64 * scale.0).round() as i64;
+                    let past = |inset: i64| if inset > TEXT_SLACK { inset } else { 0 };
+                    for (paragraph, (left, right)) in body.paragraphs.iter_mut().zip(insets) {
+                        paragraph.inset = (past(x(left)), past(x(right)));
+                    }
+                }
                 // A template's part takes the font, size and colour of the
                 // text around it; as a title it takes the master's title
                 // look, keeping only its own emphasis and a unit's raised
@@ -1218,7 +1230,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             deck_slides.push(Draft {
                 out,
                 title: title_block.map(|block| block.location),
-                title_text,
+                title_owners,
                 pictured,
                 captions,
                 elsewhere,
@@ -1311,7 +1323,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         deck_slides.push(Draft {
             out: DeckSlide::new(layout),
             title: None,
-            title_text: None,
+            title_owners: Vec::new(),
             pictured: Vec::new(),
             captions: Vec::new(),
             elsewhere: Vec::new(),
@@ -2080,6 +2092,23 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         list_insets: &list_insets,
         fitted: &cx.fitted,
     };
+    // The paragraphs of a title as far apart as layout sets them (#2014).
+    if !on_template {
+        let sizes: Vec<Option<u32>> = std::iter::once(master.title.size)
+            .chain(others.iter().map(|(_, m)| m.title.size))
+            .collect();
+        let above = title_spaces(&deck_slides, &extents, &line_sets, &sizes, |owner| {
+            let block = cx.blocks.get(&owner)?;
+            let leading = leading_of(props, block).unwrap_or(0);
+            Some((Inside::of(props, block, false, 0), leading))
+        });
+        for (made, spaces) in deck_slides.iter_mut().zip(above) {
+            let paragraphs = made.out.title.iter_mut().flat_map(|t| &mut t.paragraphs);
+            for (paragraph, space) in paragraphs.zip(spaces) {
+                paragraph.own_space = space.map(|space| rounded_space(space, scale));
+            }
+        }
+    }
     // The slides whose text PowerPoint's own anchor would not set where
     // layout does on every step: those that place content beside their text
     // on any step, and those whose steps hold different paragraphs. Each
@@ -2172,7 +2201,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             && titled.out.title.as_ref().is_some_and(|title| {
                 matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
             });
-        let title_line = titled.title_text.or(titled.title).filter(|_| title_starts);
+        let title_line = titled.title_owners.first().copied();
+        let title_line = title_line.or(titled.title).filter(|_| title_starts);
+        let title_owners = titled.title_owners.clone();
         let (first_frame, title_frame, fitting, span, text) = (
             first.body_frame,
             titled.title_frame,
@@ -2455,7 +2486,14 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let highest = shapes.into_iter().chain(highest).min();
         // Its lines, the first on layout's baseline.
         let set_title = title_line.and_then(|title| {
-            let (_, top, foot) = measured.title_lines(title, title_size)?;
+            let (page, top, foot) = measured.title_lines(title, title_size)?;
+            // Down to the foot of its last paragraph.
+            let feet = title_owners
+                .iter()
+                .filter_map(|owner| measured.title_lines(*owner, title_size))
+                .filter(|(on, ..)| *on == page)
+                .map(|(.., foot)| foot);
+            let foot = feet.fold(foot, i64::max);
             let (top, foot) = (y(top), y(foot));
             if title_at.is_some() {
                 return Some((top, foot));
@@ -3560,8 +3598,8 @@ struct Draft {
     out: DeckSlide,
     /// The element that is its title, or whose part is.
     title: Option<Location>,
-    /// The block that holds the title's first line, where not itself.
-    title_text: Option<Location>,
+    /// The block each paragraph of the title is the content of.
+    title_owners: Vec<Location>,
     /// The elements in its picture placeholders.
     pictured: Vec<Location>,
     /// The captions that stand under them.
@@ -3612,7 +3650,7 @@ impl Draft {
             .chain(self.areas.iter().flat_map(|part| &part.elsewhere))
             .copied()
             .chain(self.title)
-            .chain(self.title_text)
+            .chain(self.title_owners.iter().copied())
             .chain(self.own_title)
             .chain(self.free.iter().flat_map(Free::measured))
     }
@@ -3963,6 +4001,83 @@ fn natural_spaces(
         out.push((*owner, space));
     }
     out
+}
+
+/// The space PowerPoint keeps above each paragraph of each slide's title, in
+/// EMU, as [`natural_spaces`] has it for body text, on every step of a slide
+/// alike. Titles have PowerPoint's single spacing (D-1960-1), and a template's
+/// part the title size of its slide's master (`sizes`). `inside` says how a
+/// block's text stands in its box, and its leading.
+fn title_spaces(
+    slides: &[Draft],
+    extents: &Extents,
+    line_sets: &HashMap<Location, LineSet>,
+    sizes: &[Option<u32>],
+    inside: impl Fn(Location) -> Option<(Inside, i64)>,
+) -> Vec<Vec<Option<i64>>> {
+    // The blocks of each title on any step.
+    let mut whole: BTreeMap<usize, Vec<Location>> = BTreeMap::new();
+    for made in slides {
+        let of = whole.entry(made.group).or_default();
+        for owner in &made.title_owners {
+            if !of.contains(owner) {
+                of.push(*owner);
+            }
+        }
+    }
+    let mut spaces: HashMap<(usize, Location), i64> = HashMap::new();
+    for made in slides {
+        // Once a slide, and only for a title of several blocks.
+        let Some(owners) = whole.remove(&made.group).filter(|of| of.len() > 1) else {
+            continue;
+        };
+        let size = match made.own_title {
+            Some(_) => None,
+            None => sizes.get(made.out.master).copied().flatten(),
+        };
+        let mut own = Extents::default();
+        let (mut insides, mut leadings) = (HashMap::new(), HashMap::new());
+        let mut sets = HashMap::new();
+        for owner in &owners {
+            if let Some(boxes) = extents.boxes.get(owner) {
+                own.boxes.insert(*owner, boxes.clone());
+            }
+            if let Some(line) = extents.first_lines.get(owner) {
+                own.first_lines.insert(*owner, *line);
+            }
+            if extents.unled.contains(owner) {
+                own.unled.insert(*owner);
+            }
+            if let Some((inside, leading)) = inside(*owner) {
+                insides.insert(*owner, inside);
+                leadings.insert(*owner, leading);
+            }
+            if let Some(set) = line_sets.get(owner) {
+                let mut set = set.clone();
+                set.percent = SINGLE;
+                if let Some(size) = size {
+                    set.first.size = f64::from(size) / 100.0;
+                    set.rest.size = set.first.size;
+                }
+                sets.insert(*owner, set);
+            }
+        }
+        let inner = inner_extents(&own, &insides);
+        for (owner, space) in natural_spaces(&owners, &[], &inner, &leadings, &sets) {
+            spaces.insert((made.group, owner), space);
+        }
+    }
+    slides
+        .iter()
+        .map(|made| {
+            let owners = &made.title_owners;
+            let space = |(i, owner): (usize, &Location)| {
+                let space = spaces.get(&(made.group, *owner)).copied();
+                space.filter(|space| *space > 0 && !owners[..i].contains(owner))
+            };
+            owners.iter().enumerate().map(space).collect()
+        })
+        .collect()
 }
 
 /// A space above a paragraph in hundredths of a point, to a tenth of one.
@@ -7475,6 +7590,9 @@ struct Cx<'a> {
     /// family its runs take: the master's title font, or `None` where a
     /// template's master sets one Folio does not know.
     title_font: Option<Option<String>>,
+    /// While an element is written as the slide's title, how far in from the
+    /// sides of its box each paragraph so far stands, in EMU of layout's page.
+    title_insets: Option<Vec<(i64, i64)>>,
     /// Whether the deck is made on a template, whose fonts Folio does not
     /// know.
     on_template: bool,
@@ -11369,6 +11487,10 @@ impl<'a> Cx<'a> {
             }
         } else if let Some(grouped) = &mut self.grouped {
             grouped.push(owner);
+            if self.title_insets.is_some() {
+                let inset = self.block_insets();
+                self.title_insets.iter_mut().for_each(|i| i.push(inset));
+            }
         }
     }
 
@@ -11399,6 +11521,22 @@ impl<'a> Cx<'a> {
             .map(|b| crate::docx::content_start(self.props, b))
             .fold(Abs::zero(), |a, b| a + b);
         emu((start - own).max(Abs::zero()))
+    }
+
+    /// How far in from the sides of the outermost block being written the text
+    /// of the innermost stands, in EMU, by the padding and borders of the
+    /// blocks between: at its start, but for the indents of a list, which its
+    /// items have of their own.
+    fn block_insets(&self) -> (i64, i64) {
+        let blocks = self.enclosing_blocks.iter().copied();
+        let list = crate::docx::hanging_start(self.props, blocks.clone());
+        let (mut start, mut end) = (Abs::zero(), 0);
+        for block in blocks.filter(|b| b.run_in.is_none()) {
+            start += crate::docx::content_start(self.props, block);
+            let [.., right, _] = Look::of(self.props, block, Rgb(0xff, 0xff, 0xff)).padding;
+            end += right;
+        }
+        (emu((start - list).max(Abs::zero())), end)
     }
 
     /// The columns of a slide's body (SPEC §13.2): those of the column set
