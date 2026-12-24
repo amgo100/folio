@@ -2444,8 +2444,12 @@ fn a_deck_whose_text_mostly_holds_formulas_sets_new_text_as_the_pdf_does() {
 fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
     // PowerPoint takes what it brings the lines closer by off their
     // percentage, which is less of a line the higher that is.
-    let text = "  - An item\n".repeat(16);
-    for leading in ["2pt", "8pt", "14pt"] {
+    let leadings = ["2pt", "8pt", "14pt"].map(|leading| (leading, 16, ""));
+    // The heights of formulas in PowerPoint are not known: such text is
+    // fitted by layout's (#1969).
+    let formulas = (14..22).map(|count| ("8pt", count, " $x$"));
+    for (leading, count, formula) in leadings.into_iter().chain(formulas) {
+        let text = format!("  - An item{formula}\n").repeat(count);
         let world = world(
             &format!("doc {{ leading: {leading}; }}\nslide {{ slide-overflow: shrink; }}\n"),
             &format!("  = Title\n\n{text}"),
@@ -2471,11 +2475,12 @@ fn shrunk_text_whose_lines_are_apart_stays_in_its_box() {
                 })
             })
             .sum();
-        let tall = 16.0 * 13.2 * font * line + spaces;
-        let room = stretch(body)[1] - 7.2;
+        let tall = count as f64 * 13.2 * font * line + spaces;
+        // 5% of it is kept free.
+        let room = 0.95 * (stretch(body)[1] - 7.2);
         assert!(
-            tall <= room && tall > 0.7 * room,
-            "{leading}: {tall} in {room}"
+            tall <= room + 0.5 && tall > 0.7 * room,
+            "{leading} {count}{formula}: {tall} in {room}"
         );
     }
 }

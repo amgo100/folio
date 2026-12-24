@@ -4663,37 +4663,62 @@ impl Measured<'_> {
         }
     }
 
-    /// The share of their height that `texts`, each `lifted` or not, shrink
-    /// to for all of them to be `available` tall: the largest at which their
-    /// words take few enough lines, where those are known, else `ratio`,
-    /// that of the heights.
-    fn shrunk_to(
-        &self,
-        texts: &[(&TextBody, &[Location], bool)],
-        available: i64,
-        ratio: f64,
-        percent: u32,
-    ) -> f64 {
+    /// The share of their height that `texts` shrink to for all of them to be
+    /// `available` tall: the largest at which their words take few enough
+    /// lines, where those are known, else the largest up to `ratio`, that of
+    /// the heights, at which each fits.
+    fn shrunk_to(&self, texts: &[TooTall<'_>], available: i64, ratio: f64, percent: u32) -> f64 {
+        let sinks = |of: &TooTall<'_>, shrunk| match of.lifted {
+            true => self.sinks(of.text, of.owners, shrunk),
+            false => 0,
+        };
         let fits = |ratio: f64| {
             let shrunk = shrinking(ratio, percent);
-            texts.iter().try_fold(true, |fits, (text, owners, lifted)| {
-                let sinks = match lifted {
-                    true => self.sinks(text, owners, shrunk),
-                    false => 0,
-                };
-                let (_, tall) = self.tall(text, owners, (shrunk, percent))?;
-                Some(fits && tall + sinks <= available)
+            texts.iter().try_fold(true, |fits, of| {
+                let (_, tall) = self.tall(of.text, of.owners, (shrunk, percent))?;
+                Some(fits && tall + sinks(of, shrunk) <= available)
             })
         };
-        let steps = (1..=80).rev().map(|step| f64::from(step) / 80.0);
-        for ratio in steps {
+        let steps = || (1..=80).rev().map(|step| f64::from(step) / 80.0);
+        for ratio in steps() {
             match fits(ratio) {
                 Some(true) => return ratio,
                 Some(false) => {}
                 None => break,
             }
         }
-        ratio
+        // PowerPoint's whole sizes may be larger than the scale says, and a
+        // text that starts lower has less room (#1969).
+        let holds = |ratio: f64| {
+            let shrunk = shrinking(ratio, percent);
+            let lines = line_share(shrunk.line_reduction, percent);
+            texts.iter().all(|of| {
+                let kept = of.kept();
+                let share = self.shrunk_share(of.owners, shrunk) * lines;
+                let tall = ((of.needed - kept) as f64 * share).floor() as i64 + kept;
+                tall + sinks(of, shrunk) <= available
+            })
+        };
+        let smaller = steps().filter(|at| *at < ratio);
+        let mut steps = std::iter::once(ratio).chain(smaller);
+        steps.find(|at| holds(*at)).unwrap_or(ratio)
+    }
+
+    /// The share of its size that PowerPoint sets the text of blocks at where
+    /// it is shrunk ([`LineSet::shrunk_font`]), by how tall each block is.
+    fn shrunk_share(&self, owners: &[Location], shrunk: Shrink) -> f64 {
+        // A block written as several paragraphs counts once.
+        let mut seen = HashSet::new();
+        let blocks = owners.iter().filter(|owner| seen.insert(**owner));
+        let sets = blocks.filter_map(|owner| self.line_sets.get(owner));
+        let (share, tall) = sets.fold((0.0, 0.0), |(share, tall), set| {
+            let height = set.baselines.len() as f64 * set.pitch;
+            (share + height * set.shrunk_font(shrunk), tall + height)
+        });
+        match tall > 0.0 {
+            true => share / tall,
+            false => f64::from(shrunk.font_scale) / 100_000.0,
+        }
     }
 
     /// Where PowerPoint's text of a block starts and ends down layout's
@@ -5730,6 +5755,26 @@ fn measure_in(
     (starts, total)
 }
 
+/// A text that is to shrink to the room it has ([`Measured::shrunk_to`]).
+struct TooTall<'a> {
+    text: &'a TextBody,
+    owners: &'a [Location],
+    /// Whether it starts where layout sets it.
+    lifted: bool,
+    /// How tall it is, in EMU.
+    needed: i64,
+}
+
+impl TooTall<'_> {
+    /// What its paragraphs keep between them for what layout sets there
+    /// (D-1432-1), which does not shrink.
+    fn kept(&self) -> i64 {
+        let spaces = self.text.paragraphs.iter().filter_map(|p| p.space_before);
+        let kept: i64 = spaces.map(|space| i64::from(space) * 127).sum();
+        kept.min(self.needed)
+    }
+}
+
 /// Fits the text of an area, `texts` by step and place among the step's
 /// areas, to its frame (SPEC §11.3): shrunk by one scale on every step, as
 /// a body is, but never split, as its slide's other areas would be too.
@@ -5750,7 +5795,6 @@ fn fit_area(
     let mut keeps = false;
     for &(at, n) in texts {
         let (text, part) = (&steps[at].0.areas[n], &parts[at][n]);
-        let one = [(&text.body, &part.owners[..], text.moved)];
         let exact = exact_lines(&text.body);
         let measured = Measured {
             exact: &exact,
@@ -5760,22 +5804,19 @@ fn fit_area(
         let (_, needed) = measure_in(text.frame, text.moved || there, of, measured);
         let known = measured.tall(&text.body, &part.owners, (WHOLE, percent));
         let needed = needs(known.map(|(_, tall)| tall), needed, text.frame);
-        // What its paragraphs keep between them for what layout sets there
-        // does not shrink.
-        let kept: i64 = text
-            .body
-            .paragraphs
-            .iter()
-            .filter_map(|p| p.space_before)
-            .map(|space| i64::from(space) * 127)
-            .sum::<i64>()
-            .min(needed);
+        let one = TooTall {
+            text: &text.body,
+            owners: &part.owners,
+            lifted: text.moved,
+            needed,
+        };
+        let kept = one.kept();
         let available = room(text.frame, fitting);
         let whole = (text.frame.height - 2 * INSET_Y).max(0);
         if needed > available && !(lines && needed <= whole) {
             keeps |= kept > 0;
             let scale = shrink_scale(available - kept, needed - kept);
-            ratio = ratio.min(measured.shrunk_to(&one, available, scale, percent));
+            ratio = ratio.min(measured.shrunk_to(&[one], available, scale, percent));
         }
     }
     if ratio >= 1.0 {
@@ -5783,7 +5824,9 @@ fn fit_area(
     }
     // An area too full even so keeps no room between its paragraphs, as a
     // body does not ([`fit`]).
-    if keeps && (ratio < MIN_AUTO_SCALE || fitting.overflow == Overflow::Error) {
+    let least = (MIN_AUTO_SCALE * 100_000.0) as u32;
+    let mut shrunk = shrinking(ratio, percent);
+    if keeps && (shrunk.font_scale < least || fitting.overflow == Overflow::Error) {
         for &(at, n) in texts {
             for paragraph in &mut steps[at].0.areas[n].body.paragraphs {
                 drop_room(paragraph);
@@ -5819,7 +5862,7 @@ fn fit_area(
         );
         return;
     }
-    let shrunk = shrinking(ratio.max(MIN_AUTO_SCALE), percent);
+    shrunk.font_scale = shrunk.font_scale.max(least);
     if f64::from(shrunk.font_scale) / 100_000.0 < WARN_SCALE {
         diag::report(
             db,
@@ -5958,14 +6001,16 @@ fn fit(
         .unwrap_or(0)
         .min(most);
     let ratio = shrink_scale(available - kept, most - kept);
-    let texts: Vec<_> = steps
+    let texts: Vec<TooTall<'_>> = steps
         .iter()
-        .filter_map(|(slide, owners, _)| {
-            Some((
-                slide.body.as_ref()?,
-                &owners[..],
-                slide.body_frame.is_some(),
-            ))
+        .enumerate()
+        .filter_map(|(i, (slide, owners, _))| {
+            Some(TooTall {
+                text: slide.body.as_ref()?,
+                owners,
+                lifted: slide.body_frame.is_some(),
+                needed: needed(i),
+            })
         })
         .collect();
     let ratio = measured.shrunk_to(&texts, available, ratio, percent);
