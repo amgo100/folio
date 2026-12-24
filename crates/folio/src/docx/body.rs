@@ -1339,7 +1339,7 @@ impl<'a> Cx<'a> {
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
         let (props, refs) = (self.props, &self.refs);
-        let run = styles::run_format(props, style, refs);
+        let mut run = styles::run_format(props, style, refs);
         // Its lines as high as Folio sets them, or at least so.
         let mut height = styles::line_height(props, style, self.faces);
         let mut alone = None;
@@ -1403,6 +1403,18 @@ impl<'a> Cx<'a> {
         // spacing (D-1763-1). Lines over ruled ones and on a baseline grid
         // are exact.
         let free = self.over.is_empty() && !super::grid::gridded(self);
+        if free && format.shading.flatten().is_some() {
+            let tails = styles::tails(props, style, self.faces);
+            match height.exact() {
+                true => (height, run.position) = height.shaded(tails),
+                // Lines that grow have room for them, in a variant of a
+                // style that raises its text too.
+                false => {
+                    let own = styles::line_height(props, style, self.faces);
+                    run.position = own.shaded(tails).1.map(|_| 0);
+                }
+            }
+        }
         let (lines, extra) = match holds {
             Holds::Text { .. } if free => (styles::Lines::Text(height.multiple()), height.extra()),
             Holds::Formula(reach) if free => {

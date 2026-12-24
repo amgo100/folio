@@ -454,6 +454,28 @@ fn exact_lines_leave_a_frame_as_high() {
     assert_eq!(spaces("2", "2pt"), [0, 4]);
 }
 
+/// Word shades each line of a filled frame over the tails of the line above,
+/// where they reach out of it: such text is raised in its lines by as much.
+/// Text without a fill, and that of lines with room for them, is not.
+#[test]
+fn a_fill_leaves_the_tails_of_tight_lines() {
+    let raised = |height: &str, card: &str| {
+        let style = format!("card {{ padding: 8pt; line-height: {height}; {card} }}\n");
+        let file = word(&style, "Before.\n\n#card[Gypsy\\\nquay]\n");
+        assert!(!file[0].contains("<w:position"), "{}", file[0]);
+        let (_, rest) = file[1].split_once("<w:position w:val=\"")?;
+        rest[..rest.find('"')?].parse::<u32>().ok()
+    };
+    let fill = "background: #eeeeee;";
+    // Tails of about a quarter of 20 pt, of which a fifth of the line holds
+    // 4 pt and 3.6 pt.
+    assert_eq!(raised("1", fill), Some(2));
+    assert_eq!(raised("0.9", fill), Some(3));
+    assert_eq!(raised("1.3", fill), None);
+    assert_eq!(raised("1", "border: 1pt solid #000000;"), None);
+    assert_eq!(raised("auto", fill), None);
+}
+
 /// A fill whose own padding is too small for a side keeps the space of the
 /// paragraphs in it.
 #[test]

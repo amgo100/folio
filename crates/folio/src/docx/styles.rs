@@ -260,6 +260,8 @@ pub(super) struct TextLine {
     /// Whether its lines are that high whatever their font reaches, as a
     /// `line-height` sets them (#2052).
     exact: bool,
+    /// How much its text is raised in it ([`Self::shaded`]).
+    lifted: f64,
     /// As Word sets it at the single spacing of its face, where the
     /// project has the face.
     single: Option<f64>,
@@ -305,6 +307,24 @@ impl TextLine {
     /// page.
     pub(super) fn dropped(self) -> Option<u32> {
         self.exact.then(|| self.half.round().max(0.0) as u32)
+    }
+
+    /// The same line for text that Word shades, whose letters reach `tails`
+    /// below the baseline, and how much higher that text is raised in it, in
+    /// half-points: Word shades each line over the tails of the one before,
+    /// where they reach out of an exact line (measured, #2052).
+    pub(super) fn shaded(self, tails: Abs) -> (Self, Option<i32>) {
+        let below = f64::from(self.height) * (1.0 - EXACT_BASELINE);
+        // Word shows a sixth of a point more (measured).
+        let half_points = ((tails.to_pt() * 20.0 - below) / 10.0 - 0.3).ceil();
+        if !self.exact || half_points < 1.0 {
+            return (self, None);
+        }
+        let lifted = Self {
+            lifted: half_points * 10.0,
+            ..self
+        };
+        (lifted, Some(half_points as i32))
     }
 
     /// Whether its lines are of an exact height.
@@ -396,7 +416,7 @@ impl TextLine {
     /// lines of others.
     pub(super) fn extra(self) -> u32 {
         if self.exact {
-            let lower = f64::from(self.height) * EXACT_BASELINE - self.baseline();
+            let lower = f64::from(self.height) * EXACT_BASELINE - self.lifted - self.baseline();
             return (2.0 * lower).round().max(0.0) as u32;
         }
         match (self.multiple(), self.single) {
@@ -458,6 +478,7 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
             height: twips(line.height()).max(20),
             solid,
             exact: true,
+            lifted: 0.0,
             single: (single.map(|s| twentieths(size) * s)).filter(|s| *s > 0.0),
             ascent: twentieths(line.ascent),
             half: twentieths(line.leading) / 2.0,
@@ -470,6 +491,7 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
         height: twips(ascent + descent + leading).max(20),
         solid,
         exact: false,
+        lifted: 0.0,
         single: (single.map(|s| size.to_pt() * s * 20.0)).filter(|s| *s > 0.0),
         ascent: ascent.to_pt() * 20.0,
         half,
@@ -485,6 +507,13 @@ pub(super) fn font_size(props: &Properties, style: &ComputedStyle) -> Abs {
         Some(Value::Length(size)) => *size,
         _ => Abs::zero(),
     }
+}
+
+/// How far the letters of text in a style reach below its baseline.
+pub(super) fn tails(props: &Properties, style: &ComputedStyle, fonts: &Fonts) -> Abs {
+    let share =
+        crate::office_shapes::text_font(props, style, fonts).map_or(0.25, |font| font.tails());
+    font_size(props, style) * share
 }
 
 /// The space layout keeps between the lines of text in a style.
@@ -803,7 +832,7 @@ pub(super) fn run_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
             &Some(base.caps.unwrap_or(false)),
         ),
         tracking: differs(&mine.tracking, &base.tracking),
-        position: None,
+        position: differs(&mine.position, &base.position),
     }
 }
 
