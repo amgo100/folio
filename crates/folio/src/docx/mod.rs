@@ -91,6 +91,7 @@ use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
 
+use crate::formulas::Formulas;
 use crate::one_column::OneColumn;
 
 use self::styles::{Mask, Styles, ThemeRefs};
@@ -193,6 +194,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         build,
         props,
         collected,
+        formulas: Formulas::new(&collected.maths),
         provenance: Vec::new(),
         warned: HashSet::new(),
         drafts: Vec::new(),
@@ -581,6 +583,8 @@ struct Cx<'a> {
     build: Build<'a>,
     props: &'a folio_core::style::Properties,
     collected: &'a folio_core::text::Collected,
+    /// Its formulas by element instance.
+    formulas: Formulas<'a>,
     /// The source node and instance of each provenance id.
     provenance: Vec<(Span, Location)>,
     warned: HashSet<&'static str>,

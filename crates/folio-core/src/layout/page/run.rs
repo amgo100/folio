@@ -783,6 +783,10 @@ pub(in crate::layout) struct Run<'a> {
     pub(super) unextended: Vec<(usize, Span)>,
     /// A boundary where nothing lies, after a container that broke.
     none: Boundary,
+    /// Whether the first leaf is the mark of a continued footnote, set
+    /// before the innermost block of the leaf after it rather than in it
+    /// ([`Self::prepend`]).
+    pub(super) mark_before: bool,
 }
 
 impl<'a> Run<'a> {
@@ -834,6 +838,7 @@ impl<'a> Run<'a> {
                 .collect(),
             first: false,
             none: Boundary::default(),
+            mark_before: false,
             bleeds: Vec::new(),
             resume: EcoVec::new(),
             inside: (state.start, state.width),
@@ -1627,10 +1632,11 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Starts the leaves read with the line of `mark`, the mark of a
-    /// continued footnote (SPEC §7.8): inside the blocks the first leaf
-    /// starts in, a leading above it, and where this page sets the note's
-    /// first paragraph.
+    /// Puts the mark of a continued footnote before the leaves read, on a
+    /// line of its own (SPEC §7.8). It stands in the blocks the first leaf
+    /// is in, but before a table or a display that goes on or starts
+    /// there: neither holds text of its own, so the mark is outside its
+    /// box and its structure element (D-2001-1).
     pub(in crate::layout) fn prepend(&mut self, mark: &Arc<ParagraphInfo>) {
         let Some(item) = self.leaves.first().map(|first| first.item) else {
             return;
@@ -1649,8 +1655,26 @@ impl<'a> Run<'a> {
         let Some(first) = self.leaves.first_mut() else {
             return;
         };
-        let before = std::mem::take(&mut first.before);
+        let mut before = std::mem::take(&mut first.before);
         first.before.parts.push(Part::Lead(mark.leading));
+        let flow = &self.flow.items[item];
+        // The ruled and blank lines of a block of text are not such a leaf.
+        self.mark_before = !flow.stack.is_empty()
+            && match &flow.leaf {
+                Leaf::Band(_) => true,
+                Leaf::Box(object) => object.display.is_some(),
+                _ => false,
+            };
+        // Where the block starts on this page, it starts after the mark.
+        if self.mark_before
+            && let Some(open) = (before.parts.iter()).rposition(|p| matches!(p, Part::Open(..)))
+        {
+            first
+                .before
+                .parts
+                .extend(before.parts[open..].iter().cloned());
+            before.parts.truncate(open);
+        }
         self.leaves.insert(
             0,
             Placed {

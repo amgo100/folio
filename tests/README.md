@@ -569,6 +569,8 @@ The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`
 | `restyle reference` | `compile` | The preview path after a stylesheet edit: the reference document's body font size changes from 11pt to 12pt. |
 | `compile_variants one`, `three` | `compile` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
 | `compile_paper exam_and_markscheme` | `compile` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
+| `export_docx markscheme` | `compile` | The first Word export of the generated mark scheme, in a world that has compiled its PDF: headings, tables whose cells hold formulas, render templates and answer space (#1999). |
+| `export_pptx lesson` | `compile` | The first PowerPoint export of the acceptance lesson's variant `native`, in a world that has compiled its PDF: steps, animations, live regions, and drawings and plots as shapes. In `slides`, whose drawings are pictures, drawing and compressing the pictures' PNG fallbacks is about 70% of the count and would hide the writer's own (#1999). |
 | `parse reference` | `compile` | Parsing the reference document's markup. |
 | `animate_frame lesson` | `live` | A frame of the acceptance lesson's animated slide while its animations run (SPEC §10.3): the projectile and the growing velocity graph called at a time no frame used before, redrawn on the step's page, the page's display list encoded (`folio_testkit::live_budget`). The setup compiles the lesson for the live target and draws one frame. |
 | `region_frame lesson` | `live` | The acceptance lesson's live region at a slider value not rendered before (SPEC §10.6): its sub-pipeline, its box composed into the page, the page's display list encoded. The setup compiles the lesson, warms the region's sub-pipeline and renders one value. |
@@ -731,39 +733,44 @@ edit after a pause takes 10–15 ms longer than the same edit back to back,
 with the same instruction count: the machine's caches or clock go cold
 while it idles. Its figures carry that.
 
-For #165, 23 December 2026, on the same machine (`d3dfb584` with the
-scenarios of #165): every row of SPEC §14.1. Runs 1 and 2 are full runs
-back to back, run 3 the new scenarios alone; the structural edits and the
-peak memory were run alone, apart from these. The 95th percentiles:
+For #165, 24 December 2026, in a container of 4 cores: every row of SPEC
+§14.1. Runs 1 and 2 are M8's second profiling pass at `96df90cc`, one full
+run of the pass each, with nothing else running. The two exports are those
+of #1999 instead, 15 iterations a run, and the keystroke in Studio is from
+23 December (`d3dfb584`). The 95th percentiles:
 
-| Row of §14.1 | Measured by | Run 1 / 2 / 3 | Target | Limit | Status |
+| Row of §14.1 | Measured by | Run 1 / 2 | Target | Limit | Status |
 | --- | --- | --- | --- | --- | --- |
-| Typing, the core's display list | `typing-fast` | 2.3 / 2.0 ms | 5 ms | 10 ms | met |
+| Typing, the core's display list | `typing-fast` | 1.3 / 1.5 ms | 5 ms | 10 ms | met |
 | Typing, keystroke to the painted page | Studio's smoke test, three runs | 24.6 / 26.2 / 24.2 ms | 33 ms | 50 ms | met |
-| Structural edit, a question in the exam | `structural-question` | 40.1 / 48.1 / 54.5 ms | 50 ms | 120 ms | at the target: over it in run 3 |
-| Structural edit, a figure in 100 pages | `structural-figure` | **6,073 / 6,939 / 6,198 ms** | 50 ms | 120 ms | **over the limit** |
-| Edit in a paragraph, preview repaint | `watch-paint` | 43.9 / 40.7 ms | 30 ms | 80 ms | over the target |
-| Reflowing edit, first visible page | `reflow-first` | 74.7 / 72.5 / 55.1 ms | 150 ms | 600 ms | met |
-| Re-balance of one column set | `rebalance` | 2.4 / 2.3 / 1.6 ms | 2 ms | 10 ms | at the target: 1.5 to 2.0 ms when run alone |
+| Structural edit, a question in the exam | `structural-question` | 26 / 21 ms | 50 ms | 120 ms | met |
+| Structural edit, a figure in 100 pages | `structural-figure` | 110 / 79 ms | 50 ms | 120 ms | over the target |
+| Edit in a paragraph, preview repaint | `watch-paint` | 31 / 29 ms | 30 ms | 80 ms | at the target |
+| Reflowing edit, first visible page | `reflow-first` | 70 / 62 ms | 150 ms | 600 ms | met |
+| Re-balance of one column set | `rebalance` | 2.8 / 2.6 ms | 2 ms | 10 ms | over the target |
 | Live: next step | `live-step` | 0.1 / 0.1 ms | 16.7 ms | 33.3 ms | met, in process |
-| Live: continuous animation, a frame | `live-animate` | 1.4 / 1.5 ms | 16.7 ms | 33.3 ms | met, in process |
-| Live: slider | `live-slider` | 5.8 / 7.5 ms | 16.7 ms | 50 ms | met |
-| Cold full compile | `cold-full` | 513 / 480 / 468 ms | 1,500 ms | 4,000 ms | met |
-| Warm full compile | `reference-full` | 410.8 / 427.7 ms | 400 ms | 1,000 ms | over the target |
-| Stylesheet edit | `stylesheet-edit` | 308.7 / 275.0 ms | 400 ms | 1,000 ms | met |
-| Word export, 100 pages | `docx-export` | 223.2 / 216.0 / 203.5 ms | 150 ms | 500 ms | over the target |
-| PowerPoint export, 40 slides | `pptx-export` | 376 / 413 / 410 ms, after #1907 | 150 ms | 500 ms | over the target |
-| Three variants against three apart | `variants-three` | 1.18× / 1.09× | 1.2× | 2× one variant | met |
-| Peak memory, an editing session | `memory` | **1,675 / 1,675 MB** | 300 MB | 600 MB | **over the limit** |
+| Live: continuous animation, a frame | `live-animate` | 1.8 / 1.9 ms | 16.7 ms | 33.3 ms | met, in process |
+| Live: slider | `live-slider` | 5.9 / 5.4 ms | 16.7 ms | 50 ms | met |
+| Cold full compile | `cold-full` | 388 / 335 ms | 1,500 ms | 4,000 ms | met |
+| Warm full compile | `reference-full` | 288 / 279 ms | 400 ms | 1,000 ms | met |
+| Stylesheet edit | `stylesheet-edit` | 259 / 207 ms | 400 ms | 1,000 ms | met |
+| Word export, 100 pages | `docx-export` | 145 / 145 / 162 ms | 150 ms | 500 ms | at the target: over it in run 3 |
+| PowerPoint export, 40 slides | `pptx-export` | 344 / 358 / 349 ms | 150 ms | 500 ms | over the target |
+| Three variants against three apart | `variants-three` | 0.98× / 1.02× | 1.2× | 2× one variant | met |
+| Peak memory, an editing session | `memory` | 231 / 232 MB | 300 MB | 600 MB | met |
 
 Medians of one scenario differed by up to 40% between runs, and a 95th
-percentile by up to half (`rebalance`); peak memory did not differ. The
-session holds 110 MB once the reference document is compiled, 1,080 MB
-once it is laid out for the editor and 1,630 MB once it is laid out again
-with the pages before still held: the caret map of 100 pages, whose JSON
-is 41 MB as text and far more as the tree the core keeps, is most of the
-memory and of the time of `structural-figure` (#1906). The PowerPoint
-export, 1,055 to 1,210 ms before #1907, was measured again after it.
+percentile by up to half (`rebalance`); peak memory did not differ. Before
+#1906 and #1907 the figure moved in 100 pages took 6 to 7 s, the PowerPoint
+export about 1.1 s and the editing session 1,675 MB, all over their limits.
+
+#1999 measured both exports before and after it on the same main
+(`4f4c05b1`), in turn, three runs each. Word: medians 172, 167 and 169 ms
+before, 137, 138 and 135 ms after; 95th percentiles 176, 172 and 175 ms
+before. PowerPoint did not move (medians 305, 300 and 300 ms before, 303,
+301 and 292 ms after): what is left there is mostly the builds of live
+regions' samples, their overflow check and the sampled animations, which
+run one after another.
 
 With #1906 (23 December 2026, in another container), an
 editor's caret maps are made for the pages it shows alone. Three runs of 20

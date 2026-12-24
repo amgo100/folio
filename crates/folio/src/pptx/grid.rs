@@ -926,8 +926,7 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
-        let math = |m: &folio_core::text::TextMath| m.display && m.location == block.location;
-        if own && self.collected.maths.iter().any(math) {
+        if own && self.formulas.display(block.location).is_some() {
             return name(block);
         }
         block.children.iter().find_map(|child| match child {

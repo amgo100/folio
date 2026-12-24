@@ -56,6 +56,13 @@
 //! project laid out again after a word is added to the last segment of
 //! its two-column set.
 //!
+//! `export_docx` and `export_pptx` count the first Office export of a
+//! project that is open, its PDF compiled (SPEC §14.1): the generated mark
+//! scheme to Word, whose tables hold formulas, and the acceptance lesson
+//! to PowerPoint, its drawings as shapes (#1999). `folio-wall`'s
+//! `docx-export` and `pptx-export` time the reference document and the
+//! 40-slide deck.
+//!
 //! `type_keystroke` counts a keystroke through the typing fast path (SPEC
 //! §12.4, #147): a letter typed into the reference document's edited
 //! paragraph, set again on its page and encoded as a display list before
@@ -103,7 +110,7 @@ use folio::{BuildMode, Name, Target, World};
 use folio_syntax::{FileId, Source};
 use folio_testkit::composed::{self, Change, Composed};
 use folio_testkit::corpus::{self, Project};
-use folio_testkit::live_budget::{AnimationFrames, RegionFrames};
+use folio_testkit::live_budget::{self, AnimationFrames, RegionFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
@@ -410,6 +417,53 @@ fn compile_paper((project, variants): (Project, &[&str])) -> (usize, World) {
     (black_box(size), world)
 }
 
+/// A world that has compiled a project's PDF build of `variant`, for an
+/// Office export of it.
+fn open((project, variant): (Project, &str)) -> (World, Name) {
+    let world = project.world(BuildMode::Build);
+    let variant = Name::new(variant).expect("a name");
+    folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+    (world, variant)
+}
+
+/// The generated mark scheme, open.
+fn open_markscheme() -> (World, Name) {
+    open((
+        refdoc::generate_paper(refdoc::PAPER_QUESTIONS),
+        "markscheme",
+    ))
+}
+
+/// The acceptance lesson with its drawings as editable shapes, open.
+fn open_lesson() -> (World, Name) {
+    open((live_budget::lesson(), "native"))
+}
+
+// Exports the generated mark scheme to Word for the first time, in a world
+// that has compiled its PDF: headings, tables whose cells hold formulas,
+// render templates and answer space.
+#[library_benchmark]
+#[bench::markscheme(setup = open_markscheme, teardown = drop_world)]
+fn export_docx((world, variant): (World, Name)) -> (usize, World) {
+    let compiled = folio::compile(&world, Target::Docx, Some(&variant)).expect("not cancelled");
+    let output = compiled.output.expect("the build has no errors");
+    (black_box(output.len()), world)
+}
+
+// Exports the acceptance lesson to PowerPoint for the first time, in a
+// world that has compiled its PDF: slides with steps, animations, live
+// regions, drawings and plots. Its variant `native` writes the drawings as
+// shapes: of `slides`, whose drawings are pictures, seven tenths of the
+// count is drawing and compressing their PNG fallbacks, beside which a
+// change of the writer's own would not show.
+#[library_benchmark]
+#[bench::lesson(setup = open_lesson, teardown = drop_world)]
+fn export_pptx((world, variant): (World, Name)) -> (usize, World) {
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).expect("not cancelled");
+    let output = compiled.output.expect("the build has no errors");
+    (black_box(output.len()), world)
+}
+
 /// The reference document's markup.
 fn reference_markup() -> String {
     refdoc::generate(&Spec::REFERENCE).sources["main.fol"].clone()
@@ -569,6 +623,8 @@ library_benchmark_group!(
         rebalance,
         compile_variants,
         compile_paper,
+        export_docx,
+        export_pptx,
         recompose,
         parse,
         type_keystroke,

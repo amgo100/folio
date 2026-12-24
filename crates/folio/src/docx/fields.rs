@@ -512,12 +512,7 @@ fn bookmarks(
             continue;
         }
         // A display equation's is placed with it ([`display`]).
-        if cx
-            .collected
-            .maths
-            .iter()
-            .any(|m| m.display && m.location == location)
-        {
+        if cx.formulas.display(location).is_some() {
             continue;
         }
         // Its label's, and around it those the entries of outlines and
@@ -857,11 +852,9 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             match piece {
                 TitlePiece::Text(text) => title.push(run(text)),
                 TitlePiece::Formula { math, reading } => {
-                    let formula = cx
-                        .collected
-                        .maths
-                        .iter()
-                        .find(|m| m.span == math.span && m.location == block.location)
+                    let formula = (cx.formulas.at(block.location))
+                        .map(|(_, m)| m)
+                        .find(|m| m.span == math.span)
                         .filter(|m| folio_ooxml::omml::fits(&m.formula));
                     title.push(match formula {
                         Some(m) => Item::Inline(Inline::Math(

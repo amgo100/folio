@@ -11,9 +11,9 @@ A second paragraph follows, and a list:
 $ v = f lambda $
 
 #grid(column-tracks: (1fr, 2fr))[
-| Radio | Broadcasts and radar |
-| Microwaves | Ovens and mobile phones |
-| Infrared | Remote controls and heaters |
+| Radio      | Broadcasts and radar        |
+| Microwaves | Ovens and mobile phones     |
+| Infrared   | Remote controls and heaters |
 ]
 
 In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength. The speed is the product of the two. Electromagnetic waves are transverse and need no medium. Sound is longitudinal, and travels faster in solids than in gases. Diffraction is greatest where the gap is about as wide as the wavelength. The note ends here.]
@@ -28,4 +28,28 @@ In a transverse wave the oscillations are perpendicular to the direction of trav
 #section(class: "wide")[= On a landscape page again
 
 In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two. In a transverse wave the oscillations are perpendicular to the direction of travel. In a longitudinal wave they are parallel to it. The wavelength is the distance between two neighbouring points in phase. The frequency is the number of oscillations each second. The speed is the product of the two.
+
+The parts of the spectrum are listed in a note.#footnote[The table runs onto the next page.
+
+#grid(column-tracks: (1fr, 2fr))[
+| Radio         | Broadcasts, radar and the signals of distant galaxies |
+| Microwaves    | Ovens, mobile phones and satellites                   |
+| Infrared      | Remote controls, heaters and thermal cameras          |
+| Visible light | Sight, photography and optical fibres                 |
+| Ultraviolet   | Sterilisation, security marks and sunburn             |
+| X-rays        | Pictures of bones and airport security                |
+| Gamma rays    | Radiotherapy and the sterilisation of instruments     |
+]
+
+The speed is the same for all of them.
+
+$ c = f lambda $
+
+$ E = h f $
+
+$ E = frac(h c, lambda) $
+
+$ p = frac(h, lambda) $
+
+The note ends here.]
 ]
