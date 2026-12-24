@@ -367,6 +367,20 @@ fn the_room_of_a_larger_marker_is_in_the_spaces() {
     };
     let (was, is) = (word(&plain), word(&large));
     assert!(is.0 > was.0 && is.1 > was.1, "{was:?} {is:?}");
+    // The first item stands on the page as the others do.
+    let first = |w: &World| {
+        let xml = part(w, Target::Docx, "word/document.xml");
+        let id = xml.split("w:pStyle w:val=\"").nth(1);
+        let id = id.map_or("Normal", |id| id.split('"').next().unwrap());
+        let styles = part(w, Target::Docx, "word/styles.xml");
+        let style = styles
+            .split(&format!("w:styleId=\"{id}\""))
+            .nth(1)
+            .unwrap()
+            .to_owned();
+        spaces(style.split("</w:style>").next().unwrap(), "w:before=\"")
+    };
+    assert!(first(&large)[0] as f64 / 20.0 > more / 2.0);
     // Colour alone moves nothing.
     let blue = world(main, "marker { color: #0000fe; }");
     assert_eq!(word(&blue), was);

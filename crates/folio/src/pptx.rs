@@ -1630,7 +1630,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 input.objects = laid.maths.metrics(&paragraph.objects);
                 // The marker that PowerPoint sets as a bullet or a number is
                 // not on its line, but in the room beside the line.
-                let marker = cx.markers.get(owner).map_or(0, |m| m.len());
+                let starts =
+                    |m: &&EcoString| paragraph.shaped.paragraph.text.starts_with(m.as_str());
+                let marker = cx.markers.get(owner).filter(starts).map_or(0, |m| m.len());
                 let led = |range: &std::ops::Range<usize>| range.end <= marker;
                 let more = without_marker(&mut lines, &paragraph.shaped, &input, led);
                 let lines = &*lines;
@@ -1640,14 +1642,23 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let segments = paragraph.segments.iter().zip(&input.segments);
                 let texts: Vec<_> = ranges
                     .zip(segments)
-                    .filter(|(t, (_, m))| m.shift == Abs::zero() && !led(&t.range))
+                    .filter(|(_, (_, m))| m.shift == Abs::zero())
                     .filter_map(|(t, (s, m))| {
                         let drop = *drops.borrow_mut().entry(s.face?).or_insert_with(|| {
                             let font = cx.render.fonts.faces().get(s.face?)?.font()?;
                             let spacing = font.office_spacing();
                             (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
                         });
-                        Some((&t.range, TextLine::of(m.size, m.ascent, m.descent, drop)))
+                        // A marker beside the line is as large as the text there.
+                        let share = match led(&t.range) && m.size > size {
+                            true => size.to_pt() / m.size.to_pt(),
+                            false => 1.0,
+                        };
+                        let (ascent, descent) = (m.ascent * share, m.descent * share);
+                        Some((
+                            &t.range,
+                            TextLine::of(m.size * share, ascent, descent, drop),
+                        ))
                     })
                     .collect();
                 let texts = || texts.iter().copied();

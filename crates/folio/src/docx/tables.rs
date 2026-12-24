@@ -2544,8 +2544,14 @@ pub(super) fn keep_trailer(cx: &mut Cx<'_>, from: usize, end: usize) {
             _ => None,
         })
     };
+    let floats = &cx.render.floats.list;
+    // In the flow, not in a note's or a float's box.
+    let flows = |i: &usize| !cx.notes.holds(*i) && !floats.iter().any(|f| f.drafts.contains(i));
+    let Some(end) = (from..end).rev().find(flows).map(|last| last + 1) else {
+        return;
+    };
     // The outermost table that ends them.
-    let last = (from..end).find_map(|i| {
+    let last = (from..end).filter(flows).find_map(|i| {
         let index = table(cx, i)?;
         (cx.tables.drafts.get(index)?.as_ref()?.end >= end).then_some(index)
     });
@@ -2558,10 +2564,7 @@ pub(super) fn keep_trailer(cx: &mut Cx<'_>, from: usize, end: usize) {
         }
         return;
     }
-    let paragraph = (from..end).rev().find(|i| !cx.notes.holds(*i));
-    if let Some(i) = paragraph {
-        cx.drafts[i].format.keep_next = Some(true);
-    }
+    cx.drafts[end - 1].format.keep_next = Some(true);
 }
 
 /// Writes an element shown with a render template of a header and a body

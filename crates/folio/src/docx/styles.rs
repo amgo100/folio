@@ -347,18 +347,24 @@ impl TextLine {
 
     /// How much more room Folio's line than Word's has above and below its
     /// text for a `marker` of larger text that starts it (SPEC §4.5), in
-    /// twentieths of a point: Word's line, at least as high as Folio's of
-    /// the text alone, has some above the text already, and takes none below
-    /// it for a label.
-    pub(super) fn marker_room(self, marker: Self) -> (u32, u32) {
+    /// twentieths of a point. Word's line, at least as high as Folio's of
+    /// the text alone, has some of it above the text already. It takes room
+    /// below its baseline for a marker that is text in it, and none for the
+    /// `label` of a list (measured, #2050).
+    pub(super) fn marker_room(self, marker: Self, label: bool) -> (u32, u32) {
         let below = |line: Self| f64::from(line.height) - line.ascent - 2.0 * line.half;
         let single = |line: Self| line.single.unwrap_or(0.0) - line.descent;
-        let least = f64::from(self.height) - self.descent;
-        let word = (single(marker) - single(self).max(least)).max(0.0);
+        let height = f64::from(self.height);
+        let deeper = match label {
+            true => 0.0,
+            false => (marker.descent - self.descent).max(0.0),
+        };
+        let plain = (height - self.descent).max(single(self));
+        let word = (height - self.descent - deeper).max(single(self).max(single(marker)));
         let more = |by: f64| by.max(0.0).round() as u32;
         (
-            more(marker.ascent - self.ascent - word),
-            more(below(marker) - below(self)),
+            more(marker.ascent - self.ascent - (word - plain)),
+            more(below(marker) - below(self) - deeper),
         )
     }
 
@@ -1968,7 +1974,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     above_formulas(paragraphs, signatures, &neighbours);
     first_formulas(paragraphs, signatures, &neighbours, &starts);
     note_formulas(paragraphs, signatures);
-    larger_markers(paragraphs, signatures, &neighbours, &starts);
+    larger_markers(paragraphs, signatures, &neighbours);
     Frames {
         edges,
         held,
@@ -2584,19 +2590,34 @@ fn first_formulas(
 /// Adds the room that Folio's lines have for a marker larger than its text,
 /// and Word's have not, to the spaces around its paragraph (D-2050-1): on top
 /// of the larger of the two between it and what is beside it, which is the
-/// one Word takes.
+/// one Word takes. A frame ends inside those spaces, so one that starts or
+/// ends with such a paragraph leaves the room out there.
 fn larger_markers(
     paragraphs: &[ParagraphUse],
     signatures: &mut [Signature],
     neighbours: &[(usize, usize)],
-    starts: &[bool],
 ) {
-    let room = |i: usize| match &paragraphs[i].flow {
-        Some(flow) if !paragraphs[i].table && !paragraphs[i].exact => flow.marker,
-        _ => (0, 0),
-    };
     let above: HashMap<usize, usize> = neighbours.iter().map(|&(at, i)| (i, at)).collect();
     let below: HashMap<usize, usize> = neighbours.iter().copied().collect();
+    let frame = |at: usize| {
+        let frame = paragraphs[at].flow.as_ref()?.frame.as_ref()?;
+        Some((frame.location, frame.block))
+    };
+    // Whether the space on the side of what is `beside` paragraph `i` is
+    // inside its frame, if it has one.
+    let inside = |i: usize, beside: Option<&usize>| {
+        frame(i).is_none() || beside.is_some_and(|&at| frame(at) == frame(i))
+    };
+    let room = |i: usize| match &paragraphs[i].flow {
+        Some(flow) if !paragraphs[i].table && !paragraphs[i].exact => {
+            let (over, under) = flow.marker;
+            (
+                if inside(i, above.get(&i)) { over } else { 0 },
+                if inside(i, below.get(&i)) { under } else { 0 },
+            )
+        }
+        _ => (0, 0),
+    };
     let after = |signatures: &[Signature], i: usize| match paragraphs[i].table {
         true => 0,
         false => signatures[i].paragraph.space_after.unwrap_or(0),
@@ -2607,8 +2628,7 @@ fn larger_markers(
     };
     for i in 0..paragraphs.len() {
         let (over, under) = room(i);
-        // Nothing stands above it at the top of a page that a break starts.
-        if over > 0 && !starts[i] {
+        if over > 0 {
             let held = above.get(&i).map_or(0, |&at| after(signatures, at));
             let own = before(signatures, i).max(held);
             signatures[i].paragraph.space_before = Some(own + over);

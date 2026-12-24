@@ -258,6 +258,7 @@ fn a_total_is_a_paragraph_in_word_and_powerpoint() {
 #[test]
 fn word_keeps_the_last_line_with_the_total() {
     let sheet = QUESTION.replace("field(total) \" marks", "\"3 marks");
+    let sheet = format!("{sheet}.top {{ placement: top; }}\n");
     let kept = "<w:keepNext/>";
     for (body, first, last) in [
         (
@@ -267,6 +268,12 @@ fn word_keeps_the_last_line_with_the_total() {
         ),
         ("#grid[\n| One | Two |\n| Three | Four |\n]", "One", "Three"),
         ("Ball.\n\n$ x = 1 $", "Ball.", "<m:oMathPara "),
+        // A float is not in the text.
+        (
+            "Ball.\n\nThen.\n\n#figure(class: \"top\", caption: [Path])[Drawn.]",
+            "Ball.",
+            "Then.",
+        ),
     ] {
         let w = world(&format!("#exam.question[\n{body}\n]\n"), &sheet);
         let compiled = folio::compile(&w, Target::Docx, None).unwrap();
