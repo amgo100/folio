@@ -634,10 +634,13 @@ fn slides_on_several_masters() {
         second.contains(r#"<p:titleStyle><a:lvl1pPr algn="ctr""#),
         "{second}"
     );
-    let own = r#"<a:lstStyle><a:lvl1pPr algn="r"><a:defRPr b="1"/></a:lvl1pPr></a:lstStyle>"#;
+    // On every level, as the master's, for a nested list in a title.
+    let level = |n| format!(r#"<a:lvl{n}pPr algn="r"><a:defRPr b="1"/></a:lvl{n}pPr>"#);
+    let levels: String = (1..=9).map(level).collect();
+    let own = format!("<a:lstStyle>{levels}</a:lstStyle>");
     let styled = |(name, data): &&(String, Vec<u8>)| {
         name.starts_with("ppt/slideLayouts/slideLayout")
-            && String::from_utf8_lossy(data).contains(own)
+            && String::from_utf8_lossy(data).contains(&own)
     };
     let styled: Vec<_> = entries.iter().filter(styled).map(|(n, _)| n).collect();
     let copy = format!("ppt/slideLayouts/slideLayout{}.xml", layouts + 1);

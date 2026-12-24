@@ -4233,9 +4233,13 @@ fn write_placeholder_shape(
                         .map(|align| ("algn", align.attr()))
                         .collect();
                     w.start("a:lstStyle", &[]);
-                    w.start("a:lvl1pPr", &align);
-                    write_run_props(w, "a:defRPr", None, &title.style);
-                    w.end("a:lvl1pPr");
+                    // A nested list in a title has paragraphs of deeper levels.
+                    for level in 1..=LEVELS {
+                        let name = format!("a:lvl{level}pPr");
+                        w.start(&name, &align);
+                        write_run_props(w, "a:defRPr", None, &title.style);
+                        w.end(&name);
+                    }
                     w.end("a:lstStyle");
                 }
                 None => w.empty("a:lstStyle", &[]),

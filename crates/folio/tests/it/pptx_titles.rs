@@ -175,10 +175,13 @@ fn a_layout_holds_what_its_own_titles_have_beyond_the_masters() {
     assert!(master_title(&parts, 1).contains(r#"sz="3200" b="1""#));
     assert_eq!(layout_title(&parts, 1), "");
     // A colour of the theme's as its slot.
-    assert_eq!(
-        layout_title(&parts, 2),
-        r#"<a:lvl1pPr algn="ctr"><a:defRPr sz="4800"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:defRPr></a:lvl1pPr>"#
-    );
+    let level = |n| {
+        format!(
+            r#"<a:lvl{n}pPr algn="ctr"><a:defRPr sz="4800"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:defRPr></a:lvl{n}pPr>"#
+        )
+    };
+    let levels: String = (1..=9).map(level).collect();
+    assert_eq!(layout_title(&parts, 2), levels);
     assert_eq!(title(&parts, 1), plain("Cover"));
     // One in a text box, which takes nothing from the master, says it all.
     let bare = part(&parts, "ppt/slides/slide4.xml");
