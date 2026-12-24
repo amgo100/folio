@@ -1071,3 +1071,34 @@ fn the_line_above_footnotes_reads_lines_only_the_document_says() {
     let line = separator(&parts);
     assert_eq!(room(line), 80, "{line}");
 }
+
+/// A display formula in a footnote has the size of the note's text in Word
+/// too, not that of its mark (D-1994-1).
+#[test]
+fn a_display_in_a_footnote_has_the_size_of_its_text() {
+    let world = world(
+        "doc { font-size: 10pt; }\n",
+        "Text.#footnote[Note $a$.\n\n$ b = c $]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // Both paragraphs are in the one style of the notes' text, whose size
+    // the formulas take.
+    let xml = part(&parts, "word/footnotes.xml");
+    assert_eq!(
+        xml.matches("<w:pStyle w:val=\"FootnoteText\"/>").count(),
+        2,
+        "{xml}"
+    );
+    let runs: Vec<&str> = xml
+        .split("<m:r>")
+        .skip(1)
+        .map(|run| &run[..run.find("</m:r>").unwrap()])
+        .collect();
+    assert_eq!(runs.len(), 4, "{xml}");
+    assert!(runs.iter().all(|run| !run.contains("<w:sz ")), "{xml}");
+    let styles = part(&parts, "word/styles.xml");
+    let style = &styles[styles.find("w:styleId=\"FootnoteText\"").unwrap()..];
+    let style = &style[..style.find("</w:style>").unwrap()];
+    assert!(style.contains("<w:sz w:val=\"16\"/>"), "{style}");
+}
