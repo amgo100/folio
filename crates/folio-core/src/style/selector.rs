@@ -82,12 +82,24 @@ pub struct Position {
     pub last: bool,
     /// Its position from 1: `:nth(n)`.
     pub index: u32,
-    /// Its column in a table, from 1: `:nth-col(n)`.
-    pub column: u32,
+    /// Its place in a table: `:nth-col(n)`, `:nth-row(n)`, `:header`.
+    pub cell: CellPlace,
     /// Whether it is a left-hand page: `page:left` (SPEC §7.1).
     pub left: bool,
     /// Whether it is a right-hand page: `page:right`.
     pub right: bool,
+}
+
+/// Where a block of a grid starts, as far as rules test it. A node that has
+/// no place, outside a table or not placed by layout, has 0 and `None`.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct CellPlace {
+    /// Its column, from 1: `:nth-col(n)`.
+    pub column: u32,
+    /// Its row, from 1, header rows counted: `:nth-row(n)`.
+    pub row: u32,
+    /// Whether that is a header row: `:header`.
+    pub header: Option<bool>,
 }
 
 /// What matching sees of a node (see the module documentation).
@@ -117,6 +129,10 @@ pub struct Need {
     pub index: bool,
     /// `:nth-col(n)`.
     pub column: bool,
+    /// `:nth-row(n)`.
+    pub row: bool,
+    /// `:header`.
+    pub header: bool,
     /// How many previous siblings `+` chains look at.
     pub prev: usize,
     /// `:has(..)`.
@@ -127,7 +143,21 @@ impl Need {
     /// Whether any rule depends on siblings here: an insertion then
     /// changes the views of the siblings of the inserted node (SPEC §5.1).
     pub fn has_sibling_dependencies(&self) -> bool {
-        self.last || self.index || self.column || self.prev > 0 || self.first
+        self.last || self.index || self.cell() || self.prev > 0 || self.first
+    }
+
+    /// Whether any rule tests a node's place in a table here.
+    fn cell(&self) -> bool {
+        self.column || self.row || self.header
+    }
+
+    /// The parts of a place in a table this need keeps.
+    pub fn place(&self, full: CellPlace) -> CellPlace {
+        CellPlace {
+            column: if self.column { full.column } else { 0 },
+            row: if self.row { full.row } else { 0 },
+            header: full.header.filter(|_| self.header),
+        }
     }
 
     fn union(self, other: Self) -> Self {
@@ -136,6 +166,8 @@ impl Need {
             last: self.last || other.last,
             index: self.index || other.index,
             column: self.column || other.column,
+            row: self.row || other.row,
+            header: self.header || other.header,
             prev: self.prev.max(other.prev),
             children: self.children || other.children,
         }
@@ -147,7 +179,7 @@ impl Need {
             first: self.first && full.first,
             last: self.last && full.last,
             index: if self.index { full.index } else { 0 },
-            column: if self.column { full.column } else { 0 },
+            cell: self.place(full.cell),
             // Elements are on no side.
             left: false,
             right: false,
@@ -207,12 +239,12 @@ impl NameNeeds {
 }
 
 impl Needs {
-    /// Whether any rule tests a node's column (`:nth-col(n)`), so that
-    /// the columns of grids' blocks need finding.
-    pub fn any_column(&self) -> bool {
+    /// Whether any rule tests a node's place in a table (`:nth-col(n)`,
+    /// `:nth-row(n)`, `:header`), so that grids' blocks need placing.
+    pub fn any_cell(&self) -> bool {
         std::iter::once(&self.any)
             .chain(self.named.values())
-            .any(|needs| needs.subject.column || needs.context.column)
+            .any(|needs| needs.subject.cell() || needs.context.cell())
     }
 
     /// What the rules need to see of a node of a name.
@@ -627,6 +659,10 @@ pub enum Pseudo {
     Nth(u32),
     /// `:nth-col(n)`, from 1.
     NthCol(u32),
+    /// `:nth-row(n)`, from 1.
+    NthRow(u32),
+    /// `:header`: in a table's header rows.
+    Header,
     /// `:has(child)`: a direct child matches the compound, whose only
     /// pseudo-classes are `:not` of compounds without any.
     Has(Box<Compound>),
@@ -648,6 +684,8 @@ impl Compound {
                 Pseudo::Last => need.last = true,
                 Pseudo::Nth(_) => need.index = true,
                 Pseudo::NthCol(_) => need.column = true,
+                Pseudo::NthRow(_) => need.row = true,
+                Pseudo::Header => need.header = true,
                 Pseudo::Has(_) => need.children = true,
                 // What `:not` tests, the node sees as if tested itself.
                 Pseudo::Not(inner) => need = need.union(inner.need()),
@@ -739,7 +777,12 @@ impl Compound {
                 }
                 Pseudo::First | Pseudo::Left | Pseudo::Right => true,
                 // The same of every page.
-                Pseudo::Last | Pseudo::Nth(_) | Pseudo::NthCol(_) | Pseudo::Has(_) => false,
+                Pseudo::Last
+                | Pseudo::Nth(_)
+                | Pseudo::NthCol(_)
+                | Pseudo::NthRow(_)
+                | Pseudo::Header
+                | Pseudo::Has(_) => false,
             })
     }
 
@@ -748,18 +791,22 @@ impl Compound {
         self.matches_placed(view, false)
     }
 
-    /// [`matches`](Self::matches), where a node without a column passes
-    /// `:nth-col(n)` if `unplaced`. The compound of a `:not` is tested so:
+    /// [`matches`](Self::matches), where a node without a place in a
+    /// table passes `:nth-col(n)`, `:nth-row(n)` and `:header` if
+    /// `unplaced`. The compound of a `:not` is tested so:
     /// `:not(:nth-col(2))` matches what is in another column, and neither
     /// a node outside a table nor a cell that layout has not placed, whose
-    /// `display` decides whether it takes a column at all (D-1342-1).
+    /// `display` decides whether it takes a place at all (D-1342-1).
     fn matches_placed(&self, view: &NodeView, unplaced: bool) -> bool {
+        let at = |place: u32, n: u32| place == n || (unplaced && place == 0);
         self.matches_subject(&view.subject)
             && self.pseudos.iter().all(|pseudo| match pseudo {
                 Pseudo::First => view.pos.first,
                 Pseudo::Last => view.pos.last,
                 Pseudo::Nth(n) => view.pos.index == *n,
-                Pseudo::NthCol(n) => view.pos.column == *n || (unplaced && view.pos.column == 0),
+                Pseudo::NthCol(n) => at(view.pos.cell.column, *n),
+                Pseudo::NthRow(n) => at(view.pos.cell.row, *n),
+                Pseudo::Header => view.pos.cell.header.unwrap_or(unplaced),
                 Pseudo::Has(inner) => view.children.iter().any(|c| inner.matches_child(c)),
                 Pseudo::Not(inner) => !inner.matches_placed(view, true),
                 Pseudo::Left => view.pos.left,
@@ -1010,7 +1057,6 @@ mod tests {
             first: true,
             last: false,
             index: 1,
-            column: 0,
             ..Position::default()
         };
         heading

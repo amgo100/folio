@@ -326,6 +326,77 @@
         <w:t xml:space="preserve">A narrow gutter: the number is wider than it, so the text of the first line follows the number and its space, while the wrapped lines start at the gutter’s end.</w:t>
       </w:r>
     </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+        <w:ind w:hanging="480" w:left="480"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Exercises</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:ind w:hanging="567" w:left="567"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A ball rolls off a bench 0.80 m high at 2.0 m/s.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+        <w:numPr>
+          <w:ilvl w:val="1"/>
+          <w:numId w:val="6"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="927"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Find the time it takes to reach the floor.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:numPr>
+          <w:ilvl w:val="1"/>
+          <w:numId w:val="6"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="927"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Find how far from the bench it lands.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+        <w:ind w:left="567"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(Total for Exercise 1 = 5 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:ind w:hanging="567" w:left="567"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Say what changes when the ball leaves the bench twice as fast.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+        <w:ind w:left="567"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(Total for Exercise 2 = 2 marks)</w:t>
+      </w:r>
+    </w:p>
     <w:sectPr>
       <w:pgSz w:h="11906" w:w="8391"/>
       <w:pgMar w:bottom="1020" w:footer="390" w:gutter="0" w:header="390" w:left="1020" w:right="1020" w:top="1020"/>
@@ -450,6 +521,40 @@
     <w:pPr>
       <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal6"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:numPr>
+        <w:ilvl w:val="0"/>
+        <w:numId w:val="6"/>
+      </w:numPr>
+      <w:spacing w:before="200"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:color="000000" w:space="3" w:sz="3" w:val="single"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:spacing w:after="0" w:before="165" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="0" w:right="0"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+    </w:rPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
     <w:name w:val="Folio Table"/>
@@ -669,6 +774,23 @@
       <w:lvlJc w:val="left"/>
     </w:lvl>
   </w:abstractNum>
+  <w:abstractNum w:abstractNumId="4">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Exercises"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:pStyle w:val="Normal6"/>
+      <w:lvlText w:val="%1"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+    <w:lvl w:ilvl="1">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:lvlText w:val="%2."/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
   <w:num w:numId="1">
     <w:abstractNumId w:val="0"/>
   </w:num>
@@ -686,5 +808,8 @@
     <w:lvlOverride w:ilvl="0">
       <w:startOverride w:val="1"/>
     </w:lvlOverride>
+  </w:num>
+  <w:num w:numId="6">
+    <w:abstractNumId w:val="4"/>
   </w:num>
 </w:numbering>

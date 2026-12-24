@@ -12,3 +12,13 @@ step { numbering: "1."; marker-position: hanging 8mm; space-before: 0.3em; }
 
 // A marker wider than its gutter pushes its first line only.
 .narrow enum-item { marker-position: hanging 4pt; }
+
+// A number with a look of its own, in a gutter (D-2050-1), and a total on a
+// line of its own below the exercise, over a rule (D-2054-1).
+exercise { numbering: "1"; marker-position: hanging 10mm; space-before: 1em; }
+exercise > marker { font-size: 12pt; font-weight: bold; color: #1f5fa8; }
+exercise { trailer: "(Total for Exercise " counter() " = " field(marks) " marks)"; trailer-position: below; }
+exercise > trailer {
+  align: end; font-weight: bold; space-before: 0.5em;
+  padding: 0pt 0pt 3pt 0pt; border-bottom: 0.4pt solid;
+}

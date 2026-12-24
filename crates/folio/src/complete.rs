@@ -649,12 +649,17 @@ pub(crate) fn elements(world: &World, typed: &str, calls: bool) -> Vec<Item> {
 }
 
 /// The parts selectors can name, starting with `typed`: the slots and
-/// content fields of the elements in use, and `page`.
+/// content fields of the elements in use, `page`, and the parts that hold
+/// an element's marker and its trailer (SPEC §5.1).
 fn parts(world: &World, typed: &str) -> Vec<Item> {
     let db = world.db();
     let project = world.project();
     let mut names: BTreeMap<EcoString, EcoString> = BTreeMap::new();
     names.insert("page".into(), "page master".into());
+    let marker = "an element's number or bullet";
+    names.insert(folio_core::style::MARKER_PART.into(), marker.into());
+    let trailer = "what an element's `trailer` sets";
+    names.insert(folio_core::style::TRAILER_PART.into(), trailer.into());
     let mut take = |schema: &folio_component::ElementSchema| {
         if let Body::Slots(slots) = &schema.body {
             for slot in slots {

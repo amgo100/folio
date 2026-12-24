@@ -87,7 +87,7 @@ pub use self::footnote::{
     RULE_ABOVE as NOTE_RULE_ABOVE, SKIP as NOTE_SKIP, rule_length as note_rule_length,
 };
 mod furniture;
-pub use self::furniture::{FurniturePart, PartAlign};
+pub use self::furniture::{FurniturePart, PartAlign, PieceBox};
 mod grid;
 mod inline;
 pub mod linebreak;

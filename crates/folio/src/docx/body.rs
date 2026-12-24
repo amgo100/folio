@@ -1314,7 +1314,21 @@ impl<'a> Cx<'a> {
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((source, signature, None, within)), mask);
         }
+        // A trailer below a heading is no heading, for Word's outline to
+        // list (D-2054-1).
+        let trailed = |heading: &TextBlock| {
+            heading.part.is_none()
+                && self.headings.contains_key(&heading.location)
+                && around.iter().any(|b| {
+                    b.location == heading.location
+                        && (b.part.as_ref())
+                            .is_some_and(|p| p.as_str() == folio_core::style::TRAILER_PART)
+                })
+        };
         let found = around.iter().enumerate().rev().find_map(|(i, block)| {
+            if trailed(block) {
+                return None;
+            }
             styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
         });
         // Alignment is inherited: the innermost block's is the paragraph's.
