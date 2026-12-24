@@ -206,7 +206,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         render: drawing::Render::new(db, build),
         mappings,
         exports,
-        fallbacks: templates::fallbacks(db, build, mappings, exports),
+        fallbacks: folio_core::mapping::fallbacks(db, build, mappings, exports),
         headings,
         spaces: collected
             .spaces
@@ -604,7 +604,7 @@ struct Cx<'a> {
     /// themselves.
     exports: Option<&'a folio_core::mapping::ComponentExports>,
     /// How the instances a component maps to DOCX itself without output
-    /// of its own are written: their fallback ([`templates::fallbacks`]).
+    /// of its own are written: their fallback ([`folio_core::mapping::fallbacks`]).
     fallbacks: HashMap<Location, folio_component::Mapping>,
     headings: HashMap<Location, u8>,
     /// The spaces of `hidden` and `space`, by instance and part.

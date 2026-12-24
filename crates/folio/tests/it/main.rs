@@ -151,6 +151,7 @@ mod plot_steps;
 mod portable;
 mod pptx;
 mod pptx_areas;
+mod pptx_boxes;
 mod pptx_flipbook;
 mod pptx_grid;
 mod pptx_layouts;

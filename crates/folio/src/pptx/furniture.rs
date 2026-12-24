@@ -2,17 +2,17 @@
 //! slide's header and footer, as Folio sets them on the slide's page, as
 //! text boxes of the slide's own, named after their part
 //! (`Folio: header`), in front of everything else and never animated. A
-//! part that shows the slide's number alone is PowerPoint's slide-number
-//! field.
+//! piece is a text box with its background and border (D-2061-2). A part
+//! that shows the slide's number alone is PowerPoint's slide-number field.
 
 use std::ops::Range;
 
-use folio_component::FragmentItem;
+use folio_component::{Abs, FragmentItem, Point, Size};
 use folio_core::layout::{Pages, PartAlign};
 use folio_core::pipeline::slides::Slides;
 use folio_ooxml::deck::{Align, DeckRun, DeckSlide, Frame, FurnitureBox, Paragraph, TextBody};
 
-use super::{Cx, ThemeFonts, emu, run_style};
+use super::{Cx, Look, ThemeFonts, emu, run_style};
 use crate::docx::embed::Extra;
 
 /// Gives each slide of `fitted` the furniture of its source slide's first
@@ -52,14 +52,6 @@ pub(super) fn apply(
                 folio_component::Location::DETACHED,
             ));
             let provenance = cx.id(span, location);
-            // A piece's box, its padding, border and background, is not
-            // drawn: its text is (D-1331-1).
-            if part.pieces && !reported.contains(&("piece", part.part.clone())) {
-                reported.push(("piece", part.part.clone()));
-                cx.render
-                    .unsupported
-                    .push(("piece", format!("page {}", part.part), provenance));
-            }
             // A page's number or count among other text is Folio's, as its
             // pages number the slide, not PowerPoint's own.
             if part.numbered && !reported.contains(&("page-number", part.part.clone())) {
@@ -73,7 +65,6 @@ pub(super) fn apply(
             let runs: Vec<DeckRun> = part
                 .runs
                 .iter()
-                .filter(|(run, _)| !run.is_empty())
                 .map(|(run, style)| {
                     let own = run_style(cx.props, style);
                     let family = fonts
@@ -93,38 +84,81 @@ pub(super) fn apply(
                     }
                 })
                 .collect();
-            if runs.is_empty() {
+            if runs.iter().all(|run| run.text.is_empty()) {
                 continue;
             }
-            let scaled = |abs: folio_component::Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
-            boxes.push(FurnitureBox {
-                name: format!("Folio: {}", part.part),
-                frame: Frame {
-                    x: scaled(part.at.x, scale.0),
-                    y: scaled(part.at.y, scale.1),
-                    width: scaled(part.fragment.size.width, scale.0).max(1),
-                    height: scaled(part.fragment.size.height, scale.1).max(1),
-                },
-                body: TextBody {
-                    paragraphs: vec![{
-                        let mut paragraph = Paragraph::new(runs);
-                        // Set against the edge Folio sets it against, so
-                        // that it grows from there in another font.
-                        paragraph.align = match part.align {
-                            PartAlign::Start => None,
-                            PartAlign::Center => Some(Align::Center),
-                            PartAlign::End => Some(Align::End),
-                        };
-                        paragraph
-                    }],
-                    shrink: None,
-                    columns: None,
-                    grows: false,
-                    // Centred in its box by the box's own body properties.
-                    anchor: None,
-                },
-                number: part.number,
-            });
+            let scaled = |abs: Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
+            // Centred down its box by the box's own body properties.
+            let body = |runs: &[DeckRun], align: PartAlign| {
+                let runs = runs.iter().filter(|run| !run.text.is_empty());
+                let mut paragraph = Paragraph::new(runs.cloned().collect());
+                // Set against the edge Folio sets it against, so that it
+                // grows from there in another font.
+                paragraph.align = match align {
+                    PartAlign::Start => None,
+                    PartAlign::Center => Some(Align::Center),
+                    PartAlign::End => Some(Align::End),
+                };
+                TextBody {
+                    paragraphs: vec![paragraph],
+                    ..TextBody::default()
+                }
+            };
+            let frame = |at: Point, size: Size| Frame {
+                x: scaled(part.at.x + at.x, scale.0),
+                y: scaled(part.at.y + at.y, scale.1),
+                width: scaled(size.width, scale.0).max(1),
+                height: scaled(size.height, scale.1).max(1),
+            };
+            let name = format!("Folio: {}", part.part);
+            // Each piece in a box of its own (D-2061-2), the text between
+            // them in others.
+            let Size { width, height } = part.fragment.size;
+            let mut from = (0, Abs::zero());
+            let ends = part.pieces.iter().map(Some).chain([None]);
+            for piece in ends {
+                let (run, to) = piece.map_or((runs.len(), width), |p| (p.run, p.at.x));
+                let between = &runs[from.0.min(run)..run];
+                if between.iter().any(|run| !run.text.is_empty()) {
+                    let align = match part.pieces.is_empty() {
+                        true => part.align,
+                        false => PartAlign::Start,
+                    };
+                    let size = Size::new(to - from.1, height);
+                    boxes.push(FurnitureBox {
+                        name: name.clone(),
+                        frame: frame(Point::new(from.1, Abs::zero()), size),
+                        body: body(between, align),
+                        number: part.number,
+                        boxed: None,
+                    });
+                }
+                let Some((piece, (_, style))) = piece.zip(part.runs.get(run)) else {
+                    continue;
+                };
+                from = (run + 1, piece.at.x + piece.size.width);
+                let look = Look::styled(cx.props, style, span, cx.under);
+                let mut lines = Vec::new();
+                let panel = look.panel(
+                    frame(piece.at, piece.size),
+                    None,
+                    TextBody::default(),
+                    &mut lines,
+                );
+                // Borders that differ by side would be lines apart from it.
+                if !lines.is_empty() && !reported.contains(&("border", part.part.clone())) {
+                    reported.push(("border", part.part.clone()));
+                    let piece = format!("page {} piece", part.part);
+                    cx.render.unsupported.push(("border", piece, provenance));
+                }
+                boxes.push(FurnitureBox {
+                    name: name.clone(),
+                    frame: panel.frame,
+                    body: body(&runs[run..=run], PartAlign::Center),
+                    number: false,
+                    boxed: Some(Box::new(panel)),
+                });
+            }
         }
         for slide in fitted.get_mut(range.clone()).into_iter().flatten() {
             slide.furniture = boxes.clone();
