@@ -6,6 +6,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, Name, ReportItem, Target, World};
 
 const ELEMENTS: &str = "#element pill() {\n  kind: inline\n  body: inline\n}\n\
@@ -52,6 +53,9 @@ fn parts(world: &World, target: Target, prefix: &str) -> String {
         if name.starts_with(prefix) && name.ends_with(".xml") {
             file.read_to_string(&mut out).unwrap();
         }
+    }
+    if prefix == "ppt/slides/slide1.xml" {
+        out = with_layout_frames(&mut archive, &out, 1);
     }
     out
 }
@@ -293,21 +297,25 @@ fn text_top(fragment: &folio::Fragment, y: f64) -> Option<f64> {
 #[test]
 fn a_line_with_an_inline_formula_stands_on_layouts_baseline() {
     let text = "#slide[\nA formula $x^2$ and #pill[Higher] here.\n]\n";
-    let slide = parts(&world("pptx", text), Target::Pptx, "ppt/slides/slide1.xml");
+    let deck = world("pptx", text);
+    let slide = parts(&deck, Target::Pptx, "ppt/slides/slide1.xml");
+    let master = parts(&deck, Target::Pptx, "ppt/slideMasters/slideMaster1.xml");
     let content = &slide[slide.find("name=\"Content\"").unwrap()..];
     assert!(!content.contains("<a:lnSpc>"), "{content}");
+    let body = &master[master.find("<p:bodyStyle>").unwrap()..];
+    let percent = numbers(body, "<a:lnSpc>", "val=\"")[0] / 100_000.0;
     let name = Name::new("a").unwrap();
     let pages = folio::pages(&world("pdf", text), Target::Pdf, Some(&name))
         .unwrap()
         .unwrap();
-    // Its baseline in layout: below the font's ascent, 1.036em beside a
-    // descent of 0.335em. The half of the leading is dropped at the
+    // Its baseline in layout: below the font's ascent, 1.036em. The half of the leading is dropped at the
     // slide's top.
-    let (ascent, descent) = (1.036, 0.335);
+    let ascent = 1.036;
     let line = text_top(&pages.pages[0].fragment, 0.0).unwrap();
     let laid = line + ascent * 11.0;
-    // PowerPoint's own spacing is 1.2em, which the two share.
-    let drop = 1.2 * 11.0 * ascent / (ascent + descent);
+    // Three quarters down PowerPoint's line, a percentage of its own spacing
+    // of 1.2em (D-1960-1).
+    let drop = 0.75 * percent * 1.2 * 11.0;
     let set = numbers(content, "<a:off ", "y=\"")[0] / 12_700.0 + 3.6 + drop;
     assert!((laid - set).abs() < 0.1, "{set} for {laid}: {slide}");
 }

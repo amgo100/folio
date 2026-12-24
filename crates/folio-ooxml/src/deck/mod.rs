@@ -105,6 +105,42 @@ pub struct Master {
     /// The space before each paragraph of its body text, in hundredths of a
     /// point, where it has one ([`Paragraph::own_space`]).
     pub space_before: Option<u32>,
+    /// The distance between the lines of its body text, in thousandths of a
+    /// percent of PowerPoint's single spacing, where it is another
+    /// ([`Paragraph::line_percent`]).
+    pub line_percent: Option<u32>,
+    /// Which placeholders its copies of the layouts have higher than the
+    /// layouts say.
+    pub raises: Vec<Raise>,
+}
+
+/// How much higher than a layout says a master's copy of it has the top of a
+/// placeholder's box, whose foot stays where it is: what sets the first line
+/// of a text at the top of its box where the caller wants it (D-1969-1).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Raise {
+    /// The layout, as an index into [`Deck::layouts`]; 0 in a deck without
+    /// any.
+    pub layout: usize,
+    /// What the placeholder holds.
+    pub kind: PlaceholderKind,
+    /// How much, in EMU; lower where negative.
+    pub by: i64,
+}
+
+impl Master {
+    /// The box of the `layout`th layout's placeholder of `kind`, which the
+    /// layout puts at `frame`.
+    pub fn text_box(&self, kind: &PlaceholderKind, layout: usize, frame: Frame) -> Frame {
+        let mut raises = self.raises.iter();
+        let raise = raises.find(|r| r.layout == layout && r.kind == *kind);
+        let by = raise.map_or(0, |r| r.by);
+        Frame {
+            y: frame.y - by,
+            height: frame.height + by,
+            ..frame
+        }
+    }
 }
 
 impl Default for Master {
@@ -126,6 +162,8 @@ impl Default for Master {
                 ..TextStyle::default()
             },
             space_before: None,
+            raises: Vec::new(),
+            line_percent: None,
         }
     }
 }
@@ -152,6 +190,8 @@ pub struct LayoutPlaceholder {
     pub kind: PlaceholderKind,
     /// Where it is on the slide.
     pub frame: Frame,
+    /// Where its text stands in it; `None` as in the master's.
+    pub anchor: Option<Anchor>,
 }
 
 /// A slide layout: a name, matched by name when a slide asks for it, and
@@ -267,6 +307,12 @@ pub struct Paragraph {
     /// of a point (`a:lnSpc`), where it sets one: as Folio's layout sets
     /// them, where shapes stand on its lines (SPEC §7.2).
     pub line_spacing: Option<u32>,
+    /// The distance between its lines, in thousandths of a percent of
+    /// PowerPoint's single spacing (`a:lnSpc` with `a:spcPct`), which
+    /// follows the size of its text: written where [`Self::line_spacing`]
+    /// sets none. Its placeholder's master may hold it instead
+    /// ([`Master::line_percent`]).
+    pub line_percent: Option<u32>,
     /// Where its lines start and how far its first line hangs back from
     /// there, in EMU, as `marL` and a negative `indent`, where its marker
     /// hangs in a gutter (SPEC §4.5) rather than at its level's indent.
@@ -304,6 +350,7 @@ impl Paragraph {
             own_space: None,
             inset: (0, 0),
             line_spacing: None,
+            line_percent: None,
             hang: None,
             level_hang: None,
         }
@@ -1836,6 +1883,8 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             w.start("a:lnSpc", &[]);
             w.empty("a:spcPts", &[("val", &spacing.min(158_400).to_string())]);
             w.end("a:lnSpc");
+        } else if let Some(percent) = paragraph.line_percent {
+            write_line_percent(w, percent);
         }
         if let Some(space) = above {
             w.start("a:spcBef", &[]);
@@ -1872,7 +1921,8 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::Inherit
             if !paragraph.tabs.is_empty()
                 || above.is_some()
-                || paragraph.line_spacing.is_some() =>
+                || paragraph.line_spacing.is_some()
+                || paragraph.line_percent.is_some() =>
         {
             w.start("a:pPr", &attrs);
             space(w);
@@ -1938,6 +1988,14 @@ fn write_run(w: &mut XmlWriter, run: &DeckRun, language: &str) {
     }
 }
 
+/// The distance between a paragraph's lines, in thousandths of a percent of
+/// PowerPoint's single spacing, of which PowerPoint takes 0% to 13,200%.
+fn write_line_percent(w: &mut XmlWriter, percent: u32) {
+    w.start("a:lnSpc", &[]);
+    w.empty("a:spcPct", &[("val", &percent.min(13_200_000).to_string())]);
+    w.end("a:lnSpc");
+}
+
 /// The levels of a list of text styles: DrawingML's nine.
 const LEVELS: u8 = 9;
 
@@ -1945,7 +2003,12 @@ const LEVELS: u8 = 9;
 /// the master's text styles: every level, as PowerPoint writes them, so
 /// that a paragraph at any level takes its size and colour from the
 /// master rather than PowerPoint's defaults.
-fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullets: bool) {
+fn write_levels(
+    w: &mut XmlWriter,
+    style: &TextStyle,
+    (lines, space): (Option<u32>, Option<u32>),
+    bullets: bool,
+) {
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
         let (start, gutter) = level_hang(level - 1, style.size.unwrap_or(1800));
@@ -1959,6 +2022,9 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullet
             attrs.push(("indent", "0"));
         }
         w.start(&name, &attrs);
+        if let Some(percent) = lines {
+            write_line_percent(w, percent);
+        }
         if let Some(space) = space {
             w.start("a:spcBef", &[]);
             w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
@@ -2018,10 +2084,12 @@ impl Deck {
             name: "Title and Content".to_owned(),
             placeholders: vec![
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Title,
                     frame: title,
                 },
                 LayoutPlaceholder {
+                    anchor: None,
                     kind: PlaceholderKind::Body,
                     frame: body,
                 },
@@ -2107,7 +2175,12 @@ impl Deck {
                         let part = pkg.add_part(
                             &name,
                             content_type::PPTX_SLIDE_LAYOUT,
-                            self.layout_xml(layout, backdrops.map_or(&[], Vec::as_slice), &mut log),
+                            self.layout_xml(
+                                (master_style, l),
+                                layout,
+                                backdrops.map_or(&[], Vec::as_slice),
+                                &mut log,
+                            ),
                         )?;
                         layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
                         pkg.relate(part, rel_type::SLIDE_MASTER, master);
@@ -2510,8 +2583,12 @@ impl Deck {
             // After the ids of the placeholders below.
             self.write_backdrops(&mut w, &backdrops.master, 6, log);
         }
-        let title = self.master_frame(layouts, &PlaceholderKind::Title);
-        let body = self.master_frame(layouts, &PlaceholderKind::Body);
+        // Each as on the first layout that has one.
+        let [title, body] = [PlaceholderKind::Title, PlaceholderKind::Body].map(|kind| {
+            let on = layouts.iter().position(|l| l.frame(&kind).is_some());
+            let frame = self.master_frame(layouts, &kind);
+            on.map_or(frame, |layout| master.text_box(&kind, layout, frame))
+        });
         write_placeholder_shape(
             &mut w,
             2,
@@ -2519,7 +2596,7 @@ impl Deck {
             &[("type", "title")],
             Some(title),
             PlaceholderText::Prompt {
-                anchor: "ctr",
+                anchor: "t",
                 lines: &["Click to edit Master title style"],
                 language: &self.language,
             },
@@ -2565,7 +2642,7 @@ impl Deck {
         write_levels(
             &mut w,
             &base_style(&master.title, FontRef::Major),
-            None,
+            (None, None),
             false,
         );
         w.end("p:titleStyle");
@@ -2573,7 +2650,7 @@ impl Deck {
         write_levels(
             &mut w,
             &base_style(&master.body, FontRef::Minor),
-            master.space_before,
+            (master.line_percent, master.space_before),
             true,
         );
         w.end("p:bodyStyle");
@@ -2582,7 +2659,7 @@ impl Deck {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, None, false);
+        write_levels(&mut w, &other, (None, None), false);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
@@ -2591,6 +2668,7 @@ impl Deck {
 
     fn layout_xml(
         &self,
+        (master, index): (&Master, usize),
         layout: &Layout,
         backdrops: &[BackdropShape],
         log: &mut Log<'_>,
@@ -2620,8 +2698,8 @@ impl Deck {
                 id,
                 &name,
                 &attrs,
-                Some(placeholder.frame),
-                PlaceholderText::Empty(&self.language),
+                Some(master.text_box(&placeholder.kind, index, placeholder.frame)),
+                PlaceholderText::Empty(&self.language, placeholder.anchor),
             );
         }
         // The footer's placeholders, as the master's (#1067), with its
@@ -2698,7 +2776,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, None, false);
+        write_levels(&mut w, &notes, (None, None), false);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -3486,7 +3564,10 @@ impl Deck {
             }
             w.end("p:spPr");
             w.start("p:txBody", &[]);
-            let [l, t, r, b] = panel.insets.map(|i| i.max(0).to_string());
+            // Text may start above its box, by what its first line has above
+            // it.
+            let [l, _, r, b] = panel.insets.map(|i| i.max(0).to_string());
+            let t = panel.insets[1].to_string();
             let columns = TextColumns::attrs(panel.body.columns);
             let mut attrs = vec![
                 ("wrap", "square"),
@@ -3506,7 +3587,12 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
             } else {
                 w.start("a:lstStyle", &[]);
-                write_levels(w, &base_style(&cx.master.body, FontRef::Minor), None, true);
+                write_levels(
+                    w,
+                    &base_style(&cx.master.body, FontRef::Minor),
+                    (None, None),
+                    true,
+                );
                 w.end("a:lstStyle");
             }
             write_paragraphs(w, &panel.body, &self.language, &mut cx.log, own, fallback);
@@ -4038,7 +4124,7 @@ enum PlaceholderText<'a> {
     /// what the placeholder inherits: a layout's placeholders, as
     /// PowerPoint writes them. Without one, PowerPoint sets a slide's text
     /// in its own defaults rather than the master's text styles (#1058).
-    Empty(&'a str),
+    Empty(&'a str, Option<Anchor>),
     /// The prompt PowerPoint shows in an empty placeholder of a master,
     /// one paragraph per level from the first, with the text's anchor
     /// (`ctr`, `t`) and language. A body's prompt names each level of the
@@ -4081,9 +4167,10 @@ fn write_placeholder_shape(
     }
     match text {
         PlaceholderText::None => {}
-        PlaceholderText::Empty(language) => {
+        PlaceholderText::Empty(language, anchor) => {
             w.start("p:txBody", &[]);
-            w.empty("a:bodyPr", &[]);
+            let anchor: Vec<_> = Anchor::attr(anchor).into_iter().collect();
+            w.empty("a:bodyPr", &anchor);
             w.empty("a:lstStyle", &[]);
             w.start("a:p", &[]);
             w.empty("a:endParaRPr", &[("lang", language)]);

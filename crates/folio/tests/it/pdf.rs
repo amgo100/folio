@@ -15,8 +15,8 @@ use folio_core::project::PdfStandard;
 use folio_core::text::TableRole;
 
 use folio::{
-    Abs, Diagnostic, Fragment, FragmentItem, Name, Page, Point, Severity, SourceRef, Target, Text,
-    TextBlock, TextFlow, World,
+    Abs, Diagnostic, Fragment, FragmentItem, Name, Page, Pages, Point, Severity, SourceRef, Target,
+    Text, TextBlock, TextFlow, World,
 };
 
 /// An element instance: its source and instance number.
@@ -165,7 +165,6 @@ const MATH_END: char = '\u{FDD1}';
 fn marked_text(world: &World, variant: Option<&Name>) -> String {
     let text = folio::text(world, Target::Pdf, variant).unwrap().unwrap();
     let pages = folio::pages(world, Target::Pdf, variant).unwrap().unwrap();
-    let lines = folio::lines(world, Target::Pdf, variant).unwrap().unwrap();
     // Formulas, and drawings, whose labels are placed rather than spaced,
     // so that their text compares without white space (SPEC §9.3).
     let maths: HashSet<Location> = text
@@ -276,12 +275,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
             out
         })
         .collect();
-    let mut line_page = HashMap::new();
-    for (i, page) in pages.pages.iter().enumerate() {
-        for line in &page.lines {
-            line_page.insert((line.paragraph, line.line), i);
-        }
-    }
+    let turns = page_turns(&text, &pages, &notes, &maths);
     // The floats placed at the top or foot of a page, or on a page of
     // floats, out of the flow (SPEC §7.5): boxes of the body beside the
     // document's, read before its text on the page or after it. Their text
@@ -371,8 +365,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         text: &text,
         drawn: &drawn,
         first_page: &first_page,
-        line_page: &line_page,
-        lines: &lines,
+        turns: &turns,
         notes: &on_page,
         copies: &copies,
         furniture: &furniture,
@@ -637,6 +630,196 @@ fn write_out(out: &Path, name: &str, pdf: &[u8], world: &World, variant: Option<
     fs::write(out.join(format!("{name}.txt")), marked_text(world, variant)).unwrap();
 }
 
+/// Where each paragraph of a build goes on to a page: the bytes of its
+/// text its part on each page starts at, with the page, in order. They
+/// come from what the pages draw, not from `folio::lines`, which breaks
+/// every paragraph at the default master's width: a page of another master,
+/// a column or a block beside a float breaks it elsewhere (#1995).
+///
+/// Each page draws a paragraph's glyphs and objects in boxes at the
+/// paragraph's location, so its part there is as long as they are many.
+/// A build whose count is not its text's fails the test, rather than put a
+/// page's notes in the wrong place. Hyphens do not count, as a break
+/// inserts some, nor does what may not be drawn, such as spaces. Paragraphs
+/// that share a location, as the entries of an outline do, are counted as
+/// one text. The boxes of `notes`, whose text is read from what is drawn as
+/// a whole, are passed over, and so are displays, the formulas of `maths`
+/// that stand outside a paragraph.
+fn page_turns(
+    text: &Text,
+    pages: &Pages,
+    notes: &HashSet<Location>,
+    maths: &HashSet<Location>,
+) -> Vec<Vec<(usize, usize)>> {
+    /// What a page draws of the paragraphs at a location: how many
+    /// characters and objects, and whether it starts with a hyphen.
+    #[derive(Default)]
+    struct Part {
+        count: usize,
+        hyphen: bool,
+    }
+    fn counts(c: char) -> bool {
+        !c.is_whitespace()
+            && !c.is_control()
+            && !matches!(c, '-' | '\u{AD}' | '\u{FFFC}' | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    }
+    fn walk(
+        fragment: &Fragment,
+        at: Option<Location>,
+        sets: [&HashSet<Location>; 3],
+        objects: &HashMap<Location, HashSet<Location>>,
+        out: &mut HashMap<Location, Part>,
+        shown: &mut HashSet<(Location, Location)>,
+    ) {
+        let [paragraphs, notes, maths] = sets;
+        for (_, item) in fragment.items.iter() {
+            match item {
+                FragmentItem::Group(group) if group.artifact => {}
+                FragmentItem::Group(group) => {
+                    let location = (group.location().source, group.location().instance);
+                    if notes.contains(&location) {
+                        continue;
+                    }
+                    if let Some(at) = at
+                        && objects.get(&at).is_some_and(|o| o.contains(&location))
+                    {
+                        out.entry(at).or_default().count += 1;
+                        shown.insert((at, location));
+                        continue;
+                    }
+                    let at = if paragraphs.contains(&location) {
+                        Some(location)
+                    } else if maths.contains(&location) {
+                        // A display, a block of its own.
+                        None
+                    } else {
+                        at
+                    };
+                    walk(group, at, sets, objects, out, shown);
+                }
+                FragmentItem::Text(run) => {
+                    let Some(at) = at else { continue };
+                    let part = out.entry(at).or_default();
+                    if part.count == 0 && run.text.starts_with('-') {
+                        part.hyphen = true;
+                    }
+                    part.count += run.text.chars().filter(|&c| counts(c)).count();
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut paragraphs: HashMap<Location, Vec<usize>> = HashMap::new();
+    let mut objects: HashMap<Location, HashSet<Location>> = HashMap::new();
+    for (i, p) in text.paragraphs.iter().enumerate() {
+        let at = (p.location.source, p.location.instance);
+        paragraphs.entry(at).or_default().push(i);
+        objects.entry(at).or_default().extend(
+            p.objects
+                .iter()
+                .map(|o| (o.location.source, o.location.instance)),
+        );
+    }
+    let locations: HashSet<Location> = paragraphs.keys().copied().collect();
+    let mut shown = HashSet::new();
+    let parts: Vec<HashMap<Location, Part>> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            let mut out = HashMap::new();
+            walk(
+                &page.fragment,
+                None,
+                [&locations, notes, maths],
+                &objects,
+                &mut out,
+                &mut shown,
+            );
+            out
+        })
+        .collect();
+    let mut turns = vec![Vec::new(); text.paragraphs.len()];
+    for (at, indices) in &paragraphs {
+        let mut on = parts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, page)| page.get(at).map(|part| (i, part)))
+            .filter(|(_, part)| part.count > 0)
+            .peekable();
+        let Some((mut page, part)) = on.next() else {
+            continue;
+        };
+        // All on one page, whether or not each is drawn: an answer that the
+        // variant hides is not.
+        if on.peek().is_none() {
+            for &index in indices {
+                turns[index].push((0, page));
+            }
+            continue;
+        }
+        let mut left = part.count;
+        for &index in indices {
+            let paragraph = &text.paragraphs[index];
+            let mut objects = paragraph.objects.iter();
+            turns[index].push((0, page));
+            let mut first = true;
+            // Where the next page's part starts, once this one's is full:
+            // past the spaces and the hyphen that end it.
+            for (byte, c) in paragraph.shaped.text().char_indices() {
+                let counted = match c {
+                    '\u{FFFC}' => objects.next().is_some_and(|o| {
+                        shown.contains(&(*at, (o.location.source, o.location.instance)))
+                    }),
+                    c => counts(c),
+                };
+                let starts = counted
+                    || c == '-' && on.peek().is_some_and(|(_, next)| left == 0 && next.hyphen);
+                if starts && left == 0 {
+                    let (next, part) = on.next().unwrap_or_else(|| {
+                        panic!(
+                            "the pages draw less than the text from byte {byte} of {:?}",
+                            paragraph.shaped.text()
+                        )
+                    });
+                    (page, left) = (next, part.count);
+                    // A paragraph that starts the page's part is on no
+                    // page before it.
+                    if turns[index].len() == 1 && first {
+                        turns[index].clear();
+                    }
+                    turns[index].push((if first { 0 } else { byte }, page));
+                }
+                left -= usize::from(counted);
+                first &= !counted;
+            }
+        }
+        assert!(
+            left == 0 && on.next().is_none(),
+            "the pages draw more than the text of {:?}",
+            text.paragraphs[indices[0]].shaped.text()
+        );
+    }
+    turns
+}
+
+/// A soft hyphen where a paragraph's text goes on at byte `at` inside a
+/// word, after a line that ends in a hyphen the break inserted: a reader
+/// joins the word's parts across what the page sets in between, its notes
+/// (#387).
+fn hyphen_at(text: &str, at: usize) -> &'static str {
+    let before = text[..at].chars().next_back();
+    let after = text[at..].chars().next();
+    if [before, after]
+        .iter()
+        .all(|c| c.is_some_and(char::is_alphanumeric))
+    {
+        "\u{AD}"
+    } else {
+        ""
+    }
+}
+
 /// The text of the boxes of formulas in `fragment`, by formula, calling
 /// `seen` with each. The box of one of `lists` that holds a box of the same
 /// location is the list's, not a formula's.
@@ -817,8 +1000,8 @@ struct Expected<'a> {
     text: &'a Text,
     drawn: &'a HashMap<Location, Vec<String>>,
     first_page: &'a HashMap<Location, usize>,
-    line_page: &'a HashMap<(usize, usize), usize>,
-    lines: &'a folio::Lines,
+    /// Where each paragraph goes on to a page ([`page_turns`]).
+    turns: &'a [Vec<(usize, usize)>],
     notes: &'a [String],
     copies: &'a [String],
     /// The furniture of each page, which comes before its notes.
@@ -981,40 +1164,19 @@ impl Expected<'_> {
         }
     }
 
-    /// A soft hyphen where line `line` of paragraph `index` starts a page
-    /// after a line that ends in a hyphen that the break inserted: a reader
-    /// joins the word's parts across what the page sets in between, its
-    /// notes (#387).
-    fn hyphen_before(&self, index: usize, line: usize) -> &'static str {
-        let lines = &self.lines.paragraphs[index].lines;
-        match line.checked_sub(1).and_then(|l| lines.get(l)) {
-            Some(before) if before.hyphen => "\u{AD}",
-            _ => "",
-        }
-    }
-
     /// The text of a paragraph, each part with the page its lines are on.
     fn paragraph_parts(&self, index: usize, out: &mut Vec<(usize, String)>) {
         let text = self.text;
         let paragraph = &text.paragraphs[index];
-        let starts: Vec<usize> = self.lines.paragraphs[index]
-            .lines
-            .iter()
-            .map(|l| l.range.start)
-            .collect();
-        let mut page = self
-            .line_page
-            .get(&(index, 0))
-            .copied()
-            .unwrap_or(self.page);
+        let turns = &self.turns[index];
+        let mut page = turns.first().map_or(self.page, |&(_, page)| page);
         let mut line = String::new();
         let mut objects = paragraph.objects.iter();
         for (at, c) in paragraph.shaped.text().char_indices() {
-            if let Some(l) = starts.iter().position(|&s| s == at)
-                && let Some(&next) = self.line_page.get(&(index, l))
+            if let Some(&(_, next)) = turns.iter().find(|(turn, _)| *turn == at)
                 && next > page
             {
-                line.push_str(self.hyphen_before(index, l));
+                line.push_str(hyphen_at(paragraph.shaped.text(), at));
                 out.push((page, format!("{}\n", line.trim())));
                 line.clear();
                 page = next;
@@ -1049,20 +1211,14 @@ impl Expected<'_> {
     fn paragraph(&mut self, index: usize) {
         let text = self.text;
         let paragraph = &text.paragraphs[index];
-        let starts: Vec<usize> = self.lines.paragraphs[index]
-            .lines
-            .iter()
-            .map(|l| l.range.start)
-            .collect();
         let mut line = String::new();
         let mut objects = paragraph.objects.iter();
         for (at, c) in paragraph.shaped.text().char_indices() {
-            // A page that starts with this line ends the one before it.
-            if let Some(l) = starts.iter().position(|&s| s == at)
-                && let Some(&page) = self.line_page.get(&(index, l))
+            // A page that goes on here ends the one before it.
+            if let Some(&(_, page)) = self.turns[index].iter().find(|(turn, _)| *turn == at)
                 && page > self.page
             {
-                line.push_str(self.hyphen_before(index, l));
+                line.push_str(hyphen_at(paragraph.shaped.text(), at));
                 self.out.push_str(line.trim());
                 self.out.push('\n');
                 line.clear();
@@ -1071,9 +1227,7 @@ impl Expected<'_> {
             // A float a container draws before this line.
             if let Some(floats) = self.placed.before.get(&(index, at)) {
                 if !line.trim().is_empty() {
-                    if let Some(l) = starts.iter().position(|&s| s == at) {
-                        line.push_str(self.hyphen_before(index, l));
-                    }
+                    line.push_str(hyphen_at(paragraph.shaped.text(), at));
                     self.out.push_str(line.trim());
                     self.out.push('\n');
                     line.clear();
@@ -2053,6 +2207,46 @@ Document
     assert!(flat.contains("(cont.)"), "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
         write_out(&out, "footnotes", &pdf, &world, None);
+    }
+}
+
+/// The expected text puts a page's notes where the page ends, also in a
+/// paragraph that a page of another master, or a column, breaks into other
+/// lines than the default master does (#1995).
+#[test]
+fn the_expected_text_follows_the_lines_of_each_page() {
+    let manifest = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\n\
+                    edition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en\"\n\
+                    styles = [\"main.fsty\"]\n";
+    let words: Vec<String> = (0..400).map(|i| format!("measurement{i}")).collect();
+    let (before, after) = words.split_at(20);
+    let text = format!(
+        "#section(class: \"other\")[\n{}#footnote[A note $x$ here.] {}\n]\n",
+        before.join(" "),
+        after.join(" ")
+    );
+    for style in [
+        "page.wide { page-size: 210mm 100mm; }\nsection.other { break-before: page(wide); }\n",
+        "section.other { columns: 2; }\n",
+    ] {
+        let mut world = World::new(manifest).unwrap();
+        world.set_source("main.fol", &text).unwrap();
+        world
+            .set_source(
+                "main.fsty",
+                &format!("page {{ page-size: 105mm 148mm; }}\n{style}"),
+            )
+            .unwrap();
+        let (pdf, _) = build(&world);
+        let pages = folio_pdf::extract_text(&pdf).unwrap().pages;
+        assert!(pages.len() > 2, "{style}");
+        let letters =
+            |text: &str| -> String { text.chars().filter(|c| c.is_alphanumeric()).collect() };
+        assert_eq!(
+            letters(&expected_text(&world, None)),
+            letters(&pages.concat()),
+            "{style}"
+        );
     }
 }
 
