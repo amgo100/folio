@@ -248,7 +248,7 @@ fn a_title_in_another_area_stays_the_title_placeholder() {
     let title = shape(&slide, "Title");
     assert!(title.contains("<p:ph type=\"title\"/>"), "{title}");
     assert!(
-        title.contains("<a:off x=\"3210560\" y=\"932052\"/>"),
+        title.contains("<a:off x=\"3210560\" y=\"840263\"/>"),
         "{title}"
     );
 }
@@ -452,7 +452,7 @@ fn a_title_and_text_of_one_area_stand_as_layout_sets_them() {
     let [x, y, _, height] = frame(title);
     // Its area starts at 260pt, and PowerPoint's inset before it.
     assert_eq!(x, 252);
-    assert!((70..76).contains(&y) && height < 40, "{title}");
+    assert!((63..69).contains(&y) && height < 40, "{title}");
     assert!(frame(beside)[1] >= y + height - 8, "{beside}");
 }
 
@@ -489,7 +489,7 @@ fn a_title_in_another_area_stays_there_on_split_slides() {
     let slides = slides(&world);
     assert!(slides.len() > 1);
     let places: Vec<_> = slides.iter().map(|s| frame(shape(s, "Title"))).collect();
-    assert_eq!(places[0], [252, 73, 134, 200]);
+    assert_eq!(places[0], [252, 66, 134, 207]);
     assert!(places.iter().all(|p| *p == places[0]), "{places:?}");
 }
 

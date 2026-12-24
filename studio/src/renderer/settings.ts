@@ -140,8 +140,8 @@ export class SettingsDialog {
   private redraw(settings: Settings, keepTyped: boolean): void {
     const active = document.activeElement as HTMLElement | null;
     const focused = active?.dataset.key ?? null;
-    const caret = active instanceof HTMLInputElement && active.type === "text"
-      ? [active.selectionStart, active.selectionEnd] as const : null;
+    const text = active instanceof HTMLInputElement && active.type === "text"
+      ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     // Text typed and not yet committed stays: a reload while a new
     // variant's name is typed must not take it away, nor the answer to a
     // change what is typed in the next field by then.
@@ -157,11 +157,14 @@ export class SettingsDialog {
       const i = this.body.querySelector<HTMLInputElement>(`input[type=text][data-key="${CSS.escape(key)}"]`);
       // Not over a value the file has been given since.
       if (i && i.dataset.drawn === drawn) restoreTyped(i, value);
-      else typed.delete(key);
     }
     if (focused) this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
     const now = document.activeElement;
-    if (caret && now instanceof HTMLInputElement && typed.has(focused!)) now.setSelectionRange(...caret);
+    // The caret or the selection stands where the text is as it was, typed
+    // or not, so that what is typed next goes where it was going (#2028).
+    if (text && now instanceof HTMLInputElement && now.dataset.key === focused && now.value === text.value) {
+      now.setSelectionRange(text.start, text.end);
+    }
   }
 
   private general(s: Settings): HTMLElement {

@@ -127,6 +127,47 @@ fn quoted_text_and_cases_keep_their_spaces() {
     );
 }
 
+/// A space typed at an end of quoted text stands in place of the one layout
+/// sets there, and is kept where layout sets none (D-2023-1, #2023).
+#[test]
+fn a_space_typed_in_quoted_text_is_written_once() {
+    let xml = |latex| write(&math(latex));
+    for (typed, plain) in [
+        (r"a \text{ if } b", r"a \text{if} b"),
+        (r"a \text{  if  } b", r"a \text{if} b"),
+        (r"\text{a }\text{ b}", r"\text{a}\text{b}"),
+        (r"9 \text{ m}^2 s", r"9 \text{m}^2 s"),
+        // The application sets the space of a relation or an operator.
+        (r"x = \text{ c } + y", r"x = \text{c} + y"),
+        (r"\sin \text{ c } y", r"\sin \text{c} y"),
+        (r"\sum \text{ c } y", r"\sum \text{c} y"),
+        (r"\sin \text{ } x", r"\sin x"),
+        (
+            r"\left( \text{A } \middle| \text{ B} \right)",
+            r"\left( \text{A} \middle| \text{B} \right)",
+        ),
+        (
+            r"\begin{cases} x & \text{ if } y \\ 0 & z \end{cases}",
+            r"\begin{cases} x & \text{if} y \\ 0 & z \end{cases}",
+        ),
+    ] {
+        assert_eq!(xml(typed), xml(plain), "{typed}");
+    }
+    for (latex, shown) in [
+        (r"\text{ if }", "\u{2004}if\u{2004}"),
+        (r"\text{ }", "\u{2004}"),
+        (r"(\text{ c })", "\u{2004}c\u{2004}"),
+        (r"\text{c }, d", "c\u{2004},d"),
+        (r"x, \text{ where } y", "x,\u{2004}where\u{2004}y"),
+        (r"\sum \text{a }, b", "a\u{2004},b"),
+        // An operator sets no space before a bracket.
+        (r"\sin \text{ } (x)", "sin\u{2004}x"),
+        (r"\sum \text{ } (a)", "\u{2004}a"),
+    ] {
+        assert_eq!(xml(latex).1, shown, "{latex}");
+    }
+}
+
 /// Word and PowerPoint set an `m:oMath` of each line on one line (#1973).
 #[test]
 fn a_displays_lines_are_the_rows_of_one_array() {

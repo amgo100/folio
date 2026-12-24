@@ -174,10 +174,14 @@ fn a_layout_holds_what_its_own_titles_have_beyond_the_masters() {
     let parts = deck(styles, &slides);
     assert!(master_title(&parts, 1).contains(r#"sz="3200" b="1""#));
     assert_eq!(layout_title(&parts, 1), "");
-    // A colour of the theme's as its slot.
+    // The lines of a larger title are closer for their size, as the space
+    // between them is the same (D-2014-1). A colour of the theme's as its slot.
+    let lines = |percent| format!(r#"<a:lnSpc><a:spcPct val="{percent}"/></a:lnSpc>"#);
+    assert!(master_title(&parts, 1).contains(&lines(117_200)));
+    let own = lines(105_900);
     let level = |n| {
         format!(
-            r#"<a:lvl{n}pPr algn="ctr"><a:defRPr sz="4800"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:defRPr></a:lvl{n}pPr>"#
+            r#"<a:lvl{n}pPr algn="ctr">{own}<a:defRPr sz="4800"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:defRPr></a:lvl{n}pPr>"#
         )
     };
     let levels: String = (1..=9).map(level).collect();
@@ -197,7 +201,9 @@ fn a_tie_keeps_the_declared_value_and_a_slide_counts_once() {
     let parts = deck(styles, &[("large", "One"), ("", "Two")]);
     assert!(master_title(&parts, 1).contains(r#"sz="3200""#));
     assert!(title(&parts, 1).contains(r#"sz="4000""#));
+    // The spacing of the lines goes with the size (D-2014-1).
     assert_eq!(title(&parts, 2), plain("Two"));
+    assert!(title(&parts, 1).contains("<a:lnSpc>"));
     // The first slide's steps are slides of their own.
     let steps = "One\n\nA #pause B #pause C";
     let parts = deck(styles, &[("large", steps), ("", "Two"), ("", "Three")]);
@@ -207,6 +213,8 @@ fn a_tie_keeps_the_declared_value_and_a_slide_counts_once() {
             .any(|(name, _)| name == "ppt/slides/slide5.xml")
     );
     assert!(master_title(&parts, 1).contains(r#"sz="3200""#));
+    assert!(master_title(&parts, 1).contains(r#"<a:spcPct val="117200"/>"#));
+    assert_eq!(title(&parts, 4), plain("Two"));
 }
 
 #[test]

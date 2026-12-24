@@ -502,6 +502,7 @@ pub(super) fn lay(
         flow: &note.flow,
         caches,
         region: Size::new(width, Abs::inf()),
+        full: Abs::inf(),
         state: State::START,
         queue: &[],
         width,

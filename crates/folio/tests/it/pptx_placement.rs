@@ -152,12 +152,13 @@ fn a_title_stands_at_the_top_of_a_tall_area_above_the_content() {
     let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
     let layout = layouts.iter().find(|l| l.contains("name=\"Tall\""));
     let [_, top, _, height] = frame(shape(layout.unwrap(), "type=\"title\""));
-    assert!((top - 11.4).abs() < 4.0, "{top}");
+    assert!((top - 11.4).abs() < 6.0, "{top}");
     assert!((top + height - 108.6).abs() < 0.1, "{top} {height}");
     // Below a line of the title's 15.4pt.
     let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
     let below = frame(&table.replace("p:xfrm", "a:xfrm"))[1];
-    assert!(top + 3.6 + 1.2 * 15.4 <= below + 0.01, "{top} {below}");
+    let line = 1.2 * 15.4 * spacing(&world, shape(&slide, "Title"), "Title");
+    assert!(top + 3.6 + line <= below + 0.01, "{top} {below}");
 }
 
 #[test]
@@ -646,8 +647,11 @@ fn spacing(world: &World, shape: &str, text: &str) -> f64 {
     let paragraph = shape.split("<a:p>").find(|p| p.contains(text)).unwrap();
     let master = || {
         let master = parts(world, "ppt/slideMasters/slideMaster").remove(0);
-        let body = master.split("<p:bodyStyle>").nth(1).unwrap();
-        percent(body.split("</p:bodyStyle>").next().unwrap())
+        let style = match shape.contains("<p:ph type=\"title\"") {
+            true => "p:titleStyle>",
+            false => "p:bodyStyle>",
+        };
+        percent(master.split(style).nth(1).unwrap())
     };
     let inherited = || shape.contains("<p:ph").then(master).flatten();
     percent(paragraph).or_else(inherited).unwrap_or(1.0)
@@ -1569,7 +1573,7 @@ fn text_starts_on_the_edges_of_a_declared_layouts_areas() {
         // baseline (D-1969-1).
         let title = shape(layout, "type=\"title\"");
         let [_, top, _, height] = frame(title);
-        assert!((top - 11.4).abs() < 4.0, "{title}");
+        assert!((top - 11.4).abs() < 6.0, "{title}");
         at(title, [left, top + 3.6, width, height - 7.2]);
         assert!((top + height - 63.6).abs() < 0.1, "{title}");
         // So do the texts', a little above their areas.
@@ -2157,9 +2161,9 @@ fn titles_and_text_stand_as_high_as_layout_sets_them() {
     assert_eq!(taller[1], top);
     assert!(taller[3] > height, "{taller:?}");
     assert!((top + height - 63.6).abs() < 0.1, "{title}");
-    // Below the area's top by what layout's 20pt line is lower than
-    // PowerPoint's.
-    assert!((top - 11.4).abs() < 4.0, "{title}");
+    // Near the area's top, by what PowerPoint's 20pt line has above its
+    // baseline and layout's has not.
+    assert!((top - 11.4).abs() < 6.0, "{title}");
     // The text of the first two starts alike, right under the title and above
     // the area declared for it; that of the third below the second line.
     let [alone, beside, under] = [
@@ -2353,15 +2357,18 @@ fn a_title_that_a_template_makes_stands_on_layouts_baseline() {
         let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
         let layout = layouts.iter().find(|l| l.contains("name=\"L\"")).unwrap();
         let text = baseline(&world, "Text") - 11.0 * 1.036;
-        (frame(shape(layout, "type=\"title\""))[1] + 3.6, text)
+        let line = spacing(&world, shape(&slide, "Named"), "Named");
+        (frame(shape(layout, "type=\"title\""))[1] + 3.6, text, line)
     };
     let top = |size: &str| set(size, "Named", "5%").0;
-    // One so large that it would leave the slide starts at its top.
-    close(top("44pt"), 0.0);
+    // One so large that it would leave the slide starts at its top, with
+    // nothing but the room its line's spacing leaves above it past that.
+    let (large, _, line) = set("36pt", "Named", "5%");
+    close(large + 0.75 * 1.2 * 36.0 * line - 1.036 * 36.0, 0.0);
     // One that takes two lines in its size and would reach the text below it
     // ends there.
-    let (large, text) = set("44pt", "Named in quite a few words", "35%");
-    close(large + 2.0 * 1.2 * 44.0, text);
+    let (large, text, line) = set("44pt", "Named in quite a few words", "45%");
+    close(large + 2.0 * 1.2 * 44.0 * line, text);
     // Text twice as large reaches higher from the same baseline.
     let (own, large) = (top("11pt"), top("22pt"));
     assert!((8.0..13.2).contains(&(own - large)), "{own} {large}");
@@ -2734,17 +2741,19 @@ fn text_of_a_tight_header_stands_on_layouts_baseline() {
 #[test]
 fn a_title_that_a_template_makes_ends_above_a_drawing() {
     let styles = "slide-master \"M\" { slide-size: 400pt 300pt; title { font-size: 44pt; } }\n\
-                  slide-layout \"L\" { title: area(5%, 35%, 90%, 15%); \
+                  slide-layout \"L\" { title: area(5%, 45%, 90%, 15%); \
                   body: area(5%, 60%, 90%, 35%); }\nslide { slide-layout: \"L\"; }\n\
                   card header box { slide-role: title; }\n\
                   render card { header: stack(box(\"Named in quite a few words\")); \
                   body: slot(body); }\n";
     let text = "  #card[#draw(width: 60pt)[#shape(rect((0, 0), (3, 2)))]]\n";
-    let slide = slides(&world(styles, text)).remove(0);
+    let world = world(styles, text);
+    let slide = slides(&world).remove(0);
     let picture = slide.split("<p:pic>").nth(1).expect("a picture");
     let [_, drawing, ..] = frame(picture);
     let title = first_top(&slide, "Named");
-    close(title + 2.0 * 1.2 * 44.0, drawing);
+    let line = 1.2 * 44.0 * spacing(&world, shape(&slide, "Named"), "Named");
+    close(title + 2.0 * line, drawing);
 }
 
 /// A paragraph taller than its placeholder shrinks by the whole sizes that
@@ -2859,13 +2868,14 @@ fn the_paragraphs_of_a_title_stand_as_far_apart_as_in_layout() {
         let words = ["First", "Second", "Third"];
         for i in [1, 2] {
             let space = f64::from(space_before(title, words[i]).expect("a space")) / 100.0;
-            // From one baseline to the next in PowerPoint's single spacing,
-            // whose lines the font shares as this text's first line does.
+            // From one baseline to the next, each three quarters down its
+            // line.
             let [above, own] = [i - 1, i].map(|n| {
-                let single = 1.2 * sizes[n];
-                (single, single * DROP / 13.2)
+                let share = spacing(&world, title, words[n]);
+                assert!(share > 1.0, "{share}");
+                1.2 * sizes[n] * share
             });
-            let apart = above.0 - above.1 + space + own.1;
+            let apart = 0.25 * above + space + 0.75 * own;
             close(
                 apart,
                 baseline(&world, words[i]) - baseline(&world, words[i - 1]),
@@ -2884,6 +2894,75 @@ fn the_paragraphs_of_a_title_stand_as_far_apart_as_in_layout() {
     let spaces: Vec<_> = spaces.collect();
     assert!(spaces[0].is_some(), "{spaces:?}");
     assert!(spaces.iter().all(|space| *space == spaces[0]), "{spaces:?}");
+}
+
+/// The lines of a title stand on layout's baselines, by a spacing in the slide
+/// master's title style that new and lengthened titles have too; only a title
+/// with another has its own (#2014).
+#[test]
+fn the_lines_of_a_title_stand_as_far_apart_as_in_layout() {
+    let styles = "heading { font-size: 24pt; leading: 9pt; hyphenate: false; }\n\
+                  slide.close heading { leading: 3pt; }\n";
+    let long = "Alpha title so long that it needs another line and Omega";
+    let text = format!(
+        "  = {long}\n\n  Text\n]\n\n#slide[\n  = Short\n]\n\n\
+         #slide[\n  = Half $1/2$\n]\n\n#slide(class: \"close\")[\n  = Close\n"
+    );
+    let world = world(styles, &text);
+    let slides = slides(&world);
+    let own = |n: usize, text: &str| shape(&slides[n], text).contains("<a:lnSpc>");
+    assert!(!own(0, "Alpha") && !own(1, "Short"), "{}", slides[0]);
+    // A line with a fraction, which PowerPoint would make taller by the
+    // percentage as a whole, keeps single spacing.
+    let half = shape(&slides[2], "Half");
+    assert!(half.contains("<a:spcPct val=\"100000\"/>"), "{half}");
+    assert!(own(3, "Close"), "{}", slides[3]);
+    let share = spacing(&world, shape(&slides[0], "Alpha"), "Alpha");
+    let line = 1.2 * 24.0 * share;
+    let layout = parts(&world, "ppt/slideLayouts/slideLayout").remove(0);
+    let first = |text: &str| {
+        let own = shape(&slides[0], text);
+        let own = if own.contains("<p:spPr/>") {
+            shape(&layout, "type=\"title\"")
+        } else {
+            own
+        };
+        frame(own)[1] + 3.6 + 0.75 * line
+    };
+    close(first("Alpha"), baseline(&world, "Alpha"));
+    let below = baseline(&world, "Omega") - baseline(&world, "Alpha");
+    assert!(below > 30.0, "{below}");
+    assert!(
+        (line * (below / line).round() - below).abs() < 0.1,
+        "{line} {below}"
+    );
+}
+
+/// A layout no slide is on has the title box of the others also where the
+/// titles' spacing leaves much room above them, and a title that fills its
+/// area a box as tall as its lines (#2014).
+#[test]
+fn the_box_of_a_title_with_wide_spacing_holds_its_lines() {
+    let styles = "slide-layout \"Used\" { title: area(5%, 10%, 90%, 36%); }\n\
+                  slide-layout \"Unused\" { title: area(5%, 10%, 90%, 36%); }\n\
+                  slide { slide-layout: \"Used\"; }\n\
+                  heading { font-size: 28pt; leading: 20pt; hyphenate: false; }\n";
+    let long = "Alpha title so long that it needs a second line";
+    let text = format!("  = One\n\n  Text\n]\n\n#slide[\n  = {long}\n\n  Text\n");
+    let world = world(styles, &text);
+    let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+    let [used, unused] = ["Used", "Unused"].map(|name| {
+        let name = format!("name=\"{name}\"");
+        let layout = layouts.iter().find(|l| l.contains(&name)).unwrap();
+        frame(shape(layout, "type=\"title\""))
+    });
+    assert_eq!(used, unused);
+    let slide = slides(&world).remove(1);
+    let title = shape(&slide, "Alpha");
+    let lines = 2.0 * 1.2 * 28.0 * spacing(&world, title, "Alpha");
+    let [_, top, _, height] = frame(title);
+    assert!((top - used[1]).abs() < 0.1, "{top} {used:?}");
+    assert!(height + 0.1 >= lines + 7.2, "{height} for {lines}");
 }
 
 /// The text of a title stands as far in from its box as the padding around

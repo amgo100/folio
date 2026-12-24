@@ -140,11 +140,10 @@ impl Written<'_> {
                     &family,
                     style.bold == Some(true),
                     style.italic == Some(true),
-                    style.caps == Some(true),
                     &run.text,
                 );
                 // PowerPoint numbers the paragraph itself, in the look of
-                // its first run; every face has the digits.
+                // its first run, whose own characters its face may lack.
                 if at == 0 && matches!(paragraph.bullet, Bullet::Number(_)) {
                     own.text.push('.');
                 }
@@ -167,10 +166,8 @@ impl Written<'_> {
             .looks
             .entry((text.family, text.bold, text.italic))
             .or_default();
-        // PowerPoint exports a paragraph's end as a space in its last look.
-        chars.insert(' ');
-        // Line breaks and tabs are not characters of the font.
-        chars.extend(text.text.chars().filter(|c| !c.is_control()));
+        // Spaces, line breaks and tabs need no face.
+        chars.extend(text.text.chars().filter(|c| !c.is_whitespace()));
         if first.is_none() {
             *first = span.filter(|span| !span.is_detached());
         }

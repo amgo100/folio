@@ -534,3 +534,32 @@ fn numbers_in_formulas_are_written_in_the_number_format_of_their_text() {
     let pdf = alt("", "$g = 9,81$\n");
     assert!(pdf.contains("/Alt(g = 9, 81)"), "English reads a list");
 }
+
+/// A space typed at an end of quoted text is the gap there, not one more
+/// than the gap Folio sets, in native math and in LaTeX (D-2023-1, #2023).
+#[test]
+fn a_space_typed_in_quoted_text_does_not_double_the_gap() {
+    // How wide the parts of the formula are.
+    let widths = |formula: &str| -> Vec<Abs> {
+        let world = world("", &format!("Here {formula} ends.\n"));
+        match &lines(&world).maths.formulas[0] {
+            Some(folio::layout::LaidMath::Inline(math)) => {
+                math.chunks.iter().map(|chunk| chunk.width).collect()
+            }
+            other => panic!("an inline formula, not {other:?}"),
+        }
+    };
+    let one = widths("$a \"if\" b$");
+    assert!(!one.is_empty());
+    for formula in [
+        "$a \" if \" b$",
+        "$a \"if  \" b$",
+        r"$:tex a \text{if} b$",
+        r"$:tex a \text{ if } b$",
+    ] {
+        assert_eq!(widths(formula), one, "{formula}");
+    }
+    // Text of nothing but spaces is one space.
+    assert_eq!(widths("$a \" \" b$"), widths(r"$:tex a \text{ } b$"));
+    assert!(widths("$a \" \" b$") > widths("$a b$"));
+}

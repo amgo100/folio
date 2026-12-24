@@ -385,6 +385,8 @@ impl LayoutContainer for ColumnSet {
             )
         };
         loop {
+            // Where the set ends if nothing more goes in the region.
+            let foot = y;
             // On a baseline grid, each part after the first starts a whole
             // number of grid lines below the set's top, where the core sets
             // its lines on the grid as it stands from the set's top.
@@ -417,7 +419,7 @@ impl LayoutContainer for ColumnSet {
                     if !any {
                         return ContainerResult::NoFit;
                     }
-                    break_set(&mut set, y);
+                    break_set(&mut set, foot);
                     return ContainerResult::Break {
                         fragment: set,
                         resume: resume_at(at, segment),
@@ -465,7 +467,7 @@ impl LayoutContainer for ColumnSet {
                 if !any {
                     return ContainerResult::NoFit;
                 }
-                break_set(&mut set, y);
+                break_set(&mut set, foot);
                 return ContainerResult::Break {
                     fragment: set,
                     resume: resume_at(at, segment),
@@ -477,8 +479,8 @@ impl LayoutContainer for ColumnSet {
             // A short set's one column is as short as it can be already, but
             // where it reaches the region's foot, as one with a float or
             // notes there does.
-            let foot = filled.fragment.size.height >= room - Abs::pt(0.5);
-            let uneven = geometry.count > 1 || (short && foot);
+            let full = filled.fragment.size.height >= room - Abs::pt(0.5);
+            let uneven = geometry.count > 1 || (short && full);
             if filled.ended && uneven && (run.before.is_some() || !auto || short) {
                 // The segment starts on a grid line from the set's top, so the
                 // grid stands from its top as from the set's.
@@ -760,10 +762,10 @@ fn balance(
     let resolution = if step.is_some() { 1 } else { 50 };
     let mut tries = 0;
     let evenly = low;
-    // Notes that the whole region leaves out are no reason against a height.
+    // Where the whole region splits a note, so may a height.
     let left = full.notes_left;
     let fits = |filled: &Filled| filled.ended && (left || !filled.notes_left);
-    let mut lowered = low == 0 || left;
+    let mut lowered = low == 0;
     candidates.push(full);
     while tries < MAX_TRIES {
         if high - low <= resolution {

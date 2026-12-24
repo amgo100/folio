@@ -106,8 +106,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="365760" y="252809"/>
-            <a:ext cx="8412480" cy="770176"/>
+            <a:off x="365760" y="102609"/>
+            <a:ext cx="8412480" cy="920376"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -196,6 +196,9 @@
   <p:txStyles>
     <p:titleStyle>
       <a:lvl1pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -207,6 +210,9 @@
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -218,6 +224,9 @@
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -229,6 +238,9 @@
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -240,6 +252,9 @@
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -251,6 +266,9 @@
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -262,6 +280,9 @@
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -273,6 +294,9 @@
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -284,6 +308,9 @@
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="0" marL="0">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
         <a:buNone/>
         <a:defRPr b="1" sz="2520">
           <a:solidFill>
@@ -599,8 +626,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="365760" y="252809"/>
-            <a:ext cx="8412480" cy="770176"/>
+            <a:off x="365760" y="102609"/>
+            <a:ext cx="8412480" cy="920376"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -682,8 +709,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="365760" y="252809"/>
-            <a:ext cx="8412480" cy="770176"/>
+            <a:off x="365760" y="102609"/>
+            <a:ext cx="8412480" cy="920376"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>

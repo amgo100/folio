@@ -1,26 +1,24 @@
 //! The fonts a DOCX or PPTX build uses, with the faces it embeds (SPEC
 //! §2.5, D-113-1): the families its runs name and, where the manifest's
 //! `[output] embed-fonts` is on, each face of those families that the text
-//! stage set text in, made by `folio_fonts::office_face`: whole in DOCX,
-//! and in PPTX as a subset of the characters the deck uses. Word keeps the
-//! first embedded face of a name it meets for every file opened after it,
-//! until it quits, so a second file would lack the letters a first one's
-//! subset leaves out (D-1885-1); PowerPoint keeps each deck's own.
+//! stage set text in, whole, made by `folio_fonts::office_face`, so that
+//! any letter can be typed later in the font of the text around it
+//! (D-2006-1). Word also keeps the first embedded face of a name it meets
+//! for every file opened after it, until it quits, so a second file would
+//! lack the letters that a first one's face left out (D-1885-1).
 //!
 //! A family is the first of the `font` chain of the text, as the writers
 //! name it in runs and the theme. A face set by fallback from a later
 //! family of the chain is not embedded, since the file names its family
 //! nowhere. Office knows four faces of a family: a face goes in the slot
 //! of its own weight and style, and where two share one, the face nearer
-//! the slot's weight is embedded with the characters of both.
+//! the slot's weight is embedded.
 //!
 //! Text beside the body's paragraphs, such as headers and footers and a
 //! deck's footer (#1075), and the runs of a deck that a step restyles or
 //! emphasises (#1038), is set in the face its family has for its weight
 //! and style. A deck's text is also read from its finished slides, which
 //! hold quantities as text (#1897).
-//! Every subset has the digits, since PowerPoint computes the
-//! numbers of fields itself.
 //!
 //! Only text the file holds counts (#1034): not the content that a space
 //! of `hidden` or `space` only measures ([`Measured`]), and in a
@@ -35,7 +33,7 @@
 //! first text set in it (`embed-fonts-cff`), and the export report lists
 //! its family as one recipients need.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use ecow::eco_format;
 use folio_component::Value;
@@ -82,13 +80,13 @@ fn span_at(paragraph: &CollectedParagraph, at: usize) -> Span {
         .map_or(paragraph.span, |s| s.span)
 }
 
-/// The faces of a family that text was set in, with their characters and
-/// where each was first met.
+/// The faces of a family that text was set in, with where each was first
+/// met.
 #[derive(Default)]
 struct Family {
     name: String,
-    /// Face index, characters, first place.
-    faces: Vec<(usize, BTreeSet<char>, Span)>,
+    /// Face index, first place.
+    faces: Vec<(usize, Span)>,
 }
 
 fn slot(style: OfficeStyle) -> FaceSlot {
@@ -114,18 +112,13 @@ pub(crate) struct Extra {
     pub span: Option<Span>,
 }
 
-/// A family's text in a look. In `caps`, Word sets it in capitals, which
-/// it needs beside the letters as written.
-pub(crate) fn extra(family: &str, bold: bool, italic: bool, caps: bool, text: &str) -> Extra {
-    let mut text = text.to_owned();
-    if caps {
-        text += &folio_text::case::transform(&text, folio_text::Case::Upper, None);
-    }
+/// A family's text in a look.
+pub(crate) fn extra(family: &str, bold: bool, italic: bool, text: &str) -> Extra {
     Extra {
         family: family.to_owned(),
         bold,
         italic,
-        text,
+        text: text.to_owned(),
         span: None,
     }
 }
@@ -138,7 +131,7 @@ pub(crate) fn labels(items: &[shapes::Item], out: &mut Vec<Extra>) {
             shapes::Item::Label(label) => {
                 out.extend(label.pieces.iter().filter_map(|piece| match piece {
                     shapes::Piece::Run { text, look, .. } => {
-                        Some(extra(&look.font, look.bold, look.italic, look.caps, text))
+                        Some(extra(&look.font, look.bold, look.italic, text))
                     }
                     shapes::Piece::Math { .. } => None,
                 }));
@@ -190,7 +183,6 @@ fn paragraph_text(
             &family(format),
             format.bold == Some(true),
             format.italic == Some(true),
-            format.caps == Some(true),
             text,
         ));
     }
@@ -228,7 +220,7 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
     for extra in extra {
         gathered.extra(extra);
     }
-    gathered.finish(db, build, Embed::Whole)
+    gathered.finish(db, build)
 }
 
 /// The families of a PowerPoint deck's text, as [`office_fonts`] gives
@@ -278,16 +270,7 @@ pub(crate) fn deck_fonts<'e>(
     for extra in written {
         gathered.written(extra);
     }
-    gathered.finish(db, build, Embed::Subset)
-}
-
-/// How much of a face a file embeds.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-enum Embed {
-    /// All of it (D-1885-1).
-    Whole,
-    /// The characters gathered, where its licence allows subsetting.
-    Subset,
+    gathered.finish(db, build)
 }
 
 /// Which paragraphs of a build's text [`Gathered::build`] reads, of
@@ -402,7 +385,6 @@ impl<'a> Gathered<'a> {
     }
 
     fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph) {
-        let string = paragraph.paragraph.text.as_str();
         for (segment, info) in paragraph.paragraph.segments.iter().zip(&paragraph.segments) {
             if !matches!(segment.kind, SegmentKind::Text { .. }) {
                 continue;
@@ -424,41 +406,8 @@ impl<'a> Gathered<'a> {
             if !own {
                 continue;
             }
-            let range = segment.range.clone();
-            let mut chars: Vec<char> = string
-                .get(range.clone())
-                .unwrap_or_default()
-                .chars()
-                .collect();
-            // Office shows transformed letters: capitals it sets itself
-            // and small letters written so (D-1339-1). Both are embedded.
-            if let SegmentKind::Text { case, .. } = &segment.kind
-                && *case != folio_text::Case::AsWritten
-                && string.get(range.clone()).is_some()
-            {
-                folio_text::case::map_range(
-                    string,
-                    range.clone(),
-                    *case,
-                    segment.lang.as_ref(),
-                    |c, _| chars.push(c),
-                );
-            }
-            // Each ASCII character once, as nearly all of a text's repeat.
-            let mut met = 0u128;
-            chars.retain(|c| {
-                let bit = 1u128.checked_shl(u32::from(*c)).unwrap_or(0);
-                let new = bit == 0 || met & bit == 0;
-                met |= bit;
-                new
-            });
-            match family.faces.iter_mut().find(|(f, ..)| *f == face) {
-                Some((_, set, _)) => set.extend(chars),
-                None => family.faces.push((
-                    face,
-                    chars.into_iter().collect(),
-                    span_at(paragraph, range.start),
-                )),
+            if family.faces.iter().all(|(f, _)| *f != face) {
+                (family.faces).push((face, span_at(paragraph, segment.range.start)));
             }
         }
     }
@@ -519,13 +468,8 @@ impl<'a> Gathered<'a> {
             return;
         };
         let family = &mut self.families[index];
-        match family.faces.iter_mut().find(|(f, ..)| *f == face) {
-            Some((_, set, _)) => set.extend(extra.text.chars()),
-            None => family.faces.push((
-                face,
-                extra.text.chars().collect(),
-                extra.span.unwrap_or(self.root),
-            )),
+        if family.faces.iter().all(|(f, _)| *f != face) {
+            family.faces.push((face, extra.span.unwrap_or(self.root)));
         }
     }
 
@@ -551,18 +495,18 @@ impl<'a> Gathered<'a> {
             Some(OfficeStyle::of(variant.weight, italic))
         };
         let faces = &self.families[index].faces;
-        let used = |style| faces.iter().position(|(f, ..)| style_of(*f) == Some(style));
+        let used = |style| faces.iter().any(|(f, _)| style_of(*f) == Some(style));
         // A family without the look, such as one with no italic, has
         // another face for it: again the one its text is set in, if any.
-        let found = used(OfficeStyle::of(variant.weight, extra.italic)).or_else(|| {
-            let face = fonts.select(&extra.family, variant)?;
-            used(style_of(face)?)
-        });
-        if let Some(at) = found {
-            self.families[index].faces[at].1.extend(extra.text.chars());
+        let face = fonts.select(&extra.family, variant);
+        let own = Some(OfficeStyle::of(variant.weight, extra.italic));
+        if [own, face.and_then(style_of)]
+            .into_iter()
+            .flatten()
+            .any(used)
+        {
             return;
         }
-        let face = fonts.select(&extra.family, variant);
         let has = face.and_then(|f| fonts.faces()[f].font()).is_some_and(|f| {
             let mut chars = extra.text.chars().filter(|c| !c.is_whitespace());
             chars.any(|c| f.has_char(c))
@@ -573,14 +517,14 @@ impl<'a> Gathered<'a> {
     }
 
     /// The families, with their faces embedded where the manifest asks.
-    fn finish(self, db: &dyn Db, build: Build<'_>, how: Embed) -> Vec<OfficeFont> {
+    fn finish(self, db: &dyn Db, build: Build<'_>) -> Vec<OfficeFont> {
         let embed = build.project(db).manifest(db).output.embed_fonts.v;
         let fonts = self.fonts;
         self.families
             .into_iter()
             .map(|family| {
                 let (faces, incomplete) = if embed {
-                    embedded(db, fonts, &family, how)
+                    embedded(db, fonts, &family)
                 } else {
                     (Vec::new(), false)
                 };
@@ -621,16 +565,12 @@ fn embedded(
     db: &dyn Db,
     fonts: &folio_core::fonts::Fonts,
     family: &Family,
-    how: Embed,
 ) -> (Vec<EmbeddedFace>, bool) {
     let mut out = Vec::new();
     let mut incomplete = false;
     for style in OfficeStyle::ALL {
         let mut chosen: Option<(u16, usize, Span)> = None;
-        // The digits, which PowerPoint computes for slide numbers after
-        // Folio has.
-        let mut chars: BTreeSet<char> = ('0'..='9').collect();
-        for (face, set, span) in &family.faces {
+        for (face, span) in &family.faces {
             let Some(font) = fonts.faces()[*face].font() else {
                 continue;
             };
@@ -639,7 +579,6 @@ fn embedded(
             if OfficeStyle::of(variant.weight, italic) != style {
                 continue;
             }
-            chars.extend(set.iter().copied());
             let distance = variant.weight.abs_diff(style.weight());
             if chosen.is_none_or(|(d, f, _)| (distance, *face) < (d, f)) {
                 chosen = Some((distance, *face, *span));
@@ -651,16 +590,13 @@ fn embedded(
         let Some(font) = fonts.faces()[face].font() else {
             continue;
         };
-        let chars: Vec<char> = chars.into_iter().collect();
         let postscript = &font.info().postscript_name;
-        let chars = (how == Embed::Subset).then_some(chars.as_slice());
-        let made = office_face(&font, chars, &family.name, style);
+        let made = office_face(&font, &family.name, style);
         incomplete |= made.is_err();
         match made {
-            Ok(made) => out.push(EmbeddedFace {
+            Ok(data) => out.push(EmbeddedFace {
                 slot: slot(style),
-                data: made.data,
-                subset: made.subset,
+                data,
             }),
             Err(EmbedError::Restricted) => diag::report(
                 db,

@@ -3895,6 +3895,7 @@ fn build_pages(
             flow,
             caches,
             region: page_master.body.size,
+            full: page_master.body.size.height,
             state: state.clone(),
             queue,
             width,

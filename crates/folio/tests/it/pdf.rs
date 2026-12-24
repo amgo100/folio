@@ -1502,6 +1502,27 @@ fn built_as_ua_2(main: &str) -> Vec<u8> {
     pdf
 }
 
+/// Spaces typed at the ends of quoted text are gaps of the page, so the
+/// text's token still holds its glyphs, and text of nothing but spaces is no
+/// token (#2023).
+#[test]
+fn quoted_text_with_typed_spaces_is_mathml() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Cases])\n\nHere $x \" if \" y$ and $a \"  \" b$ and \
+         $:tex c \\textbf{ or }_1 d$ end.\n",
+    );
+    let text = String::from_utf8_lossy(&pdf);
+    let tokens: Vec<_> = text
+        .split("endobj")
+        .filter(|o| o.contains("/Type/StructElem") && o.contains("/S/mtext"))
+        .collect();
+    assert_eq!(tokens.len(), 2, "{tokens:?}");
+    for token in tokens {
+        assert!(token.contains("/K") && !token.contains("/K[]"), "{token}");
+    }
+    assert!(text.contains("/S/mspace"));
+}
+
 /// A project that asks for a standard by name is told when a document
 /// without a title does not meet it; by default a title is optional and
 /// nothing is said.

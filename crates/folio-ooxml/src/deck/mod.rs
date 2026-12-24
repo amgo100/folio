@@ -114,6 +114,8 @@ pub struct Master {
     /// percent of PowerPoint's single spacing, where it is another
     /// ([`Paragraph::line_percent`]).
     pub line_percent: Option<u32>,
+    /// The distance between the lines of its titles, likewise.
+    pub title_line_percent: Option<u32>,
     /// Which placeholders its copies of the layouts have higher than the
     /// layouts say.
     pub raises: Vec<Raise>,
@@ -130,6 +132,9 @@ pub struct LayoutTitle {
     pub style: TextStyle,
     /// Its alignment, where another than the master's.
     pub align: Option<Align>,
+    /// The distance between its lines, where another than the master's
+    /// ([`Master::title_line_percent`]).
+    pub line_percent: Option<u32>,
 }
 
 /// How much higher than a layout says a master's copy of it has the top of a
@@ -200,6 +205,7 @@ impl Default for Master {
             space_before: None,
             raises: Vec::new(),
             line_percent: None,
+            title_line_percent: None,
         }
     }
 }
@@ -359,7 +365,7 @@ pub struct Paragraph {
     /// PowerPoint's single spacing (`a:lnSpc` with `a:spcPct`), which
     /// follows the size of its text: written where [`Self::line_spacing`]
     /// sets none. Its placeholder's master may hold it instead
-    /// ([`Master::line_percent`]).
+    /// ([`Master::line_percent`], [`Master::title_line_percent`]).
     pub line_percent: Option<u32>,
     /// Where its lines start and how far its first line hangs back from
     /// there, in EMU, as `marL` and a negative `indent`, where its marker
@@ -2431,7 +2437,9 @@ impl Deck {
         let embed: &[(&str, &str)] = if fonts.is_empty() {
             &[("saveSubsetFonts", "1")]
         } else {
-            &[("embedTrueTypeFonts", "1"), ("saveSubsetFonts", "1")]
+            // Without `saveSubsetFonts`, which asks PowerPoint to keep only
+            // the characters used when it saves (D-2006-1).
+            &[("embedTrueTypeFonts", "1")]
         };
         start_part(&mut w, "p:presentation", embed);
         w.start("p:sldMasterIdLst", &[]);
@@ -2693,7 +2701,7 @@ impl Deck {
         write_levels(
             &mut w,
             &base_style(&master.title, FontRef::Major),
-            (None, None),
+            (master.title_line_percent, None),
             false,
             master.title_align,
         );
@@ -4250,6 +4258,9 @@ fn write_placeholder_shape(
                     for level in 1..=LEVELS {
                         let name = format!("a:lvl{level}pPr");
                         w.start(&name, &align);
+                        if let Some(percent) = title.line_percent {
+                            write_line_percent(w, percent);
+                        }
                         write_run_props(w, "a:defRPr", None, &title.style);
                         w.end(&name);
                     }

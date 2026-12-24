@@ -492,6 +492,14 @@ test("a control pressed while its panel is drawn again still has its click (#188
     };
     assert.equal(await redraw(), false, "nothing pressed: drawn again at once");
 
+    // A selection in a field not typed in stands, too (#2028).
+    const field = tab.locator("#inspector #field-marks");
+    const shown = await field.inputValue();
+    await field.selectText();
+    assert.equal(await redraw(), false);
+    assert.deepEqual(await field.evaluate((f) => [f.getRootNode().activeElement === f, f.selectionStart, f.selectionEnd]),
+      [true, 0, shown.length]);
+
     await press();
     assert.equal(await redraw(), true, "pressed: the button stays");
     await tab.mouse.up();
