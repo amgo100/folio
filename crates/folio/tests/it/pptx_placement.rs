@@ -2357,8 +2357,10 @@ fn a_title_that_a_template_makes_stands_on_layouts_baseline() {
         (frame(shape(layout, "type=\"title\""))[1] + 3.6, text, line)
     };
     let top = |size: &str| set(size, "Named", "5%").0;
-    // One so large that it would leave the slide starts at its top.
-    close(top("36pt"), 0.0);
+    // One so large that it would leave the slide starts at its top, with
+    // nothing but the room its line's spacing leaves above it past that.
+    let (large, _, line) = set("36pt", "Named", "5%");
+    close(large + 0.75 * 1.2 * 36.0 * line - 1.036 * 36.0, 0.0);
     // One that takes two lines in its size and would reach the text below it
     // ends there.
     let (large, text, line) = set("44pt", "Named in quite a few words", "45%");
@@ -2833,6 +2835,33 @@ fn the_lines_of_a_title_stand_as_far_apart_as_in_layout() {
         (line * (below / line).round() - below).abs() < 0.1,
         "{line} {below}"
     );
+}
+
+/// A layout no slide is on has the title box of the others also where the
+/// titles' spacing leaves much room above them, and a title that fills its
+/// area a box as tall as its lines (#2014).
+#[test]
+fn the_box_of_a_title_with_wide_spacing_holds_its_lines() {
+    let styles = "slide-layout \"Used\" { title: area(5%, 10%, 90%, 36%); }\n\
+                  slide-layout \"Unused\" { title: area(5%, 10%, 90%, 36%); }\n\
+                  slide { slide-layout: \"Used\"; }\n\
+                  heading { font-size: 28pt; leading: 20pt; hyphenate: false; }\n";
+    let long = "Alpha title so long that it needs a second line";
+    let text = format!("  = One\n\n  Text\n]\n\n#slide[\n  = {long}\n\n  Text\n");
+    let world = world(styles, &text);
+    let layouts = parts(&world, "ppt/slideLayouts/slideLayout");
+    let [used, unused] = ["Used", "Unused"].map(|name| {
+        let name = format!("name=\"{name}\"");
+        let layout = layouts.iter().find(|l| l.contains(&name)).unwrap();
+        frame(shape(layout, "type=\"title\""))
+    });
+    assert_eq!(used, unused);
+    let slide = slides(&world).remove(1);
+    let title = shape(&slide, "Alpha");
+    let lines = 2.0 * 1.2 * 28.0 * spacing(&world, title, "Alpha");
+    let [_, top, _, height] = frame(title);
+    assert!((top - used[1]).abs() < 0.1, "{top} {used:?}");
+    assert!(height + 0.1 >= lines + 7.2, "{height} for {lines}");
 }
 
 /// The text of a title stands as far in from its box as the padding around

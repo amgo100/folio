@@ -1636,6 +1636,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 }
                 if on_template || (tall && !wraps) {
                     set.percent = SINGLE;
+                    set.single = true;
                 }
                 // Cambria Math sets the parts of a fraction further apart.
                 let formulas = collected.paragraphs.get(*index)?.objects.iter();
@@ -2508,12 +2509,16 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             // One in another size than layout's, and so taller, ends above
             // what follows it, a shape's box or the body's text, and stays
             // on the slide.
-            let past = next.map_or(0, |next| (foot - next).max(0)).min(top);
+            let blank = measured.title_blank(title, title_size);
+            let past = next
+                .map_or(0, |next| (foot - next).max(0))
+                .min(top + y(blank));
             Some((top - past, foot - past))
         });
         // As tall as layout sets it, where it takes several lines.
         let least = match (laid_title, set_title) {
-            (Some((_, height)), _) => height + 2 * INSET_Y,
+            (Some((_, height)), Some((top, foot))) => height.max(foot - top) + 2 * INSET_Y,
+            (Some((_, height)), None) => height + 2 * INSET_Y,
             (None, Some((top, foot))) => foot - top + 2 * INSET_Y,
             (None, None) => 0,
         };
@@ -3074,6 +3079,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             master.space_before = common_space(&mut deck_slides, &layouts, n);
             if !on_template {
                 let own = frames.get(n);
+                let size = master.title.size;
                 let mut kinds = vec![PlaceholderKind::Title, PlaceholderKind::Body];
                 for placeholder in layouts.iter().flat_map(|l| &l.placeholders) {
                     if matches!(placeholder.kind, PlaceholderKind::Other(_))
@@ -3088,7 +3094,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                         PlaceholderKind::Body => Some(*body),
                         _ => None,
                     });
-                    let raised = raises(&kind, &mut deck_slides, &layouts, own, n);
+                    let raised = raises(&kind, &mut deck_slides, &layouts, (own, size), n);
                     master.raises.extend(raised);
                 }
                 master.line_percent = common_lines(body_texts(&mut deck_slides, &layouts, n));
@@ -4168,6 +4174,9 @@ struct LineSet {
     /// far apart as in layout, in thousandths of a percent of its single
     /// spacing.
     percent: u32,
+    /// Whether it has single spacing whatever its leading, for a tall formula
+    /// in its one line or on a template.
+    single: bool,
     /// How tall each of its lines is in PowerPoint at that spacing, in
     /// points of layout's page: by its largest text, and taller in the same
     /// proportion for a formula in it.
@@ -4434,6 +4443,7 @@ impl LineSet {
             first,
             rest,
             percent,
+            single: false,
             heights: Vec::new(),
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
@@ -4456,7 +4466,8 @@ impl LineSet {
             return set;
         };
         (set.first.size, set.rest.size) = (size, size);
-        if self.percent != SINGLE && self.first.size > 0.0 && self.rest.size > 0.0 {
+        set.more = 0;
+        if !self.single && self.first.size > 0.0 && self.rest.size > 0.0 {
             let height = self.rest.height() * size / self.rest.size;
             set.percent = percent_for(height + self.leading, set.rest.single(set.scale).0);
             let wider = percent_share(set.percent) / percent_share(self.percent);
@@ -5005,10 +5016,14 @@ impl Measured<'_> {
     /// as [`Self::on_first_line`], in the font size `size`, in hundredths of
     /// a point, where that is not layout's.
     fn title_lines(&self, title: Location, size: Option<u32>) -> Option<(usize, i64, i64)> {
-        let (page, top, foot) = self.on_first_line(title)?;
         let Some(size) = size else {
-            return Some((page, top, foot));
+            return self.on_first_line(title);
         };
+        let single = Measured {
+            natural: true,
+            ..*self
+        };
+        let (page, top, foot) = single.on_first_line(title)?;
         let set = self.line_sets.get(&title)?;
         let text = TextLine {
             size: f64::from(size) / 100.0,
@@ -5032,6 +5047,21 @@ impl Measured<'_> {
             return Some((page, top, top + points(tall + more)));
         }
         Some((page, top - points(own_drop - drop), foot + points(below)))
+    }
+
+    /// How far below the top of its first line the text of such a title starts,
+    /// in EMU of layout's page: room that shows nothing.
+    fn title_blank(&self, title: Location, size: Option<u32>) -> i64 {
+        let Some(set) = self.line_sets.get(&title) else {
+            return 0;
+        };
+        let resized = set.resized(size);
+        let drop = match resized.of_lines(1).filter(|_| !self.natural) {
+            Some((drop, _)) => drop,
+            None => resized.first.single(resized.scale).1,
+        };
+        let larger = resized.first.size / set.first.size.max(1.0);
+        emu(Abs::pt(drop - set.first.ascent * larger - set.raised)).max(0)
     }
 
     /// Where a column set starts across a slide and how wide it is, in EMU,
@@ -8274,12 +8304,14 @@ fn top_against_layout(slide: &mut DeckSlide, layouts: &[Layout]) {
 /// starts where that ends, and says nothing of its layout, nor does text on a
 /// slide that has no title above it. A layout without
 /// slides takes what most of the master's do, where that is about where their
-/// layouts say. `own` is where the text stands in a deck without layouts.
+/// layouts say, but for the room that a title's line spacing leaves above it,
+/// at the master's title size `size` where its text has none. `own` is where
+/// the text stands in a deck without layouts.
 fn raises(
     kind: &PlaceholderKind,
     slides: &mut [DeckSlide],
     layouts: &[Layout],
-    own: Option<Frame>,
+    (own, size): (Option<Frame>, Option<u32>),
     master: usize,
 ) -> Vec<folio_ooxml::deck::Raise> {
     let title = *kind == PlaceholderKind::Title;
@@ -8354,10 +8386,24 @@ fn raises(
             && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
     };
     let says = |slide: &&DeckSlide| of_master(slide) && !below_others(slide) && !untitled(slide);
+    // What a title's first line has above it for its spacing.
+    let spaced = |slide: &DeckSlide| {
+        let line = slide.title.as_ref().filter(|_| title);
+        let line = line.and_then(|text| text.paragraphs.first());
+        let Some((line, percent)) = line.and_then(|line| Some((line, line.line_percent?))) else {
+            return 0;
+        };
+        let sizes = line.runs.iter().filter_map(|run| run.style.size.or(size));
+        let single = 1.2 * f64::from(sizes.max().unwrap_or(0)) / 100.0;
+        emu(Abs::pt(
+            EXACT_DROP * single * (percent_share(percent) - 1.0),
+        ))
+    };
     let near = most(
         &mut (slides.iter().filter(says))
-            .filter_map(raise)
-            .filter(|raise| raise.abs() <= OPENS),
+            .filter_map(|slide| Some((raise(slide)?, spaced(slide))))
+            .filter(|(raise, spaced)| (raise - spaced).abs() <= OPENS)
+            .map(|(raise, _)| raise),
     );
     let raises: Vec<i64> = (0..layouts.len().max(1))
         .map(|n| {
