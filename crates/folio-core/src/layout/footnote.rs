@@ -37,7 +37,9 @@
 //! at the container's leaf, and `run::break_page` lays the container out
 //! again in less room where they do not fit (§3.3); a container that asks
 //! for its notes in its regions (`LayoutCx::notes_in_regions`) has another
-//! set of notes placed against each region's height.
+//! set of notes placed against each region's height, and the rest of a note
+//! goes on in the region after it, with the place where that one starts
+//! (D-2017-1).
 
 use folio_syntax::Span;
 use std::sync::Arc;
@@ -46,7 +48,7 @@ use ecow::EcoVec;
 
 use folio_component::{Abs, Color, FragmentItem, Paint, Path, Point, Shape, SourceRef, Stroke};
 
-use super::flow::{Boundary, Flow, Leaf, Note, Walk};
+use super::flow::{Band, Boundary, Float, Flow, Item, Leaf, Note, Walk};
 use super::master::BaselineGrid;
 use super::page::{PageRequest, Run, State};
 
@@ -181,7 +183,7 @@ impl<'a> NoteSet<'a> {
             let band = band.variant(band.index_of(&piece.band));
             for cell_line in &piece.lines {
                 // Through the bands of grids nested in the cells.
-                let mut band: &'a super::flow::Band = band;
+                let mut band: &'a Band = band;
                 let mut found = None;
                 for (n, &(cell, item)) in cell_line.path.iter().enumerate() {
                     let Some(leaf) = band.cells.get(cell).and_then(|c| c.flow.items.get(item))
@@ -691,6 +693,46 @@ fn all_notes<'a>(leaf: &'a Leaf, out: &mut Vec<&'a Arc<Note>>) {
         }
         Leaf::Empty => {}
     }
+}
+
+/// The notes anchored in leaf `item` of `flow`, in its grid at every width
+/// and in the floats beside it and before it, or for the flow's length in the
+/// floats after its last leaf, in a fixed order: how a place in a container's
+/// child flow names a note.
+pub(super) fn item_notes(flow: &Flow, item: usize) -> Vec<&Arc<Note>> {
+    fn floats<'a>(floats: impl Iterator<Item = &'a Arc<Float>>, out: &mut Vec<&'a Arc<Note>>) {
+        out.extend(floats.flat_map(|float| float.notes.iter()));
+    }
+    fn band<'a>(of: &'a Band, out: &mut Vec<&'a Arc<Note>>) {
+        for inner in of.cells.iter().flat_map(|cell| &cell.flow.items) {
+            add(inner, out);
+        }
+        for other in &of.others {
+            band(other, out);
+        }
+    }
+    fn add<'a>(item: &'a Item, out: &mut Vec<&'a Arc<Note>>) {
+        match &item.leaf {
+            Leaf::Paragraph(info) => out.extend(info.notes.iter().map(|a| &a.note)),
+            Leaf::Box(object) => out.extend(object.notes.iter()),
+            Leaf::Band(of) => band(of, out),
+            Leaf::Container(container) => {
+                for inner in &container.flow.items {
+                    add(inner, out);
+                }
+                floats(container.flow.floats.iter(), out);
+            }
+            Leaf::Empty => {}
+        }
+        floats(item.floats.iter(), out);
+        floats(item.wraps.iter().map(|wrap| &wrap.float), out);
+    }
+    let mut out = Vec::new();
+    match flow.items.get(item) {
+        Some(item) => add(item, &mut out),
+        None => floats(flow.floats.iter(), &mut out),
+    }
+    out
 }
 
 /// The space between the end of one note and the start of the next on a

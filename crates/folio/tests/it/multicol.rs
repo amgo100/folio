@@ -1649,7 +1649,8 @@ fn notes_in_nested_layouts_count_for_what_they_are() {
 }
 
 /// A set in a table cell takes room for its notes, and no more; and one
-/// whose note fits nowhere is balanced all the same, not filled in order.
+/// whose note is longer than its page is balanced where it ends, not filled
+/// in order.
 #[test]
 fn a_set_gives_its_notes_the_room_they_take() {
     let per = "footnote-columns: per-column;";
@@ -1668,7 +1669,7 @@ fn a_set_gives_its_notes_the_room_they_take() {
     let long = format!("{}.#footnote[{}]", prose(3, 60), prose(5, 900));
     let sheet = short_sheet(&format!(".bal {{ {per} }}\n"));
     let laid = pages(&world_with(&set_of("bal", &long), &sheet));
-    let runs = page_runs(&laid.pages[0]);
+    let runs = page_runs(laid.pages.last().unwrap());
     // Not filled in order down to the page's foot, 552pt below its top.
     let after = runs.iter().find(|(_, t)| t.contains("After")).unwrap().0.y;
     assert!(after < Abs::pt(400.0), "{after:?}");
@@ -1776,6 +1777,226 @@ fn a_set_in_a_set_moves_a_line_on_with_its_note() {
         let noted = runs.iter().find(|(_, t)| t.contains("Noted."));
         assert!(noted.unwrap().0.x > half, "{runs:?}");
         assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{runs:?}");
+    }
+}
+
+/// `words` words of a note that no other text holds, each its own.
+fn note_words(name: &str, words: usize) -> String {
+    (0..words)
+        .map(|i| format!("{name}{i}x"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether the pages show each of the words of [`note_words`] once, in
+/// order, and with no warning; what is wrong else.
+fn whole_note(world: &World, name: &str, words: usize) -> Result<Pages, String> {
+    let reported = warnings(&diagnostics(world));
+    if !reported.is_empty() {
+        return Err(format!("{reported:?}"));
+    }
+    let laid = pages(world);
+    let text = (laid.pages.iter().map(page_text))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let shown: Vec<&str> = (text.split_whitespace())
+        .filter(|w| {
+            let rest = w.strip_prefix(name).and_then(|w| w.strip_suffix('x'));
+            rest.is_some_and(|n| n.parse::<usize>().is_ok())
+        })
+        .collect();
+    let all = note_words(name, words);
+    if shown != all.split(' ').collect::<Vec<_>>() {
+        return Err(format!(
+            "{} of {words} words of {name}: {shown:?}",
+            shown.len()
+        ));
+    }
+    Ok(laid)
+}
+
+/// What of a note finds no room under its column goes on under the next
+/// one, and from the last column of a page under the first of the next: no
+/// word of it is left out (SPEC §13.2, D-2017-1).
+#[test]
+fn a_long_note_goes_on_under_the_next_column() {
+    let per = ".bal, .in { footnote-columns: per-column; }\n";
+    let grid = "page { baseline-grid: 12pt; }\n";
+    let set = |before: usize, body: &str| {
+        let before = format!("{} Before it.", prose(7, before));
+        set_of("bal", body).replace("Before it.", &before)
+    };
+    let noted = |words: usize, long: usize| {
+        let note = note_words("n", long);
+        format!("{} Noted.#footnote[{note}]", prose(3, words))
+    };
+    let across = |body: &str| format!("#set(class: \"across\")[Spanner {body}]");
+    let on_grid = |rules: &str| short_sheet(&format!("{per}{grid}{rules}"));
+    let plain = |rules: &str| short_sheet(&format!("{per}{rules}"));
+    let in_set = format!(
+        "Some words.\n\n#set(class: \"in\")[{}]\n\nMore words {}.",
+        noted(20, 250),
+        prose(4, 30)
+    );
+    let cases = [
+        // The samples of #2017: near a page's end, on a baseline grid.
+        (set(440, &noted(20, 60)), 60, on_grid("")),
+        (set(440, &noted(50, 60)), 60, on_grid("")),
+        (set(470, &noted(20, 60)), 60, on_grid("")),
+        // In the middle of a set.
+        (
+            set(300, &format!("{} {}", noted(50, 250), prose(4, 150))),
+            250,
+            on_grid("footnote { font-size: 8pt; }\n"),
+        ),
+        // Longer than a page.
+        (set(0, &noted(50, 900)), 900, plain("")),
+        (
+            set(300, &noted(50, 900)),
+            900,
+            on_grid(".bal { column-fill: auto; columns: 3; }\n"),
+        ),
+        // Above a block that spans the columns, and in one.
+        (
+            set(
+                300,
+                &format!(
+                    "{}\n\n{}\n\n{}",
+                    noted(50, 250),
+                    across("ends."),
+                    prose(8, 40)
+                ),
+            ),
+            250,
+            on_grid(""),
+        ),
+        (
+            set(
+                440,
+                &format!(
+                    "{}\n\n{}\n\n{}",
+                    prose(6, 20),
+                    across(&noted(50, 400)),
+                    prose(8, 40)
+                ),
+            ),
+            400,
+            plain(""),
+        ),
+        // In a set in a set.
+        (set(440, &in_set), 250, plain(".in { columns: 2; }\n")),
+    ];
+    for (i, (main, words, sheet)) in cases.iter().enumerate() {
+        let world = world_with(main, sheet);
+        let laid = whole_note(&world, "n", *words).unwrap_or_else(|e| panic!("case {i}: {e}"));
+        let text: String = laid.pages.iter().map(page_text).collect();
+        assert!(text.contains("(cont.)"), "case {i}: {text}");
+        assert!(text.contains("After it."), "case {i}: {text}");
+    }
+}
+
+/// Two long notes of a set go on in the order of their marks (D-2017-1).
+#[test]
+fn two_long_notes_of_a_set_go_on_in_order() {
+    let body = format!(
+        "{} One.#footnote[{}] {} Two.#footnote[{}] {}",
+        prose(5, 20),
+        note_words("m", 200),
+        prose(3, 10),
+        note_words("n", 200),
+        prose(4, 60)
+    );
+    let sheet = short_sheet(".bal { footnote-columns: per-column; }\n");
+    let world = world_with(&set_of("bal", &body), &sheet);
+    whole_note(&world, "m", 200).unwrap();
+    let laid = whole_note(&world, "n", 200).unwrap();
+    // By page, then column, then height on it.
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let place = |needle: &str| {
+        let on = |(i, page): (usize, &Page)| {
+            let runs = page_runs(page);
+            let (at, _) = runs.iter().find(|(_, t)| t.contains(needle))?;
+            Some((i, at.x > half, at.y.to_pt()))
+        };
+        laid.pages.iter().enumerate().find_map(on).unwrap()
+    };
+    let (first, second) = (place("m199x"), place("n0x"));
+    assert!(first < second, "{first:?} {second:?}");
+}
+
+/// A set in a table cell holds its notes whole under their columns, but
+/// where that would make it taller than the page they go on from column to
+/// column (D-2017-1).
+#[test]
+fn a_set_in_a_cell_splits_a_note_rather_than_outgrow_the_page() {
+    for (long, split) in [(60, false), (250, true)] {
+        let note = note_words("n", long);
+        let set = format!(
+            "#set(class: \"bal\")[{} Noted.#footnote[{note}]]",
+            prose(3, 50)
+        );
+        let main = format!("{ELEMENT}Before it.\n\n#grid[\n#cell[{set}]\n]\n\nAfter it.\n");
+        let world = world_with(&main, &short_sheet(""));
+        let laid = whole_note(&world, "n", long).unwrap_or_else(|e| panic!("{long}: {e}"));
+        let text: String = laid.pages.iter().map(page_text).collect();
+        assert_eq!(text.contains("(cont.)"), split, "{long}: {text}");
+    }
+    // In a column near the page's foot, which holds less than the page, the
+    // cell goes on whole in the next column.
+    let note = note_words("n", 60);
+    let set = format!(
+        "#set(class: \"in\")[{} Noted.#footnote[{note}]]",
+        prose(3, 20)
+    );
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]");
+    for before in [300, 400, 440] {
+        let body = set_of("bal", &format!("Some words.\n\n{grid}\n\n{}", prose(4, 80)));
+        let main = body.replace("Before it.", &format!("{} Before it.", prose(7, before)));
+        let rules = ".in { columns: 1; footnote-columns: per-column; }\n";
+        let world = world_with(&main, &short_sheet(rules));
+        let laid = whole_note(&world, "n", 60).unwrap_or_else(|e| panic!("{before}: {e}"));
+        let text: String = laid.pages.iter().map(page_text).collect();
+        assert!(!text.contains("(cont.)"), "{before}: {text}");
+    }
+}
+
+/// Edits around a note that goes on from a set on the next page, and of the
+/// note, lay the pages out as a fresh build does.
+#[test]
+fn incremental_layout_of_a_note_carried_between_columns_matches_a_fresh_build() {
+    let sheet =
+        short_sheet(".bal { footnote-columns: per-column; }\npage { baseline-grid: 12pt; }\n");
+    let body = format!(
+        "Start {} Noted.#footnote[Note {} Its end.] {}",
+        prose(3, 50),
+        prose(5, 500),
+        prose(4, 60)
+    );
+    let mut text =
+        set_of("bal", &body).replace("Before it.", &format!("Before it. {}", prose(7, 400)));
+    let mut world = world_with(&text, &sheet);
+    pages(&world);
+    let longer = prose(9, 30);
+    let edits = [
+        ("Its end.", "Its other end.".to_string()),
+        ("[Note ", format!("[Note {longer} ")),
+        (
+            "Start ",
+            "Start one.\n\nAnother.#footnote[Short.] ".to_string(),
+        ),
+        ("Before it. ", format!("Before it. {longer} ")),
+        ("Before it. ", "Before it.\n\n".to_string()),
+        ("After it.", "After all of it.".to_string()),
+    ];
+    for (from, to) in edits {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), &to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), &to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
     }
 }
 
