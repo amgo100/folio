@@ -934,7 +934,7 @@ fn collected_alone(db: &dyn Db, mut collector: Collector<'_>) -> Option<Text> {
         .map(|p| p.paragraph.clone())
         .collect();
     let shaped = db.text_cache().shape_all_checked(&inputs, &mut || {});
-    let line_height = lays_out(build.target(db));
+    let line_height = collector.laid_out;
     let paragraphs = collector
         .pending
         .into_iter()
