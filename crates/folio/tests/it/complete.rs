@@ -103,6 +103,15 @@ fn stylesheet_places_are_read_past_comments_and_blocks() {
     // A render template is code: nothing.
     let found = offered("render figure {\n  box(fi");
     assert!(found.is_empty(), "{found:?}");
+    // A slide layout: what places its areas, and its values.
+    let layout = "slide-layout \"Pair\" {\n  body: area(5%, 5%, 40%, 90%);\n  ";
+    assert_eq!(offered(&format!("{layout}al")), ["align-areas"]);
+    assert_eq!(
+        offered(&format!("{layout}align-areas: ")),
+        ["auto", "start", "center", "end"]
+    );
+    let found = offered(&format!("{layout}body {{\n  align-con"));
+    assert_eq!(found, ["align-content"]);
     // A selector that only starts like `render` is a rule.
     let found = offered("renderer {\n  space-be");
     assert_eq!(found, ["space-before"]);

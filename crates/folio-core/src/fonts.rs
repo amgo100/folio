@@ -2,11 +2,12 @@
 //! they pin its output, fallback, and the checks a build makes of the fonts
 //! its text is set in.
 //!
-//! - **Faces** ([`fonts()`]): the bundled families, the project's font
-//!   directory, the font cache's files for `folio.lock`, and the faces
-//!   installed on the machine. Each face records what pins it ([`Pin`]):
-//!   the compiler version, the project, or a lock by hash. A system face
-//!   that the lockfile does not lock pins nothing.
+//! - **Faces** ([`fonts()`]): the project's font directory, those of its
+//!   packages ([`package_fonts`]), the bundled families, the font cache's
+//!   files for `folio.lock`, and the faces installed on the machine. Each
+//!   face records what pins it ([`Pin`]): the project, a package, the
+//!   compiler version, or a lock by hash. A system face that the lockfile
+//!   does not lock pins nothing.
 //! - **Locking**: every `[[font]]` of `folio.lock` must be found with the
 //!   hash it is locked by. A missing locked font, or one whose file has a
 //!   different hash, is an error at its entry.
@@ -20,8 +21,10 @@
 //!   of every character a build draws: a family that no face has is a warning;
 //!   a character that no font of the chain has is an error, never a silent
 //!   empty box; an unpinned system font is allowed in watch mode, a warning
-//!   in a build and an error in a CI build or with strict formatting; and a
-//!   font whose licence forbids embedding is an error in a PDF build.
+//!   in a build and an error in a CI build or with strict formatting; italic
+//!   or bold text set in a face that is neither is a warning, and an error
+//!   where an unpinned font is; and a font whose licence forbids embedding
+//!   is an error in a PDF build.
 //!
 //! The fonts are inputs of the query database ([`Project`]); the files are
 //! parsed once per process ([`FontFile::faces`]), so every compile and every
@@ -37,16 +40,18 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Target, Value};
 use folio_fonts::{
-    FaceKey, Font, FontBook, FontFile, FontOrigin, FontStyle, FontVariant, SystemFont,
+    FaceKey, Font, FontBook, FontData, FontFile, FontOrigin, FontStyle, FontVariant,
+    PROJECT_FONT_DIR, SystemFont, is_font_path,
 };
 use folio_syntax::{DiagSpan, Span};
 use folio_text::SegmentKind;
 
-use crate::db::{Build, BuildMode, Db, Project};
+use crate::db::{Build, BuildMode, DataFile, Db, FileKind, Project, data_file, report_read};
 use crate::diag::{self, Diagnostic};
 use crate::locate::Location;
+use crate::package::{package_root, served_root};
 use crate::pipeline::step_styled;
-use crate::project::{FormattingMode, LockedFont};
+use crate::project::{ComponentSource, FormattingMode, LockedFont, ProjectPath};
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{CollectedParagraph, collect_text};
 
@@ -58,6 +63,9 @@ pub enum Pin {
     Bundled,
     /// It is in the project's font directory.
     Project,
+    /// It is in the font directory of a package the project declares, which
+    /// `folio.lock` pins by the hash of its files.
+    Package,
     /// `folio.lock` locks it by the hash of its file.
     Locked,
     /// Nothing: it is a system font that `folio.lock` does not lock.
@@ -171,6 +179,10 @@ pub struct Fonts {
     /// Unpinned system faces.
     system: FontBook,
     system_faces: Vec<usize>,
+    /// The faces `folio.lock` locks, then the unpinned system faces: what a
+    /// family that nothing else pins has on this machine.
+    installed: FontBook,
+    installed_faces: Vec<usize>,
 }
 
 /// One run of text set in one face, or in none when no font of the chain
@@ -184,7 +196,8 @@ pub struct FontRun {
 }
 
 impl Fonts {
-    /// Every face: bundled, project, locked, then unpinned system faces.
+    /// Every face: the project's, its packages', bundled, locked, then
+    /// unpinned system faces.
     pub fn faces(&self) -> &[Face] {
         &self.faces
     }
@@ -204,6 +217,54 @@ impl Fonts {
         self.system
             .select(family, variant)
             .map(|i| self.system_faces[i])
+    }
+
+    /// The face [`Self::select`] would give if `folio.lock` did not lock the
+    /// family: where that is a locked face, the closest of the locked and
+    /// the unpinned system faces, a locked one where two are equally close.
+    /// `folio fonts lock` locks it, so that a family locked with one face
+    /// gets the others a document comes to need (#2055).
+    pub fn select_unlocked(&self, family: &str, variant: FontVariant) -> Option<usize> {
+        let chosen = self.select(family, variant)?;
+        if self.faces[chosen].pin != Pin::Locked {
+            return Some(chosen);
+        }
+        self.select_installed(family, variant)
+    }
+
+    /// The closest of the locked and the unpinned system faces of a family.
+    fn select_installed(&self, family: &str, variant: FontVariant) -> Option<usize> {
+        self.installed
+            .select(family, variant)
+            .map(|i| self.installed_faces[i])
+    }
+
+    /// Adds a face, after those looked up before it.
+    fn push(&mut self, key: &FaceKey, face: Face) {
+        let index = self.faces.len();
+        if face.pin == Pin::Unpinned {
+            self.system.push(key);
+            self.system_faces.push(index);
+        } else {
+            self.pinned.push(key);
+            self.pinned_faces.push(index);
+        }
+        if matches!(face.pin, Pin::Locked | Pin::Unpinned) {
+            self.installed.push(key);
+            self.installed_faces.push(index);
+        }
+        self.faces.push(face);
+    }
+
+    /// Every face that has a family name, among all the names a face has, as
+    /// indices into [`Self::faces`], in order.
+    pub fn family(&self, family: &str) -> Vec<usize> {
+        let pinned = self.pinned.family(family).iter();
+        let system = self.system.family(family).iter();
+        pinned
+            .map(|&i| self.pinned_faces[i])
+            .chain(system.map(|&i| self.system_faces[i]))
+            .collect()
     }
 
     /// The family names faces have, in the case the fonts write them.
@@ -502,6 +563,123 @@ struct Candidate {
     file: FontFile,
     font: Font,
     pin: Pin,
+    /// The package that carries it, by its place in the declarations.
+    package: Option<usize>,
+}
+
+/// The font files a package carries: those in its `fonts` directory and the
+/// directories under it, in the order of their paths (SPEC §2.5, D-2045-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PackageFonts {
+    /// The package's name, where the project declares it.
+    pub name: crate::project::Spanned<crate::project::ComponentName>,
+    /// Its font files.
+    pub files: EcoVec<FontFile>,
+}
+
+/// The fonts of the packages a project declares, by path or served by the
+/// host, in declaration order, without those that carry none. The files are
+/// data files of the world under the package's root, as its others are, so
+/// every host that reads a package has them, and the package's hash in
+/// `folio.lock` covers them.
+#[salsa::tracked(returns(ref))]
+pub fn package_fonts(db: &dyn Db, project: Project) -> EcoVec<PackageFonts> {
+    let files = project.files(db);
+    let mut out = EcoVec::new();
+    for decl in &project.manifest(db).components.declared {
+        // A native component of the name stands for the package.
+        if project.components(db).get(decl.name.v.as_str()).is_some() {
+            continue;
+        }
+        let root = match &decl.source {
+            ComponentSource::Path(path) => package_root(&decl.name.v, &path.v),
+            ComponentSource::Version(_) => served_root(&decl.name.v),
+        };
+        let Some(root) = root else { continue };
+        let dir = eco_format!("{}/{PROJECT_FONT_DIR}/", root.as_str());
+        let mut paths: Vec<&ProjectPath> = files
+            .keys()
+            .filter(|path| path.as_str().starts_with(dir.as_str()) && is_font_path(path.as_str()))
+            .collect();
+        paths.sort_by_key(|path| path.as_str());
+        let fonts: EcoVec<FontFile> = paths
+            .into_iter()
+            .filter_map(|path| {
+                report_read(db, path.clone(), FileKind::Data);
+                data_file(db, project, path.clone())
+            })
+            .map(|file| package_font(db, file).clone())
+            .collect();
+        if !fonts.is_empty() {
+            out.push(PackageFonts {
+                name: decl.name.clone(),
+                files: fonts,
+            });
+        }
+    }
+    out
+}
+
+/// A data file of a package as a font file, made once while its contents
+/// stay the same, so that its faces are parsed once.
+#[salsa::tracked]
+fn package_font(db: &dyn Db, file: DataFile) -> FontFile {
+    FontFile::new(
+        FontOrigin::Package(file.path(db).as_str().into()),
+        FontData::from_owner(file.bytes(db).clone()),
+    )
+}
+
+/// Warns where two packages carry the same face, of one family, weight,
+/// style and width, in different files: the one declared first is used.
+/// Nothing is said where the project's own fonts have the face, which then
+/// is used and settles it.
+fn check_shared(db: &dyn Db, packages: &[PackageFonts], candidates: &[Candidate]) {
+    let key = |c: &Candidate| {
+        let info = c.font.info();
+        (info.family.to_lowercase(), info.variant)
+    };
+    let mut first: HashMap<_, &Candidate> = HashMap::new();
+    let mut said: HashSet<(usize, usize, EcoString)> = HashSet::new();
+    for candidate in candidates {
+        let Some(package) = candidate.package else {
+            if candidate.pin == Pin::Project {
+                first.entry(key(candidate)).or_insert(candidate);
+            }
+            continue;
+        };
+        let used = *first.entry(key(candidate)).or_insert(candidate);
+        let Some(by) = used.package.filter(|&by| by != package) else {
+            continue;
+        };
+        if used.file.data() == candidate.file.data()
+            || !said.insert((by, package, key(candidate).0))
+        {
+            continue;
+        }
+        let info = candidate.font.info();
+        diag::report(
+            db,
+            Diagnostic::warning(
+                packages[package].name.span,
+                eco_format!(
+                    "packages `{}` and `{}` carry different files of the font family `{}`",
+                    packages[by].name.v,
+                    packages[package].name.v,
+                    info.family
+                ),
+            )
+            .with_code("font-clash")
+            .with_related(
+                packages[by].name.span,
+                "its files are used where both have a face",
+            )
+            .with_hint(
+                "declare the package whose files you want first, or put them in the project's \
+                 `fonts` directory",
+            ),
+        );
+    }
 }
 
 /// The faces a project can use. Reports the files that hold no font and
@@ -510,11 +688,11 @@ struct Candidate {
 #[salsa::tracked(returns(ref))]
 pub fn fonts(db: &dyn Db, project: Project) -> Fonts {
     let mut candidates: Vec<Candidate> = Vec::new();
-    let files = project.bundled_fonts(db).iter().chain(project.fonts(db));
-    for file in files {
+    let mut add = |file: &FontFile, package: Option<usize>| {
         let pin = match file.origin() {
             FontOrigin::Bundled(_) => Pin::Bundled,
             FontOrigin::Project(_) => Pin::Project,
+            FontOrigin::Package(_) => Pin::Package,
             // Pinned only once the lockfile is found to lock them.
             FontOrigin::Cache | FontOrigin::System(_) => Pin::Unpinned,
         };
@@ -523,6 +701,7 @@ pub fn fonts(db: &dyn Db, project: Project) -> Fonts {
                 file: file.clone(),
                 font: font.clone(),
                 pin,
+                package,
             })),
             Err(error) => diag::report(
                 db,
@@ -532,7 +711,26 @@ pub fn fonts(db: &dyn Db, project: Project) -> Fonts {
                 ),
             ),
         }
+    };
+    // Among equally close faces the first is chosen, so this is the order
+    // of precedence (D-2045-1).
+    let packages = package_fonts(db, project);
+    let own = |file: &&FontFile| matches!(file.origin(), FontOrigin::Project(_));
+    for file in project.fonts(db).iter().filter(own) {
+        add(file, None);
     }
+    for (i, package) in packages.iter().enumerate() {
+        for file in &package.files {
+            add(file, Some(i));
+        }
+    }
+    for file in project.bundled_fonts(db) {
+        add(file, None);
+    }
+    for file in project.fonts(db).iter().filter(|file| !own(file)) {
+        add(file, None);
+    }
+    check_shared(db, packages, &candidates);
 
     let system = project.system_fonts(db);
     let mut taken = vec![false; system.len()];
@@ -554,20 +752,10 @@ pub fn fonts(db: &dyn Db, project: Project) -> Fonts {
             pin: candidate.pin,
             source: Source::Loaded(candidate.font.clone()),
         };
-        let key = FaceKey::from(info);
-        if face.pin == Pin::Unpinned {
-            out.system.push(&key);
-            out.system_faces.push(out.faces.len());
-        } else {
-            out.pinned.push(&key);
-            out.pinned_faces.push(out.faces.len());
-        }
-        out.faces.push(face);
+        out.push(&FaceKey::from(info), face);
     }
     for (font, _) in system.iter().zip(&taken).filter(|(_, taken)| !**taken) {
-        out.system.push(&font.key);
-        out.system_faces.push(out.faces.len());
-        out.faces.push(Face {
+        let face = Face {
             origin: FontOrigin::System(font.path.clone()),
             family: font.key.families.first().cloned().unwrap_or_default(),
             postscript_name: font.postscript_name.clone(),
@@ -576,7 +764,8 @@ pub fn fonts(db: &dyn Db, project: Project) -> Fonts {
                 font: font.clone(),
                 read: db.system_faces().cell(font),
             }),
-        });
+        };
+        out.push(&font.key, face);
     }
     out
 }
@@ -628,6 +817,7 @@ fn check_locked(
                     file,
                     font: face,
                     pin: Pin::Locked,
+                    package: None,
                 });
                 break;
             }
@@ -751,6 +941,7 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     // The requests whose families were checked, and the faces.
     let mut checked: HashSet<Request> = HashSet::new();
     let mut used: HashSet<usize> = HashSet::new();
+    let mut plain: HashSet<(usize, Lost)> = HashSet::new();
     // Requests and faces met only at segments of spaces and invisible
     // characters so far, with where. They are checked there only if no
     // text with a glyph to draw asks for them, so a diagnostic points at
@@ -818,6 +1009,12 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
             }
             if chain.is_empty() {
                 continue;
+            }
+            if let Some(face) = info.face
+                && let Some(lost) = lost_look(fonts, &request, &chain, face, &string[range.clone()])
+                && plain.insert((face, lost))
+            {
+                report_lost_look(db, fonts, &request, face, lost, span(), mode, strict);
             }
             match info.face {
                 Some(face) if !used.contains(&face) => {
@@ -923,6 +1120,7 @@ pub(crate) fn check_label(
     let pdf = build.target(db) == Target::Pdf;
     let mut checked: HashSet<Request> = HashSet::new();
     let mut used: HashSet<usize> = HashSet::new();
+    let mut plain: HashSet<(usize, Lost)> = HashSet::new();
     for paragraph in &text.paragraphs {
         let written = &paragraph.shaped.paragraph;
         let mut missing: Vec<char> = Vec::new();
@@ -946,6 +1144,13 @@ pub(crate) fn check_label(
                 if chain.is_empty() {
                     report_no_chain(db, &request, span);
                 }
+            }
+            if let Some(face) = info.face
+                && let string = &written.text[segment.range.clone()]
+                && let Some(lost) = lost_look(fonts, &request, &chain, face, string)
+                && plain.insert((face, lost))
+            {
+                report_lost_look(db, fonts, &request, face, lost, span, mode, strict);
             }
             match info.face {
                 Some(face) if used.insert(face) => {
@@ -992,11 +1197,15 @@ pub(crate) fn check_label(
     }
 }
 
-/// The faces, as indices into [`Fonts::faces`], that the labels of the
-/// backdrops of a build's page masters are set in (SPEC §7.1), those of the
-/// slides a handout shows among them: no text of the document holds them.
-pub fn page_backdrop_faces(db: &dyn Db, build: Build<'_>) -> BTreeSet<usize> {
-    let mut out = BTreeSet::new();
+/// Calls `f` with the text of each label of the backdrops of a build's page
+/// masters (SPEC §7.1), those of the slides a handout shows among them, and
+/// the properties its styles are read with: no text of the document holds
+/// them.
+fn for_each_backdrop_label(
+    db: &dyn Db,
+    build: Build<'_>,
+    mut f: impl FnMut(&Properties, &crate::text::Text),
+) {
     for build in [build, build.deck_of_handout(db)] {
         let Some(styled) = step_styled(db, build) else {
             continue;
@@ -1009,12 +1218,58 @@ pub fn page_backdrop_faces(db: &dyn Db, build: Build<'_>) -> BTreeSet<usize> {
             };
             let sets = backdrop.items.iter().filter_map(|item| item.label.as_ref());
             for set in sets.filter_map(|label| label.set.as_ref()) {
-                let segments = set.paragraphs.iter().flat_map(|p| &p.segments);
-                out.extend(segments.filter_map(|s| s.face));
+                f(&styled.properties, set);
             }
         }
     }
-    out
+}
+
+/// The faces, as indices into [`Fonts::faces`], that a build would set its
+/// text, its formulas and the labels of its page backdrops in if
+/// `folio.lock` locked none of their families
+/// ([`Fonts::select_unlocked`]): what `folio fonts lock` locks. `None` when
+/// the document could not be styled.
+pub fn faces_to_lock(db: &dyn Db, build: Build<'_>) -> Option<BTreeSet<usize>> {
+    let fonts = fonts(db, build.project(db));
+    let styled = step_styled(db, build)?;
+    let text = collect_text(db, build).as_ref()?;
+    let mut out = BTreeSet::new();
+    let mut add = |request: Request, text: &str| {
+        let chain: Vec<usize> = request
+            .families
+            .iter()
+            .filter_map(|family| fonts.select_unlocked(family, request.variant))
+            .collect();
+        let runs = fonts.resolve_cached(db.font_runs(), &chain, text);
+        out.extend(runs.into_iter().filter_map(|run| run.face));
+    };
+    for paragraph in &text.paragraphs {
+        let written = &paragraph.paragraph;
+        for (segment, info) in written.segments.iter().zip(&paragraph.segments) {
+            if matches!(segment.kind, SegmentKind::Text { .. }) {
+                let request = Request::of(&info.style, &styled.properties);
+                add(request, &written.text[segment.range.clone()]);
+            }
+        }
+    }
+    for_each_backdrop_label(db, build, |props, set| {
+        for paragraph in &set.paragraphs {
+            let written = &paragraph.shaped.paragraph;
+            for (segment, info) in written.segments.iter().zip(&paragraph.segments) {
+                if matches!(segment.kind, SegmentKind::Text { .. }) {
+                    let request = Request::of(&info.style, props);
+                    add(request, &written.text[segment.range.clone()]);
+                }
+            }
+        }
+    });
+    // Formulas are set in the first available family of their `math-font`
+    // chain (SPEC §8.2).
+    out.extend(text.maths.iter().filter_map(|math| {
+        let mut families = math.settings.families.iter();
+        families.find_map(|family| fonts.select_unlocked(family, FontVariant::default()))
+    }));
+    Some(out)
 }
 
 /// The source whose text a byte of a paragraph's text is, if any. The
@@ -1294,6 +1549,126 @@ fn check_face(db: &dyn Db, face: &Face, span: Span, mode: BuildMode, strict: boo
             .with_hint("choose another font for this text"),
         );
     }
+}
+
+/// What a face lacks of the look its text asks for.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+struct Lost {
+    italic: bool,
+    bold: bool,
+}
+
+impl Lost {
+    /// What a face of variant `have` lacks of `want`: a slant, or a weight
+    /// of 600 (semibold) or more. `None` when it lacks neither.
+    fn of(have: FontVariant, want: FontVariant) -> Option<Self> {
+        let lost = Self {
+            italic: want.style != FontStyle::Normal && have.style == FontStyle::Normal,
+            bold: want.weight >= 600 && have.weight < 600,
+        };
+        (lost.italic || lost.bold).then_some(lost)
+    }
+
+    /// What it lacks, in words.
+    fn words(self) -> &'static str {
+        match (self.italic, self.bold) {
+            (true, true) => "bold italic",
+            (true, false) => "italic",
+            _ => "bold",
+        }
+    }
+}
+
+/// What the text of a segment loses in the face it is set in (#2055):
+/// `None` where the face has the look `request` asks for, where the text has
+/// no letter or digit, and where it is a character that [`SYMBOL_FONT`],
+/// which has one face, stands in for.
+fn lost_look(
+    fonts: &Fonts,
+    request: &Request,
+    chain: &[usize],
+    face: usize,
+    text: &str,
+) -> Option<Lost> {
+    let want = request.variant;
+    // Most text asks for neither, so the face is not read for it.
+    if want.style == FontStyle::Normal && want.weight < 600 {
+        return None;
+    }
+    if !text.chars().any(char::is_alphanumeric) {
+        return None;
+    }
+    if chain.first() != Some(&face) && fonts.faces[face].family == SYMBOL_FONT {
+        return None;
+    }
+    Lost::of(fonts.faces[face].font()?.info().variant, want)
+}
+
+/// Reports italic or bold text that is set in a face that is neither
+/// (#2055), with what to do: lock the face that this machine has, or add a
+/// file of one.
+#[expect(clippy::too_many_arguments, reason = "one place and its context")]
+fn report_lost_look(
+    db: &dyn Db,
+    fonts: &Fonts,
+    request: &Request,
+    face: usize,
+    lost: Lost,
+    span: Span,
+    mode: BuildMode,
+    strict: bool,
+) {
+    let set = &fonts.faces[face];
+    // The family as the stylesheet names it, under which lookup found the
+    // face.
+    let family = request
+        .families
+        .iter()
+        .find(|family| fonts.select(family, request.variant) == Some(face))
+        .unwrap_or(&set.family);
+    let message = eco_format!(
+        "this text is {look}, but `{}`, the closest face of `{family}`, is not, so it is not \
+         set {look}",
+        set.postscript_name,
+        look = lost.words(),
+    );
+    let diagnostic = if mode != BuildMode::Watch && (mode == BuildMode::Ci || strict) {
+        Diagnostic::error(span, message)
+    } else {
+        Diagnostic::warning(span, message)
+    };
+    // A face installed here that has the look and that `folio fonts lock`
+    // locks, which skips one that forbids embedding: the lock lacks it, or
+    // the project's or a package's fonts do.
+    let installed = fonts
+        .select_installed(family, request.variant)
+        .filter(|&i| i != face)
+        .filter(|&i| {
+            fonts.faces[i].font().is_some_and(|font| {
+                let info = font.info();
+                info.embedding.allows_embedding()
+                    && Lost::of(info.variant, request.variant).is_none()
+            })
+        });
+    let hint = match installed {
+        Some(i) => {
+            let command = match set.pin {
+                Pin::Locked => EcoString::from("folio fonts lock"),
+                _ => eco_format!("folio fonts lock \"{family}\""),
+            };
+            eco_format!(
+                "this machine has `{}`: `{command}` locks it in `folio.lock`",
+                fonts.faces[i].postscript_name
+            )
+        }
+        None => eco_format!(
+            "Folio finds no {} face of `{family}`: put its file in the project's `fonts` \
+             directory, or give the text another `font`, or a `font-style` and `font-weight` \
+             that the family has",
+            lost.words()
+        ),
+    };
+    diag::report(db, diagnostic.with_code("font-look").with_hint(hint));
 }
 
 /// The bundled family that ends the initial `font` chain and the chains

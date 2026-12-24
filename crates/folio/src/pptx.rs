@@ -982,10 +982,12 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     let area = area_of(location);
                     // On a slide set by areas, a picture without a caption
                     // alone in the area `picture`: others stand where
-                    // layout sets them, with what is beside them.
+                    // layout sets them, with what is beside them, and so
+                    // does one that starts as high as its row (D-2059-1).
                     let fills = match (placing, area) {
                         (Some(areas), Some(area)) => {
                             areas.areas[area].name.as_str() == "picture"
+                                && !areas.in_row(area)
                                 && areas.of(*location) == Some(area)
                                 && areas.blocks.iter().filter(|(_, a)| *a == area).count() == 1
                                 && !holds_text(block, collected)
@@ -1415,6 +1417,14 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 Some((of, step)) if of == group => step,
                 Some(_) => continue,
             };
+            // A row at the top (`align-areas: start`) is where Folio's own
+            // placeholders set it; a template's may set each text elsewhere.
+            let areas = slides.slides[group].areas.as_deref();
+            let at = areas.zip(aligned.area.as_ref());
+            let placed = at.and_then(|(set, name)| set.areas.iter().find(|a| a.name == *name));
+            if placed.is_some_and(|a| a.align == AlignContent::Start) && !on_template {
+                continue;
+            }
             let moved = (aligned.moved.to_pt() * EMU_PER_PT * scale.1).round() as i64;
             let area = aligned.area.as_ref().and_then(|name| {
                 let areas = slides.slides[group].areas.as_deref()?;
@@ -2200,6 +2210,22 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             if *texts.entry((made.group, area)).or_insert(owners) != owners {
                 uneven.insert((made.group, area));
             }
+        }
+    }
+    // And those whose areas start at one height (`align-areas`, D-2059-1),
+    // where PowerPoint, or a template's placeholders, would align each by
+    // itself.
+    for made in &deck_slides {
+        let Some(areas) = slides.slides.get(made.group).and_then(|s| s.areas.as_ref()) else {
+            continue;
+        };
+        for (n, _) in areas
+            .areas
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| areas.in_row(*n))
+        {
+            uneven.insert((made.group, (Some(n) != areas.body()).then_some(n)));
         }
     }
     // The slides whose text stands where layout aligns it, for the export
