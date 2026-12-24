@@ -6,7 +6,7 @@ use std::io::{Read, Seek};
 /// `slide`, the part of the deck's `n`th slide, with the frame its layout
 /// gives each placeholder that has none of its own, in a comment after the
 /// empty `p:spPr` it keeps.
-pub fn with_layout_frames<R: Read + Seek>(
+pub(crate) fn with_layout_frames<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
     slide: &str,
     n: usize,
@@ -21,7 +21,7 @@ pub fn with_layout_frames<R: Read + Seek>(
 }
 
 /// The same of a deck whose parts `read` gives.
-pub fn placed(mut read: impl FnMut(&str) -> String, slide: &str, n: usize) -> String {
+pub(crate) fn placed(mut read: impl FnMut(&str) -> String, slide: &str, n: usize) -> String {
     let rels = read(&format!("ppt/slides/_rels/slide{n}.xml.rels"));
     let layout = rels.split("../slideLayouts/").nth(1).unwrap();
     let layout = read(&format!(
