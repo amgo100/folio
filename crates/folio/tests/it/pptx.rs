@@ -1963,10 +1963,11 @@ fn formulas_take_the_weight_of_their_text_on_each_step() {
     assert_eq!(bold_on(&kept, body), [[false; 2], [false, true]]);
 }
 
-/// An alert that bolds a paragraph is one effect on it where its formulas
-/// turn bold with it, and not where they stay light (D-2056-1).
+/// An alert that bolds a paragraph is one effect on it, which leaves its
+/// formulas light: where they turn bold with it, the step is a slide of its
+/// own (D-2056-1).
 #[test]
-fn a_bold_effect_covers_only_formulas_that_turn_bold() {
+fn a_bold_effect_is_for_paragraphs_whose_formulas_stay_light() {
     let slides = |rules: &str| {
         let world = world(
             &format!("{MASTER}\nalert {{ emphasis-effect: bold; }}\n{rules}\n"),
@@ -1986,8 +1987,8 @@ fn a_bold_effect_covers_only_formulas_that_turn_bold() {
             .filter(|(name, xml)| name.starts_with("ppt/slides/slide") && bold(xml));
         (slides.count(), effects.count())
     };
-    assert_eq!(slides(""), (1, 1));
-    assert_eq!(slides("math { math-weight: regular; }").1, 0);
+    assert_eq!(slides(""), (2, 0));
+    assert_eq!(slides("math { math-weight: regular; }"), (1, 1));
 }
 
 /// A light formula in a bold body says that it is light (D-2056-1).

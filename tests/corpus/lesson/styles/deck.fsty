@@ -129,6 +129,9 @@ slide.summary list-item {
 
 // The other emphasis effects.
 alert.key {
+  // PowerPoint's effect bolds text alone, so the formula stays light and
+  // the step stays a click on one slide.
+  math-weight: regular;
   emphasis-effect: bold;
 }
 

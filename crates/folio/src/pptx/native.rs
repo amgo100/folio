@@ -911,8 +911,7 @@ fn emphasis_of(
             // change makes it.
             let one = match mask {
                 Mask::Colour => colour_of(look, controls.text).is_some(),
-                // The effect bolds the whole paragraph, its formulas too.
-                Mask::Bold => look.math.iter().all(|m| m.math.bold),
+                Mask::Bold => true,
             };
             match one {
                 true => (Some(Emph::Effect { effect, since: 0 }), Some(mask)),
@@ -930,8 +929,7 @@ fn emphasis_of(
             None => (None, None),
         },
         (None, Some(Mask::Bold)) => {
-            let plain = look.runs.iter().all(|r| r.style.bold != Some(true))
-                && look.math.iter().all(|m| !m.math.bold);
+            let plain = look.runs.iter().all(|r| r.style.bold != Some(true));
             (None, plain.then_some(Mask::Bold))
         }
         // One that a moment restyles: its colour is what changes.
@@ -968,10 +966,11 @@ fn unpaint(look: &mut Paragraph, mask: Mask) {
             Mask::Bold => run.style.bold = None,
         }
     }
-    for math in &mut look.math {
-        match mask {
-            Mask::Colour => math.style.color = None,
-            Mask::Bold => math.math.bold = false,
+    // PowerPoint's effect bolds text and leaves equations light (measured,
+    // #2056), so one that turns bold is a change of the look.
+    if mask == Mask::Colour {
+        for math in &mut look.math {
+            math.style.color = None;
         }
     }
 }
