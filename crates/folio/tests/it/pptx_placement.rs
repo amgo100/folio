@@ -2691,3 +2691,81 @@ fn a_title_that_enters_by_a_click_stands_on_layouts_baseline() {
     // Not at the top of its area, 15pt down.
     assert!((plain[1] - 11.4).abs() > 0.5, "{plain:?}");
 }
+
+/// A title whose element holds blocks stands on layout's baseline as one of
+/// inline text does (#2010).
+#[test]
+fn a_title_that_holds_blocks_stands_on_layouts_baseline() {
+    let styles = "banner, heading { slide-area: title; font-size: 20pt; }\n\
+                  banner paragraph { space-before: 0pt; }\nslide { slide-layout: \"L\"; }\n\
+                  banner.low { padding: 6pt; }\n";
+    let make = |body: &str, call: &str| {
+        let elements = format!("#element banner() {{\n  kind: block\n  body: {body}\n}}\n\n");
+        let mut world = world(styles, "");
+        // Another title, which the layout's box follows.
+        let plain = "#slide[\n  = Plain\n\n  Text\n]\n\n".repeat(3);
+        let text = format!("{elements}{plain}#slide[\n  {call}\n\n  Text\n]\n");
+        world.set_source("main.fol", &text).unwrap();
+        slides(&world).pop().unwrap()
+    };
+    let of = |slide: &str| frame(shape(slide, "Named"));
+    let inline = of(&make("inline", "#banner[Named]"));
+    // Not at the top of its area, 15pt down.
+    assert!((inline[1] - 11.4).abs() > 0.5, "{inline:?}");
+    assert_eq!(of(&make("blocks", "#banner[Named]")), inline);
+    // By its first paragraph, where it holds several.
+    let several = of(&make("blocks", "#banner[\n    Named\n\n    Second\n  ]"));
+    close(several[1], inline[1]);
+    // And below what stands above that in the element.
+    let padded = of(&make("blocks", "#banner(class: \"low\")[Named]"));
+    close(padded[1], inline[1] + 6.0);
+}
+
+/// The first baseline of the text of a slide's body that starts with `text`,
+/// down its slide, as PowerPoint shrinks it, and its size, in points.
+fn shrunk_baseline(world: &World, slide: &str, text: &str) -> (f64, f64) {
+    let body = shape(slide, text);
+    let value = |name: &str| {
+        let value = body.split(&format!(" {name}=\"")).nth(1)?;
+        Some(value.split('"').next()?.parse::<f64>().unwrap() / 100_000.0)
+    };
+    let size = value("fontScale").map_or(11.0, |font| (11.0 * font + 0.501).floor());
+    let line = spacing(world, body, text) - value("lnSpcReduction").unwrap_or(0.0);
+    (stretch(body)[0] + 3.6 + 0.75 * 1.2 * size * line, size)
+}
+
+/// The later parts of a split slide start as high as the first where their
+/// text is shrunk too (#2010).
+#[test]
+fn shrunk_later_parts_of_a_split_slide_start_as_high_as_the_first() {
+    let styles = "doc { leading: 8pt; }\nslide { slide-overflow: split; slide-fit-margin: 0%; }\n";
+    for count in [14, 18, 22] {
+        let lines = |word: &str| vec![word; count].join("\\\n  ");
+        let text = format!("  = Title\n\n  {}\n\n  {}\n", lines("One"), lines("Two"));
+        let world = world(styles, &text);
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 2);
+        assert!(slides[1].contains("fontScale"), "{}", slides[1]);
+        let [first, later] =
+            [(0, "One"), (1, "Two")].map(|(n, text)| shrunk_baseline(&world, &slides[n], text));
+        assert_eq!(first.1, later.1);
+        close(first.0, later.0);
+    }
+}
+
+/// So do those that a paragraph with other line spacing opens, which has more
+/// or less above its first line in PowerPoint (#2010).
+#[test]
+fn a_later_part_starts_as_high_whatever_its_line_spacing() {
+    let styles = "doc { leading: 8pt; }\nslide { slide-overflow: split; slide-fit-margin: 0%; }\n\
+                  card { leading: 1pt; }\n";
+    let lines = ["One"; 9].join("\\\n  ");
+    let text = format!("  = Title\n\n  {lines}\n\n  #card[Two\\\n  Three]\n");
+    let world = world(styles, &text);
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 2);
+    let first = shrunk_baseline(&world, &slides[0], "One");
+    let later = shrunk_baseline(&world, &slides[1], "Two");
+    assert_eq!((first.1, later.1), (11.0, 11.0));
+    close(first.0, later.0);
+}

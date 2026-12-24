@@ -842,6 +842,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 .filter(|(_, area, _)| area.name.as_str() != "title")
                 .and_then(|(_, area, _)| area_frame(sheet_layout?, area.name.as_str(), size));
             out.title_frame = moved_title;
+            // The block that holds its first line: one of those it is made of,
+            // or itself.
+            let mut title_text = None;
             let title_block = match title {
                 Some(title) => cx.blocks.get(&title).copied(),
                 // Only the `#slide` or the first block it holds gives one,
@@ -879,7 +882,10 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                         None => fonts.family(slide_title.font.as_ref()),
                     });
                 }
+                let grouped = cx.grouped.replace(Vec::new());
                 cx.block(block, &title_base, &fonts, 0, &mut body, &mut free, false);
+                let texts = std::mem::replace(&mut cx.grouped, grouped).unwrap_or_default();
+                title_text = texts.first().copied();
                 cx.title_font = None;
                 // A template's part takes the font, size and colour of the
                 // text around it; as a title it takes the master's title
@@ -1210,6 +1216,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             deck_slides.push(Draft {
                 out,
                 title: title_block.map(|block| block.location),
+                title_text,
                 pictured,
                 captions,
                 elsewhere,
@@ -1302,6 +1309,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         deck_slides.push(Draft {
             out: DeckSlide::new(layout),
             title: None,
+            title_text: None,
             pictured: Vec::new(),
             captions: Vec::new(),
             elsewhere: Vec::new(),
@@ -2147,7 +2155,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             && titled.out.title.as_ref().is_some_and(|title| {
                 matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
             });
-        let title_line = titled.title.filter(|_| title_starts);
+        let title_line = titled.title_text.or(titled.title).filter(|_| title_starts);
         let (first_frame, title_frame, fitting, span, text) = (
             first.body_frame,
             titled.title_frame,
@@ -3535,6 +3543,8 @@ struct Draft {
     out: DeckSlide,
     /// The element that is its title, or whose part is.
     title: Option<Location>,
+    /// The block that holds the title's first line, where not itself.
+    title_text: Option<Location>,
     /// The elements in its picture placeholders.
     pictured: Vec<Location>,
     /// The captions that stand under them.
@@ -3585,6 +3595,7 @@ impl Draft {
             .chain(self.areas.iter().flat_map(|part| &part.elsewhere))
             .copied()
             .chain(self.title)
+            .chain(self.title_text)
             .chain(self.own_title)
             .chain(self.free.iter().flat_map(Free::measured))
     }
@@ -4613,6 +4624,13 @@ impl Measured<'_> {
     fn blank(&self, owner: Location) -> i64 {
         let set = self.line_sets.get(&owner).filter(|_| !self.natural);
         set.map_or(0, LineSet::blank)
+    }
+
+    /// How far below the top of a block's text its first line starts in
+    /// PowerPoint ([`LineSet::lower`]), on the slide.
+    fn lower(&self, owner: Location) -> i64 {
+        let set = self.line_sets.get(&owner).filter(|_| !self.natural);
+        set.map_or(0, |set| (set.lower() as f64 * self.scale).round() as i64)
     }
 
     /// How tall PowerPoint sets a text of blocks at layout's width, in EMU,
@@ -6139,7 +6157,6 @@ fn split(
     (measured, around): (Measured<'_>, Option<Around<'_>>),
     out: &mut Vec<DeckSlide>,
 ) -> HashSet<Location> {
-    let room = |k: usize| if k == 0 { first_room } else { rest_room };
     let bodies = steps.iter().filter_map(|(slide, ..)| slide.body.as_ref());
     let percent = most_percent(bodies.map(percent_of));
     let (starts, total) = measures[tallest].clone().unwrap_or_default();
@@ -6150,6 +6167,21 @@ fn split(
     let mut part_of: HashMap<Location, usize> = HashMap::new();
     let mut tops = vec![0];
     let mut openers: Vec<Location> = reference.first().copied().into_iter().collect();
+    // How much lower than the frame the parts keep, which is the first's, one
+    // that `owner` opens starts, for its text to start as high: PowerPoint has
+    // more above a larger line, or one further from the next. Pictures between
+    // the text have their places from the frame.
+    let first_lower = openers.first().map_or(0, |first| measured.lower(*first));
+    let keeps = kept.body.is_some() && around.is_none();
+    let down = |owner: Location| match keeps {
+        true => measured.lower(owner) - first_lower,
+        false => 0,
+    };
+    let room = |k: usize, openers: &[Location]| match (k, openers.get(k)) {
+        (0, _) => first_room,
+        (_, Some(opener)) => rest_room - down(*opener),
+        _ => rest_room,
+    };
     for (i, owner) in reference.iter().enumerate() {
         let new_block = !part_of.contains_key(owner);
         // Where the block's run of paragraphs ends.
@@ -6157,7 +6189,7 @@ fn split(
             .find(|&j| reference[j] != *owner)
             .map_or(total, |j| starts[j]);
         let top = *tops.last().expect("never empty");
-        if new_block && i > 0 && end - top > room(tops.len() - 1) && starts[i] > top {
+        if new_block && i > 0 && end - top > room(tops.len() - 1, &openers) && starts[i] > top {
             tops.push(starts[i]);
             openers.push(*owner);
         }
@@ -6252,7 +6284,9 @@ fn split(
                 slide.title_frame = title_frame;
             } else {
                 slide.title_frame = kept.title.filter(|_| slide.title.is_some());
-                slide.body_frame = kept.body.filter(|_| !paragraphs.is_empty());
+                let body = kept.body.filter(|_| !paragraphs.is_empty());
+                let down = openers.get(k).map_or(0, |opener| down(*opener));
+                slide.body_frame = body.map(|frame| lowered(frame, down));
                 slide.shapes = std::mem::take(&mut held[k].shapes);
                 slide.body_frame = held[k].body.or(slide.body_frame);
                 // The shapes the room is for stay on the first part, or are
@@ -6281,8 +6315,9 @@ fn split(
         }
     }
     for (k, part) in parts.iter_mut().enumerate() {
-        if heights[k] > room(k) {
-            shrink_part(part, k == 0, (heights[k], room(k)), percent, measured);
+        let room = room(k, &openers);
+        if heights[k] > room {
+            shrink_part(part, (heights[k], room), percent, measured);
         }
     }
     out.extend(parts.into_iter().flatten().map(|(slide, _)| slide));
@@ -6292,11 +6327,10 @@ fn split(
 
 /// Shrinks the text of a part of a split slide, `needed` tall and a slide per
 /// step, to the room `available` for it, by one scale on every step: by the
-/// whole sizes PowerPoint sets, as text on one slide is (#2007). That of the
-/// `first` part starts where layout sets it in a frame of its own.
+/// whole sizes PowerPoint sets, as text on one slide is (#2007). In a frame of
+/// its own it starts where layout sets it, on every part.
 fn shrink_part(
     part: &mut [(DeckSlide, Vec<Location>)],
-    first: bool,
     (needed, available): (i64, i64),
     percent: u32,
     measured: Measured<'_>,
@@ -6307,7 +6341,7 @@ fn shrink_part(
             Some(TooTall {
                 text: slide.body.as_ref()?,
                 owners,
-                lifted: first && slide.body_frame.is_some(),
+                lifted: slide.body_frame.is_some(),
                 needed,
             })
         })
@@ -6324,10 +6358,8 @@ fn shrink_part(
     let shrunk = shrinking(ratio, percent);
     for (slide, owners) in part {
         if let Some(body) = &mut slide.body {
-            if first {
-                let sinks = measured.sinks(body, owners, shrunk);
-                slide.body_frame = slide.body_frame.map(|frame| lowered(frame, sinks));
-            }
+            let sinks = measured.sinks(body, owners, shrunk);
+            slide.body_frame = slide.body_frame.map(|frame| lowered(frame, sinks));
             shrink_text(body, shrunk, percent);
         }
     }
