@@ -443,6 +443,29 @@ fn lowered_text_is_a_subscript() {
     assert!(props.contains(r#"baseline="-25000""#), "{props}");
 }
 
+/// Quoted text in a script or a fraction of a line is upright letters of
+/// the math, which PowerPoint makes smaller, and normal text elsewhere
+/// (D-1982-1).
+#[test]
+fn small_quoted_text_in_formulas_is_upright_letters() {
+    let world = world(
+        MASTER,
+        "== Results\n\nHere $x_(a \"half-life\" b)$ and $v \"now\" w$ end.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let run = |text: &str| {
+        let at = slide.find(text).expect(slide);
+        &slide[slide[..at].rfind("<m:r>").expect(slide)..at]
+    };
+    assert!(
+        run("half\u{2010}life").contains(r#"<m:sty m:val="p"/>"#),
+        "{slide}"
+    );
+    assert!(run("now").contains("<m:nor/>"), "{slide}");
+}
+
 #[test]
 fn formulas_in_table_cells_are_office_math() {
     // #1068: a table whose cells hold formulas is written twice in

@@ -1069,6 +1069,7 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
         enlarge: math
             .display_style()
             .then_some(folio_ooxml::omml::Enlarge::Word(20)),
+        upright_text: false,
         paragraph: display,
         provenance: folio_ooxml::provenance::ProvenanceId(0),
     };
