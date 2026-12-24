@@ -197,6 +197,13 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
     let mut beside = HashSet::new();
     margin_blocks(&text.root, &mut beside);
     notes.extend(&beside);
+    // The cells of tables, each on a line of its own in the text a reader
+    // copies, though those of a row share a baseline.
+    let mut cells = HashSet::new();
+    table_cells(&text.root, &mut cells);
+    for note in text.notes.iter() {
+        table_cells(note, &mut cells);
+    }
     // The text of each box of a formula, by the formula, in drawing order;
     // the page each formula starts on; and the text of each page's notes.
     let mut drawn: HashMap<Location, Vec<String>> = HashMap::new();
@@ -210,7 +217,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         collect_notes(
             &page.fragment,
             &notes,
-            &maths,
+            [&maths, &cells],
             Point::zero(),
             &mut page_notes,
         );
@@ -307,7 +314,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
                     moved.insert(location);
                     let at = Point::new(pos.x + inner.x, pos.y + inner.y);
                     let mut found = Vec::new();
-                    positioned(group, &maths, at, &mut found);
+                    positioned(group, [&maths, &cells], at, &mut found);
                     let out = if after { &mut bottom } else { &mut top };
                     let mut y = None;
                     for (line, run) in found {
@@ -354,7 +361,13 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
     moved_notes(&text, &text.root, &moved, false, &mut floated);
     for (i, page) in pages.pages.iter().enumerate() {
         let mut found = Vec::new();
-        collect_notes(&page.fragment, &floated, &maths, Point::zero(), &mut found);
+        collect_notes(
+            &page.fragment,
+            &floated,
+            [&maths, &cells],
+            Point::zero(),
+            &mut found,
+        );
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, note) in found {
             on_page[i] = on_page[i].replacen(&note, "", 1);
@@ -605,6 +618,18 @@ fn margin_blocks(block: &TextBlock, out: &mut HashSet<Location>) {
     for child in block.children.iter() {
         if let TextFlow::Block(child) = child {
             margin_blocks(child, out);
+        }
+    }
+}
+
+/// The cells of the tables in `block`, by location.
+fn table_cells(block: &TextBlock, out: &mut HashSet<Location>) {
+    if matches!(block.table, Some(TableRole::Cell(_))) {
+        out.insert((block.location.source, block.location.instance));
+    }
+    for child in block.children.iter() {
+        if let TextFlow::Block(child) = child {
+            table_cells(child, out);
         }
     }
 }
@@ -863,7 +888,7 @@ fn holds(fragment: &Fragment, location: Location) -> bool {
 fn collect_notes(
     fragment: &Fragment,
     notes: &HashSet<Location>,
-    maths: &HashSet<Location>,
+    sets: [&HashSet<Location>; 2],
     at: Point,
     out: &mut Vec<(f64, String)>,
 ) {
@@ -873,7 +898,7 @@ fn collect_notes(
             let location = (group.location().source, group.location().instance);
             if notes.contains(&location) {
                 let mut found = Vec::new();
-                positioned(group, maths, pos, &mut found);
+                positioned(group, sets, pos, &mut found);
                 let mut text = String::new();
                 let mut y = None;
                 let mut last = String::new();
@@ -901,7 +926,7 @@ fn collect_notes(
                 text.push('\n');
                 out.push((pos.y.to_pt(), text));
             } else {
-                collect_notes(group, notes, maths, pos, out);
+                collect_notes(group, notes, sets, pos, out);
             }
         }
     }
@@ -911,13 +936,18 @@ fn collect_notes(
 /// line it is on: its baseline in buckets of 4pt, a run within one bucket
 /// of the run before it on that run's line, so that a raised marker is on
 /// the line of the text after it. A formula's runs are one, on the line of
-/// its first, between [`MATH_START`] and [`MATH_END`].
+/// its first, between [`MATH_START`] and [`MATH_END`]. Of `sets`, the formulas
+/// and the cells of tables, a cell starts a line, and so does what comes
+/// after it.
 fn positioned(
     fragment: &Fragment,
-    maths: &HashSet<Location>,
+    sets: [&HashSet<Location>; 2],
     at: Point,
     out: &mut Vec<(i64, String)>,
 ) {
+    /// The line of no run, between a cell's runs and their neighbours.
+    const APART: i64 = i64::MIN / 2;
+    let [maths, cells] = sets;
     for (pos, item) in fragment.items.iter() {
         let pos = Point::new(at.x + pos.x, at.y + pos.y);
         match item {
@@ -932,7 +962,7 @@ fn positioned(
                 if maths.contains(&(group.location().source, group.location().instance)) =>
             {
                 let mut inner = out.last().cloned().into_iter().collect::<Vec<_>>();
-                positioned(group, maths, pos, &mut inner);
+                positioned(group, sets, pos, &mut inner);
                 let skip = usize::from(!out.is_empty());
                 if let Some(&(y, _)) = inner.get(skip) {
                     let mut text = String::from(MATH_START);
@@ -943,7 +973,16 @@ fn positioned(
                     out.push((y, text));
                 }
             }
-            FragmentItem::Group(group) => positioned(group, maths, pos, out),
+            FragmentItem::Group(group) => {
+                let cell = cells.contains(&(group.location().source, group.location().instance));
+                if cell {
+                    out.push((APART, String::new()));
+                }
+                positioned(group, sets, pos, out);
+                if cell {
+                    out.push((APART, String::new()));
+                }
+            }
             _ => {}
         }
     }

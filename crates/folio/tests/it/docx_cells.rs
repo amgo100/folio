@@ -259,10 +259,14 @@ fn the_cells_of_a_row_share_the_smallest_top_margin() {
     // to what Word leaves below it and Folio does not, at most 2.2 pt of
     // 10 pt text (#1941).
     assert!((116..150).contains(&bottom), "{bottom}");
-    assert_eq!(
-        text + twips(&document, &styles, "<m:oMathPara", "before"),
-        160
-    );
+    // Of the rest of its own margin, less what Word's line reaches further
+    // above it (2.5 pt), half is its space before, which Word counts twice for
+    // it, and half its space after (#1993).
+    let before = twips(&document, &styles, "<m:oMathPara", "before");
+    let after = twips(&document, &styles, "<m:oMathPara", "after");
+    assert!(before.abs_diff(after) <= 1, "{before}, {after}");
+    let lowered = 160 - text - before - after;
+    assert!(before == 0 || lowered.abs_diff(50) < 6, "{lowered}");
     assert_eq!(twips(&document, &styles, "Text", "before"), 0);
 }
 

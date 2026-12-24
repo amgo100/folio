@@ -770,7 +770,20 @@ impl<'a> Cx<'a> {
         };
         super::templates::unframed(self, Some(block));
         let breakable = kind != SpaceKind::Sized || self.space_breakable(block);
-        let flow = self.body_flow(self.framed_by(block, borders, shading));
+        let mut flow = self.body_flow(self.framed_by(block, borders, shading));
+        if kind == SpaceKind::Hidden
+            && let Some(space) = self.space_under(block).map(|space| space.in_row)
+        {
+            // On a baseline grid, whole lines hold the leading too.
+            let gridded = super::grid::gridded(self);
+            let row = |of: Option<InRow>| {
+                of.map(|of| InRow {
+                    lead: if gridded { Abs::zero() } else { of.lead },
+                    ..of
+                })
+            };
+            flow = flow.map(|flow| flow.with_hidden((row(space.0), row(space.1))));
+        }
         let framed = borders.is_some() || shading.is_some();
         let sides = self.place.sides(framed);
         // A box starts where layout sets it; what draws nothing, anywhere.
@@ -1250,7 +1263,7 @@ impl<'a> Cx<'a> {
         mut noted: Option<Noted>,
     ) -> Option<Noted> {
         let cell = |b: &&TextBlock| matches!(b.table, Some(TableRole::Cell(_)));
-        if let (Some(index), Some((_, _, _, Some(flow)))) = (index, &mut noted)
+        if let (Some(index), Some((_, _, _, styles::Within::Body(flow)))) = (index, &mut noted)
             && flow.hyphenate
             && self.enclosing.iter().any(cell)
             && let Some(layout) = super::grid::lines(self).and_then(|l| l.paragraphs.get(index))
@@ -1290,6 +1303,7 @@ impl<'a> Cx<'a> {
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
             let (start, end) = self.place.sides(false);
+            let (within, line) = self.in_note(style, holds, height);
             let format = ParagraphFormat {
                 line,
                 first_line,
@@ -1298,7 +1312,7 @@ impl<'a> Cx<'a> {
                 ..ParagraphFormat::default()
             };
             let signature = Signature::new(&run, &format, &self.defaults);
-            return (Some((source, signature, None, None)), mask);
+            return (Some((source, signature, None, within)), mask);
         }
         let found = around.iter().enumerate().rev().find_map(|(i, block)| {
             styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
@@ -1360,7 +1374,8 @@ impl<'a> Cx<'a> {
                 .with_least(line);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
-            return (Some((normal, signature, None, Some(flow))), mask);
+            let within = styles::Within::Body(Box::new(flow));
+            return (Some((normal, signature, None, within)), mask);
         };
         let ancestor = around[..above].iter().rev().find_map(|outer| {
             styles::block_style(props, outer, &self.headings).filter(|s| *s != source)
@@ -1388,7 +1403,58 @@ impl<'a> Cx<'a> {
             .flow(at, frame)
             .with_lines(lines, holds == Holds::Text, extra)
             .with_least(line);
-        (Some((source, signature, ancestor, Some(flow))), mask)
+        let within = styles::Within::Body(Box::new(flow));
+        (Some((source, signature, ancestor, within)), mask)
+    }
+
+    /// Where a paragraph written now in a footnote, whose lines are of what
+    /// `holds` says in the computed style `style` and as high as `height`
+    /// where of text, stands among those around it, and its lines: a display
+    /// formula's as in the body, but where it starts the note, whose mark
+    /// makes it one of the line.
+    fn in_note(
+        &self,
+        style: &ComputedStyle,
+        holds: Holds,
+        height: styles::TextLine,
+    ) -> (styles::Within, Option<folio_ooxml::docx::LineHeight>) {
+        let text = Some(height.at_least());
+        let note = self
+            .enclosing
+            .iter()
+            .rfind(|b| super::notes::is_footnote(b) || super::notes::is_margin_note(b));
+        let (Some(note), Some(block)) = (note, self.enclosing.last()) else {
+            return (styles::Within::Note(None), text);
+        };
+        let place = (note.location, self.cell.1);
+        let starts = !self.styles.goes_on(place);
+        let free = self.over.is_empty() && !super::grid::gridded(self);
+        let lines = match holds {
+            Holds::Text if free => styles::Lines::Text(None),
+            Holds::Formula(reach) if free && !starts => {
+                styles::Lines::Formula(styles::FormulaLine::new(self.props, style, height, reach))
+            }
+            _ => styles::Lines::Other,
+        };
+        // What starts the note is beside another display all the same.
+        let under = match holds {
+            Holds::Formula(reach) if free => {
+                styles::FormulaLine::new(self.props, style, height, reach).under()
+            }
+            _ => None,
+        };
+        let line = match lines {
+            styles::Lines::Formula(_) => Some(folio_ooxml::docx::LineHeight::Multiple(240)),
+            _ => text,
+        };
+        let within = styles::InNote {
+            place,
+            block: (block.location, block.part.clone()),
+            lines,
+            under,
+            half: height.extra() / 2,
+        };
+        (styles::Within::Note(Some(within)), line)
     }
 
     /// The blocks around what is written now, of which the one at
@@ -1466,12 +1532,9 @@ impl<'a> Cx<'a> {
     /// and returns the id its draft takes.
     fn note_paragraph(&mut self, noted: Option<Noted>, mask: Mask) -> String {
         match noted {
-            Some((source, signature, ancestor, Some(flow))) => self
+            Some((source, signature, ancestor, within)) => self
                 .styles
-                .body_paragraph(source, signature, mask, ancestor, flow),
-            Some((source, signature, ancestor, None)) => {
-                self.styles.paragraph(source, signature, mask, ancestor)
-            }
+                .written(source, signature, mask, ancestor, within),
             None => "Normal".into(),
         }
     }
@@ -2533,6 +2596,7 @@ impl<'a> Cx<'a> {
             above,
             below,
             past: past.unwrap_or_default(),
+            lift: folio_ooxml::omml::lift(formula, split),
             array: !split && lines > 1,
             aligned: folio_ooxml::omml::aligned(formula),
             // Only lines of text alone are known to stand as far apart in
@@ -2584,13 +2648,13 @@ impl<'a> Cx<'a> {
         // Its picture, and its lines on a baseline grid, are as high as
         // Folio's; whole grid lines hold the leading too.
         if let Some(reach) = reach
-            && let Some((.., flow @ Some(_))) = &mut noted
+            && let Some((.., styles::Within::Body(flow))) = &mut noted
         {
             let (mut over, mut under) = reach.in_row;
             if super::grid::gridded(self) {
                 (over.lead, under.lead) = (Abs::zero(), Abs::zero());
             }
-            *flow = flow.take().map(|flow| flow.with_display((over, under)));
+            **flow = flow.clone().with_display((over, under));
         }
         // Further in than its frame, it starts at the frame's edge as text
         // does (D-1759-1), but without a tab, which would make it inline.
@@ -3258,6 +3322,7 @@ pub(super) fn finish(
 ) {
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
+    super::backdrop::anchors(cx, &drafts);
     super::tables::share_leading(cx, &drafts);
     super::framing::high_lines(cx, &drafts, &floats.paragraphs);
     let mut made = cx.styles.make(&cx.defaults);
@@ -5015,13 +5080,8 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
 }
 
 /// A paragraph's style source, signature, nearest exported ancestor's
-/// source and, in the body, the blocks around it, before it is noted.
-type Noted = (
-    StyleSource,
-    Signature,
-    Option<StyleSource>,
-    Option<styles::Flow>,
-);
+/// source and what it is written in, before it is noted.
+type Noted = (StyleSource, Signature, Option<StyleSource>, styles::Within);
 
 /// Whether the style a paragraph takes gives it borders, and whether Word
 /// draws a frame or a fill around it: not where shapes draw them

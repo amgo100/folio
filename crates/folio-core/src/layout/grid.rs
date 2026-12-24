@@ -183,13 +183,18 @@ pub fn size_tracks(
         }
     }
     let used: f64 = sizes.iter().map(|s| s.to_pt()).sum();
-    let over = used - width.to_pt();
-    let overflow = if over > 0.1 {
+    (sizes, overflow(Abs::pt(used), width))
+}
+
+/// How far `columns` wide columns pass a grid's `width`, or zero within
+/// 0.1pt of it.
+pub(super) fn overflow(columns: Abs, width: Abs) -> Abs {
+    let over = columns.to_pt() - width.to_pt();
+    if over > 0.1 {
         Abs::pt(over)
     } else {
         Abs::zero()
-    };
-    (sizes, overflow)
+    }
 }
 
 /// A grid laid out in a width: where its cells stand and how wide its

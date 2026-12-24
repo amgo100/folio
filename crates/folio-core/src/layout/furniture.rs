@@ -12,7 +12,7 @@
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, Fragment, FragmentItem, Name, PageView, Point, Size, Value};
 
-use super::flow::{Caches, Flow, Leaf, Sizes};
+use super::flow::{Caches, Flow, Leaf, NoteWidths, Sizes};
 use super::master::{BlockBox, PageMaster, Region};
 use super::math::Maths;
 use super::set::set_line;
@@ -705,6 +705,7 @@ impl Furnisher<'_, '_> {
             &lines.grids,
             &[],
             EcoVec::new(),
+            NoteWidths::default(),
             &mut || {},
         );
         let mut items = Vec::new();

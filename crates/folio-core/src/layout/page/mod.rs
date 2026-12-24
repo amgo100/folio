@@ -67,14 +67,17 @@ pub(crate) use self::assemble::redecorated;
 pub use self::assemble::{rounded_shapes, ruled_lines};
 use self::cache::RunPage;
 use self::floats::{Limits, Waiting};
+use self::margin::NoteLines;
 use super::cache::Cache;
 use super::codes;
 use super::container::Containers;
-use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Setting, Sizes, Walk};
+use super::flow::{
+    Caches, CellOrigins, Constraint, Flow, NoteWidths, Origin, Setting, Sizes, Walk,
+};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
-use super::math::{Images, LaidImage, shown_spans, state_items};
+use super::math::{Images, InRow, LaidImage, shown_spans, state_items};
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
 use crate::component::ComponentHost;
@@ -279,6 +282,10 @@ pub struct SpaceHeight {
     /// For `display: overlay` over ruled lines, what lies over them, in
     /// order.
     pub over: EcoVec<Overlaid>,
+    /// For `hidden`, where the content starts and where it ends with a
+    /// display, what that takes there beside another one (SPEC §8.2,
+    /// D-1981-1).
+    pub in_row: (Option<InRow>, Option<InRow>),
 }
 
 /// A paragraph, a display or anything else, such as a row of a table, that
@@ -685,10 +692,10 @@ struct PageOut {
     /// extent (`extend`), each a leaf counted from the page's first and the
     /// band at the width it is set at: their diagnostics too.
     extended: EcoVec<(usize, Arc<super::flow::Band>)>,
-    /// The tables that start on it whose columns are wider than they are at
-    /// the width it sets them at, by how much: in blocks that ask for an
-    /// extent and in the regions of layout containers.
-    overfull: EcoVec<(Span, Abs)>,
+    /// What it reports of what it sets at the width it sets it at: the tables
+    /// in blocks that ask for an extent, in the regions of layout containers
+    /// and in notes, and what notes hold.
+    reported: Reports,
     /// As [`Page::beside`], the paragraphs leaves counted from the page's
     /// first.
     beside: EcoVec<BesideLine>,
@@ -940,6 +947,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
         .unwrap_or_default();
+    let mut overfull = HashSet::new();
     let (pages, _, placements) = build_pages(
         &input,
         db.layout_cache(),
@@ -952,7 +960,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             if quiet {
                 return;
             }
-            report(db, out);
+            report(db, out, &mut overfull);
             for (paragraph, layout) in rebroken {
                 report_lines(
                     db,
@@ -1094,7 +1102,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             );
         }
     }
-    let margin = super::margin_note_paragraphs(text);
+    let in_notes = super::PlacedInNotes::of(text, props, &containers);
     // The page builder reports the lines of the paragraphs of extended
     // blocks at the width it sets them in (SPEC §7.1).
     let extended = super::Extended::of(text, props, &containers);
@@ -1132,7 +1140,11 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 text,
                 broken,
                 &|p| paragraphs.contains(&p) && !extended.paragraphs.contains(&p),
-                &|l| blocks.contains(&l) && !extended.grids.contains(&l),
+                &|l| {
+                    blocks.contains(&l)
+                        && !extended.grids.contains(&l)
+                        && !in_notes.blocks.contains(&l)
+                },
             );
         }
         let broken = at(master.body.size.width);
@@ -1143,32 +1155,44 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             text,
             &broken,
             &|p| {
-                !margin.contains(&p)
+                !in_notes.paragraphs.contains(&p)
                     && !extended.paragraphs.contains(&p)
                     && !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p))
             },
             &|l| {
                 !extended.grids.contains(&l)
+                    && !in_notes.blocks.contains(&l)
                     && !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l))
             },
         );
     }
+    if !quiet {
+        report_tables(db, &placements.margin_overfull, &mut overfull);
+    }
     // The lines of margin notes, at the width of the margin column they are
-    // set in, or of the body where a note is a footnote (SPEC §7.6, §7.9).
-    if !quiet && !margin.is_empty() {
+    // set in, and those of the tables in footnotes, at the width of the page
+    // that sets them (SPEC §7.6, §7.9).
+    if !quiet && (!in_notes.paragraphs.is_empty() || !placements.note_displays.is_empty()) {
         // Never the content that spaces measure, which is not shown (SPEC
         // §6.3).
-        let (measured, _) = super::measured_content(text);
+        let (measured, measured_blocks) = super::measured_content(text);
         // In the order of the text, as other lines are reported.
-        let mut order: Vec<usize> = margin
+        let mut order: Vec<usize> = (in_notes.paragraphs)
             .iter()
             .copied()
             .filter(|i| !measured.contains(i))
             .collect();
         order.sort_unstable();
         for i in order {
-            if let Some(layout) = placements.margin_lines.get(&i) {
-                report_lines(db, project, props, &text.paragraphs[i], layout, &[]);
+            for set in placements.note_lines.get(&i).into_iter().flatten() {
+                let paragraph = &text.paragraphs[i];
+                report_lines(db, project, props, paragraph, &set.layout, &set.objects);
+            }
+        }
+        for (location, by) in &placements.note_displays {
+            let display = text.maths.iter().find(|m| m.location == *location);
+            if let Some(display) = display.filter(|_| !measured_blocks.contains(location)) {
+                diag::report(db, super::overfull_display(display.span, *by));
             }
         }
     }
@@ -3495,21 +3519,25 @@ fn build_pages(
             page_styles.push((m.name.clone(), page));
         }
     }
+    // Each master as it is on every page it may style.
+    let mut masters: Vec<PageMaster> = Vec::new();
+    for (name, _) in &page_styles {
+        for (first, left) in [(true, false), (false, false), (true, true), (false, true)] {
+            let style = styled.master(name.as_deref(), first, left);
+            let of = PageMaster::of(&style.page, props);
+            masters.push(match spread::in_spreads(&styled.page, props) && left {
+                true => of.mirrored(),
+                false => of,
+            });
+        }
+    }
     // The margin columns of the pages whose body is as wide as a flow's,
     // which blocks with `extend` take in (SPEC §7.1, D-851-1).
     let settings = |width: Abs| -> EcoVec<Setting> {
         let mut out: EcoVec<Setting> = EcoVec::new();
-        for (name, _) in &page_styles {
-            for (first, left) in [(true, false), (false, false), (true, true), (false, true)] {
-                let style = styled.master(name.as_deref(), first, left);
-                let of = PageMaster::of(&style.page, props);
-                let of = match spread::in_spreads(&styled.page, props) && left {
-                    true => of.mirrored(),
-                    false => of,
-                };
-                let setting = Setting::of(&of).filter(|_| of.body.size.width == width);
-                out.extend(setting.filter(|s| !out.contains(s)));
-            }
+        for of in &masters {
+            let setting = Setting::of(of).filter(|_| of.body.size.width == width);
+            out.extend(setting.filter(|s| !out.contains(s)));
         }
         out
     };
@@ -3532,6 +3560,7 @@ fn build_pages(
             &lines.grids,
             &page_styles,
             settings(master.body.size.width),
+            NoteWidths::of(&masters, master.body.size.width),
             &mut *check,
         ),
     )];
@@ -3577,6 +3606,7 @@ fn build_pages(
             &at_width.grids,
             &page_styles,
             settings(size.width),
+            NoteWidths::of(&masters, size.width),
             &mut *check,
         );
         flows.push((size, flow));
@@ -3696,10 +3726,38 @@ fn build_pages(
     let mut margin_displaced: Vec<Span> = Vec::new();
     let mut margin_no_part: Vec<(Span, Name)> = Vec::new();
     let mut unextended: Vec<Span> = Vec::new();
-    let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
+    let mut margin_overfull: Vec<Overfull> = Vec::new();
+    let mut note_lines: HashMap<usize, Vec<NoteLines>> = HashMap::new();
     // The paragraphs of each note, by index into the build's text, in the
-    // order of its flow; made when a margin note is first set.
+    // order of its flow; made when their lines are first known.
     let mut by_note: Option<HashMap<Location, Vec<usize>>> = None;
+    let mut note_displays: Vec<(Location, Abs)> = Vec::new();
+    let mut keep_notes = |set: &Reports| {
+        for display in &set.displays {
+            if !note_displays.contains(display) {
+                note_displays.push(*display);
+            }
+        }
+        for (note, line) in &set.lines {
+            let index = by_note.get_or_insert_with(|| {
+                let placed = super::PlacedInNotes::of(text, props, containers);
+                super::note_paragraphs(text, &placed)
+            });
+            let paragraphs = (note.as_ref())
+                .and_then(|note| index.get(note))
+                .map_or(&[][..], |list| list);
+            // A header row set again is one whose lines are known.
+            let at = (paragraphs.iter()).find(|&i| {
+                line.repeat == note_lines.contains_key(i) && line.is(&text.paragraphs[*i])
+            });
+            if let Some(&at) = at {
+                let known = note_lines.entry(at).or_default();
+                if known.iter().all(|other| other.layout != line.layout) {
+                    known.push(line.clone());
+                }
+            }
+        }
+    };
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -3864,6 +3922,7 @@ fn build_pages(
             sought: None,
             places_notes: true,
             in_container: false,
+            in_note: false,
             outer_right: !page_master.inner_right,
             ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
             drops_start,
@@ -3905,6 +3964,7 @@ fn build_pages(
             }
         }
         notes(&out, &rebroken);
+        keep_notes(&out.reported);
         let rebroken_paragraphs: EcoVec<usize> = rebroken.iter().map(|(p, _)| *p).collect();
         // The running marks set on the page (SPEC §7.8): at the leaves
         // whose first line or part it places.
@@ -4065,6 +4125,7 @@ fn build_pages(
                 });
             }
             margin_queue = placed.queue;
+            margin_overfull.extend(placed.reported.overfull.iter().copied());
             margin_overflow.extend(placed.overflow);
             margin_errors.extend(placed.nested.iter().map(|&span| (span, Unplaced::Nested)));
             margin_errors.extend(
@@ -4073,16 +4134,7 @@ fn build_pages(
                     .iter()
                     .map(|&(_, span)| (span, Unplaced::TooTall(column.size.height))),
             );
-            if !placed.lines.is_empty() {
-                let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
-                for (note, layouts) in placed.lines {
-                    if let Some(paragraphs) = index.get(&note) {
-                        for (&i, layout) in paragraphs.iter().zip(layouts) {
-                            margin_lines.insert(i, layout);
-                        }
-                    }
-                }
-            }
+            keep_notes(&placed.reported);
         }
         let view = view_of(printed, &carried, &set)
             .with_last(last)
@@ -4367,7 +4419,9 @@ fn build_pages(
         margin_overflow,
         margin_lost,
         stuck,
-        margin_lines,
+        note_lines,
+        note_displays,
+        margin_overfull,
         margin_errors,
         margin_displaced,
         margin_no_part,
@@ -4564,8 +4618,15 @@ pub(super) struct Placements {
     /// (#836).
     pub stuck: Vec<Span>,
     /// The paragraphs of the margin notes set in a margin column, by index
-    /// into the build's text, broken at the column's width (SPEC §7.6).
-    pub margin_lines: HashMap<usize, Arc<ParagraphLayout>>,
+    /// into the build's text, broken at the column's width (SPEC §7.6), and
+    /// those of the tables in footnotes, at the width of their page or region
+    /// (§7.8); more than once for a header row set again at another width.
+    pub note_lines: HashMap<usize, Vec<NoteLines>>,
+    /// The displays there that are wider than their space, by how much.
+    pub note_displays: Vec<(Location, Abs)>,
+    /// The tables in those notes whose columns are wider than the column
+    /// gives them room for, and by how much.
+    pub margin_overfull: Vec<Overfull>,
     /// The margin notes that no margin column sets, and why: errors (SPEC
     /// §7.6, D-81-1).
     pub margin_errors: Vec<(Span, Unplaced)>,
@@ -4800,11 +4861,71 @@ fn cell_origin(cells: &CellOrigins, item: usize, path: &[(usize, usize)]) -> Opt
     cell_origin(&source.cells, *j, rest)
 }
 
+/// What a page, a region of a layout container or a note reports of what it
+/// sets, at the width it sets it at.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct Reports {
+    /// The tables whose columns are wider than they are.
+    overfull: EcoVec<Overfull>,
+    /// The paragraphs of margin notes and of the tables and layout containers
+    /// in footnotes, each with its note's element instance (SPEC §7.6,
+    /// §7.8); `None` in a part of a note, which does not know it.
+    lines: EcoVec<(Option<Location>, NoteLines)>,
+    /// The displays there that are wider than their space, by how much.
+    displays: EcoVec<(Location, Abs)>,
+}
+
+impl Reports {
+    /// They are those of `note`, but for the parts of notes in it.
+    fn name(&mut self, note: Location) {
+        if self.lines.iter().any(|(of, _)| of.is_none()) {
+            for (of, _) in self.lines.make_mut() {
+                of.get_or_insert(note);
+            }
+        }
+    }
+
+    /// Adds what a part of it reports.
+    fn add(&mut self, part: &Self) {
+        self.overfull.extend(part.overfull.iter().copied());
+        self.lines.extend(part.lines.iter().cloned());
+        self.displays.extend(part.displays.iter().copied());
+    }
+
+    /// Adds what a part reports that a header row set again holds, which the
+    /// page or region before may have reported at another width.
+    fn add_again(&mut self, part: &Self) {
+        let mut part = part.clone();
+        for table in part.overfull.make_mut() {
+            table.continues = true;
+        }
+        for (_, lines) in part.lines.make_mut() {
+            lines.repeat = true;
+        }
+        self.add(&part);
+    }
+}
+
+/// A table whose columns are wider than it is.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct Overfull {
+    /// The grid's element.
+    span: Span,
+    /// By how much.
+    by: Abs,
+    /// Whether it started on a page or in a region before.
+    continues: bool,
+}
+
 /// Gives `out` the grids of which `band` is the first band, or that its
 /// cells hold, whose columns are wider than their width, and by how much.
-fn overfull_grids(band: &super::flow::Band, out: &mut EcoVec<(Span, Abs)>) {
-    if band.overflow > Abs::zero() {
-        out.push((band.span, band.overflow));
+fn overfull_grids(band: &super::flow::Band, out: &mut Reports) {
+    if band.starts && band.overflow > Abs::zero() {
+        out.overfull.push(Overfull {
+            span: band.span,
+            by: band.overflow,
+            continues: false,
+        });
     }
     for item in band.cells.iter().flat_map(|c| &c.flow.items) {
         if let super::flow::Leaf::Band(inner) = &item.leaf {
@@ -5090,7 +5211,18 @@ fn report_spreads(db: &dyn Db, crossings: &[spread::Crossing]) {
     }
 }
 
-fn report(db: &dyn Db, out: &PageOut) {
+/// Reports the overfull `tables`, one that goes on once for all the pages
+/// and regions that continue it at a width: `known` holds those reported.
+fn report_tables(db: &dyn Db, tables: &[Overfull], known: &mut HashSet<(Span, Abs)>) {
+    for table in tables {
+        let first = known.insert((table.span, table.by));
+        if first || !table.continues {
+            diag::report(db, super::overfull_grid(table.span, table.by));
+        }
+    }
+}
+
+fn report(db: &dyn Db, out: &PageOut, overfull: &mut HashSet<(Span, Abs)>) {
     for constraint in &out.relaxed {
         let (span, code, message, hint) = match *constraint {
             Constraint::Widow(span) => (
@@ -5188,9 +5320,7 @@ fn report(db: &dyn Db, out: &PageOut) {
             .with_hint("make it smaller, or the page's margins"),
         );
     }
-    for &(span, by) in &out.overfull {
-        diag::report(db, super::overfull_grid(span, by));
-    }
+    report_tables(db, &out.reported.overfull, overfull);
     for (span, message) in &out.reports {
         diag::report(
             db,

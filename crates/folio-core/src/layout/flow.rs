@@ -1711,9 +1711,12 @@ pub(super) struct Band {
     /// wide it is: the width its cells are laid out at.
     pub x: Abs,
     pub width: Abs,
-    /// For the first band of a grid, how much wider its columns are than
-    /// that width.
+    /// How much wider its grid's columns are than that width.
     pub overflow: Abs,
+    /// How wide its grid's columns are together.
+    pub columns: Abs,
+    /// Whether it is its grid's first band.
+    pub starts: bool,
     /// The band at the other widths that the pages give its grid's block,
     /// which takes in a margin column on some (`extend`, SPEC §7.1,
     /// D-851-1): each with the header bands of its grid at that width.
@@ -1841,6 +1844,16 @@ pub(super) struct Setting {
 impl Eq for Setting {}
 
 impl Setting {
+    /// That of a region `widen` wider than the flow's body.
+    fn wider(widen: Abs) -> Self {
+        Self {
+            widen,
+            across: Abs::zero(),
+            reach: Reach::default(),
+            outer: false,
+        }
+    }
+
     /// The setting of the pages of `master`, where they have a margin
     /// column.
     pub(super) fn of(master: &PageMaster) -> Option<Self> {
@@ -1857,6 +1870,55 @@ impl Setting {
     fn placed(&self, stack: &[(Arc<BlockBox>, Location)]) -> Option<Arc<BlockBox>> {
         let covers = |b: &BlockBox| !self.reach.is_zero() && b.extend.covers(self.outer);
         Placing::of(stack.iter().map(|(b, _)| b), self.widen, self.reach, covers).0
+    }
+}
+
+/// The widths that the pages set notes at beside the body of the flow they
+/// are anchored in (D-1988-1): the tables in a note are laid out at each
+/// that may hold it ([`Band::others`]), as the note may go on, or move on,
+/// to a page of another master.
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub(super) struct NoteWidths {
+    /// Those of the feet of the pages, for footnotes, and of the regions of
+    /// the layout containers around their anchors, which may set them.
+    foot: EcoVec<Setting>,
+    /// The width of each margin column, for margin notes, with the space
+    /// between it and the body, which a figure with `bleed` spans too.
+    columns: EcoVec<(Abs, Abs)>,
+}
+
+impl NoteWidths {
+    /// Those on the pages of `masters`, for a flow in a body `body` wide.
+    pub(super) fn of(masters: &[PageMaster], body: Abs) -> Self {
+        let mut out = Self::default();
+        for master in masters {
+            let foot = Setting::wider(master.body.size.width - body);
+            if master.body.size.width != body && !out.foot.contains(&foot) {
+                out.foot.push(foot);
+            }
+            if let Some(column) = master.margin_column() {
+                let width = column.size.width;
+                let column = (width, Reach::of(master).total() - width);
+                if !out.columns.contains(&column) {
+                    out.columns.push(column);
+                }
+            }
+        }
+        out
+    }
+
+    /// Those of a margin note, for a flow in a body `body` wide: the
+    /// columns no narrower than its `note-min-width`, `min`, and with its
+    /// `bleed` where it has one.
+    fn margin(&self, body: Abs, min: Abs, bleed: Abs) -> EcoVec<Setting> {
+        let mut out = EcoVec::new();
+        for &(width, gap) in self.columns.iter().filter(|(width, _)| *width >= min) {
+            out.push(Setting::wider(width - body));
+            if bleed > Abs::zero() {
+                out.push(Setting::wider(width + bleed + gap - body));
+            }
+        }
+        out
     }
 }
 
@@ -2373,9 +2435,9 @@ impl Flow {
     /// hold the lines and line slots of each paragraph of `text` in a body
     /// `width` wide, its objects without sizes; `pages` holds the page
     /// style of each master, the default's named `None`, where one may open
-    /// a layout container for the body (#1120), and `settings` the margin
-    /// columns of its pages ([`Band::others`]); `caches` memoise the
-    /// hyphens they need and share what earlier flows built. `height` is
+    /// a layout container for the body (#1120), `settings` the margin
+    /// columns of its pages ([`Band::others`]) and `notes` the widths they
+    /// set notes at; `caches` memoise the hyphens they need and share what earlier flows built. `height` is
     /// the body's height, which bounds `min-height` with the padding and
     /// borders around it ([`Builder::room`]). `sizes` gives objects
     /// sizes, and paragraphs with sized objects are broken again. `check`
@@ -2395,6 +2457,7 @@ impl Flow {
         grids: &[GridLayout],
         pages: &[(Option<EcoString>, ComputedStyle)],
         settings: EcoVec<Setting>,
+        notes: NoteWidths,
         check: &mut dyn FnMut(),
     ) -> Self {
         let check = RefCell::new(check);
@@ -2482,6 +2545,7 @@ impl Flow {
             narrower: Abs::zero(),
             spanning: None,
             settings,
+            notes,
             resized: false,
             frame: None,
             areas: None,
@@ -3628,6 +3692,8 @@ fn blank_band(
         x: band.x,
         width: band.width,
         overflow: Abs::zero(),
+        columns: Abs::zero(),
+        starts: true,
         others: EcoVec::new(),
         hash: 0,
     };
@@ -3970,6 +4036,8 @@ struct Builder<'a> {
     /// How the pages and regions the flow is set in give its blocks other
     /// widths than its body does ([`Band::others`]).
     settings: EcoVec<Setting>,
+    /// How they give the notes anchored in it other widths.
+    notes: NoteWidths,
     /// Whether it builds the cells of a grid at another width than the
     /// lines and slots of their paragraphs are for: they are broken again
     /// in the boxes the builder gives them.
@@ -4081,6 +4149,8 @@ struct SegmentKey {
     grids: Vec<GridLayout>,
     /// The other widths they may have; none without grids.
     settings: EcoVec<Setting>,
+    /// The same for the notes anchored in it.
+    widths: NoteWidths,
     spaces: Vec<(usize, TextSpace)>,
 }
 
@@ -4445,6 +4515,10 @@ impl Builder<'_> {
                 true => EcoVec::new(),
                 false => self.settings.clone(),
             },
+            widths: match reads.grids.is_empty() {
+                true => NoteWidths::default(),
+                false => self.notes.clone(),
+            },
             spaces: reads
                 .spaces
                 .iter()
@@ -4586,6 +4660,19 @@ impl Builder<'_> {
     /// text move with edits elsewhere, and a note is the same wherever it
     /// is.
     fn note(&self, block: &TextBlock, continued: Option<usize>) -> Arc<Note> {
+        // A declared note is set as a sidenote is (#1334).
+        let figure = block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
+        let min_width = length(&block.style, self.props, "note-min-width").max(Abs::zero());
+        let bleed = match (block.style).value(self.props, super::builtin(self.props, "bleed")) {
+            Some(Value::Array(items)) if figure => match items.as_slice() {
+                [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
+                    (*l).clamp(Abs::zero(), self.width / 2.0)
+                }
+                _ => Abs::zero(),
+            },
+            _ => Abs::zero(),
+        };
         let mut builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -4633,7 +4720,11 @@ impl Builder<'_> {
             beyond: Abs::zero(),
             narrower: Abs::zero(),
             spanning: None,
-            settings: EcoVec::new(),
+            settings: match block.margin {
+                true => self.notes.margin(self.body, min_width, bleed),
+                false => self.notes.foot.clone(),
+            },
+            notes: self.notes.clone(),
             resized: self.resized,
             frame: None,
             areas: None,
@@ -4646,9 +4737,6 @@ impl Builder<'_> {
             .clone()
             .map(|name| (block.location, name, found.clone()));
         let mut flow = builder.flow(block);
-        // A declared note is set as a sidenote is (#1334).
-        let figure = block.element.namespace.is_none()
-            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
         let point = match self.align_point(block, found.get()) {
             // A margin figure that starts with a picture stands level by its
             // top, not by the picture's foot (D-965-1).
@@ -4657,6 +4745,7 @@ impl Builder<'_> {
         };
         let no_part = part.filter(|_| found.get().is_none());
         flow.origins.clear();
+        flow.cells.clear();
         // The mark stands where the note's first paragraph does.
         let first = flow.items.iter().find_map(|item| match &item.leaf {
             Leaf::Paragraph(p) => Some(p.slot),
@@ -4677,19 +4766,8 @@ impl Builder<'_> {
                 Some(Value::Length(l)) => (*l).max(Abs::zero()),
                 _ => Abs::inf(),
             },
-            min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
-            bleed: match block
-                .style
-                .value(self.props, super::builtin(self.props, "bleed"))
-            {
-                Some(Value::Array(items)) if figure => match items.as_slice() {
-                    [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
-                        (*l).clamp(Abs::zero(), self.width / 2.0)
-                    }
-                    _ => Abs::zero(),
-                },
-                _ => Abs::zero(),
-            },
+            min_width,
+            bleed,
             gap: length(&block.style, self.props, "wrap-gap").max(Abs::zero()),
         });
         Arc::new(Note {
@@ -4873,6 +4951,7 @@ impl Builder<'_> {
             narrower: Abs::zero(),
             spanning: None,
             settings,
+            notes: self.notes.clone(),
             resized: self.resized,
             frame: None,
             areas: None,
@@ -5742,10 +5821,9 @@ impl Builder<'_> {
                 areas: None,
                 x,
                 width,
-                overflow: match out.is_empty() {
-                    true => layout.overflow,
-                    false => Abs::zero(),
-                },
+                overflow: layout.overflow,
+                columns: Abs::pt(layout.columns.iter().map(|c| c.to_pt()).sum()),
+                starts: out.is_empty(),
                 others: (others.iter())
                     .filter_map(|bands| Some(bands.get(out.len())?.band.clone()))
                     .collect(),
@@ -5869,6 +5947,7 @@ impl Builder<'_> {
             narrower: Abs::zero(),
             spanning: None,
             settings: EcoVec::new(),
+            notes: self.notes.clone(),
             resized: self.resized,
             frame: None,
             areas: None,
@@ -6031,6 +6110,8 @@ impl Builder<'_> {
             x: Abs::zero(),
             width: self.width,
             overflow: Abs::zero(),
+            columns: self.width,
+            starts: true,
             others: EcoVec::new(),
             hash: 0,
         };
@@ -6148,6 +6229,7 @@ impl Builder<'_> {
             narrower: Abs::zero(),
             spanning: None,
             settings: EcoVec::new(),
+            notes: self.notes.clone(),
             resized: self.resized,
             frame: None,
             areas: self.areas.clone(),
@@ -6167,12 +6249,7 @@ impl Builder<'_> {
         // column are as much wider as the block is, and any container may
         // set its flow across its regions, as a column set does a short one
         // (`column-min-lines`, SPEC §13.2).
-        let own = Setting {
-            widen: -self.narrower,
-            across: Abs::zero(),
-            reach: Reach::default(),
-            outer: false,
-        };
+        let own = Setting::wider(-self.narrower);
         for setting in std::iter::once(&own).chain(&self.settings) {
             let Some(region) = setting.placed(&self.stack).map(|b| b.content().1) else {
                 continue;
@@ -6189,6 +6266,11 @@ impl Builder<'_> {
                 };
                 if !builder.settings.contains(&inside) {
                     builder.settings.push(inside);
+                }
+                // It may set the notes anchored there in its regions.
+                let foot = Setting::wider(widen);
+                if !builder.notes.foot.contains(&foot) {
+                    builder.notes.foot.push(foot);
                 }
             }
         }
@@ -6290,6 +6372,7 @@ impl Builder<'_> {
             nested || item.stack.iter().any(|(b, _)| b.overlay)
         });
         leaf.keeps_width = self.over_space() || counted;
+        leaf.in_note = self.in_note;
         leaf.measured = self.containers.measures_only();
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where
@@ -6499,6 +6582,7 @@ impl Builder<'_> {
                     kind: space.kind,
                     height,
                     over: EcoVec::new(),
+                    in_row: (None, None),
                 });
                 return (self.shared.block(Arc::new(sized), self.now), Some(blanks));
             }
@@ -6538,12 +6622,18 @@ impl Builder<'_> {
                 }
             }
         };
+        // Of the content's leaves, only the first and the last say so.
+        let in_row = (
+            blanks.leaves.first().and_then(|b| b.in_row.0),
+            blanks.leaves.last().and_then(|b| b.in_row.1),
+        );
         self.spaces.borrow_mut().push(SpaceHeight {
             location: block.location,
             part: block.part.clone(),
             kind: space.kind,
             height,
             over: EcoVec::new(),
+            in_row,
         });
         (self.shared.block(Arc::new(sized), self.now), Some(blanks))
     }
@@ -6797,6 +6887,7 @@ impl Builder<'_> {
             narrower: self.narrower,
             spanning: self.spanning,
             settings: EcoVec::new(),
+            notes: self.notes.clone(),
             resized: self.resized,
             // Its place across the page changes no height.
             frame: self.frame().map(|(_, width)| (Abs::zero(), width)),
@@ -6991,6 +7082,7 @@ impl Builder<'_> {
                     kind: SpaceKind::Sized,
                     height: least.max(Abs::zero()),
                     over: EcoVec::new(),
+                    in_row: (None, None),
                 });
                 // Over the lines of an outer space, its content is set on
                 // those, and so is what it leaves empty: a page may break
@@ -7225,6 +7317,7 @@ impl Builder<'_> {
             kind: SpaceKind::Sized,
             height: (rules.spacing * rules.count as f64 - top).max(Abs::zero()),
             over: lying,
+            in_row: (None, None),
         });
         // The first of them; a space in the content has its own.
         let blanks = self.items.len() - first;

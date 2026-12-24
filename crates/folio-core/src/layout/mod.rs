@@ -218,9 +218,9 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // bodies differ in width, the page builder reports each paragraph,
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
-        let margin = margin_note_paragraphs(text);
         let host = component_host(db, build.project(db));
         let containers = Containers::new(host.as_ref(), styled, build.target(db));
+        let in_notes = PlacedInNotes::of(text, props, &containers);
         let extended = Extended::of(text, props, &containers);
         report_broken(
             db,
@@ -228,8 +228,8 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
             props,
             text,
             &broken,
-            &|i| !margin.contains(&i) && !extended.paragraphs.contains(&i),
-            &|grid| !extended.grids.contains(&grid),
+            &|i| !in_notes.paragraphs.contains(&i) && !extended.paragraphs.contains(&i),
+            &|l| !in_notes.blocks.contains(&l) && !extended.grids.contains(&l),
         );
     }
     Some(broken.lines)
@@ -281,10 +281,13 @@ fn broken_at(
     ))
 }
 
-/// The paragraphs of each note of `text`, by the note's location, by index
-/// into the text, in the order of the note's flow, but for those of its
-/// tables, whose cells are lines of bands (SPEC §7.4).
-pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
+/// The paragraphs of each note of `text` that the page builder reports,
+/// those of `placed`, by the note's location, by index into the text. The
+/// others may hold the same content, which only their place tells apart.
+pub(super) fn note_paragraphs(
+    text: &Text,
+    placed: &PlacedInNotes,
+) -> HashMap<Location, Vec<usize>> {
     let mut notes: Vec<&TextBlock> = text.notes.iter().collect();
     margin_blocks(&text.root, &mut notes);
     notes
@@ -292,6 +295,7 @@ pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
         .map(|note| {
             let mut out = Vec::new();
             flow_paragraphs(note, &mut out);
+            out.retain(|i| placed.paragraphs.contains(i));
             (note.location, out)
         })
         .collect()
@@ -309,42 +313,66 @@ fn margin_blocks<'a>(block: &'a TextBlock, out: &mut Vec<&'a TextBlock>) {
     }
 }
 
-/// The paragraphs of `block` in the order of its flow, but for those of
-/// its tables.
+/// The paragraphs of `block`, but for those of margin notes in it.
 fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
     for child in &block.children {
         match child {
             TextFlow::Paragraph(i) => out.push(*i),
-            TextFlow::Block(b) if b.table.is_none() && !b.margin => flow_paragraphs(b, out),
+            TextFlow::Block(b) if !b.margin => flow_paragraphs(b, out),
             TextFlow::Block(_) => {}
         }
     }
 }
 
-/// The paragraphs of the margin notes of `text` (sidenotes, margin
-/// figures and declared notes), by index (SPEC §7.6): the page builder reports their lines at
-/// the width of the margin column they are set in. A margin note no
+/// What of a build's notes the page builder reports at the width it sets it
+/// at: what its margin notes hold (sidenotes, margin figures and declared
+/// notes; SPEC §7.6), and the tables and layout containers in its footnotes,
+/// which are as wide as their page has them (D-1988-1). A margin note no
 /// column sets is an error, and its lines are not reported (D-81-1).
-pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
-    // Those of its tables are reported at the body's width, as the page
-    // builder breaks their cells.
-    fn walk(block: &TextBlock, out: &mut HashSet<usize>) {
-        let mut paragraphs = Vec::new();
-        flow_paragraphs(block, &mut paragraphs);
-        out.extend(paragraphs);
+#[derive(Default)]
+pub(super) struct PlacedInNotes {
+    /// The paragraphs, by index.
+    pub paragraphs: HashSet<usize>,
+    /// The blocks, displays among them.
+    pub blocks: HashSet<Location>,
+}
+
+impl PlacedInNotes {
+    pub(super) fn of(text: &Text, props: &Properties, containers: &Containers) -> Self {
+        let mut out = Self::default();
+        for note in &text.notes {
+            out.add(note, note.margin, props, containers);
+        }
+        let mut blocks = Vec::new();
+        margin_blocks(&text.root, &mut blocks);
+        for block in blocks {
+            out.add(block, true, props, containers);
+        }
+        out
     }
-    let mut out = HashSet::new();
-    for note in &text.notes {
-        if note.margin {
-            walk(note, &mut out);
+
+    /// Adds what `block` holds, all of it where `placed`.
+    fn add(
+        &mut self,
+        block: &TextBlock,
+        mut placed: bool,
+        props: &Properties,
+        containers: &Containers,
+    ) {
+        placed |= block.table.is_some() || containers.opened_by(&block.style, props);
+        if placed {
+            self.blocks.insert(block.location);
+        }
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) if placed => {
+                    self.paragraphs.insert(*i);
+                }
+                TextFlow::Block(b) if !b.margin => self.add(b, placed, props, containers),
+                _ => {}
+            }
         }
     }
-    let mut blocks = Vec::new();
-    margin_blocks(&text.root, &mut blocks);
-    for block in blocks {
-        walk(block, &mut out);
-    }
-    out
 }
 
 /// What the body's blocks that ask for an extent (`extend`, SPEC §7.1)
@@ -357,8 +385,9 @@ pub(super) struct Extended {
     /// of a layout container.
     pub paragraphs: HashSet<usize>,
     /// The grids of those tables, and those in the flow of any layout
-    /// container the body holds: only the page knows how wide its regions
-    /// are, as a column set may be one column (`column-min-lines`).
+    /// container the body holds: only the page knows how wide
+    /// its regions are, as a column set may be one column
+    /// (`column-min-lines`).
     pub grids: HashSet<Location>,
 }
 
@@ -532,21 +561,23 @@ pub(super) fn report_broken(
             .and_then(|p| lines.paragraphs.get(p)?.lines.first().map(|l| l.width))
             .unwrap_or_default();
         let overflow = math::display_overflow(display, content, lead);
-        if overflow.to_pt() > 0.1 {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    text.maths[i].span,
-                    eco_format!(
-                        "this display is overfull: {:.1}pt wider than its space",
-                        overflow.to_pt()
-                    ),
-                )
-                .with_code(codes::OVERFULL_LINE)
-                .with_hint("break it into lines with `\\`, or align its lines at `&`"),
-            );
+        if overflow.to_pt() > math::OVERFULL_DISPLAY {
+            diag::report(db, overfull_display(text.maths[i].span, overflow));
         }
     }
+}
+
+/// The report of a display `overflow` wider than its space.
+fn overfull_display(span: folio_syntax::Span, overflow: Abs) -> Diagnostic {
+    Diagnostic::warning(
+        span,
+        eco_format!(
+            "this display is overfull: {:.1}pt wider than its space",
+            overflow.to_pt()
+        ),
+    )
+    .with_code(codes::OVERFULL_LINE)
+    .with_hint("break it into lines with `\\`, or align its lines at `&`")
 }
 
 /// The warning of the grid at `span`, whose columns are `overflow` wider
