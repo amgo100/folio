@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use folio_component::{
     Component, ComponentManifest, ComponentName, Control, Declarations, Event, Instance, Location,
-    Point, PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature,
-    SessionTime, StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
+    PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature, SessionTime,
+    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
 };
 use folio_runtime::{
     Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Standing, Start, Timeline,
