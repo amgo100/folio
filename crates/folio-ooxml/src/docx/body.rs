@@ -11,7 +11,7 @@ use super::styles::{BuiltinStyle, FontRef, ParagraphFormat, RunFormat};
 use super::tables::{RowMerge, Table};
 use crate::content::Picture;
 use crate::media::{Media, write_blip};
-use crate::omml::{Enlarge, RunSize};
+use crate::omml::{Enlarge, RunLook, RunSize};
 pub use crate::omml::{Math, PositionTab};
 use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceLog};
@@ -397,10 +397,19 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         vert: None,
         ..math.format.clone()
     };
+    // Its weight is the formula's own, which bold text around it does not
+    // change (D-2056-1).
+    let format = |look: RunLook| RunFormat {
+        bold: match math.math.bold {
+            true => Some(look.bold),
+            false => format.bold.map(|_| look.bold),
+        },
+        ..format.clone()
+    };
     // The larger parts of an inline formula in display style have a size
     // of their own, which stays when the text's style changes (D-1333-3).
     let base = match math.math.enlarge {
-        Some(Enlarge::Word(size)) => format.size.or(Some(size)),
+        Some(Enlarge::Word(size)) => math.format.size.or(Some(size)),
         _ => None,
     };
     crate::omml::write_numbered(
@@ -408,11 +417,11 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         &math.math,
         &math.numbers,
         &|w, look| match (look.size, base) {
-            (RunSize::Text, _) | (_, None) => format.write(w, None),
+            (RunSize::Text, _) | (_, None) => format(look).write(w, None),
             (size, Some(base)) => RunFormat {
                 // The largest type Word has: 1638pt.
                 size: Some(size.of(base).min(3276)),
-                ..format.clone()
+                ..format(look)
             }
             .write(w, None),
         },

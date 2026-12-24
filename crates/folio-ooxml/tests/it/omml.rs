@@ -13,6 +13,7 @@ fn math(latex: &str) -> Math {
         formula: tex::parse(latex, Span::detached(), 256).unwrap(),
         number: NumberFormat::POINT,
         vector: VectorStyle::BoldUpright,
+        bold: false,
         line: None,
         display: false,
         enlarge: None,
@@ -437,6 +438,20 @@ fn how_far_a_formula_reaches_goes_by_its_first_and_last_line() {
     assert_eq!(past(matrix), Some(fraction));
     assert_eq!(past(r"\sqrt{x} e^{\frac{a}{b}}"), Some(root));
     assert_eq!(past(r"\lim_{x \to 0} x"), Some(fraction));
+    // A third level above the bar reaches further up, one below it does not.
+    let fraction = past(r"\frac{a}{b}").unwrap();
+    assert_eq!(past(r"\frac{\frac{a}{b}}{\frac{c}{d}}"), Some(fraction));
+    let deep = past(r"\frac{\frac{\frac{a}{b}}{c}}{d}").unwrap();
+    assert!(deep.0 > fraction.0 + 0.2 && deep.1 == fraction.1);
+    assert_eq!(past(r"\frac{\sqrt{\frac{a}{b}}}{c}"), Some(deep));
+    assert_eq!(past(r"\frac{a}{\sqrt{\frac{b}{c}}}"), Some(fraction));
+    // Beside a sum the one that reaches further counts, not both.
+    let beside = past(r"\sum_{k=1}^n k + \frac{\frac{\frac{a}{b}}{c}}{d}").unwrap();
+    assert_eq!(beside.0, deep.0);
+    assert_eq!(
+        past(r"\sum_{\frac{\frac{\frac{a}{b}}{c}}{d}}^n k"),
+        Some(sum)
+    );
     // Of several lines, the first above and the last below.
     assert_eq!(past(r"a \\ \sum_{k=1}^n k"), Some((0.0, sum.1)));
     assert_eq!(past(r"\sum_{k=1}^n k \\ a"), Some((sum.0, 0.0)));
@@ -446,18 +461,18 @@ fn how_far_a_formula_reaches_goes_by_its_first_and_last_line() {
 fn a_formula_goes_up_in_its_line_by_its_kind() {
     let lift = |latex: &str| omml::lift(&math(latex).formula, false);
     assert_eq!(lift("x = c"), None);
-    let (fraction, room) = lift(r"\frac{a}{b}").unwrap();
-    let (root, further) = lift(r"\sqrt{x}").unwrap();
-    assert!(root > fraction && further > room);
-    // Lines of text are one array, which no cell cuts off.
-    assert_eq!(lift(r"a \\ b"), Some((fraction, f64::INFINITY)));
+    let fraction = lift(r"\frac{a}{b}").unwrap();
+    let root = lift(r"\sqrt{x}").unwrap();
+    assert!(root > fraction);
+    // Lines of text are one array.
+    assert_eq!(lift(r"a \\ b"), Some(fraction));
     // A sum stays where it is, whatever stands beside it.
-    assert_eq!(lift(r"\sum_{k=1}^n k"), Some((0.0, 0.0)));
-    assert_eq!(lift(r"\frac{a}{b} \\ \sum_{k=1}^n k"), Some((0.0, 0.0)));
+    assert_eq!(lift(r"\sum_{k=1}^n k"), Some(0.0));
+    assert_eq!(lift(r"\frac{a}{b} \\ \sum_{k=1}^n k"), Some(0.0));
     // Lines that are paragraphs of their own go up each by itself.
     let first = |latex: &str| omml::lift(&math(latex).formula, true);
     assert_eq!(first(r"a \\ \sum_{k=1}^n k"), None);
-    assert_eq!(first(r"\sqrt{x} \\ a"), Some((root, further)));
+    assert_eq!(first(r"\sqrt{x} \\ a"), Some(root));
 }
 
 /// Quoted text in scripts and inline fractions is upright letters of the
@@ -500,4 +515,57 @@ fn small_quoted_text_is_upright_letters_for_powerpoint() {
     assert!(xml.contains(">approx.\u{2004}max</m:t>"), "{xml}");
     let xml = runs("x_{i,\\text{ odd}}", true, false);
     assert!(xml.contains("\u{2004}odd</m:t>"), "{xml}");
+}
+
+/// A bold formula's runs take the bold form of their style, but for the
+/// alphabets without one and an equation's number (D-2056-1, #2056).
+#[test]
+fn bold_formulas_take_bold_styles() {
+    let bold = |latex: &str| {
+        let math = Math {
+            bold: true,
+            ..math(latex)
+        };
+        let mut w = XmlWriter::new();
+        let number = omml::LineNumber::new("(1)");
+        let mark = |w: &mut XmlWriter, look: RunLook| {
+            w.empty("look", &[("b", if look.bold { "1" } else { "0" })]);
+        };
+        omml::write_display_numbered(&mut w, &math, &number, &mark).expect("it fits");
+        String::from_utf8(w.finish()).unwrap()
+    };
+    let run = |props: &str, b: u8, text: &str| {
+        format!("<m:r>{props}<look b=\"{b}\"/><m:t xml:space=\"preserve\">{text}</m:t></m:r>")
+    };
+    let sty = |sty: &str| format!("<m:rPr><m:sty m:val=\"{sty}\"/></m:rPr>");
+    let nor = "<m:rPr><m:nor/></m:rPr>";
+    for (latex, expected) in [
+        ("x", run(&sty("bi"), 1, "x")),
+        ("2", run(&sty("b"), 1, "2")),
+        // Its point as normal text, as the math's sets a space after it.
+        (
+            "2.5",
+            [
+                run(&sty("b"), 1, "2"),
+                run(nor, 1, "."),
+                run(&sty("b"), 1, "5"),
+            ]
+            .concat(),
+        ),
+        ("\\mathrm{d}", run(&sty("b"), 1, "d")),
+        ("\\mathit{d}", run(&sty("bi"), 1, "d")),
+        ("\\text{if}", run(nor, 1, "if")),
+        (
+            "\\mathbb{R}",
+            run(
+                "<m:rPr><m:scr m:val=\"double-struck\"/><m:sty m:val=\"p\"/></m:rPr>",
+                0,
+                "R",
+            ),
+        ),
+        ("x", run(nor, 0, "(1)")),
+    ] {
+        let xml = bold(latex);
+        assert!(xml.contains(&expected), "{latex}: {expected} in {xml}");
+    }
 }

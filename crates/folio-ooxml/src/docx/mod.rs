@@ -52,8 +52,8 @@ pub use numbering::{
 };
 pub use sections::{Columns, HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
-    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
-    ParagraphFormat, ParagraphStyle, Rule, RunFormat, VertAlign,
+    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, HeaderStops, LineHeight,
+    ParagraphBorders, ParagraphFormat, ParagraphStyle, Rule, RunFormat, VertAlign,
 };
 pub use tables::{Cell, CellAlign, Row, RowMerge, Table, TableStyle};
 

@@ -32,14 +32,14 @@ use std::collections::HashMap;
 
 use ecow::EcoString;
 use folio_component::{Abs, Location, Value};
-use folio_core::layout::PageMaster;
+use folio_core::layout::{Extend, PageMaster, Region};
 use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
 use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
-    Block, Border, BuiltinStyle, Columns, Field, FrameSide, Inline, PageSetup, Paragraph,
-    ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
+    Block, Border, BuiltinStyle, Columns, Field, FrameSide, HeaderStops, Inline, PageSetup,
+    Paragraph, ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
 };
 use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
@@ -819,8 +819,19 @@ pub(super) fn make(
         matches!(value(&default.page, "sides"), Some(Value::Keyword(k)) if k.as_str() == "two");
     let differs = |a: &ComputedStyle, b: &ComputedStyle| {
         value(a, "content") != value(b, "content")
+            || value(a, "extend") != value(b, "extend")
             || styles::run_format(props, a, &refs) != styles::run_format(props, b, &refs)
             || styles::paragraph_format(props, a) != styles::paragraph_format(props, b)
+    };
+    // Whether two masters' headers or footers reach differently far past
+    // their text, as one with a margin column and one without do.
+    let reaches = |a: &MasterStyle, b: &MasterStyle| {
+        let written = PageMaster::of(&b.page, props);
+        let of = |m: &MasterStyle| {
+            let master = PageMaster::of(&m.page, props);
+            [&m.header, &m.footer].map(|style| Reach::of(style, &master, &written, props))
+        };
+        of(a) != of(b)
     };
     let even_and_odd = mirrored
         || plans.iter().any(|plan| {
@@ -831,6 +842,8 @@ pub(super) fn make(
             );
             differs(&right.header, &left.header)
                 || differs(&right.footer, &left.footer)
+                || right.parts != left.parts
+                || reaches(right, left)
                 || right.backdrop != left.backdrop
         });
 
@@ -852,6 +865,8 @@ pub(super) fn make(
         let title_page = index == 0
             && (differs(&first.header, &right.header)
                 || differs(&first.footer, &right.footer)
+                || first.parts != right.parts
+                || reaches(first, right)
                 || first.backdrop != right.backdrop);
         let label = |prefix: &str| match name {
             Some(name) => format!("page.{name}{prefix}"),
@@ -887,35 +902,80 @@ pub(super) fn make(
         // it lays pages out.
         let numbers = [1, 1, 2];
         let mut drafts = [None; 6];
+        // Word has one distance for the headers of a section, so the
+        // tallest line's.
+        for footer in [false, true] {
+            let line = [(true, right), (title_page, first), (even_and_odd, left)]
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .filter_map(|(_, m)| {
+                    let style = if footer { &m.footer } else { &m.header };
+                    drawn_line(cx, style, &m.parts, footer)
+                })
+                .max();
+            section.furniture_lines[usize::from(footer)] = line;
+        }
+        // Whether the page is Folio's, not the size or margins a template
+        // gives it.
+        let own_page = template.is_none_or(|template| {
+            let mut page = section.page;
+            template.set_page(&mut page);
+            page == section.page
+        });
+        let left_master = PageMaster::of(&left.page, props);
+        // Word sets the first page and the left-hand ones with the margins
+        // of the right-hand ones, mirrored where the document is.
+        let (left_master, left_written) = match mirrored {
+            true => (left_master.mirrored(), master.mirrored()),
+            false => (left_master, master),
+        };
+        let reach = |style: &ComputedStyle, of: &PageMaster, written: &PageMaster| {
+            Reach::of(style, of, written, props).filter(|_| own_page)
+        };
         for (at, part) in [(0, "header"), (3, "footer")] {
+            let stops = template.map_or_else(Vec::new, |template| template.tab_stops(part));
             let of = |m: &MasterStyle| match part {
                 "header" => m.header.clone(),
                 _ => m.footer.clone(),
             };
-            drafts[at] = furniture(cx, part, &of(right), &right.parts, numbers[0], &mut pending);
+            drafts[at] = furniture(
+                cx,
+                part,
+                &of(right),
+                &right.parts,
+                numbers[0],
+                reach(&of(right), &master, &master).map(|r| (r, &*stops)),
+                &mut pending,
+            );
             if title_page {
-                drafts[at + 1] =
-                    furniture(cx, part, &of(first), &first.parts, numbers[1], &mut pending);
+                drafts[at + 1] = furniture(
+                    cx,
+                    part,
+                    &of(first),
+                    &first.parts,
+                    numbers[1],
+                    reach(&of(first), &PageMaster::of(&first.page, props), &master)
+                        .map(|r| (r, &*stops)),
+                    &mut pending,
+                );
             }
             if even_and_odd {
-                drafts[at + 2] =
-                    furniture(cx, part, &of(left), &left.parts, numbers[2], &mut pending);
+                drafts[at + 2] = furniture(
+                    cx,
+                    part,
+                    &of(left),
+                    &left.parts,
+                    numbers[2],
+                    reach(&of(left), &left_master, &left_written).map(|r| (r, &*stops)),
+                    &mut pending,
+                );
             }
-            // A header or footer widened over the margin column stays as
-            // wide as the text (D-2051-1).
-            let set = |style: &ComputedStyle, name: &str| {
-                !matches!(
-                    style.value(cx.props, cx.props.builtin(name)),
-                    None | Some(Value::None)
-                )
-            };
-            let widened = [right, first, left]
-                .iter()
-                .zip(&drafts[at..at + 3])
-                .any(|(m, draft)| {
-                    draft.is_some() && set(&m.page, "margin-column") && set(&of(m), "extend")
-                });
-            if widened {
+            // Its reach is Folio's page's, which the template's may not hold.
+            let reaching = [right, first, left].iter().any(|m| {
+                let master = PageMaster::of(&m.page, props);
+                Reach::of(&of(m), &master, &master, props).is_some()
+            });
+            if !own_page && reaching && drafts[at..at + 3].iter().any(Option::is_some) {
                 omit(cx, "extend", &format!("page {part}"));
             }
         }
@@ -923,12 +983,10 @@ pub(super) fn make(
         // A backdrop is placed on Folio's page and written in a header of the
         // document's own: a template that gives the page another size or
         // margins, or the section its headers, leaves it out.
-        let kept = template.is_none_or(|template| {
-            let mut page = section.page;
-            template.set_page(&mut page);
-            page == section.page
-                && (drafts[..3].iter().any(Option::is_some) || !template.lends_headers())
-        });
+        let kept = own_page
+            && template.is_none_or(|template| {
+                drafts[..3].iter().any(Option::is_some) || !template.lends_headers()
+            });
         let mut backdrop = |on: bool, style: &MasterStyle, mirrored| {
             if !on || style.backdrop.is_none() {
                 return Vec::new();
@@ -1235,6 +1293,76 @@ fn omit_page(
     }
 }
 
+/// How far a header or footer widened over the margin column reaches past
+/// the text of Word's page (D-2051-2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Reach {
+    /// On the left; negative where it starts inside the text.
+    before: Abs,
+    /// On the right.
+    after: Abs,
+    /// The width of the text.
+    text: Abs,
+}
+
+impl Reach {
+    /// That of a header or footer of `master` on a page Word sets with the
+    /// margins of `written`, on the paper; `None` for one as wide as its
+    /// own page's text.
+    fn of(
+        style: &ComputedStyle,
+        master: &PageMaster,
+        written: &PageMaster,
+        props: &folio_core::style::Properties,
+    ) -> Option<Self> {
+        let wide = master.furniture_region(Region::Header, Extend::of(style, props));
+        if wide.size.width <= master.region(Region::Body).size.width {
+            return None;
+        }
+        let text = written.region(Region::Body);
+        let end = (wide.origin.x + wide.size.width).min(written.size.width);
+        Some(Self {
+            before: text.origin.x - wide.origin.x.max(Abs::zero()),
+            after: end - text.origin.x - text.size.width,
+            text: text.size.width,
+        })
+    }
+}
+
+/// The height of the line of a header or footer whose drawings make it
+/// taller than its text, in twentieths of a point (D-2058-2); `None` for
+/// one whose drawings do not.
+fn drawn_line(
+    cx: &Cx<'_>,
+    style: &ComputedStyle,
+    parts: &FurnitureParts,
+    footer: bool,
+) -> Option<u32> {
+    // Its items take the place of its own `content` where any has one.
+    let items = if footer { &parts.footer } else { &parts.header };
+    let has_items = items.iter().any(|item| {
+        !matches!(
+            item.value(cx.props, cx.props.builtin("content")),
+            None | Some(Value::None | Value::Auto)
+        )
+    });
+    let tallest = (parts.drawings.iter())
+        .filter(|held| held.footer == footer && held.item.is_some() == has_items)
+        .flat_map(|held| &held.drawings)
+        .filter_map(|drawing| folio_core::layout::drawn_furniture(cx.db, cx.build, drawing))
+        .map(|drawn| drawn.fragment().size.height)
+        .reduce(Abs::max)?;
+    // It stands on the baseline, above what the text sets below it: about a
+    // quarter of its font's size.
+    // The text's own line is about 1.2 times that size.
+    let size = match style.value(cx.props, cx.props.builtin("font-size")) {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::zero(),
+    };
+    let line = tallest + size * 0.25;
+    (line > size * 1.2).then(|| twips(line))
+}
+
 /// Lists a property left out of the document in the export report.
 fn omit(cx: &mut Cx<'_>, property: &str, element: &str) {
     cx.omitted.push(folio_ooxml::docx::Omitted {
@@ -1282,6 +1410,7 @@ fn furniture(
     style: &ComputedStyle,
     parts: &FurnitureParts,
     page: u32,
+    reach: Option<(Reach, &[i32])>,
     pending: &mut Vec<Pending>,
 ) -> Option<usize> {
     let props = cx.props;
@@ -1301,6 +1430,36 @@ fn furniture(
     let run = styles::run_format(props, style, &cx.refs);
     let mut paragraph = styles::paragraph_format(props, style);
     paragraph.line = Some(styles::line_height(props, style, cx.faces).at_least());
+    // Out over the margin column by indents past the text, with tab stops
+    // at the middle and the end of the wider line where they are used:
+    // Word's alignment tabs end at the margin (D-2051-2).
+    let centred = item_values.get(1).is_some_and(Option::is_some);
+    let mut own = ParagraphFormat::default();
+    let (mut center, mut end) = (PositionTab::Center, PositionTab::End);
+    if let Some((
+        Reach {
+            before,
+            after,
+            text,
+        },
+        stops,
+    )) = reach
+    {
+        let signed = |at: Abs| (at.to_pt() * 20.0).round() as i32;
+        let out = |by: Abs| Some(-signed(by)).filter(|by| *by != 0);
+        own.indent_start = out(before);
+        own.indent_end = out(after);
+        if has_items {
+            let center = centred.then(|| signed((text + after - before) / 2.0));
+            let end = signed(text + after);
+            own.end_tab = Some(twips(text + after));
+            // Not at the stops of a template's own header style.
+            let mut cleared = stops.to_vec();
+            cleared.retain(|at| *at != end && Some(*at) != center);
+            own.header_stops = Some(Box::new(HeaderStops { center, cleared }));
+        }
+        (center, end) = (PositionTab::Stop, PositionTab::Stop);
+    }
     let shown = match has_items {
         true => Value::Array(
             item_values
@@ -1317,6 +1476,7 @@ fn furniture(
         shown,
         run.clone(),
         paragraph.clone(),
+        own.clone(),
         page,
         parts.clone(),
     );
@@ -1331,8 +1491,10 @@ fn furniture(
     if has_items {
         for (i, (item_style, value)) in items.iter().zip(&item_values).enumerate() {
             match i {
-                1 => content.push(Item::Inline(Inline::PositionTab(PositionTab::Center))),
-                2 => content.push(Item::Inline(Inline::PositionTab(PositionTab::End))),
+                1 if centred || reach.is_none() => {
+                    content.push(Item::Inline(Inline::PositionTab(center)));
+                }
+                2 => content.push(Item::Inline(Inline::PositionTab(end))),
                 _ => {}
             }
             let Some(value) = value else { continue };
@@ -1401,7 +1563,7 @@ fn furniture(
             .paragraph(StyleSource::Named(base.into()), signature, 0, None);
         cx.drafts.push(Draft {
             style: id,
-            format: ParagraphFormat::default(),
+            format: own,
             items: content,
         });
         draft
@@ -1560,13 +1722,18 @@ fn write_furniture(
                     }
                 }
                 "piece" => {
-                    // Its text and the document's fields it prints; its
-                    // drawings are left out, as those beside it.
+                    let classes = match args.get(1) {
+                        Some(Value::Str(classes)) => classes.as_str(),
+                        _ => "",
+                    };
+                    // Its text and the document's fields it prints, and its
+                    // drawings.
                     let held = match args.first() {
                         Some(Value::Array(items)) => items.as_slice(),
                         Some(single) => std::slice::from_ref(single),
                         None => &[],
                     };
+                    let mut shown = Vec::new();
                     let mut text = EcoString::new();
                     for item in held {
                         match item {
@@ -1577,43 +1744,45 @@ fn write_furniture(
                                         omit(cx, "piece", element);
                                     }
                                 } else if let Some(Value::Keyword(name)) = inner.first() {
-                                    text.push_str(
-                                        &crate::pipeline::doc_field(cx.db, cx.build, name.as_str())
-                                            .unwrap_or_default(),
-                                    );
+                                    let field =
+                                        crate::pipeline::doc_field(cx.db, cx.build, name.as_str());
+                                    text.push_str(&field.unwrap_or_default());
                                 }
                             }
-                            Value::Call(name, _)
-                                if name.as_str() == folio_component::DRAWING_FURNITURE =>
-                            {
-                                omit(cx, "drawing", element);
+                            _ => {
+                                let pictures = furniture_pictures(
+                                    cx, parts, footer, place.item, item, element,
+                                );
+                                if !pictures.is_empty() {
+                                    shown.push(PieceItem::Text(std::mem::take(&mut text)));
+                                    shown.extend(pictures.into_iter().map(PieceItem::Picture));
+                                }
                             }
-                            _ => {}
                         }
                     }
-                    // The space that parted a drawing left out from the text.
-                    let text = match held.len() {
-                        0 | 1 => text,
-                        _ => text.trim().into(),
-                    };
-                    if text.trim().is_empty() {
+                    shown.push(PieceItem::Text(text));
+                    shown.retain(|s| !matches!(s, PieceItem::Text(text) if text.is_empty()));
+                    if (shown.iter())
+                        .all(|s| matches!(s, PieceItem::Text(text) if text.trim().is_empty()))
+                    {
                         continue;
                     }
-                    let text = &text;
-                    let classes = args.get(1);
-                    let classes = match classes {
-                        Some(Value::Str(classes)) => classes.as_str(),
-                        _ => "",
-                    };
                     let Some(piece_style) = parts.piece(footer, place.item, classes) else {
-                        text_run(cx, text, content);
+                        for item in shown {
+                            match item {
+                                PieceItem::Text(text) => text_run(cx, &text, content),
+                                PieceItem::Picture(picture) => {
+                                    content.push(Item::Inline(Inline::Picture(picture)));
+                                }
+                            }
+                        }
                         continue;
                     };
-                    content.push(piece_item(
+                    content.extend(piece_items(
                         cx,
                         piece_style,
                         style,
-                        text,
+                        shown,
                         classes,
                         place,
                         provenance,
@@ -1641,7 +1810,12 @@ fn write_furniture(
                     }
                 }
                 // A graphic primitive (D-2058-1).
-                folio_component::DRAWING_FURNITURE => omit(cx, "drawing", element),
+                folio_component::DRAWING_FURNITURE => {
+                    let pictures =
+                        furniture_pictures(cx, parts, footer, place.item, piece, element);
+                    content
+                        .extend((pictures.into_iter()).map(|p| Item::Inline(Inline::Picture(p))));
+                }
                 function => {
                     omit(cx, function, element);
                     if cx.warned.insert("furniture") {
@@ -1678,16 +1852,17 @@ fn has_slides(cx: &Cx<'_>) -> bool {
 /// piece's export name, or else its classes, with its border around the
 /// run. Word has one border for a run's four sides and no padding above
 /// and below it, nor rounded corners or a fill, which the export report
-/// lists.
-fn piece_item(
+/// lists. A drawing in it is a picture between its runs, in the same
+/// border.
+fn piece_items(
     cx: &mut Cx<'_>,
     piece: &ComputedStyle,
     around: &ComputedStyle,
-    text: &str,
+    shown: Vec<PieceItem>,
     classes: &str,
     place: &Place<'_>,
     provenance: ProvenanceId,
-) -> Item {
+) -> Vec<Item> {
     let props = cx.props;
     let own = styles::complete_run(&styles::run_format(props, piece, &cx.refs), &cx.defaults);
     let outer = styles::complete_run(&styles::run_format(props, around, &cx.refs), &cx.defaults);
@@ -1746,18 +1921,77 @@ fn piece_item(
     signature.border = border;
     let character = cx.styles.character_unplaced(&name, signature);
     let format = RunFormat { border, ..own };
-    Item::Styled {
-        run: Run {
-            text: text.to_owned(),
-            format,
-            provenance,
-        },
-        math: None,
-        character: Some(character),
-        mask: 0,
-        otherwise: DirectReason::NoStyleEquivalent,
-        element,
+    shown
+        .into_iter()
+        .map(|item| match item {
+            PieceItem::Text(text) => Item::Styled {
+                run: Run {
+                    text: text.into(),
+                    format: format.clone(),
+                    provenance,
+                },
+                math: None,
+                character: Some(character),
+                mask: 0,
+                otherwise: DirectReason::NoStyleEquivalent,
+                element: element.clone(),
+            },
+            PieceItem::Picture(picture) => Item::Inline(Inline::FormattedPicture(
+                picture,
+                RunFormat {
+                    border,
+                    ..RunFormat::default()
+                },
+            )),
+        })
+        .collect()
+}
+
+/// What a piece of furniture holds in Word: its text, or a drawing in it.
+enum PieceItem {
+    Text(EcoString),
+    Picture(folio_ooxml::content::Picture),
+}
+
+/// The drawings that start at `value`, a graphic primitive of a header's or
+/// footer's `content`, as pictures in its line, decoration without a
+/// description (D-2058-1).
+fn furniture_pictures(
+    cx: &mut Cx<'_>,
+    parts: &FurnitureParts,
+    footer: bool,
+    item: Option<usize>,
+    value: &Value,
+    element: &str,
+) -> Vec<folio_ooxml::content::Picture> {
+    let place = match value {
+        Value::Call(name, args) if name.as_str() == folio_component::DRAWING_FURNITURE => {
+            match args.first() {
+                Some(Value::Int(n)) => usize::try_from(*n).ok(),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let Some(place) = place else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for drawing in parts.drawings(footer, item, place) {
+        let Some(drawn) = folio_core::layout::drawn_furniture(cx.db, cx.build, drawing) else {
+            continue;
+        };
+        let (span, location) = (drawn.drawing.items.first())
+            .map_or((folio_syntax::Span::detached(), Location::DETACHED), |i| {
+                (i.provenance.span, i.provenance.location)
+            });
+        let provenance = cx.id(span, location);
+        match cx.render.export(&drawn.fragment(), "", provenance) {
+            Some(picture) => out.push(picture),
+            None => omit(cx, "drawing", element),
+        }
     }
+    out
 }
 
 /// Trims furniture as Folio prints it, where text beside a function that
@@ -1917,6 +2151,7 @@ pub(super) type Looks = Vec<(
         &'static str,
         Value,
         RunFormat,
+        ParagraphFormat,
         ParagraphFormat,
         u32,
         FurnitureParts,

@@ -181,6 +181,12 @@ pub struct Section {
     /// block, so that Word balances the columns of the section before it
     /// (SPEC §13.2).
     pub balances: bool,
+    /// The heights of the lines of its headers and of its footers, in
+    /// twentieths of a point, where drawings make them taller than their
+    /// text (D-2058-2). They start so near the paper's edge that they end
+    /// before the text, which Word otherwise moves, whichever margins the
+    /// page takes from a template.
+    pub furniture_lines: [Option<u32>; 2],
 }
 
 impl Section {
@@ -402,8 +408,13 @@ pub(crate) fn write_section(
         size.push(("w:orient", "landscape"));
     }
     w.empty("w:pgSz", &size);
-    let header = page.header.min(page.top).to_string();
-    let footer = page.footer.min(page.bottom).to_string();
+    let from_edge = |distance: u32, margin: u32, line: Option<u32>| {
+        let most = line.map_or(margin, |line| margin.saturating_sub(line) / 2);
+        distance.min(most).to_string()
+    };
+    let [header_line, footer_line] = section.furniture_lines;
+    let header = from_edge(page.header, page.top, header_line);
+    let footer = from_edge(page.footer, page.bottom, footer_line);
     w.empty(
         "w:pgMar",
         &[

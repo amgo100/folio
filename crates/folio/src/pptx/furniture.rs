@@ -8,11 +8,15 @@
 use std::ops::Range;
 
 use folio_component::{Abs, FragmentItem, Point, Size};
-use folio_core::layout::{Pages, PartAlign};
+use folio_core::layout::{FurniturePart, Pages, PartAlign};
 use folio_core::pipeline::slides::Slides;
-use folio_ooxml::deck::{Align, DeckRun, DeckSlide, Frame, FurnitureBox, Paragraph, TextBody};
+use folio_core::style::TemplateDrawing;
+use folio_ooxml::deck::{
+    Align, BackdropShape, DeckRun, DeckSlide, Frame, FurnitureBox, Paragraph, TextBody,
+};
+use folio_ooxml::provenance::ProvenanceId;
 
-use super::{Cx, Look, ThemeFonts, emu, run_style};
+use super::{Cx, Look, TextLine, ThemeFonts, emu, run_style};
 use crate::docx::embed::Extra;
 
 /// Gives each slide of `fitted` the furniture of its source slide's first
@@ -46,6 +50,7 @@ pub(super) fn apply(
         };
         let under = cx.unders.get(group).copied().unwrap_or(cx.under);
         let mut boxes = Vec::new();
+        let mut drawings = Vec::new();
         for part in &page.furniture {
             // What names the text: the first glyph's node and instance.
             let (span, location) = first_glyph(&part.fragment).unwrap_or((
@@ -53,12 +58,17 @@ pub(super) fn apply(
                 folio_component::Location::DETACHED,
             ));
             let provenance = cx.id(span, location);
-            // Its drawings are not written yet (D-2058-1).
-            if part.drawings && !reported.contains(&("drawing", part.part.clone())) {
-                reported.push(("drawing", part.part.clone()));
-                cx.render
-                    .unsupported
-                    .push(("drawing", format!("page {}", part.part), provenance));
+            if let Some(drawing) = &part.drawing {
+                match shapes(cx, part, drawing, scale, &mut text) {
+                    Ok(shown) => drawings.extend(shown),
+                    Err(at) if !reported.contains(&("drawing", part.part.clone())) => {
+                        reported.push(("drawing", part.part.clone()));
+                        let element = format!("page {}", part.part);
+                        cx.render.unsupported.push(("drawing", element, at));
+                    }
+                    Err(_) => {}
+                }
+                continue;
             }
             // A page's number or count among other text is Folio's, as its
             // pages number the slide, not PowerPoint's own.
@@ -92,11 +102,12 @@ pub(super) fn apply(
                     }
                 })
                 .collect();
-            if runs.iter().all(|run| run.text.is_empty()) {
+            if part.pieces.is_empty() && runs.iter().all(|run| run.text.is_empty()) {
                 continue;
             }
             let scaled = |abs: Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
-            // Centred down its box by the box's own body properties.
+            // Centred down its box by the box's own body properties, on
+            // layout's baseline by `lower`.
             let body = |runs: &[DeckRun], align: PartAlign| {
                 let runs = runs.iter().filter(|run| !run.text.is_empty());
                 let mut paragraph = Paragraph::new(runs.cloned().collect());
@@ -118,6 +129,28 @@ pub(super) fn apply(
                 width: scaled(size.width, scale.0).max(1),
                 height: scaled(size.height, scale.1).max(1),
             };
+            // How far below layout's baseline PowerPoint sets the line of some
+            // of the part's runs, centred in the part of a box from `top`,
+            // `tall`: the metrics of the largest font share its single
+            // spacing. Text that is raised itself stays centred.
+            let lower = |of: Range<usize>, (top, tall): (i64, i64)| -> Option<i64> {
+                let baseline = scaled(part.at.y + part.baseline?, scale.1);
+                let runs = part.runs.get(of)?.iter();
+                let runs = runs.filter(|(text, _)| !text.is_empty());
+                let styles = runs.map(|(_, style)| (run_style(cx.props, style), style));
+                let styles: Vec<_> = styles.collect();
+                if styles.iter().any(|(own, _)| own.baseline.is_some()) {
+                    return None;
+                }
+                let (own, style) = styles.into_iter().max_by_key(|(own, _)| own.size)?;
+                let font = crate::office_shapes::text_font(cx.props, style, cx.render.fonts)?;
+                let spacing = Some(font.office_spacing()).filter(|s| *s > 0.0)?;
+                let drop = 1.0 - font.office_descent() / spacing;
+                let size = Abs::pt(f64::from(own.size?) / 100.0);
+                let line = TextLine::of(size, size, Abs::zero(), Some(drop));
+                let (single, drop) = line.single(1.0);
+                Some(top + (tall - emu(Abs::pt(single))) / 2 + emu(Abs::pt(drop)) - baseline)
+            };
             let name = format!("Folio: {}", part.part);
             // Each piece in a box of its own (D-2061-2), the text between
             // them in others.
@@ -133,9 +166,12 @@ pub(super) fn apply(
                         false => PartAlign::Start,
                     };
                     let size = Size::new(to - from.1, height);
+                    let mut frame = frame(Point::new(from.1, Abs::zero()), size);
+                    let lower = lower(from.0.min(run)..run, (frame.y, frame.height));
+                    frame.y -= lower.unwrap_or(0);
                     boxes.push(FurnitureBox {
                         name: name.clone(),
-                        frame: frame(Point::new(from.1, Abs::zero()), size),
+                        frame,
                         body: body(between, align),
                         number: part.number,
                         boxed: None,
@@ -147,7 +183,7 @@ pub(super) fn apply(
                 from = (run + 1, piece.at.x + piece.size.width);
                 let look = Look::styled(cx.props, style, span, under);
                 let mut lines = Vec::new();
-                let panel = look.panel(
+                let mut panel = look.panel(
                     frame(piece.at, piece.size),
                     None,
                     TextBody::default(),
@@ -158,6 +194,14 @@ pub(super) fn apply(
                     reported.push(("border", part.part.clone()));
                     let piece = format!("page {} piece", part.part);
                     cx.render.unsupported.push(("border", piece, provenance));
+                }
+                // The room above and below its text sets where it is centred.
+                let [_, above, _, below] = &mut panel.insets;
+                let inside = panel.frame.height - *above - *below;
+                let by = lower(run..run + 1, (panel.frame.y + *above, inside)).unwrap_or(0);
+                match by > 0 {
+                    true => *below += 2 * by,
+                    false => *above -= 2 * by,
                 }
                 boxes.push(FurnitureBox {
                     name: name.clone(),
@@ -170,9 +214,80 @@ pub(super) fn apply(
         }
         for slide in fitted.get_mut(range.clone()).into_iter().flatten() {
             slide.furniture = boxes.clone();
+            slide.furniture_drawings = drawings.clone();
         }
     }
     text
+}
+
+/// A drawing of page furniture as shapes where Folio draws it on the slide
+/// (D-2058-1), decoration without a description; `None` for one that draws nothing,
+/// and an error where shapes cannot show it.
+fn shapes(
+    cx: &mut Cx<'_>,
+    part: &FurniturePart,
+    drawing: &TemplateDrawing,
+    scale: (f64, f64),
+    text: &mut Vec<Extra>,
+) -> Result<Option<BackdropShape>, ProvenanceId> {
+    let (db, build) = (cx.db, cx.render.build);
+    let Some(drawn) = folio_core::layout::drawn_furniture(db, build, drawing) else {
+        return Ok(None);
+    };
+    let Some(first) = drawn.drawing.items.first() else {
+        return Ok(None);
+    };
+    let provenance = cx.id(first.provenance.span, first.provenance.location);
+    let fonts = folio_core::fonts::fonts(db, build.project(db));
+    let props = cx.props;
+    let size = part.fragment.size;
+    let made = crate::office_shapes::drawing(
+        drawn.drawing,
+        size,
+        Point::new(Abs::zero(), size.height),
+        &format!("Folio: {} drawing", part.part),
+        provenance,
+        &mut crate::office_shapes::Names {
+            id: &mut |span, location| cx.id(span, location),
+            label: &mut |label| {
+                let paragraph = drawn.text.paragraphs.get(label.paragraph)?;
+                Some(crate::office_backdrops::runs(
+                    std::slice::from_ref(paragraph),
+                    props,
+                    fonts,
+                    provenance,
+                ))
+            },
+        },
+    );
+    if folio_ooxml::shapes::coverage(&made).is_err() {
+        return Err(provenance);
+    }
+    // Its labels' text in its fonts, for the faces embedded.
+    for piece in made.labels().iter().flat_map(|label| &label.pieces) {
+        if let folio_ooxml::shapes::Piece::Run {
+            text: own, look, ..
+        } = piece
+        {
+            text.push(Extra {
+                family: look.font.clone(),
+                bold: look.bold,
+                italic: look.italic,
+                text: own.clone(),
+                span: Some(first.provenance.span),
+            });
+        }
+    }
+    let scaled = |abs: Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
+    Ok(Some(BackdropShape {
+        frame: Frame {
+            x: scaled(part.at.x, scale.0),
+            y: scaled(part.at.y, scale.1),
+            width: scaled(size.width, scale.0),
+            height: scaled(size.height, scale.1),
+        },
+        drawing: made,
+    }))
 }
 
 /// The source node and instance of the first glyph a fragment shows.

@@ -1915,12 +1915,93 @@ fn step_rules_restyle_quantities_and_formulas() {
     let kg = &second[..second.find("kg</a:t>").expect("the quantity")];
     let kg = &kg[kg.rfind("<a:r>").unwrap()..];
     assert!(kg.contains(red) && kg.contains("b=\"1\""), "{kg}");
-    // The formula, in the step's colour.
-    let math = &second[second.find("<m:oMath").expect("a formula")..];
-    assert!(
-        math[..math.find("</m:oMath>").unwrap()].contains(red),
-        "{math}"
-    );
+    // The formula, in the step's colour and bold with its text, which the
+    // display is not.
+    let maths = |slide: &'_ str| {
+        let maths = slide.split("<a14:m ").skip(1);
+        let maths = maths.map(|math| math.split("</a14:m>").next().unwrap().to_owned());
+        maths.collect::<Vec<_>>()
+    };
+    let sty = r#"<m:sty m:val="bi"/>"#;
+    let [inline, display] = &maths(second)[..] else {
+        panic!("two formulas: {second}")
+    };
+    assert!(inline.contains(red) && inline.contains(sty), "{inline}");
+    assert!(!display.contains(sty), "{display}");
+    assert!(maths(first).iter().all(|math| !math.contains(sty)));
+}
+
+/// Formulas are bold on the steps that make their text bold, and light on
+/// those that make it light (D-2056-1, #2056).
+#[test]
+fn formulas_take_the_weight_of_their_text_on_each_step() {
+    let bold_on = |rules: &str, body: &str| {
+        let world = world(
+            &format!("{MASTER}\n{rules}\n"),
+            &format!("#slide[\n  == Mass\n\n  First. #pause Then.\n\n  {body}\n]\n"),
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        [1, 2].map(|n| {
+            let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+            let run = |text: &str, open: &str| {
+                let at = slide
+                    .find(text)
+                    .unwrap_or_else(|| panic!("{text}: {slide}"));
+                slide[slide[..at].rfind(open).unwrap()..at].contains(" b=\"1\"")
+            };
+            [run(">x</m:t>", "<m:r>"), run("kg</a:t>", "<a:r>")]
+        })
+    };
+    let body = "_At $x = 2$ and #qty(3, \"kg\")_.";
+    let light = "emph { font-weight: bold; }\nemph:step(2) { font-weight: 400; }";
+    assert_eq!(bold_on(light, body), [[true; 2], [false; 2]]);
+    let alert = "alert { emphasis-effect: bold; }";
+    let body = "#alert(on: \"2\")[At $x = 2$ and #qty(3, \"kg\")].";
+    assert_eq!(bold_on(alert, body), [[false; 2], [true; 2]]);
+    let kept = format!("{alert}\nmath {{ math-weight: regular; }}");
+    assert_eq!(bold_on(&kept, body), [[false; 2], [false, true]]);
+}
+
+/// An alert that bolds a paragraph is one effect on it, which leaves its
+/// formulas light: where they turn bold with it, the step is a slide of its
+/// own (D-2056-1).
+#[test]
+fn a_bold_effect_is_for_paragraphs_whose_formulas_stay_light() {
+    let slides = |rules: &str| {
+        let world = world(
+            &format!("{MASTER}\nalert {{ emphasis-effect: bold; }}\n{rules}\n"),
+            "#slide[\n  == Mass\n\n  #alert(on: \"2\")[At $x = 2$ it stops.]\n]\n",
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        let slides = parts
+            .iter()
+            .filter(|(name, _)| name.starts_with("ppt/slides/slide"));
+        let bold = |xml: &str| {
+            xml.contains(r#"presetClass="emph" presetID="15""#)
+                || xml.contains(r#"presetID="15" presetClass="emph""#)
+        };
+        let effects = parts
+            .iter()
+            .filter(|(name, xml)| name.starts_with("ppt/slides/slide") && bold(xml));
+        (slides.count(), effects.count())
+    };
+    assert_eq!(slides(""), (2, 0));
+    assert_eq!(slides("math { math-weight: regular; }"), (1, 1));
+}
+
+/// A light formula in a bold body says that it is light (D-2056-1).
+#[test]
+fn a_light_formula_in_a_bold_placeholder_is_light() {
+    let rules =
+        "slide-master \"M\" { body { font-weight: bold; } }\nmath { math-weight: regular; }\n";
+    let world = world(rules, "#slide[\n  == Mass\n\n  At $x = 2$ it stops.\n]\n");
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find(">x</m:t>").expect("the formula");
+    let run = &slide[slide[..at].rfind("<m:r>").unwrap()..at];
+    assert!(run.contains(" b=\"0\""), "{run}");
 }
 
 #[test]
@@ -3673,26 +3754,75 @@ fn the_master_s_footer_reads_its_slide() {
     assert!(all.contains("Practice 2/2"), "{all}");
 }
 
-/// A drawing in a slide's header is left out of its text box, which the
-/// export report says (D-2058-1).
+/// A piece that draws is a box without text of its own, with its drawing and
+/// its text over it; one of text alone beside a drawing holds its text
+/// (D-2058-2, D-2061-2).
 #[test]
-fn a_header_s_drawing_is_left_out_and_reported() {
+fn a_header_s_piece_with_a_drawing_is_a_box_behind_both() {
     let world = world(
-        "page header { content: shape(circle((0, 0), 1)) \" Physics\"; }\n",
+        "page header { content: piece(shape(circle((0, 0), 1)) \" Physics\", class: \"chip\") \
+         \" and \" piece(\"plain\", class: \"chip\"); }\n\
+         page header piece.chip { background: #eeeeff; padding: 2pt; }\n",
         "#slide[Alpha.]\n",
     );
     let (parts, _) = compile(&world);
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    assert!(slide.contains("Physics<"), "{slide}");
+    let boxes: Vec<&str> = (slide.split("<p:sp>").skip(1))
+        .filter(|shape| shape.contains("\"Folio: header\""))
+        .collect();
+    let filled = |shape: &str| shape.contains("EEEEFF");
+    assert_eq!(boxes.len(), 4, "{slide}");
+    assert!(filled(boxes[0]) && !boxes[0].contains("<a:t>"), "{slide}");
+    assert!(
+        !filled(boxes[1]) && boxes[1].contains(">Physics<"),
+        "{slide}"
+    );
+    assert!(!filled(boxes[2]) && boxes[2].contains(">and<"), "{slide}");
+    assert!(filled(boxes[3]) && boxes[3].contains(">plain<"), "{slide}");
+    let drawing = slide.find("\"Folio: header drawing\"").unwrap();
+    assert!(slide.rfind("\"Folio: header\"").unwrap() < drawing);
+}
+
+/// The graphic primitives of a header are shapes on each slide, where
+/// Folio draws them, beside text boxes of its text (D-2058-2).
+#[test]
+fn a_header_s_drawing_is_a_shape() {
+    let world = world(
+        "page header { content: \"Go\" shape(circle((0, 0), 1), label: \"7\") \" Physics\"; }\n",
+        "#slide[Alpha.]\n",
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    for text in ["Go<", "Physics<", ">7<", "\"Folio: header drawing\""] {
+        assert!(slide.contains(text), "{text}: {slide}");
+    }
+    let offset = |before: &str| -> i64 {
+        let start = slide[..slide.find(before).unwrap()]
+            .rfind("<a:off x=\"")
+            .unwrap()
+            + 10;
+        let end = slide[start..].find('"').unwrap();
+        slide[start..start + end].parse().unwrap()
+    };
+    let drawing = {
+        let own = &slide[slide.find("Folio: header drawing").unwrap()..];
+        let own = &own[own.find("<a:off x=\"").unwrap() + 10..];
+        own[..own.find('"').unwrap()].parse::<i64>().unwrap()
+    };
+    assert!(offset(">Go<") < drawing && drawing < offset("Physics<"));
+    // Every shape of the slide has an id of its own.
+    let ids: Vec<&str> = (slide.split("<p:cNvPr id=\"").skip(1))
+        .map(|s| &s[..s.find('"').unwrap()])
+        .collect();
+    let own: std::collections::BTreeSet<&&str> = ids.iter().collect();
+    assert_eq!(own.len(), ids.len(), "{ids:?}");
     let key = folio::BuildKey {
         variant: None,
         version: None,
         target: Target::Pptx,
     };
     let reports = folio::export_report(&world, [key]).unwrap();
-    let left_out = reports[0].items.iter().filter(|item| {
-        matches!(&item.item, folio::ReportItem::Unsupported { property, element, .. }
-            if property == "drawing" && element == "page header")
-    });
-    assert_eq!(left_out.count(), 1);
+    assert!(!reports[0].items.iter().any(|item| {
+        matches!(&item.item, folio::ReportItem::Unsupported { property, .. } if property == "drawing")
+    }));
 }

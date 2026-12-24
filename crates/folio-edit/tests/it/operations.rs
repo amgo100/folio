@@ -230,7 +230,7 @@ fn join_blocks_undoes_a_split() {
         "= Intro <intro>Text\n",
         |tx, _| tx.join_blocks(17),
     );
-    check("see @fig\n\ntwo\n", "see @figtwo\n", |tx, _| {
+    check("see @fig\n\ntwo\n", "see #[@fig]two\n", |tx, _| {
         tx.join_blocks(10)
     });
     check("one\n\n#q[x] two\n", "one#q[x] two\n", |tx, _| {
@@ -297,12 +297,11 @@ fn delete_range_within_and_across_blocks() {
     // Into and out of emphasis: its delimiters stay.
     check("a *bold* b\n", "a *bo* b\n", |tx, _| tx.delete_range(5..7));
     check("a *bold* b\n", "a *ld* b\n", |tx, _| tx.delete_range(2..5));
-    // Where the kept delimiter would no longer read as one, the deletion
-    // is refused, and the editor deletes less.
-    assert_eq!(
-        refused("a *bold* b\n", |tx, _| tx.delete_range(1..5)),
-        EditError::Unbalanced
-    );
+    // Where the kept delimiter would no longer read as one, the emphasis
+    // is written as a call.
+    check("a *bold* b\n", "a#strong[ld] b\n", |tx, _| {
+        tx.delete_range(1..5)
+    });
     // Across an element: its call and brackets stay, its text goes.
     let text = "one\n\n#q(marks: 2)[ans wer]\n\ntwo\n";
     check(text, "one\n\n#q(marks: 2)[an]wo\n", |tx, _| {
@@ -346,6 +345,173 @@ fn delete_range_within_and_across_blocks() {
     check("a #q[x] b\n", "a  b\n", |tx, _| tx.delete_range(3..7));
     // A whole element inside the range goes with its `#`.
     check("a #q[x] b\n", "a b\n", |tx, _| tx.delete_range(2..8));
+}
+
+#[test]
+fn deleting_text_keeps_the_markup_beside_it() {
+    // The space goes and the emphasis stays on its letters (#2083).
+    for (text, range, made) in [
+        ("the *bold* word", 10..11, "the #strong[bold]word"),
+        ("the *bold* word", 3..4, "the#strong[bold] word"),
+        ("the _it_ word", 8..9, "the #emph[it]word"),
+        ("the _it_ word", 3..4, "the#emph[it] word"),
+        ("1 *2* 3", 1..2, "1#strong[2] 3"),
+        ("= A *b* c\n", 7..8, "= A #strong[b]c\n"),
+        ("#q[a *b* c]", 8..9, "#q[a #strong[b]c]"),
+        (
+            "#grid[\n  | *a* b |\n]",
+            14..15,
+            "#grid[\n  | #strong[a]b |\n]",
+        ),
+        // Only the emphasis beside it.
+        ("*a _b_ c*", 6..7, "*a #emph[b]c*"),
+        ("*_a_* b", 5..6, "*_a_*b"),
+        ("*a* *b*", 3..4, "*a**b*"),
+        // Punctuation goes from inside or outside.
+        ("x*(a)* b", 2..3, "x#strong[a)] b"),
+        ("*a*, b", 3..5, "#strong[a]b"),
+        // What a call would take in stays text.
+        ("see *fig* (a)", 9..10, "see *fig*(a)"),
+        ("see *fig*(a)", 3..4, "see#strong[fig]\\(a)"),
+        ("see *fig*.a", 3..4, "see#strong[fig]\\.a"),
+        ("see *fig*. A", 3..4, "see#strong[fig]. A"),
+        // A star that was a character stays one.
+        ("a*b c", 0..1, "\\*b c"),
+        ("a*b c", 2..3, "a\\* c"),
+        ("x*y z*w", 2..5, "x\\*\\*w"),
+        ("*a*b*", 3..4, "*a\\**"),
+        ("a_b c", 2..3, "a\\_ c"),
+        // References, links and variables end where they ended.
+        ("see @fig shows", 8..9, "see #[@fig]shows"),
+        ("see @fig: so", 9..10, "see #[@fig]:so"),
+        ("see @fig[p. 2] so", 14..15, "see @fig[p. 2]so"),
+        ("a #x is", 4..5, "a #[#x]is"),
+        ("a #x. The", 5..6, "a #x\\.The"),
+        ("a #f() (b)", 6..7, "a #f()\\(b)"),
+        ("a #f() b", 6..7, "a #f()b"),
+        ("to https://a.b so", 14..15, "to #[https://a.b]so"),
+        ("to https://a.b. So", 15..16, "to #[https://a.b]\\.So"),
+        ("to https://a.b (c)", 14..15, "to #[https://a.b]\\(c)"),
+        ("the `code` so", 10..11, "the `code`so"),
+        ("the $x$ so", 7..8, "the $x$so"),
+        ("a #[b] (c)", 6..7, "a #[b]\\(c)"),
+        // A bracket goes with the one that closes it.
+        ("see @fig [2] now", 8..9, "see #[@fig]\\[2\\] now"),
+        ("a #b [x [y] z] c", 4..5, "a #b\\[x [y] z\\] c"),
+        (
+            "#grid[\n| #b [x | y] | z |\n]",
+            11..12,
+            "#grid[\n| #b\\[x \\| y\\] | z |\n]",
+        ),
+        ("a #b [x) c", 4..5, "a #b\\[x) c"),
+        ("the *a [0, 1) b* is", 16..17, "the #strong[a \\[0, 1) b]is"),
+        ("the *a [b] c* is", 13..14, "the #strong[a [b] c]is"),
+        // A label's name goes on over a colon before a letter.
+        ("see @fig :b", 8..9, "see #[@fig]:b"),
+        ("see @fig : b", 8..9, "see @fig: b"),
+        ("meet @ home", 6..7, "meet \\@home"),
+        ("a < b > c", 3..4, "a \\<b > c"),
+        // The start of the text is no start of a line.
+        ("see *2. Way* now", 12..13, "see #strong[2\\. Way]now"),
+        ("see *- a* b", 9..10, "see #strong[\\- a]b"),
+        ("see _== a_ b", 10..11, "see #emph[\\== a]b"),
+        // No comment is made.
+        ("a / / b", 3..4, "a /\\/ b"),
+        ("a/ *b* c", 2..3, "a/#strong[b] c"),
+        ("*b* /c", 3..4, "#strong[b]/c"),
+    ] {
+        check(text, made, |tx, _| tx.replace_text(range.clone(), ""));
+        check(text, made, |tx, _| tx.delete_range(range));
+    }
+    // Text of a string goes too.
+    check("#f(\"a b\")", "#f(\"ab\")", |tx, _| {
+        tx.replace_text(5..6, "")
+    });
+    // An edit that would leave an error is refused.
+    assert_eq!(
+        refused("a *b* c", |tx, _| tx.replace_text(4..5, "")),
+        EditError::Unbalanced
+    );
+    // In a file with errors, deleting goes on.
+    check("a ] *b*c d", "a ] *b*cd", |tx, _| tx.replace_text(8..9, ""));
+}
+
+#[test]
+fn replace_text_types_over_a_range() {
+    for (text, range, with, made) in [
+        ("a teh b", 2..5, "the", "a the b"),
+        ("a*teh b", 2..5, "the", "a*the b"),
+        ("*teh* b", 1..4, "the", "*the* b"),
+        ("*a* b", 3..4, ",", "*a*,b"),
+        ("*a* b", 3..4, "s", "#strong[a]sb"),
+        ("a b", 2..3, "#c", "a \\#c"),
+        ("a*b c", 2..3, "#", "a\\*\\# c"),
+        ("ab", 1..1, "x", "axb"),
+    ] {
+        check(text, made, |tx, _| tx.replace_text(range, with));
+    }
+}
+
+#[test]
+fn other_edits_keep_the_markup_beside_them() {
+    // Typing beside a star that is a character.
+    check("a*b", "a \\*b", |tx, _| tx.insert_text(1, " "));
+    check("a*b", "a\\* b", |tx, _| tx.insert_text(2, " "));
+    // Typing after a character that a letter would make syntax.
+    check("a <", "a \\<b", |tx, _| tx.insert_text(3, "b"));
+    check("a@", "a\\@b", |tx, _| tx.insert_text(2, "b"));
+    check("a*b", "a\n\n\\*b", |tx, _| tx.split_block(1));
+    check("*a*\n\nb\n", "#strong[a]b\n", |tx, _| tx.join_blocks(5));
+    check("*a* #term[x]b", "*a* b", |tx, b| tx.delete_node(call(b, 0)));
+    check("*a*#term[x]b", "#strong[a]b", |tx, b| {
+        tx.delete_node(call(b, 0))
+    });
+    // Emphasis beside emphasis that is taken off.
+    check("_a_*b*", "#emph[a]b", |tx, _| {
+        tx.toggle_emphasis(4..5, folio_edit::Emphasis::Strong)
+    });
+    // An element inserted beside a star that is a character, or around it.
+    check("a*b", "a\\*#term[]b", |tx, _| {
+        tx.insert_element(2, "term", &[], None)
+    });
+    check("a*b", "a\\*#f()b", |tx, _| tx.insert_call(2..2, "#f()"));
+    check("a*b", "a#term[\\*b]", |tx, _| tx.wrap_in(1..3, "term"));
+}
+
+#[test]
+fn moving_markup_keeps_it_and_what_it_lands_beside() {
+    use folio_syntax::{LinkedNode, SyntaxKind};
+    let moved = |text: &str, kind: SyntaxKind, to: usize| {
+        let mut buffer = open(text);
+        let node = LinkedNode::new(buffer.source().root())
+            .children()
+            .find(|n| n.kind() == kind)
+            .and_then(|n| buffer.node_id(n.span()))
+            .expect("the node");
+        buffer
+            .transact(&schemas(), "move", |tx| tx.move_node(node, to))
+            .expect("moved");
+        let made = buffer.text().to_string();
+        buffer.undo().expect("undone");
+        assert_eq!(buffer.text(), text);
+        made
+    };
+    // Emphasis moved into a word, before a bracket.
+    assert_eq!(
+        moved("*1. b* and a(c)", SyntaxKind::Strong, 12),
+        " and a#strong[1\\. b]\\(c)"
+    );
+    assert_eq!(
+        moved("_b [_ and a[c] d", SyntaxKind::Emph, 11),
+        " and a#emph[b \\[]\\[c\\] d"
+    );
+    // Not whole: moved as it is.
+    assert_eq!(moved("a b *café", SyntaxKind::Strong, 1), "a*café b ");
+    // A call behind a link stays out of it.
+    assert_eq!(
+        moved("#term[x] see https://a.b", SyntaxKind::FuncCall, 24),
+        " see #[https://a.b]#term[x]"
+    );
 }
 
 #[test]

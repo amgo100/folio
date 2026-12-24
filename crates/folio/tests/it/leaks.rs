@@ -127,6 +127,23 @@ fn notes_that_repeat_hidden_words_are_shown_text() {
     assert!(found.is_empty(), "{found:?}");
 }
 
+/// A label the stylesheet draws in a slide's header is its own text, though
+/// it says six words of what the variant hides (D-2058-2).
+#[test]
+fn a_header_drawing_s_label_is_the_stylesheet_s() {
+    let mut world = world(&format!(
+        "#doc(title: [Forces])\n\n#slide[\n= Question one\n\nA ball falls.\n\n\
+         #figure(class: \"answer\")[{ANSWER}.]\n]\n"
+    ));
+    let label = format!(
+        "{STYLE}page header {{ content: shape(circle((0, 0), 0.5), label: \"{ANSWER}\"); }}\n"
+    );
+    world.set_source("paper.fsty", &label).unwrap();
+    let name = Name::new("exam").unwrap();
+    let found = folio::check_leaks(&world, Target::Pptx, Some(&name), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn pdf_pptx_and_docx_are_checked() {
     let world = world(&format!(

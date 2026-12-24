@@ -15,6 +15,7 @@ use folio_component::{Abs, Fragment, FragmentItem, Name, PageView, Point, Size, 
 use super::flow::{Caches, Flow, Leaf, NoteWidths, Sizes};
 use super::master::{BlockBox, Extend, PageMaster, Region};
 use super::math::{LaidImage, Maths, drawn_alone};
+use super::resolved::ResolvedDrawing;
 use super::set::set_line;
 use crate::component::ComponentHost;
 use crate::db::Db;
@@ -53,6 +54,50 @@ pub(super) fn furniture_drawing<'db>(
         diag::report(db, problem);
     }
     Some(laid)
+}
+
+/// A drawing of page furniture as an Office writer takes it (D-2058-1).
+#[derive(Debug, Clone, Copy)]
+pub struct DrawnFurniture<'db> {
+    /// The drawing resolved, its labels naming the paragraphs of `text`.
+    pub drawing: &'db ResolvedDrawing,
+    /// The text of its labels.
+    pub text: &'db Text,
+    laid: &'db LaidImage,
+}
+
+impl DrawnFurniture<'_> {
+    /// What it draws, in its own box, whose foot stands on its line's
+    /// baseline.
+    pub fn fragment(&self) -> Fragment {
+        let metrics = &self.laid.metrics;
+        let mut fragment =
+            Fragment::new(Size::new(metrics.width, metrics.ascent + metrics.descent));
+        fragment.artifact = true;
+        for (pos, item) in &self.laid.items {
+            fragment.push(Point::new(pos.x, pos.y + metrics.ascent), item.clone());
+        }
+        fragment
+    }
+}
+
+/// A drawing of a build's page furniture ([`FurnitureParts::drawings`]) laid
+/// out; `None` for one that draws nothing.
+pub fn drawn_furniture<'db>(
+    db: &'db dyn Db,
+    build: crate::db::Build<'db>,
+    drawing: &TemplateDrawing,
+) -> Option<DrawnFurniture<'db>> {
+    let key = FurnitureDrawingKey::new(db, build, std::sync::Arc::new(drawing.clone()));
+    let laid = furniture_drawing(db, key).as_ref()?;
+    if laid.items.is_empty() {
+        return None;
+    }
+    Some(DrawnFurniture {
+        drawing: laid.drawing.as_deref()?,
+        text: furniture_drawing_text(db, key).as_ref()?,
+        laid,
+    })
 }
 
 /// What sets furniture on pages.
@@ -180,8 +225,16 @@ impl DeckSections {
 }
 
 /// Furniture set on one line: its items from the top-left of the line's
-/// box, and how wide and tall the line is.
-type SetRow = (Vec<(Point, FragmentItem)>, Abs, Abs, EcoVec<PieceBox>);
+/// box, how wide and tall the line is, the boxes of its pieces, its
+/// segments where it draws, and how far down its baseline is.
+type SetRow = (
+    Vec<(Point, FragmentItem)>,
+    Abs,
+    Abs,
+    EcoVec<PieceBox>,
+    Vec<Segment>,
+    Abs,
+);
 
 /// A part of a page's furniture as it is set (#1638): a header's or a
 /// footer's line, or each of its items, which writers that place text
@@ -202,9 +255,15 @@ pub struct FurniturePart {
     pub runs: EcoVec<(EcoString, ComputedStyle)>,
     /// The boxes of the pieces it prints (D-1331-1), in its line's order.
     pub pieces: EcoVec<PieceBox>,
-    /// Whether it draws graphic primitives (D-2058-1), which a writer of
-    /// text boxes leaves out.
-    pub drawings: bool,
+    /// The drawing of graphic primitives it is (D-2058-1), which has no
+    /// text; `None` for text. A line that holds drawings is a part for each
+    /// drawing, for each piece, without text where it draws, and for the
+    /// text before, between and after them, without the spaces beside the
+    /// drawings, in the order they are drawn.
+    pub drawing: Option<TemplateDrawing>,
+    /// How far below its top its text's baseline is, where the text is on
+    /// one line; `None` for a drawing.
+    pub baseline: Option<Abs>,
     /// Whether it shows the page's number and nothing else, which a
     /// writer may write as a field that keeps it up to date.
     pub number: bool,
@@ -249,8 +308,8 @@ type Placed = (
 
 /// A part's box in its line, from the line's top-left: its left edge,
 /// width and height, whether it shows the page's number alone, the range
-/// of its items, and its runs with their styles and the boxes of its
-/// pieces.
+/// of its items, and its runs with their styles, the boxes of its pieces
+/// and its segments.
 type PartBox = (
     Abs,
     Abs,
@@ -260,20 +319,190 @@ type PartBox = (
     StyledRuns,
 );
 
-/// Runs with their styles, the boxes of the pieces among them, and whether
-/// any draws.
-type StyledRuns = (EcoVec<(EcoString, ComputedStyle)>, EcoVec<PieceBox>, bool);
+/// The runs of a line.
+#[derive(Default)]
+struct StyledRuns {
+    /// Their text and styles.
+    runs: EcoVec<(EcoString, ComputedStyle)>,
+    /// The boxes of the pieces among them.
+    pieces: EcoVec<PieceBox>,
+    /// The segments of their line, where any draws.
+    segments: Vec<Segment>,
+    /// How far down their baseline is, where they are on one line.
+    baseline: Option<Abs>,
+}
+
+/// A run set in its line: its text and drawings, each with its place, its
+/// style, and its box where it is a piece.
+struct PlacedRun {
+    sets: Vec<(Point, Set)>,
+    style: ComputedStyle,
+    piece: Option<PieceBox>,
+}
+
+/// A drawing of a line of furniture, a piece in it, or the text beside its
+/// drawings, from the top-left of the line's box (D-2058-1).
+struct Segment {
+    at: Point,
+    size: Size,
+    /// What it shows, from its top-left corner.
+    items: Vec<(Point, FragmentItem)>,
+    /// Its text, run by run, with the style of each; none for a drawing.
+    runs: EcoVec<(EcoString, ComputedStyle)>,
+    drawing: Option<TemplateDrawing>,
+    /// Whether it is a piece, its first run in the piece's box: all its
+    /// text, or none where it draws, which the segments after it then show.
+    piece: bool,
+}
+
+impl Segment {
+    /// The segments of a line of runs: the texts between two drawings or
+    /// pieces are one.
+    fn of(runs: &[PlacedRun]) -> Vec<Self> {
+        let mut out: Vec<Self> = Vec::new();
+        // Whether the text before goes on.
+        let mut open = false;
+        for run in runs {
+            if let Some(piece) = run.piece {
+                let mut segment = Self {
+                    at: piece.at,
+                    size: piece.size,
+                    items: Vec::new(),
+                    runs: EcoVec::from([(EcoString::new(), run.style.clone())]),
+                    drawing: None,
+                    piece: true,
+                };
+                open = false;
+                if let [(at, set)] = &*run.sets
+                    && let Source::Text(text) = &set.source
+                {
+                    let by = Point::new(at.x - piece.at.x, at.y - piece.at.y);
+                    segment.items = shifted(&set.items, by);
+                    segment.runs.make_mut()[0].0 = text.clone();
+                    out.push(segment);
+                    continue;
+                }
+                out.push(segment);
+            }
+            for (at, set) in &run.sets {
+                let mut segment = Self {
+                    at: *at,
+                    size: Size::new(set.width, set.height),
+                    items: set.items.clone(),
+                    runs: EcoVec::new(),
+                    drawing: None,
+                    piece: false,
+                };
+                let text = match &set.source {
+                    Source::Drawing(drawing) => {
+                        segment.drawing = Some(drawing.clone());
+                        open = false;
+                        out.push(segment);
+                        continue;
+                    }
+                    Source::Text(text) => (text.clone(), run.style.clone()),
+                };
+                match out.last_mut().filter(|_| open) {
+                    Some(before) => before.add(segment, text),
+                    None => {
+                        segment.runs.push(text);
+                        out.push(segment);
+                    }
+                }
+                open = true;
+            }
+            open &= run.piece.is_none();
+        }
+        for segment in &mut out {
+            segment.trim();
+        }
+        out.retain(|s| s.piece || s.drawing.is_some() || !s.runs.is_empty());
+        out
+    }
+
+    /// Goes on with `next`, whose text is `text`, to its right.
+    fn add(&mut self, next: Self, text: (EcoString, ComputedStyle)) {
+        let top = self.at.y.min(next.at.y);
+        let bottom = (self.at.y + self.size.height).max(next.at.y + next.size.height);
+        self.items = shifted(&self.items, Point::new(Abs::zero(), self.at.y - top));
+        let by = Point::new(next.at.x - self.at.x, next.at.y - top);
+        self.items.extend(shifted(&next.items, by));
+        self.at.y = top;
+        self.size = Size::new(by.x + next.size.width, bottom - top);
+        self.runs.push(text);
+    }
+
+    /// Leaves out the spaces at the ends of its text, which part it from a
+    /// drawing: its place keeps it apart.
+    fn trim(&mut self) {
+        if self.piece || self.drawing.is_some() {
+            return;
+        }
+        let space = |run: &folio_component::GlyphRun, glyph: &folio_component::Glyph| {
+            run.text
+                .get(glyph.range.start as usize..glyph.range.end as usize)
+                .is_some_and(|text| text.chars().all(char::is_whitespace))
+        };
+        let wide = |run: &folio_component::GlyphRun,
+                    glyphs: &mut dyn Iterator<Item = &folio_component::Glyph>| {
+            glyphs
+                .take_while(|glyph| space(run, glyph))
+                .fold(Abs::zero(), |w, glyph| w + glyph.x_advance.at(run.size))
+        };
+        let texts = || {
+            self.items.iter().filter_map(|(_, item)| match item {
+                FragmentItem::Text(run) => Some(run),
+                _ => None,
+            })
+        };
+        let left = texts()
+            .next()
+            .map_or(Abs::zero(), |run| wide(run, &mut run.glyphs.iter()));
+        let right = (texts().next_back())
+            .map_or(Abs::zero(), |run| wide(run, &mut run.glyphs.iter().rev()));
+        for (pos, _) in &mut self.items {
+            pos.x -= left;
+        }
+        self.at.x += left;
+        self.size.width = (self.size.width - left - right).max(Abs::zero());
+        let mut runs: Vec<_> = self.runs.iter().cloned().collect();
+        while let Some((text, _)) = runs.first_mut() {
+            *text = text.trim_start().into();
+            if !text.is_empty() {
+                break;
+            }
+            runs.remove(0);
+        }
+        while let Some((text, _)) = runs.last_mut() {
+            *text = text.trim_end().into();
+            if !text.is_empty() {
+                break;
+            }
+            runs.pop();
+        }
+        self.runs = runs.into();
+    }
+}
+
+/// Items moved by `by`.
+fn shifted(items: &[(Point, FragmentItem)], by: Point) -> Vec<(Point, FragmentItem)> {
+    items
+        .iter()
+        .map(|(pos, item)| (Point::new(pos.x + by.x, pos.y + by.y), item.clone()))
+        .collect()
+}
 
 /// Runs with the styles they are set in: `style`, or a piece's; `pieces`
 /// are the boxes of those.
 fn styled_runs(
-    (runs, pieces): (&[Run], EcoVec<PieceBox>),
+    (runs, pieces, baseline): (&[Run], EcoVec<PieceBox>, Abs),
     style: &ComputedStyle,
     parts: &FurnitureParts,
     footer: bool,
     item: Option<usize>,
+    segments: Vec<Segment>,
 ) -> StyledRuns {
-    let styled = runs
+    let set: EcoVec<_> = runs
         .iter()
         .map(|run| {
             let own = match &run.piece {
@@ -283,7 +512,33 @@ fn styled_runs(
             (run.text(), own.clone())
         })
         .collect();
-    (styled, pieces, runs.iter().any(Run::draws))
+    // Set as wide as it is, its text has more lines by forced breaks alone.
+    let breaks = |c| {
+        matches!(
+            c,
+            '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    let one = !set
+        .iter()
+        .any(|(text, _): &(EcoString, _)| text.contains(breaks));
+    StyledRuns {
+        runs: set,
+        pieces,
+        segments,
+        baseline: one.then_some(baseline),
+    }
+}
+
+/// The baseline of the text of `items`, where all of it is on one.
+fn one_baseline(items: &[(Point, FragmentItem)]) -> Option<Abs> {
+    let text = |(at, item): &(Point, FragmentItem)| match item {
+        FragmentItem::Text(_) => Some(at.y),
+        _ => None,
+    };
+    let mut lines = items.iter().filter_map(text);
+    let first = lines.next()?;
+    lines.all(|y| y == first).then_some(first)
 }
 
 /// The left and right edges of what items show, `None` for none.
@@ -385,36 +640,15 @@ struct Set {
     width: Abs,
     baseline: Abs,
     height: Abs,
+    source: Source,
 }
 
-impl Set {
-    /// Those of `sets` one after another on a shared baseline; `None` for
-    /// none.
-    fn joined(mut sets: Vec<Self>) -> Option<Self> {
-        if sets.len() < 2 {
-            return sets.pop();
-        }
-        let baseline = sets.iter().map(|s| s.baseline).fold(Abs::zero(), Abs::max);
-        let below = sets
-            .iter()
-            .map(|s| s.height - s.baseline)
-            .fold(Abs::zero(), Abs::max);
-        let mut items = Vec::new();
-        let mut x = Abs::zero();
-        for set in sets {
-            let dy = baseline - set.baseline;
-            for (pos, item) in set.items {
-                items.push((Point::new(pos.x + x, pos.y + dy), item));
-            }
-            x += set.width;
-        }
-        Some(Self {
-            items,
-            width: x,
-            baseline,
-            height: baseline + below,
-        })
-    }
+/// What a [`Set`] sets.
+enum Source {
+    /// Text, as it is written.
+    Text(EcoString),
+    /// A drawing.
+    Drawing(TemplateDrawing),
 }
 
 impl Furnisher<'_, '_> {
@@ -487,13 +721,13 @@ impl Furnisher<'_, '_> {
                             Abs::zero(),
                             Abs::zero(),
                             (false, false, PartAlign::Start),
-                            (EcoVec::new(), EcoVec::new(), false),
+                            StyledRuns::default(),
                         ),
                     );
                     let Some(runs) = runs else {
                         return none;
                     };
-                    let Some((items, w, h, pieces)) =
+                    let Some((items, w, h, pieces, segments, baseline)) =
                         self.set_row(&runs, item_style, part, &style.parts, in_footer, Some(i))
                     else {
                         return none;
@@ -508,11 +742,12 @@ impl Furnisher<'_, '_> {
                         .map(|(pos, item)| (Point::new(pos.x + x, pos.y), item))
                         .collect();
                     let styled = styled_runs(
-                        (&runs, pieces),
+                        (&runs, pieces, baseline),
                         item_style,
                         &style.parts,
                         in_footer,
                         Some(i),
+                        segments,
                     );
                     let align = match i {
                         0 => PartAlign::Start,
@@ -555,9 +790,13 @@ impl Furnisher<'_, '_> {
                         continue;
                     }
                     let dy = (height - h) / 2.0;
-                    for piece in styled.1.make_mut() {
+                    for segment in &mut styled.segments {
+                        segment.at.y += dy;
+                    }
+                    for piece in styled.pieces.make_mut() {
                         piece.at.y += dy;
                     }
+                    styled.baseline = styled.baseline.map(|y| y + dy);
                     boxes.push((
                         x,
                         w,
@@ -601,15 +840,15 @@ impl Furnisher<'_, '_> {
                             align_of(part_style, self.props),
                         ),
                         0..items.len(),
-                        (
-                            EcoVec::from([(text, part_style.clone())]),
-                            EcoVec::new(),
-                            false,
-                        ),
+                        StyledRuns {
+                            runs: EcoVec::from([(text, part_style.clone())]),
+                            baseline: one_baseline(&items),
+                            ..StyledRuns::default()
+                        },
                     ));
                     (items, height)
                 } else {
-                    let Some((items, w, h, pieces)) =
+                    let Some((items, w, h, pieces, segments, baseline)) =
                         self.set_row(&runs, part_style, part, &style.parts, in_footer, None)
                     else {
                         continue;
@@ -639,7 +878,14 @@ impl Furnisher<'_, '_> {
                             align_of(part_style, self.props),
                         ),
                         0..items.len(),
-                        styled_runs((&runs, pieces), part_style, &style.parts, in_footer, None),
+                        styled_runs(
+                            (&runs, pieces, baseline),
+                            part_style,
+                            &style.parts,
+                            in_footer,
+                            None,
+                            segments,
+                        ),
                     ));
                     (items, h)
                 }
@@ -654,6 +900,43 @@ impl Furnisher<'_, '_> {
                 .max(Abs::zero());
             let name = part.map_or_else(|| EcoString::from("page"), |p| p.as_str().into());
             for (x, w, h, (number, numbered, align), range, runs) in boxes {
+                let draws = !runs.segments.is_empty();
+                for (index, segment) in runs.segments.iter().enumerate() {
+                    let mut own = Fragment::new(segment.size);
+                    own.artifact = true;
+                    for (pos, item) in &segment.items {
+                        own.push(*pos, item.clone());
+                    }
+                    let text = segment.drawing.is_none();
+                    parts.push(FurniturePart {
+                        part: name.clone(),
+                        at: Point::new(rect.origin.x + x + segment.at.x, y + segment.at.y),
+                        fragment: own,
+                        pieces: segment
+                            .piece
+                            .then_some(PieceBox {
+                                run: 0,
+                                at: Point::zero(),
+                                size: segment.size,
+                            })
+                            .into_iter()
+                            .collect(),
+                        drawing: segment.drawing.clone(),
+                        baseline: (runs.baseline.filter(|_| text)).map(|y| y - segment.at.y),
+                        runs: segment.runs.clone(),
+                        number: false,
+                        numbered: numbered && text,
+                        // Text grows away from the drawing beside it.
+                        align: match index {
+                            _ if index > 0 => PartAlign::Start,
+                            _ if runs.segments.len() > 1 => PartAlign::End,
+                            _ => align,
+                        },
+                    });
+                }
+                if draws {
+                    continue;
+                }
                 // Its items, from its top-left corner.
                 let mut own = Fragment::new(Size::new(w, h));
                 own.artifact = true;
@@ -664,9 +947,10 @@ impl Furnisher<'_, '_> {
                     part: name.clone(),
                     at: Point::new(rect.origin.x + x, y),
                     fragment: own,
-                    pieces: runs.1,
-                    drawings: runs.2,
-                    runs: runs.0,
+                    pieces: runs.pieces,
+                    drawing: None,
+                    baseline: runs.baseline,
+                    runs: runs.runs,
                     number,
                     numbered: numbered && !number,
                     align,
@@ -885,8 +1169,9 @@ impl Furnisher<'_, '_> {
         footer: bool,
         item: Option<usize>,
     ) -> Option<SetRow> {
-        // Each run set alone, with its place among them and the box of a piece.
-        let mut sets: Vec<(usize, Set, Option<BlockBox>)> = Vec::new();
+        // Each run set alone, its text and drawings one after another, with
+        // its place among them, its style and the box of a piece.
+        let mut sets: Vec<(usize, Vec<Set>, &ComputedStyle, Option<BlockBox>)> = Vec::new();
         for (n, run) in runs.iter().enumerate() {
             let run_style = match &run.piece {
                 Some(classes) => parts.piece(footer, item, classes).unwrap_or(style),
@@ -902,68 +1187,92 @@ impl Furnisher<'_, '_> {
                     }
                 }
             }
-            let Some(set) = Set::joined(shown) else {
+            if shown.is_empty() {
                 continue;
-            };
+            }
+            let width = shown.iter().fold(Abs::zero(), |w, set| w + set.width);
             let frame = run.piece.as_ref().map(|_| {
                 BlockBox::of(
                     run_style,
                     self.props,
                     folio_syntax::Span::detached(),
                     Abs::zero(),
-                    set.width,
+                    width,
                 )
             });
-            sets.push((n, set, frame));
+            sets.push((n, shown, run_style, frame));
         }
         if sets.is_empty() {
             return None;
         }
-        let baseline = sets
-            .iter()
-            .map(|(_, s, _)| s.baseline)
-            .fold(Abs::zero(), Abs::max);
-        let below = sets
-            .iter()
-            .map(|(_, s, _)| s.height - s.baseline)
-            .fold(Abs::zero(), Abs::max);
+        // How far `sets` reach above and below their shared baseline.
+        let reach = |sets: &mut dyn Iterator<Item = &Set>| {
+            sets.fold((Abs::zero(), Abs::zero()), |(above, below), set| {
+                (
+                    above.max(set.baseline),
+                    below.max(set.height - set.baseline),
+                )
+            })
+        };
+        let (baseline, below) = reach(&mut sets.iter().flat_map(|(_, shown, ..)| shown));
         let mut out = Vec::new();
         let mut pieces = EcoVec::new();
+        let mut placed = Vec::new();
         let mut x = Abs::zero();
-        for (run, set, frame) in sets {
-            let dy = baseline - set.baseline;
-            let (inset, outset) = match &frame {
-                Some(frame) => {
-                    let width = |s: &Option<folio_component::Stroke>| {
-                        s.as_ref().map_or(Abs::zero(), |s| s.thickness)
-                    };
-                    let left = frame.padding.left + width(&frame.border.left);
-                    let right = frame.padding.right + width(&frame.border.right);
-                    let top = frame.padding.top + width(&frame.border.top);
-                    let bottom = frame.padding.bottom + width(&frame.border.bottom);
-                    // The box reaches above and below the line, as an
-                    // inline box's padding does: it takes no height.
-                    let size = Size::new(left + set.width + right, top + set.height + bottom);
-                    let mut boxed = Fragment::new(size);
-                    frame_box(&mut boxed, frame);
-                    let at = Point::new(x, dy - top);
-                    pieces.push(PieceBox { run, at, size });
-                    out.push((at, FragmentItem::Group(boxed)));
-                    (left, left + right)
-                }
-                None => (Abs::zero(), Abs::zero()),
-            };
-            for (pos, item) in set.items {
-                out.push((Point::new(pos.x + x + inset, pos.y + dy), item));
+        for (run, shown, style, frame) in sets {
+            let mut piece = None;
+            let mut end = Abs::zero();
+            if let Some(frame) = &frame {
+                let line = |s: &Option<folio_component::Stroke>| {
+                    s.as_ref().map_or(Abs::zero(), |s| s.thickness)
+                };
+                let left = frame.padding.left + line(&frame.border.left);
+                let right = frame.padding.right + line(&frame.border.right);
+                let top = frame.padding.top + line(&frame.border.top);
+                let bottom = frame.padding.bottom + line(&frame.border.bottom);
+                let width = shown.iter().fold(Abs::zero(), |w, set| w + set.width);
+                let (own, own_below) = reach(&mut shown.iter());
+                // The box reaches above and below the line, as an inline
+                // box's padding does: it takes no height.
+                let size = Size::new(left + width + right, top + own + own_below + bottom);
+                let mut boxed = Fragment::new(size);
+                frame_box(&mut boxed, frame);
+                let at = Point::new(x, baseline - own - top);
+                let own = PieceBox { run, at, size };
+                pieces.push(own);
+                piece = Some(own);
+                out.push((at, FragmentItem::Group(boxed)));
+                x += left;
+                end = right;
             }
-            x += set.width + outset;
+            let mut own = PlacedRun {
+                sets: Vec::with_capacity(shown.len()),
+                style: style.clone(),
+                piece,
+            };
+            for set in shown {
+                let at = Point::new(x, baseline - set.baseline);
+                out.extend(
+                    (set.items.iter())
+                        .map(|(pos, item)| (Point::new(pos.x + at.x, pos.y + at.y), item.clone())),
+                );
+                x += set.width;
+                own.sets.push((at, set));
+            }
+            placed.push(own);
+            x += end;
         }
-        Some((out, x, baseline + below, pieces))
+        let segments = match runs.iter().any(Run::draws) {
+            true => Segment::of(&placed),
+            false => Vec::new(),
+        };
+        Some((out, x, baseline + below, pieces, segments, baseline))
     }
 
     /// Text of furniture in `style`, in the part `part` of the page, set on
     /// one line; `None` for text that shows nothing.
     fn set_text(&self, text: &str, style: &ComputedStyle, part: Option<&Name>) -> Option<Set> {
+        let source = Source::Text(text.into());
         // Spaces at the run's ends, which a line would drop, are kept
         // as no-break spaces: they part it from the runs beside it.
         let trimmed = text.trim_matches(' ');
@@ -1008,6 +1317,7 @@ impl Furnisher<'_, '_> {
             width: right - left,
             baseline: baseline.unwrap_or(height),
             height,
+            source,
         })
     }
 
@@ -1028,6 +1338,7 @@ impl Furnisher<'_, '_> {
             width: metrics.width,
             baseline: metrics.ascent,
             height: metrics.ascent + metrics.descent,
+            source: Source::Drawing(drawing.clone()),
         })
     }
 

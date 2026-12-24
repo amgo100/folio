@@ -704,48 +704,156 @@ fn a_header_prints_the_document_s_own_fields() {
     assert!(header.contains("Worksheet"), "{header}");
 }
 
-/// A header's drawings are left out of Word's, and its text kept, the text
-/// of a piece among them, which the export report says (D-2058-1).
+/// The graphic primitives of a header are small pictures in its line, one
+/// in a piece within the piece's border (D-2058-2).
 #[test]
-fn a_header_s_drawings_are_left_out_and_reported() {
+fn a_header_s_drawings_are_pictures_in_its_line() {
     let world = world(
-        "page header start { content: shape(circle((0, 0), 1)) \" Physics\"; }\n\
-         page header end { content: piece(path((0, 0), (1, 1)) \" Quiz\", class: \"chip\"); }\n",
+        "page header start { content: shape(circle((0, 0), 0.5)) \" Physics\"; }\n\
+         page header end { content: piece(path((0, 0), (1, 1)) \" Quiz\", class: \"chip\"); }\n\
+         page header piece.chip { border: 1pt solid #000000; }\n",
         BODY,
     );
     let (parts, messages) = compile(&world);
-    assert!(
-        !messages.iter().any(|m| m.contains("components")),
-        "{messages:?}"
-    );
+    assert!(messages.is_empty(), "{messages:?}");
     let found = sections(part(&parts, "word/document.xml"));
     let header = referenced(&parts, found[0], "headerReference", "default");
-    assert!(header.contains(">Physics<"), "{header}");
-    assert!(header.contains(">Quiz<"), "{header}");
-    let report = report(&world);
-    for element in ["page header start", "page header end"] {
-        assert!(
-            report
-                .iter()
-                .any(|(kind, p, e)| *kind == "omitted" && p == "drawing" && e.contains(element)),
-            "{report:?}"
-        );
-    }
+    let at = |what: &str| {
+        header
+            .find(what)
+            .unwrap_or_else(|| panic!("{what}: {header}"))
+    };
+    let pictures: Vec<usize> = header
+        .match_indices("<w:drawing>")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(pictures.len(), 2, "{header}");
+    assert!(pictures[0] < at("> Physics<"), "{header}");
+    assert!(at("> Physics<") < pictures[1] && pictures[1] < at("> Quiz<"));
+    let before = |i: usize| &header[header[..i].rfind("<w:r>").unwrap()..i];
+    assert!(before(pictures[1]).contains("<w:bdr "), "{header}");
+    assert!(
+        !report(&world).iter().any(|(_, p, _)| p == "drawing"),
+        "{:?}",
+        report(&world)
+    );
 }
 
-/// A header widened over the margin column is as wide as the text in Word,
-/// which the export report says; one on a page without a column is not
-/// widened (D-2051-1).
+/// A header widened over the margin column reaches past the text by a
+/// negative indent on the column's side, on the other side on left-hand
+/// pages, with tab stops at its own middle and end; one on a page without a
+/// column is as wide as the text (D-2051-2).
 #[test]
-fn a_widened_header_is_reported() {
-    let widened = "page header { content: \"Physics\"; extend: outer; }\n";
-    let column = "page { margin-outer: 60mm; margin-column: outer, width 40mm; }\n";
-    let extends = |style: &str| {
-        report(&world(style, BODY))
-            .iter()
-            .filter(|(kind, p, e)| *kind == "omitted" && p == "extend" && e == "page header")
-            .count()
+fn a_widened_header_reaches_past_the_text() {
+    let widened = "page header { extend: outer; }\n\
+                   page header start { content: \"Physics\"; }\n\
+                   page header end { content: \"Quiz\"; }\n";
+    let column = "margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm;";
+    let header = |style: &str, kind: &str| {
+        let world = world(style, BODY);
+        assert!(!report(&world).iter().any(|(_, p, _)| p == "extend"));
+        let (parts, _) = compile(&world);
+        let found = sections(part(&parts, "word/document.xml"));
+        let header = referenced(&parts, found[0], "headerReference", kind).to_owned();
+        let ind = header
+            .split("<w:ind ")
+            .nth(1)
+            .map_or("", |own| &own[..own.find("/>").unwrap()]);
+        let ind = ind.to_owned();
+        (header, ind)
     };
-    assert_eq!(extends(&format!("{column}{widened}")), 1);
-    assert_eq!(extends(widened), 0);
+    // 45 mm in twentieths of a point.
+    let one = format!("page {{ {column} }}\n{widened}");
+    let (text, style) = header(&one, "default");
+    assert!(style.contains("w:right=\"-2551\""), "{style}");
+    assert!(!style.contains("w:left=\"-"), "{style}");
+    // Nothing in the middle, so one stop, 45 mm past the text's own end.
+    assert_eq!(text.matches("<w:tab/>").count(), 1, "{text}");
+    assert_eq!(text.matches("<w:tab w:val=\"right\"").count(), 1, "{text}");
+    assert!(!text.contains("w:ptab"), "{text}");
+    let middle = format!("{one}page header center {{ content: \"Unit 4\"; }}\n");
+    let (text, _) = header(&middle, "default");
+    assert_eq!(text.matches("<w:tab/>").count(), 2, "{text}");
+    let stop = |kind: &str| -> i32 {
+        let at = format!("<w:tab w:val=\"{kind}\" w:pos=\"");
+        let own = text.split(&at).nth(1).unwrap();
+        own[..own.find('"').unwrap()].parse().unwrap()
+    };
+    assert!((stop("center") * 2 - stop("right")).abs() <= 1, "{text}");
+
+    let two = format!("page {{ sides: two; {column} }}\n{widened}");
+    let (_, style) = header(&two, "default");
+    assert!(style.contains("w:right=\"-2551\""), "{style}");
+    let (_, style) = header(&two, "even");
+    assert!(style.contains("w:left=\"-2551\""), "{style}");
+    assert!(!style.contains("w:right=\"-"), "{style}");
+
+    let (text, style) = header(widened, "default");
+    assert!(!style.contains("=\"-"), "{style}");
+    assert!(
+        text.contains("w:ptab") && !text.contains("<w:tab"),
+        "{text}"
+    );
+
+    // A first page that only widens its header has one of its own.
+    let first = format!(
+        "page {{ {column} }}\npage header {{ content: \"Physics\"; }}\n\
+         page:first header {{ extend: outer; }}\n"
+    );
+    let (_, style) = header(&first, "first");
+    assert!(style.contains("w:right=\"-2551\""), "{style}");
+    // So has one whose page has no column to reach over.
+    let bare = format!("{one}page:first {{ margin-column: none; }}\n");
+    let (_, style) = header(&bare, "first");
+    assert!(style.is_empty(), "{style}");
+
+    // Word sets a first page with the margins of the others, so its header
+    // ends where Folio's does, measured from them: 40 mm less 5 mm.
+    let other = format!("page {{ margin-outer: 20mm; }}\npage:first {{ {column} }}\n{widened}");
+    let (text, ind) = header(&other, "first");
+    let end = 1_134 - (60 - 45) * 567 / 10;
+    let own = ind.split("w:right=\"-").nth(1).unwrap();
+    let own: i32 = own[..own.find('"').unwrap()].parse().unwrap();
+    assert!((own - end).abs() <= 1, "{ind}: {text}");
+}
+
+/// A header with a drawing taller than its text starts higher, so that it
+/// ends above the text where the margin holds it (D-2058-2).
+#[test]
+fn a_header_with_a_tall_drawing_starts_higher() {
+    let distance = |content: &str| -> u32 {
+        let style =
+            format!("page {{ margin-top: 25mm; }}\npage header {{ content: {content}; }}\n");
+        let (parts, _) = compile(&world(&style, BODY));
+        let document = part(&parts, "word/document.xml");
+        let own = document.split("w:header=\"").nth(1).unwrap();
+        own[..own.find('"').unwrap()].parse().unwrap()
+    };
+    let tall = distance("shape(circle((0, 0), 2.5)) \" Physics\"");
+    assert!(tall < distance("\"Physics\""));
+    // The margin is 1,417 twentieths of a point, the circle 5em of 11pt.
+    assert!(tall + 1_100 <= 1_417, "{tall}");
+    // Not one that fits in its text's line.
+    let small = distance("shape(circle((0, 0), 0.3)) \" Physics\"");
+    assert_eq!(small, distance("\"Physics\""));
+    // Nor one the header does not print, since its items have `content`.
+    let unused = "shape(circle((0, 0), 2.5)); } page header start { content: \"Physics\"";
+    assert_eq!(small, distance(unused));
+}
+
+/// A first page whose header differs only in an item has a header of its
+/// own.
+#[test]
+fn a_first_page_s_own_items_are_its_own_header() {
+    let world = world(
+        "page header start { content: \"Physics\"; }\n\
+         page:first header start { content: \"Welcome\"; }\n",
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let first = referenced(&parts, found[0], "headerReference", "first");
+    assert!(first.contains(">Welcome<"), "{first}");
+    let rest = referenced(&parts, found[0], "headerReference", "default");
+    assert!(rest.contains(">Physics<"), "{rest}");
 }

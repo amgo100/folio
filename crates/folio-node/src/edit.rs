@@ -50,6 +50,15 @@ pub enum Op {
         /// The text, without line breaks.
         text: String,
     },
+    /// Replaces a range of text with plain text, or deletes it with none,
+    /// as the page does: the markup beside it stays what it is
+    /// (`*bold* word` without its space is `#strong[bold]word`; API 0.2.61).
+    ReplaceText {
+        /// The bytes replaced.
+        range: Range<usize>,
+        /// The text, without line breaks.
+        text: String,
+    },
     /// Splits the block at an offset.
     SplitBlock {
         /// The offset.
@@ -277,6 +286,7 @@ impl Op {
         match self {
             Self::EditSource { range, text } => tx.edit_source(range.clone(), text),
             Self::InsertText { at, text } => tx.insert_text(*at, text),
+            Self::ReplaceText { range, text } => tx.replace_text(range.clone(), text),
             Self::SplitBlock { at } => tx.split_block(*at),
             Self::JoinBlocks { at } => tx.join_blocks(*at),
             Self::DeleteRange { range } => tx.delete_range(range.clone()),

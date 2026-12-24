@@ -876,6 +876,9 @@ pub struct DeckSlide {
     /// text boxes of their own, in front of everything else and never
     /// animated, present from the slide's first click.
     pub furniture: Vec<FurnitureBox>,
+    /// The drawings of its page furniture (D-2058-1), in front of its text
+    /// and never animated.
+    pub furniture_drawings: Vec<BackdropShape>,
     /// Its own backdrop (SPEC §7.1, #1638), where it is not the backdrop its
     /// master or layout draws, as a slide in a deck section draws its
     /// progress: drawn behind everything, with the master's and layout's
@@ -928,6 +931,7 @@ impl DeckSlide {
             advance: None,
             footer: None,
             furniture: Vec::new(),
+            furniture_drawings: Vec::new(),
             backdrop: None,
         }
     }
@@ -1002,7 +1006,7 @@ impl DeckSlide {
         for furniture in &mut self.furniture {
             body(&mut furniture.body, f);
         }
-        for shape in self.backdrop.iter_mut().flatten() {
+        for shape in (self.backdrop.iter_mut().flatten()).chain(&mut self.furniture_drawings) {
             shape.drawing.provenances_mut(f);
         }
     }
@@ -1839,6 +1843,10 @@ fn write_math(
             text: math.fallback.clone(),
             style: TextStyle {
                 italic: Some(true),
+                bold: match math.math.bold {
+                    true => Some(true),
+                    false => math.style.bold,
+                },
                 ..math.style.clone()
             },
             provenance: math.math.provenance,
@@ -1855,7 +1863,7 @@ fn write_math(
         let style = TextStyle {
             size: Some(look.size.of(size)),
             italic: Some(look.italic),
-            // Bold text around it makes no symbol bold.
+            // Bold text around it makes no symbol bold: its own weight does.
             bold: match look.bold {
                 true => Some(true),
                 false => math.style.bold.filter(|bold| !bold),
@@ -3129,6 +3137,14 @@ impl Deck {
         for furniture in &slide.furniture {
             let shape_id = next_id();
             self.write_furniture(&mut w, shape_id, furniture, number, cx);
+        }
+        for shape in &slide.furniture_drawings {
+            // Its own id, then those of the shapes in it.
+            let shape_id = next_id();
+            for _ in 0..crate::shapes::id_count(&shape.drawing) {
+                next_id();
+            }
+            self.write_backdrops(&mut w, std::slice::from_ref(shape), shape_id, &mut cx.log);
         }
         w.end("p:spTree");
         w.end("p:cSld");

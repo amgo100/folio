@@ -178,6 +178,7 @@ mod tests {
                 formula: folio_math::Formula::default(),
                 number: folio_math::NumberFormat::default(),
                 vector: folio_math::layout::VectorStyle::default(),
+                bold: false,
                 line: None,
                 display: true,
                 enlarge: None,

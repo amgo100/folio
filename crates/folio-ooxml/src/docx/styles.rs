@@ -519,6 +519,16 @@ pub enum LineHeight {
     Multiple(u32),
 }
 
+/// The tab stops of a header that reaches past the text, in twentieths of a
+/// point from the start of the text (D-2051-2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct HeaderStops {
+    /// A centred stop at its middle.
+    pub center: Option<i32>,
+    /// The stops of its style that it does not take.
+    pub cleared: Vec<i32>,
+}
+
 /// The formatting of a paragraph: each field `None` (or `false`) where it
 /// says nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -585,6 +595,9 @@ pub struct ParagraphFormat {
     /// twentieths of a point, for text set flush with the end of the line
     /// (a block trailer, SPEC §5.2).
     pub end_tab: Option<u32>,
+    /// The tab stops beside [`ParagraphFormat::end_tab`] of a header that
+    /// reaches past the text.
+    pub header_stops: Option<Box<HeaderStops>>,
     /// Dot leaders before [`ParagraphFormat::end_tab`], as Word's
     /// contents entries have before their page numbers.
     pub end_tab_dots: bool,
@@ -731,14 +744,25 @@ impl ParagraphFormat {
                 &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill)],
             );
         }
-        if self.end_tab.is_some() || self.label_tab.is_some() || self.text_tab.is_some() {
+        if self.end_tab.is_some()
+            || self.label_tab.is_some()
+            || self.text_tab.is_some()
+            || self.header_stops.is_some()
+        {
             w.start("w:tabs", &[]);
+            let stops = self.header_stops.as_deref();
+            for at in stops.into_iter().flat_map(|stops| &stops.cleared) {
+                w.empty("w:tab", &[("w:val", "clear"), ("w:pos", &at.to_string())]);
+            }
             if let Some(at) = self.label_tab {
                 w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
             }
             if let Some(at) = self.text_tab {
                 let at = at + self.borders.map_or(0, |b| b.inset().0);
                 w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
+            }
+            if let Some(at) = stops.and_then(|stops| stops.center) {
+                w.empty("w:tab", &[("w:val", "center"), ("w:pos", &at.to_string())]);
             }
             if let Some(at) = self.end_tab {
                 let at = at.to_string();

@@ -44,6 +44,8 @@ export interface ByteRange { start: number; end: number }
 export type Op =
   | { op: "editSource"; range: ByteRange; text: string }
   | { op: "insertText"; at: number; text: string }
+  // Text typed over or deleted, the markup beside it kept, API 0.2.61 or later.
+  | { op: "replaceText"; range: ByteRange; text: string }
   | { op: "splitBlock"; at: number }
   | { op: "insertElement"; at: number; callee: string; fields?: [string, string][]; body?: string | null }
   // A call written as source in markup, API 0.2.37 or later.
@@ -645,6 +647,6 @@ export function addonCore(
 /** The text edit an operation makes, where the typing fast path may read it. */
 function typedEdit(op: Op): { start: number; end: number; text: string } | null {
   if (op.op === "insertText") return { start: op.at, end: op.at, text: op.text };
-  if (op.op === "editSource") return { start: op.range.start, end: op.range.end, text: op.text };
+  if (op.op === "editSource" || op.op === "replaceText") return { start: op.range.start, end: op.range.end, text: op.text };
   return null;
 }

@@ -791,7 +791,7 @@ impl Transaction<'_> {
         let range = deleted_range(self.source().root(), self.text(), call)?;
         let mut edits = Edits::new();
         edits.delete(range);
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 
     /// The primitive whose call is at or around `range`.
@@ -821,7 +821,7 @@ impl Transaction<'_> {
         }
         let mut edits = Edits::new();
         edits.replace(point, point_text(x, y));
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 
     /// Moves every point of the primitive whose call is at or around
@@ -846,6 +846,6 @@ impl Transaction<'_> {
             check(x, y)?;
             edits.replace(p.range.clone(), point_text(x, y));
         }
-        self.edit_checked(edits)
+        self.edit_checked(edits).map(|_| ())
     }
 }

@@ -252,6 +252,19 @@ fn a_piece_in_a_slides_header_has_its_box() {
     stands_in(&shapes, "205030", "SOLO", 8.0);
     let at = |text: &str| shapes.iter().find(|s| s.text.trim() == text).unwrap().at;
     let [x, _, width, _] = at("SOLO");
+    // On one baseline, layout's: PowerPoint centres each line in its box,
+    // less the piece's insets, and both are as large.
+    let deck = slide(&world);
+    let piece = deck.split("<p:sp>").find(|s| s.contains(">SOLO<")).unwrap();
+    let inset = |name: &str| -> f64 {
+        let value = piece.split(&format!("{name}=\"")).nth(1).unwrap();
+        value.split('"').next().unwrap().parse::<f64>().unwrap() / EMU_PER_PT as f64
+    };
+    let [_, y, _, height] = at("SOLO");
+    let middle = (y + inset("tIns") + y + height - inset("bIns")) / 2.0;
+    let [_, y, _, height] = at("Mode");
+    assert!((middle - (y + height / 2.0)).abs() < 0.1, "{shapes:#?}");
+    assert!((inset("bIns") - inset("tIns")).abs() > 0.5, "{piece}");
     let [before, _, wide, _] = at("Mode");
     assert!((before + wide - x).abs() < 0.1, "{shapes:#?}");
     assert!((at("work")[0] - x - width).abs() < 0.1, "{shapes:#?}");
@@ -268,6 +281,34 @@ fn starts(shapes: &[Shape], text: &str) -> f64 {
     let found = shapes.iter().find(|s| s.text == text);
     let shape = found.unwrap_or_else(|| panic!("no text {text}: {shapes:#?}"));
     shape.at[1] + shape.insets[1]
+}
+
+/// A drawing with a label among a header's text moves the text no more than
+/// one without, and text that is raised itself is not raised again.
+#[test]
+fn header_text_stands_on_its_line_beside_a_drawing() {
+    let top = |content: &str, style: &str| {
+        let style = format!(
+            "page {{ margin-top: 20mm; }}\npage header {{ content: {content}; {style} }}\n"
+        );
+        let shapes = shapes(&slide(&world(&style, "Text.\n")));
+        let text = shapes.iter().find(|s| s.text.contains("Waves")).unwrap();
+        text.at[1] + text.at[3] / 2.0
+    };
+    let plain = top("\"Topic \" shape(circle((0, 0), 4)) \" Waves\"", "");
+    let labelled = "\"Topic \" shape(circle((0, 0), 4), label: \"1\") \" Waves\"";
+    assert!((top(labelled, "") - plain).abs() < 0.1);
+    let level = top("\"Waves\"", "");
+    let raised = top("\"Waves\"", "baseline-shift: 4pt;");
+    assert!((raised - level).abs() < 3.0, "{raised} {level}");
+    // One on two lines stays in the middle of its box, as an item too.
+    let whole = top("\"Waves\\nYear 12\"", "");
+    let style = "page { margin-top: 20mm; }\n\
+                 page header start { content: \"Waves\\nYear 12\"; }\n";
+    let shapes = shapes(&slide(&world(style, "Text.\n")));
+    let item = shapes.iter().find(|s| s.text.contains("Waves")).unwrap();
+    let middle = item.at[1] + item.at[3] / 2.0;
+    assert!((middle - whole).abs() < 0.1, "{middle} {whole}");
 }
 
 /// The parts of a template share their element's place, which is the first

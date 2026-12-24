@@ -313,6 +313,117 @@ fn a_rows_first_lines_share_a_baseline() {
     near(beside, plain + 207);
 }
 
+/// Word cuts off the foot of a formula in a cell where its line is lower than
+/// single spacing, so the cell's margin makes up for all that the line has
+/// above it, and without one the formula stands low (#2057).
+#[test]
+fn a_formula_in_a_cell_keeps_its_whole_line() {
+    for formula in ["a/(q y)", "(a/b)/c", "sqrt(a/b)/g", "sqrt(y)", "y = a"] {
+        for (padding, columns) in [(8, 1), (8, 2), (0, 1)] {
+            let grid = format!(
+                "#grid(column-tracks: {columns})[\n#cell[$ {formula} $]\n#cell[Beside]\n]\n"
+            );
+            let sheet = format!("cell {{ padding: {padding}pt; }}\n");
+            let (document, styles) = compile(&sheet, &grid);
+            let line = twips(&document, &styles, "<m:oMathPara", "line");
+            assert_eq!(line, 240, "{formula}, {padding}");
+            let top = margins(&document, "<m:oMathPara").map_or(20 * padding, |m| m.0);
+            assert!(padding == 0 || top < 160, "{formula}: {top}");
+        }
+    }
+}
+
+/// Word sets a line with a fraction as high as that needs, with nothing left
+/// above it, and text at the foot of its line, which layout does not: the
+/// fraction goes down to the text's baseline (D-2057-1).
+#[test]
+fn a_fraction_in_a_line_goes_down_to_the_text_beside_it() {
+    let (document, styles) = compile(
+        "doc { font: \"STIX Two Text\"; math-font: \"STIX Two Math\"; }\ncell { padding: 8pt; }\n",
+        "#grid(column-tracks: 2)[\n#cell[Take $s/t$]\n#cell[Beside]\n]\n",
+    );
+    let before = |text: &str| twips(&document, &styles, text, "before");
+    assert!((20..80).contains(&before("Take")), "{}", before("Take"));
+    assert_eq!(before("Beside"), 0);
+}
+
+/// A cell whose margin cannot make up for all that Word's line has above a
+/// formula has it lower, and the text beside it with it (#2057).
+#[test]
+fn text_goes_down_to_a_formula_that_stands_low() {
+    let above = |padding: &str| {
+        let (document, styles) = compile(
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; math-font: \"STIX Two Math\"; }}\n\
+                 cell {{ padding: {padding}; }}\n"
+            ),
+            "One.\n\nTwo.\n\nThree.\n\n\
+             #grid(column-tracks: 2)[\n#cell[$ (a/b)/(c/d) $]\n#cell[Beside]\n]\n",
+        );
+        let top = |text: &str| {
+            margins(&document, text).map_or(0, |m| m.0) + twips(&document, &styles, text, "before")
+        };
+        i64::from(top("Beside")) - i64::from(top("<m:oMathPara"))
+    };
+    let (padded, bare) = (above("8pt"), above("0pt"));
+    assert!(
+        padded > 60 && (bare - padded).abs() <= 2,
+        "{bare}, {padded}"
+    );
+    let level = padded;
+    // Beside larger text the formula goes down, by as much more as its margin
+    // could not take.
+    let lowered = |padding: &str| {
+        let (document, styles) = compile(
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; math-font: \"STIX Two Math\"; }}\n\
+                 cell {{ padding: {padding}; }}\ncell.large {{ font-size: 40pt; }}\n"
+            ),
+            "One.\n\nTwo.\n\nThree.\n\n#grid(column-tracks: 2)[\n\
+             #cell[$ a/b $]\n#cell(class: \"large\")[Large]\n]\n",
+        );
+        let read = |text: &str, side| twips(&document, &styles, text, side);
+        let formula = "<m:oMathPara";
+        let margin = |text: &str| margins(&document, text).map_or(0, |m| i64::from(m.0));
+        // What is left of its space goes half above it, where Word counts it
+        // twice, and half below.
+        let shift = i64::from(read(formula, "before") + read(formula, "after"));
+        margin(formula) + shift - margin("Large") - i64::from(read("Large", "before"))
+    };
+    // Its margin gives 0.24em of 10 pt where it can.
+    let (padded, bare) = (lowered("8pt"), lowered("0pt"));
+    assert!(bare > 100, "{bare}, {padded}");
+    assert!((bare - padded).abs() <= 3, "{bare}, {padded}");
+    // Where the row's margin lowers it, it has no space to give up.
+    assert!((above("0pt; } cell:nth-col(2) { padding: 30pt") - level).abs() <= 2);
+    // Hidden content in a cell counts from inside the cell's padding.
+    let hidden = |padding: &str| {
+        let (document, styles) = compile(
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; }}\ncell {{ padding: {padding}; }}\n\
+                 section.gone {{ display: hidden; font-size: 40pt; }}\n"
+            ),
+            "One.\n\nTwo.\n\nThree.\n\n#grid(column-tracks: 2)[\n\
+             #cell[#section(class: \"gone\")[Large]]\n#cell[Beside]\n]\n",
+        );
+        let margin = margins(&document, "Beside").map_or(0, |m| m.0);
+        i64::from(margin + twips(&document, &styles, "Beside", "before"))
+    };
+    let (padded, bare) = (hidden("8pt"), hidden("0pt"));
+    assert!(bare > 200, "{bare}");
+    assert!((padded - bare - 160).abs() <= 3, "{bare}, {padded}");
+    // Subscripts reach no further down in a line that is a multiple of single
+    // spacing, which has its room below.
+    let (document, styles) = compile(
+        "cell { padding: 1pt 4pt 6pt; }\n",
+        "#grid(column-tracks: 2)[\n#cell[$v_y = u_y$]\n#cell[$v_x = u_x$]\n]\n",
+    );
+    for formula in [">v</m:t>", ">x</m:t>"] {
+        assert_eq!(spacing(&document, &styles, formula, "lineRule"), "auto");
+        assert_eq!(twips(&document, &styles, formula, "before"), 0);
+    }
+}
+
 /// Of 10 pt text, a formula stands 3 pt lower in Word's line than in
 /// Folio's.
 const ABOVE: u32 = 60;

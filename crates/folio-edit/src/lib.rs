@@ -44,6 +44,7 @@ pub mod graphic;
 mod labels;
 mod markup;
 pub mod math;
+mod mend;
 mod patch;
 mod schema;
 mod table;

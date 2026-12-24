@@ -798,6 +798,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         indent_end: Some(sides.1),
         ..ParagraphFormat::default()
     };
+    let bold = run.bold == Some(true);
     for (k, entry) in entries.iter().enumerate() {
         let builtin = match &what {
             Contents::Headings(_) => BuiltinStyle::Toc(entry.level.clamp(1, 9) as u8),
@@ -856,23 +857,22 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                         .map(|(_, m)| m)
                         .find(|m| m.span == math.span)
                         .filter(|m| folio_ooxml::omml::fits(&m.formula));
-                    if let Some(m) = formula {
-                        cx.report_weight(m, provenance);
-                    }
                     title.push(match formula {
-                        Some(m) => Item::Inline(Inline::Math(
-                            folio_ooxml::docx::body::MathRun::new(folio_ooxml::omml::Math {
+                        Some(m) => Item::Inline(Inline::Math(super::body::math_run(
+                            folio_ooxml::omml::Math {
                                 formula: m.formula.clone(),
                                 number: m.settings.number,
                                 vector: m.settings.vector,
+                                bold: m.settings.bold,
                                 line: None,
                                 display: false,
                                 enlarge: super::body::enlarge(m),
                                 upright_text: false,
                                 paragraph: false,
                                 provenance,
-                            }),
-                        )),
+                            },
+                            bold,
+                        ))),
                         None => run(reading),
                     });
                 }

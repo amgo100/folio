@@ -453,7 +453,8 @@ impl<'a> Gathered<'a> {
             let look = crate::pptx::run_style(props, &info.style);
             self.formulas.push(Extra {
                 family,
-                bold: look.bold == Some(true),
+                // A quantity is bold by its `math-weight` too (D-2056-1).
+                bold: look.bold == Some(true) || (!reading && math.settings.bold),
                 italic: reading || look.italic == Some(true),
                 text,
                 span: Some(math.span),

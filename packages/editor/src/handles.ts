@@ -10,6 +10,7 @@
 import { decode, type Mark, type Overlay, type Rect } from "@folio/viewer";
 import type { EditorCore, FloatTarget, InstanceRef, NoteCaret, NoteRect, StyleChange, TableColumns } from "./core.ts";
 import type { EditorSession } from "./session.ts";
+import { writtenAt } from "./text.ts";
 
 /** The label of the transaction a drop makes, which undo and redo show. */
 export const MOVE_LABEL = "Move block";
@@ -490,7 +491,8 @@ export class BlockHandles {
     const placed = at as { path: string; offset: number } | null;
     if (placed) {
       // Inside its brackets: `#sidenote[` is ASCII, a byte a character.
-      const inside = placed.offset + "#sidenote[".length;
+      const head = "#sidenote[";
+      const inside = (writtenAt(event.changes, head) ?? placed.offset) + head.length;
       await this.session.select(placed.path, inside, inside);
     }
     return true;

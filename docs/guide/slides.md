@@ -427,10 +427,11 @@ own:
   `#only` content moves what follows it, shows only part of a paragraph,
   as text after a `#pause` in it does, restyles text in the title or the
   body, as a `:step` rule or an `#alert` on part of a paragraph does, or
-  ends a `bold` or `grow` alert, which PowerPoint cannot undo, starts a
-  slide of its own,
-  which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
-  slides 4, 5, 6 there.
+  makes a formula bold with its paragraph, as PowerPoint's effect bolds text
+  alone, or ends a `bold` or `grow` alert, which PowerPoint cannot undo,
+  starts a slide of its own, which looks like the same slide animated.
+  PowerPoint numbers every slide in turn, so those steps are slides 4, 5, 6
+  there.
 
 A grid whose cells hold only text becomes a PowerPoint table, in
 PowerPoint's table style. A grid that lays a slide out, with a picture, a

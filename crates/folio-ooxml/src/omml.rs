@@ -51,6 +51,11 @@ pub struct Math {
     pub number: NumberFormat,
     /// How its vectors are set: `math.vector`'s `math-style`.
     pub vector: VectorStyle,
+    /// Whether it is bold, as a whole (SPEC §8.2, D-2056-1): its runs in
+    /// the math's bold styles, a variable's letters in bold italic. The
+    /// signs that are properties of an element, such as a large operator's
+    /// and brackets, and equation numbers stay regular.
+    pub bold: bool,
     /// Only this line, without its alignment points, or the whole formula.
     pub line: Option<usize>,
     /// Whether it is set as a display: limits of n-ary operators below and
@@ -119,7 +124,7 @@ impl RunSize {
 }
 
 /// A tab to a place of the text's width, whatever the paragraph's tab
-/// stops: Word's `w:ptab`
+/// stops, Word's `w:ptab`, or to the paragraph's next stop
 /// ([`Inline::PositionTab`](crate::docx::Inline::PositionTab)). A DOCX
 /// numbered display is not set by them: a formula that shares its
 /// paragraph with tabs and text is inline in Word, so its number goes
@@ -130,16 +135,25 @@ pub enum PositionTab {
     Center,
     /// To the end of the text's width: what follows ends there.
     End,
+    /// To the paragraph's next tab stop, which may stand past the text's
+    /// width: Word ends a `w:ptab` at the margin even where the paragraph
+    /// reaches past it (D-2051-2).
+    Stop,
 }
 
 impl PositionTab {
     /// Writes the tab, in a run of its own.
     pub(crate) fn write(self, w: &mut XmlWriter) {
+        w.start("w:r", &[]);
         let alignment = match self {
             Self::Center => "center",
             Self::End => "right",
+            Self::Stop => {
+                w.empty("w:tab", &[]);
+                w.end("w:r");
+                return;
+            }
         };
-        w.start("w:r", &[]);
         w.empty(
             "w:ptab",
             &[
@@ -267,14 +281,12 @@ fn highest(formula: &Formula) -> Vec<Option<High>> {
 
 /// How a display formula goes up in its line in Word where that is a multiple
 /// below single spacing, by the highest thing in it: the share it goes up by
-/// of what the multiple takes off the line, and how far it can, as a share of
-/// its font size, before a table's cell that it starts cuts off its top; at a
-/// page's top nothing is cut off. `None` for one line of text's height, which
-/// goes up most and as far as Word's line reaches further than Folio's
-/// without a cut. Where its lines are `split` into paragraphs, this is its
-/// first one. A sum with its limits does not go up. Measured in Word
-/// (#1993); what is not is taken to go up as fractions do.
-pub fn lift(formula: &Formula, split: bool) -> Option<(f64, f64)> {
+/// of what the multiple takes off the line. `None` for one line of text's
+/// height, which goes up most. Where its lines are `split` into paragraphs,
+/// this is its first one. A sum with its limits does not go up. Measured in
+/// Word (#1993); what is not is taken to go up as fractions do. A table's cell
+/// cuts off what the line has no room for then, below as above (#2057).
+pub fn lift(formula: &Formula, split: bool) -> Option<f64> {
     let mut lines = highest(formula);
     if split {
         lines.truncate(1);
@@ -285,13 +297,11 @@ pub fn lift(formula: &Formula, split: bool) -> Option<(f64, f64)> {
         return None;
     }
     Some(match high {
-        Some(High::Sum(_)) => (0.0, 0.0),
-        Some(High::Integral) => (0.18, 0.13),
-        Some(High::TallRoot) => (0.3, 0.2),
-        Some(High::Root) if lines.len() < 2 => (0.77, 0.2),
-        // As far as its first line of text reaches.
-        None => (0.44, f64::INFINITY),
-        Some(High::Root | High::Rows | High::Stacked) => (0.44, 0.13),
+        Some(High::Sum(_)) => 0.0,
+        Some(High::Integral) => 0.18,
+        Some(High::TallRoot) => 0.3,
+        Some(High::Root) if lines.len() < 2 => 0.77,
+        None | Some(High::Root | High::Rows | High::Stacked) => 0.44,
     })
 }
 
@@ -326,7 +336,41 @@ pub fn past(formula: &Formula) -> Option<(f64, f64)> {
         // with one below).
         Some(High::Sum(false)) => (LIMITS.0, FRACTION.1),
     };
-    Some((share(lines.first()).0, share(lines.last()).1))
+    let mut above = share(lines.first()).0;
+    if formula.lines().first().is_some_and(|line| deep(&line.row)) {
+        above = above.max(DEEP);
+    }
+    Some((above, share(lines.last()).1))
+}
+
+/// How much further than in Folio a display formula reaches above its baseline
+/// in Word, as a share of its font size, where a fraction in it is [`deep`]:
+/// Word sets each level at the size of the first one, and Folio smaller
+/// (measured, #2057).
+const DEEP: f64 = 0.54;
+
+/// Whether a fraction in `row` has another in its numerator whose own holds a
+/// third, or a root of a fraction there.
+fn deep(row: &Row) -> bool {
+    /// How many fractions stand over one another in it, a root of one as two.
+    fn levels(row: &Row) -> usize {
+        let level = |node: &Node| match node {
+            Node::Frac(frac) if !frac.linear => 1 + levels(&frac.num),
+            Node::Root(root) => match levels(&root.radicand) {
+                0 => 0,
+                inner => inner + 1,
+            },
+            _ => node.rows().into_iter().map(levels).max().unwrap_or(0),
+        };
+        row.nodes().iter().map(level).max().unwrap_or(0)
+    }
+    row.nodes().iter().any(|node| match node {
+        Node::Frac(frac) if !frac.linear => levels(&frac.num) > 1,
+        // Nothing below the baseline or beside the line counts.
+        Node::Attach(attach) => deep(&attach.base),
+        Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) | Node::Binom(_) => false,
+        node => node.rows().into_iter().any(deep),
+    })
 }
 
 /// Whether a formula's lines align: it has several and alignment points
@@ -486,6 +530,7 @@ pub fn write_numbered(
         props,
         number: math.number,
         vector: math.vector,
+        bold: math.bold,
         display: math.display,
         enlarge: math.enlarge.filter(|_| !math.display),
         level: match math.enlarge {
@@ -562,6 +607,7 @@ pub fn write_display_numbered(
         props,
         number: math.number,
         vector: math.vector,
+        bold: math.bold,
         display: math.display,
         enlarge: math.enlarge.filter(|_| !math.display),
         level: match math.enlarge {
@@ -659,6 +705,23 @@ struct RunProps {
     letter: bool,
 }
 
+impl RunProps {
+    /// Whether the math italicises the run where no style is written: a
+    /// variable's letters in no other alphabet.
+    fn italic(self) -> bool {
+        self.letter && !self.nor && self.scr.is_none()
+    }
+
+    /// Its style in a bold formula: the bold form of the one it has.
+    fn bolder(self) -> Sty {
+        match self.sty {
+            Some(Sty::Italic | Sty::BoldItalic) => Sty::BoldItalic,
+            None if self.italic() => Sty::BoldItalic,
+            Some(Sty::Plain | Sty::Bold) | None => Sty::Bold,
+        }
+    }
+}
+
 /// What the nodes written now are part of, in an inline formula that is
 /// enlarged ([`Math::enlarge`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -700,6 +763,8 @@ struct Writer<'a, 'w> {
     props: &'a dyn Fn(&mut XmlWriter, RunLook),
     number: NumberFormat,
     vector: VectorStyle,
+    /// Whether the runs written now are bold ([`Math::bold`]).
+    bold: bool,
     display: bool,
     enlarge: Option<Enlarge>,
     level: Level,
@@ -827,8 +892,10 @@ impl Writer<'_, '_> {
     /// A `#` and an equation number after it, at the end of an
     /// `m:eqArr`'s row, each a run of its own, the number normal text, so
     /// that its spaces and punctuation stay as its pattern writes them.
+    /// It is regular beside a bold formula too (D-2056-1).
     fn line_number(&mut self, number: &LineNumber) {
         self.flush();
+        let bold = std::mem::replace(&mut self.bold, false);
         self.atom("#", Kind::Mark);
         self.flush();
         if number.parts.is_empty() {
@@ -877,6 +944,7 @@ impl Writer<'_, '_> {
             self.atom(&number.after, Kind::Text);
             self.flush();
         }
+        self.bold = bold;
     }
 
     /// A run of a field's character (`w:fldChar`) among the runs.
@@ -1024,7 +1092,7 @@ impl Writer<'_, '_> {
     fn node(&mut self, node: &Node, align: bool) {
         match node {
             Node::Ident(atom) => self.atom(&atom.text, Kind::Letter),
-            Node::Number(atom) => self.atom(&atom.text, Kind::Plain),
+            Node::Number(atom) => self.digits(&atom.text),
             Node::Symbol(atom) | Node::Middle(atom) => {
                 // A unit's symbol (`kg`) and other letters that are no
                 // variable are upright, as layout sets them.
@@ -1267,14 +1335,38 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// A number, in a bold formula with its decimal marker as normal text:
+    /// Word and PowerPoint set a space after a point or a comma in the
+    /// math's bold styles (`2. 5`), as after punctuation (measured, #2056).
+    fn digits(&mut self, text: &str) {
+        let regular = matches!(self.style.scr, Some("double-struck" | "monospace"));
+        // PowerPoint sets normal text in smaller parts at full size.
+        let full = self.upright_text && self.small();
+        if !self.bold || regular || full {
+            return self.atom(text, Kind::Plain);
+        }
+        let marker = self.number.decimal_marker;
+        for piece in text.split_inclusive(marker) {
+            let digits = piece.strip_suffix(marker);
+            self.atom(digits.unwrap_or(piece), Kind::Plain);
+            if digits.is_some() {
+                self.atom(&piece[piece.len() - marker.len_utf8()..], Kind::Text);
+            }
+        }
+    }
+
+    /// Whether the nodes written now stand smaller than the formula's own.
+    fn small(&self) -> bool {
+        self.script || (self.fraction && !self.display)
+    }
+
     /// An atom: a run of text, joined to the run before where their
     /// properties are alike.
     fn atom(&mut self, text: &str, kind: Kind) {
         if text.is_empty() {
             return;
         }
-        let small = self.script || (self.fraction && !self.display);
-        if kind == Kind::Text && self.upright_text && small {
+        if kind == Kind::Text && self.upright_text && self.small() {
             return self.atom(&upright(text), Kind::Quoted);
         }
         let boxed = self.array && kind != Kind::Mark && text.contains(['&', '#']);
@@ -1317,9 +1409,15 @@ impl Writer<'_, '_> {
 
     /// Writes the pending run.
     fn flush(&mut self) {
-        let Some((props, text)) = self.pending.take() else {
+        let Some((mut props, text)) = self.pending.take() else {
             return;
         };
+        // Those alphabets have no bold letters, and stay regular as layout
+        // sets them.
+        let bold = self.bold && !matches!(props.scr, Some("double-struck" | "monospace"));
+        if bold && !props.nor {
+            props.sty = Some(props.bolder());
+        }
         if props.boxed {
             self.w.start("m:box", &[]);
             self.w.start("m:e", &[]);
@@ -1344,7 +1442,7 @@ impl Writer<'_, '_> {
             Some(Sty::Bold) => (false, true),
             Some(Sty::Italic) => (true, false),
             Some(Sty::BoldItalic) => (true, true),
-            None => (props.letter && !props.nor && props.scr.is_none(), false),
+            None => (props.italic(), bold),
         };
         let look = RunLook {
             italic,
@@ -1911,6 +2009,7 @@ mod tests {
                 formula: folio_math::tex::parse(latex, Span::detached(), 256).unwrap(),
                 number: NumberFormat::POINT,
                 vector: VectorStyle::BoldUpright,
+                bold: false,
                 line: None,
                 display: false,
                 enlarge: None,

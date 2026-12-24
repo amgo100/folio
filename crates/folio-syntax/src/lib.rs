@@ -94,8 +94,8 @@ pub use self::highlight::{Tag, highlight, highlight_html};
 pub use self::identity::{NodeId, NodeIds};
 pub use self::kind::SyntaxKind;
 pub use self::lexer::{
-    is_id_continue, is_id_start, is_ident, is_newline, is_valid_label_literal_id, link_prefix,
-    split_newlines,
+    is_id_continue, is_id_start, is_ident, is_in_word, is_newline, is_valid_label_literal_id,
+    link_prefix, split_newlines,
 };
 pub use self::lines::Lines;
 pub use self::node::{Diagnosis, LinkedChildren, LinkedNode, Side, SyntaxDiagnostic, SyntaxNode};

@@ -9,7 +9,7 @@ use folio_component::{Abs, Fragment, FragmentItem, Location, PathItem, Point, Sh
 use folio_core::db::{Build, Db};
 use folio_core::layout::{PageBackdropPiece, PageMaster};
 use folio_core::style::{PageBackdrop, Properties, Turn};
-use folio_core::text::TextPageBackdropLabel;
+use folio_core::text::TextParagraph;
 use folio_ooxml::content::EMU_PER_PT;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::shapes::{self, Drawing, Item, Look};
@@ -109,7 +109,8 @@ pub(crate) fn pieces(
             }
             let written = piece.item.label.as_ref();
             let pieces = written.map_or_else(Vec::new, |text| {
-                runs(text, &styled.properties, fonts, provenance)
+                let set = text.set.as_ref().map_or(&[][..], |set| &set.paragraphs);
+                runs(set, &styled.properties, fonts, provenance)
             });
             if pieces.is_empty() {
                 continue;
@@ -154,14 +155,14 @@ fn name(piece: &PageBackdropPiece) -> String {
 }
 
 /// A label's text as runs, each in the font it is set in.
-fn runs(
-    text: &TextPageBackdropLabel,
+pub(crate) fn runs(
+    paragraphs: &[TextParagraph],
     props: &Properties,
     fonts: &folio_core::fonts::Fonts,
     provenance: ProvenanceId,
 ) -> Vec<shapes::Piece> {
     let mut pieces = Vec::new();
-    for paragraph in text.set.iter().flat_map(|set| &set.paragraphs) {
+    for paragraph in paragraphs {
         let written = &paragraph.shaped.paragraph;
         for (segment, info) in written.segments.iter().zip(&paragraph.segments) {
             let Some(face) = info.face.and_then(|face| fonts.faces().get(face)) else {
