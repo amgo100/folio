@@ -12,7 +12,7 @@
 // does not, so that keystrokes are never dropped or reordered.
 
 import { decode, type DisplayList } from "@folio/viewer";
-import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, moveCaret } from "./caret.ts";
+import { type Area, type CaretBox, type CaretData, CaretMap, type CaretRequest, type CellPlace, moveCaret } from "./caret.ts";
 import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
@@ -393,12 +393,10 @@ export class EditorSession {
         token = layout.token;
         // Only what the view, the caret and the selection need of the
         // pages' caret maps is asked for.
-        const range = this.range();
         const count = lists.length;
         carets = layout.caret ?? await this.core.carets?.({
           pages: this.inView.filter((page) => page < count),
-          ...(this.focus ? { at: this.focus } : {}),
-          ...(range ? { range } : {}),
+          ...this.needed(),
         }, token);
       }
       if (!carets) throw new Error("the core answered no caret map of its pages");
@@ -455,7 +453,7 @@ export class EditorSession {
     if (fresh.pages.length === 0) return true;
     const moved = this.layoutSeq === this.mapSeq
       ? fresh
-      : moveCaret(fresh, (path, at) => this.through(path, at, this.layoutSeq, this.mapSeq));
+      : moveCaret(fresh, (path, at, bias) => this.through(path, at, this.layoutSeq, this.mapSeq, bias));
     // The new pages' stops before the caret's number it anew.
     const page = this.hint === null ? undefined : this.map.stops[this.hint]?.page;
     if (page !== undefined) this.hint! += fresh.stops.filter((stop) => stop.page < page).length;
@@ -493,7 +491,102 @@ export class EditorSession {
       if (between.some((page) => !this.map.has(page))) await this.fetch({ pages: between });
       return;
     }
-    await this.fetch({ at: this.focus, ...(range ? { range } : {}) });
+    await this.fetch(this.needed());
+  }
+
+  /** What a caret map must hold for the caret and the selection. */
+  private needed(): CaretRequest {
+    const { focus } = this;
+    if (!focus) return {};
+    const range = this.range();
+    // After spaces that end a line, the caret is drawn by the letter before them.
+    if (this.blanksBefore(focus) === 0) return { at: focus, ...(range ? { range } : {}) };
+    return {
+      at: focus,
+      range: {
+        path: focus.path,
+        start: Math.min(range?.start ?? Infinity, this.lineStart(focus)),
+        end: Math.max(range?.end ?? 0, focus.offset),
+      },
+    };
+  }
+
+  /** How many spaces and tabs stand before a place in its text. */
+  private blanksBefore({ path, offset }: Position): number {
+    const text = this.texts.get(path) ?? "";
+    const end = utf16At(text, offset);
+    let start = end;
+    while (start > 0 && (text[start - 1] === " " || text[start - 1] === "\t")) start--;
+    return end - start;
+  }
+
+  /** Where a place's line of source starts. */
+  private lineStart({ path, offset }: Position): number {
+    const text = this.texts.get(path) ?? "";
+    return byteLength(text.slice(0, text.lastIndexOf("\n", utf16At(text, offset) - 1) + 1));
+  }
+
+  /**
+   * How many spaces stand between the stop the caret is shown at and the
+   * caret: those typed after the last word of a cell, an item or a
+   * paragraph, or after the bold text or the formula that ends it, which
+   * the pages do not show and give no stops.
+   */
+  private trailing(stop: number): number {
+    const { focus } = this;
+    if (!focus || this.map.path(stop) !== focus.path) return 0;
+    const at = this.current(this.map, this.mapSeq, stop);
+    const blanks = this.blanksBefore(focus);
+    if (blanks === 0 || at >= focus.offset || at < this.lineStart(focus)) return 0;
+    if (focus.offset - at <= blanks) return focus.offset - at;
+    // Past markup, but not into another cell.
+    const cell = (offset: number) => this.map.cellAt(focus.path, this.back(focus.path, offset, this.mapSeq))?.start;
+    return cell(at) === cell(focus.offset) ? blanks : 0;
+  }
+
+  /**
+   * Where typing goes on at the end of a line or a cell that ends at
+   * `stop`: after the spaces typed there, which the pages do not show. A
+   * pipe row's spaces stay, since they set its pipes apart.
+   */
+  private lineEnd(stop: number): number | null {
+    const path = this.map.path(stop);
+    if (path === null || this.stale) return null;
+    const { offset } = this.map.stops[stop]!;
+    const text = this.texts.get(path) ?? "";
+    const blanks = /^[*_]*[ \t]+(?=(\r?\n|\]|$)?)/u.exec(text.slice(utf16At(text, offset)));
+    if (!blanks) return null;
+    const end = offset + blanks[0].length;
+    const closed = blanks[1] !== undefined && (blanks[1] !== "]" || this.map.cellAt(path, offset)?.end === end);
+    return closed && this.map.at(path, end) === null ? end : null;
+  }
+
+  /** Moves the caret to a stop that ends a line or a cell, after the spaces typed there. */
+  private async placeEnd(stop: number, extend: boolean): Promise<void> {
+    const end = this.lineEnd(stop);
+    await this.place(stop, extend);
+    if (end === null || this.focus?.offset !== this.map.stops[stop]?.offset) return;
+    this.focus = { path: this.focus!.path, offset: end };
+    // The hint stays: it tells which copy of repeated text the caret is in.
+    if (!extend) this.anchor = { ...this.focus };
+    this.emit({ kind: "selection" });
+  }
+
+  /** Where the caret is drawn: after spaces the pages do not show, as far on as they would take it. */
+  private caretBox(stop: number): CaretBox | null {
+    const box = this.map.caret(stop);
+    const spaces = this.trailing(stop);
+    if (!box || spaces === 0) return box;
+    const { line, rtl } = this.map.stops[stop]!;
+    // About a space's width in most faces.
+    const { size, left, right } = this.map.lines[line]!;
+    const on = spaces * size / 4;
+    // A formula that ends the line has no stop after it.
+    const { path, offset } = this.focus!;
+    const text = this.texts.get(path) ?? "";
+    const past = sliceBytes(text, this.current(this.map, this.mapSeq, stop), offset);
+    const x = !/[^*_\] \t]/u.test(past) ? box.x : rtl ? Math.min(left, box.x) : Math.max(right, box.x);
+    return { ...box, x: x + (rtl ? -on : on) };
   }
 
   /**
@@ -549,9 +642,10 @@ export class EditorSession {
   }
 
   /** An offset in a file as of edit `seq`, through the edits since, or those before edit `to`. */
-  private through(path: string | null | undefined, offset: number, seq: number, to = Infinity): number {
+  private through(path: string | null | undefined, offset: number, seq: number, to = Infinity,
+    bias: "after" | "before" = "after"): number {
     for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped), Math.max(0, to - this.editsDropped))) {
-      if (e.path === path) offset = mapOffset(offset, e.change);
+      if (e.path === path) offset = mapOffset(offset, e.change, bias);
     }
     return offset;
   }
@@ -594,8 +688,9 @@ export class EditorSession {
       stops: data.stops.map((s) => ({ ...s, page: index })),
       cells: (data.cells ?? []).map((c) => ({ ...c, page: index })),
       spaces: (data.spaces ?? []).map((c) => ({ ...c, page: index })),
+      places: (data.places ?? []).map((c) => ({ ...c, page: index })),
     };
-    this.map = new CaretMap(moveCaret(this.map, (path, at) => this.through(path, at, seq))).with(page);
+    this.map = new CaretMap(moveCaret(this.map, (path, at, bias) => this.through(path, at, seq, Infinity, bias))).with(page);
     this.mapSeq = this.edits.length + this.editsDropped;
     this.hint = null;
   }
@@ -608,7 +703,7 @@ export class EditorSession {
     const comp = this.composition;
     return {
       lists: this.lists,
-      caret: caretAt === null ? null : map.caret(caretAt),
+      caret: caretAt === null ? null : this.caretBox(caretAt),
       selection: range ? map.selection(range.path, range.start, range.end) : [],
       composition: comp && comp.end > comp.start ? map.selection(comp.path, comp.start, comp.end) : [],
     };
@@ -691,7 +786,19 @@ export class EditorSession {
     }
     const hint = this.hint === null ? undefined : this.map.stops[this.hint];
     if (hint && hint.offset === focus.offset && this.map.path(this.hint!) === focus.path) return this.hint;
-    return this.map.near(focus.path, focus.offset);
+    const exact = this.map.at(focus.path, focus.offset);
+    if (exact !== null) return exact;
+    const before = this.stopBefore(focus.path, focus.offset);
+    if (hint && before !== null && hint.offset === this.map.stops[before]!.offset && this.trailing(this.hint!) > 0) {
+      return this.hint;
+    }
+    // After spaces the pages do not show, at the end of a line or a cell,
+    // the end of the word before them.
+    const { map } = this;
+    const near = map.near(focus.path, focus.offset);
+    if (near === null || before === null || this.trailing(before) === 0) return near;
+    const cell = (stop: number) => map.cellAt(focus.path, map.stops[stop]!.offset);
+    return map.stops[near]!.line === map.stops[before]!.line && cell(near) === cell(before) ? near : before;
   }
 
   /** Moves the caret, extending the selection with `extend`. */
@@ -717,8 +824,12 @@ export class EditorSession {
       const here = this.stop()!;
       let to: number | null = null;
       switch (motion) {
-        case "left": to = map.left(here); break;
-        case "right": to = map.right(here); break;
+        // From after spaces the pages do not show, back to the word before them.
+        case "left": case "right": {
+          const back = (motion === "left") !== map.stops[here]!.rtl;
+          to = back && this.trailing(here) > 0 ? here : motion === "left" ? map.left(here) : map.right(here);
+          break;
+        }
         case "up": case "down": {
           const x = this.goalX ?? map.stops[here]!.x;
           to = motion === "up" ? map.up(here, x) : map.down(here, x);
@@ -727,7 +838,17 @@ export class EditorSession {
           return;
         }
         case "lineStart": to = map.lineStart(here); break;
-        case "lineEnd": to = map.lineEnd(here); break;
+        case "lineEnd":
+          to = map.lineEnd(here);
+          // After spaces the pages do not show, the caret is at the end.
+          if (to === here && this.trailing(here) > 0) {
+            if (!extend) this.anchor = { ...this.focus! };
+            this.goalX = null;
+            this.emit({ kind: "selection" });
+            return;
+          }
+          if (to !== null) await this.placeEnd(to, extend);
+          return;
         case "documentStart": to = map.length > 0 ? 0 : null; break;
         case "documentEnd": to = map.length > 0 ? map.length - 1 : null; break;
       }
@@ -1294,7 +1415,8 @@ export class EditorSession {
 
   /**
    * Whether the caret stands on a list or enum item's first line of
-   * source, where Tab nests the item rather than moving the focus on.
+   * source, where Tab nests the item rather than moving the focus on: not
+   * in a cell of a table that the item's line holds.
    */
   inListItem(): boolean {
     const focus = this.focus;
@@ -1304,7 +1426,72 @@ export class EditorSession {
     const start = before.lastIndexOf("\n") + 1;
     const rest = text.slice(start);
     const end = rest.indexOf("\n");
-    return itemLine(end < 0 ? rest : rest.slice(0, end));
+    if (!itemLine(end < 0 ? rest : rest.slice(0, end))) return false;
+    const { path } = focus;
+    const cell = this.map.cellAt(path, this.back(path, focus.offset, this.mapSeq));
+    return cell === null || cell.start <= this.back(path, byteLength(before.slice(0, start)), this.mapSeq);
+  }
+
+  /**
+   * Whether the caret stands in a table cell, where Tab goes to the next
+   * cell rather than moving the focus on.
+   */
+  inCell(): boolean {
+    const { focus } = this;
+    if (!focus) return false;
+    if (this.map.cellAt(focus.path, this.back(focus.path, focus.offset, this.mapSeq))) return true;
+    // In a table's row that the pages do not show yet.
+    if (this.mapSeq === this.edits.length + this.editsDropped) return false;
+    const text = this.texts.get(focus.path) ?? "";
+    return /^[ \t]*\|/u.test(text.slice(utf16At(text, this.lineStart(focus))));
+  }
+
+  /**
+   * The cells of `from`'s table after it, or with `back` before it, with the
+   * caret maps of the pages that the nearest of them may stand on.
+   */
+  private async cellsBeside(path: string, from: CellPlace, back: boolean): Promise<CellPlace[]> {
+    // The cell itself may run over pages that are not on hand.
+    if (!this.stale) await this.fetch({ range: { path, start: from.start, end: from.end } });
+    const edge = (cells: CellPlace[]) => (back
+      ? Math.min(...cells.map((c) => c.page)) : Math.max(...cells.map((c) => c.page)));
+    let page = edge([from, ...this.map.table(from).filter((c) => c.start === from.start)]);
+    for (;;) {
+      // The next page the table is on, past one that a long cell fills.
+      await this.neighbours(page);
+      const cells = this.map.cellsBeside(from, back);
+      const beside = this.map.table(from).filter((c) => (back ? c.page < page : c.page > page));
+      if (beside.length === 0 || cells.some((c) => c.page === page)) return cells;
+      page = back ? Math.max(...beside.map((c) => c.page)) : Math.min(...beside.map((c) => c.page));
+    }
+  }
+
+  /**
+   * Moves the caret to the end of the next table cell in the order the
+   * table is written (Tab), or with `back` of the one before (Shift+Tab).
+   * In the last cell, or the first, the caret stays.
+   */
+  moveCell(back = false): Promise<void> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.fresh();
+      const focus = this.focus;
+      if (!focus) return;
+      const { path } = focus;
+      const at = this.back(path, focus.offset, this.mapSeq);
+      for (let from = this.map.cellAt(path, at); from; from = this.map.cellAround(from)) {
+        for (const cell of await this.cellsBeside(path, from, back)) {
+          // A cell may go on over pages that are not on hand.
+          if (!this.stale) await this.fetch({ range: { path, start: cell.start, end: cell.end } });
+          const here = this.stop();
+          const stop = here === null ? null : this.map.lastIn(cell, here);
+          // Past a cell that takes no caret.
+          if (stop === null) continue;
+          await this.placeEnd(stop, false);
+          return;
+        }
+      }
+    }).then(() => undefined);
   }
 
   /**
@@ -1393,13 +1580,18 @@ export class EditorSession {
       // offset; from a caret at no stop (in markup), the grapheme beside it.
       let other: number | null = null;
       let at = map.at(path, offset);
+      // After spaces that end a line, Delete takes what stands before the
+      // next stop, not one of the line breaks between two blocks.
+      const here = this.stop();
+      if (at === null && forward && here !== null && this.trailing(here) > 0) at = here;
+      const from = at === null ? offset : map.stops[at]!.offset;
       while (at !== null) {
         at = forward ? map.next(at) : map.prev(at);
         if (at === null || map.path(at) !== path) {
           at = null;
           break;
         }
-        if (map.stops[at]!.offset !== offset) break;
+        if (map.stops[at]!.offset !== from) break;
       }
       if (at !== null) other = map.stops[at]!.offset;
       if (other === null || (forward ? other <= offset : other >= offset)) {

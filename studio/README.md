@@ -89,7 +89,8 @@ offers components' aggregates too, such as `#exam.total-marks()`.
 
 *Insert > Table…* inserts a grid of empty pipe rows after the caret's
 block, its first row a header where asked, the caret in its first cell;
-*Format > Table* then adds and takes away rows and columns.
+*Format > Table* then adds and takes away rows and columns, and Tab and
+Shift+Tab go from cell to cell.
 
 `e2e/exam-by-ui.test.mjs` writes the acceptance exam's constructs from a
 new project without opening the source, and checks that the touch log

@@ -688,3 +688,21 @@ test("a linked change is not redone once one of its files is edited", async () =
   await session.redo();
   assert.equal(core.files.get("overrides.fsty"), "", "the rule's step stays undone");
 });
+
+test("the caret after a space that ends a line stays on that line (#2040)", async () => {
+  const { session } = await opened("ab \n\ncd");
+  // The toy's pages show the space: a map without it, as real pages are.
+  const data = caretData(new Map([["main.fol", "ab\n\ncd"]]));
+  const next = data.stops.findIndex((s) => s.offset === 4);
+  data.stops.forEach((s, i) => { if (i >= next) s.offset++; });
+  data.segments.forEach((s) => { if (s.start >= 4) { s.start++; s.end++; } });
+  session.map = new CaretMap(data);
+  session.focus = { path: "main.fol", offset: 3 };
+  session.anchor = { ...session.focus };
+  const end = session.map.caret(session.map.at("main.fol", 2));
+  const { caret } = session.view();
+  assert.equal(caret.y, end.y);
+  assert.ok(caret.x > end.x);
+  await session.move("left");
+  assert.equal(session.focus.offset, 2);
+});

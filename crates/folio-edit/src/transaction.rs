@@ -80,7 +80,7 @@ impl<'a> Transaction<'a> {
         if text.is_empty() {
             return Ok(());
         }
-        let before = signature(self.buffer.source.root(), 0..0);
+        let before = signature(self.text(), self.buffer.source.root(), 0..0);
         for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
             let escaped = level.escape(text);
             let mut edits = Edits::new();
@@ -88,7 +88,7 @@ impl<'a> Transaction<'a> {
             self.edit(edits)?;
             let gap = at..at + escaped.len();
             let root = self.buffer.source.root();
-            if signature(root, gap.clone()) == before && plain_text(root, gap) {
+            if signature(self.text(), root, gap.clone()) == before && typed_text(root, gap) {
                 return Ok(());
             }
             self.revert();
@@ -946,24 +946,23 @@ fn is_text(kind: SyntaxKind) -> bool {
 /// The structure of a tree: every inner node and every leaf that is not
 /// text, with its range, read as if the bytes of `gap` were not there.
 /// Inserted text that leaves the structure as it was is text alone.
-fn signature(root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKind, usize, usize)> {
-    fn walk(node: &LinkedNode<'_>, gap: &Range<usize>, out: &mut Vec<(SyntaxKind, usize, usize)>) {
+///
+/// Ranges are counted in characters other than spaces and tabs: a node ends
+/// at its last word, and the spaces after it (before a cell's pipe, at the
+/// end of an item or before a blank line) become its own once another word
+/// is typed after them.
+fn signature(text: &str, root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKind, usize, usize)> {
+    fn walk(
+        node: &LinkedNode<'_>,
+        at: &impl Fn(usize) -> usize,
+        out: &mut Vec<(SyntaxKind, usize, usize)>,
+    ) {
         let leaf = node.get().children().len() == 0;
         if !(leaf && is_text(node.kind())) {
-            let at = |p: usize| {
-                if p <= gap.start {
-                    p
-                } else if p >= gap.end {
-                    p - gap.len()
-                } else {
-                    gap.start
-                }
-            };
             let range = node.range();
             let (start, end) = (at(range.start), at(range.end));
             // A cell's markup that holds nothing but the gap is left out:
-            // empty, it stands at the cell's pipe; with text typed past
-            // the cell's space, around that text.
+            // an empty cell has none.
             let empty_cell = node.kind() == SyntaxKind::Markup
                 && start == end
                 && node.parent_kind() == Some(SyntaxKind::TableRow);
@@ -981,12 +980,58 @@ fn signature(root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKind, usize, us
             }
         }
         for child in node.children() {
-            walk(&child, gap, out);
+            walk(&child, at, out);
         }
     }
+    // The bytes that count, in order: a place is how many stand before it.
+    let counted: Vec<usize> = text
+        .bytes()
+        .enumerate()
+        .filter(|(i, b)| !matches!(b, b' ' | b'\t') && !gap.contains(i))
+        .map(|(i, _)| i)
+        .collect();
+    let at = |p: usize| counted.partition_point(|&i| i < p);
     let mut out = Vec::new();
-    walk(&LinkedNode::new(root), &gap, &mut out);
+    walk(&LinkedNode::new(root), &at, &mut out);
     out
+}
+
+/// Whether the bytes of `range`, typed into markup, are text there: every
+/// leaf that overlaps them is text in markup, or the spaces after a node
+/// that ends at its last word, not those of an empty line, which take no
+/// word after them.
+fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
+    fn walk(node: &LinkedNode<'_>, range: &Range<usize>) -> bool {
+        let r = node.range();
+        if r.end <= range.start || r.start >= range.end {
+            return true;
+        }
+        if node.get().children().len() > 0 {
+            return node.children().all(|c| walk(&c, range));
+        }
+        let parent = node.parent_kind();
+        match node.kind() {
+            SyntaxKind::Space | SyntaxKind::Parbreak => {
+                let before = range.start.saturating_sub(r.start);
+                let after_word = node.kind() == SyntaxKind::Space
+                    || !node.get().leaf_text()[..before].contains('\n');
+                after_word
+                    && matches!(
+                        parent,
+                        Some(
+                            SyntaxKind::Markup
+                                | SyntaxKind::TableRow
+                                | SyntaxKind::Heading
+                                | SyntaxKind::ListItem
+                                | SyntaxKind::EnumItem
+                                | SyntaxKind::TermItem
+                        )
+                    )
+            }
+            kind => is_text(kind) && parent == Some(SyntaxKind::Markup),
+        }
+    }
+    walk(&LinkedNode::new(root), &range)
 }
 
 /// Whether every leaf that overlaps `range` is text in markup.

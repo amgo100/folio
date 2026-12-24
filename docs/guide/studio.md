@@ -27,6 +27,7 @@ Click in the text and type. The rest works on the place you clicked:
 | Turn a paragraph into a heading or a list | *Format* menu |
 | Insert a question, part, figure or other element | The toolbar at the caret, *Insert…* |
 | Insert an image, a table or a reference | *Insert* menu |
+| Go to the next table cell, or back | Tab, Shift+Tab (Escape, then Tab, leaves the page) |
 | Write a formula | *Format > Formula* (*Alt+=*); double-click one to change it |
 | Change a drawing | Double-click it |
 | Change marks, labels and other fields | The *Element* tab on the right |

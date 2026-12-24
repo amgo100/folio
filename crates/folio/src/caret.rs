@@ -133,6 +133,18 @@ pub struct Area {
     pub rect: Rect,
 }
 
+/// Where a table cell that a page shows is written.
+#[derive(Debug, Clone, PartialEq)]
+struct CellPlace {
+    page: usize,
+    file: FileId,
+    /// The bytes a caret in the cell stands in: between its pipes, or in
+    /// the brackets of its `#cell[..]`, the spaces at its ends included.
+    bytes: Range<usize>,
+    /// Where the call of its grid starts, which tells its table.
+    grid: usize,
+}
+
 /// A line of a page: runs of glyphs that share a baseline band.
 #[derive(Debug, Clone, PartialEq)]
 struct Line {
@@ -180,6 +192,9 @@ pub struct CaretMap {
     /// The boxes that keep the space of content the variant leaves out, by
     /// page: a click in one finds no stop.
     spaces: Vec<(usize, Rect)>,
+    /// Where the table cells of each page are written, those that hold text
+    /// and empty ones, for Tab to move the caret from one to the next.
+    places: Vec<CellPlace>,
 }
 
 /// What a build's elements without text of their own on its pages are to a
@@ -385,6 +400,7 @@ impl CaretMap {
         self.names.extend(page.names);
         self.cells.extend(page.cells);
         self.spaces.extend(page.spaces);
+        self.places.extend(page.places);
     }
 
     /// Notes that the map shows text of file `id`, which `builder` read.
@@ -945,8 +961,10 @@ impl CaretMap {
     /// `segments`, each glyph's stretch between two neighbouring stops,
     /// `{ line, file, start, end, left, right }`; `cells`, the boxes of
     /// table cells that hold text, each `{ page, box }` as a line's
-    /// `cell`; and `spaces`, likewise, those that keep the space of
-    /// content the variant leaves out. Lengths are in points
+    /// `cell`; `spaces`, likewise, those that keep the space of content the
+    /// variant leaves out; and `places`, where each table cell is written,
+    /// `{ page, file, start, end, grid }`: the bytes between its pipes or
+    /// brackets, and where the call of its grid starts. Lengths are in points
     /// from the page's top-left corner, `file` is an index into `paths`,
     /// `line` into `lines`, and `offset`, `start` and `end` are byte
     /// offsets in the file's text. What [`next`](Self::next),
@@ -964,6 +982,7 @@ struct Data<'a> {
     lines: Vec<LineData>,
     cells: Vec<CellData>,
     spaces: Vec<CellData>,
+    places: Vec<PlaceData>,
     stops: Vec<StopData>,
     segments: Vec<SegmentData>,
 }
@@ -984,6 +1003,15 @@ struct LineData {
 struct CellData {
     page: usize,
     r#box: [f64; 4],
+}
+
+#[derive(serde::Serialize)]
+struct PlaceData {
+    page: usize,
+    file: usize,
+    start: usize,
+    end: usize,
+    grid: usize,
 }
 
 #[derive(serde::Serialize)]
@@ -1021,12 +1049,13 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
         lines: Vec::new(),
         cells: Vec::new(),
         spaces: Vec::new(),
+        places: Vec::new(),
         stops: Vec::new(),
         segments: Vec::new(),
     };
     let mut files: HashMap<FileId, usize> = HashMap::new();
     // The files in the order of the stops of all the maps, then of the
-    // glyphs that give none.
+    // glyphs and cells that give none.
     let mut paths = Vec::new();
     let mut index = |map: &'a CaretMap, file: FileId| {
         *files.entry(file).or_insert_with(|| {
@@ -1073,6 +1102,13 @@ fn data<'a>(maps: &[&'a CaretMap]) -> Data<'a> {
         };
         data.cells.extend(map.cells.iter().map(boxed));
         data.spaces.extend(map.spaces.iter().map(boxed));
+        data.places.extend(map.places.iter().map(|c| PlaceData {
+            page: c.page,
+            file: index(map, c.file),
+            start: c.bytes.start,
+            end: c.bytes.end,
+            grid: c.grid,
+        }));
     }
     data.paths = paths;
     data
@@ -1367,7 +1403,7 @@ struct Builder<'a> {
     /// page's stops by file before offset.
     rank: HashMap<FileId, usize>,
     /// What each group's node is, as tables go.
-    kinds: HashMap<SourceRef, Option<Cell>>,
+    kinds: HashMap<SourceRef, Option<TableCell>>,
     /// The elements of the pages' build that show no text of their own.
     bodies: &'a Bodies,
 }
@@ -1467,16 +1503,16 @@ impl<'a> Builder<'a> {
     }
 
     /// What the group that names `node` is, as tables go.
-    fn cell(&mut self, node: SourceRef) -> Option<Cell> {
+    fn cell(&mut self, node: SourceRef) -> Option<TableCell> {
         if let Some(kind) = self.kinds.get(&node) {
-            return *kind;
+            return kind.clone();
         }
         let file = self.file(span(node).id()?)?;
         let kind = file
             .tables
             .then(|| table_cell(&file.source, node))
             .flatten();
-        self.kinds.insert(node, kind);
+        self.kinds.insert(node, kind.clone());
         kind
     }
 
@@ -1587,7 +1623,7 @@ impl<'a> Builder<'a> {
                 continue;
             };
             if !self.rank.contains_key(&id)
-                && let Some(Cell::Empty(_)) = self.cell(node)
+                && self.cell(node).is_some_and(|cell| cell.empty.is_some())
             {
                 self.rank.insert(id, self.rank.len());
             }
@@ -1611,6 +1647,7 @@ impl<'a> Builder<'a> {
         let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
         // The empty table cells of the page given a stop.
         let mut cells_seen = HashSet::new();
+        let mut places_seen = HashSet::new();
         let placed = glyphs(fragment);
         let mut start = 0;
         while start < placed.len() {
@@ -1707,13 +1744,24 @@ impl<'a> Builder<'a> {
             let Some(id) = span(node).id() else {
                 continue;
             };
-            let offset = match self.cell(node) {
-                Some(Cell::Empty(offset)) => offset,
-                Some(Cell::Filled) => {
-                    map.cells.push((page, rect));
-                    continue;
-                }
-                None => continue,
+            let Some(cell) = self.cell(node) else {
+                continue;
+            };
+            // Once, though a loop shows the cell in each of its rows.
+            if let Some(grid) = cell.grid
+                && places_seen.insert((id, cell.bytes.start))
+            {
+                map.see(self, id);
+                map.places.push(CellPlace {
+                    page,
+                    file: id,
+                    bytes: cell.bytes,
+                    grid,
+                });
+            }
+            let Some(offset) = cell.empty else {
+                map.cells.push((page, rect));
+                continue;
             };
             if found[..text_found]
                 .iter()
@@ -2017,33 +2065,43 @@ fn empty_body(source: &Source, node: SourceRef, schema: &ElementSchema) -> Optio
 }
 
 /// A table cell a group names.
-#[derive(Copy, Clone)]
-enum Cell {
-    /// An empty cell, where typing writes its text at this offset.
-    Empty(usize),
-    /// A cell that holds something.
-    Filled,
+#[derive(Debug, Clone)]
+struct TableCell {
+    /// The bytes a caret in it stands in, as [`CellPlace::bytes`].
+    bytes: Range<usize>,
+    /// Where the call of its grid starts, where the file writes it around
+    /// the cell.
+    grid: Option<usize>,
+    /// For an empty cell, where typing writes its text.
+    empty: Option<usize>,
 }
 
 /// Whether `node` is a table cell, and if it is empty where typing writes
 /// its text: a pipe row's cell of only spaces, after the first of them
 /// (`| x |`), or the brackets of an empty `#cell[]`.
-fn table_cell(source: &Source, node: SourceRef) -> Option<Cell> {
+fn table_cell(source: &Source, node: SourceRef) -> Option<TableCell> {
     let found = source.find(span(node))?;
     let text = source.text();
     match found.kind() {
         SyntaxKind::Markup if found.parent_kind() == Some(SyntaxKind::TableRow) => {
-            if !text[found.range()].trim().is_empty() {
-                return Some(Cell::Filled);
-            }
             let at = found.offset();
-            Some(Cell::Empty(if text[at..].starts_with(' ') {
-                at + 1
-            } else {
-                at
-            }))
+            let empty = text[found.range()].trim().is_empty();
+            // From the pipe before it to the pipe after it, or the end of a
+            // row written without a closing pipe: the row's own spaces.
+            let row = found.parent()?.range();
+            let blank = |c: char| c == ' ' || c == '\t';
+            let before = &text[row.start..at];
+            let start = at - (before.len() - before.trim_end_matches(blank).len());
+            let after = &text[found.range().end..];
+            let end = text.len() - after.trim_start_matches(blank).len();
+            Some(TableCell {
+                bytes: start..end,
+                grid: grid_around(&found),
+                empty: empty.then(|| at + usize::from(text[at..].starts_with(' '))),
+            })
         }
-        SyntaxKind::FuncCall if callee_is(&found, "cell") && in_grid(&found) => {
+        SyntaxKind::FuncCall if callee_is(&found, "cell") => {
+            let grid = Some(grid_around(&found)?);
             // Its body in brackets, as a positional argument or after the
             // parentheses; any other body (a string, `body:`) or none
             // counts as held text, with no stop.
@@ -2053,13 +2111,21 @@ fn table_cell(source: &Source, node: SourceRef) -> Option<Cell> {
                 .flat_map(|a| a.children().collect::<Vec<_>>())
                 .find(|c| c.kind() == SyntaxKind::ContentBlock);
             let Some(block) = block else {
-                return Some(Cell::Filled);
+                return Some(TableCell {
+                    bytes: found.range(),
+                    grid,
+                    empty: None,
+                });
             };
             let range = block.range();
-            let inner = text.get(range.start + 1..range.end.saturating_sub(1));
-            Some(match inner {
-                Some(inner) if inner.trim().is_empty() => Cell::Empty(range.start + 1),
-                _ => Cell::Filled,
+            let bytes = range.start + 1..range.end.saturating_sub(1);
+            let empty = text
+                .get(bytes.clone())
+                .is_some_and(|inner| inner.trim().is_empty());
+            Some(TableCell {
+                empty: empty.then_some(bytes.start),
+                bytes,
+                grid,
             })
         }
         _ => None,
@@ -2073,24 +2139,24 @@ fn callee_is(call: &LinkedNode<'_>, name: &str) -> bool {
         .is_some_and(|c| c.get().leaf_text() == name)
 }
 
-/// Whether `node` stands in the body of a `#grid(..)[..]` call, as a
-/// table's `#cell[..]` does, maybe inside calls that pass a grid's cells
-/// through (D-596-1): a call named `cell` elsewhere is no cell.
-fn in_grid(node: &LinkedNode<'_>) -> bool {
+/// Where the `#grid(..)[..]` call starts whose body `node` stands in, as a
+/// table's rows and `#cell[..]` do, maybe inside calls that pass a grid's
+/// cells through (D-596-1): a call named `cell` elsewhere is no cell.
+fn grid_around(node: &LinkedNode<'_>) -> Option<usize> {
     const THROUGH: &[&str] = &["in-variant", "except-variant"];
     let mut at = node.parent();
     while let Some(parent) = at {
         if parent.kind() == SyntaxKind::FuncCall {
             if callee_is(parent, "grid") {
-                return true;
+                return Some(parent.offset());
             }
             if !THROUGH.iter().any(|name| callee_is(parent, name)) {
-                return false;
+                return None;
             }
         }
         at = parent.parent();
     }
-    false
+    None
 }
 
 /// How the text of the node a glyph names maps to its file: not at all

@@ -87,5 +87,296 @@ await session.undo();
 await session.settled();
 assert.equal(session.text(source), original);
 
+// Text typed a key at a time in cells, items and paragraphs keeps its
+// spaces, and Tab goes from cell to cell (#2040): in pipe rows, in a
+// `#cell[..]` and across empty cells, in the order they are written.
+{
+  const doc = [
+    "Before",
+    "",
+    "#grid(column-tracks: (1fr, 1fr, 1fr))[",
+    "  | a |  | $x$ |",
+    "  | #cell(colspan: 2)[b] | c |",
+    "  #cell[d] #cell[] #cell[f]",
+    "]",
+    "",
+    "- item",
+    "- next",
+    "",
+    "#grid(column-tracks: 2)[",
+    "  | g | h |",
+    "]",
+    "",
+  ].join("\n");
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()), { reflowPause: 0 });
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const put = async (before) => {
+    const at = Buffer.byteLength(doc.slice(0, doc.indexOf(before) + before.length));
+    await session.select(source, at, at);
+    await session.settled();
+  };
+  const type = async (text, settle) => {
+    for (const c of text) {
+      await session.insertText(c);
+      if (settle) await session.settled();
+    }
+    await session.settled();
+  };
+  for (const settle of [false, true]) {
+    for (const before of ["Before", "| a", "| a | ", "[b", "| c", "[d", "#cell[d] #cell[", "- item", "- next", "| h"]) {
+      await put(before);
+      await type(" m s", settle);
+      assert.equal(session.text(source), doc.replace(before, () => `${before} m s`), before);
+      // After a space at the end, the caret stands on past the word, on its
+      // line; Left goes back to the word, and Backspace takes the space.
+      const word = session.view().caret;
+      const place = session.focus.offset;
+      await type(" ", settle);
+      const spaced = session.view().caret;
+      assert.deepEqual([spaced.page, spaced.y], [word.page, word.y], `the caret stays on its line after ${before}`);
+      assert.ok(spaced.x > word.x && spaced.x < word.x + 10, `the caret moves on after ${before}`);
+      await session.move("left");
+      assert.equal(session.focus.offset, place);
+      await session.select(source, place + 1, place + 1);
+      await session.deleteBackward();
+      assert.equal(session.text(source), doc.replace(before, () => `${before} m s`), `Backspace after ${before}`);
+      while (session.text(source) !== doc) await session.undo();
+      await session.settled();
+    }
+  }
+
+  await put("Before");
+  assert.equal(session.inCell(), false);
+  // The formula's cell takes no caret, and Tab passes it.
+  const cells = ["| a", "| a | ", "[b", "| c", "[d", "#cell[d] #cell[", "[f"]
+    .map((before) => Buffer.byteLength(doc.slice(0, doc.indexOf(before) + before.length)));
+  await put("| a");
+  for (const at of [...cells.slice(1), cells.at(-1)]) {
+    assert.ok(session.inCell());
+    await session.moveCell();
+    assert.equal(session.focus.offset, at);
+  }
+  for (const at of [...cells.slice(0, -1).reverse(), cells[0]]) {
+    await session.moveCell(true);
+    assert.equal(session.focus.offset, at);
+  }
+  // End after a space that ends a cell stays after it.
+  await put("| a");
+  await type("b ", false);
+  await session.move("lineEnd");
+  await type("c", false);
+  assert.ok(session.text(source).includes("| ab c |"), session.text(source));
+  while (session.text(source) !== doc) await session.undo();
+  await session.settled();
+  await put("| a");
+  // Keys that do not wait for the layout: in the cell after a space too.
+  void session.insertText(" ");
+  void session.moveCell();
+  await session.insertText("z");
+  await session.settled();
+  assert.ok(session.text(source).includes("| a  | z |"), session.text(source));
+}
+
+// Tab leaves a table inside a cell for the cells around it, stays in the
+// row of a loop it is in, goes to the end of a cell over several pages, and
+// nests an item only outside a table on its line.
+{
+  const long = Array.from({ length: 60 }, (_, i) => `    Paragraph ${i}.`).join("\n\n");
+  const doc = [
+    "#grid[#cell[a] #cell[#grid[#cell[x] #cell[y]]] #cell[c]]",
+    "",
+    "#grid(column-tracks: 2)[",
+    "  #for i in range(3) [",
+    "    | d | e |",
+    `    | ${"wrapped ".repeat(60)}end | f |`,
+    "  ]",
+    "]",
+    "",
+    "ab",
+    "",
+    "Some *bold*",
+    "",
+    "At $x$",
+    "",
+    "- one",
+    "",
+    "#grid(column-tracks: 2)[",
+    "  #for i in range(3) [#cell[k ] #cell[l ]]",
+    "]",
+    "",
+    "#grid(column-tracks: 2)[#cell[g] #cell[h#footnote[note]]]",
+    "",
+    "- #grid(column-tracks: 2)[#cell[p] #cell[q]]",
+    "",
+    "#grid(column-tracks: 2)[",
+    "  #cell[s] #cell[",
+    long,
+    "  ]",
+    "  #cell[t] #cell[u]",
+    "  #cell[",
+    long.replaceAll("Paragraph", "Line"),
+    "  ]",
+    "  #cell[v] #cell[z]",
+    "]",
+    "",
+  ].join("\n");
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nstyles = ["long.fsty"]\n', null);
+  project.setSource("long.fsty", "grid { row-breakable: true; }\n");
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => Buffer.byteLength(doc.slice(0, doc.indexOf(text) + text.length));
+  const put = async (text) => {
+    await session.select(source, after(text), after(text));
+    await session.settled();
+  };
+  const tabs = async (back, ...texts) => {
+    for (const text of texts) {
+      await session.moveCell(back);
+      assert.equal(session.focus.offset, after(text), text);
+    }
+  };
+  await put("#cell[a");
+  await tabs(false, "#cell[y", "#cell[c", "#cell[c");
+  await tabs(true, "#cell[y", "#cell[x", "#cell[a");
+
+  // The second row the loop makes.
+  await put("| d");
+  const rows = session.caretMap.stops.filter((s) => s.offset === after("| d"));
+  assert.equal(rows.length, 3);
+  const line = session.caretMap.lines[rows[1].line];
+  await session.click(rows[1].page, rows[1].x, (line.top + line.bottom) / 2);
+  const row = session.view().caret;
+  await tabs(false, "| e");
+  assert.ok(Math.abs(session.view().caret.y - row.y) < 1, "the caret stays in its row");
+  // Past a cell of several lines, whose last is nearer to the next row.
+  await tabs(false, "wrapped end", "| f");
+  const f = session.view().caret;
+  const copies = session.caretMap.stops.filter((s) => s.offset === after("| f"));
+  assert.ok(Math.abs(session.caretMap.caret(session.caretMap.stops.indexOf(copies[1])).y - f.y) < 1, "in its row past wrapped text");
+  await tabs(true, "wrapped end", "| e", "| d");
+  assert.ok(Math.abs(session.view().caret.y - row.y) < 1, "and back in it");
+
+  // Delete after a space typed at a paragraph's end keeps the paragraphs apart.
+  await put("ab");
+  await session.insertText(" ");
+  await session.settled();
+  await session.deleteForward();
+  assert.equal(session.text(source), doc.replace("ab\n", "ab \n"));
+  // End comes back to after the space.
+  await session.move("lineStart");
+  await session.move("lineEnd");
+  assert.equal(session.focus.offset, after("ab") + 1);
+  await session.deleteBackward();
+  assert.equal(session.text(source), doc);
+
+  // After a space past bold text or a formula, the caret stays on its line.
+  for (const [end, space] of [["Some *bold*", "Some *bold* "], ["At $x$", "At $x$ "]]) {
+    const spaced = doc.replace(end, space);
+    project.setSource(source, spaced);
+    const other = new EditorSession(addonCore(project, new Editor()));
+    await other.open(source);
+    await other.settled();
+    await other.select(source, after(end) + 1, after(end) + 1);
+    await other.settled();
+    const { caret } = other.view();
+    const stops = other.caretMap.stops;
+    const first = stops.findIndex((s) => s.offset === after(end.slice(0, 2)));
+    assert.equal(caret.y, other.caretMap.caret(first).y, end);
+    assert.ok(caret.x > Math.max(...stops.filter((s) => s.line === stops[first].line).map((s) => s.x)) + 1, end);
+    project.setSource(source, doc);
+  }
+
+  // The copy of a cell stays the caret's after the space that ends it.
+  const third = session.caretMap.stops.filter((s) => s.offset === after("#cell[k"))[2];
+  await session.click(third.page, third.x, session.caretMap.caret(session.caretMap.stops.indexOf(third)).y + 2);
+  const { y } = session.view().caret;
+  await tabs(false, "#cell[l ");
+  assert.ok(Math.abs(session.view().caret.y - y) < 1, "the third row");
+
+  // A row the pages do not show yet is a table's too.
+  const rowEnd = after("| d | e |");
+  await session.edit(source, "Insert row", [{ op: "editSource", range: { start: rowEnd, end: rowEnd }, text: "\n    | m | n |" }],
+    { caret: "end" });
+  assert.equal(session.inCell(), true);
+  await session.undo();
+  await session.settled();
+
+  // To the end of a cell's text, not of the note in it.
+  await put("#cell[g");
+  await tabs(false, "#cell[h");
+
+  await put("#cell[p");
+  assert.equal(session.inListItem(), false);
+  await tabs(false, "#cell[q");
+  await put("- one");
+  assert.equal(session.inListItem(), true);
+
+  await session.showPages([0]);
+  await put("#cell[s");
+  await tabs(false, "Paragraph 59.");
+  // With only the page in view on hand, as after typing.
+  await session.insertText("x");
+  await tabs(true, "#cell[s");
+  await session.undo();
+  await session.settled();
+  // From a short cell to the row after the long one beside it.
+  await put("#cell[v");
+  await tabs(true, "Line 59.", "#cell[u", "#cell[t");
+  await tabs(false, "#cell[u", "Line 59.", "#cell[v", "#cell[z", "#cell[z");
+}
+
 assert.deepEqual(failures, []);
 console.log("tables on the page view: ok");
+
+// A cell that holds an empty answer: Tab goes into the answer and out of it
+// again, and an empty `#cell[]` keeps its one stop (#2041).
+{
+  const doc = [
+    "#grid(column-tracks: (1fr, 1fr, 1fr))[",
+    "  | a | #answer(lines: 2)[] | c |",
+    "  #cell[d] #cell[#answer(lines: 2)[]] #cell[]",
+    "]",
+    "",
+  ].join("\n");
+  const paper = new Project([
+    "[project]", 'entry = "main.fol"', 'edition = "2027"', 'compiler = "0.0.0"', 'lang = "en"', "",
+    "[components]", "exam = {}", "", "[variants.markscheme]", 'targets = ["pdf"]', "",
+  ].join("\n"), null);
+  paper.setSource("main.fol", doc);
+  const session = new EditorSession(addonCore(paper, new Editor(), { target: "pdf", variant: "markscheme", version: null }));
+  const failures = [];
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.settled();
+  const at = (before) => doc.indexOf(before) + before.length;
+  const cells = [at("| a"), at("| #answer(lines: 2)["), at("| c"), at("#cell[d"), at("#cell[#answer(lines: 2)["), at("#cell[#answer(lines: 2)[]] #cell[")];
+  for (const offset of cells) {
+    assert.equal(session.caretMap.stops.filter((s) => s.offset === offset).length, 1, `one stop at ${offset}`);
+  }
+  await session.select("main.fol", cells[0], cells[0]);
+  for (const offset of cells.slice(1)) {
+    assert.ok(session.inCell());
+    await session.moveCell();
+    assert.equal(session.focus.offset, offset, "Tab");
+  }
+  for (const offset of cells.slice(0, -1).reverse()) {
+    await session.moveCell(true);
+    assert.equal(session.focus.offset, offset, "Shift+Tab");
+  }
+  // Typed in the answer, spaces and all, and on to the next cell.
+  await session.moveCell();
+  for (const letter of "It falls") await session.insertText(letter);
+  await session.settled();
+  await session.moveCell();
+  await session.insertText("!");
+  await session.settled();
+  assert.equal(session.text("main.fol").split("\n")[1].replace(/ +/gu, " "), " | a | #answer(lines: 2)[It falls] | c! |");
+  assert.deepEqual(failures, []);
+}
