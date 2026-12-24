@@ -2144,7 +2144,7 @@ fn lines_of_a_paragraph_stand_as_far_apart_as_in_the_pdf() {
 }
 
 #[test]
-fn a_paragraph_with_a_tall_formula_keeps_powerpoints_spacing() {
+fn a_line_with_a_tall_formula_keeps_powerpoints_spacing() {
     // PowerPoint would widen the formula's line by the percentage as a whole.
     let above = |formula: &str| {
         let text = format!("  = Title\n\n  First\n\n  Tall ${formula}$\n\n  Third\n\n  Fourth\n");
@@ -2156,12 +2156,28 @@ fn a_paragraph_with_a_tall_formula_keeps_powerpoints_spacing() {
         assert!((spacing(&world, body, "Fourth") - whole).abs() < 1e-9);
         spacing(&world, body, "Tall") == 1.0
     };
-    for tall in ["(a + b) / (c + d)", "integral_a^b x", "sqrt(a / b)"] {
+    for tall in [
+        "(a + b) / (c + d)",
+        "a / b",
+        "integral_a^b x",
+        "sqrt(a / b)",
+    ] {
         assert!(above(tall), "{tall}");
     }
     for low in ["x", "x^2", "u_y", "(u + v)"] {
         assert!(!above(low), "{low}");
     }
+}
+
+#[test]
+fn a_wrapped_paragraph_with_a_tall_formula_has_the_distance_of_the_others() {
+    let text = format!("  = Title\n\n  Plain\n\n  {LONG} $(a + b) / (c + d)$ or $a / b$\n");
+    let world = world("", &text);
+    let slide = slides(&world).remove(0);
+    let body = shape(&slide, "Plain");
+    let share = |text: &str| spacing(&world, body, text);
+    assert!((share("Alpha") - share("Plain")).abs() < 1e-9, "{body}");
+    assert!(share("Plain") > 1.4, "{body}");
 }
 
 #[test]

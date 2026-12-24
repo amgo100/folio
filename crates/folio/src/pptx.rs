@@ -1573,15 +1573,18 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let mut set = LineSet::of(lines, on, own, size, leading, scale)?;
                 // A template spaces its lines itself, and the percentage would
                 // widen a line that holds a tall formula by more than
-                // layout's leading. A formula alone has no text to measure
-                // its line by. A picture stands beside the text, not in its
-                // line.
-                let alone = texts().next().is_none();
-                let tall = paragraph.objects.iter().zip(&input.objects).any(|(o, m)| {
-                    let high = (m.ascent + m.descent).to_pt() > TALL * size.to_pt();
-                    o.math.is_some() && (alone || high)
-                });
-                if on_template || tall {
+                // layout's leading: a block without a second line does not
+                // need it.
+                let mut wraps = false;
+                let mut tall = false;
+                for child in &block.children {
+                    let TextFlow::Paragraph(index) = child else {
+                        continue;
+                    };
+                    wraps |= laid.paragraphs.get(*index)?.lines.len() > 1;
+                    tall |= holds_tall(text.paragraphs.get(*index)?, &laid.maths, size);
+                }
+                if on_template || (tall && !wraps) {
                     set.percent = SINGLE;
                 }
                 // The lines of a block of several paragraphs are not known
@@ -3953,10 +3956,25 @@ impl Whole {
     }
 }
 
-/// How tall a formula on a line is, as a share of the font size, for
-/// PowerPoint's line to grow for it: its single spacing is 1.2 times that
-/// size, and its fractions stand taller than layout's.
-const TALL: f64 = 1.1;
+/// How tall a formula on a line may be, as a share of the font size, before
+/// PowerPoint's line grows for it, whose fractions stand taller than layout's.
+const TALL: f64 = 1.0;
+
+/// Whether a paragraph set at `size` holds a formula that PowerPoint's line
+/// grows for, or is formulas alone, with no text to measure its line by. A
+/// picture stands beside the text, not in its line.
+fn holds_tall(
+    paragraph: &folio_core::text::TextParagraph,
+    maths: &folio_core::layout::Maths,
+    size: Abs,
+) -> bool {
+    let alone = paragraph.segments.iter().all(|s| s.face.is_none());
+    let sizes = maths.metrics(&paragraph.objects);
+    paragraph.objects.iter().zip(&sizes).any(|(object, m)| {
+        let high = (m.ascent + m.descent).to_pt() > TALL * size.to_pt();
+        object.math.is_some() && (alone || high)
+    })
+}
 
 /// The widths of a paragraph's lines, in points, from one forced break to
 /// the next.
