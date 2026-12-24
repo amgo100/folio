@@ -945,26 +945,33 @@ export class EditorSession {
    * it by at most 4pt, a formula's among them: where it stands when the
    * answer is called, through the edits made since. Null where none is.
    */
-  glyphAt(page: number, x: number, y: number): (() => Position) | null {
-    const map = this.map;
-    const seq = this.mapSeq;
-    let best: { path: string; start: number } | null = null;
-    // A line that holds the point goes before one just above or below it.
-    let near = [Infinity, Infinity];
-    for (const s of map.segments) {
-      const line = map.lines[s.line]!;
-      if (line.page !== page) continue;
-      const off = Math.max(line.top - y, y - line.bottom, 0);
-      const away = Math.max(s.left - x, x - s.right, 0);
-      const path = map.paths[s.file];
-      if (path === undefined || off > 2 || away > 4) continue;
-      if (off > near[0]! || (off === near[0] && away >= near[1]!)) continue;
-      near = [off, away];
-      best = { path, start: s.start };
-    }
-    if (best === null) return null;
-    const { path, start } = best;
-    return () => ({ path, offset: this.through(path, start, seq) });
+  glyphAt(page: number, x: number, y: number): () => Promise<Position | null> {
+    let map = this.map;
+    let seq = this.mapSeq;
+    return async () => await this.run(async () => {
+      if (!map.has(page)) {
+        // The page was just laid out, its caret map on its way: the point
+        // is hit on the page as it is now, as a click's is.
+        if (!this.map.has(page)) await this.fetch({ pages: [page] });
+        map = this.map;
+        seq = this.mapSeq;
+      }
+      let best: { path: string; start: number } | null = null;
+      // A line that holds the point goes before one just above or below it.
+      let near = [Infinity, Infinity];
+      for (const s of map.segments) {
+        const line = map.lines[s.line]!;
+        if (line.page !== page) continue;
+        const off = Math.max(line.top - y, y - line.bottom, 0);
+        const away = Math.max(s.left - x, x - s.right, 0);
+        const path = map.paths[s.file];
+        if (path === undefined || off > 2 || away > 4) continue;
+        if (off > near[0]! || (off === near[0] && away >= near[1]!)) continue;
+        near = [off, away];
+        best = { path, start: s.start };
+      }
+      return best && { path: best.path, offset: this.through(best.path, best.start, seq) };
+    }) ?? null;
   }
 
   /** A click made now, on the pages shown now, whose caret is placed when the answer is called. */

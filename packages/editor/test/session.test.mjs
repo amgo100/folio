@@ -349,10 +349,10 @@ test("the glyph at a point is one of the line that holds it", async () => {
   const session = new EditorSession(core);
   await session.open("main.fol");
   // Just below the first line, inside the second, though beside its glyph.
-  assert.equal(session.glyphAt(0, 11, 23)().offset, 3);
-  assert.equal(session.glyphAt(0, 20, 15)().offset, 0);
-  assert.equal(session.glyphAt(0, 60, 15), null);
-  assert.equal(session.glyphAt(0, 20, 60), null);
+  assert.equal((await session.glyphAt(0, 11, 23)()).offset, 3);
+  assert.equal((await session.glyphAt(0, 20, 15)()).offset, 0);
+  assert.equal(await session.glyphAt(0, 60, 15)(), null);
+  assert.equal(await session.glyphAt(0, 20, 60)(), null);
 });
 
 test("in a table cell with an empty body, a click anywhere is the body's", () => {

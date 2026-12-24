@@ -461,13 +461,9 @@ export class MathEditing {
     // may have moved since: what was pressed is found where it stands then.
     const pressed = this.session.glyphAt(at.page, at.x, at.y);
     const waited = await this.through();
-    let path = "";
-    let math: MathEditor | null = null;
-    if (waited && pressed) {
-      const place = pressed();
-      path = place.path;
-      math = await this.reading(path, place.offset);
-    }
+    const place = waited ? await pressed() : null;
+    let path = place?.path ?? "";
+    let math = place && await this.reading(path, place.offset);
     const focus = waited && !math ? this.session.focus : null;
     if (focus) {
       // In a gap of the formula: the click's caret has moved with the text.
@@ -476,12 +472,15 @@ export class MathEditing {
         if (offset >= 0) math ??= await this.reading(path, offset);
       }
     }
-    if (!math) {
-      // A display formula has no caret beside it.
+    if (!math || (focus && !this.inside(math.state.formula!, path, at))) {
+      // A display formula has no caret beside it, and goes before an inline
+      // one the caret only happens to stand beside.
       const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
-      if (!found) return;
-      path = found.node.path;
-      math = await this.reading(path, found.node.range.start);
+      const there = found && await this.reading(found.node.path, found.node.range.start);
+      if (found && there && (!math || there.state.formula!.display)) {
+        path = found.node.path;
+        math = there;
+      }
     }
     if (!math) return;
     // Its page may just have come into view, its caret map on its way.

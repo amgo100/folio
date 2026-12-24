@@ -533,3 +533,18 @@ test("a formula double clicked at once is the one pressed, though what is typed 
   await has("the first formula has it all", "$a + b + c + d$");
   await window.waitForFunction(() => window.folioStudio.math.formulaText === "$r s$");
 });
+
+test("a click on the plus of a formula whose handles are shown is a click, not a drag", { skip }, async () => {
+  const { window } = studio;
+  await window.evaluate(async () => {
+    await window.folioStudio.session.select("main.fol", 2, 2);
+    await window.folioStudio.session.settled();
+  });
+  const at = await pointOf("a + b");
+  await window.mouse.move(at.x, at.y);
+  await window.waitForFunction(() => window.folioStudio.editor.handles.marks(0).some((m) => m.handle === "drag" && m.element === "math"));
+  // A formula has a box for each piece a line may break at, whose grip
+  // would stand on the piece before.
+  await window.mouse.click(at.x, at.y);
+  await window.waitForFunction(() => window.folioStudio.session.focus?.offset > 2, null, { timeout: 5_000 });
+});
