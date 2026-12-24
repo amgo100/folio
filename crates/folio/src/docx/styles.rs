@@ -943,10 +943,11 @@ enum Starts {
     /// `break-before: page`: on a new page, in Word a page break before
     /// its first paragraph.
     Page,
-    /// `break-before: page(name)`, `odd-page` or `even-page`: in a new
-    /// section, which starts the page itself, where the master changes or
-    /// on an odd or even page; consecutive blocks of one named master
-    /// share their pages (SPEC §7.1, D-77-2), and so their section.
+    /// `break-before: page(name)`: in a new section, which starts the page
+    /// itself, where the master changes; consecutive blocks of one named
+    /// master share their pages (SPEC §7.1, D-77-2), and so their section.
+    Master,
+    /// `odd-page` or `even-page`: in a new section, on such a page.
     Section,
 }
 
@@ -1034,14 +1035,40 @@ pub(super) struct Flow {
     /// Whether it holds lines of text, exact ones too, not a formula or a
     /// picture alone.
     text: bool,
-    /// For the table of a display that starts a list item, and a display
-    /// whose lines are not Word's to set, how it stands above and below
-    /// another display (D-1981-1).
-    display: Option<(Beside, Beside)>,
+    /// For the table of a display that starts a list item, a display whose
+    /// lines are not Word's to set, and the space of a hidden block that
+    /// starts or ends with one, how that stands above and below another
+    /// display (D-1981-1).
+    display: (Option<Beside>, Option<Beside>),
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
     story: Story,
+}
+
+/// What a paragraph is written in.
+#[derive(Debug, Clone)]
+pub(super) enum Within {
+    /// The body's flow.
+    Body(Box<Flow>),
+    /// A footnote, which is out of it.
+    Note(Option<InNote>),
+}
+
+/// A paragraph of a footnote among those of it.
+#[derive(Debug, Clone)]
+pub(super) struct InNote {
+    /// The note, and the table's cell in it.
+    pub(super) place: (Location, usize),
+    /// The innermost block it is in.
+    pub(super) block: (Location, Option<Name>),
+    /// What its lines hold.
+    pub(super) lines: Lines,
+    /// How it stands above another display, where it is one.
+    pub(super) under: Option<Beside>,
+    /// Half of what a line of its text has beyond it, in twentieths of a
+    /// point.
+    pub(super) half: u32,
 }
 
 /// A cell, and a float or note out of the flow, that paragraphs are in.
@@ -1083,6 +1110,14 @@ pub(super) struct FormulaLine {
     more: (i32, i32),
     /// How it stands above and below another display (D-1981-1).
     in_row: Option<(Beside, Beside)>,
+    /// The height of a line of Word's math font, in twentieths of a point.
+    line: u32,
+    /// How much of what a multiple below single spacing takes off its line it
+    /// goes up by, in hundredths ([`folio_ooxml::omml::lift`]).
+    raised: u32,
+    /// How far up it can go at the top of a table's cell without a cut, in
+    /// twentieths of a point.
+    room: u32,
 }
 
 /// One side of a display that another one stands next to, in twentieths of
@@ -1132,6 +1167,14 @@ const ARRAY_REACH: (f64, f64) = (0.83, 0.0);
 /// first reaches less far (measured, #1973).
 const UNALIGNED_REACH: (f64, f64) = (0.75, 0.0);
 
+/// By how much of what a multiple below single spacing takes off the line of a
+/// display formula of text's height Word sets the formula higher, in
+/// hundredths (measured, #1993). The rest comes off below it.
+const RAISED: u32 = 79;
+
+/// The least multiple of single spacing a formula's line takes, in 240ths.
+const LEAST_MULTIPLE: u32 = 12;
+
 /// How far a display formula reaches.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Reach {
@@ -1140,6 +1183,9 @@ pub(super) struct Reach {
     pub(super) below: Abs,
     /// How much further in Word ([`folio_ooxml::omml::past`]).
     pub(super) past: (f64, f64),
+    /// How it goes up in its line, where not as text does
+    /// ([`folio_ooxml::omml::lift`]).
+    pub(super) lift: Option<(f64, f64)>,
     /// Whether Word sets its lines as one array.
     pub(super) array: bool,
     /// Whether they align.
@@ -1198,13 +1244,45 @@ impl FormulaLine {
             Some(Value::Length(leading)) => twips((*leading).max(Abs::zero())),
             _ => 0,
         };
+        let lift = reach.and_then(|reach| reach.lift);
         Self {
             above,
             leading,
             text: height.at_least(),
             more,
             in_row,
+            line: twips(size * (FORMULA_REACH.0 + FORMULA_REACH.1)),
+            raised: lift.map_or(RAISED, |(share, _)| (share * 100.0).round() as u32),
+            room: lift.map_or(u32::MAX, |(_, room)| (size.to_pt() * room * 20.0) as u32),
         }
+    }
+
+    /// How much further above its baseline than in Folio its first line
+    /// reaches in Word, in twentieths of a point.
+    fn past(self) -> i32 {
+        self.in_row.map_or(0, |(over, _)| over.past)
+    }
+
+    /// How it stands above another display.
+    pub(super) fn under(self) -> Option<Beside> {
+        self.in_row.map(|(_, under)| under)
+    }
+
+    /// The multiple of single spacing that sets it `up` higher, as far as one
+    /// can, and what of the line that takes off comes off below it, in
+    /// twentieths of a point.
+    fn raise(self, up: u32) -> (LineHeight, u32) {
+        if self.raised == 0 || up == 0 {
+            return (LineHeight::Multiple(240), 0);
+        }
+        let line = f64::from(self.line.max(1));
+        let raised = f64::from(self.raised) / 100.0;
+        let off = f64::from(up) / raised;
+        let multiple = (240.0 * (1.0 - off / line)).round();
+        let multiple = (multiple.max(0.0) as u32).max(LEAST_MULTIPLE);
+        let off = line * (1.0 - f64::from(multiple) / 240.0);
+        let below = (off * (1.0 - raised)).round() as u32;
+        (LineHeight::Multiple(multiple), below)
     }
 }
 
@@ -1232,6 +1310,9 @@ pub(super) struct Placed {
     /// How much more room Word leaves below it than Folio, where it is a
     /// formula and no frame of its own holds it.
     pub(super) past: u32,
+    /// How much more room Word leaves above it than Folio that it cannot go
+    /// up by in its line at a cell's top, where it is one.
+    pub(super) over: u32,
 }
 
 /// The frame a paragraph is written in: of its innermost framed block, as
@@ -1528,7 +1609,7 @@ pub(super) fn flow(
                 Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
                     Some(Value::Keyword(name)) => {
                         master = Some(EcoString::from(name.as_str()));
-                        Starts::Section
+                        Starts::Master
                     }
                     _ => Starts::Nothing,
                 },
@@ -1564,7 +1645,7 @@ pub(super) fn flow(
         least: None,
         lines: Lines::Other,
         text: false,
-        display: None,
+        display: (None, None),
         story: (cell, None),
     }
 }
@@ -1586,8 +1667,15 @@ impl Flow {
 
     /// The same for a display as high as in Folio's layout, which stands so
     /// above and below another.
-    pub(super) fn with_display(mut self, (over, under): (InRow, InRow)) -> Self {
-        self.display = Some((Beside::new(over, 0), Beside::new(under, 0)));
+    pub(super) fn with_display(self, (over, under): (InRow, InRow)) -> Self {
+        self.with_hidden((Some(over), Some(under)))
+    }
+
+    /// The same for the space of a hidden block, as high as in Folio's
+    /// layout, with what the displays it starts and ends with take there.
+    pub(super) fn with_hidden(mut self, (over, under): (Option<InRow>, Option<InRow>)) -> Self {
+        let beside = |of: InRow| Beside::new(of, 0);
+        self.display = (over.map(beside), under.map(beside));
         self
     }
 
@@ -1680,11 +1768,12 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         let first = |b: &Around| ends[&b.key].0 == i;
         let last = |b: &Around| ends[&b.key].1 == i;
         let changed = !flow.boxed && master.is_none_or(|m| *m != flow.master);
-        let section = changed
-            || flow
-                .blocks
-                .iter()
-                .any(|b| first(b) && b.starts == Starts::Section);
+        let begins = |starts| {
+            let mut blocks = flow.blocks.iter();
+            blocks.any(|b| first(b) && b.starts == starts)
+        };
+        let anew = changed || begins(Starts::Section);
+        let section = anew || begins(Starts::Master);
         if !flow.boxed {
             master = Some(&flow.master);
         }
@@ -1706,7 +1795,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
                 .skip(breaking)
                 .any(|b| first(b) && b.starts == Starts::Page);
         // In a cell no page starts: Word ignores a break there.
-        starts[i] = flow.cell == 0 && (section || page_break);
+        starts[i] = flow.cell == 0 && (anew || page_break);
         let before = spacing
             .iter()
             .filter(|b| first(b))
@@ -1879,6 +1968,8 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         paragraphs, signatures, &ends, &starts, &edges, &leading, &moved,
     );
     above_formulas(paragraphs, signatures, &neighbours);
+    first_formulas(paragraphs, signatures, &neighbours, &starts);
+    note_formulas(paragraphs, signatures);
     Frames {
         edges,
         held,
@@ -2277,8 +2368,10 @@ fn beside_formulas(
     };
     let block = |at: usize| Some(&paragraphs[at].flow.as_ref()?.blocks.last()?.key);
     let in_row = |at: usize| match lines(at) {
-        Lines::Formula(line) => line.in_row,
-        _ => paragraphs[at].flow.as_ref()?.display,
+        Lines::Formula(line) => line
+            .in_row
+            .map_or((None, None), |(a, b)| (Some(a), Some(b))),
+        _ => (paragraphs[at].flow.as_ref()).map_or((None, None), |flow| flow.display),
     };
     // How much less space each formula has above it than in Folio.
     let mut taken: HashMap<usize, u32> = HashMap::new();
@@ -2287,7 +2380,7 @@ fn beside_formulas(
         let space = after.max(signatures[i].paragraph.space_before.unwrap_or(0));
         // Across a frame's edge the frame takes the text's share.
         let within = frame(before) == frame(i);
-        let row = (in_row(before).zip(in_row(i))).filter(|_| block(before) != block(i));
+        let row = (in_row(before).1.zip(in_row(i).0)).filter(|_| block(before) != block(i));
         let changed = match (lines(before), lines(i)) {
             // The lines of one formula, each a paragraph.
             (Lines::Formula(_), Lines::Formula(line)) if block(before) == block(i) => {
@@ -2298,7 +2391,7 @@ fn beside_formulas(
             }
             // One display after another (D-1981-1).
             _ if row.is_some() => {
-                let Some(((_, under), (over, _))) = row else {
+                let Some((under, over)) = row else {
                     continue;
                 };
                 if !within || framed_between(paragraphs, before, i) {
@@ -2385,6 +2478,165 @@ fn above_formulas(
         if own > after {
             signatures[before].paragraph.space_after = Some(own);
             signatures[i].paragraph.space_before = Some(0);
+        }
+    }
+}
+
+/// Sets the display formulas that nothing stands above, at the start of a
+/// table's cell or of a page that a break starts, or below a table, as high as Folio does
+/// (#1993). Word's line of one reaches further above it than Folio's, which
+/// the space above others makes up for: here its own space before does, and
+/// past that a multiple of single spacing, whose line is lower, as far as a
+/// cell, whose top margin gives the rest ([`Placed::over`]), cuts nothing off
+/// ([`folio_ooxml::omml::lift`]). What either
+/// takes below the formula goes to the space there. Word also sets a formula
+/// lower by twice its space before, but at a page's top, and what follows it
+/// by once, so a formula that keeps one, as below a table, has half of it.
+///
+/// One in a frame, or in a box out of the flow, keeps its place, as the box
+/// is made to fit it.
+fn first_formulas(
+    paragraphs: &[ParagraphUse],
+    signatures: &mut [Signature],
+    neighbours: &[(usize, usize)],
+    starts: &[bool],
+) {
+    let above: HashMap<usize, usize> = neighbours.iter().map(|&(at, i)| (i, at)).collect();
+    let below: HashMap<usize, usize> = neighbours.iter().copied().collect();
+    let first = paragraphs.iter().position(|used| used.flow.is_some());
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(flow) = &used.flow else {
+            continue;
+        };
+        let Lines::Formula(line) = flow.lines else {
+            continue;
+        };
+        if used.table || flow.frame.is_some() || flow.boxed || flow.story.1.is_some() {
+            continue;
+        }
+        let mut own = signatures[i].paragraph.space_before.unwrap_or(0) as i32;
+        // The space below what stands above it, but a table, is part of its
+        // own in Word, and all there is where that is no larger.
+        let over = above.get(&i).filter(|&&at| !paragraphs[at].table);
+        let held = over.map(|&at| signatures[at].paragraph.space_after.unwrap_or(0));
+        if let Some(held) = held {
+            own -= held as i32;
+            if own <= 0 {
+                continue;
+            }
+        }
+        // The shapes behind it are set from all of the space above it.
+        if used.anchors && own > 0 && (!starts[i] || Some(i) == first) {
+            continue;
+        }
+        // Folio drops the space at the top of a page, but the first.
+        let own = if starts[i] && Some(i) != first {
+            0
+        } else {
+            own
+        };
+        // One below a box in a cell of its own is not first either.
+        // Nothing below a table makes up for Word's line either.
+        let leads = match above.get(&i) {
+            _ if starts[i] => true,
+            // [`beside_formulas`] took it off below one that ends with a
+            // display.
+            Some(&at) => {
+                let table = paragraphs[at].flow.as_ref();
+                let row =
+                    table.is_some_and(|flow| flow.frame.is_none() && flow.display.1.is_some());
+                held.is_none() && !(row && !framed_between(paragraphs, at, i))
+            }
+            None => flow.cell != 0 && !follows(paragraphs, i),
+        };
+        let past = line.past() - used.held as i32;
+        let wanted = own - if leads { past } else { 0 };
+        let wanted = match wanted.unsigned_abs() < LEAST_CHANGE {
+            true => 0,
+            false => wanted,
+        };
+        // A cell cuts off what goes up further, but no page's top does.
+        let room = if flow.cell == 0 { u32::MAX } else { line.room };
+        let mut more = 0;
+        let before = match wanted {
+            0.. if starts[i] => wanted,
+            0.. => {
+                more = wanted - wanted / 2;
+                wanted / 2
+            }
+            _ => {
+                let (multiple, below) = line.raise(wanted.unsigned_abs().min(room));
+                signatures[i].paragraph.line = Some(multiple);
+                more = below as i32;
+                0
+            }
+        };
+        let before = before.unsigned_abs() + held.unwrap_or(0);
+        signatures[i].paragraph.space_before = Some(before);
+        if more > 0 {
+            let next = below.get(&i).filter(|&&at| !paragraphs[at].table);
+            let next = next.and_then(|&at| signatures[at].paragraph.space_before);
+            let after = &mut signatures[i].paragraph.space_after;
+            *after = Some(after.unwrap_or(0).max(next.unwrap_or(0)) + more.unsigned_abs());
+        }
+    }
+}
+
+/// Whether anything of its story stands before paragraph `i`.
+fn follows(paragraphs: &[ParagraphUse], i: usize) -> bool {
+    let story = |used: &ParagraphUse| used.flow.as_ref().map(|f| f.story);
+    let own = story(&paragraphs[i]);
+    paragraphs[..i].iter().rev().any(|used| story(used) == own)
+}
+
+/// Sets the space above the display formulas of footnotes as Folio does
+/// (#1993), whose text Word sets with all that its lines have beyond it above
+/// it: between a text and a formula, half of that; between two displays, and
+/// the lines of one, what Folio has. What Word's line reaches further than
+/// Folio's comes off it, and past that the formula goes up in its line.
+fn note_formulas(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
+    // What each note, and each cell in one, ends with so far.
+    let mut ended: HashMap<(Location, usize), usize> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(own) = &used.noted else {
+            // A space or a line of an answer, in some note.
+            if used.flow.is_none() {
+                ended.clear();
+            }
+            continue;
+        };
+        let before = ended.insert(own.place, i);
+        let (Some(before), Lines::Formula(line)) = (before, own.lines) else {
+            continue;
+        };
+        let Some(above) = &paragraphs[before].noted else {
+            continue;
+        };
+        let space = match above.lines {
+            Lines::Text(_) => above.half as i32 - line.past(),
+            Lines::Formula(_) if above.block == own.block => {
+                line.leading as i32 - line.above as i32
+            }
+            Lines::Formula(_) | Lines::Other => match above.under.zip(line.in_row) {
+                Some((under, (over, _))) => {
+                    under.apart(over, 0, true) as i32 - under.past - over.past
+                }
+                // Below a picture, it keeps the text's line.
+                None => {
+                    signatures[i].paragraph.line = Some(line.text);
+                    continue;
+                }
+            },
+        };
+        // On the paragraph above, as in the body.
+        let after = &mut signatures[before].paragraph.space_after;
+        *after = Some(after.unwrap_or(0) + space.max(0).unsigned_abs());
+        // Only the first line's kind is known, and what the others lack is
+        // no more than a leading near none.
+        if space <= -(LEAST_CHANGE as i32) && above.block != own.block {
+            let (multiple, below) = line.raise(space.unsigned_abs());
+            signatures[i].paragraph.line = Some(multiple);
+            signatures[i].paragraph.space_after = Some(below);
         }
     }
 }
@@ -3007,6 +3259,8 @@ struct ParagraphUse {
     /// For a paragraph of the body, the blocks around it, which give its
     /// signature its paragraph formatting.
     flow: Option<Flow>,
+    /// For a paragraph of a footnote, its place in it.
+    noted: Option<InNote>,
     /// Whether its lines are of an exact height, as a ruled line's and a
     /// kept space's are: its signature is its source's main one with only
     /// the spaces and page break its place gives, without keeps, and it
@@ -3025,6 +3279,13 @@ struct ParagraphUse {
     /// paragraph of a cell beside one with less room above its text, in
     /// twentieths of a point (D-1780-1).
     lowered: u32,
+    /// How much of the room Word leaves above it, as a formula that starts a
+    /// cell, the cell's top margin makes up for, in twentieths of a point
+    /// (D-1993-1).
+    held: u32,
+    /// Whether an element's box or backdrop that shapes draw is anchored at
+    /// it, by its space before ([`super::backdrop::settle`]).
+    anchors: bool,
     /// Whether its first line and its last hold a formula or a picture that
     /// makes them higher than its text does, where one of its lines does.
     high: Option<(bool, bool)>,
@@ -3162,6 +3423,35 @@ impl Styles {
         self.note(source, signature, mask, ancestor, Some(flow))
     }
 
+    /// Notes a paragraph of the text stage, written in what `within` says,
+    /// and returns the provisional id its draft takes.
+    pub(super) fn written(
+        &mut self,
+        source: StyleSource,
+        signature: Signature,
+        mask: Mask,
+        ancestor: Option<StyleSource>,
+        within: Within,
+    ) -> String {
+        match within {
+            Within::Body(flow) => self.body_paragraph(source, signature, mask, ancestor, *flow),
+            Within::Note(noted) => {
+                let id = self.paragraph(source, signature, mask, ancestor);
+                if let Some(last) = self.paragraphs.last_mut() {
+                    last.noted = noted;
+                }
+                id
+            }
+        }
+    }
+
+    /// Whether the last paragraph noted is one of the footnote, and of the
+    /// cell in it, at `place`.
+    pub(super) fn goes_on(&self, place: (Location, usize)) -> bool {
+        let last = self.paragraphs.last().and_then(|used| used.noted.as_ref());
+        last.is_some_and(|last| last.place == place)
+    }
+
     fn note(
         &mut self,
         source: StyleSource,
@@ -3177,10 +3467,13 @@ impl Styles {
             mask,
             ancestor,
             flow,
+            noted: None,
             exact: false,
             table: false,
             numbered: None,
             lowered: 0,
+            held: 0,
+            anchors: false,
             high: None,
             shared: false,
         });
@@ -3200,6 +3493,13 @@ impl Styles {
             past: match flow.lines {
                 Lines::Formula(line) if plain && line.more.1 >= LEAST_CHANGE as i32 => {
                     line.more.1.unsigned_abs()
+                }
+                _ => 0,
+            },
+            over: match flow.lines {
+                Lines::Formula(line) if plain => {
+                    let past = line.past().max(0).unsigned_abs();
+                    past.saturating_sub(line.room)
                 }
                 _ => 0,
             },
@@ -3232,6 +3532,22 @@ impl Styles {
     pub(super) fn lower(&mut self, id: &str, by: u32) {
         if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
             used.lowered = by;
+        }
+    }
+
+    /// Notes that the top margin of its cell makes up for `by` of the room
+    /// Word leaves above the formula noted under `id`.
+    pub(super) fn hold(&mut self, id: &str, by: u32) {
+        if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
+            used.held = by;
+        }
+    }
+
+    /// Notes that shapes behind an element are anchored at the paragraph
+    /// noted under `id`.
+    pub(super) fn anchor(&mut self, id: &str) {
+        if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
+            used.anchors = true;
         }
     }
 
@@ -3393,9 +3709,13 @@ impl Styles {
                 false => &signatures,
             };
             // Nor is a display formula's, whose lines are lower than text's.
-            let formula = |i: usize| match self.paragraphs[i].flow.as_ref()?.lines {
-                Lines::Formula(line) => Some(line.text),
-                _ => None,
+            let formula = |i: usize| {
+                let used = &self.paragraphs[i];
+                let flow = used.flow.as_ref().map(|flow| flow.lines);
+                match flow.or_else(|| used.noted.as_ref().map(|own| own.lines))? {
+                    Lines::Formula(line) => Some(line.text),
+                    _ => None,
+                }
             };
             let voting =
                 |breaks: bool, framed: bool, (shifted, behind): (bool, bool), formulas: bool| {

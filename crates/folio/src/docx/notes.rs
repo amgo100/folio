@@ -211,7 +211,7 @@ pub(super) fn is_margin_note(block: &TextBlock) -> bool {
     block.margin
 }
 
-fn is_footnote(block: &TextBlock) -> bool {
+pub(super) fn is_footnote(block: &TextBlock) -> bool {
     block.element.namespace.is_none() && block.element.name.as_str() == "footnote"
 }
 

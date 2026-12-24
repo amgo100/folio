@@ -1197,6 +1197,16 @@ pub(super) struct Raised {
     page_top: bool,
 }
 
+/// Tells the styles which paragraphs start an element with a backdrop, whose
+/// first slice is anchored there.
+pub(super) fn anchors(cx: &mut Cx<'_>, drafts: &[Draft]) {
+    for decorated in &cx.backdrops {
+        if let Some(draft) = drafts.get(decorated.drafts.start) {
+            cx.styles.anchor(&draft.style);
+        }
+    }
+}
+
 /// Moves the backdrops anchored at paragraphs of `body` to where Word sets
 /// those paragraphs. Word measures from above the space before a paragraph
 /// and above its frame, but below the space after the one before it, of
