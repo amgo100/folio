@@ -111,6 +111,8 @@ export class DrawingEditing {
   private dragging = false;
   /** Drags and nudges not yet written: the drawing is read again only by them meanwhile. */
   private busy = 0;
+  /** The edits counted in `busy` that are being written. */
+  private readonly works = new Set<Promise<unknown>>();
   /** The events of the graphic editor's edits, which it follows itself. */
   private readonly made = new WeakSet<object>();
   /** How many of the next text events are a linked change of the graphic editor's own, which it follows itself. */
@@ -190,7 +192,21 @@ export class DrawingEditing {
   private track(work: Promise<unknown>): void {
     const graphic = this.graphic;
     this.busy += 1;
-    void work.catch(this.onError).finally(() => { if (this.graphic === graphic) this.busy -= 1; });
+    const done = work.catch(this.onError).finally(() => {
+      if (this.graphic === graphic) this.busy -= 1;
+      this.works.delete(done);
+    });
+    this.works.add(done);
+  }
+
+  /** Whether edits of the open drawing still wait to be written; a drag under way writes nothing before it ends. */
+  get writing(): boolean {
+    return this.works.size > 0;
+  }
+
+  /** Resolves once every edit made so far is written. */
+  async drained(): Promise<void> {
+    while (this.works.size > 0) await Promise.all(this.works);
   }
 
   /** Shows the drawing tools above the pages, the open drawing's tool pressed; takes them away where none is open. */
@@ -460,8 +476,8 @@ export class DrawingEditing {
     e.stopImmediatePropagation();
     this.dragging = false;
     const at = this.at(e) ?? this.beside(e);
-    void graphic.pointerUp(at ? { x: at.x, y: at.y } : undefined).catch(this.onError)
-      .finally(() => { if (this.graphic === graphic) this.busy -= 1; });
+    this.busy -= 1;
+    this.track(graphic.pointerUp(at ? { x: at.x, y: at.y } : undefined));
   }
 
   /** The point of the drawing's page under a pointer that left it while dragging. */
@@ -514,9 +530,7 @@ export class DrawingEditing {
     e.stopImmediatePropagation();
     e.preventDefault();
     const n = e.shiftKey ? 10 : 1;
-    this.busy += 1;
-    void graphic.nudge(step[0] * n, step[1] * n).catch(this.onError)
-      .finally(() => { if (this.graphic === graphic) this.busy -= 1; });
+    this.track(graphic.nudge(step[0] * n, step[1] * n));
   }
 }
 

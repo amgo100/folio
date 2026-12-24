@@ -104,6 +104,17 @@ and writes a reference to the one chosen at the caret: `@label` where
 markup reads it so, else `#ref(<label>)`, or its page with
 `#ref(<label>, form: "page")`.
 
+Nothing typed is lost without a question (#2033, SPEC §12.4). The core saves
+the buffers a second after the last edit (`StudioCore.autosave`), never over
+a file that changed on disk. Before the last window closes, Studio quits or
+another project opens, the main process (`Studio.leave`) has each window hand
+over what it still holds (`StudioWindow.flush`) and the core save its buffers
+(`StudioCore.saveAll`), and asks only where a file changed on disk or could
+not be written, or where no answer comes in time (five seconds for a window, ten for the core). A crash loses
+what was typed since the last save, normally the last second or so.
+`FOLIO_STUDIO_AUTOSAVE=off` turns the autosave off, for tests of what is not
+saved yet.
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,
@@ -132,7 +143,8 @@ Three processes:
   edit without the page (#147).
 - **Renderer** (`src/renderer/`): an `EditorSession` on the core, drawn and
   typed into by `<folio-editor>`, and `Panels` on the same session with
-  their web components. Save (Ctrl+S) saves every modified buffer; undo and
+  their web components. Save (Ctrl+S) saves every modified buffer, as the core
+  does by itself a second after the last edit; undo and
   redo in the Edit menu are the session's. It runs sandboxed, without Node.
   After each full layout it asks the core for the build's misspelled
   words (`Project.spelling`) and each page's squiggles (`Pages.overlay`),
@@ -227,7 +239,8 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
   (`editing.test.mjs`); text composed through an input method, as the
   DevTools protocol drives one, Polish by dead keys and Chinese by pinyin
   with a candidate chosen, a cancelled composition and an undo of a
-  committed one (`ime.test.mjs`); and ARIA snapshots of the toolbar, the
+  committed one (`ime.test.mjs`); each way out of a session with text not
+  saved, and the questions Studio asks (`unsaved.test.mjs`); and ARIA snapshots of the toolbar, the
   page view and the panels with the caret in a question, compared with
   `e2e/snapshots/*.yml` (`a11y.test.mjs`; `FOLIO_BLESS=1` writes them
   again). Each file starts Studio on a copy of the acceptance exam.

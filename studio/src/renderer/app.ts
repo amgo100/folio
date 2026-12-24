@@ -16,6 +16,7 @@
 import { Connection } from "@folio/client";
 import {
   type BlockDrop, byteLength, type Chosen, type NoteCaret, type NoteRect, type TableColumns, type FloatTarget, type StyleChange as FloatChange, type CaretData, type CaretPages, type CaretRequest, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+  sliceBytes,
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
@@ -42,7 +43,7 @@ import type { BufferChange, Changes, DeclarableComponent, EditEvent, ProjectInfo
 import type { Exported, ExportPlan } from "../core/studio-core.ts";
 import { ExportDialog } from "./export.ts";
 import { pageInView, Views } from "./views.ts";
-import { ComparePane, receive } from "./compare.ts";
+import { ComparePane, followComposition, receive } from "./compare.ts";
 import { Frame, type FrameChange } from "./frame.ts";
 import { type Outline, OutlineView } from "./outline.ts";
 import { FilesView } from "./files.ts";
@@ -81,6 +82,8 @@ interface Bridge {
   status(): Promise<{ root: string | null; problem: string | null }>;
   onCommand(listener: (command: string) => void): void;
   onProblem(listener: (problem: string) => void): void;
+  /** Asks the window for what it still holds before it closes or another project opens (#2033). */
+  onFlush(listener: (core: boolean) => Promise<string[]>): void;
   /** Presents a variant's slides (#154), from a slide and step where given (#1571). */
   present(variant: string | null, start?: { slide: number; step: number } | null): void;
   /** Asks for an image or a data file to bring into the project (#160). */
@@ -116,6 +119,18 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   /** The changes this window did not make, once the project is past `since`. */
   changes(since: number, epoch: number): Promise<Changes> { return this.call("changes", since, epoch); }
   save(path: string): Promise<EditEvent["state"]> { return this.call("save", path); }
+  /** Tells the core whether an input method's composition is open: nothing is saved by itself meanwhile (#2033). */
+  composing(open: boolean): Promise<void> { return this.call("composing", open); }
+  /** What composes in this window: a session, or the document's own fields. */
+  private readonly composers = new Set<object>();
+  /** `who` opened a composition, or ended it; the core hears of the first and of the last. */
+  composes(who: object, open: boolean): void {
+    const before = this.composers.size > 0;
+    if (open) this.composers.add(who);
+    else this.composers.delete(who);
+    const now = this.composers.size > 0;
+    if (now !== before) void this.composing(now).catch(() => {});
+  }
 
   // @folio/editor's core.
   /** The project's revision when a buffer was last opened: its text holds every change before. */
@@ -366,6 +381,8 @@ export class StudioWindow {
   zoom = 1;
   /** The paths with buffers open in the session. */
   private readonly paths = new Set<string>();
+  /** The paths the core said are not on disk after a save, or in conflict: a session may take them for saved, or not have them open. */
+  private readonly unwritten = new Set<string>();
   /** Each path's buffer revision when it was last saved. */
   private readonly saved = new Map<string, number>();
   private revision = 0;
@@ -411,6 +428,12 @@ export class StudioWindow {
       status: (text) => this.status(text),
       storage: window.localStorage,
     }, this.frame);
+    // An input method composing in the source pane, as `followComposition`
+    // tells of the pages. A field taken away while it composes may not say
+    // that it ended: the next plain key does.
+    document.addEventListener("compositionstart", () => this.client.composes(this, true), true);
+    document.addEventListener("compositionend", () => this.client.composes(this, false), true);
+    document.addEventListener("keydown", (e) => { if (!e.isComposing) this.client.composes(this, false); }, true);
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
     this.views = new Views({
@@ -568,6 +591,7 @@ export class StudioWindow {
     if (info.epoch !== this.loaded) {
       // Another project: what this window edited was the last one's.
       this.paths.clear();
+      this.unwritten.clear();
       this.saved.clear();
       this.touches.clear();
       this.exporter.reset();
@@ -630,8 +654,13 @@ export class StudioWindow {
     const panels = new Panels(session, this.client, this.client.build, { lang: navigator.language || "en" });
     this.session = session;
     this.panels = panels;
+    this.stops.push(followComposition(session, this.client));
     this.stops.push(session.subscribe((change) => {
-      if (change.event) this.paths.add(change.event.path);
+      if (change.event) {
+        this.paths.add(change.event.path);
+        // The state an edit answers with says whether the text is on disk.
+        if (change.kind === "text") this.unwritten.delete(change.event.path);
+      }
       if (change.kind === "text" || change.kind === "layout") this.showState();
       if (change.kind === "layout") {
         this.fit();
@@ -1028,6 +1057,15 @@ export class StudioWindow {
     const session = this.session;
     if (!session) return;
     let news: string | null = null;
+    // A save that did not reach the disk, or a file changed there meanwhile.
+    if (change.kind === "unsaved" || change.kind === "conflict") {
+      this.saved.delete(change.path);
+      this.unwritten.add(change.path);
+    } else if (change.kind === "saved" || change.kind === "reload" || change.kind === "removed"
+      || (change.kind === "edit" && change.event?.state.modified === false)) {
+      // An edit undone in another window too, of a file not open here.
+      this.unwritten.delete(change.path);
+    }
     if (change.kind === "saved" && change.event) {
       this.saved.set(change.path, change.event.state.revision);
     } else if (change.event && (change.kind === "edit" || change.kind === "reload")) {
@@ -1047,7 +1085,9 @@ export class StudioWindow {
       if (!this.moving.delete(change.path)) news = `${change.path} was removed from disk.`;
     }
     // Said after the document's state, which takes the same place.
-    this.showState();
+    // A save, which comes by itself too, leaves the last message to be read,
+    // as one that failed leaves the main process's reason.
+    this.showState(change.kind === "saved" || change.kind === "unsaved");
     if (news !== null) this.status(news);
     if (change.kind === "conflict") this.conflict = change.path;
   }
@@ -1080,7 +1120,8 @@ export class StudioWindow {
   modified(): string[] {
     const session = this.session;
     if (!session) return [];
-    return [...this.paths].filter((path) => {
+    return [...new Set([...this.paths, ...this.unwritten])].filter((path) => {
+      if (this.unwritten.has(path)) return true;
       const state = session.state(path);
       return state !== null && state.modified && this.saved.get(path) !== state.revision;
     });
@@ -1097,6 +1138,7 @@ export class StudioWindow {
       try {
         const state = await this.client.save(path);
         this.saved.set(path, state.revision);
+        this.unwritten.delete(path);
       } catch (e) {
         failed.push(`${path} (${e instanceof Error ? e.message : String(e)})`);
       }
@@ -1104,6 +1146,46 @@ export class StudioWindow {
     this.showState();
     if (failed.length > 0) this.status(`Not saved: ${failed.join("; ")}`);
     else this.status(paths.length === 0 ? "Nothing to save." : `Saved ${paths.join(", ")}.`);
+  }
+
+  /** Whether the window holds edits the core has not taken: calls waiting, a composition, a field being typed in. */
+  get holding(): boolean {
+    const sessions = [this.session, this.compare?.session];
+    return sessions.some((s) => s && (s.busy || s.composition !== null)) || typedField() !== null
+      || (this.math?.busy ?? false) || (this.drawing?.writing ?? false);
+  }
+
+  /**
+   * Hands the core every edit the window still holds (#2033): the field
+   * being typed in is left, which writes it, a composition is committed as
+   * it stands, and the calls waiting are made. The files the window shows
+   * as unsaved then; at once where the core has stopped.
+   */
+  async flush(core = true): Promise<string[]> {
+    if (!core) {
+      // An edit made since it stopped waits for an answer that never comes.
+      const waiting = [this.session, this.compare?.session].some((s) => s?.busy)
+        ? [element("source-path").textContent || this.info?.entry, this.session?.focus?.path].filter((p) => !!p) as string[] : [];
+      return [...new Set([...this.modified(), ...waiting])];
+    }
+    typedField()?.blur();
+    const sessions = [this.session, this.compare?.session].filter((s) => !!s);
+    for (const session of sessions) {
+      // Its keys that still wait may open it, change it or end it.
+      await session.drained();
+      const comp = session.composition;
+      if (comp) await session.compositionCommit(sliceBytes(session.text(comp.path) ?? "", comp.start, comp.end));
+    }
+    // A field's change may ask the core for its edit before it makes it:
+    // what the core was asked before is answered before `info`.
+    for (let turn = 0; turn < 3; turn++) {
+      // A formula's and a drawing's edits wait in queues of their own.
+      await this.math?.drained();
+      await this.drawing?.drained();
+      await this.client.info();
+      for (const session of sessions) await session.drained();
+    }
+    return this.modified();
   }
 
   /** Runs a menu command. */
@@ -1799,7 +1881,8 @@ export class StudioWindow {
     this.frame.setBadge("dock", "problems", total === 0 ? null : String(total));
   }
 
-  private showState(): void {
+  /** Shows the document's state; with `keep`, a message in the status bar stays. */
+  private showState(keep = false): void {
     const modified = this.modified();
     (element("save") as HTMLButtonElement).disabled = this.session === null;
     const name = this.info?.name ?? "";
@@ -1812,11 +1895,16 @@ export class StudioWindow {
     const pages = this.session?.view().lists.length ?? 0;
     // A conflict stays in view until its edits are saved or undone, here or
     // in another window.
-    if (this.conflict !== null && !modified.includes(this.conflict)) this.conflict = null;
+    const ended = this.conflict !== null && !modified.includes(this.conflict);
+    if (ended) this.conflict = null;
     if (!this.session?.laidOut || this.conflict !== null) return;
+    if (keep && !ended && element("status").textContent !== this.shownState) return;
     // The document's state, not a message: `statusLater` does not count it.
-    element("status").textContent = `${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`;
+    element("status").textContent = this.shownState = `${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`;
   }
+
+  /** The document's state as the status bar showed it last. */
+  private shownState = "";
 
   /** Counts messages, each finished step's from when it finished. */
   private messages = 0;
@@ -1927,6 +2015,13 @@ export class StudioWindow {
   }
 }
 
+/** The text field being typed in, through the shadow roots, where it is not a dialog's or an editor's. */
+function typedField(): HTMLInputElement | HTMLTextAreaElement | null {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  return active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
+}
+
 /** The New Project dialog, which works before the core answers. */
 let newProject: NewProjectDialog | null = null;
 
@@ -2019,6 +2114,25 @@ async function main(): Promise<void> {
   });
   element<HTMLSelectElement>("compare").addEventListener("change", (e) =>
     void studio.compareWith((e.target as HTMLSelectElement).value || null));
+  window.studio.onFlush((core) => studio.flush(core));
+  // A page loaded again leaves its buffers with the core, but not what it
+  // has not handed over: that goes first (#2033).
+  // A link leads nowhere here (`guardContents`), and is no reload.
+  let reloading = false;
+  let leading = false;
+  (window as unknown as { navigation?: EventTarget }).navigation?.addEventListener("navigate", (e) => {
+    leading = (e as Event & { navigationType: string }).navigationType !== "reload";
+    setTimeout(() => { leading = false; }, 1000);
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (reloading || leading || !studio.holding) return;
+    e.preventDefault();
+    const again = () => {
+      reloading = true;
+      window.location.reload();
+    };
+    void Promise.race([studio.flush(), new Promise((r) => setTimeout(r, 5000))]).then(again, again);
+  });
   await studio.run();
 }
 

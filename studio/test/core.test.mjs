@@ -113,7 +113,9 @@ class FakeProject {
 class FakeEditor {
   static buffers = new Map();
   static changed = null;
-  constructor() { FakeEditor.buffers = new Map(); this.revisions = new Map(); this.saved = new Map(); }
+  constructor() { FakeEditor.buffers = new Map(); this.revisions = new Map(); this.saved = new Map();
+    // What the store held when each buffer was opened, saved or reloaded.
+    this.held = new Map(); }
   state(path) {
     const revision = this.revisions.get(path) ?? 0;
     return { revision, modified: revision !== (this.saved.get(path) ?? 0), undoLabel: null, redoLabel: null };
@@ -123,6 +125,7 @@ class FakeEditor {
       const b = project.store.read(path);
       if (!b) throw new Error(`no source ${path}`);
       FakeEditor.buffers.set(path, decode(b));
+      this.held.set(path, decode(b));
     }
     return this.state(path);
   }
@@ -156,6 +159,7 @@ class FakeEditor {
   save(project, store, path) {
     store.write(path, bytes(FakeEditor.buffers.get(path)));
     this.saved.set(path, this.revisions.get(path) ?? 0);
+    this.held.set(path, FakeEditor.buffers.get(path));
     return this.state(path);
   }
   storeChanged(project, store, changed) {
@@ -167,12 +171,15 @@ class FakeEditor {
       if (!b && !this.state(path).modified) {
         FakeEditor.buffers.delete(path);
         buffers.push({ path, change: "removed", event: null });
+      } else if (b && decode(b) === this.held.get(path)) {
+        buffers.push({ path, change: "unchanged", event: null });
       } else if (this.state(path).modified) {
         buffers.push({ path, change: "conflict", event: { path, changes: [], state: this.state(path) } });
       } else {
         const text = decode(b);
         const before = FakeEditor.buffers.get(path);
         FakeEditor.buffers.set(path, text);
+        this.held.set(path, text);
         this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
         this.saved.set(path, this.revisions.get(path));
         const changes = [[{ start: 0, end: new TextEncoder().encode(before).length, text }]];
@@ -360,7 +367,7 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "addFile", "addNote", "blockAt", "builds", "canShowHidden", "carets", "changes", "check", "commentAreas", "commentEdits", "comments", "complete", "contributions",
+    "addFile", "addNote", "blockAt", "builds", "canShowHidden", "carets", "changes", "check", "commentAreas", "commentEdits", "comments", "complete", "composing", "contributions",
     "deckManifest", "deckSteps", "definition", "definitionEdit", "definitions", "deleteFile", "docxOutline",
     "dropBlock", "editSettings", "elementStyle", "exportBuilds", "exportPlan", "filePaths", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
@@ -1040,4 +1047,152 @@ test("a new file goes into the project's folder of that name, whatever its case 
   const a = windowApi(core, 1);
   assert.equal(await a.newFile("Chapters/one.fol", ""), "chapters/one.fol");
   assert.equal(await a.renameFile("chapters/two.fol", "CHAPTERS/two.fol"), "chapters/two.fol", "nothing to move");
+});
+
+// ---- Autosave, and saving before the session ends (#2033) ----
+
+/** A core that saves by itself after 20 ms, whose writes reach `disk` as the main process makes them. */
+function autosaving() {
+  const sent = [];
+  const disk = new Map([["folio.toml", "[project]\n"], ["main.fol", "one\n"], ["b.fol", "two\n"]]);
+  const failing = new Map();
+  const core = new StudioCore(addon, (m) => {
+    sent.push(m);
+    if (m.type !== "write") return;
+    queueMicrotask(() => {
+      const held = disk.get(m.path);
+      const over = m.over === undefined ? undefined : m.over === null ? undefined : decode(m.over);
+      if (failing.has(m.path)) core.wrote(m.path, m.id, failing.get(m.path));
+      else if (m.over !== undefined && held !== over) core.wrote(m.path, m.id, "changed on disk", true);
+      else {
+        disk.set(m.path, decode(m.bytes));
+        core.wrote(m.path, m.id);
+      }
+    });
+  }, 20);
+  assert.equal(core.open("paper", [...disk].map(([path, text]) => ({ path, bytes: bytes(text) }))), null);
+  const a = windowApi(core, 1);
+  const type = (text, path = "main.fol") => {
+    a.open(path);
+    return a.transact(path, "Typing", [{ op: "insertText", at: 0, text }], 1);
+  };
+  return { core, a, disk, failing, type, writes: () => sent.filter((m) => m.type === "write").length };
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("files are saved by themselves once typing stops, and windows hear of it", async () => {
+  const { a, disk, type, writes } = autosaving();
+  const since = a.info().revision;
+  for (const letter of "abc") {
+    type(letter);
+    await pause(5);
+  }
+  assert.equal(writes(), 0, "not while typing goes on");
+  await pause(80);
+  assert.equal(disk.get("main.fol"), "cbaone\n");
+  assert.equal(writes(), 1);
+  assert.equal(a.open("main.fol").state.modified, false);
+  assert.deepEqual((await a.changes(since, 1)).changes.map((c) => c.kind), ["saved"]);
+});
+
+test("nothing is saved by itself while an input method composes, in a window that is still there", async () => {
+  const { core, a, disk, type } = autosaving();
+  a.composing(true);
+  type("ni");
+  await pause(80);
+  assert.equal(disk.get("main.fol"), "one\n");
+  a.composing(false);
+  await pause(80);
+  assert.equal(disk.get("main.fol"), "nione\n");
+  a.composing(true);
+  type("ha");
+  core.left(1);
+  await pause(80);
+  assert.equal(disk.get("main.fol"), "hanione\n");
+});
+
+test("a file changed on disk is never saved over by itself, told by the watcher or not", async () => {
+  for (const told of [true, false]) {
+    const { core, a, disk, type } = autosaving();
+    type("mine ");
+    type("too ", "b.fol");
+    disk.set("main.fol", "theirs\n");
+    if (told) core.changed([{ path: "main.fol", bytes: bytes("theirs\n") }]);
+    await pause(80);
+    assert.equal(disk.get("main.fol"), "theirs\n");
+    assert.equal(disk.get("b.fol"), "too two\n", "the others are saved");
+    assert.deepEqual(a.open("main.fol"), { ...a.open("main.fol"), text: "mine one\n" });
+    assert.equal(a.open("main.fol").state.modified, true);
+    // The watcher tells of it late: the text here still stays.
+    core.changed([{ path: "main.fol", bytes: bytes("theirs\n") }]);
+    core.changed([{ path: "main.fol", bytes: bytes("theirs again\n") }]);
+    assert.equal(a.open("main.fol").text, "mine one\n");
+    // Before the session ends it is asked about, and saved where the answer says so.
+    assert.deepEqual((await core.saveAll([])).map((u) => [u.path, u.reason]), [["main.fol", "changed"]]);
+    assert.equal(disk.get("main.fol"), "theirs\n");
+    assert.deepEqual(await core.saveAll(["main.fol"]), []);
+    assert.equal(disk.get("main.fol"), "mine one\n");
+    assert.equal(a.open("main.fol").state.modified, false);
+  }
+});
+
+test("a file that could not be written is unsaved again, and is saved once it can be", async () => {
+  const { core, a, disk, failing, type } = autosaving();
+  failing.set("main.fol", "no space left");
+  type("mine ");
+  const since = a.info().revision;
+  await pause(80);
+  assert.equal(a.open("main.fol").state.modified, true);
+  assert.deepEqual((await a.changes(since, 1)).changes.map((c) => c.kind), ["saved", "unsaved"]);
+  assert.deepEqual(await core.saveAll([]), [{ path: "main.fol", reason: "failed", message: "no space left" }]);
+  // What the disk still holds is no reason to give the text up.
+  core.changed([{ path: "main.fol", bytes: bytes("one\n") }]);
+  assert.equal(a.open("main.fol").text, "mine one\n");
+  failing.clear();
+  assert.deepEqual(await core.saveAll([]), []);
+  assert.equal(disk.get("main.fol"), "mine one\n");
+});
+
+test("a file the question did not name is not saved over, though it changes meanwhile", async () => {
+  const { core, a, disk, type } = autosaving();
+  a.composing(true);
+  type("mine ");
+  type("too ", "b.fol");
+  disk.set("main.fol", "theirs\n");
+  assert.deepEqual((await core.saveAll([])).map((u) => u.path), ["main.fol"]);
+  type("again ", "b.fol");
+  disk.set("b.fol", "theirs too\n");
+  assert.deepEqual((await core.saveAll(["main.fol"])).map((u) => [u.path, u.reason]), [["b.fol", "changed"]]);
+  assert.equal(disk.get("main.fol"), "mine one\n");
+  assert.equal(disk.get("b.fol"), "theirs too\n");
+});
+
+test("a failed write does not put off the save of another file, and a conflict undone on disk is saved", async () => {
+  const { core, disk, failing, type } = autosaving();
+  failing.set("main.fol", "no space left");
+  type("mine ");
+  core.save("main.fol");
+  type("too ", "b.fol");
+  await pause(80);
+  assert.equal(disk.get("b.fol"), "too two\n");
+  // No more tries.
+  assert.deepEqual((await core.saveAll([])).map((u) => u.path), ["main.fol"]);
+  core.open("other", []);
+  const other = autosaving();
+  other.type("mine ");
+  other.core.changed([{ path: "main.fol", bytes: bytes("theirs\n") }]);
+  await pause(80);
+  assert.equal(other.disk.get("main.fol"), "one\n");
+  other.core.changed([{ path: "main.fol", bytes: bytes("one\n") }]);
+  await pause(80);
+  assert.equal(other.disk.get("main.fol"), "mine one\n");
+});
+
+test("a project opened drops what was not saved of the one before, and its autosave", async () => {
+  const { core, type, writes } = autosaving();
+  type("mine ");
+  core.open("other", [{ path: "folio.toml", bytes: bytes("") }, { path: "main.fol", bytes: bytes("x") }]);
+  await pause(80);
+  assert.equal(writes(), 0);
+  assert.deepEqual(await core.saveAll([]), []);
 });

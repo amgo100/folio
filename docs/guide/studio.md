@@ -39,9 +39,11 @@ cannot be typed over. *Source* at the foot of the window shows the file
 itself, for whatever the pages cannot change, and *Problems* lists what is
 wrong and where. *Ctrl+Shift+P* finds any command by its name.
 
-**Save with *Ctrl+S*, and before you close the window.** Studio does not
-save by itself, and closing it does not ask about unsaved changes. The
-bottom of the window says *Unsaved changes* while there are any.
+**Studio saves by itself**, one second after you stop typing, and before
+you close the window, quit or open another project; undo still works
+afterwards. *Ctrl+S* saves at once. The bottom of the window says *Unsaved
+changes* while there are any. Studio asks before it closes only where it
+could not save, or where another program changed a file you were editing.
 
 ## Make the PDFs
 

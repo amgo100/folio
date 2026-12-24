@@ -50,6 +50,7 @@ export class MathEditing {
   private shown: number | null = null;
   /** Keys are given to the editor one after another. */
   private queue: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
   /** Counts edits made elsewhere: a key that waited across one is dropped, its offsets out of date. */
   private foreign = 0;
   /** The events of the maths editor's own edits, which it follows itself. */
@@ -242,7 +243,21 @@ export class MathEditing {
   }
 
   private run(task: () => Promise<unknown>): void {
-    this.queue = this.queue.then(task).catch(this.onError);
+    this.waiting += 1;
+    this.queue = this.queue.then(task).catch(this.onError).finally(() => { this.waiting -= 1; });
+  }
+
+  /** Whether edits of the open formula still wait to be written. */
+  get busy(): boolean {
+    return this.waiting > 0 || this.sourceBar.busy;
+  }
+
+  /** Resolves once every edit made so far is written. */
+  async drained(): Promise<void> {
+    while (this.busy) {
+      await this.sourceBar.drained();
+      await this.queue;
+    }
   }
 
   /** Reads the formula again after an edit made elsewhere, from where its caret stood. */
