@@ -12,7 +12,7 @@ import { addonMathCore, MathEditor } from "../src/index.ts";
 
 const [addonPath] = process.argv.slice(2);
 const { Project, Editor } = createRequire(import.meta.url)(addonPath);
-const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.1"\n', null);
+const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.1.0-alpha.3"\n', null);
 const original = "The speed is  here.\n";
 project.setSource("main.fol", original);
 const native = new Editor();

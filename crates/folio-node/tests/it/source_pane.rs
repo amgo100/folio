@@ -8,7 +8,7 @@ const MAIN: &str = "= Intro <intro>\n\nSee @intro.\n\n#for x in (1, 2) [Made ]\n
 
 fn host() -> Host {
     let mut host = Host::new(
-        "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n",
+        "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n",
         None,
     )
     .expect("a manifest");

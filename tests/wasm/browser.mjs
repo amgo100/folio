@@ -131,7 +131,7 @@ try {
  // page loads the English one it fetches, on the page's own thread.
  const wasm = await import('/pkg/folio_wasm.js');
  await wasm.default();
- const spelt = new wasm.Project('[project]\\nentry = "main.fol"\\nedition = "2027"\\ncompiler = "0.1.0-alpha.1"\\nlang = "en-GB"\\n', null);
+ const spelt = new wasm.Project('[project]\\nentry = "main.fol"\\nedition = "2027"\\ncompiler = "0.1.0-alpha.3"\\nlang = "en-GB"\\n', null);
  spelt.setSource('main.fol', 'A wave of recieved energy.\\n');
  if (spelt.spelling('pdf').length !== 0) fail('a word is misspelt before a dictionary is loaded');
  wasm.loadDictionary('en-GB', await bytes(await fetch('/dictionaries/en-GB.aff')), await bytes(await fetch('/dictionaries/en-GB.dic.zz')));

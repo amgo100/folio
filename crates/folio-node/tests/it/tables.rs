@@ -5,7 +5,7 @@ use folio_node::host::Host;
 
 fn host(text: &str) -> Host {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n",
         None,
     )
     .expect("a manifest");
@@ -68,7 +68,7 @@ fn the_edges_of_a_table_are_those_at_its_width_on_the_page() {
                 #section(class: \"wide\")[\n#grid(column-tracks: (1fr, 1fr))[\n  | c | d |\n]\n]\n";
     let mut host = Host::new(
         "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-         compiler = \"0.1.0-alpha.1\"\nstyles = [\"main.fsty\"]\n",
+         compiler = \"0.1.0-alpha.3\"\nstyles = [\"main.fsty\"]\n",
         None,
     )
     .expect("a manifest");
@@ -103,7 +103,7 @@ fn the_edges_of_a_padded_table_and_of_one_in_two_columns() {
     );
     let mut host = Host::new(
         "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-         compiler = \"0.1.0-alpha.1\"\nstyles = [\"main.fsty\"]\n",
+         compiler = \"0.1.0-alpha.3\"\nstyles = [\"main.fsty\"]\n",
         None,
     )
     .expect("a manifest");
