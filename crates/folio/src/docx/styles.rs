@@ -1086,9 +1086,6 @@ pub(super) struct FormulaLine {
     /// How much of what a multiple below single spacing takes off its line it
     /// goes up by, in hundredths ([`folio_ooxml::omml::lift`]).
     raised: u32,
-    /// How far up it can go at the top of a table's cell without a cut, in
-    /// twentieths of a point.
-    room: u32,
 }
 
 /// One side of a display that another one stands next to, in twentieths of
@@ -1156,7 +1153,7 @@ pub(super) struct Reach {
     pub(super) past: (f64, f64),
     /// How it goes up in its line, where not as text does
     /// ([`folio_ooxml::omml::lift`]).
-    pub(super) lift: Option<(f64, f64)>,
+    pub(super) lift: Option<f64>,
     /// Whether Word sets its lines as one array.
     pub(super) array: bool,
     /// Whether they align.
@@ -1223,8 +1220,7 @@ impl FormulaLine {
             more,
             in_row,
             line: twips(size * (FORMULA_REACH.0 + FORMULA_REACH.1)),
-            raised: lift.map_or(RAISED, |(share, _)| (share * 100.0).round() as u32),
-            room: lift.map_or(u32::MAX, |(_, room)| (size.to_pt() * room * 20.0) as u32),
+            raised: lift.map_or(RAISED, |share| (share * 100.0).round() as u32),
         }
     }
 
@@ -1281,8 +1277,7 @@ pub(super) struct Placed {
     /// How much more room Word leaves below it than Folio, where it is a
     /// formula and no frame of its own holds it.
     pub(super) past: u32,
-    /// How much more room Word leaves above it than Folio that it cannot go
-    /// up by in its line at a cell's top, where it is one.
+    /// How much more room Word leaves above it than Folio, where it is one.
     pub(super) over: u32,
 }
 
@@ -2457,9 +2452,10 @@ fn above_formulas(
 /// table's cell or of a page that a break starts, or below a table, as high as Folio does
 /// (#1993). Word's line of one reaches further above it than Folio's, which
 /// the space above others makes up for: here its own space before does, and
-/// past that a multiple of single spacing, whose line is lower, as far as a
-/// cell, whose top margin gives the rest ([`Placed::over`]), cuts nothing off
-/// ([`folio_ooxml::omml::lift`]). What either
+/// past that a multiple of single spacing, whose line is lower
+/// ([`folio_ooxml::omml::lift`]). A cell would cut off what such a line has no
+/// room for, so there its top margin gives all of it ([`Placed::over`]), and
+/// what that has no room for the formula stands low by (#2057). What either
 /// takes below the formula goes to the space there. Word also sets a formula
 /// lower by twice its space before, but at a page's top, and what follows it
 /// by once, so a formula that keeps one, as below a table, has half of it.
@@ -2526,8 +2522,6 @@ fn first_formulas(
             true => 0,
             false => wanted,
         };
-        // A cell cuts off what goes up further, but no page's top does.
-        let room = if flow.cell == 0 { u32::MAX } else { line.room };
         let mut more = 0;
         let before = match wanted {
             0.. if starts[i] => wanted,
@@ -2535,8 +2529,10 @@ fn first_formulas(
                 more = wanted - wanted / 2;
                 wanted / 2
             }
+            // A cell cuts off what a lower line has no room for.
+            _ if flow.cell != 0 => 0,
             _ => {
-                let (multiple, below) = line.raise(wanted.unsigned_abs().min(room));
+                let (multiple, below) = line.raise(wanted.unsigned_abs());
                 signatures[i].paragraph.line = Some(multiple);
                 more = below as i32;
                 0
@@ -3468,10 +3464,7 @@ impl Styles {
                 _ => 0,
             },
             over: match flow.lines {
-                Lines::Formula(line) if plain => {
-                    let past = line.past().max(0).unsigned_abs();
-                    past.saturating_sub(line.room)
-                }
+                Lines::Formula(line) if plain => line.past().max(0).unsigned_abs(),
                 _ => 0,
             },
         })

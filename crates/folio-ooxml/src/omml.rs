@@ -267,14 +267,12 @@ fn highest(formula: &Formula) -> Vec<Option<High>> {
 
 /// How a display formula goes up in its line in Word where that is a multiple
 /// below single spacing, by the highest thing in it: the share it goes up by
-/// of what the multiple takes off the line, and how far it can, as a share of
-/// its font size, before a table's cell that it starts cuts off its top; at a
-/// page's top nothing is cut off. `None` for one line of text's height, which
-/// goes up most and as far as Word's line reaches further than Folio's
-/// without a cut. Where its lines are `split` into paragraphs, this is its
-/// first one. A sum with its limits does not go up. Measured in Word
-/// (#1993); what is not is taken to go up as fractions do.
-pub fn lift(formula: &Formula, split: bool) -> Option<(f64, f64)> {
+/// of what the multiple takes off the line. `None` for one line of text's
+/// height, which goes up most. Where its lines are `split` into paragraphs,
+/// this is its first one. A sum with its limits does not go up. Measured in
+/// Word (#1993); what is not is taken to go up as fractions do. A table's cell
+/// cuts off what the line has no room for then, below as above (#2057).
+pub fn lift(formula: &Formula, split: bool) -> Option<f64> {
     let mut lines = highest(formula);
     if split {
         lines.truncate(1);
@@ -285,13 +283,11 @@ pub fn lift(formula: &Formula, split: bool) -> Option<(f64, f64)> {
         return None;
     }
     Some(match high {
-        Some(High::Sum(_)) => (0.0, 0.0),
-        Some(High::Integral) => (0.18, 0.13),
-        Some(High::TallRoot) => (0.3, 0.2),
-        Some(High::Root) if lines.len() < 2 => (0.77, 0.2),
-        // As far as its first line of text reaches.
-        None => (0.44, f64::INFINITY),
-        Some(High::Root | High::Rows | High::Stacked) => (0.44, 0.13),
+        Some(High::Sum(_)) => 0.0,
+        Some(High::Integral) => 0.18,
+        Some(High::TallRoot) => 0.3,
+        Some(High::Root) if lines.len() < 2 => 0.77,
+        None | Some(High::Root | High::Rows | High::Stacked) => 0.44,
     })
 }
 
@@ -326,7 +322,41 @@ pub fn past(formula: &Formula) -> Option<(f64, f64)> {
         // with one below).
         Some(High::Sum(false)) => (LIMITS.0, FRACTION.1),
     };
-    Some((share(lines.first()).0, share(lines.last()).1))
+    let mut above = share(lines.first()).0;
+    if formula.lines().first().is_some_and(|line| deep(&line.row)) {
+        above = above.max(DEEP);
+    }
+    Some((above, share(lines.last()).1))
+}
+
+/// How much further than in Folio a display formula reaches above its baseline
+/// in Word, as a share of its font size, where a fraction in it is [`deep`]:
+/// Word sets each level at the size of the first one, and Folio smaller
+/// (measured, #2057).
+const DEEP: f64 = 0.54;
+
+/// Whether a fraction in `row` has another in its numerator whose own holds a
+/// third, or a root of a fraction there.
+fn deep(row: &Row) -> bool {
+    /// How many fractions stand over one another in it, a root of one as two.
+    fn levels(row: &Row) -> usize {
+        let level = |node: &Node| match node {
+            Node::Frac(frac) if !frac.linear => 1 + levels(&frac.num),
+            Node::Root(root) => match levels(&root.radicand) {
+                0 => 0,
+                inner => inner + 1,
+            },
+            _ => node.rows().into_iter().map(levels).max().unwrap_or(0),
+        };
+        row.nodes().iter().map(level).max().unwrap_or(0)
+    }
+    row.nodes().iter().any(|node| match node {
+        Node::Frac(frac) if !frac.linear => levels(&frac.num) > 1,
+        // Nothing below the baseline or beside the line counts.
+        Node::Attach(attach) => deep(&attach.base),
+        Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) | Node::Binom(_) => false,
+        node => node.rows().into_iter().any(deep),
+    })
 }
 
 /// Whether a formula's lines align: it has several and alignment points
