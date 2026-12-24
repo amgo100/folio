@@ -1,0 +1,512 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 340.16 × 453.54, 8 page(s)
+page 1 340.16 × 453.54, 21 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2 baselines 30.00..375.00
+    box (0.00, 0.00) 272.13 × 378.35 main.fol:1:2 baselines 30.00..375.00
+      box (0.00, 0.00) 272.13 × 38.61 main.fol:1:2 baselines 30.00..30.00 keep penalty 10000
+        text (0.00, 30.00) SourceSerif4-Bold 16.00 w 156.56 19 glyph(s) "Notes under columns"
+      box (0.00, 54.61) 272.13 × 323.74 main.fol:8:1 baselines 16.72..320.39
+        box (0.00, 0.00) 272.13 × 24.32 main.fol:8:1 baselines 16.72..16.72 keep penalty 10000
+          text (0.00, 16.72) SourceSerif4-Bold 13.00 w 106.82 16 glyph(s) "Waves in columns"
+        box (0.00, 30.82) 272.13 × 292.92 main.fol:10:1 baselines 19.57..289.57
+          text (0.00, 19.57) SourceSerif4-Regular 10.00 w 272.13 62 glyph(s) "In a transverse wave the oscillations are perpendicular to the"
+          text (0.00, 34.57) SourceSerif4-Regular 10.00 w 272.13 64 glyph(s) "direction of travel. In a longitudinal wave they are parallel to"
+          text (0.00, 49.57) SourceSerif4-Regular 10.00 w 272.13 59 glyph(s) "it. The wavelength is the distance between two neighbouring"
+          text (0.00, 64.57) SourceSerif4-Regular 10.00 w 272.13 60 glyph(s) "points in phase. The frequency is the number of oscillations"
+          text (0.00, 79.57) SourceSerif4-Regular 10.00 w 269.01 60 glyph(s) "each second. The speed is the product of the two. Electromag"
+          text (269.01, 79.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 94.57) SourceSerif4-Regular 10.00 w 269.01 59 glyph(s) "netic waves are transverse and need no medium. Sound is lon"
+          text (269.01, 94.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 109.57) SourceSerif4-Regular 10.00 w 272.13 65 glyph(s) "gitudinal, and travels faster in solids than in gases. Diffraction"
+          text (0.00, 124.57) SourceSerif4-Regular 10.00 w 272.13 61 glyph(s) "is greatest where the gap is about as wide as the wavelength."
+          text (0.00, 139.57) SourceSerif4-Regular 10.00 w 272.13 62 glyph(s) "In a transverse wave the oscillations are perpendicular to the"
+          text (0.00, 154.57) SourceSerif4-Regular 10.00 w 272.13 64 glyph(s) "direction of travel. In a longitudinal wave they are parallel to"
+          text (0.00, 169.57) SourceSerif4-Regular 10.00 w 272.13 59 glyph(s) "it. The wavelength is the distance between two neighbouring"
+          text (0.00, 184.57) SourceSerif4-Regular 10.00 w 272.13 60 glyph(s) "points in phase. The frequency is the number of oscillations"
+          text (0.00, 199.57) SourceSerif4-Regular 10.00 w 269.01 60 glyph(s) "each second. The speed is the product of the two. Electromag"
+          text (269.01, 199.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 214.57) SourceSerif4-Regular 10.00 w 269.01 59 glyph(s) "netic waves are transverse and need no medium. Sound is lon"
+          text (269.01, 214.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 229.57) SourceSerif4-Regular 10.00 w 272.13 65 glyph(s) "gitudinal, and travels faster in solids than in gases. Diffraction"
+          text (0.00, 244.57) SourceSerif4-Regular 10.00 w 272.13 61 glyph(s) "is greatest where the gap is about as wide as the wavelength."
+          text (0.00, 259.57) SourceSerif4-Regular 10.00 w 272.13 62 glyph(s) "In a transverse wave the oscillations are perpendicular to the"
+          text (0.00, 274.57) SourceSerif4-Regular 10.00 w 272.13 64 glyph(s) "direction of travel. In a longitudinal wave they are parallel to"
+          text (0.00, 289.57) SourceSerif4-Regular 10.00 w 272.13 59 glyph(s) "it. The wavelength is the distance between two neighbouring"
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "1"
+page 2 340.16 × 453.54, 17 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2 baselines 15.00..379.84
+    box (0.00, 0.00) 272.13 × 379.84 main.fol:1:2 baselines 15.00..379.84
+      box (0.00, 0.00) 272.13 × 379.84 main.fol:8:1 baselines 15.00..379.84
+        box (0.00, 0.00) 272.13 × 171.60 main.fol:10:1 baselines 15.00..165.00
+          text (0.00, 15.00) SourceSerif4-Regular 10.00 w 272.13 60 glyph(s) "points in phase. The frequency is the number of oscillations"
+          text (0.00, 30.00) SourceSerif4-Regular 10.00 w 269.01 60 glyph(s) "each second. The speed is the product of the two. Electromag"
+          text (269.01, 30.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 45.00) SourceSerif4-Regular 10.00 w 269.01 59 glyph(s) "netic waves are transverse and need no medium. Sound is lon"
+          text (269.01, 45.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 60.00) SourceSerif4-Regular 10.00 w 272.13 65 glyph(s) "gitudinal, and travels faster in solids than in gases. Diffraction"
+          text (0.00, 75.00) SourceSerif4-Regular 10.00 w 272.13 61 glyph(s) "is greatest where the gap is about as wide as the wavelength."
+          text (0.00, 90.00) SourceSerif4-Regular 10.00 w 272.13 62 glyph(s) "In a transverse wave the oscillations are perpendicular to the"
+          text (0.00, 105.00) SourceSerif4-Regular 10.00 w 272.13 64 glyph(s) "direction of travel. In a longitudinal wave they are parallel to"
+          text (0.00, 120.00) SourceSerif4-Regular 10.00 w 272.13 59 glyph(s) "it. The wavelength is the distance between two neighbouring"
+          text (0.00, 135.00) SourceSerif4-Regular 10.00 w 272.13 60 glyph(s) "points in phase. The frequency is the number of oscillations"
+          text (0.00, 150.00) SourceSerif4-Regular 10.00 w 269.01 60 glyph(s) "each second. The speed is the product of the two. Electromag"
+          text (269.01, 150.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 165.00) SourceSerif4-Regular 10.00 w 216.69 46 glyph(s) "netic waves are transverse and need no medium."
+        box (0.00, 176.60) 272.13 × 203.24 main.fol:12:2 baselines 18.40..203.24
+          box (0.00, 3.25) 272.13 × 199.99 main.fol:12:2 baselines 15.15..199.99
+            box (0.00, 0.00) 129.06 × 199.99 baselines 15.15..90.15
+              box (0.00, 0.00) 129.06 × 199.99 baselines 15.15..90.15
+                box (0.00, 0.00) 129.06 × 93.50 baselines 15.15..90.15
+                  box (0.00, 0.00) 129.06 × 93.50 main.fol:13:1 baselines 15.15..90.15
+                    text (0.00, 15.15) SourceSerif4-Regular 10.00 w 125.94 27 glyph(s) "In a transverse wave the os"
+                    text (125.94, 15.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 30.15) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "cillations are perpendicular"
+                    text (0.00, 45.15) SourceSerif4-Regular 10.00 w 129.06 30 glyph(s) "to the direction of travel. In"
+                    text (0.00, 60.15) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "a longitudinal wave they are"
+                    text (0.00, 75.15) SourceSerif4-Regular 10.00 w 129.06 29 glyph(s) "parallel to it. The first note"
+                    text (0.00, 90.15) SourceSerif4-Regular 10.00 w 55.56 12 glyph(s) "stands here."
+                    text (55.56, 87.35) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "1"
+                    text (59.56, 90.15) SourceSerif4-Regular 10.00 w 69.50 14 glyph(s) " The frequency"
+                    box (0.00, 111.92) 129.06 × 88.07 main.fol:13:161 baselines 11.09..85.01
+                      box (0.00, 0.00) 129.06 × 88.07 main.fol:13:170 baselines 11.09..85.01
+                        text (0.00, 8.29) SourceSerif4-Regular 8.00 w 7.83 2 glyph(s) "1\u{a0}"
+                        text (7.83, 11.09) SourceSerif4-Regular 9.14 w 121.24 27 glyph(s) "The speed is the product of"
+                        text (0.00, 29.57) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "the two. Electromagnetic waves"
+                        text (0.00, 48.05) SourceSerif4-Regular 9.14 w 129.06 26 glyph(s) "are transverse and need no"
+                        text (0.00, 66.53) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "medium. Sound is longitudinal,"
+                        text (0.00, 85.01) SourceSerif4-Regular 9.14 w 129.06 33 glyph(s) "and travels faster in solids than"
+                shape (0.00, 108.92) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+            box (143.06, 0.00) 129.06 × 199.99
+              box (0.00, 0.00) 129.06 × 199.99
+                shape (0.00, 18.14) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+                box (0.00, 21.14) 129.06 × 178.86 main.fol:13:161 baselines 9.47..175.79
+                  box (0.00, 0.00) 129.06 × 178.86 main.fol:13:170 baselines 9.47..175.79
+                    text (0.00, 9.47) SourceSerif4-Regular 9.14 w 26.17 7 glyph(s) "(cont.)"
+                    text (0.00, 27.95) SourceSerif4-Regular 9.14 w 126.21 29 glyph(s) "in gases. Diffraction is great"
+                    text (126.21, 27.95) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 46.43) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "est where the gap is about as"
+                    text (0.00, 64.91) SourceSerif4-Regular 9.14 w 129.06 28 glyph(s) "wide as the wavelength. In a"
+                    text (0.00, 83.39) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "transverse wave the oscillations"
+                    text (0.00, 101.87) SourceSerif4-Regular 9.14 w 126.21 30 glyph(s) "are perpendicular to the direc"
+                    text (126.21, 101.87) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 120.35) SourceSerif4-Regular 9.14 w 126.21 30 glyph(s) "tion of travel. In a longitudi"
+                    text (126.21, 120.35) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 138.83) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "nal wave they are parallel to"
+                    text (0.00, 157.31) SourceSerif4-Regular 9.14 w 126.21 29 glyph(s) "it. The wavelength is the dis"
+                    text (126.21, 157.31) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 175.79) SourceSerif4-Regular 9.14 w 126.21 27 glyph(s) "tance between two neighbour"
+                    text (126.21, 175.79) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "2"
+page 3 340.16 × 453.54, 26 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2 baselines 15.00..360.00
+    box (0.00, 0.00) 272.13 × 379.84 main.fol:1:2 baselines 15.00..360.00
+      box (0.00, 0.00) 272.13 × 379.84 main.fol:8:1 baselines 15.00..360.00
+        box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2 baselines 15.00..360.00
+          box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2 baselines 15.00..360.00
+            box (0.00, 0.00) 129.06 × 379.84 baselines 15.00..45.00
+              box (0.00, 0.00) 129.06 × 379.84 baselines 15.00..45.00
+                box (0.00, 0.00) 129.06 × 48.35 baselines 15.00..45.00
+                  box (0.00, 0.00) 129.06 × 48.35 main.fol:13:1 baselines 15.00..45.00
+                    text (0.00, 15.00) SourceSerif4-Regular 10.00 w 129.06 29 glyph(s) "is the number of oscillations"
+                    text (0.00, 30.00) SourceSerif4-Regular 10.00 w 129.06 25 glyph(s) "each second. The speed is"
+                    text (0.00, 45.00) SourceSerif4-Regular 10.00 w 125.94 28 glyph(s) "the product of the two. Elec"
+                    text (125.94, 45.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                shape (0.00, 68.63) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+                box (0.00, 71.63) 129.06 × 308.22 main.fol:13:161 baselines 9.47..305.15
+                  box (0.00, 0.00) 129.06 × 308.22 main.fol:13:170 baselines 9.47..305.15
+                    text (0.00, 9.47) SourceSerif4-Regular 9.14 w 26.17 7 glyph(s) "(cont.)"
+                    text (0.00, 27.95) SourceSerif4-Regular 9.14 w 126.21 28 glyph(s) "ing points in phase. The fre"
+                    text (126.21, 27.95) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 46.43) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "quency is the number of oscilla"
+                    text (126.21, 46.43) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 64.91) SourceSerif4-Regular 9.14 w 129.06 31 glyph(s) "tions each second. The speed is"
+                    text (0.00, 83.39) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "the product of the two. Electro"
+                    text (126.21, 83.39) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 101.87) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "magnetic waves are transverse"
+                    text (0.00, 120.35) SourceSerif4-Regular 9.14 w 129.06 28 glyph(s) "and need no medium. Sound is"
+                    text (0.00, 138.83) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "longitudinal, and travels faster"
+                    text (0.00, 157.31) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "in solids than in gases. Diffrac"
+                    text (126.21, 157.31) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 175.79) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "tion is greatest where the gap"
+                    text (0.00, 194.27) SourceSerif4-Regular 9.14 w 126.21 28 glyph(s) "is about as wide as the wave"
+                    text (126.21, 194.27) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 212.75) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "length. In a transverse wave the"
+                    text (0.00, 231.23) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "oscillations are perpendicular"
+                    text (0.00, 249.71) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "to the direction of travel. In a"
+                    text (0.00, 268.19) SourceSerif4-Regular 9.14 w 126.21 30 glyph(s) "longitudinal wave they are par"
+                    text (126.21, 268.19) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 286.67) SourceSerif4-Regular 9.14 w 129.06 31 glyph(s) "allel to it. The first note ends"
+                    text (0.00, 305.15) SourceSerif4-Regular 9.14 w 21.16 5 glyph(s) "here."
+            box (143.06, 0.00) 129.06 × 363.35 baselines 15.00..360.00
+              box (0.00, 0.00) 129.06 × 363.35 baselines 15.00..360.00
+                box (0.00, 0.00) 129.06 × 363.35 baselines 15.00..360.00
+                  box (0.00, 0.00) 129.06 × 36.60 main.fol:13:1 baselines 15.00..30.00
+                    text (0.00, 15.00) SourceSerif4-Regular 10.00 w 125.94 27 glyph(s) "tromagnetic waves are trans"
+                    text (125.94, 15.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 30.00) SourceSerif4-Regular 10.00 w 123.69 25 glyph(s) "verse and need no medium."
+                  box (0.00, 41.60) 129.06 × 321.75 main.fol:15:1 baselines 18.40..318.40
+                    text (0.00, 18.40) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "In a longitudinal wave they"
+                    text (0.00, 33.40) SourceSerif4-Regular 10.00 w 125.94 28 glyph(s) "are parallel to it. The wave"
+                    text (125.94, 33.40) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 48.40) SourceSerif4-Regular 10.00 w 125.94 25 glyph(s) "length is the distance be"
+                    text (125.94, 48.40) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 63.40) SourceSerif4-Regular 10.00 w 129.06 22 glyph(s) "tween two neighbouring"
+                    text (0.00, 78.40) SourceSerif4-Regular 10.00 w 125.94 24 glyph(s) "points in phase. The fre"
+                    text (125.94, 78.40) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 93.40) SourceSerif4-Regular 10.00 w 125.94 26 glyph(s) "quency is the number of os"
+                    text (125.94, 93.40) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 108.40) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "cillations each second. The"
+                    text (0.00, 123.40) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "speed is the product of the"
+                    text (0.00, 138.40) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "two. Electromagnetic waves"
+                    text (0.00, 153.40) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "are transverse and need no"
+                    text (0.00, 168.40) SourceSerif4-Regular 10.00 w 125.94 24 glyph(s) "medium. Sound is longitu"
+                    text (125.94, 168.40) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 183.40) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "dinal, and travels faster in"
+                    text (0.00, 198.40) SourceSerif4-Regular 10.00 w 125.94 28 glyph(s) "solids than in gases. Diffrac"
+                    text (125.94, 198.40) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 213.40) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "tion is greatest where the"
+                    text (0.00, 228.40) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "gap is about as wide as the"
+                    text (0.00, 243.40) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "wavelength. In a transverse"
+                    text (0.00, 258.40) SourceSerif4-Regular 10.00 w 125.94 29 glyph(s) "wave the oscillations are per"
+                    text (125.94, 258.40) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 273.40) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "pendicular to the direction"
+                    text (0.00, 288.40) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "of travel. In a longitudinal"
+                    text (0.00, 303.40) SourceSerif4-Regular 10.00 w 129.06 25 glyph(s) "wave they are parallel to"
+                    text (0.00, 318.40) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "it. The second note stands"
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "3"
+page 4 340.16 × 453.54, 1 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2 baselines 15.00..379.84
+    box (0.00, 0.00) 272.13 × 379.84 main.fol:1:2 baselines 15.00..379.84
+      box (0.00, 0.00) 272.13 × 379.84 main.fol:8:1 baselines 15.00..379.84
+        box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2 baselines 15.00..379.84
+          box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2 baselines 15.00..379.84
+            box (0.00, 0.00) 129.06 × 379.84 baselines 15.00..15.00
+              box (0.00, 0.00) 129.06 × 379.84 baselines 15.00..15.00
+                box (0.00, 0.00) 129.06 × 18.35 baselines 15.00..15.00
+                  box (0.00, 0.00) 129.06 × 18.35 main.fol:15:1 baselines 15.00..15.00
+                    text (0.00, 15.00) SourceSerif4-Regular 10.00 w 23.14 5 glyph(s) "here."
+                    text (23.14, 12.20) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "2"
+                    text (27.14, 15.00) SourceSerif4-Regular 10.00 w 101.92 23 glyph(s) " Sound is longitudinal,"
+                    box (0.00, 33.05) 129.06 × 346.79 main.fol:15:575 baselines 11.09..343.73
+                      box (0.00, 0.00) 129.06 × 346.79 main.fol:15:584 baselines 11.09..343.73
+                        text (0.00, 8.29) SourceSerif4-Regular 8.00 w 6.71 2 glyph(s) "2\u{a0}"
+                        text (6.71, 11.09) SourceSerif4-Regular 9.14 w 122.36 29 glyph(s) "This note goes on to the next"
+                        text (0.00, 29.57) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "page. The wavelength is the dis"
+                        text (126.21, 29.57) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 48.05) SourceSerif4-Regular 9.14 w 126.21 27 glyph(s) "tance between two neighbour"
+                        text (126.21, 48.05) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 66.53) SourceSerif4-Regular 9.14 w 126.21 28 glyph(s) "ing points in phase. The fre"
+                        text (126.21, 66.53) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 85.01) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "quency is the number of oscilla"
+                        text (126.21, 85.01) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 103.49) SourceSerif4-Regular 9.14 w 129.06 31 glyph(s) "tions each second. The speed is"
+                        text (0.00, 121.97) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "the product of the two. Electro"
+                        text (126.21, 121.97) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 140.45) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "magnetic waves are transverse"
+                        text (0.00, 158.93) SourceSerif4-Regular 9.14 w 129.06 28 glyph(s) "and need no medium. Sound is"
+                        text (0.00, 177.41) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "longitudinal, and travels faster"
+                        text (0.00, 195.89) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "in solids than in gases. Diffrac"
+                        text (126.21, 195.89) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 214.37) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "tion is greatest where the gap"
+                        text (0.00, 232.85) SourceSerif4-Regular 9.14 w 126.21 28 glyph(s) "is about as wide as the wave"
+                        text (126.21, 232.85) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 251.33) SourceSerif4-Regular 9.14 w 129.06 28 glyph(s) "length. In a transverse wave"
+                        text (0.00, 269.81) SourceSerif4-Regular 9.14 w 126.21 30 glyph(s) "the oscillations are perpendic"
+                        text (126.21, 269.81) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 288.29) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "ular to the direction of travel."
+                        text (0.00, 306.77) SourceSerif4-Regular 9.14 w 129.06 31 glyph(s) "In a longitudinal wave they are"
+                        text (0.00, 325.25) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "parallel to it. The wavelength"
+                        text (0.00, 343.73) SourceSerif4-Regular 9.14 w 129.06 27 glyph(s) "is the distance between two"
+                shape (0.00, 30.05) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+            box (143.06, 0.00) 129.06 × 379.84
+              box (0.00, 0.00) 129.06 × 379.84
+                shape (0.00, 13.19) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+                box (0.00, 16.19) 129.06 × 363.66 main.fol:15:575 baselines 9.47..360.59
+                  box (0.00, 0.00) 129.06 × 363.66 main.fol:15:584 baselines 9.47..360.59
+                    text (0.00, 9.47) SourceSerif4-Regular 9.14 w 26.17 7 glyph(s) "(cont.)"
+                    text (0.00, 27.95) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "neighbouring points in phase."
+                    text (0.00, 46.43) SourceSerif4-Regular 9.14 w 129.06 27 glyph(s) "The frequency is the number"
+                    text (0.00, 64.91) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "of oscillations each second. The"
+                    text (0.00, 83.39) SourceSerif4-Regular 9.14 w 129.06 27 glyph(s) "speed is the product of the"
+                    text (0.00, 101.87) SourceSerif4-Regular 9.14 w 129.06 26 glyph(s) "two. Electromagnetic waves"
+                    text (0.00, 120.35) SourceSerif4-Regular 9.14 w 129.06 26 glyph(s) "are transverse and need no"
+                    text (0.00, 138.83) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "medium. Sound is longitudinal,"
+                    text (0.00, 157.31) SourceSerif4-Regular 9.14 w 129.06 33 glyph(s) "and travels faster in solids than"
+                    text (0.00, 175.79) SourceSerif4-Regular 9.14 w 126.21 29 glyph(s) "in gases. Diffraction is great"
+                    text (126.21, 175.79) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 194.27) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "est where the gap is about as"
+                    text (0.00, 212.75) SourceSerif4-Regular 9.14 w 129.06 28 glyph(s) "wide as the wavelength. In a"
+                    text (0.00, 231.23) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "transverse wave the oscillations"
+                    text (0.00, 249.71) SourceSerif4-Regular 9.14 w 126.21 30 glyph(s) "are perpendicular to the direc"
+                    text (126.21, 249.71) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 268.19) SourceSerif4-Regular 9.14 w 126.21 30 glyph(s) "tion of travel. In a longitudi"
+                    text (126.21, 268.19) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 286.67) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "nal wave they are parallel to"
+                    text (0.00, 305.15) SourceSerif4-Regular 9.14 w 126.21 29 glyph(s) "it. The wavelength is the dis"
+                    text (126.21, 305.15) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 323.63) SourceSerif4-Regular 9.14 w 126.21 27 glyph(s) "tance between two neighbour"
+                    text (126.21, 323.63) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 342.11) SourceSerif4-Regular 9.14 w 126.21 28 glyph(s) "ing points in phase. The fre"
+                    text (126.21, 342.11) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 360.59) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "quency is the number of oscilla"
+                    text (126.21, 360.59) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "4"
+page 5 340.16 × 453.54, 0 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2
+    box (0.00, 0.00) 272.13 × 379.84 main.fol:1:2
+      box (0.00, 0.00) 272.13 × 379.84 main.fol:8:1
+        box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2
+          box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2
+            box (0.00, 0.00) 129.06 × 379.84
+              box (0.00, 0.00) 129.06 × 379.84
+                shape (0.00, 8.61) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+                box (0.00, 11.61) 129.06 × 368.23 main.fol:15:575 baselines 9.47..365.17
+                  box (0.00, 0.00) 129.06 × 89.43 main.fol:15:584 baselines 9.47..83.39
+                    text (0.00, 9.47) SourceSerif4-Regular 9.14 w 26.17 7 glyph(s) "(cont.)"
+                    text (0.00, 27.95) SourceSerif4-Regular 9.14 w 129.06 31 glyph(s) "tions each second. The speed is"
+                    text (0.00, 46.43) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "the product of the two. Electro"
+                    text (126.21, 46.43) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 64.91) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "magnetic waves are transverse"
+                    text (0.00, 83.39) SourceSerif4-Regular 9.14 w 89.46 19 glyph(s) "and need no medium."
+                  box (0.00, 94.00) 129.06 × 274.23 main.fol:17:1 baselines 12.44..271.17
+                    box (13.72, 0.00) 115.35 × 166.32 main.fol:17:1 baselines 12.44..160.29
+                      box (13.72, 0.00) 101.63 × 166.32 main.fol:17:3 baselines 12.44..160.29
+                        text (-13.72, 12.44) SourceSerif4-Regular 9.14 w 4.92 2 glyph(s) "•\u{a0}"
+                        text (0.00, 12.44) SourceSerif4-Regular 9.14 w 101.63 21 glyph(s) "Electromagnetic waves"
+                        text (0.00, 30.93) SourceSerif4-Regular 9.14 w 101.63 23 glyph(s) "are transverse and need"
+                        text (0.00, 49.41) SourceSerif4-Regular 9.14 w 101.63 19 glyph(s) "no medium. Sound is"
+                        text (0.00, 67.89) SourceSerif4-Regular 9.14 w 98.78 22 glyph(s) "longitudinal, and trav"
+                        text (98.78, 67.89) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 86.37) SourceSerif4-Regular 9.14 w 101.63 25 glyph(s) "els faster in solids than"
+                        text (0.00, 104.85) SourceSerif4-Regular 9.14 w 101.63 23 glyph(s) "in gases. Diffraction is"
+                        text (0.00, 123.33) SourceSerif4-Regular 9.14 w 101.63 22 glyph(s) "greatest where the gap"
+                        text (0.00, 141.81) SourceSerif4-Regular 9.14 w 101.63 23 glyph(s) "is about as wide as the"
+                        text (0.00, 160.29) SourceSerif4-Regular 9.14 w 49.19 11 glyph(s) "wavelength."
+                    box (13.72, 166.32) 115.35 × 107.91 main.fol:18:1 baselines 12.44..104.85
+                      box (13.72, 0.00) 101.63 × 107.91 main.fol:18:3 baselines 12.44..104.85
+                        text (-13.72, 12.44) SourceSerif4-Regular 9.14 w 4.92 2 glyph(s) "•\u{a0}"
+                        text (0.00, 12.44) SourceSerif4-Regular 9.14 w 101.63 24 glyph(s) "In a transverse wave the"
+                        text (0.00, 30.93) SourceSerif4-Regular 9.14 w 98.78 23 glyph(s) "oscillations are perpen"
+                        text (98.78, 30.93) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 49.41) SourceSerif4-Regular 9.14 w 101.63 24 glyph(s) "dicular to the direction"
+                        text (0.00, 67.89) SourceSerif4-Regular 9.14 w 98.78 25 glyph(s) "of travel. In a longitudi"
+                        text (98.78, 67.89) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 86.37) SourceSerif4-Regular 9.14 w 98.78 23 glyph(s) "nal wave they are paral"
+                        text (98.78, 86.37) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 104.85) SourceSerif4-Regular 9.14 w 101.63 25 glyph(s) "lel to it. The wavelength"
+            box (143.06, 0.00) 129.06 × 379.84
+              box (0.00, 0.00) 129.06 × 379.84
+                shape (0.00, 8.61) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+                box (0.00, 11.61) 129.06 × 368.23 main.fol:15:575 baselines 9.47..365.17
+                  box (0.00, 0.00) 129.06 × 70.95 main.fol:17:1 baselines 9.47..64.91
+                    box (13.72, 0.00) 115.35 × 70.95 main.fol:18:1 baselines 9.47..64.91
+                      box (13.72, 0.00) 101.63 × 70.95 main.fol:18:3 baselines 9.47..64.91
+                        text (-27.43, 9.47) SourceSerif4-Regular 9.14 w 26.17 7 glyph(s) "(cont.)"
+                        text (0.00, 27.95) SourceSerif4-Regular 9.14 w 101.63 23 glyph(s) "is the distance between"
+                        text (0.00, 46.43) SourceSerif4-Regular 9.14 w 101.63 23 glyph(s) "two neighbouring points"
+                        text (0.00, 64.91) SourceSerif4-Regular 9.14 w 36.98 9 glyph(s) "in phase."
+                  box (0.00, 75.52) 129.06 × 292.71 main.fol:20:1 baselines 12.44..289.65
+                    text (0.00, 12.44) SourceSerif4-Regular 9.14 w 129.06 27 glyph(s) "The frequency is the number"
+                    text (0.00, 30.93) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "of oscillations each second. The"
+                    text (0.00, 49.41) SourceSerif4-Regular 9.14 w 129.06 27 glyph(s) "speed is the product of the"
+                    text (0.00, 67.89) SourceSerif4-Regular 9.14 w 129.06 26 glyph(s) "two. Electromagnetic waves"
+                    text (0.00, 86.37) SourceSerif4-Regular 9.14 w 129.06 26 glyph(s) "are transverse and need no"
+                    text (0.00, 104.85) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "medium. Sound is longitudinal,"
+                    text (0.00, 123.33) SourceSerif4-Regular 9.14 w 129.06 33 glyph(s) "and travels faster in solids than"
+                    text (0.00, 141.81) SourceSerif4-Regular 9.14 w 126.21 29 glyph(s) "in gases. Diffraction is great"
+                    text (126.21, 141.81) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 160.29) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "est where the gap is about as"
+                    text (0.00, 178.77) SourceSerif4-Regular 9.14 w 129.06 28 glyph(s) "wide as the wavelength. In a"
+                    text (0.00, 197.25) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "transverse wave the oscillations"
+                    text (0.00, 215.73) SourceSerif4-Regular 9.14 w 126.21 30 glyph(s) "are perpendicular to the direc"
+                    text (126.21, 215.73) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 234.21) SourceSerif4-Regular 9.14 w 129.06 33 glyph(s) "tion of travel. In a longitudinal"
+                    text (0.00, 252.69) SourceSerif4-Regular 9.14 w 129.06 33 glyph(s) "wave they are parallel to it. The"
+                    text (0.00, 271.17) SourceSerif4-Regular 9.14 w 126.21 29 glyph(s) "wavelength is the distance be"
+                    text (126.21, 271.17) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                    text (0.00, 289.65) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "tween two neighbouring points"
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "5"
+page 6 340.16 × 453.54, 34 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2 baselines 15.00..210.00
+    box (0.00, 0.00) 272.13 × 379.84 main.fol:1:2 baselines 15.00..210.00
+      box (0.00, 0.00) 272.13 × 379.84 main.fol:8:1 baselines 15.00..210.00
+        box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2 baselines 15.00..210.00
+          box (0.00, 0.00) 272.13 × 379.84 main.fol:12:2 baselines 15.00..210.00
+            box (0.00, 0.00) 129.06 × 379.84 baselines 15.00..315.00
+              box (0.00, 0.00) 129.06 × 379.84 baselines 15.00..315.00
+                box (0.00, 0.00) 129.06 × 318.35 baselines 15.00..315.00
+                  box (0.00, 0.00) 129.06 × 318.35 main.fol:15:1 baselines 15.00..315.00
+                    text (0.00, 15.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "and travels faster in solids"
+                    text (0.00, 30.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "than in gases. Diffraction is"
+                    text (0.00, 45.00) SourceSerif4-Regular 10.00 w 129.06 25 glyph(s) "greatest where the gap is"
+                    text (0.00, 60.00) SourceSerif4-Regular 10.00 w 125.94 25 glyph(s) "about as wide as the wave"
+                    text (125.94, 60.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 75.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "length. In a transverse wave"
+                    text (0.00, 90.00) SourceSerif4-Regular 10.00 w 125.94 27 glyph(s) "the oscillations are perpen"
+                    text (125.94, 90.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 105.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "dicular to the direction of"
+                    text (0.00, 120.00) SourceSerif4-Regular 10.00 w 129.06 30 glyph(s) "travel. In a longitudinal wave"
+                    text (0.00, 135.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "they are parallel to it. The"
+                    text (0.00, 150.00) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "wavelength is the distance"
+                    text (0.00, 165.00) SourceSerif4-Regular 10.00 w 129.06 24 glyph(s) "between two neighbouring"
+                    text (0.00, 180.00) SourceSerif4-Regular 10.00 w 125.94 24 glyph(s) "points in phase. The fre"
+                    text (125.94, 180.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 195.00) SourceSerif4-Regular 10.00 w 125.94 26 glyph(s) "quency is the number of os"
+                    text (125.94, 195.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 210.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "cillations each second. The"
+                    text (0.00, 225.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "speed is the product of the"
+                    text (0.00, 240.00) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "two. Electromagnetic waves"
+                    text (0.00, 255.00) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "are transverse and need no"
+                    text (0.00, 270.00) SourceSerif4-Regular 10.00 w 125.94 24 glyph(s) "medium. Sound is longitu"
+                    text (125.94, 270.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 285.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "dinal, and travels faster in"
+                    text (0.00, 300.00) SourceSerif4-Regular 10.00 w 125.94 28 glyph(s) "solids than in gases. Diffrac"
+                    text (125.94, 300.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 315.00) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "tion is greatest where the"
+                shape (0.00, 327.35) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+                box (0.00, 330.35) 129.06 × 49.50 main.fol:15:575 baselines 9.47..46.43
+                  box (0.00, 0.00) 129.06 × 49.50 main.fol:20:1 baselines 9.47..46.43
+                    text (0.00, 9.47) SourceSerif4-Regular 9.14 w 26.17 7 glyph(s) "(cont.)"
+                    text (0.00, 27.95) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "in phase. The second note ends"
+                    text (0.00, 46.43) SourceSerif4-Regular 9.14 w 21.16 5 glyph(s) "here."
+            box (143.06, 0.00) 129.06 × 379.84 baselines 15.00..210.00
+              box (0.00, 0.00) 129.06 × 379.84 baselines 15.00..210.00
+                box (0.00, 0.00) 129.06 × 213.35 baselines 15.00..210.00
+                  box (0.00, 0.00) 129.06 × 171.60 main.fol:15:1 baselines 15.00..165.00
+                    text (0.00, 15.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "gap is about as wide as the"
+                    text (0.00, 30.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "wavelength. In a transverse"
+                    text (0.00, 45.00) SourceSerif4-Regular 10.00 w 125.94 29 glyph(s) "wave the oscillations are per"
+                    text (125.94, 45.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 60.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "pendicular to the direction"
+                    text (0.00, 75.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "of travel. In a longitudinal"
+                    text (0.00, 90.00) SourceSerif4-Regular 10.00 w 129.06 29 glyph(s) "wave they are parallel to it."
+                    text (0.00, 105.00) SourceSerif4-Regular 10.00 w 125.94 25 glyph(s) "The wavelength is the dis"
+                    text (125.94, 105.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 120.00) SourceSerif4-Regular 10.00 w 125.94 23 glyph(s) "tance between two neigh"
+                    text (125.94, 120.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 135.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "bouring points in phase. The"
+                    text (0.00, 150.00) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "frequency is the number of"
+                    text (0.00, 165.00) SourceSerif4-Regular 10.00 w 110.83 25 glyph(s) "oscillations each second."
+                  box (0.00, 176.60) 129.06 × 36.75 main.fol:22:1 baselines 18.40..33.40
+                    text (0.00, 18.40) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "The third note stands on the"
+                    text (0.00, 33.40) SourceSerif4-Regular 10.00 w 37.81 10 glyph(s) "last line."
+                    text (37.81, 30.60) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "3"
+                    box (0.00, 59.73) 129.06 × 143.51 main.fol:22:41 baselines 11.09..140.45
+                      box (0.00, 0.00) 129.06 × 143.51 main.fol:22:50 baselines 11.09..140.45
+                        text (0.00, 8.29) SourceSerif4-Regular 8.00 w 7.53 2 glyph(s) "3\u{a0}"
+                        text (7.53, 11.09) SourceSerif4-Regular 9.14 w 118.68 27 glyph(s) "In a transverse wave the os"
+                        text (126.21, 11.09) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 29.57) SourceSerif4-Regular 9.14 w 129.06 31 glyph(s) "cillations are perpendicular to"
+                        text (0.00, 48.05) SourceSerif4-Regular 9.14 w 126.21 33 glyph(s) "the direction of travel. In a lon"
+                        text (126.21, 48.05) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 66.53) SourceSerif4-Regular 9.14 w 129.06 32 glyph(s) "gitudinal wave they are parallel"
+                        text (0.00, 85.01) SourceSerif4-Regular 9.14 w 126.21 32 glyph(s) "to it. The wavelength is the dis"
+                        text (126.21, 85.01) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 103.49) SourceSerif4-Regular 9.14 w 126.21 27 glyph(s) "tance between two neighbour"
+                        text (126.21, 103.49) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 121.97) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "ing points in phase. The third"
+                        text (0.00, 140.45) SourceSerif4-Regular 9.14 w 62.88 15 glyph(s) "note ends here."
+                shape (0.00, 233.33) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "6"
+page 7 340.16 × 453.54, 12 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2 baselines 15.00..105.00
+    box (0.00, 0.00) 272.13 × 345.00 main.fol:1:2 baselines 15.00..105.00
+      box (0.00, 0.00) 272.13 × 345.00 main.fol:8:1 baselines 15.00..105.00
+        box (0.00, 0.00) 272.13 × 66.60 main.fol:25:1 baselines 15.00..60.00
+          text (0.00, 15.00) SourceSerif4-Regular 10.00 w 272.13 55 glyph(s) "The wavelength is the distance between two neighbouring"
+          text (0.00, 30.00) SourceSerif4-Regular 10.00 w 272.13 60 glyph(s) "points in phase. The frequency is the number of oscillations"
+          text (0.00, 45.00) SourceSerif4-Regular 10.00 w 269.01 60 glyph(s) "each second. The speed is the product of the two. Electromag"
+          text (269.01, 45.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 60.00) SourceSerif4-Regular 10.00 w 216.69 46 glyph(s) "netic waves are transverse and need no medium."
+        box (0.00, 71.60) 272.13 × 273.40 main.fol:27:2 baselines 18.40..33.40
+          box (0.00, 3.25) 272.13 × 270.15 main.fol:27:2 baselines 15.15..30.15
+            box (0.00, 0.00) 129.06 × 93.50 baselines 15.15..90.15
+              box (0.00, 0.00) 129.06 × 93.50 baselines 15.15..90.15
+                box (0.00, 0.00) 129.06 × 93.50 baselines 15.15..90.15
+                  box (0.00, 0.00) 129.06 × 93.50 main.fol:28:1 baselines 15.15..90.15
+                    text (0.00, 15.15) SourceSerif4-Regular 10.00 w 129.06 24 glyph(s) "The speed is the product"
+                    text (0.00, 30.15) SourceSerif4-Regular 10.00 w 125.94 22 glyph(s) "of the two. Electromag"
+                    text (125.94, 30.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 45.15) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "netic waves are transverse"
+                    text (0.00, 60.15) SourceSerif4-Regular 10.00 w 129.06 25 glyph(s) "and need no medium. Sound"
+                    text (0.00, 75.15) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "is longitudinal, and travels"
+                    text (0.00, 90.15) SourceSerif4-Regular 10.00 w 129.06 31 glyph(s) "faster in solids than in gases."
+            box (143.06, 0.00) 129.06 × 270.15 baselines 15.15..30.15
+              box (0.00, 0.00) 129.06 × 270.15 baselines 15.15..30.15
+                box (0.00, 0.00) 129.06 × 33.50 baselines 15.15..30.15
+                  box (0.00, 0.00) 129.06 × 33.50 main.fol:28:1 baselines 15.15..30.15
+                    text (0.00, 15.15) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "A note stands above a wide"
+                    text (0.00, 30.15) SourceSerif4-Regular 10.00 w 27.38 6 glyph(s) "block."
+                    text (27.38, 27.35) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "4"
+                    box (0.00, 52.72) 129.06 × 217.43 main.fol:28:196 baselines 11.09..214.37
+                      box (0.00, 0.00) 129.06 × 217.43 main.fol:28:205 baselines 11.09..214.37
+                        text (0.00, 8.29) SourceSerif4-Regular 8.00 w 8.23 2 glyph(s) "4\u{a0}"
+                        text (8.23, 11.09) SourceSerif4-Regular 9.14 w 120.84 27 glyph(s) "In a longitudinal wave they"
+                        text (0.00, 29.57) SourceSerif4-Regular 9.14 w 126.21 28 glyph(s) "are parallel to it. The wave"
+                        text (126.21, 29.57) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 48.05) SourceSerif4-Regular 9.14 w 129.06 30 glyph(s) "length is the distance between"
+                        text (0.00, 66.53) SourceSerif4-Regular 9.14 w 129.06 26 glyph(s) "two neighbouring points in"
+                        text (0.00, 85.01) SourceSerif4-Regular 9.14 w 129.06 27 glyph(s) "phase. The frequency is the"
+                        text (0.00, 103.49) SourceSerif4-Regular 9.14 w 126.21 31 glyph(s) "number of oscillations each sec"
+                        text (126.21, 103.49) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 121.97) SourceSerif4-Regular 9.14 w 126.21 26 glyph(s) "ond. The speed is the prod"
+                        text (126.21, 121.97) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 140.45) SourceSerif4-Regular 9.14 w 129.06 31 glyph(s) "uct of the two. Electromagnetic"
+                        text (0.00, 158.93) SourceSerif4-Regular 9.14 w 129.06 29 glyph(s) "waves are transverse and need"
+                        text (0.00, 177.41) SourceSerif4-Regular 9.14 w 126.21 29 glyph(s) "no medium. Sound is longitudi"
+                        text (126.21, 177.41) SourceSerif4-Regular 9.14 w 2.85 1 glyph(s) "-"
+                        text (0.00, 195.89) SourceSerif4-Regular 9.14 w 129.06 33 glyph(s) "nal, and travels faster in solids"
+                        text (0.00, 214.37) SourceSerif4-Regular 9.14 w 108.69 28 glyph(s) "than in gases. It ends here."
+                shape (0.00, 49.72) M(0.00, 0.00) L(43.02, 0.00) stroke #000000ff 0.50 Butt Miter
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "7"
+page 8 340.16 × 453.54, 13 line(s)
+  box (34.02, 34.02) 272.13 × 379.84 main.fol:1:2 baselines 15.00..135.00
+    box (0.00, 0.00) 272.13 × 138.35 main.fol:1:2 baselines 15.00..135.00
+      box (0.00, 0.00) 272.13 × 138.35 main.fol:8:1 baselines 15.00..135.00
+        box (0.00, 0.00) 272.13 × 138.35 main.fol:27:2 baselines 15.00..135.00
+          box (0.00, 0.00) 272.13 × 138.35 main.fol:27:2 baselines 15.00..135.00
+            box (0.00, 0.00) 272.13 × 48.35 baselines 15.00..45.00
+              box (0.00, 0.00) 272.13 × 48.35 baselines 15.00..45.00
+                box (0.00, 0.00) 272.13 × 48.35 baselines 15.00..45.00
+                  box (0.00, 0.00) 272.13 × 48.35 main.fol:30:2 baselines 15.00..45.00
+                    box (0.00, 0.00) 272.13 × 48.35 main.fol:30:23 baselines 15.00..45.00
+                      text (0.00, 15.00) SourceSerif4-Bold 10.00 w 95.74 19 glyph(s) "Across the columns."
+                      text (95.74, 15.00) SourceSerif4-Regular 10.00 w 176.39 37 glyph(s) " Electromagnetic waves are transverse"
+                      text (0.00, 30.00) SourceSerif4-Regular 10.00 w 272.13 61 glyph(s) "and need no medium. Sound is longitudinal, and travels faster"
+                      text (0.00, 45.00) SourceSerif4-Regular 10.00 w 100.11 24 glyph(s) "in solids than in gases."
+            box (0.00, 60.00) 129.06 × 78.35 baselines 15.00..75.00
+              box (0.00, 0.00) 129.06 × 78.35 baselines 15.00..75.00
+                box (0.00, 0.00) 129.06 × 78.35 baselines 15.00..75.00
+                  box (0.00, 0.00) 129.06 × 78.35 main.fol:32:1 baselines 15.00..75.00
+                    text (0.00, 15.00) SourceSerif4-Regular 10.00 w 125.94 27 glyph(s) "In a transverse wave the os"
+                    text (125.94, 15.00) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 30.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "cillations are perpendicular"
+                    text (0.00, 45.00) SourceSerif4-Regular 10.00 w 129.06 30 glyph(s) "to the direction of travel. In"
+                    text (0.00, 60.00) SourceSerif4-Regular 10.00 w 129.06 28 glyph(s) "a longitudinal wave they are"
+                    text (0.00, 75.00) SourceSerif4-Regular 10.00 w 129.06 30 glyph(s) "parallel to it. The wavelength"
+            box (143.06, 60.00) 129.06 × 78.35 baselines 15.00..75.00
+              box (0.00, 0.00) 129.06 × 78.35 baselines 15.00..75.00
+                box (0.00, 0.00) 129.06 × 78.35 baselines 15.00..75.00
+                  box (0.00, 0.00) 129.06 × 78.35 main.fol:32:1 baselines 15.00..75.00
+                    text (0.00, 15.00) SourceSerif4-Regular 10.00 w 129.06 23 glyph(s) "is the distance between"
+                    text (0.00, 30.00) SourceSerif4-Regular 10.00 w 129.06 26 glyph(s) "two neighbouring points in"
+                    text (0.00, 45.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "phase. The frequency is the"
+                    text (0.00, 60.00) SourceSerif4-Regular 10.00 w 129.06 27 glyph(s) "number of oscillations each"
+                    text (0.00, 75.00) SourceSerif4-Regular 10.00 w 34.54 7 glyph(s) "second."
+  box (0.00, 0.00) 340.16 × 453.54 artifact
+    box (34.02, 428.22) 272.13 × 10.97
+      text (134.06, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "8"
