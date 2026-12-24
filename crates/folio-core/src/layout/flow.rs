@@ -3692,7 +3692,7 @@ fn blank_band(
         x: band.x,
         width: band.width,
         overflow: Abs::zero(),
-        columns: band.columns,
+        columns: Abs::zero(),
         starts: true,
         others: EcoVec::new(),
         hash: 0,

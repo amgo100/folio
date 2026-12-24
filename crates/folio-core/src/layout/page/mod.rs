@@ -4888,6 +4888,19 @@ impl Reports {
         self.lines.extend(part.lines.iter().cloned());
         self.displays.extend(part.displays.iter().copied());
     }
+
+    /// Adds what a part reports that a header row set again holds, which the
+    /// page or region before may have reported at another width.
+    fn add_again(&mut self, part: &Self) {
+        let mut part = part.clone();
+        for table in part.overfull.make_mut() {
+            table.continues = true;
+        }
+        for (_, lines) in part.lines.make_mut() {
+            lines.repeat = true;
+        }
+        self.add(&part);
+    }
 }
 
 /// A table whose columns are wider than it is.

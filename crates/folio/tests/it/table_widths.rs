@@ -657,6 +657,18 @@ fn the_rest_of_a_row_is_reported_where_the_page_is_narrower() {
     let two = "#cell[y]\n#cell(column: 1)[x]\n#cell[y]\n#cell[z]\n";
     assert_eq!(count("broad", "slim", fixed, 80, two), 1);
     assert_eq!(count("broad", "slim", "60mm", 400, ""), 0);
+    // Hidden, it reports nothing.
+    let hidden = "words of a long cell ".repeat(300);
+    let text = on(
+        "plain",
+        &format!(
+            "Text#footnote[Note.\n\n#section(class: \"gone\")[\n#grid(column-tracks: (110mm,))[\n\
+         #cell[{hidden}]\n]\n]\n\n] here."
+        ),
+    );
+    let gone = format!("{style}.gone {{ display: hidden; }}\n");
+    assert_eq!(overfull(&world(&gone, &text)), 0);
+    assert_eq!(overfull(&world(&style, &text)), 1);
     // Wider by less than an overfull table is.
     assert_eq!(count("slim", "slim", "70.02mm", 400, ""), 0);
     assert_eq!(count("broad", "broad", "105mm", 180, ""), 0);
@@ -679,6 +691,22 @@ fn a_table_in_a_header_set_again_is_reported() {
     assert_eq!(count("broad", "slim", 60), 0);
     assert_eq!(count("broad", "broad", 105), 0);
     assert_eq!(count("slim", "slim", 105), 1);
+    // So are the lines of a column set in it.
+    let style = format!("{MASTERS}doc {{ hyphenate: false; }}\n");
+    let count = |from, to, letters: usize| {
+        let word = "nominative".repeat(8)[..letters].to_owned();
+        let rows = "| x |\n".repeat(90);
+        let table = format!(
+            "#grid(column-tracks: (100%,), header-rows: 1)[\n#cell[\n\
+             #section(class: \"two\")[\n\n{word}\n\n]\n]\n{rows}]"
+        );
+        let text = on(from, &format!("Text#footnote[Note.\n\n{table}\n\n] here."));
+        overfull(&world(&style, &(text + &on(to, "Landing."))))
+    };
+    assert_eq!(count("broad", "slim", 30), 1);
+    assert_eq!(count("broad", "slim", 12), 0);
+    assert_eq!(count("broad", "broad", 30), 0);
+    assert_eq!(count("slim", "slim", 30), 1);
 }
 
 /// The lines of the cells of a footnote's table are reported at the width

@@ -1285,6 +1285,15 @@ impl<'a> Run<'a> {
                         }
                     }
                 }
+            } else {
+                for leaf in runs.iter().flat_map(|run| &run.leaves) {
+                    if let Some(laid) = &leaf.container {
+                        reported.add_again(&laid.reported);
+                    }
+                    if let Some(inner) = &leaf.piece {
+                        reported.add_again(&inner.reported);
+                    }
+                }
             }
             let boundary = before.take().unwrap_or_default();
             self.leaves.push(Placed {
@@ -3142,11 +3151,7 @@ fn note_cells(leaves: &[Placed], body: Abs, caches: Caches<'_>, out: &mut Report
                         super::overfull_grids(inner, &mut again);
                     }
                 }
-                let again = again.overfull.into_iter();
-                out.overfull.extend(again.map(|table| Overfull {
-                    continues: true,
-                    ..table
-                }));
+                out.add_again(&again);
             }
         }
     }
