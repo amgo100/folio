@@ -142,7 +142,7 @@ pub use self::page::{
     Aligned, BesideLine, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid,
     Page, PageCache, PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject,
     SlideFields, SlideFurniture, SlideLabel, SpaceHeight, check_fitted, check_fitted_step,
-    deck_pages, handout_slides, page_backdrop_pieces, pages, pages_through, paginate,
+    deck_pages, doc_fields, handout_slides, page_backdrop_pieces, pages, pages_through, paginate,
     placed_drawing, placed_slide, placed_states, rounded_shapes, ruled_lines, slide_furniture,
     slide_starts, slide_step_pages,
 };
@@ -165,7 +165,7 @@ pub(crate) use crate::style::builtin;
 
 use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
-use crate::fonts::{Fonts, fonts};
+use crate::fonts::{Fonts, Request, fonts};
 use crate::pipeline::step_styled;
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{TableRole, Text, TextBlock, TextFlow, TextParagraph, TextSource, text};
@@ -880,13 +880,17 @@ fn input_with<'a>(
     ParagraphInput {
         shaped: &paragraph.shaped,
         style,
-        segments: paragraph
-            .segments
-            .iter()
-            .map(|s| {
+        segments: (paragraph.segments.iter())
+            .zip(&paragraph.shaped.paragraph.segments)
+            .map(|(s, segment)| {
                 let size = length(&s.style, props, "font-size");
                 let heights = s
                     .face
+                    .or_else(|| {
+                        holds_formula(&paragraph.objects, &segment.range)
+                            .then(|| metrics.text_face(&s.style, props))
+                            .flatten()
+                    })
                     .and_then(|face| metrics.get(face))
                     .unwrap_or(FALLBACK_HEIGHTS);
                 // Raised text makes its line reach higher, lowered text
@@ -913,7 +917,14 @@ fn input_with<'a>(
     }
 }
 
-/// The ascent and descent of faces in ems, each read once.
+/// Whether a segment of a paragraph's text is an inline formula: a line without
+/// text that holds one is as tall as a line of text (SPEC §8.2, D-2057-1).
+fn holds_formula(objects: &[TextObject], segment: &Range<usize>) -> bool {
+    objects
+        .get(objects.partition_point(|o| o.at < segment.start))
+        .is_some_and(|o| o.at < segment.end && o.math.is_some())
+}
+
 /// The heights of a face, in ems.
 #[derive(Debug, Copy, Clone)]
 struct FaceHeights {
@@ -923,6 +934,7 @@ struct FaceHeights {
     x_height: f64,
 }
 
+/// The heights of faces, each read once.
 struct FaceMetrics<'a> {
     fonts: &'a Fonts,
     faces: HashMap<usize, Option<FaceHeights>>,
@@ -934,6 +946,13 @@ impl<'a> FaceMetrics<'a> {
             fonts,
             faces: HashMap::new(),
         }
+    }
+
+    /// The face that text in a computed style is set in: that of the first
+    /// family of its `font` that the project has.
+    fn text_face(&self, style: &ComputedStyle, props: &Properties) -> Option<usize> {
+        let request = Request::of(style, props);
+        (request.families.iter()).find_map(|f| self.fonts.select(f, request.variant))
     }
 
     fn get(&mut self, face: usize) -> Option<FaceHeights> {
@@ -953,10 +972,8 @@ impl<'a> FaceMetrics<'a> {
     /// The heights of the face text in a style is set in: that of the first
     /// family of its `font` the project has.
     fn of_style(&mut self, style: &ComputedStyle, props: &Properties) -> FaceHeights {
-        let request = crate::fonts::Request::of(style, props);
-        let mut families = request.families.iter();
-        let face = families.find_map(|family| self.fonts.select(family, request.variant));
-        face.and_then(|face| self.get(face))
+        self.text_face(style, props)
+            .and_then(|face| self.get(face))
             .unwrap_or(FALLBACK_HEIGHTS)
     }
 
@@ -1020,6 +1037,17 @@ pub fn text_line_box(fonts: &Fonts, style: &ComputedStyle, props: &Properties) -
             _ => Some(LineHeightKind::Number),
         },
     }
+}
+
+/// How far above its line's baseline raised text of a style reaches, by its
+/// capitals, as a line counts it: zero for text that is not raised.
+pub fn raised_capitals(fonts: &Fonts, style: &ComputedStyle, props: &Properties) -> Abs {
+    let shift = length(style, props, "baseline-shift");
+    if shift <= Abs::zero() {
+        return Abs::zero();
+    }
+    let size = length(style, props, "font-size");
+    size * FaceMetrics::new(fonts).of_style(style, props).cap_height + shift
 }
 
 /// How far apart `line-height` sets the lines of text `size` high (SPEC

@@ -133,7 +133,7 @@ impl SlideMaster {
                     _ => None,
                 }
             }
-            crate::style::DeclValue::Template(_) => None,
+            crate::style::DeclValue::Template(_) | crate::style::DeclValue::Drawn(..) => None,
         }
     }
 

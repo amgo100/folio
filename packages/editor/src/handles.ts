@@ -603,7 +603,7 @@ export class BlockHandles {
   private async overlay(page: number, request: { block: number | null; dragged: number | null }): Promise<Overlay | null> {
     try {
       const message = decode(await this.core.handles!(page, request));
-      return message.kind === "overlay" ? message.overlay : null;
+      return message.kind === "overlay" ? gripsBeside(message.overlay) : null;
     } catch {
       return null;
     }
@@ -615,6 +615,20 @@ export function gripRect(r: Rect): Rect {
   const GRIP = 6; // As `drawOverlay` and `folio_render::overlay` draw it.
   const height = Math.min(r.height, 2 * GRIP);
   return { x: r.x - GRIP - 2, y: r.y + Math.max(0, r.height - 2 * GRIP) / 2, width: GRIP, height };
+}
+
+/**
+ * The overlay without the grips that would stand on their own element: an
+ * inline formula has a box for each piece a line may break at, and the grip
+ * of `b` in `a + b` would take the presses on its plus.
+ */
+function gripsBeside(overlay: Overlay): Overlay {
+  const own = overlay.marks.filter((m): m is SnapMark => m.kind === "handle" && m.handle === "block");
+  const covers = (g: Rect, m: SnapMark, r: SnapMark) => m.span.source === r.span.source && m.span.instance === r.span.instance
+    && g.x < r.rect.x + r.rect.width && g.x + g.width > r.rect.x
+    && g.y < r.rect.y + r.rect.height && g.y + g.height > r.rect.y;
+  return { marks: overlay.marks.filter((m) => m.kind !== "handle" || m.handle !== "drag"
+    || !own.some((r) => covers(gripRect(m.rect), m, r))) };
 }
 
 /** The elements that read `width`, which a resize grip widens. */

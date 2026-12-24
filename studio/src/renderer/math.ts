@@ -458,18 +458,29 @@ export class MathEditing {
     const at = this.at(e);
     if (!at) return;
     // What was typed in the formula open before is written first. The lines
-    // may have moved since: the click's caret, which moved with the text,
-    // stands beside the formula then.
+    // may have moved since: what was pressed is found where it stands then.
+    const pressed = this.session.glyphAt(at.page, at.x, at.y);
     const waited = await this.through();
-    const focus = this.session.focus;
-    let path = focus?.path ?? "";
-    let math = waited && focus ? await this.reading(focus.path, [focus.offset, focus.offset + 1, focus.offset - 1]) : null;
-    if (!math) {
-      // A display formula has no caret beside it.
+    const place = waited ? await pressed() : null;
+    let path = place?.path ?? "";
+    let math = place && await this.reading(path, place.offset);
+    const focus = waited && !math ? this.session.focus : null;
+    if (focus) {
+      // In a gap of the formula: the click's caret has moved with the text.
+      path = focus.path;
+      for (const offset of [focus.offset, focus.offset + 1, focus.offset - 1]) {
+        if (offset >= 0) math ??= await this.reading(path, offset);
+      }
+    }
+    if (!math || (focus && !this.inside(math.state.formula!, path, at))) {
+      // A display formula has no caret beside it, and goes before an inline
+      // one the caret only happens to stand beside.
       const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
-      if (!found) return;
-      path = found.node.path;
-      math = await this.reading(path, [found.node.range.start]);
+      const there = found && await this.reading(found.node.path, found.node.range.start);
+      if (found && there && (!math || there.state.formula!.display)) {
+        path = found.node.path;
+        math = there;
+      }
     }
     if (!math) return;
     // Its page may just have come into view, its caret map on its way.
@@ -484,12 +495,11 @@ export class MathEditing {
     this.opened(math);
   }
 
-  /** A maths editor on the formula at the first of `places` where there is one. */
-  private async reading(path: string, places: number[]): Promise<MathEditor | null> {
+  /** A maths editor on the formula at an offset, or null where there is none. */
+  private async reading(path: string, offset: number): Promise<MathEditor | null> {
     let math: MathEditor | null = null;
     math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
-    for (const place of places) if (place >= 0 && await math.open(place)) return math;
-    return null;
+    return await math.open(offset) ? math : null;
   }
 
   /** The caret map of the pages shown. */

@@ -112,15 +112,15 @@ page 1 595.28 × 841.89, 7 line(s)
                   text (9.07, 7.46) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
                   text (12.61, 4.20) NewCMMath-Regular 6.30 w 4.90 1 glyph(s) "−"
                   text (17.52, 4.20) NewCMMath-Regular 6.30 w 3.15 1 glyph(s) "1"
-              box (204.52, 196.59) 71.72 × 9.00 main.fol:16:4 baselines 7.20..7.20
-                box (0.00, 3.22) 16.47 × 4.08 main.fol:16:4
+              box (204.52, 196.59) 71.72 × 12.34 main.fol:16:4 baselines 9.32..9.32
+                box (0.00, 5.35) 16.47 × 4.08 main.fol:16:4
                   text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
                   text (6.96, 3.98) NewCMMath-Regular 9.00 w 7.00 1 glyph(s) "="
-                box (16.47, 1.11) 30.25 × 6.84 main.fol:16:4
+                box (16.47, 3.23) 30.25 × 6.84 main.fol:16:4
                   text (0.00, 6.09) NewCMMath-Regular 9.00 w 16.00 4 glyph(s) "4.85"
                   text (16.00, 6.09) NewCMMath-Regular 9.00 w 3.25 1 glyph(s) "𝑡"
                   text (21.25, 6.09) NewCMMath-Regular 9.00 w 7.00 1 glyph(s) "+"
-                box (46.72, 1.21) 25.00 × 6.19 main.fol:16:4
+                box (46.72, 3.33) 25.00 × 6.19 main.fol:16:4
                   text (0.00, 5.99) NewCMMath-Regular 9.00 w 25.00 6 glyph(s) "0.0833"
               box (46.40, 24.34) 39.58 × 12.34 main.fol:16:4 baselines 9.32..9.32
                 text (0.00, 9.32) SourceSerif4-Regular 9.00 w 39.58 8 glyph(s) "Measured"

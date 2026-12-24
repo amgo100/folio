@@ -138,6 +138,7 @@ mod overrides;
 mod package_dynamic;
 mod package_outputs;
 mod package_pins;
+mod package_styles;
 mod packages;
 mod page_backdrops;
 mod page_backdrops_office;

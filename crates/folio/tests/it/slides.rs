@@ -940,6 +940,48 @@ fn a_slide_s_furniture_takes_the_tokens_it_sets() {
     assert_eq!(fills[0], fills[2], "{fills:?}");
 }
 
+/// So are the drawings in them, on the slide's page as `folio present`
+/// shows it too (D-2058-1).
+#[test]
+fn a_slide_s_furniture_draws_in_the_tokens_it_sets() {
+    let text = "#slide(class: \"solo\")[Alpha.]\n\n#slide[Beta.]\n";
+    let deck = world(
+        "$mode: #1f5fa8;\nslide.solo { $mode: #c03020; }\n\
+         page footer { content: shape(circle((0, 0), 0.2)) \" Footer\"; }\n\
+         page footer shape { fill: $mode; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    fn fills(fragment: &folio::Fragment, out: &mut Vec<String>) {
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => fills(group, out),
+                FragmentItem::Shape { shape, .. } => {
+                    out.extend(shape.fill.as_ref().map(|fill| format!("{fill:?}")))
+                }
+                _ => {}
+            }
+        }
+    }
+    let shown: Vec<Vec<String>> = pages(&deck, "slides")
+        .pages
+        .iter()
+        .map(|page| {
+            let mut out = Vec::new();
+            fills(&page.fragment, &mut out);
+            out
+        })
+        .collect();
+    assert_eq!(shown.len(), 2);
+    assert_eq!((shown[0].len(), shown[1].len()), (1, 1), "{shown:?}");
+    assert_ne!(shown[0], shown[1]);
+}
+
 /// A slide's field that no header or footer prints is warned of, unless a
 /// component's furniture function, which is given them all, is called.
 #[test]

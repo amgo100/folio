@@ -45,9 +45,7 @@ use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::steps::Effect;
 use folio_core::pipeline::{resolution, selected_root, sequence, step_styled};
 use folio_core::resolve::Resolution;
-use folio_core::style::{
-    ComputedStyle, DeclValue, Properties, Styled, TextPlace, compute, languages,
-};
+use folio_core::style::{ComputedStyle, Properties, Styled, TextPlace, compute, languages};
 use folio_core::text::{
     Collected, CollectedParagraph, SpaceKind, TableRole, TextBlock, TextFlow, collect_text,
 };
@@ -194,6 +192,18 @@ fn emu(abs: Abs) -> i64 {
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     deck_of(db, build, &|_| true)
+}
+
+/// Whether a deck's slide master names a PowerPoint template, which spaces
+/// its lines itself.
+pub(crate) fn on_template(db: &dyn Db, build: Build<'_>) -> bool {
+    let Some(styled) = step_styled(db, build) else {
+        return false;
+    };
+    let props = &styled.properties;
+    let named = (styled.root.style).value(props, props.builtin("slide-master"));
+    let master = styled.slides.deck_master(named);
+    master.is_some_and(|i| styled.slides.masters[i].template.is_some())
 }
 
 /// The deck of a build with only those of its slides that `wanted_slide`
@@ -1715,6 +1725,11 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     let drop = 1.0 - font.office_descent() / font.office_spacing();
                     let text = TextLine::of(size, line.ascent, line.descent, Some(drop));
                     let (single, drop) = text.single(set.scale);
+                    // The line is as tall as text (SPEC §8.2), which has its room
+                    // in PowerPoint's own spacing.
+                    let sizes = || input.objects.iter();
+                    let above = sizes().map(|m| m.ascent.to_pt()).fold(drop, f64::max);
+                    let below = (sizes().map(|m| m.descent.to_pt())).fold(single - drop, f64::max);
                     let mut maths = alone.filter_map(|o| {
                         let math = collected.maths.get(o.math.as_ref()?.formula)?;
                         Some(&math.formula)
@@ -1723,10 +1738,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                         true => FRACTION * text.size / set.scale,
                         false => 0.0,
                     };
-                    set.lone = Some((
-                        drop.max(text.ascent).max(fraction),
-                        (single - drop).max(text.descent),
-                    ));
+                    set.lone = Some((above.max(fraction), below));
                 }
                 // The lines of a block of several paragraphs are not known
                 // by its first.
@@ -3674,10 +3686,16 @@ fn footer_parts(
                             out.push(FooterPart::Slide(name.clone()));
                             continue;
                         }
+                        let own;
                         let value = match field.as_ref().map(|(_, name)| name.as_str()) {
                             Some("title") => &title,
                             Some("subject") => &subject,
-                            _ => {
+                            // What the document says of itself (D-2053-1).
+                            Some(name) => {
+                                own = crate::pipeline::doc_field(db, build, name);
+                                &own
+                            }
+                            None => {
                                 unsupported(expr.span());
                                 continue;
                             }
@@ -3688,8 +3706,8 @@ fn footer_parts(
                             }
                             None => warn(
                                 expr.span(),
-                                "the document gives no such field (`#doc(title: ..)`, \
-                                 `#doc(subject: ..)`), so the footer shows nothing for it",
+                                "the document gives no such field (`#doc(title: ..)`), so the \
+                                 footer shows nothing for it",
                             ),
                         }
                     }
@@ -7222,11 +7240,9 @@ fn placeholder_values(
     let declarations = master.placeholder(name).into_iter();
     declarations
         .flat_map(|placeholder| &placeholder.declarations)
-        .filter_map(|decl| match &decl.value {
-            DeclValue::Value(declared) => compute(declared, size)
-                .ok()
-                .map(|v| (props.get(decl.prop).name.name.to_string(), v)),
-            DeclValue::Template(_) => None,
+        .filter_map(|decl| {
+            let v = compute(decl.value.declared()?, size).ok()?;
+            Some((props.get(decl.prop).name.name.to_string(), v))
         })
         .collect()
 }

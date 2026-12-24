@@ -460,3 +460,24 @@ fn a_title_on_a_template_ends_above_what_layout_sets_below_it() {
     assert_eq!(number(" y=\""), 274_638);
     assert!(number(" cy=\"") < 1_143_000, "{above}");
 }
+
+/// A template spaces its lines itself, which the export report says of text
+/// with a `line-height` (#2052).
+#[test]
+fn a_line_height_on_a_template_is_reported() {
+    let reported = |styles: &str| {
+        let mut world = world(Some(template()));
+        let styles = format!("{styles}\ndoc {{ line-height: 1.5; }}\n");
+        world.set_source("styles/main.fsty", &styles).unwrap();
+        let build = folio::BuildKey {
+            target: Target::Pptx,
+            variant: Some(Name::new("slides").unwrap()),
+            version: None,
+        };
+        let reports = folio::export_report(&world, [build]).unwrap();
+        format!("{:?}", reports[0].items).contains("line-height")
+    };
+    assert!(reported(STYLES));
+    let own = STYLES.replace("  pptx-template: \"../templates/school.potx\";\n", "");
+    assert!(!reported(&own));
+}

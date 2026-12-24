@@ -2798,7 +2798,7 @@ fn part_formulas(
         };
         let lowered = match formula(last) {
             Some(_) => 0,
-            None => (-leading[last].below).max(0),
+            None => leading[last].at_foot(),
         };
         let mut over = (room(whole.top) + room(whole.bottom)) as i32
             - (inset.0 + inset.1 + edges[first].above + edges[last].below) as i32
@@ -2963,6 +2963,15 @@ struct Leading {
 }
 
 impl Leading {
+    /// How much more room Word leaves below it than Folio at the foot of a
+    /// frame, which is less below an exact line.
+    fn at_foot(self) -> i32 {
+        match self.exact {
+            true => -self.below,
+            false => (-self.below).max(0),
+        }
+    }
+
     /// How much more Folio sets above it than Word at the top of a frame.
     fn at_top(self) -> i32 {
         match self.exact {
@@ -3047,7 +3056,7 @@ fn frame_of(used: &ParagraphUse) -> Option<(Location, usize)> {
 }
 
 /// Sets the spaces between the paragraphs of text of a frame of which one has
-/// a high line, in `signatures`: Word sets what the lines of the two have
+/// a high line or exact ones, in `signatures`: Word sets what the lines of the two have
 /// beyond their text on other sides ([`share_leading`]). Returns by how much
 /// the space before each paragraph changed.
 fn beside_high(
@@ -3061,11 +3070,12 @@ fn beside_high(
         let lines = used.flow.as_ref().map(|f| f.lines);
         !used.table && matches!(lines, Some(Lines::Text(_)))
     };
+    let high = |used: &ParagraphUse| used.high.is_some();
     for &(before, i) in neighbours {
         let (above, below) = (&paragraphs[before], &paragraphs[i]);
         let more = leading[before].below + leading[i].above;
         if more == 0
-            || above.high.is_none() && below.high.is_none()
+            || !(high(above) || high(below) || leading[before].exact || leading[i].exact)
             || !text(above)
             || !text(below)
             || frame_of(above).is_none()

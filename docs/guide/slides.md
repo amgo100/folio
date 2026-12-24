@@ -194,6 +194,13 @@ placeholder is a little larger than the area because PowerPoint keeps a
 margin inside every text box. The first layout defined is the one a slide takes when
 nothing asks for another.
 
+A package can define masters and layouts in its stylesheets, so that every
+deck of a school shares them: a project that declares the package uses them
+by name, as its own. To change one, define a master or a layout of the same
+name in a stylesheet of the project. It replaces the package's whole, so
+write all of it. A master of your own under another name becomes the deck's,
+and your first layout the one slides take when nothing asks for another.
+
 The `lesson` example also has a layout for its title slide, one for its
 section headers and one with room for a picture:
 

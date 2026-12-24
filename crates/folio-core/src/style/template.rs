@@ -52,7 +52,84 @@ const PRIMITIVES: &str = "`row`, `stack`, `grid`, `box`, `rule`, `slot`, `field`
 
 /// The graphic primitives of SPEC §9.1, which templates may use. A
 /// template draws all but `label`, which it leaves out with a warning.
-const GRAPHICS: &[&str] = &["path", "shape", "arrow", "label", "axis", "group"];
+const GRAPHICS: &[&str] = &folio_component::GRAPHIC_FURNITURE;
+
+/// Whether `name` is a graphic primitive's (SPEC §5.3, §9.1).
+pub(super) fn is_graphic(name: &str) -> bool {
+    GRAPHICS.contains(&name)
+}
+
+/// The graphic primitives of a declaration of page furniture's `content`
+/// compiled (D-2058-1), by their places in it, as its value counts them;
+/// `None` for one in error.
+#[derive(Debug, Clone, Default)]
+pub(super) struct FurnitureGraphics(Vec<Option<Item>>);
+
+/// Compiles the graphic primitives of `declaration`, a `content` of page
+/// furniture, in the order its value counts them
+/// ([`Values::content`](super::value::Values::content)). What is in error
+/// is reported and left out.
+pub(super) fn furniture_drawings(
+    compile: &Compile<'_>,
+    declaration: &folio_syntax::SyntaxNode,
+) -> FurnitureGraphics {
+    fn visit(node: &folio_syntax::SyntaxNode, compile: &Compile<'_>, out: &mut FurnitureGraphics) {
+        if let Some(call) = node.cast::<ast::FuncCall<'_>>()
+            && matches!(call.callee(), ast::Expr::Ident(name) if is_graphic(name.get()))
+        {
+            let mut items = EcoVec::new();
+            compile.call(call, &mut items);
+            out.0.push(items.into_iter().next());
+            return;
+        }
+        for child in node.children() {
+            visit(child, compile, out);
+        }
+    }
+    let mut out = FurnitureGraphics::default();
+    visit(declaration, compile, &mut out);
+    out
+}
+
+/// The drawings that the primitives `places` of `graphics`, written one
+/// after another, make in page furniture whose text has the style `style`
+/// and whose context is `cx` (D-2058-1): one for those next to each other
+/// with one unit, as a template's (D-887-2). `element` is the document.
+pub(super) fn furniture_expanded<R: Restyle>(
+    restyle: &mut R,
+    graphics: &FurnitureGraphics,
+    places: &[usize],
+    element: &Element,
+    style: &ComputedStyle,
+    cx: R::Cx,
+) -> EcoVec<Drawing> {
+    let fields = Fields {
+        element,
+        hidden: Vec::new(),
+        spaces: Vec::new(),
+        computed: Default::default(),
+    };
+    let native = matches!(
+        style.value(restyle.props(), restyle.props().builtin("export-as")),
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "native"
+    );
+    let mut ex = Expander::new(restyle, &fields, true, native);
+    let at = At {
+        cx,
+        block: style.clone(),
+        inline: style.clone(),
+    };
+    let mut out = EcoVec::new();
+    for item in places.iter().filter_map(|&n| graphics.0.get(n)?.as_ref()) {
+        ex.item(item, &at, &mut out);
+    }
+    out.into_iter()
+        .filter_map(|piece| match piece {
+            Piece::Drawing(drawing) => Some(drawing),
+            _ => None,
+        })
+        .collect()
+}
 
 /// The names of the parts a template's primitives make, which selectors
 /// can name like the parts of an element (see the module docs).
@@ -1741,6 +1818,23 @@ impl Compile<'_> {
     /// (D-1644-1). `counter` may name the element's own counter, which is
     /// the element's name: `counter(step)` in `step`'s template.
     fn label_source(&self, expr: ast::Expr<'_>) -> Option<LabelSource> {
+        // A drawing of page furniture is of no element (D-2058-1).
+        if self.schema.is_none() {
+            return match self.values.single(expr)? {
+                Declared::Value(eval::Value::Str(text)) => Some(LabelSource::Text(text)),
+                _ => {
+                    self.error(
+                        expr.span(),
+                        "the text of a label in a header or footer is text in quotes",
+                        Some(
+                            "print a field or a number beside the drawing, or in a \
+                             `piece(..)` with it",
+                        ),
+                    );
+                    None
+                }
+            };
+        }
         if let ast::Expr::FuncCall(call) = expr
             && let ast::Expr::Ident(callee) = call.callee()
             && matches!(callee.get().as_str(), "counter" | "marker")
@@ -2028,6 +2122,8 @@ impl Compile<'_> {
         if schema.fields.iter().any(|f| &f.name == name)
             || matches!(&schema.body, Body::Slots(slots) if slots.iter().any(|s| &s.name == name))
             || self.is_computed(schema, name)
+            // What the document says of itself (D-2053-1), any name.
+            || crate::model::builtin("doc").is_some_and(|doc| std::ptr::eq(schema, &doc.schema))
         {
             return true;
         }
@@ -3080,22 +3176,9 @@ pub(super) fn expand<R: Restyle>(
         style.value(restyle.props(), restyle.props().builtin("export-as")),
         Some(folio_component::Value::Keyword(k)) if k.as_str() == "native"
     );
-    let mut ex = Expander {
-        restyle,
-        element,
-        name: &element.element.name,
-        // The template of a note is set in blocks, in the margin.
-        in_line: in_line || element.element.kind == ElementKind::Inline,
-        hidden: 0,
-        spaces: 0,
-        placeholders: Vec::new(),
-        withheld: Withheld::default(),
-        holding: 0,
-        shown_fields: Vec::new(),
-        placed: Vec::new(),
-        seam: true,
-        native,
-    };
+    // The template of a note is set in blocks, in the margin.
+    let in_line = in_line || element.element.kind == ElementKind::Inline;
+    let mut ex = Expander::new(restyle, element, in_line, native);
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
         let outer = style;
@@ -3443,7 +3526,27 @@ impl<C: Copy> At<C> {
     }
 }
 
-impl<R: Restyle> Expander<'_, '_, R> {
+impl<'r, 'e, R: Restyle> Expander<'r, 'e, R> {
+    /// An expander for `element`, in a line or not, its drawings editable
+    /// shapes in Office files where `native`.
+    fn new(restyle: &'r mut R, element: &'e Fields<'e>, in_line: bool, native: bool) -> Self {
+        Self {
+            restyle,
+            element,
+            name: &element.element.name,
+            in_line,
+            hidden: 0,
+            spaces: 0,
+            placeholders: Vec::new(),
+            withheld: Withheld::default(),
+            holding: 0,
+            shown_fields: Vec::new(),
+            placed: Vec::new(),
+            seam: true,
+            native,
+        }
+    }
+
     /// The text of a field of the element, with the quotation marks of the
     /// language of `style`.
     fn shown_text(
@@ -3460,6 +3563,35 @@ impl<R: Restyle> Expander<'_, '_, R> {
         let quotes = lang.unwrap_or_else(folio_text::Lang::english).quotes();
         let at = super::TextPlace::new(self.element.element.location, field.as_str());
         content.shown_text(&super::Languages::one(quotes), &at)
+    }
+
+    /// Whether the field `name` is one the document says of itself
+    /// (D-2053-1).
+    fn is_doc_own(&self, name: &Name) -> bool {
+        crate::model::is_doc_own_field(self.name, name.as_str())
+    }
+
+    /// A field the document says of itself as text on one line, an array's
+    /// items joined by commas, as furniture prints it (D-2053-1).
+    fn own_text(&self, field: &Name, value: &eval::Value, style: &ComputedStyle) -> EcoString {
+        match value {
+            eval::Value::None => EcoString::new(),
+            eval::Value::Content(content) => {
+                let text = self.shown_text(field, content, style);
+                let words: Vec<&str> = text.split_whitespace().collect();
+                words.join(" ").into()
+            }
+            eval::Value::Array(items) => {
+                let items: Vec<EcoString> = items
+                    .iter()
+                    .map(|item| self.own_text(field, item, style))
+                    .filter(|text| !text.is_empty())
+                    .collect();
+                items.join(", ").into()
+            }
+            eval::Value::Str(text) => text.clone(),
+            other => other.repr(),
+        }
     }
 
     fn items(&mut self, items: &[Item], at: &At<R::Cx>) -> EcoVec<Piece> {
@@ -3484,6 +3616,17 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 Some(eval::Value::Content(content)) if content.is_empty() => {}
                 // Content that a dynamic element's fallback shows.
                 Some(eval::Value::Array(items)) if items.is_empty() => {}
+                // What the document says of itself, as furniture prints it
+                // (D-2053-1): text, which is no part of the document.
+                Some(value) if self.is_doc_own(name) => {
+                    let text = self.own_text(name, value, &at.inline);
+                    if !text.trim().is_empty() {
+                        out.push(Piece::Text {
+                            text,
+                            style: at.inline.clone(),
+                        });
+                    }
+                }
                 Some(eval::Value::Content(_)) => {
                     if self.element.spaces.contains(name) || self.places((name.clone(), None)) {
                         out.push(Piece::Field {
@@ -3736,6 +3879,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 eval::Value::None => None,
                 // Content that a dynamic element's fallback shows.
                 eval::Value::Array(items) if items.is_empty() => None,
+                own if self.is_doc_own(name) => Some(self.own_text(name, own, &style))
+                    .filter(|t| !t.is_empty())
+                    .map(LabelText::Text),
                 eval::Value::Content(content) => Some(self.shown_text(name, content, &style))
                     .filter(|t| !t.trim().is_empty())
                     .map(LabelText::Text),
@@ -3929,6 +4075,10 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 match item {
                     Item::Field(name)
                         if !element.spaces.contains(name)
+                            && !crate::model::is_doc_own_field(
+                                &element.element.name,
+                                name.as_str(),
+                            )
                             && matches!(element.get(name), Some(eval::Value::Content(_))) =>
                     {
                         out.push((name.clone(), None));
@@ -4042,6 +4192,11 @@ impl<R: Restyle> Expander<'_, '_, R> {
     /// A plain field, which Select does not take out of the element as it
     /// does the content of a content field, with its text where it is one.
     fn discards_field(&mut self, name: &Name) {
+        // The document's furniture prints its own fields all the same
+        // (D-2053-1).
+        if self.is_doc_own(name) {
+            return;
+        }
         match self.element.get(name) {
             None | Some(eval::Value::None | eval::Value::Content(_)) => return,
             Some(eval::Value::Str(text)) => self.withheld.text.push(text.clone()),

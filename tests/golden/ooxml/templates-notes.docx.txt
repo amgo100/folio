@@ -643,7 +643,7 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2268"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
+              <w:top w:type="dxa" w:w="28"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="100"/>
               <w:right w:type="dxa" w:w="100"/>
@@ -663,7 +663,7 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4422"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
+              <w:top w:type="dxa" w:w="28"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="50"/>
               <w:right w:type="dxa" w:w="100"/>
@@ -779,7 +779,7 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="2268"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
+              <w:top w:type="dxa" w:w="28"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="100"/>
               <w:right w:type="dxa" w:w="100"/>
@@ -799,7 +799,7 @@
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="4422"/>
             <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
+              <w:top w:type="dxa" w:w="28"/>
               <w:left w:type="dxa" w:w="100"/>
               <w:bottom w:type="dxa" w:w="50"/>
               <w:right w:type="dxa" w:w="100"/>
@@ -945,6 +945,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens/>
+      <w:spacing w:before="1"/>
       <w:jc w:val="left"/>
     </w:pPr>
   </w:style>
@@ -962,7 +963,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:suppressAutoHyphens w:val="0"/>
-      <w:spacing w:after="320" w:line="569" w:lineRule="atLeast"/>
+      <w:spacing w:after="320" w:before="0" w:line="569" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -1020,7 +1021,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens w:val="0"/>
-      <w:spacing w:line="240" w:lineRule="auto"/>
+      <w:spacing w:after="33" w:before="0" w:line="179" w:lineRule="auto"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>

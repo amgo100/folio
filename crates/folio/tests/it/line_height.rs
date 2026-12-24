@@ -387,6 +387,18 @@ fn a_run_in_heading_grows_the_line_it_starts() {
     assert_eq!(rule("20pt", "Lead $frac(1, 2)$"), ["atLeast", "atLeast"]);
 }
 
+/// Raised text no larger than its paragraph's reaches out of a tight line.
+#[test]
+fn raised_text_grows_a_tight_line() {
+    let rule = |shift: &str| {
+        let style = format!("doc {{ line-height: 0.9; }}\n.up {{ baseline-shift: {shift}; }}\n");
+        let file = word(&style, "Some #styled(class: \"up\")[text] here.\n");
+        word_line(&file, "Some ").1
+    };
+    assert_eq!(rule("0pt"), "exact");
+    assert_eq!(rule("0.3em"), "atLeast");
+}
+
 /// The space inside a card's frame at its top and foot, in points, 0 where
 /// it has no side there.
 #[track_caller]

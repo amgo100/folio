@@ -70,8 +70,9 @@ Seven layers:
   `MasterEditor` lists the page masters with their headers and footers,
   slide masters with their placeholders and layouts (`entries`), and sets
   their properties (`setProperty`, `setRuleProperty`, `addPageMaster`,
-  `addSlideMaster`). `./style-element` draws them as
-  `<folio-style-editor>` and `<folio-master-editor>`
+  `addSlideMaster`); a package's masters are `readOnly`.
+  `./style-element` draws them as `<folio-style-editor>` and
+  `<folio-master-editor>`
   (`defineStyleEditors()`).
 - Step editing (`step-edit.ts`, SPEC §10.7, #154). `StepCore` is what the
   step editor asks of a core (`folio-node`'s `Project` from API 0.2.17,

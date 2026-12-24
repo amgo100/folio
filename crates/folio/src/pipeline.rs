@@ -840,13 +840,10 @@ pub(crate) fn doc_metadata(
 /// A field of a build's `#doc` as plain text on one line, as the variant
 /// shows it: what `field(doc.<name>)` prints in page furniture (D-1331-1).
 pub(crate) fn doc_field(db: &dyn Db, build: Build<'_>, name: &str) -> Option<EcoString> {
-    let root = selected_root(db, build)?;
-    let text = match root.field(name)? {
-        Value::Content(content) => field_reading(db, build, root.location, name, content),
-        Value::Str(text) => text.clone(),
-        _ => return None,
-    };
-    clean(text)
+    folio_core::layout::doc_fields(db, build)
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .and_then(|(_, text)| clean(text))
 }
 
 /// A file an Office writer wrote for a build, or `None` when the document
@@ -1806,6 +1803,52 @@ pub(crate) fn unsupported(db: &dyn Db, build: Build<'_>, message: impl Into<EcoS
         .and_then(|variant| variant.targets.iter().find(|t| t.v == target))
         .map_or_else(DiagSpan::detached, |t| t.span);
     diag::report(db, Diagnostic::warning(span, message));
+}
+
+/// The export report's entries of the text of a deck that has a
+/// `line-height`, for one written on a PowerPoint template, which spaces its
+/// lines itself (#2052): one for each kind of element.
+pub(crate) fn line_heights(db: &dyn Db, build: Build<'_>) -> Vec<crate::ExportItem> {
+    fn walk<'t>(block: &'t TextBlock, out: &mut Vec<&'t TextBlock>) {
+        out.push(block);
+        for child in &block.children {
+            if let TextFlow::Block(child) = child {
+                walk(child, out);
+            }
+        }
+    }
+    let (Some(text), Some(styled)) = (text(db, build), step_styled(db, build)) else {
+        return vec![];
+    };
+    let props = &styled.properties;
+    let mut blocks = vec![];
+    for block in std::iter::once(&text.root).chain(&text.notes) {
+        walk(block, &mut blocks);
+    }
+    let mut found: Vec<(&QualifiedName, u32, Span)> = vec![];
+    for block in blocks {
+        let holds = (block.children.iter()).any(|c| matches!(c, TextFlow::Paragraph(_)));
+        let height = block.style.value(props, props.builtin("line-height"));
+        if !holds || matches!(height, None | Some(folio_component::Value::Auto)) {
+            continue;
+        }
+        match found.iter_mut().find(|(name, ..)| *name == &block.element) {
+            Some((_, count, _)) => *count += 1,
+            None => found.push((&block.element, 1, block.span)),
+        }
+    }
+    found
+        .into_iter()
+        .map(|(element, count, span)| crate::ExportItem {
+            item: folio_ooxml::report::ReportItem::Unsupported {
+                property: "line-height".into(),
+                element: element.to_string(),
+                count,
+                first: None,
+            },
+            span: (!span.is_detached()).then_some(span),
+        })
+        .collect()
 }
 
 /// The fonts of a build for a writer: its faces, by the index that glyph

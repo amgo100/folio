@@ -200,6 +200,11 @@ pub fn value_text(value: &folio_component::Value) -> String {
         V::Duration(s) => format!("{}s", number(s.get())),
         V::Angle(a) => format!("{}deg", number(a.get().to_degrees())),
         V::Fraction(f) => format!("{}fr", number(f.get())),
+        // A graphic primitive in a header or footer, whose geometry the value
+        // does not hold (D-2058-1).
+        V::Call(name, _) if name.as_str() == folio_component::DRAWING_FURNITURE => {
+            "<drawing>".into()
+        }
         V::Call(name, args) => format!("{name}({})", list(args, ", ")),
         V::Array(items) if items.iter().all(|v| matches!(v, V::Str(_))) => list(items, ", "),
         V::Array(items) => list(items, " "),

@@ -93,7 +93,7 @@ function ruleKey(rule: SheetRule, among: readonly SheetRule[]): string {
   return `${name(rule)}:${among.filter((r) => name(r) === name(rule)).indexOf(rule)}`;
 }
 
-/** A rule's declarations, each editable, and a row to add one. */
+/** A rule's declarations, each editable, and a row to add one; a package's are only shown. */
 function ruleBlock(rule: SheetRule, among: readonly SheetRule[], title: string, onSet: (property: string, value: string | null) => void,
   onReveal: (() => void) | null, names: string[] | null,
   onAdd: (property: string, value: string) => void = (p, v) => onSet(p, v)): HTMLElement {
@@ -105,6 +105,7 @@ function ruleBlock(rule: SheetRule, among: readonly SheetRule[], title: string, 
   const where = el("button", "where muted", rule.path);
   where.disabled = !onReveal;
   if (onReveal) where.addEventListener("click", onReveal);
+  if (rule.package) head.append(el("span", "muted", `from ${rule.package}, read-only`));
   head.append(where);
   box.append(head);
   const key = `${title}:${ruleKey(rule, among)}`;
@@ -115,6 +116,9 @@ function ruleBlock(rule: SheetRule, among: readonly SheetRule[], title: string, 
     const row = el("label", "decl");
     if (later) {
       row.append(el("span", "muted", d.property), el("s", "muted", d.value));
+    } else if (rule.package) {
+      row.setAttribute("part", "declaration");
+      row.append(el("span", undefined, d.property), el("span", undefined, d.value));
     } else {
       row.setAttribute("part", "declaration");
       row.append(el("span", undefined, d.property),
@@ -122,7 +126,7 @@ function ruleBlock(rule: SheetRule, among: readonly SheetRule[], title: string, 
     }
     box.append(row);
   });
-  box.append(addRow(key, names, onAdd));
+  if (!rule.package) box.append(addRow(key, names, onAdd));
   return box;
 }
 
@@ -226,12 +230,13 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
   }
   private entry(model: MasterEditor, entry: MasterEntry, all: readonly SheetRule[], names: string[]): HTMLElement {
     const set = (p: string, v: string | null) => void model.setProperty(entry.target, p, v);
-    if (entry.rules.length === 0) {
+    const fresh = () => {
       const box = el("div", "rule");
       box.setAttribute("part", "rule");
       box.append(el("code", undefined, entry.title), addRow(`master:${entry.title}`, names, set));
       return box;
-    }
+    };
+    if (entry.rules.length === 0) return fresh();
     // A declaration is edited in its own rule; a new one goes where the
     // master's properties win, its last rule.
     const box = el("div");
@@ -239,6 +244,8 @@ export class FolioMasterEditorElement extends PanelElement<MasterEditor> {
       box.append(ruleBlock(rule, all, entry.title, (p, v) => void model.setRuleProperty(rule, p, v), null, names,
         (p, v) => set(p, v)));
     }
+    // A page master that only packages style takes the project's own rule.
+    if (!entry.readOnly && entry.rules.every((r) => !!r.package)) box.append(fresh());
     return box;
   }
 }

@@ -1296,11 +1296,18 @@ impl<'a> Cx<'a> {
     /// off in an exact line and whose line grows in Folio (#2052).
     fn grows(&self, paragraph: &CollectedParagraph, at: Option<usize>) -> bool {
         let own = styles::font_size(self.props, &paragraph.style);
+        // Raised text counts by its capitals, as in Folio.
+        let raised = |style: &ComputedStyle| {
+            folio_core::layout::raised_capitals(self.faces, style, self.props)
+        };
+        let line = folio_core::layout::text_line_box(self.faces, &paragraph.style, self.props);
+        let above = line.height() * styles::EXACT_BASELINE;
         let grows = |of: &CollectedParagraph| {
             let segments = of.paragraph.segments.iter().zip(&of.segments);
             let larger = segments.clone().any(|(s, style)| {
                 matches!(s.kind, folio_text::SegmentKind::Text { .. })
-                    && styles::font_size(self.props, &style.style) > own
+                    && (styles::font_size(self.props, &style.style) > own
+                        || raised(&style.style) > above)
             });
             let hidden =
                 |at: usize| (segments.clone()).any(|(s, _)| s.range.contains(&at) && s.is_hidden());
@@ -1416,7 +1423,7 @@ impl<'a> Cx<'a> {
                 .flow(None, frame)
                 .with_lines(lines, matches!(holds, Holds::Text { .. }), extra)
                 .with_least(line)
-                .with_dropped(height.dropped())
+                .with_dropped(height.dropped().filter(|_| free))
                 .with_alone(alone);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
@@ -1449,7 +1456,7 @@ impl<'a> Cx<'a> {
             .flow(at, frame)
             .with_lines(lines, matches!(holds, Holds::Text { .. }), extra)
             .with_least(line)
-            .with_dropped(height.dropped())
+            .with_dropped(height.dropped().filter(|_| free))
             .with_alone(alone);
         let within = styles::Within::Body(Box::new(flow));
         (Some((source, signature, ancestor, within)), mask)
