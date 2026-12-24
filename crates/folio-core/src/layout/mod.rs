@@ -870,9 +870,22 @@ fn input_with<'a>(
     props: &Properties,
     metrics: &mut FaceMetrics<'_>,
 ) -> ParagraphInput<'a> {
+    let mut style = paragraph_style(paragraph, props);
+    if paragraph.line_height
+        && let Some(height) = line_height(&paragraph.style, props, style.font_size)
+    {
+        let heights = metrics.of_style(&paragraph.style, props);
+        let font = (
+            style.font_size * heights.ascent,
+            style.font_size * heights.descent,
+        );
+        let (strut, leading) = paragraph::LineStrut::of(height, font);
+        style.strut = Some(strut);
+        style.leading = leading;
+    }
     ParagraphInput {
         shaped: &paragraph.shaped,
-        style: paragraph_style(paragraph, props),
+        style,
         segments: paragraph
             .segments
             .iter()
@@ -941,6 +954,25 @@ impl<'a> FaceMetrics<'a> {
                 x_height: m.to_em(m.x_height),
             })
         })
+    }
+
+    /// The heights of the face text in a style is set in: that of the first
+    /// family of its `font` the project has.
+    fn of_style(&mut self, style: &ComputedStyle, props: &Properties) -> FaceHeights {
+        let request = crate::fonts::Request::of(style, props);
+        let mut families = request.families.iter();
+        let face = families.find_map(|family| self.fonts.select(family, request.variant));
+        face.and_then(|face| self.get(face))
+            .unwrap_or(FALLBACK_HEIGHTS)
+    }
+}
+
+/// How far apart `line-height` sets the lines of text `size` high (SPEC
+/// §7.2): `None` for `auto`.
+fn line_height(style: &ComputedStyle, props: &Properties, size: Abs) -> Option<Abs> {
+    match style.value(props, builtin(props, "line-height"))? {
+        Value::Length(height) => Some(*height),
+        value => crate::style::number(value).map(|n| size * n),
     }
 }
 
@@ -1202,7 +1234,9 @@ fn set_width(paragraph: &TextParagraph, props: &Properties, range: Range<usize>)
 /// What the paragraph builder reads of a paragraph's style, and of the
 /// markers that hang before it (SPEC §4.5), whose gutter its first line
 /// starts in, in place of its indent. Only text that runs left to right
-/// hangs them; in other text they are set in the first line.
+/// hangs them; in other text they are set in the first line. Its lines'
+/// distance is that of `leading` alone: [`input_with`] sets what
+/// `line-height` makes of it, which reads the font.
 fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphStyle {
     let style = &paragraph.style;
     let hang = paragraph.hang.filter(|h| {
@@ -1216,6 +1250,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
     };
     ParagraphStyle {
         leading: length(style, props, "leading"),
+        strut: None,
         indent: match hang {
             Some(hang) => -hang.gutter,
             None => length(style, props, "indent"),
