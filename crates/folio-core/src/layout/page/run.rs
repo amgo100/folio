@@ -16,7 +16,7 @@ use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
     ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
-use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
+use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement, SKIP};
 use super::super::grid;
 use super::super::master::{
     AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap, PageMaster,
@@ -2699,12 +2699,23 @@ pub(super) fn break_page<'a>(
                 let next = &run.leaves[k + 1];
                 next.item >= until && next.line.as_ref().is_none_or(|(_, line)| *line == 0)
             });
-        // The flow's last line leaves for the next region with its note,
+        // The flow's last line, but not a whole container, leaves for the
+        // next region with its note where a region as tall holds both,
         // unless that parts what is kept together (D-2003-1).
         let moves_on = run.page.whole_notes
             && placed.split
             && (last || stop)
-            && (best.as_ref()).is_some_and(|(end, ..)| run.boundary(*end).penalty < KEEP);
+            && run.leaves[k].container.is_none()
+            && best.as_ref().is_some_and(|(end, _, before, _)| {
+                let mut moved = run.leaves[*end].height();
+                for i in *end + 1..=k {
+                    moved += run.boundary(i).gap() + run.leaves[i].height();
+                }
+                let above = (before.height - SKIP).max(Abs::zero());
+                let noted = notes.place(Abs::inf(), false).height - above;
+                run.boundary(*end).penalty < KEEP
+                    && (moved + noted).to_pt() <= space.to_pt() + EPSILON
+            });
         let fits = bottom.to_pt() <= space.to_pt() + EPSILON && placed.ok && !moves_on;
         if !fits && k > must {
             let (end, _, notes, floats) = best.expect("a break before the leaf that overflows");

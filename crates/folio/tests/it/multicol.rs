@@ -1701,6 +1701,42 @@ fn a_set_laid_out_alone_moves_a_line_on_with_its_note() {
     let page = &pages(&world_with(&main, &short_sheet(""))).pages[0];
     assert!(x_of(page, "Mass").unwrap() < half);
     assert!(x_of(page, "Noted.").unwrap() < half);
+
+    // Nor is a set's `column-min-lines` lost to a note taller than a few
+    // lines.
+    let (text, noted) = (prose(3, 24), prose(5, 60));
+    let set = format!("#set(class: \"bal\")[{text} Noted.#footnote[{noted}]]");
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]");
+    let main = format!("{ELEMENT}Before it.\n\n{grid}\n\nAfter it.\n");
+    let sheet = short_sheet(".bal { column-min-lines: 6; }\n");
+    let laid = pages(&world_with(&main, &sheet));
+    let runs = page_runs(&laid.pages[0]);
+    let widest = runs.iter().filter(|(_, t)| t.starts_with("a is particle"));
+    assert!(widest.clone().any(|(_, t)| t.len() > 45), "{runs:?}");
+}
+
+/// A set with its notes under its columns, in another set in a table cell,
+/// is as tall as its text and its notes (#2011).
+#[test]
+fn a_noted_set_in_a_set_in_a_cell_keeps_its_height() {
+    let (text, noted) = (prose(3, 30), prose(5, 30));
+    let inner = format!("#set(class: \"in\")[{text} Noted.#footnote[{noted} Its end.]]");
+    let outer = format!("#set(class: \"bal\")[Some words.\n\n{inner}\n\nMore words.]");
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{outer}]\n]");
+    let main = format!("{ELEMENT}Before it.\n\n{grid}\n\nAfter it.\n");
+    for (inner, outer) in [(2, 1), (2, 2), (1, 2)] {
+        let rules = format!(
+            ".in {{ columns: {inner}; footnote-columns: per-column; }}\n\
+             .bal {{ columns: {outer}; }}\n"
+        );
+        let world = world_with(&main, &short_sheet(&rules));
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        let laid = pages(&world);
+        assert_eq!(laid.pages.len(), 1);
+        let runs = page_runs(&laid.pages[0]);
+        assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{runs:?}");
+    }
 }
 
 /// Levelling columns breaks no paragraph that fits a line, and leaves no

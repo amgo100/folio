@@ -381,17 +381,25 @@ fn line_count(flow: &Flow) -> usize {
 }
 
 /// How tall the notes anchored in the paragraphs of `flow` are at the
-/// width of the body, with the separator above them; zero where there are
-/// none.
+/// width of the body, those in its tables and layout containers among
+/// them, with the separator above them; zero where there are none.
 fn notes_height(flow: &Flow) -> Abs {
-    let mut height = Abs::zero();
-    for item in &flow.items {
-        if let Leaf::Paragraph(info) = &item.leaf {
-            for anchor in &info.notes {
-                height += super::super::flow::flow_height(&anchor.note.flow);
+    fn add(flow: &Flow, height: &mut Abs) {
+        for item in &flow.items {
+            match &item.leaf {
+                Leaf::Paragraph(info) => {
+                    for anchor in &info.notes {
+                        *height += super::super::flow::flow_height(&anchor.note.flow);
+                    }
+                }
+                Leaf::Band(band) => (band.cells.iter()).for_each(|cell| add(&cell.flow, height)),
+                Leaf::Container(leaf) => add(&leaf.flow, height),
+                _ => {}
             }
         }
     }
+    let mut height = Abs::zero();
+    add(flow, &mut height);
     if height > Abs::zero() {
         height += super::super::footnote::SKIP;
     }
