@@ -5,7 +5,7 @@
 //! A [`Present`] wraps a [`Deck`] with what a host's windows need beyond
 //! the deck's own calls:
 //!
-//! - navigation that answers with where the session stands, and the step
+//! - navigation that answers with where the session stands, and the place
 //!   after it, which a presenter window shows beside the current one;
 //! - the clock as the host's ticks, so that a simulated clock works as
 //!   well as a real one ([`Present::tick`]);
@@ -30,6 +30,7 @@
 
 use std::time::Duration;
 
+use folio::live::Position;
 use folio::{Diagnostic, Target};
 use folio_runtime::Frames;
 use serde::Serialize;
@@ -84,13 +85,23 @@ impl Viewport {
     }
 }
 
-/// A step of a slide: slides counted from 0, steps from 1.
+/// A place in a deck: a page of a step of a slide (SPEC §11.4, D-2044-1),
+/// slides counted from 0, steps from 1 and the pages of a step from 0.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize)]
 pub struct Place {
     /// The slide.
     pub slide: usize,
     /// The step.
     pub step: u32,
+    /// The page of the step: 0 but on a slide longer than its page.
+    pub part: usize,
+}
+
+impl From<Position> for Place {
+    fn from(at: Position) -> Self {
+        let Position { slide, step, part } = at;
+        Self { slide, step, part }
+    }
 }
 
 /// A dynamic element as the audience sees it.
@@ -100,8 +111,8 @@ pub struct AudienceElement {
     pub id: String,
     /// Its reserved box on the slide in points: x, y, width, height.
     pub rect: [f64; 4],
-    /// Whether the step shown hides it; a hidden element carries no
-    /// states and no values.
+    /// Whether the step shown hides it, or it stands on another page than
+    /// the one shown; a hidden element carries no states and no values.
     pub hidden: bool,
     /// Whether it has the focus.
     pub focused: bool,
@@ -137,7 +148,7 @@ impl From<&ElementView> for AudienceElement {
 /// elements' views, nothing the audience does not see.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AudienceState {
-    /// The step shown.
+    /// The place shown.
     pub place: Place,
     /// The session's time in microseconds.
     pub now: u64,
@@ -159,9 +170,10 @@ pub struct MissedFrame {
 /// the presenter sees.
 #[derive(Debug, Clone, Serialize)]
 pub struct PresenterState {
-    /// The step shown.
+    /// The place shown.
     pub place: Place,
-    /// The step after it, or `None` at the deck's last.
+    /// The place after it, which the next press shows, or `None` at the
+    /// deck's last.
     pub next: Option<Place>,
     /// The session's time in microseconds.
     pub now: u64,
@@ -208,35 +220,23 @@ impl Present {
         &mut self.deck
     }
 
-    /// The step the session shows.
+    /// The place the session shows.
     pub fn place(&self) -> Option<Place> {
-        self.deck
-            .session()
-            .current()
-            .map(|(slide, step)| Place { slide, step })
+        self.deck.position().map(Place::from)
     }
 
-    /// The step after the one shown, or `None` at the deck's last.
+    /// The place the next press shows, or `None` at the deck's last.
     pub fn next(&self) -> Option<Place> {
-        let Place { slide, step } = self.place()?;
-        if step < self.deck.steps_of(slide)? {
-            return Some(Place {
-                slide,
-                step: step + 1,
-            });
-        }
-        self.deck.steps_of(slide + 1).map(|_| Place {
-            slide: slide + 1,
-            step: 1,
-        })
+        self.deck.next().map(Place::from)
     }
 
-    /// Moves to a step of a slide; whether it moved.
-    pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
-        self.deck.go_to(slide, step)
+    /// Moves to a page of a step of a slide ([`Deck::go_to`]); whether it
+    /// moved.
+    pub fn go_to(&mut self, slide: usize, step: u32, part: usize) -> bool {
+        self.deck.go_to(slide, step, part)
     }
 
-    /// Moves to the first step of the slide a label names: a `#slide`
+    /// Moves to the first place of the slide a label names: a `#slide`
     /// with the label or holding the element that has it, or the heading
     /// of a deck section, whose header slide or first slide it moves to
     /// (`folio::live::labelled_slide`, #1383); whether it moved. A host
@@ -257,12 +257,13 @@ impl Present {
         host.reopen(&mut self.deck)
     }
 
-    /// The next step; whether it moved.
+    /// The next place: the next step, or the next page of a slide longer
+    /// than its page; whether it moved.
     pub fn next_step(&mut self) -> bool {
         self.deck.forward()
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     pub fn previous_step(&mut self) -> bool {
         self.deck.back()
     }
@@ -331,11 +332,12 @@ impl Present {
         let Views {
             slide,
             step,
+            part,
             now,
             elements,
         } = self.deck.views()?;
         Some(AudienceState {
-            place: Place { slide, step },
+            place: Place { slide, step, part },
             now,
             elements: elements.iter().map(AudienceElement::from).collect(),
         })
@@ -347,12 +349,13 @@ impl Present {
         let Views {
             slide,
             step,
+            part,
             now,
             elements,
         } = self.deck.views()?;
         let session = self.deck.session();
         Some(PresenterState {
-            place: Place { slide, step },
+            place: Place { slide, step, part },
             next: self.next(),
             now,
             elements,

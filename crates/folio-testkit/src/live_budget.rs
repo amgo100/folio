@@ -445,12 +445,11 @@ impl StepFrames {
         }
     }
 
-    /// Moves to the next step, from the deck's last back to its first: the
+    /// Moves to the next place, from the deck's last back to its first: the
     /// bytes of the page painted for it, 0 where the window draws the
     /// list it was sent ahead.
     pub fn step(&mut self) -> usize {
-        let slides = self.presentation.slides().clone();
-        let next = self.at.forward(&slides);
+        let next = self.presentation.forward(self.at);
         self.at = if next == self.at {
             Position::START
         } else {
@@ -459,12 +458,12 @@ impl StepFrames {
         self.clock += FRAME;
         let now = SessionTime::from_duration(self.clock);
         self.session.advance_to(now);
-        self.session.go_to(self.at.slide, self.at.step);
-        let layout = self
+        self.session
+            .go_to_part(self.at.slide, self.at.step, self.at.part);
+        let page = self
             .presentation
-            .layout(self.at)
+            .page(self.at)
             .expect("every slide laid out ahead");
-        let page = layout.pages.first().expect("a page");
         painted(
             &self.world,
             &self.dynamics,

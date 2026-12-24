@@ -166,9 +166,9 @@ struct AnimationEntry {
     start: Option<u32>,
     /// How many frames after the first its table holds.
     frames: u64,
-    /// For each step of the slide, from the first, where each of its
-    /// drawings stands in the step's layout.
-    steps: Vec<Vec<Option<Place>>>,
+    /// For each step of the slide, from the first, and each page of the
+    /// step, where each of its drawings stands in the page.
+    steps: Vec<Vec<Vec<Option<Place>>>>,
 }
 
 #[derive(Serialize)]
@@ -198,30 +198,33 @@ pub(crate) fn table(
         if halt.load(Ordering::Relaxed) {
             return None;
         }
-        let steps: Vec<Vec<Option<Place>>> = (1..=laid.step_count())
-            .map(|step| match laid.at(step).pages.first() {
-                Some(page) => places(&page.fragment, animated.draws()),
-                None => vec![None; animated.draws().len()],
+        let steps: Vec<Vec<Vec<Option<Place>>>> = (1..=laid.step_count())
+            .map(|step| {
+                let pages = laid.at(step).pages.iter();
+                pages
+                    .map(|page| places(&page.fragment, animated.draws()))
+                    .collect()
             })
             .collect();
         // Sampled on the step that starts it, where that shows it, else on
         // the first step that shows it, in that step's styles: what it
         // shows while it moves.
-        let shows = |step: u32| {
-            steps
-                .get(step.saturating_sub(1) as usize)
-                .is_some_and(|s| s.iter().any(Option::is_some))
+        let shown_on = |step: u32| {
+            let pages = steps.get(step.saturating_sub(1) as usize)?;
+            let part = pages
+                .iter()
+                .position(|page| page.iter().any(Option::is_some))?;
+            Some((step, part))
         };
-        let step = match animated.timeline.start {
-            Start::Step(n) if shows(n) => n,
-            _ => {
-                let Some(first) = (1..=laid.step_count()).find(|&s| shows(s)) else {
-                    continue;
-                };
-                first
-            }
+        let starts = match animated.timeline.start {
+            Start::Step(n) => shown_on(n),
+            _ => None,
         };
-        let Some(page) = laid.at(step).pages.first() else {
+        let Some((step, part)) = starts.or_else(|| (1..=laid.step_count()).find_map(shown_on))
+        else {
+            continue;
+        };
+        let Some(page) = laid.at(step).pages.get(part) else {
             continue;
         };
         let timeline = &animated.timeline;

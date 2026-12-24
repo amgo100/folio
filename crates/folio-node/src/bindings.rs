@@ -437,11 +437,18 @@ impl JsDeck {
         })
     }
 
-    /// A PNG of a step, `width` pixels wide.
+    /// A PNG of a step, `width` pixels wide: of its first page, or of
+    /// `part`, a page of it counted from 0.
     #[napi]
-    pub fn thumbnail(&mut self, slide: u32, step: u32, width: u32) -> Result<Buffer> {
+    pub fn thumbnail(
+        &mut self,
+        slide: u32,
+        step: u32,
+        width: u32,
+        part: Option<u32>,
+    ) -> Result<Buffer> {
         self.deck
-            .thumbnail(index(slide), step, width)
+            .thumbnail(index(slide), step, index(part.unwrap_or(0)), width)
             .map(Buffer::from)
             .map_err(js)
     }
@@ -468,19 +475,22 @@ impl JsDeck {
         glyph_message(&self.deck, font, size, &glyphs)
     }
 
-    /// Moves to a step of a slide; whether it moved.
+    /// Moves to a step of a slide, at its first page or at `part`, a page of
+    /// it counted from 0; whether it moved.
     #[napi]
-    pub fn go_to(&mut self, slide: u32, step: u32) -> bool {
-        self.deck.go_to(index(slide), step)
+    pub fn go_to(&mut self, slide: u32, step: u32, part: Option<u32>) -> bool {
+        self.deck
+            .go_to(index(slide), step, index(part.unwrap_or(0)))
     }
 
-    /// The next step; whether it moved.
+    /// The next place: the next step, or the next page of a slide longer
+    /// than its page; whether it moved.
     #[napi]
     pub fn forward(&mut self) -> bool {
         self.deck.forward()
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     #[napi]
     pub fn back(&mut self) -> bool {
         self.deck.back()

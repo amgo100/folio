@@ -6,7 +6,9 @@
 // `#alert` that starts its `emphasis-effect`; when it moves forward from a
 // slide's last step to the next slide, that slide's `transition` plays.
 // Going back, and any other move, shows the place at once, as a
-// presentation program does.
+// presentation program does. So does the next page of a slide longer than
+// its page (SPEC §11.4, D-2044-1); a step that shows another page than the
+// one before it plays what changes on the page it shows.
 //
 // The view draws the new place as it always does (`render.js`); this
 // script then draws over the slide's canvas, frame by frame, from the
@@ -24,7 +26,7 @@
 // fly-in, zoom) fades instead, and growing and pulsing are left out.
 //
 // It reads what the view declares: `shownPage`, `at`, `slides`,
-// `forward`, `show` and `onPainted`; and what `render.js`
+// `forward`, `samePlace`, `layoutAt`, `show` and `onPainted`; and what `render.js`
 // declares: `zoom`, `draw`, `drawGlyphs`, `drawPath`, `imageOf`,
 // `clipRounded`, `drawOriented`, `css`, `FRAME_THICKNESS` and
 // `MAX_CANVAS_PIXELS`.
@@ -56,7 +58,7 @@ const plainPainted = onPainted;
 // eslint-disable-next-line no-global-assign
 show = function showWithEffects() {
   const before = lastShown;
-  const place = { slide: at.slide, step: at.step };
+  const place = { ...at };
   let fromPicture = null;
   try {
     fromPicture = transitionFrom(before, place);
@@ -85,7 +87,9 @@ function transitionFrom(before, place) {
 // Plays the effects of the move from `before` to `place`, which the view
 // has just drawn.
 function play(before, place, fromPicture) {
-  const fromList = before ? layoutAt(before) : null;
+  // What a step changes is told by the same page on the step before.
+  const fromList = !before ? null
+    : before.slide === place.slide ? pageBefore(before.step, place) : layoutAt(before);
   const toList = layoutAt(place);
   lastShown = toList ? place : null;
   if (before && samePlace(before, place)) {
@@ -103,10 +107,10 @@ function play(before, place, fromPicture) {
   }
   const effects = (slides.get(place.slide) || {}).effects;
   if (place.slide === before.slide) {
-    if (!effects) return;
+    if (!effects || before.step === place.step) return;
     begin({
       kind: "step",
-      build: () => stepChange(effects, before.step, place.step, fromList, toList),
+      build: () => stepChange(effects, before.step, place, fromList, toList),
     });
   } else if (fromPicture) {
     begin({ kind: "transition", build: () => slideTransition(effects.transition, fromPicture) });
@@ -154,19 +158,15 @@ onPainted = function onPaintedWithEffects() {
   plainPainted();
 };
 
-// The list of a place's step layout, as the server laid it out, whose
-// items the slide's holders name: not a page painted for its dynamic
-// elements (`runtime.js`), which the view shows once the effects end.
-function layoutAt(place) {
-  const slide = slides.get(place.slide);
-  if (!slide) return null;
-  const layout = slide.steps[Math.min(place.step, slide.steps.length) - 1];
-  const lists = slide.lists[layout];
-  return lists && lists[0] ? lists[0] : null;
-}
-
-function samePlace(a, b) {
-  return a.slide === b.slide && a.step === b.step;
+// The page of a place on another step of its slide, as the server laid it
+// out (`layoutAt`), whose items the slide's holders name, and not as
+// painted for its dynamic elements (`runtime.js`), which the view shows once
+// the effects end; an empty one where that step does not have the page.
+function pageBefore(step, place) {
+  const pages = pagesAt({ ...place, step });
+  const now = layoutAt(place);
+  if (!pages || !now) return null;
+  return pages.length > place.part ? pages[place.part] : { width: now.width, height: now.height, items: [] };
 }
 
 // ---------------------------------------------------------------------
@@ -262,6 +262,7 @@ function tell(phase, effect) {
     phase,
     slide: at.slide,
     step: at.step,
+    part: at.part,
     kind: effect.kind,
     effects: made.groups.map((g) => `${g.role}:${g.name}`),
     setup: effect.setup,
@@ -443,11 +444,11 @@ function signature(item) {
   }
 }
 
-// The holders of a layout's first page, item by item.
-function holdersOf(effects, slide, step) {
+// The holders of a page of a step's layout, item by item.
+function holdersOf(effects, slide, step, part) {
   const layout = slide.steps[Math.min(step, slide.steps.length) - 1];
   const pages = effects.holders[layout] || [];
-  return pages[0] || [];
+  return pages[part] || [];
 }
 
 // A run of glyphs from its `from`th glyph to its `to`th, where they stand
@@ -504,13 +505,15 @@ function effectFrom(named) {
   return { name, side: (named.args && named.args[0]) || "from-left", ms };
 }
 
-// Plans the change from step `a` to step `b` of the current slide, whose
-// lists are `fromList` and `toList`, and draws its pictures.
-function stepChange(effects, a, b, fromList, toList) {
+// Plans the change from step `a` to a place of the current slide, whose
+// page is `fromList` on the one and `toList` on the other, and draws its
+// pictures.
+function stepChange(effects, a, place, fromList, toList) {
+  const b = place.step;
   const slide = slides.get(at.slide);
   if (!slide) return null;
-  const fromHeld = holdersOf(effects, slide, a);
-  const toHeld = holdersOf(effects, slide, b);
+  const fromHeld = holdersOf(effects, slide, a, place.part);
+  const toHeld = holdersOf(effects, slide, b, place.part);
   // Whether the step moves what it keeps: an `#only` that comes or goes
   // changes the layout, and moved text is not text that comes into view.
   const sameLayout = !effects.controls.some((c) => c.kind === "only" && changeOf(c, a, b));

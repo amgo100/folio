@@ -10,7 +10,7 @@ use std::time::Duration;
 use ecow::EcoString;
 use folio_component::{Control, Event, Name, Point, Rect, SessionTime, Trigger, Value};
 
-use super::{HostInput, Session};
+use super::{HostInput, Session, Standing};
 use crate::runtime::ElementId;
 
 /// A start condition (SPEC §10.3), which the session evaluates for an
@@ -63,6 +63,8 @@ pub struct Timeline {
     /// Its box on the slide, which an `on-click` start is hit-tested
     /// against.
     pub rect: Rect,
+    /// The page of its slide its box is on, step by step.
+    pub standing: Standing,
     /// The time parameter at the start.
     pub from: Duration,
     /// The time parameter at the end, not before `from`.
@@ -90,6 +92,7 @@ impl Timeline {
         Self {
             slide,
             rect,
+            standing: Standing::default(),
             from,
             to: to.max(from),
             duration,
@@ -101,6 +104,12 @@ impl Timeline {
     /// The same, with what a repeated trigger does.
     pub fn retrigger(mut self, retrigger: Retrigger) -> Self {
         self.retrigger = retrigger;
+        self
+    }
+
+    /// The same, on the pages of its slide that `standing` says.
+    pub fn standing(mut self, standing: Standing) -> Self {
+        self.standing = standing;
         self
     }
 
@@ -183,6 +192,9 @@ pub(super) struct Triggers {
     /// The timelines, by number, and their document order.
     timelines: BTreeMap<ElementId, (Timeline, Run)>,
     timeline_order: Vec<ElementId>,
+    /// What starts on the step shown and stands on a page of it not shown
+    /// yet: the page, the element or timeline, and the step.
+    late: Vec<(usize, ElementId, u32)>,
 }
 
 impl Session {
@@ -368,23 +380,25 @@ impl Session {
         }
     }
 
-    /// The elements and timelines of the current slide that are waiting
-    /// for the start key: their start is `manual` and the session has not
+    /// The elements and timelines of the current slide, on the page of it
+    /// shown, that are waiting for the start key: their start is `manual` and the session has not
     /// triggered them yet, dynamic elements first, each in document order.
     pub fn waiting(&self) -> Vec<ElementId> {
-        let Some((slide, _)) = self.current else {
+        let Some((slide, step)) = self.current else {
             return Vec::new();
         };
         let mut waiting: Vec<ElementId> = self
             .on_slide(slide)
             .into_iter()
             .filter(|id| self.placements[id].start == Some(Start::Manual))
+            .filter(|&id| self.part_of(id, step) == self.part)
             .filter(|id| !self.triggers.triggered.contains(id))
             .collect();
         waiting.extend(self.triggers.timeline_order.iter().copied().filter(|id| {
             let (timeline, _) = &self.triggers.timelines[id];
             timeline.slide == slide
                 && timeline.start == Start::Manual
+                && self.part_of(*id, step) == self.part
                 && !self.triggers.triggered.contains(id)
         }));
         waiting
@@ -458,9 +472,11 @@ impl Session {
 
     /// The `on-step` starts of the elements and timelines of a slide whose
     /// steps were entered moving forward: the step moved to, and those a
-    /// jump forward passed.
+    /// jump forward passed. What stands on another page of the step moved
+    /// to than the one shown waits for its page
+    /// ([`Session::late_triggers`]).
     pub(super) fn step_triggers(
-        &self,
+        &mut self,
         slide: usize,
         steps: std::ops::RangeInclusive<u32>,
         events: &mut VecDeque<(ElementId, Event)>,
@@ -478,11 +494,49 @@ impl Session {
             (timeline.slide == slide).then_some(())?;
             Some((id, on(Some(&timeline.start))?))
         });
-        // Not while running or paused, whatever `retrigger` says.
-        for (id, n) in elements.chain(timelines) {
+        let found: Vec<(ElementId, u32)> = elements.chain(timelines).collect();
+        for (id, n) in found {
+            let part = self.part_of(id, n);
+            if n == *steps.end() && part != self.part {
+                self.triggers.late.push((part, id, n));
+            } else if !self.is_active(id) {
+                // Not while running or paused, whatever `retrigger` says.
+                self.push_trigger(id, Trigger::Step(n), events);
+            }
+        }
+    }
+
+    /// The `on-step` starts of the step shown that waited for page `part`
+    /// of it to be shown, or for any page.
+    pub(super) fn late_triggers(
+        &mut self,
+        part: Option<usize>,
+        events: &mut VecDeque<(ElementId, Event)>,
+    ) {
+        let (due, late) = std::mem::take(&mut self.triggers.late)
+            .into_iter()
+            .partition(|&(on, ..)| part.is_none_or(|part| part == on));
+        self.triggers.late = late;
+        let due: Vec<(usize, ElementId, u32)> = due;
+        for (_, id, n) in due {
             if !self.is_active(id) {
                 self.push_trigger(id, Trigger::Step(n), events);
             }
+        }
+    }
+
+    /// Lets the `on-step` starts that wait for their page go.
+    pub(super) fn forget_late_triggers(&mut self) {
+        self.triggers.late.clear();
+    }
+
+    /// The page of a step of its slide that an element or timeline stands
+    /// on.
+    fn part_of(&self, id: ElementId, step: u32) -> usize {
+        match (self.placements.get(&id), self.triggers.timelines.get(&id)) {
+            (Some(placement), _) => placement.standing.at(step, placement.rect).0,
+            (None, Some((timeline, _))) => timeline.standing.at(step, timeline.rect).0,
+            (None, None) => 0,
         }
     }
 
@@ -495,7 +549,7 @@ impl Session {
         pos: Point,
         events: &mut VecDeque<(ElementId, Event)>,
     ) {
-        let Some((slide, _)) = self.current else {
+        let Some((slide, step)) = self.current else {
             return;
         };
         // A dynamic element over a timeline takes the click.
@@ -509,9 +563,11 @@ impl Session {
                     .copied()
                     .find(|id| {
                         let (timeline, _) = &self.triggers.timelines[id];
+                        let (part, rect) = timeline.standing.at(step, timeline.rect);
                         timeline.slide == slide
                             && timeline.start == Start::Click
-                            && contains(timeline.rect, pos)
+                            && part == self.part
+                            && contains(rect, pos)
                     })
             })
             .flatten();
@@ -709,6 +765,7 @@ impl Session {
         triggers
             .triggered
             .retain(|id| present(id) && !fresh.contains(id));
+        triggers.late.retain(|(_, id, _)| present(id));
         triggers
             .held
             .retain(|id| placements.contains_key(id) && !reset.contains(id));

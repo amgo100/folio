@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use folio_component::{
     Component, ComponentManifest, ComponentName, Control, Declarations, Event, Instance, Location,
-    PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature, SessionTime,
-    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
+    Point, PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature,
+    SessionTime, StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
 };
 use folio_runtime::{
-    Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Start, Timeline, TimelineRun,
+    Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Standing, Start, Timeline,
+    TimelineRun,
 };
 
 use crate::session::{log, name, pt, read, rect};
@@ -800,4 +801,93 @@ fn a_jump_forward_enters_the_steps_it_passes() {
             (2, Event::Triggered(Trigger::Step(1))),
         ]
     );
+}
+
+/// Two runs that the first step starts and two that the start key does, one
+/// of each on each of the two pages of the first slide's first step (SPEC
+/// §11.4, D-2044-1).
+fn two_pages() -> Session {
+    let mut session = Session::new([Slide::new(2), Slide::new(1)]);
+    let second = || Standing::new([(1, 1, Point::default()), (2, 1, Point::default())]);
+    for (id, start) in [(1, Start::Step(1)), (2, Start::Manual)] {
+        add(&mut session, id, "run", at(0, 0.0).start(start.clone()));
+        add(
+            &mut session,
+            id + 2,
+            "run",
+            at(0, 0.0).start(start).standing(second()),
+        );
+    }
+    session
+}
+
+#[test]
+fn what_starts_on_a_step_waits_for_its_page() {
+    let mut session = two_pages();
+    session.start();
+    let started = |session: &mut Session| -> Vec<u64> {
+        triggers(session).into_iter().map(|(id, _)| id).collect()
+    };
+    assert_eq!(started(&mut session), [1]);
+    // The start key starts what waits on the page shown.
+    session.start_key();
+    assert_eq!(started(&mut session), [2]);
+    // Turning the page starts what the step starts there, and only once.
+    assert!(session.go_to_part(0, 1, 1));
+    assert_eq!((session.current(), session.part()), (Some((0, 1)), 1));
+    assert_eq!(started(&mut session), [3]);
+    assert!(session.go_to_part(0, 1, 0));
+    assert!(session.go_to_part(0, 1, 1));
+    assert_eq!(started(&mut session), []);
+    session.start_key();
+    assert_eq!(started(&mut session), [4]);
+    // The log replays to the same page and deliveries.
+    let replayed = session.log().replay();
+    assert_eq!(replayed.part(), session.part());
+    assert_eq!(replayed.current(), session.current());
+    assert_eq!(replayed.waiting(), session.waiting());
+}
+
+#[test]
+fn a_page_left_out_starts_with_the_next_step_or_not_at_all() {
+    // The next step starts what the step before it could not show.
+    let mut session = two_pages();
+    session.start();
+    triggers(&mut session);
+    assert!(session.go_to_part(0, 2, 0));
+    assert_eq!(triggers(&mut session).len(), 1);
+    // Leaving the slide forgets it.
+    let mut session = two_pages();
+    session.start();
+    triggers(&mut session);
+    assert!(session.go_to_part(1, 1, 0));
+    assert_eq!(triggers(&mut session), []);
+}
+
+#[test]
+fn only_the_page_shown_takes_input() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(&mut session, 1, "button", at(0, 0.0));
+    add(
+        &mut session,
+        2,
+        "button",
+        at(0, 0.0).standing(Standing::new([(1, 1, Point::default())])),
+    );
+    session.start();
+    let presses = |session: &Session, id| {
+        let view = session.runtime().view(ElementId(id)).unwrap();
+        folio_component::published_value(&view.values, "presses").cloned()
+    };
+    click(&mut session, 5.0);
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    session.go_to_part(0, 1, 1);
+    // The focus stays with the page it was on.
+    assert_eq!(session.focus(), None);
+    click(&mut session, 5.0);
+    click(&mut session, 5.0);
+    assert_eq!(presses(&session, 1), Some(Value::Int(1)));
+    assert_eq!(presses(&session, 2), Some(Value::Int(2)));
+    let seen: Vec<_> = session.mirror().iter().map(|item| item.element).collect();
+    assert_eq!(seen, [ElementId(2)]);
 }

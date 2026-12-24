@@ -23,7 +23,7 @@ export interface PresentCore {
   outline(): unknown;
   step(slide: number, step: number): StepLists;
   painted(): Uint8Array | null;
-  goTo(slide: number, step: number): boolean;
+  goTo(slide: number, step: number, part?: number): boolean;
   /** Moves to the slide a label names; throws for a label on no slide. */
   goToLabel(label: string): boolean;
   next(): boolean;
@@ -66,7 +66,7 @@ interface Channel {
   role: Role;
   port: PortLike;
   navigate: boolean;
-  /** The step whose lists the window has, as `slide:step`. */
+  /** The place whose lists the window has, as `slide:step:part`. */
   has: string | null;
   /**
    * The sequence number of the state that last changed what the window
@@ -88,7 +88,7 @@ export class LeakError extends Error {
   }
 }
 
-const key = (p: Place) => `${p.slide}:${p.step}`;
+const key = (p: Place) => `${p.slide}:${p.step}:${p.part ?? 0}`;
 
 /** The presentation's clock on the host's clock, in microseconds. */
 class ElapsedClock {
@@ -271,7 +271,7 @@ export class SessionController {
     const core = this.#core;
     switch (command?.type) {
       case "goTo":
-        return navigate && this.#move(() => core.goTo(command.slide, command.step));
+        return navigate && this.#move(() => core.goTo(command.slide, command.step, command.part ?? 0));
       case "goToLabel":
         return navigate && this.#move(() => core.goToLabel(String(command.label)));
       case "next":

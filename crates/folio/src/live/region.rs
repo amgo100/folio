@@ -55,9 +55,9 @@ pub struct LiveRegion {
     /// as `reserve` gives it where it gives a height, else as its block at
     /// the defaults ([`LiveRegion::rect_on`] for another step).
     pub rect: Rect,
-    /// Its box on each step, from the first; `None` on a step that hides
-    /// it.
-    boxes: Vec<Option<Rect>>,
+    /// The page of each step it stands on, from the first step, and its box
+    /// there; `None` on a step that hides it.
+    boxes: Vec<Option<(usize, Rect)>>,
     /// The height `reserve` gives it, where it gives one.
     pub reserved: Option<Abs>,
     /// Whether its `overflow` accepts a rendering taller than its box.
@@ -74,13 +74,15 @@ impl LiveRegion {
         self.region.id
     }
 
-    /// Its box on a step of its slide, counted from 1, as for
+    /// Where it stands on a step of its slide, counted from 1: the page of
+    /// the step, counted from 0, and its box there, as for
     /// [`LiveRegion::rect`]; `None` on a step that hides it.
-    pub fn rect_on(&self, step: u32) -> Option<Rect> {
+    pub fn rect_on(&self, step: u32) -> Option<(usize, Rect)> {
         let i = usize::try_from(step.max(1) - 1).ok()?;
-        let laid = (*self.boxes.get(i)?)?;
+        let (part, laid) = (*self.boxes.get(i)?)?;
         let height = self.reserved.unwrap_or(laid.size.height);
-        Some(Rect::new(laid.origin, Size::new(laid.size.width, height)))
+        let size = Size::new(laid.size.width, height);
+        Some((part, Rect::new(laid.origin, size)))
     }
 }
 
@@ -170,16 +172,20 @@ impl Regions {
             };
             let Some(live) = live else { continue };
             // A step that hides the region leaves its box out.
-            let boxes: Vec<Option<Rect>> = (1..=live.step_count())
+            let boxes: Vec<Option<(usize, Rect)>> = (1..=live.step_count())
                 .map(|step| {
-                    live.at(step).pages.iter().find_map(|page| {
-                        let (at, group) =
-                            find_box(&page.fragment, site.location, Point::default())?;
-                        Some(Rect::new(at, group.size))
-                    })
+                    live.at(step)
+                        .pages
+                        .iter()
+                        .enumerate()
+                        .find_map(|(part, page)| {
+                            let (at, group) =
+                                find_box(&page.fragment, site.location, Point::default())?;
+                            Some((part, Rect::new(at, group.size)))
+                        })
                 })
                 .collect();
-            let Some(laid_box) = boxes.iter().flatten().next().copied() else {
+            let Some((_, laid_box)) = boxes.iter().flatten().next().copied() else {
                 continue;
             };
             let hidden = boxes
@@ -296,7 +302,7 @@ impl Regions {
                         heights: (1..=r.boxes.len())
                             .map(|step| {
                                 let step = u32::try_from(step).unwrap_or(u32::MAX);
-                                Some(r.rect_on(step)?.size.height)
+                                Some(r.rect_on(step)?.1.size.height)
                             })
                             .collect(),
                         accepts_overflow: r.accepts_overflow,

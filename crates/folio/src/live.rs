@@ -28,13 +28,14 @@ use std::sync::Arc;
 
 use folio_component::{Fragment, FragmentItem, Location, Name, Target};
 use folio_core::style::TextPlace;
-use folio_render::DisplayList;
+use folio_render::{Command, DisplayList};
 
 use crate::{Failed, Page, Slide, Slides, World, stage};
 
 mod animate;
 mod dynamic;
 mod package;
+mod places;
 mod region;
 pub(crate) mod sent;
 
@@ -43,7 +44,7 @@ pub use self::dynamic::{Dynamic, Dynamics};
 pub use self::region::{LiveRegion, RegionRenderer, Regions, Rendering, compose};
 
 /// One distinct layout of a slide: the pages it takes at a step, usually
-/// one, since a slide taller than its body overflows its page.
+/// one, and more for a slide taller than its body (SPEC §11.3).
 #[derive(Debug, Clone)]
 pub struct StepLayout {
     /// The display list of each page.
@@ -85,6 +86,12 @@ pub struct LiveSlide {
     /// For each step, from the first, the index of its layout in
     /// [`LiveSlide::layouts`].
     pub steps: Vec<usize>,
+    /// Where the presentation stops on the slide, in order (SPEC §11.4,
+    /// D-2044-1): each a step, counted from 1, and the page of it on
+    /// screen, counted from 0. Every step has one at least, and a step
+    /// that fills a second page may have more; there is a place for every
+    /// page as each step leaves it.
+    pub places: Vec<(u32, usize)>,
     /// The chains of controls that [`StepLayout::holders`] name: each
     /// chain the indices in [`Slide::controls`] of the controls that hold
     /// an element, nearest first. The first chain is empty.
@@ -105,6 +112,111 @@ impl LiveSlide {
             .min(self.steps.len() - 1);
         &self.layouts[self.steps[i]]
     }
+
+    /// The slide's first place.
+    pub fn first(&self) -> Position {
+        self.settled(1, 0)
+    }
+
+    /// The slide's last place.
+    pub fn last(&self) -> Position {
+        self.settled(u32::MAX, usize::MAX)
+    }
+
+    /// The place of the slide that shows step `step` at its page `part`:
+    /// where the slide does not stop at that page on that step, the step's
+    /// last place before it, or else its first. The step is clamped to the
+    /// slide's steps.
+    pub fn settled(&self, step: u32, part: usize) -> Position {
+        let (step, part) = places::settled(&self.places, step, part);
+        Position {
+            slide: self.index,
+            step,
+            part,
+        }
+    }
+
+    /// The place after `at` on the slide, or `None` after its last.
+    fn after(&self, at: Position) -> Option<Position> {
+        self.beside(at, 1)
+    }
+
+    /// The place before `at` on the slide, or `None` before its first.
+    fn before(&self, at: Position) -> Option<Position> {
+        self.beside(at, -1)
+    }
+
+    fn beside(&self, at: Position, by: isize) -> Option<Position> {
+        let at = self.settled(at.step, at.part);
+        let here = self.places.iter().position(|&p| p == (at.step, at.part))?;
+        let &(step, part) = self.places.get(here.checked_add_signed(by)?)?;
+        Some(Position { step, part, ..at })
+    }
+}
+
+/// The places of a slide laid out ([`LiveSlide::places`]).
+fn slide_places(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    index: usize,
+    layouts: &[StepLayout],
+    steps: &[usize],
+) -> Vec<(u32, usize)> {
+    let number = |s: usize| u32::try_from(s + 1).unwrap_or(u32::MAX);
+    if layouts.iter().all(|layout| layout.lists.len() <= 1) {
+        return (0..steps.len()).map(|s| (number(s), 0)).collect();
+    }
+    // What each page shows of the slide, as it is drawn and as a state of
+    // its elements may draw it.
+    let looks = |page: &Page| {
+        let drawn = |fragment: &Fragment| -> Vec<Command> {
+            DisplayList::from_fragment(&page.without_master(fragment))
+                .items
+                .into_iter()
+                .map(|item| item.command)
+                .filter(|command| !matches!(command, Command::Box(_)))
+                .collect()
+        };
+        let look = (drawn(&page.fragment), page.whole.as_ref().map(drawn));
+        (!look.0.is_empty() || look.1.as_ref().is_some_and(|w| !w.is_empty())).then_some(look)
+    };
+    let looks: Vec<places::StepPages<_>> = layouts
+        .iter()
+        .map(|layout| layout.pages.iter().map(looks).collect())
+        .collect();
+    let mut started = std::collections::BTreeSet::new();
+    let mut start = |start: Option<&folio_core::runtime::StartSite>,
+                     shows: &dyn Fn(&Page) -> bool| {
+        let Some(&folio_core::runtime::StartSite::Step(n)) = start else {
+            return;
+        };
+        let layout = usize::try_from(n)
+            .ok()
+            .and_then(|n| steps.get(n.checked_sub(1)?));
+        let Some(layout) = layout else { return };
+        if let Some(part) = layouts[*layout].pages.iter().position(shows) {
+            started.insert((n, part));
+        }
+    };
+    for site in folio_core::runtime::sites(db, build) {
+        if site.slide == index {
+            start(site.start.as_ref(), &|page| {
+                folio_core::runtime::area(&page.fragment, &site).is_some()
+            });
+        }
+    }
+    for animation in folio_core::runtime::animations(db, build) {
+        if animation.slide == index && !animation.still {
+            start(Some(&animation.start), &|page| {
+                folio_core::runtime::frame_area(&page.fragment, &animation).is_some()
+            });
+        }
+    }
+    let shown: Vec<places::StepPages<&_>> = steps
+        .iter()
+        .map(|&layout| looks[layout].iter().map(Option::as_ref).collect())
+        .collect();
+    places::places(&shown, &started)
 }
 
 /// Lays out every step of slide `slide` (counted from 0) of a variant of
@@ -188,11 +300,13 @@ fn live_slide(
         steps.push(at);
     }
     let chains = holding.chains;
+    let places = slide_places(db, build, index, &layouts, &steps);
     Some(LiveSlide {
         index,
         slide,
         layouts,
         steps,
+        places,
         chains,
     })
 }
@@ -404,90 +518,42 @@ pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_
     }
 }
 
-/// Where a presentation stands: a slide, counted from 0, and a step of it,
-/// counted from 1.
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+/// Where a presentation stands: a slide, counted from 0, a step of it,
+/// counted from 1, and the page of the step on screen, counted from 0: a
+/// slide longer than its page takes several (SPEC §11.4, D-2044-1).
+///
+/// The places a presentation stops at, and the ways from one to the next,
+/// are [`Presentation`]'s, which knows how the slides are laid out.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Position {
     /// The slide, counted from 0.
     pub slide: usize,
     /// The step, counted from 1.
     pub step: u32,
+    /// The page of the step, counted from 0.
+    pub part: usize,
 }
 
 impl Position {
     /// The first step of the first slide.
-    pub const START: Self = Self { slide: 0, step: 1 };
+    pub const START: Self = Self {
+        slide: 0,
+        step: 1,
+        part: 0,
+    };
 
-    /// The next step: the next step of this slide, or the first of the next
-    /// slide after its last; the last step of the deck stays where it is.
-    pub fn forward(self, slides: &Slides) -> Self {
-        let steps = steps_of(slides, self.slide);
-        if self.step < steps {
-            Self {
-                step: self.step + 1,
-                ..self
-            }
-        } else if self.slide + 1 < slides.slides.len() {
-            Self {
-                slide: self.slide + 1,
-                step: 1,
-            }
-        } else {
-            self
-        }
-    }
-
-    /// The step before: the step before on this slide, or the last step of
-    /// the slide before from a slide's first; the first step of the deck
-    /// stays where it is.
-    pub fn back(self, slides: &Slides) -> Self {
-        if self.step > 1 {
-            Self {
-                step: self.step - 1,
-                ..self
-            }
-        } else if self.slide > 0 {
-            Self {
-                slide: self.slide - 1,
-                step: steps_of(slides, self.slide - 1),
-            }
-        } else {
-            self
-        }
-    }
-
-    /// The first step of the next slide, or the last step of the last
-    /// slide.
-    pub fn next_slide(self, slides: &Slides) -> Self {
-        if self.slide + 1 < slides.slides.len() {
-            Self::at_slide(self.slide + 1)
-        } else {
-            self.last(slides)
-        }
-    }
-
-    /// The first step of this slide where it is past its first, else of the
-    /// slide before.
-    pub fn previous_slide(self) -> Self {
-        if self.step > 1 {
-            Self::at_slide(self.slide)
-        } else {
-            Self::at_slide(self.slide.saturating_sub(1))
+    /// The first page of a step of a slide.
+    pub fn new(slide: usize, step: u32) -> Self {
+        Self {
+            slide,
+            step,
+            part: 0,
         }
     }
 
     /// The first step of slide `slide`.
     pub fn at_slide(slide: usize) -> Self {
-        Self { slide, step: 1 }
-    }
-
-    /// The last step of the deck's last slide.
-    pub fn last(self, slides: &Slides) -> Self {
-        let slide = slides.slides.len().saturating_sub(1);
-        Self {
-            slide,
-            step: steps_of(slides, slide),
-        }
+        Self::new(slide, 1)
     }
 
     /// The position as the deck has it: its slide no further than the last
@@ -497,6 +563,7 @@ impl Position {
         Self {
             slide,
             step: self.step.clamp(1, steps_of(slides, slide)),
+            part: self.part,
         }
     }
 }
@@ -609,9 +676,78 @@ impl Presentation {
         self.laid.get(slide)?.as_ref()
     }
 
+    /// The place the presentation stops at that shows a position
+    /// ([`LiveSlide::settled`]), within the deck. On a slide not laid out
+    /// yet, whose places are not known, each step is taken as one place and
+    /// the page stays as asked: settle it again once the slide is laid out.
+    pub fn settled(&self, at: Position) -> Position {
+        let at = at.clamped(&self.slides);
+        match self.slide(at.slide) {
+            Some(slide) => slide.settled(at.step, at.part),
+            None => at,
+        }
+    }
+
+    /// The next place (SPEC §11.4, D-2044-1): the next page or step of this
+    /// slide, or the first place of the next slide after its last; the last
+    /// place of the deck stays where it is.
+    pub fn forward(&self, at: Position) -> Position {
+        let at = self.settled(at);
+        let next = match self.slide(at.slide) {
+            Some(slide) => slide.after(at),
+            None => (at.step < steps_of(&self.slides, at.slide))
+                .then(|| Position::new(at.slide, at.step + 1)),
+        };
+        next.unwrap_or_else(|| match at.slide + 1 < self.slides.slides.len() {
+            true => self.at_slide(at.slide + 1),
+            false => at,
+        })
+    }
+
+    /// The place before: the places of [`Presentation::forward`] backwards,
+    /// so from a slide's first place the last of the slide before; the
+    /// first place of the deck stays where it is.
+    pub fn back(&self, at: Position) -> Position {
+        let at = self.settled(at);
+        let before = match self.slide(at.slide) {
+            Some(slide) => slide.before(at),
+            None => (at.step > 1).then(|| Position::new(at.slide, at.step - 1)),
+        };
+        before.unwrap_or_else(|| match at.slide {
+            0 => at,
+            slide => self.end_of(slide - 1),
+        })
+    }
+
+    /// The first place of slide `slide`, or of the deck's last.
+    pub fn at_slide(&self, slide: usize) -> Position {
+        self.settled(Position::at_slide(slide))
+    }
+
+    /// The last place of the deck.
+    pub fn last(&self) -> Position {
+        self.end_of(usize::MAX)
+    }
+
+    /// The last place of slide `slide`, or of the deck's last. Its page is
+    /// `usize::MAX` where the slide is not laid out yet.
+    fn end_of(&self, slide: usize) -> Position {
+        self.settled(Position {
+            slide,
+            step: u32::MAX,
+            part: usize::MAX,
+        })
+    }
+
     /// The layout a position shows, where its slide has been laid out.
     pub fn layout(&self, at: Position) -> Option<&StepLayout> {
         Some(self.slide(at.slide)?.at(at.step))
+    }
+
+    /// The page a position shows, where its slide has been laid out.
+    pub fn page(&self, at: Position) -> Option<&Page> {
+        let at = self.settled(at);
+        self.layout(at)?.pages.get(at.part)
     }
 
     /// The titles and speaker notes of the deck's slides and its deck

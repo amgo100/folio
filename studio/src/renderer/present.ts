@@ -5,7 +5,7 @@
 // and Escape ends the presentation. The window owns the keyboard, as a
 // host does (`<folio-slide>` handles none).
 
-import { PresentWindow, type PresenterMessage } from "@folio/present";
+import { LAST_PART, PresentWindow, type PresenterMessage } from "@folio/present";
 import { defineFolioSlide, type FolioSlideElement } from "@folio/present/element";
 
 /** What the preload script exposes to a presentation window (`preload.cts`). */
@@ -100,9 +100,12 @@ export class PresentView {
     const { place, next } = message.state;
     const slide = this.outline[place.slide];
     const steps = slide?.steps ?? 1;
+    const pages = this.window.step?.lists.length ?? 1;
     const title = slide?.title ? ` — ${slide.title}` : "";
     element("place").textContent = `Slide ${place.slide + 1} of ${Math.max(this.outline.length, place.slide + 1)}`
-      + (steps > 1 ? `, step ${place.step} of ${steps}` : "") + title;
+      + (steps > 1 ? `, step ${place.step} of ${steps}` : "")
+      // A slide longer than its page: which page of it is on screen.
+      + (pages > 1 ? `, page ${(place.part ?? 0) + 1} of ${pages}` : "") + title;
     element("notes").textContent = (slide?.notes ?? []).join("\n\n");
     element("last").hidden = next !== null;
     element("clock").textContent = clockText(message.clock.elapsed);
@@ -181,7 +184,7 @@ export class PresentView {
         return send({ type: "goTo", slide: 0, step: 1 });
       case "End": {
         const last = this.outline.length - 1;
-        if (last >= 0) send({ type: "goTo", slide: last, step: this.outline[last]?.steps ?? 1 });
+        if (last >= 0) send({ type: "goTo", slide: last, step: this.outline[last]?.steps ?? 1, part: LAST_PART });
         return;
       }
     }

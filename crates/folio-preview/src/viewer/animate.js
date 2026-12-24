@@ -22,8 +22,8 @@ const ANIMATION = 0xfffffffe;
 
 // The tables, by slide: { animations: [{ id, from, to, duration, start,
 // frames, steps, lists }] }, times in milliseconds; `steps` gives, for
-// each step from the first, where each drawing stands in its layout as
-// [index of its box, items after it, x, y] or null, and `lists` each
+// each step from the first and each of its pages, where each drawing stands
+// in the page as [index of its box, items after it, x, y] or null, and `lists` each
 // drawing's frames' items, null until they arrive or where a frame is the
 // final state, which the layout draws.
 const animationTables = new Map();
@@ -34,7 +34,7 @@ const animationTables = new Map();
 const timelineRuns = new Map();
 
 // Where the drawings stand in the page the views' place shows, by
-// animation: { slide, step, places: Map } or null.
+// animation: { slide, step, part, places: Map } or null.
 let viewPlaces = null;
 
 // What the view drew last for its animations: the list it composed, the
@@ -53,7 +53,7 @@ function animationConnected() {
 // A slide's table.
 function animationTable(message) {
   const animations = (message.animations || []).map((a) => {
-    const draws = a.steps.length ? a.steps[0].length : 0;
+    const draws = Math.max(0, ...a.steps.flat().map((page) => page.length));
     return {
       id: a.id,
       from: a.from / 1000,
@@ -101,7 +101,7 @@ function animationViews(message) {
     timelineRuns.set(entry.id, { run: entry.run, elapsed, at: now });
     places.set(entry.id, entry.places);
   }
-  viewPlaces = { slide: message.slide, step: message.step, places };
+  viewPlaces = { slide: message.slide, step: message.step, part: message.part, places };
   animationKick();
 }
 
@@ -132,10 +132,11 @@ function frameOf(animation) {
 function placesIn(animation, list, place) {
   const painted = typeof runtimeListAt === "function" ? runtimeListAt(place) : null;
   if (painted && painted === list) {
-    if (!viewPlaces || viewPlaces.slide !== place.slide || viewPlaces.step !== place.step) return null;
+    if (!viewPlaces || !samePlace(viewPlaces, place)) return null;
     return viewPlaces.places.get(animation.id) || null;
   }
-  return animation.steps[Math.min(place.step, animation.steps.length) - 1] || null;
+  const pages = animation.steps[Math.min(place.step, animation.steps.length) - 1];
+  return (pages && pages[place.part]) || null;
 }
 
 // The list a place shows with its animations at the frames their
@@ -218,6 +219,7 @@ function animationTick(now) {
     window.folioAnimated({
       slide: at.slide,
       step: at.step,
+      part: at.part,
       at: now,
       ms: performance.now() - t0,
       exact,

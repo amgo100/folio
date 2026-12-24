@@ -59,14 +59,17 @@
 //!
 //! On the websocket, the server sends:
 //!
-//! - first, `{"type": "deck", "protocol": 2, "variant": v | null,
+//! - first, `{"type": "deck", "protocol": 4, "variant": v | null,
 //!   "steps": [k, ..], "window": w}`: how many steps each slide has, in
 //!   order, and the window's own number, for logs: no message names a
 //!   window since version 2;
 //! - for each slide laid out that the window does not have yet,
 //!   `{"type": "slide", "slide": s, "steps": [l, ..], "pages": [n, ..],
-//!   "effects": e}`: the layout each of its steps shows, by index, how
-//!   many pages each layout has, and its effects, `{"transition": f |
+//!   "places": [[k, p], ..], "effects": e}`: the layout each of its steps
+//!   shows, by index, how many pages each layout has, the places the slide
+//!   is shown at, in order, each a step (from 1) and a page of the step
+//!   (from 0), of which only a slide longer than its page has more than one
+//!   a step (SPEC §11.4, D-2044-1), and its effects, `{"transition": f |
 //!   null, "controls": [{"kind": k, "steps": [[a, b | null], ..],
 //!   "entrance": f | null, "exit": f | null, "emphasis": f | null}, ..],
 //!   "chains": [[c, ..], ..], "holders": [[[h, ..], ..], ..]}`: the
@@ -85,10 +88,10 @@
 //!   slide, the layout and the page as four bytes each, little-endian,
 //!   followed by a whole display list in `folio-render`'s wire format
 //!   ([`folio_render::wire::encode`], every image's bytes in it);
-//! - `{"type": "state", "slide": s, "step": k, "blank": b, "pointer":
-//!   [x, y] | null, "ack": n, "error": e | null}` whenever the place shown
-//!   changes, and once after the first slides: the slide (from 0), the
-//!   step (from 1), whether the screen is blanked, where the pointer is on
+//! - `{"type": "state", "slide": s, "step": k, "part": p, "blank": b,
+//!   "pointer": [x, y] | null, "ack": n, "error": e | null}` whenever the
+//!   place shown changes, and once after the first slides: the slide (from
+//!   0), the step (from 1), the page of the step (from 0), whether the screen is blanked, where the pointer is on
 //!   the slide, in points from its top-left corner, the number of the
 //!   window's own last message the server had taken when it made the
 //!   state (0 for none; see "Sequence numbers" below), and why the slide
@@ -103,13 +106,15 @@
 //!   view changes it: the time the presentation has taken, in
 //!   milliseconds, when the message was sent, and whether the clock runs.
 //! - for a deck with dynamic elements or `#animate` elements, `{"type":
-//!   "views", "slide": s, "step": k, "seq": n, "page": p, "painted": d,
+//!   "views", "slide": s, "step": k, "part": p, "seq": n, "page": b,
+//!   "painted": d,
 //!   "elements": [..], "regions": [..], "mirror": [..], "waiting": w,
 //!   "paused": b, "ack": a}` whenever they change on the place shown, and
 //!   once after the first state: the views' own number, counted up by the
 //!   server; each element of the slide as `{"id": i, "rect": [x, y, w, h],
-//!   "hidden": b, "focused": b, "states": [..]}`, its number as a string
-//!   and its reserved box in points; each live region the step shows as
+//!   "hidden": b, "focused": b, "states": [..]}`, its number as a string,
+//!   its reserved box in points and whether it is out of sight, on the step
+//!   or on another page of it; each live region the page shows as
 //!   `{"id": i, "rect": [x, y, w, h], "overflow": h | null}`, whose box the
 //!   painted page renders again whenever what the region reads changes
 //!   (SPEC §10.6), with `overflow` the height in points of a rendering
@@ -124,8 +129,8 @@
 //!   is paused, such as one a click paused (`Session::is_held`);
 //!   and the number of the window's own last message the dynamic elements'
 //!   session had taken when it made the views. Where `page` is true, the
-//!   window shows, in place of the step's layout until the next `views`,
-//!   the step's page painted for the elements' views, numbered `d`, with
+//!   window shows, in place of the layout's page until the next `views`,
+//!   that page painted for the elements' views, numbered `d`, with
 //!   each live region's box rendered at what it reads. A binary message
 //!   brings it, to every window unless the window was sent that page
 //!   last (a presenter view shows it as its current step, #1458), as a slide's page is sent but with
@@ -146,14 +151,14 @@
 //!   shows the slide or one beside it (#1306), the slide shown first,
 //!   `{"type": "animation", "slide": s, "animations": [{"id": i, "from":
 //!   a, "to": b, "duration": d, "start": n | null, "frames": f, "steps":
-//!   [[p | null, ..], ..]}, ..]}`: each animation's number, its times in
+//!   [[[p | null, ..], ..], ..]}, ..]}`: each animation's number, its times in
 //!   microseconds, the step whose entry moving forward starts it, for
 //!   `on-step(n)`, how many frames after the first its table holds (60 a
-//!   second of `duration`, 1,800 at most), and, for each step of the slide,
-//!   where each of its drawings stands in the step's layout: `[k, c, x,
-//!   y]`, the index of its box (a `Box` item) in the first page's list,
-//!   how many items after it draw it, and the box's top-left corner in
-//!   points, or `null` where the step does not show it; then one binary
+//!   second of `duration`, 1,800 at most), and, for each step of the slide
+//!   and each page of the step, where each of its drawings stands: `[k, c,
+//!   x, y]`, the index of its box (a `Box` item) in the page's list, how
+//!   many items after it draw it, and the box's top-left corner in points,
+//!   or `null` where the page does not show it; then one binary
 //!   message per frame of each drawing that differs from its final state,
 //!   the slide, `0xFFFFFFFE`, the animation's index in the message, the
 //!   drawing's and the frame's, four bytes each, little-endian, followed
@@ -169,8 +174,9 @@
 //! An audience view sends `{"type": "animations"}`, without a number, when
 //! it connects, to be sent the animations' tables (#1306): a presenter
 //! view, which draws none, does not. A window sends `{"type": "go",
-//! "slide": s, "step": k, "seq": n}` to
-//! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
+//! "slide": s, "step": k, "part": p, "seq": n}` to
+//! move, to the step's last place at or before page `p` (the first page
+//! where `part` is left out, its last with a number past them all), `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
 //! it again, and `{"type": "pointer", "at": [x, y] | null, "seq": n}` to
 //! show the pointer, move it or hide it, numbering its messages upwards. A
 //! presenter view sends `{"type": "presenter"}`, without a number, when it
@@ -236,7 +242,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use folio::diag::{Files, TextFiles};
-use folio::live::{Outline, Position, Presentation};
+use folio::live::{LiveSlide, Outline, Position, Presentation};
 use folio::loader::{LoadError, Loader};
 use folio::{BuildMode, Date, Diagnostic, FontCache, FormattingMode, Name, Target, World};
 use folio_render::DisplayList;
@@ -263,7 +269,7 @@ mod runtime;
 const STOP: usize = usize::MAX;
 
 /// The version of the presentation's protocol.
-pub const PRESENT_PROTOCOL: u32 = 3;
+pub const PRESENT_PROTOCOL: u32 = 4;
 
 /// The audience view, its script and its stylesheet.
 const PAGE: &str = include_str!("viewer/present.html");
@@ -434,6 +440,16 @@ struct State {
     clock: Clock,
 }
 
+impl State {
+    /// The place of the deck that `at` gives, where its slide is laid out.
+    fn settled(&self, at: Position) -> Position {
+        match self.laid.get(&at.slide) {
+            Some(encoded) => encoded.live.settled(at.step, at.part),
+            None => at,
+        }
+    }
+}
+
 /// The time a presentation has taken: it starts with the first move, or
 /// when a presenter view starts it, and a presenter view can pause it and
 /// set it back to zero.
@@ -500,8 +516,8 @@ impl Clock {
 /// A slide's step layouts, ready to send.
 struct Encoded {
     slide: usize,
-    /// The layout of each step, by index.
-    steps: Vec<usize>,
+    /// The slide, with the layout of each step and its places.
+    live: Arc<LiveSlide>,
     /// The effects of its step changes and its transition (#1302).
     effects: effects::SlideEffects,
     /// The display lists of each layout's pages.
@@ -857,7 +873,7 @@ fn encode_laid(
                 i,
                 Arc::new(Encoded {
                     slide: i,
-                    steps: slide.steps.clone(),
+                    live: slide.clone(),
                     effects: effects::SlideEffects::of(slide),
                     lists,
                     whole,
@@ -916,6 +932,13 @@ fn lay_out(
                 .copied()
                 .collect();
             state.laid = laid;
+            // A place asked for before its slide was laid out is brought to
+            // where the slide stops, as every window brings it.
+            let at = state.settled(state.at);
+            if at != state.at {
+                state.at = at;
+                let _ = shared.notes.send(Note::State);
+            }
             new
         };
         for i in new {
@@ -1036,6 +1059,8 @@ enum FromWindow {
         slide: usize,
         step: u32,
         #[serde(default)]
+        part: usize,
+        #[serde(default)]
         seq: u64,
     },
     Blank {
@@ -1145,6 +1170,7 @@ struct SlideMessage<'a> {
     slide: usize,
     steps: &'a [usize],
     pages: Vec<usize>,
+    places: &'a [(u32, usize)],
     effects: &'a effects::SlideEffects,
 }
 
@@ -1186,6 +1212,7 @@ struct StateMessage {
     r#type: &'static str,
     slide: usize,
     step: u32,
+    part: usize,
     blank: bool,
     pointer: Option<[f32; 2]>,
     /// The number of the receiving window's last message the server had
@@ -1392,8 +1419,11 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             let _ = shared.notes.send(Note::Ack(from));
         };
         match message {
-            FromWindow::Go { slide, step, .. } => {
-                let at = clamp(&shared.steps, Position { slide, step });
+            FromWindow::Go {
+                slide, step, part, ..
+            } => {
+                let at = clamp(&shared.steps, Position { slide, step, part });
+                let at = state.settled(at);
                 if at == state.at {
                     return unchanged();
                 }
@@ -1518,6 +1548,7 @@ fn clamp(steps: &[u32], at: Position) -> Position {
     Position {
         slide,
         step: at.step.clamp(1, count),
+        part: at.part,
     }
 }
 
@@ -1529,8 +1560,9 @@ async fn send_slide(
     let message = SlideMessage {
         r#type: "slide",
         slide: encoded.slide,
-        steps: &encoded.steps,
+        steps: &encoded.live.steps,
         pages: encoded.lists.iter().map(Vec::len).collect(),
+        places: &encoded.live.places,
         effects: &encoded.effects,
     };
     let text = serde_json::to_string(&message).unwrap_or_default();
@@ -1672,6 +1704,7 @@ async fn send_state(
             r#type: "state",
             slide: state.at.slide,
             step: state.at.step,
+            part: state.at.part,
             blank: state.blank,
             pointer: state.pointer,
             ack: state.acks.get(&me).copied().unwrap_or(0),
@@ -1693,7 +1726,7 @@ mod tests {
     #[test]
     fn positions_are_clamped_to_the_deck() {
         let steps = [1, 3, 2];
-        let at = |slide, step| Position { slide, step };
+        let at = Position::new;
         assert_eq!(clamp(&steps, at(1, 2)), at(1, 2));
         assert_eq!(clamp(&steps, at(1, 9)), at(1, 3));
         assert_eq!(clamp(&steps, at(0, 0)), at(0, 1));

@@ -45,6 +45,38 @@ impl Slide {
     }
 }
 
+/// Where something stands on the pages of its slide: a slide longer than
+/// its page takes several at a step, shown one after the other (SPEC
+/// §11.4, D-2044-1).
+///
+/// The default stands on the first page, where its box says, on every step.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct Standing {
+    /// The page of the step it stands on, counted from 0, and the origin of
+    /// its box there, on the steps, counted from 1, listed; on any other
+    /// step it stands on the first page at its box's own origin.
+    steps: EcoVec<(u32, usize, Point)>,
+}
+
+impl Standing {
+    /// Where a box is, step by step: each step with the page of the step,
+    /// counted from 0, and the origin of the box on it.
+    pub fn new(steps: impl IntoIterator<Item = (u32, usize, Point)>) -> Self {
+        Self {
+            steps: steps.into_iter().collect(),
+        }
+    }
+
+    /// The page it stands on at a step, counted from 0, and its box there,
+    /// for a box that is `rect` where nothing says otherwise.
+    pub fn at(&self, step: u32, rect: Rect) -> (usize, Rect) {
+        match self.steps.iter().find(|(s, ..)| *s == step) {
+            Some(&(_, part, origin)) => (part, Rect::new(origin, rect.size)),
+            None => (0, rect),
+        }
+    }
+}
+
 /// Where a dynamic element stands: its slide and its reserved box, which
 /// pointer input is hit-tested against.
 ///
@@ -69,6 +101,11 @@ pub struct Placement {
     /// see their defaults while it keeps its own. An element the variant
     /// hides is not placed at all.
     pub hidden: EcoVec<u32>,
+    /// The page of its slide it stands on, step by step. On another page
+    /// of the step shown it takes no pointer input and no focus, but keeps
+    /// its values for the elements and live regions that read them, as it
+    /// is only out of sight (D-2044-1).
+    pub standing: Standing,
     /// Its name in the accessible mirror (SPEC §10.6), such as the plain
     /// text of an input's `label`, or its `name` without one; `None` for
     /// none.
@@ -85,6 +122,7 @@ impl Placement {
             start: None,
             retrigger: Retrigger::Restart,
             hidden: EcoVec::new(),
+            standing: Standing::default(),
             label: None,
         }
     }
@@ -103,6 +141,18 @@ impl Placement {
     pub fn labelled(mut self, label: impl Into<EcoString>) -> Self {
         self.label = Some(label.into());
         self
+    }
+
+    /// The same, on the pages of its slide that `standing` says.
+    pub fn standing(mut self, standing: Standing) -> Self {
+        self.standing = standing;
+        self
+    }
+
+    /// The page of its slide it stands on at a step, counted from 0, and
+    /// its box there; `None` on a step that hides it.
+    pub fn on_step(&self, step: u32) -> Option<(usize, Rect)> {
+        (!self.is_hidden_on(step)).then(|| self.standing.at(step, self.rect))
     }
 
     /// Whether it is hidden on a step of its slide.
@@ -215,6 +265,12 @@ pub struct Delivery {
 /// - Any move to another step or slide releases the pointer, so a drag
 ///   ends with the step: the captured element gets `StepLeave` and no
 ///   `Move` after it.
+/// - Moving to another page of the step shown ([`Session::go_to_part`],
+///   SPEC §11.4) is no step change and sends no step events; it releases
+///   the pointer, and takes the focus away from an element that is not on
+///   the page. An `on-step(n)` start of something that stands on another
+///   page of step `n` than the one shown first waits until its page is
+///   shown, or until the presentation moves on to a later step.
 ///
 /// Every delivery is recorded in order ([`Session::deliveries`]) until the
 /// host takes the log ([`Session::take_deliveries`]), which a long
@@ -227,6 +283,8 @@ pub struct Session {
     placements: BTreeMap<ElementId, Placement>,
     order: Vec<ElementId>,
     current: Option<(usize, u32)>,
+    /// The page of the step shown, counted from 0.
+    part: usize,
     focus: Option<ElementId>,
     capture: Option<ElementId>,
     ticks: BTreeMap<ElementId, (SessionTime, Duration)>,
@@ -252,6 +310,7 @@ impl Session {
             placements: BTreeMap::new(),
             order: Vec::new(),
             current: None,
+            part: 0,
             focus: None,
             capture: None,
             ticks: BTreeMap::new(),
@@ -306,7 +365,7 @@ impl Session {
         match self.current {
             Some((current, step)) if current == slide => {
                 if self.focus == Some(id) {
-                    if self.placements[&id].is_hidden_on(step) {
+                    if !self.is_on_page(id, step) {
                         self.focus = None;
                     } else {
                         events.push((id, Event::Focus(true)));
@@ -395,6 +454,18 @@ impl Session {
                 None => (old.min(self.slides.len() - 1), 1),
             }),
         };
+        // At the page it was on, which the host then settles by the layout
+        // of the recompiled slide ([`Session::go_to_part`]).
+        let stays = match (was_shown, self.current) {
+            (Some((_, a)), Some((_, b))) => {
+                a == b && shown.is_some_and(|slide| slide < self.slides.len())
+            }
+            _ => false,
+        };
+        if !stays {
+            self.part = 0;
+            self.forget_late_triggers();
+        }
 
         // Each number once, at its first entry.
         let mut seen = BTreeMap::new();
@@ -470,7 +541,7 @@ impl Session {
             let focused = self.focus == Some(id);
             // Where it stands on the slide shown, but hidden on its step,
             // it gives up the focus as if it had left.
-            let visible = after.filter(|&step| !self.placements[&id].is_hidden_on(step));
+            let visible = after.filter(|&step| self.is_on_page(id, step));
             if focused && visible.is_none() && !fresh.contains(&id) {
                 events.push((id, Event::Focus(false)));
             } else if focused && visible.is_some() && fresh.contains(&id) {
@@ -576,6 +647,11 @@ impl Session {
         self.current
     }
 
+    /// The page of the step shown, counted from 0 ([`Session::go_to_part`]).
+    pub fn part(&self) -> usize {
+        self.part
+    }
+
     /// The focused element.
     pub fn focus(&self) -> Option<ElementId> {
         self.focus
@@ -630,23 +706,50 @@ impl Session {
 
     fn start_here(&mut self) {
         if self.current.is_none() && !self.slides.is_empty() {
-            self.move_to(0, 1);
+            self.move_to(0, 1, 0);
         }
     }
 
-    /// Moves to a step of a slide, steps counted from 1; whether it moved.
-    /// A slide or step that does not exist moves nowhere.
+    /// Moves to the first page of a step of a slide, steps counted from 1;
+    /// whether it moved. A slide or step that does not exist moves nowhere.
     pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
-        self.log.inputs.push(HostInput::GoTo { slide, step });
-        self.move_to(slide, step)
+        self.go_to_part(slide, step, 0)
     }
 
-    fn move_to(&mut self, slide: usize, step: u32) -> bool {
+    /// Moves to a page of a step of a slide (SPEC §11.4, D-2044-1), steps
+    /// counted from 1 and the pages of a step from 0; whether it moved. The
+    /// host knows how many pages a step has, and the session takes the page
+    /// as it is given. A slide or step that does not exist moves nowhere.
+    pub fn go_to_part(&mut self, slide: usize, step: u32, part: usize) -> bool {
+        self.log.inputs.push(HostInput::GoTo { slide, step, part });
+        self.move_to(slide, step, part)
+    }
+
+    /// Shows another page of the step shown: no element leaves the step.
+    fn turn_to(&mut self, step: u32, part: usize) -> bool {
+        if self.part == part {
+            return false;
+        }
+        self.part = part;
+        self.capture = None;
+        let mut events = VecDeque::new();
+        if self.focus.is_some_and(|id| !self.is_on_page(id, step)) {
+            self.move_focus(None, &mut events);
+        }
+        self.late_triggers(Some(part), &mut events);
+        self.cascade(events);
+        true
+    }
+
+    fn move_to(&mut self, slide: usize, step: u32, part: usize) -> bool {
         let Some(steps) = self.slides.get(slide).map(|s| s.steps) else {
             return false;
         };
-        if step == 0 || step > steps || self.current == Some((slide, step)) {
+        if step == 0 || step > steps {
             return false;
+        }
+        if self.current == Some((slide, step)) {
+            return self.turn_to(step, part);
         }
         // The steps entered moving forward, those a jump passes included.
         let entered = match self.current {
@@ -654,16 +757,26 @@ impl Session {
             Some(old) => ((slide, step) > old).then_some(1),
             None => Some(1),
         };
+        self.part = part;
         let mut events = VecDeque::new();
+        // What was still to start on another page of the step left starts
+        // as a step passed does, or not at all where the slide is left or
+        // gone back in.
+        let passed = self
+            .current
+            .is_some_and(|(old, old_step)| old == slide && step > old_step);
+        if passed {
+            self.late_triggers(None, &mut events);
+        } else {
+            self.forget_late_triggers();
+        }
         let mut revealed = Vec::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
-            // The focus leaves an element that the step entered hides, as
-            // it leaves a slide; any move releases the pointer, ending a
-            // drag.
-            let unfocus = self
-                .focus
-                .is_some_and(|id| self.placements[&id].is_hidden_on(step));
+            // The focus leaves an element that the step entered hides, or
+            // that stands on another page of it, as it leaves a slide; any
+            // move releases the pointer, ending a drag.
+            let unfocus = self.focus.is_some_and(|id| !self.is_on_page(id, step));
             if leaving || unfocus {
                 self.move_focus(None, &mut events);
             }
@@ -696,8 +809,10 @@ impl Session {
         true
     }
 
-    /// Moves to the next step, or to the first step of the next slide;
-    /// whether it moved.
+    /// Moves to the first page of the next step, or of the first step of the
+    /// next slide; whether it moved. A host whose slides may take several
+    /// pages works out the next one itself and moves with
+    /// [`Session::go_to_part`].
     pub fn forward(&mut self) -> bool {
         self.log.inputs.push(HostInput::Forward);
         match self.current {
@@ -705,18 +820,22 @@ impl Session {
                 self.start_here();
                 self.current.is_some()
             }
-            Some((slide, step)) if step < self.slides[slide].steps => self.move_to(slide, step + 1),
-            Some((slide, _)) => self.move_to(slide + 1, 1),
+            Some((slide, step)) if step < self.slides[slide].steps => {
+                self.move_to(slide, step + 1, 0)
+            }
+            Some((slide, _)) => self.move_to(slide + 1, 1, 0),
         }
     }
 
-    /// Moves to the step before, or to the last step of the slide before;
-    /// whether it moved.
+    /// Moves to the first page of the step before, or of the last step of the
+    /// slide before; whether it moved.
     pub fn back(&mut self) -> bool {
         self.log.inputs.push(HostInput::Back);
         match self.current {
-            Some((slide, step)) if step > 1 => self.move_to(slide, step - 1),
-            Some((slide, _)) if slide > 0 => self.move_to(slide - 1, self.slides[slide - 1].steps),
+            Some((slide, step)) if step > 1 => self.move_to(slide, step - 1, 0),
+            Some((slide, _)) if slide > 0 => {
+                self.move_to(slide - 1, self.slides[slide - 1].steps, 0)
+            }
             _ => false,
         }
     }
@@ -740,7 +859,9 @@ impl Session {
             _ => hit,
         };
         if let Some(id) = target {
-            let origin = self.placements[&id].rect.origin;
+            let placement = &self.placements[&id];
+            let step = self.current.map_or(1, |(_, step)| step);
+            let origin = placement.standing.at(step, placement.rect).1.origin;
             let local = Point::new(pos.x - origin.x, pos.y - origin.y);
             events.push_back((id, Event::Pointer { kind, pos: local }));
         }
@@ -768,7 +889,7 @@ impl Session {
         let elements: Vec<ElementId> = self
             .on_slide(slide)
             .into_iter()
-            .filter(|id| !self.placements[id].is_hidden_on(step))
+            .filter(|&id| self.is_on_page(id, step))
             .collect();
         if elements.is_empty() {
             return;
@@ -878,15 +999,25 @@ impl Session {
             .collect()
     }
 
+    /// Whether an element of the slide shown stands on the page shown, were
+    /// the step shown `step`.
+    fn is_on_page(&self, id: ElementId, step: u32) -> bool {
+        self.placements[&id]
+            .on_step(step)
+            .is_some_and(|(part, _)| part == self.part)
+    }
+
     /// The element under a point of the current slide: the last added
     /// whose box holds it.
     fn hit(&self, pos: Point) -> Option<ElementId> {
         let (slide, step) = self.current?;
         self.order.iter().rev().copied().find(|id| {
             let placement = &self.placements[id];
-            let rect = placement.rect;
+            let Some((part, rect)) = placement.on_step(step) else {
+                return false;
+            };
             placement.slide == slide
-                && !placement.is_hidden_on(step)
+                && part == self.part
                 && pos.x >= rect.origin.x
                 && pos.y >= rect.origin.y
                 && pos.x < rect.origin.x + rect.size.width
@@ -1089,12 +1220,14 @@ pub enum HostInput {
     },
     /// [`Session::start`].
     Start,
-    /// [`Session::go_to`].
+    /// [`Session::go_to`] and [`Session::go_to_part`].
     GoTo {
         /// The slide.
         slide: usize,
         /// The step.
         step: u32,
+        /// The page of the step.
+        part: usize,
     },
     /// [`Session::forward`].
     Forward,
@@ -1196,8 +1329,8 @@ impl Session {
                 shown,
             } => self.recompile(slides, elements, shown),
             HostInput::Start => self.start(),
-            HostInput::GoTo { slide, step } => {
-                self.go_to(slide, step);
+            HostInput::GoTo { slide, step, part } => {
+                self.go_to_part(slide, step, part);
             }
             HostInput::Forward => {
                 self.forward();

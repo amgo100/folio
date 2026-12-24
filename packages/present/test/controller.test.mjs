@@ -316,3 +316,27 @@ test("a paint no longer counts once a view it draws changes", async () => {
   assert.ok(core.log.includes("frame 5000"));
   controller.close();
 });
+
+test("a page of a step is a place of its own", async () => {
+  // A slide longer than its page (#2044): the lists of its step come with
+  // each of its places, and `goTo` names the page.
+  const core = fakeCore();
+  let part = 0;
+  const { audience, step } = core;
+  core.step = (slide, at) => ({ ...step(slide, at), lists: [new Uint8Array([0]), new Uint8Array([1])] });
+  core.goTo = (_slide, _step, to) => (part === to ? false : ((part = to), true));
+  core.audience = () => ({ ...audience(), place: { slide: 0, step: 1, part } });
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  controller.attachAudience(a.port1);
+  const w = new PresentWindow(a.port2);
+  await settle();
+  w.send({ type: "goTo", slide: 0, step: 1, part: 1 });
+  await settle();
+  assert.deepEqual(w.state.state.place, { slide: 0, step: 1, part: 1 });
+  assert.deepEqual([...w.step.lists[w.state.state.place.part]], [1]);
+  w.send({ type: "goTo", slide: 0, step: 1 });
+  await settle();
+  assert.equal(w.state.state.place.part, 0);
+  controller.close();
+});

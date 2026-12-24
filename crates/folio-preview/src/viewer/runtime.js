@@ -12,7 +12,7 @@
 // The layout index of a painted page's binary message.
 const PAINTED = 0xffffffff;
 
-// The views of the slide shown: { slide, step, seq, page, elements, mirror,
+// The views of the place shown: { slide, step, part, seq, page, elements, mirror,
 // list } or null; `list` is the painted page once it arrives.
 let runtime = null;
 
@@ -23,8 +23,7 @@ const mirrorEl = q("mirror");
 
 // The list a place shows when its elements' views change it.
 function runtimeListAt(place) {
-  if (!runtime || !runtime.list) return null;
-  if (runtime.slide !== place.slide || runtime.step !== place.step) return null;
+  if (!runtime || !runtime.list || !samePlace(runtime, place)) return null;
   return runtime.list;
 }
 
@@ -51,7 +50,7 @@ function runtimeViews(message) {
   // The same painted page as the views before: the server does not send
   // it again.
   const same = runtime && runtime.list && message.page && runtime.painted === message.painted
-    && runtime.slide === message.slide && runtime.step === message.step;
+    && samePlace(runtime, message);
   runtime = { ...message, list: same ? runtime.list : null };
   if ((message.ack || 0) >= focusSeq) focusAsked = null;
   drawOverlay();
@@ -76,7 +75,7 @@ function runtimePage(s, step, data) {
 
 // The elements of the place shown, that its step shows.
 function shownElements() {
-  if (!runtime || runtime.slide !== at.slide || runtime.step !== at.step) return [];
+  if (!runtime || !samePlace(runtime, at)) return [];
   return runtime.elements.filter((e) => !e.hidden);
 }
 
@@ -103,8 +102,7 @@ function drawOverlay() {
 // its role, name, value and states, which assistive technology reads; the
 // updates are announced politely.
 function drawMirror() {
-  const items = runtime && runtime.slide === at.slide && runtime.step === at.step
-    ? runtime.mirror : [];
+  const items = runtime && samePlace(runtime, at) ? runtime.mirror : [];
   const kept = new Map([...mirrorEl.children].map((el) => [el.dataset.id, el]));
   const order = [];
   for (const item of items) {

@@ -60,6 +60,8 @@ you are on. With a second screen, the slides go there and yours shows the
 presenter view: the current and the next step, your notes and the time.
 
 - The arrow keys, Space, Page Up and Page Down move, as most clickers do.
+- A slide longer than its page is shown page by page, the rest of it on the
+  next press.
 - Countdowns, sliders and other controls run on the slides: click or drag
   them. S starts a countdown that waits for you.
 - B blanks the screen. *Pointer* in the presenter view shows a pointer on

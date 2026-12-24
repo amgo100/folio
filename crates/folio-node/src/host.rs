@@ -22,7 +22,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
 
-use folio::live::{Animations, Dynamics, LiveSlide, Outline, Presentation, Regions};
+use folio::live::{Animations, Dynamics, LiveSlide, Outline, Position, Presentation, Regions};
 use folio::{
     Abs, BuildKey, Diagnostic, Failed, FileKind, FileRead, FontFile, FontOrigin, Name, Point,
     Target, World, WorldBuilder,
@@ -579,7 +579,8 @@ pub struct ElementView {
     pub label: Option<String>,
     /// Its reserved box on the slide in points: x, y, width, height.
     pub rect: [f64; 4],
-    /// Whether the step shown hides it.
+    /// Whether it is out of sight: the step shown hides it, or it stands on
+    /// another page of the step than the one shown.
     pub hidden: bool,
     /// Whether it has the focus.
     pub focused: bool,
@@ -601,6 +602,8 @@ pub struct Views {
     pub slide: usize,
     /// Its step, counted from 1.
     pub step: u32,
+    /// The page of the step on screen, counted from 0.
+    pub part: usize,
     /// The session's time in microseconds.
     pub now: u64,
     /// Its dynamic elements, in document order.
@@ -682,6 +685,8 @@ impl Deck {
         presentation
             .prepare(&world, 0)
             .map_err(|mut slides| failed(slides.remove(0).1))?;
+        let first = presentation.at_slide(0);
+        session.go_to_part(first.slide, first.step, first.part);
         // The fonts the lists name, read now so that a deck an edit made
         // stale still draws what it holds.
         let fonts = std::sync::OnceLock::new();
@@ -751,9 +756,14 @@ impl Deck {
         session.set_timelines(self.timelines.clone());
         self.session = session;
         self.follow();
+        // The edit may have moved what the page shown held to another.
+        if let Some(at) = self.position() {
+            let at = self.presentation.settled(at);
+            self.session.go_to_part(at.slide, at.step, at.part);
+        }
     }
 
-    /// Moves the session to the first step of the slide a label names: a
+    /// Moves the session to the first place of the slide a label names: a
     /// `#slide` with the label or holding the element that has it, or the
     /// heading of a deck section, whose header slide or first slide it
     /// moves to (`folio::live::labelled_slide`, #1383); whether it moved.
@@ -766,7 +776,7 @@ impl Deck {
             folio::live::labelled_slide(world, variant.as_ref(), label).map_err(failed)
         })?;
         match slide {
-            Some(slide) => Ok(self.go_to(slide, 1)),
+            Some(slide) => Ok(self.go_to(slide, 1, 0)),
             None => Err(error(format!(
                 "no slide or deck section of the deck has the label <{}>",
                 label.trim_start_matches('<').trim_end_matches('>')
@@ -852,9 +862,12 @@ impl Deck {
     /// where they are not laid out yet, and lets go of the others: what
     /// the session moving asks for. A stale deck keeps what it holds.
     fn follow(&mut self) {
-        let Some((slide, _)) = self.session.current() else {
-            return;
-        };
+        if let Some((slide, _)) = self.session.current() {
+            self.lay_out_around(slide);
+        }
+    }
+
+    fn lay_out_around(&mut self, slide: usize) {
         let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(world) = &slot.world {
             // A slide that cannot be laid out stays without its layouts,
@@ -895,17 +908,23 @@ impl Deck {
         })
     }
 
-    /// A PNG of the first page of a step, `width` pixels wide (at most
-    /// [`MAX_THUMBNAIL`]), on white: a thumbnail of the step as the live
+    /// A PNG of a page of a step, counted from 0, `width` pixels wide (at
+    /// most [`MAX_THUMBNAIL`]), on white: a thumbnail of the page as the live
     /// target lays it out.
-    pub fn thumbnail(&mut self, slide: usize, step: u32, width: u32) -> HostResult<Vec<u8>> {
+    pub fn thumbnail(
+        &mut self,
+        slide: usize,
+        step: u32,
+        part: usize,
+        width: u32,
+    ) -> HostResult<Vec<u8>> {
         let laid = self.laid(slide)?;
         self.check_step(&laid, step)?;
         let list = laid
             .at(step)
             .lists
-            .first()
-            .ok_or_else(|| error("the step has no page"))?;
+            .get(part)
+            .ok_or_else(|| error(format!("the step has no page {part}")))?;
         self.png(list, width)
     }
 
@@ -972,13 +991,21 @@ impl Deck {
         self.presentation.variant()
     }
 
-    /// How many steps a slide has, at least 1; `None` past the last.
-    pub(crate) fn steps_of(&self, slide: usize) -> Option<u32> {
-        self.presentation
-            .slides()
-            .slides
-            .get(slide)
-            .map(|s| s.steps.max(1))
+    /// Where the session stands: the slide, step and page shown.
+    pub(crate) fn position(&self) -> Option<Position> {
+        let (slide, step) = self.session.current()?;
+        Some(Position {
+            slide,
+            step,
+            part: self.session.part(),
+        })
+    }
+
+    /// The place the next press shows, or `None` at the deck's last.
+    pub(crate) fn next(&self) -> Option<Position> {
+        let at = self.position()?;
+        let next = self.presentation.forward(at);
+        (next != self.presentation.settled(at)).then_some(next)
     }
 
     /// The size of a slide's pages in points.
@@ -990,25 +1017,47 @@ impl Deck {
 
     // ---- The session (SPEC §10.5) ----
 
-    /// Moves the session to a step of a slide; whether it moved.
-    pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
-        let moved = self.session.go_to(slide, step);
-        self.follow();
-        moved
+    /// Moves the session to a page of a step of a slide, the pages of a step
+    /// counted from 0; whether it moved. A page that the presentation does
+    /// not stop at on that step ([`LiveSlide::settled`]) gives the nearest
+    /// place of the step before it, or its first.
+    pub fn go_to(&mut self, slide: usize, step: u32, part: usize) -> bool {
+        let slides = self.presentation.slides();
+        let steps = slides.slides.get(slide).map(|s| s.steps.max(1));
+        if !steps.is_some_and(|steps| (1..=steps).contains(&step)) {
+            return false;
+        }
+        self.move_to(Position { slide, step, part })
     }
 
-    /// The next step; whether it moved.
+    /// The next place (SPEC §11.4, D-2044-1): the next step, or the next page
+    /// of a slide longer than its page; whether it moved.
     pub fn forward(&mut self) -> bool {
-        let moved = self.session.forward();
-        self.follow();
-        moved
+        match self.position() {
+            Some(at) => self.move_to(self.presentation.forward(at)),
+            None => false,
+        }
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     pub fn back(&mut self) -> bool {
-        let moved = self.session.back();
-        self.follow();
-        moved
+        match self.position() {
+            Some(at) => self.move_to(self.presentation.back(at)),
+            None => false,
+        }
+    }
+
+    /// Lays out the slides around the one moved to, which says where on it
+    /// the presentation stops, and moves there.
+    fn move_to(&mut self, at: Position) -> bool {
+        self.lay_out_around(at.slide);
+        let at = self.presentation.settled(at);
+        // A slide that cannot be laid out shows its first page, if any.
+        let part = match self.presentation.slide(at.slide) {
+            Some(_) => at.part,
+            None => 0,
+        };
+        self.session.go_to_part(at.slide, at.step, part)
     }
 
     /// Moves the session clock on to a time in microseconds since the
@@ -1060,14 +1109,15 @@ impl Deck {
     /// Where the session stands and the views of the dynamic elements on
     /// the slide shown.
     pub fn views(&self) -> Option<Views> {
-        let (slide, step) = self.session.current()?;
+        let Position { slide, step, part } = self.position()?;
         let runtime = self.session.runtime();
         let elements = self
             .dynamics
             .on_slide(slide)
             .map(|d| {
                 let view = runtime.view(d.id);
-                let rect = d.placement.rect;
+                let on = d.placement.on_step(step);
+                let rect = on.map_or(d.placement.rect, |(_, rect)| rect);
                 ElementView {
                     id: d.id.0.to_string(),
                     label: d.label().map(ToString::to_string),
@@ -1077,7 +1127,7 @@ impl Deck {
                         rect.size.width.to_pt(),
                         rect.size.height.to_pt(),
                     ],
-                    hidden: d.placement.is_hidden_on(step),
+                    hidden: on.is_none_or(|(on, _)| on != part),
                     focused: self.session.focus() == Some(d.id),
                     states: view
                         .as_ref()
@@ -1093,12 +1143,13 @@ impl Deck {
         Some(Views {
             slide,
             step,
+            part,
             now: runtime.now().as_micros(),
             elements,
         })
     }
 
-    /// The display list of the slide shown, painted for what changes on
+    /// The display list of the page shown, painted for what changes on
     /// it at the session's time, encoded: its dynamic elements' views (their
     /// states and published values in their reserved boxes), its `#animate`
     /// drawings where their timelines stand (SPEC §10.3), and its live
@@ -1111,11 +1162,11 @@ impl Deck {
     /// [`Deck::regions_due`] says when a change it holds back is due, and
     /// the host paints again then.
     pub fn painted(&mut self) -> HostResult<Option<Vec<u8>>> {
-        let Some((slide, step)) = self.session.current() else {
+        let Some(Position { slide, step, part }) = self.position() else {
             return Ok(None);
         };
         let laid = self.laid(slide)?;
-        let Some(page) = laid.at(step).pages.first() else {
+        let Some(page) = laid.at(step).pages.get(part) else {
             return Ok(None);
         };
         let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
@@ -1144,19 +1195,19 @@ impl Deck {
             .unwrap_or_default()
     }
 
-    /// The step shown with one of its slide's animations drawn at each of
+    /// The page shown with one of its slide's animations drawn at each of
     /// `times` (microseconds of the animation's own time, from its `from`
-    /// to its `to`), each the step's page as an encoded display list: a
+    /// to its `to`), each the page as an encoded display list: a
     /// table of frames a host samples once and draws itself as its clock
     /// runs, as `folio present`'s windows do. At most
     /// [`crate::paint::MAX_FRAMES`] times. The dynamic elements and live
     /// regions are as laid out in each frame.
     pub fn animation_frames(&mut self, id: &str, times: &[u64]) -> HostResult<Vec<Vec<u8>>> {
-        let Some((slide, step)) = self.session.current() else {
+        let Some(Position { slide, step, part }) = self.position() else {
             return Ok(Vec::new());
         };
         let laid = self.laid(slide)?;
-        let Some(page) = laid.at(step).pages.first() else {
+        let Some(page) = laid.at(step).pages.get(part) else {
             return Ok(Vec::new());
         };
         let id = crate::paint::element_id(id)?;

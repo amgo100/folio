@@ -4,8 +4,9 @@
 //!
 //! [`Dynamics::new`] finds every dynamic element the variant shows on its
 //! slides, lays out each slide that holds one, and places each element in
-//! its reserved box on the first step that shows it, hidden on the steps
-//! that do not ([`folio_runtime::Placement::hidden_on`]), named in the
+//! its reserved box, on the page of its slide where each step shows it
+//! ([`folio_runtime::Standing`]), hidden on the steps that do not
+//! ([`folio_runtime::Placement::hidden_on`]), named in the
 //! accessible mirror by its label ([`folio_runtime::Placement::labelled`]),
 //! with its start condition, `retrigger` and `bind:`. Each is numbered as
 //! `Session::recompile` keeps state by: an input by its scope and name
@@ -20,10 +21,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use ecow::EcoString;
-use folio_component::{Component, Location, Name, Rect, Target, View};
+use folio_component::{Component, Fragment, Location, Name, Rect, Target, View};
 use folio_runtime::{
     Behaviour, Binding, ElementId, Entry, Placement, Retrigger, Session, Slide as RuntimeSlide,
-    Start,
+    Standing, Start,
 };
 
 use super::LiveSlide;
@@ -176,31 +177,25 @@ impl Dynamics {
                 }
             };
             let Some(live) = live else { continue };
-            // The box on the first step that shows it; the steps that do
-            // not hide it.
+            // The box on the first step that shows it, and the page it is
+            // on and where on each; the steps that do not hide it.
             let location = site.element.location;
-            let areas: Vec<Option<Rect>> = (1..=live.step_count())
-                .map(|step| {
-                    live.at(step)
-                        .pages
-                        .first()
-                        .and_then(|page| folio_core::runtime::area(&page.fragment, &site))
-                })
-                .collect();
-            let Some(rect) = areas.iter().flatten().next().copied() else {
+            let areas = areas(&live, |page| folio_core::runtime::area(page, &site));
+            let Some((rect, standing)) = standing(&areas) else {
                 continue;
             };
             let hidden = areas
                 .iter()
-                .enumerate()
                 .filter(|(_, area)| area.is_none())
-                .map(|(i, _)| u32::try_from(i + 1).unwrap_or(u32::MAX));
+                .map(|&(step, _)| step);
             let id = match inputs.get(&location) {
                 Some(&key) => key,
                 None => node_number(world, site.element.span, location, &taken),
             };
             taken.insert(id);
-            let mut placement = Placement::new(site.slide, rect).hidden_on(hidden);
+            let mut placement = Placement::new(site.slide, rect)
+                .hidden_on(hidden)
+                .standing(standing);
             if let Some(label) = &site.accessible_name {
                 placement = placement.labelled(label.clone());
             }
@@ -356,6 +351,38 @@ impl Dynamics {
             })
         })
     }
+}
+
+/// Where each step of a slide, counted from 1, shows something: the first of
+/// its pages where `area` finds its box, and the box; `None` for a step
+/// that shows it nowhere.
+pub(super) fn areas(
+    live: &LiveSlide,
+    area: impl Fn(&Fragment) -> Option<Rect>,
+) -> Vec<(u32, Option<(usize, Rect)>)> {
+    (1..=live.step_count())
+        .map(|step| {
+            let pages = live.at(step).pages.iter().enumerate();
+            let found = pages
+                .filter_map(|(part, page)| Some((part, area(&page.fragment)?)))
+                .next();
+            (step, found)
+        })
+        .collect()
+}
+
+/// The box of what [`areas`] found, on the first step that shows it, and
+/// where it stands on each; `None` where no step shows it.
+pub(super) fn standing(areas: &[(u32, Option<(usize, Rect)>)]) -> Option<(Rect, Standing)> {
+    let shown = || {
+        areas
+            .iter()
+            .filter_map(|&(step, area)| area.map(|(part, rect)| (step, part, rect)))
+    };
+    let (_, _, first) = shown().next()?;
+    let moved = shown().filter(|(_, part, rect)| *part != 0 || rect.origin != first.origin);
+    let standing = Standing::new(moved.map(|(step, part, rect)| (step, part, rect.origin)));
+    Some((first, standing))
 }
 
 /// The number of a dynamic element that is not an input: its node's

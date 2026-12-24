@@ -252,7 +252,7 @@ fn a_region_without_a_reserved_height_is_clipped_to_its_static_box() {
     let world = tall_at_47_reserving("live { overflow: clip; }", "");
     let (_, regions) = dynamics_and_regions_of(&world, None);
     let region = &regions.regions()[0];
-    let height = region.rect_on(1).expect("shown").size.height;
+    let height = region.rect_on(1).expect("shown").1.size.height;
     let mut renderer = regions.renderer(&world);
     let tall = renderer
         .rendering(region.id(), 1, &[(name("angle"), Value::Int(47))], 0)

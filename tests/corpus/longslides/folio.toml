@@ -1,0 +1,16 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.1.0-alpha.1"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+[components]
+inputs = {}
+units = {}
+
+# SPEC §11.4, D-2044-1: slides longer than their page, which PDF prints on
+# as many pages as they take at each step, and a live presentation shows
+# page by page.
+[variants.slides]
+targets = ["pdf", "live"]

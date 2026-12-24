@@ -44,9 +44,9 @@ export interface DeckLike {
   readonly isStale: boolean;
   outline(): unknown;
   step(slide: number, step: number): StepLists;
-  thumbnail(slide: number, step: number, width: number): Uint8Array;
+  thumbnail(slide: number, step: number, width: number, part?: number): Uint8Array;
   font(id: number): FontBytes | null;
-  goTo(slide: number, step: number): boolean;
+  goTo(slide: number, step: number, part?: number): boolean;
   /** Moves to the slide a label names (a `#slide`, an element on one, a deck section's heading); throws for a label on no slide. */
   goToLabel(label: string): boolean;
   forward(): boolean;
@@ -81,9 +81,11 @@ class ServedDeck {
   isStale() { return this.deck.isStale; }
   outline() { return this.deck.outline(); }
   step(slide: number, step: number) { return this.deck.step(slide, step); }
-  thumbnail(slide: number, step: number, width: number) { return this.deck.thumbnail(slide, step, width); }
+  thumbnail(slide: number, step: number, width: number, part?: number) {
+    return this.deck.thumbnail(slide, step, width, part);
+  }
   font(id: number) { return this.deck.font(id); }
-  goTo(slide: number, step: number) { return this.deck.goTo(slide, step); }
+  goTo(slide: number, step: number, part?: number) { return this.deck.goTo(slide, step, part); }
   goToLabel(label: string) { return this.deck.goToLabel(label); }
   forward() { return this.deck.forward(); }
   back() { return this.deck.back(); }
@@ -128,11 +130,13 @@ export class DeckClient {
   /** A step's display lists, which `@folio/viewer` decodes and draws. */
   step(slide: number, step: number): Promise<StepLists> { return this.call("step", slide, step); }
   /** A PNG of a step `width` pixels wide. */
-  thumbnail(slide: number, step: number, width: number): Promise<Uint8Array> {
-    return this.call("thumbnail", slide, step, width);
+  thumbnail(slide: number, step: number, width: number, part?: number): Promise<Uint8Array> {
+    return this.call("thumbnail", slide, step, width, ...(part === undefined ? [] : [part]));
   }
   font(id: number): Promise<FontBytes | null> { return this.call("font", id); }
-  goTo(slide: number, step: number): Promise<boolean> { return this.call("goTo", slide, step); }
+  goTo(slide: number, step: number, part?: number): Promise<boolean> {
+    return this.call("goTo", slide, step, ...(part === undefined ? [] : [part]));
+  }
   /** Moves to the first step of the slide a label names; rejects for a label on no slide. */
   goToLabel(label: string): Promise<boolean> { return this.call("goToLabel", label); }
   forward(): Promise<boolean> { return this.call("forward"); }
