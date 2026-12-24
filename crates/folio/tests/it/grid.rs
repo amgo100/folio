@@ -95,6 +95,136 @@ fn cells_flow_into_rows_side_by_side() {
     assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
 }
 
+/// The first lines of a row stand on one baseline, whatever they hold
+/// (D-2057-1).
+#[test]
+fn a_row_has_one_first_baseline() {
+    let world = world(
+        "grid { column-tracks: 3cm 3cm 3cm; }\n\
+         cell.large { font-size: 16pt; }\n",
+        "#grid[\n\
+         | Alpha | $245$ | Beta |\n\
+         | $312$ | Gamma | #cell(class: \"large\")[Delta] |\n\
+         | Eps | #cell[$ x = 1/(1/(1/2)) $] | Zeta |\n\
+         | #cell[Eta\n\nTheta] | $678$ | Iota |\n\
+         ]\n",
+    );
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let y = |text: &str| find(page, text).unwrap_or_else(|| panic!("{text}")).y;
+    for (row, others) in [
+        ("Alpha", ["245", "Beta"]),
+        ("312", ["Gamma", "Delta"]),
+        ("Eps", ["𝑥", "Zeta"]),
+        ("Eta", ["678", "Iota"]),
+    ] {
+        for other in others {
+            assert!(close(y(row), y(other)), "{row}, {other}");
+        }
+    }
+    // A formula makes its row no taller than text does.
+    let rows = |world: &World| -> Vec<Abs> {
+        let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+        let of = |text: &str| find(&pages.pages[0], text).unwrap().y;
+        vec![of("Next") - of("245"), of("End") - of("Next")]
+    };
+    let table = |cell: &str| format!("#grid[\n| {cell} |\n| Next |\n| End |\n]\n");
+    let (formula, text) = (
+        rows(&self::world("", &table("$245$"))),
+        rows(&self::world("", &table("245"))),
+    );
+    assert!(close(formula[0], text[0]) && close(formula[1], text[1]));
+}
+
+/// Cells that `align-content` places, and lines in boxes of their own, keep
+/// their places (D-2057-1).
+#[test]
+fn placed_and_boxed_cells_do_not_share_the_baseline() {
+    let text = "#element card() { kind: block\n body: blocks }\n\n\
+                #grid(column-tracks: 3)[\n\
+                #cell(class: \"large\")[Large]\n\
+                #cell[#card[Boxed]]\n\
+                #cell(class: \"foot\")[Placed]\n\
+                ]\n";
+    let y = |style: &str| {
+        let style = format!(
+            "cell.large {{ font-size: 30pt; }}\ncell.foot {{ align-content: end; }}\n{style}"
+        );
+        let pages = pages(&world(&style, text));
+        let y = |text: &str| find(&pages.pages[0], text).unwrap().y;
+        (y("Large"), y("Boxed"), y("Placed"))
+    };
+    let (large, boxed, placed) = y("card { border: 1pt solid #000000; }\n");
+    assert!(boxed < large, "{boxed:?} {large:?}");
+    assert!(placed > large, "{placed:?} {large:?}");
+    let (large, plain, _) = y("");
+    assert!(close(plain, large), "{plain:?} {large:?}");
+}
+
+/// A hidden cell, or hidden content in one, keeps its place in the row, so
+/// that nothing moves when it is shown (D-2057-1).
+#[test]
+fn hidden_content_keeps_the_rows_baseline() {
+    let text = "#element card() { kind: block\n body: blocks }\n\n\
+                #grid(column-tracks: 3)[\n\
+                #cell[Text]\n\
+                #cell(class: \"a\")[$ ((a/b)/(c/d))/e $]\n\
+                #cell(class: \"b\")[#card[Large]]\n\
+                ]\n\nAfter\n";
+    let places = |style: &str| {
+        let pages = pages(&world(
+            &format!("cell.b {{ font-size: 30pt; padding: 6pt; }}\n{style}"),
+            text,
+        ));
+        let y = |text: &str| find(&pages.pages[0], text).unwrap().y;
+        (y("Text"), y("After"))
+    };
+    for least in [
+        "",
+        "cell { min-height: 60pt; }",
+        "cell { min-height: 90pt; }",
+    ] {
+        let shown = places(least);
+        for hidden in ["cell.a", "cell.b", "card", "math"] {
+            let (text, after) = places(&format!("{least}\n{hidden} {{ display: hidden; }}"));
+            assert!(
+                close(text, shown.0) && close(after, shown.1),
+                "{least} {hidden}: {text:?}, {after:?}, {shown:?}"
+            );
+        }
+    }
+}
+
+/// A cell's `min-height` takes in what its text moves down by (D-2057-1).
+#[test]
+fn a_least_height_holds_the_shift_to_the_baseline() {
+    let after = |cells: &str| {
+        let text = format!("#grid(column-tracks: 2)[\n{cells}\n]\n\nAfter\n");
+        let style = "cell { min-height: 60pt; }\ncell.large { font-size: 24pt; }";
+        let pages = pages(&world(style, &text));
+        find(&pages.pages[0], "After").unwrap().y
+    };
+    let large = "#cell(class: \"large\")[Large]";
+    let (even, shifted) = (
+        after("#cell[One]\n#cell[Two]"),
+        after(&format!("{large}\n#cell[Two]")),
+    );
+    assert!(close(even, shifted), "{even:?} {shifted:?}");
+}
+
+/// The rows of a template's grid share their baselines too.
+#[test]
+fn a_templates_rows_have_one_first_baseline() {
+    let world = world(
+        "render pair { header: grid(field(a), field(b), columns: 2); body: slot(body); }\n",
+        "#element pair(a: content, b: content) { kind: block\n body: blocks }\n\n\
+         #pair(a: [Alpha], b: [$245$])[Text]\n",
+    );
+    let pages = pages(&world);
+    let y = |text: &str| find(&pages.pages[0], text).unwrap().y;
+    assert!(close(y("Alpha"), y("245")));
+}
+
 #[test]
 fn tracks_are_sized_from_the_cells() {
     let world = world(

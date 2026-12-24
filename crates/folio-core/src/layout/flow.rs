@@ -1362,6 +1362,9 @@ pub(super) struct BlockObject {
     /// one stands at: the room it takes above it and below it where another
     /// is next to it there (SPEC §8.2, D-1981-1).
     pub in_row: (Option<InRow>, Option<InRow>),
+    /// For hidden content, the baseline that its first line shares with the
+    /// other cells of its row, from the top ([`row_baseline`]).
+    pub first: Option<Abs>,
     /// For a ruled line of a block (SPEC §6.3), the rule drawn at its foot
     /// across the content of its block.
     pub rule: Option<Stroke>,
@@ -3251,6 +3254,71 @@ fn align_cell(flow: &mut Flow, height: Abs, rows: Abs) {
     }
 }
 
+/// Sets the first lines of the cells that start in one row on one baseline
+/// (SPEC §7.4, D-2057-1): each cell's content moves down to that of the
+/// cell whose first baseline is lowest.
+fn share_baselines(cells: &mut [(Place, Flow)]) {
+    let mut lowest: HashMap<usize, Abs> = HashMap::new();
+    let firsts: Vec<Option<Abs>> = cells.iter().map(|(_, flow)| row_baseline(flow)).collect();
+    for ((place, _), first) in cells.iter().zip(&firsts) {
+        if let Some(first) = *first {
+            let row = lowest.entry(place.row).or_insert(first);
+            *row = (*row).max(first);
+        }
+    }
+    for ((place, flow), first) in cells.iter_mut().zip(firsts) {
+        let Some(down) = first.map(|first| lowest[&place.row] - first) else {
+            continue;
+        };
+        if down.to_pt() > 1e-6
+            && let Some(item) = flow.items.first_mut()
+            && let Some(top) = content_top(&item.before, 0)
+        {
+            item.before.parts.insert(top, Part::Solid(down));
+        }
+    }
+}
+
+/// The first baseline of a cell, from the top of its box, where its row
+/// shares it: that of a line of text or of a display that starts it. A cell
+/// that `align-content` places, one that starts with a picture, a table or
+/// a layout container, and one whose first line is in a box drawn inside
+/// it, which stays level with the box beside it, have none.
+fn row_baseline(flow: &Flow) -> Option<Abs> {
+    let item = flow.items.first()?;
+    if item.stack.first()?.0.align_content != AlignContent::Start {
+        return None;
+    }
+    Some(item.before.walk(Walk::Start, |_, _| {}) + first_baseline(item, 1)?)
+}
+
+/// The first baseline of the leaf of `item`, from its top, where a row of a
+/// grid shares it ([`row_baseline`]): the blocks around it but for the
+/// `around` outermost draw no box.
+fn first_baseline(item: &Item, around: usize) -> Option<Abs> {
+    let drawn = |b: &BlockBox| {
+        let sides = [
+            &b.border.top,
+            &b.border.right,
+            &b.border.bottom,
+            &b.border.left,
+        ];
+        b.background.is_some() || b.backdrop.is_some() || sides.iter().any(|s| s.is_some())
+    };
+    if item.stack.iter().skip(around).any(|(b, _)| drawn(b)) {
+        return None;
+    }
+    match &item.leaf {
+        Leaf::Paragraph(info) if plain_line(&item.leaf, false) => {
+            Some(info.layout.lines.first()?.baseline)
+        }
+        Leaf::Box(object) => object
+            .first
+            .or_else(|| object.baselines.map(|(first, _)| first)),
+        _ => None,
+    }
+}
+
 /// How tall a flow is, unbroken, from the top of its outermost box to the
 /// bottom: what a cell of a band needs.
 pub(super) fn flow_height(flow: &Flow) -> Abs {
@@ -3337,6 +3405,8 @@ pub(super) struct Blank {
     /// Where it is the first or the last and stands for a display:
     /// [`BlockObject::in_row`] there.
     in_row: (Option<InRow>, Option<InRow>),
+    /// Where it is the first, [`BlockObject::first`].
+    first: Option<Abs>,
 }
 
 impl Blank {
@@ -3353,6 +3423,7 @@ impl Blank {
             baselines: None,
             display: None,
             in_row: self.in_row,
+            first: self.first,
             rule: None,
             notes: self.notes.clone(),
             spare: None,
@@ -3444,6 +3515,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         item: 0,
                         closed: false,
                         in_row: (None, None),
+                        first: None,
                     });
                 }
                 for (l, line) in lines.iter().enumerate() {
@@ -3476,6 +3548,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             item: 0,
                             closed: false,
                             in_row: (None, None),
+                            first: None,
                         });
                     } else {
                         let between = item.between(paragraph, l);
@@ -3494,6 +3567,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             item: 0,
                             closed: false,
                             in_row: (None, None),
+                            first: None,
                         });
                     }
                 }
@@ -3519,6 +3593,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         item: 0,
                         closed: false,
                         in_row: (None, None),
+                        first: None,
                     });
                     (Abs::zero(), Abs::zero(), GLUED)
                 } else {
@@ -3539,6 +3614,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     item: 0,
                     closed: false,
                     in_row: (None, None),
+                    first: None,
                 });
             }
             leaf => {
@@ -3559,6 +3635,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     item: 0,
                     closed: false,
                     in_row: (None, None),
+                    first: None,
                 });
             }
         }
@@ -3584,6 +3661,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             item: 0,
             closed: false,
             in_row: (None, None),
+            first: None,
         });
     }
     // A display at an end of the content stands in a row with one next to
@@ -3611,6 +3689,9 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         && let Some(last) = out.last_mut()
     {
         last.in_row.1 = end(flow.items.iter().rfind(shown)).1;
+    }
+    if let (Some(first), Some(item)) = (out.first_mut(), flow.items.first()) {
+        first.first = first_baseline(item, 0);
     }
     // What lies inside the flow's box above its first leaf and below its
     // last: its padding and borders, the spaces and leading inside them,
@@ -3643,6 +3724,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         foot: inside(&flow.end.parts[..close]),
         foot_gap: (flow.end.gap() - after).max(Abs::zero()),
         notes: EcoVec::new(),
+        cell: None,
         first_break: None,
     }
 }
@@ -3815,6 +3897,7 @@ fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks {
                 item: 0,
                 closed: false,
                 in_row: (None, None),
+                first: None,
             }
         })
         .collect();
@@ -3843,6 +3926,9 @@ pub(super) struct Blanks {
     /// For a hidden cell, which is a box as tall as its content, the notes
     /// of the footnotes anchored in the content, blank ([`Note::blank`]).
     notes: EcoVec<Arc<Note>>,
+    /// For a hidden cell, how tall its content is without its `min-height`,
+    /// and its [`BlockObject::first`].
+    cell: Option<(Abs, Option<Abs>)>,
     /// For a hidden block that names a master, the page break that its
     /// content's first block asks for, with its parity, which its own box
     /// cannot hold (#854).
@@ -5351,6 +5437,7 @@ impl Builder<'_> {
         }
         if self.items.len() == before {
             let size = self.sizes.block.and_then(|f| f(block));
+            let cell = space.as_ref().and_then(|b| b.cell);
             let leaf = match size {
                 Some(size) => Leaf::Box(Arc::new(BlockObject {
                     size,
@@ -5359,6 +5446,7 @@ impl Builder<'_> {
                     baselines: None,
                     display: None,
                     in_row: (None, None),
+                    first: None,
                     rule: None,
                     notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                     spare: None,
@@ -5375,12 +5463,17 @@ impl Builder<'_> {
                     // box of that height, which a page break does not
                     // divide (SPEC §6.3).
                     None if min_height > Abs::zero() => Leaf::Box(Arc::new(BlockObject {
-                        size: Size::new(boxed.content().1, min_height),
+                        // A hidden cell's own `min-height` is filled below.
+                        size: Size::new(
+                            boxed.content().1,
+                            cell.map_or(min_height, |(own, _)| own.min(min_height)),
+                        ),
                         location: block.location,
                         content: Some(EcoVec::new()),
                         baselines: None,
                         display: None,
                         in_row: (None, None),
+                        first: cell.and_then(|(_, first)| first),
                         rule: None,
                         notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                         spare: None,
@@ -5684,13 +5777,14 @@ impl Builder<'_> {
     ) -> Vec<LaidBand> {
         let (x, width) = boxed.content();
         let mut nested: Vec<CellOrigins> = Vec::new();
+        let mut fills: Vec<Option<Fill>> = Vec::new();
         let cells: Vec<(Place, Flow)> = block
             .children
             .iter()
             .zip(layout.places.iter())
             .map(|(child, place)| {
                 let (cell_x, cell_width) = layout.cell_box(place, x);
-                let (flow, cells) = self.cell_flow(
+                let (flow, cells, fill) = self.cell_flow(
                     child,
                     cell_x,
                     cell_width,
@@ -5699,6 +5793,7 @@ impl Builder<'_> {
                     over.map(|over| over[place.row.min(1)].clone()),
                 );
                 nested.push(cells);
+                fills.push(fill);
                 (*place, flow)
             })
             .collect();
@@ -5722,6 +5817,14 @@ impl Builder<'_> {
                     .collect()
             })
             .collect();
+        if over.is_none() {
+            share_baselines(&mut cells);
+        }
+        for ((_, flow), fill) in cells.iter_mut().zip(&fills) {
+            if let Some(fill) = fill {
+                flow.fill(fill);
+            }
+        }
         let heights: Vec<Abs> = cells.iter().map(|(_, flow)| flow_height(flow)).collect();
         let breakable = matches!(
             block
@@ -5853,7 +5956,8 @@ impl Builder<'_> {
     /// The flow of a cell of a grid, whose box is `width` wide at `x` from
     /// the left of the body: a `cell`'s, or another block's standing for a
     /// cell; or a box without decoration around a paragraph. With it, where
-    /// the leaves of the cells of the grids nested in it come from.
+    /// the leaves of the cells of the grids nested in it come from, and the
+    /// `min-height` still to fill ([`Self::cell`]).
     fn cell_flow(
         &self,
         child: &TextFlow,
@@ -5861,7 +5965,7 @@ impl Builder<'_> {
         width: Abs,
         grid: &TextBlock,
         over: Option<Overlay>,
-    ) -> (Flow, CellOrigins) {
+    ) -> (Flow, CellOrigins, Option<Fill>) {
         let mut builder = self.cell_builder();
         builder.over = over;
         builder.unextended = self.over_space();
@@ -5956,8 +6060,9 @@ impl Builder<'_> {
     }
 
     /// The flow a cell's builder ([`Self::cell_builder`]) built, with where
-    /// the leaves of the cells of the grids nested in it come from.
-    fn cell(mut self) -> (Flow, CellOrigins) {
+    /// the leaves of the cells of the grids nested in it come from, and the
+    /// `min-height` of its own box, for the caller to fill ([`Flow::fill`]).
+    fn cell(mut self) -> (Flow, CellOrigins, Option<Fill>) {
         let on_rows = self.over.is_some();
         let end = self.boundary(None);
         // Over the lines of a space, the band draws them, behind its cells;
@@ -5991,10 +6096,13 @@ impl Builder<'_> {
                 *foot = Part::Solid(Abs::zero());
             }
         }
+        // Its own `min-height`, the last, waits for the text to move down to
+        // its row's baseline.
+        let own = self.fills.pop_if(|fill| fill.depth == 0);
         for fill in &self.fills {
             flow.fill(fill);
         }
-        (flow, self.cells)
+        (flow, self.cells, own)
     }
 
     /// Whether `block` leaves the flow for an area of its slide (SPEC §11.3,
@@ -6078,7 +6186,10 @@ impl Builder<'_> {
             }
             builder.stack.pop();
             builder.pending.push(Event::Close(boxed));
-            let (mut flow, nested) = builder.cell();
+            let (mut flow, nested, fill) = builder.cell();
+            if let Some(fill) = &fill {
+                flow.fill(fill);
+            }
             origins.push(CellSource {
                 origins: std::mem::take(&mut flow.origins),
                 cells: nested,
@@ -6446,6 +6557,7 @@ impl Builder<'_> {
                 lead,
             }),
             in_row: (Some(above), Some(below)),
+            first: None,
             rule: None,
             notes: EcoVec::new(),
             spare: None,
@@ -6545,6 +6657,11 @@ impl Builder<'_> {
                         // As its band sets it: the spaces at its ends
                         // dropped.
                         sized.min_height = flow_height(&flow);
+                        let own = match boxed.min_height > Abs::zero() {
+                            true => flow_height(&self.measure(measure, &boxed, Bare::MinHeight)),
+                            false => sized.min_height,
+                        };
+                        blanks.cell = Some((own, row_baseline(&flow)));
                         for item in &flow.items {
                             blank_notes(&item.leaf, &mut blanks.notes);
                         }
@@ -6583,6 +6700,7 @@ impl Builder<'_> {
                     height,
                     over: EcoVec::new(),
                     in_row: (None, None),
+                    first: None,
                 });
                 return (self.shared.block(Arc::new(sized), self.now), Some(blanks));
             }
@@ -6627,6 +6745,10 @@ impl Builder<'_> {
             blanks.leaves.first().and_then(|b| b.in_row.0),
             blanks.leaves.last().and_then(|b| b.in_row.1),
         );
+        let first = match (&blanks.cell, blanks.leaves.first()) {
+            (Some((_, first)), _) => *first,
+            (None, blank) => blank.and_then(|b| b.first).map(|y| blanks.head_gap + y),
+        };
         self.spaces.borrow_mut().push(SpaceHeight {
             location: block.location,
             part: block.part.clone(),
@@ -6634,6 +6756,7 @@ impl Builder<'_> {
             height,
             over: EcoVec::new(),
             in_row,
+            first,
         });
         (self.shared.block(Arc::new(sized), self.now), Some(blanks))
     }
@@ -7012,6 +7135,7 @@ impl Builder<'_> {
             baselines: None,
             display: None,
             in_row: (None, None),
+            first: None,
             rule: rules.stroke.clone(),
             notes: EcoVec::new(),
             spare: None,
@@ -7083,6 +7207,7 @@ impl Builder<'_> {
                     height: least.max(Abs::zero()),
                     over: EcoVec::new(),
                     in_row: (None, None),
+                    first: None,
                 });
                 // Over the lines of an outer space, its content is set on
                 // those, and so is what it leaves empty: a page may break
@@ -7260,6 +7385,7 @@ impl Builder<'_> {
                 baselines: None,
                 display: None,
                 in_row: (None, None),
+                first: None,
                 rule: None,
                 notes: EcoVec::new(),
                 spare: None,
@@ -7318,6 +7444,7 @@ impl Builder<'_> {
             height: (rules.spacing * rules.count as f64 - top).max(Abs::zero()),
             over: lying,
             in_row: (None, None),
+            first: None,
         });
         // The first of them; a space in the content has its own.
         let blanks = self.items.len() - first;
