@@ -3326,6 +3326,7 @@ pub(super) fn finish(
 ) {
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
+    super::backdrop::anchors(cx, &drafts);
     super::tables::share_leading(cx, &drafts);
     super::framing::high_lines(cx, &drafts, &floats.paragraphs);
     let mut made = cx.styles.make(&cx.defaults);

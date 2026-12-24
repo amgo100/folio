@@ -943,10 +943,11 @@ enum Starts {
     /// `break-before: page`: on a new page, in Word a page break before
     /// its first paragraph.
     Page,
-    /// `break-before: page(name)`, `odd-page` or `even-page`: in a new
-    /// section, which starts the page itself, where the master changes or
-    /// on an odd or even page; consecutive blocks of one named master
-    /// share their pages (SPEC §7.1, D-77-2), and so their section.
+    /// `break-before: page(name)`: in a new section, which starts the page
+    /// itself, where the master changes; consecutive blocks of one named
+    /// master share their pages (SPEC §7.1, D-77-2), and so their section.
+    Master,
+    /// `odd-page` or `even-page`: in a new section, on such a page.
     Section,
 }
 
@@ -1608,7 +1609,7 @@ pub(super) fn flow(
                 Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
                     Some(Value::Keyword(name)) => {
                         master = Some(EcoString::from(name.as_str()));
-                        Starts::Section
+                        Starts::Master
                     }
                     _ => Starts::Nothing,
                 },
@@ -1767,11 +1768,12 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         let first = |b: &Around| ends[&b.key].0 == i;
         let last = |b: &Around| ends[&b.key].1 == i;
         let changed = !flow.boxed && master.is_none_or(|m| *m != flow.master);
-        let section = changed
-            || flow
-                .blocks
-                .iter()
-                .any(|b| first(b) && b.starts == Starts::Section);
+        let begins = |starts| {
+            let mut blocks = flow.blocks.iter();
+            blocks.any(|b| first(b) && b.starts == starts)
+        };
+        let anew = changed || begins(Starts::Section);
+        let section = anew || begins(Starts::Master);
         if !flow.boxed {
             master = Some(&flow.master);
         }
@@ -1793,7 +1795,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
                 .skip(breaking)
                 .any(|b| first(b) && b.starts == Starts::Page);
         // In a cell no page starts: Word ignores a break there.
-        starts[i] = flow.cell == 0 && (section || page_break);
+        starts[i] = flow.cell == 0 && (anew || page_break);
         let before = spacing
             .iter()
             .filter(|b| first(b))
@@ -2523,6 +2525,10 @@ fn first_formulas(
                 continue;
             }
         }
+        // The shapes behind it are set from all of the space above it.
+        if used.anchors && own > 0 && !starts[i] {
+            continue;
+        }
         // Folio drops the space at the top of a page, but the first.
         let own = if starts[i] && Some(i) != first {
             0
@@ -2625,7 +2631,9 @@ fn note_formulas(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
         // On the paragraph above, as in the body.
         let after = &mut signatures[before].paragraph.space_after;
         *after = Some(after.unwrap_or(0) + space.max(0).unsigned_abs());
-        if space <= -(LEAST_CHANGE as i32) {
+        // Only the first line's kind is known, and what the others lack is
+        // no more than a leading near none.
+        if space <= -(LEAST_CHANGE as i32) && above.block != own.block {
             let (multiple, below) = line.raise(space.unsigned_abs());
             signatures[i].paragraph.line = Some(multiple);
             signatures[i].paragraph.space_after = Some(below);
@@ -3275,6 +3283,9 @@ struct ParagraphUse {
     /// cell, the cell's top margin makes up for, in twentieths of a point
     /// (D-1993-1).
     held: u32,
+    /// Whether an element's box or backdrop that shapes draw is anchored at
+    /// it, by its space before ([`super::backdrop::settle`]).
+    anchors: bool,
     /// Whether its first line and its last hold a formula or a picture that
     /// makes them higher than its text does, where one of its lines does.
     high: Option<(bool, bool)>,
@@ -3462,6 +3473,7 @@ impl Styles {
             numbered: None,
             lowered: 0,
             held: 0,
+            anchors: false,
             high: None,
             shared: false,
         });
@@ -3528,6 +3540,14 @@ impl Styles {
     pub(super) fn hold(&mut self, id: &str, by: u32) {
         if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
             used.held = by;
+        }
+    }
+
+    /// Notes that shapes behind an element are anchored at the paragraph
+    /// noted under `id`.
+    pub(super) fn anchor(&mut self, id: &str) {
+        if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
+            used.anchors = true;
         }
     }
 

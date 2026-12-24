@@ -484,3 +484,40 @@ fn word_takes_its_room_off_once_below_an_item_that_is_a_formula() {
     let stands = middle + before + in_word(&document, &styles, 10.0);
     assert!((stands - wanted).abs() < 0.5, "{stands}, not {wanted}");
 }
+
+#[test]
+fn word_keeps_the_space_above_a_formula_on_a_page_that_its_block_shares() {
+    let style = "page wide { page-size: A4; } .w { break-before: page(wide); } \
+                 math { space-before: 20pt; }";
+    let text = "#section(class: \"w\")[One.]\n\n#section(class: \"w\")[$ 1 $]\n";
+    let (document, styles) = word(style, text);
+    assert_eq!(twips(&document, &styles, ">1</m:t>", "line"), 240);
+    assert!(twips(&document, &styles, "One.", "after") >= 300);
+}
+
+#[test]
+fn word_keeps_a_later_line_of_a_formula_in_a_footnote_whole() {
+    let style = "math { numbering: \"(1)\"; leading: 0pt; }";
+    let text = "Text.#footnote[Note\n\n$ a = b #<one> \\ 1 + sum_(k = 2)^n k #<two> $]\n";
+    let (notes, styles) = parts(style, text, "word/footnotes.xml");
+    assert_eq!(twips(&notes, &styles, ">1+", "line"), 240);
+}
+
+#[test]
+fn word_draws_a_box_behind_a_formula_below_a_table_where_it_draws_one_behind_text() {
+    let offset = |body: &str| {
+        let style = "cell { padding: 8pt; } card { space-before: 40pt; } \
+                     render card { backdrop: shape(rect((0%, 0%), (100%, 100%))); } \
+                     card > backdrop shape { stroke: 1pt #ff0000; }";
+        let text = format!(
+            "#grid(column-tracks: (1fr,))[\n#cell[Text]\n]\n\n\
+             #card[{body}]\n"
+        );
+        let (document, _) = word(style, &text);
+        let at = document.find("<wp:positionV").expect("a drawn box");
+        let at = &document[at..];
+        let at = &at[at.find("<wp:posOffset>").unwrap() + 14..];
+        at[..at.find('<').unwrap()].parse::<i64>().unwrap()
+    };
+    assert_eq!(offset("$ 1 $"), offset("Words."));
+}
