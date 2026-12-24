@@ -359,6 +359,95 @@ fn a_script_keeps_the_space_before_quoted_text() {
     assert!(gap(r"3 {}^{1}_{0}\text{n}", "1") < word);
 }
 
+/// A space typed at an end of quoted text is the gap there, in place of the
+/// one layout sets, and is kept where layout sets none, as TeX keeps it
+/// (D-2023-1, #2023).
+#[test]
+fn a_space_typed_in_quoted_text_is_the_gap() {
+    // Where each run starts and ends, by its letters.
+    let places = |src: &str| -> Vec<(String, i64, i64)> {
+        display_runs(src)
+            .into_iter()
+            .map(|r| {
+                let at = |x: f64| (x * 100.0).round() as i64;
+                (r.0.trim().to_owned(), at(r.1), at(r.2))
+            })
+            .collect()
+    };
+    // The same single gap with no space typed, with one and with several.
+    let same = |plain: &str, typed: &[&str]| {
+        let plain_places = places(plain);
+        for typed in typed {
+            assert_eq!(places(typed), plain_places, "{typed} beside {plain}");
+        }
+    };
+    same(
+        r"a \text{if} b",
+        &[
+            r"a \text{ if } b",
+            r"a \text{  if   } b",
+            r"a \text{if } b",
+            r"a \text{~if~} b",
+        ],
+    );
+    same(
+        r"\text{a}\text{b}",
+        &[
+            r"\text{a }\text{b}",
+            r"\text{a }\text{ b}",
+            r"\text{a} \text{ } \text{b}",
+        ],
+    );
+    same(r"9 \text{m}^2 s", &[r"9 \text{ m}^2 s"]);
+    same(r"x_{a \text{if} b}", &[r"x_{a \text{ if } b}"]);
+    // An alignment point keeps its place.
+    same(
+        r"a & \text{if} b \\ c & d",
+        &[
+            r"a & \text{ if } b \\ c & d",
+            r"a \text{ } & \text{if} b \\ c & d",
+        ],
+    );
+    same(
+        r"\begin{cases} x & \text{if} y \\ 0 & z \end{cases}",
+        &[r"\begin{cases} x & \text{ if } y \\ 0 & z \end{cases}"],
+    );
+
+    let gap = |src: &str, i: usize| {
+        let runs = display_runs(src);
+        ((runs[i + 1].1 - runs[i].2) * 100.0).round() / 100.0
+    };
+    // It stands in place of the space of a relation and of punctuation too.
+    let word = gap(r"a \text{b}", 0);
+    assert_eq!(gap(r"= \text{ b}", 0), word);
+    assert_eq!(gap(r"= \textbf{ b}", 0), word);
+    assert_eq!(gap(r", \text{ b}", 0), word);
+    // Kept where layout sets none: before punctuation and beside brackets.
+    assert_eq!(gap(r"\text{b} ,", 0), 0.0);
+    assert_eq!(gap(r"\text{b } ,", 0), word);
+    assert_eq!(gap(r"(\text{ b})", 0), word);
+    assert_eq!(gap(r"(\text{b })", 1), word);
+
+    // At the start and the end of a line.
+    let opts = options(font("NewCMMath-Regular.otf"));
+    let width = |src: &str| {
+        let laid = layout_inline(&formula(src), &opts, &|_| {
+            folio_component::SourceRef::DETACHED
+        });
+        laid.chunks[0].width.to_pt()
+    };
+    let bare = width(r"\text{if}");
+    assert!((width(r"\text{ if}") - bare - word).abs() < 0.01);
+    assert!((width(r"\text{ if }") - bare - 2.0 * word).abs() < 0.01);
+    assert!((width(r"\text{ }") - word).abs() < 0.01);
+    // A line that breaks after a relation drops it.
+    let laid = layout_inline(&formula(r"a = \text{ b}"), &opts, &|_| {
+        folio_component::SourceRef::DETACHED
+    });
+    let space = laid.chunks[0].after.as_ref().unwrap().space.to_pt();
+    assert!((space - word).abs() < 0.01, "{space}");
+}
+
 #[test]
 fn nested_middle_delimiters_are_laid_out_once() {
     // Each level is laid out once, so deep nesting stays linear (#700).

@@ -9528,25 +9528,17 @@ impl<'a> Cx<'a> {
         let Some(family) = self.written_family(style, base, fonts) else {
             return;
         };
-        match self
-            .stepped
-            .iter_mut()
-            .find(|e| e.family == family && e.bold == bold && e.italic == italic)
-        {
-            Some(extra) => {
-                for c in text.chars() {
-                    if !extra.text.contains(c) {
-                        extra.text.push(c);
-                    }
-                }
-            }
-            None => self.stepped.push(crate::docx::embed::Extra {
+        let met = |e: &crate::docx::embed::Extra| {
+            e.family == family && e.bold == bold && e.italic == italic
+        };
+        if !self.stepped.iter().any(met) {
+            self.stepped.push(crate::docx::embed::Extra {
                 family,
                 bold,
                 italic,
                 text: text.to_owned(),
                 span: Some(at),
-            }),
+            });
         }
     }
 
