@@ -1735,8 +1735,12 @@ fn words_in_a_tables_cell_stand_under_an_image() {
         }
         let foot = picture[1] + picture[3];
         assert!((foot..foot + 20.0).contains(&top), "{top} {picture:?}");
-        // The cell without a picture keeps PowerPoint's own.
-        assert_eq!(table.matches("marT").count(), 1, "{table}");
+        // The other cell's text is at the top of its own.
+        let other = table.split("<a:tc>").nth(2).unwrap();
+        assert!(!other.contains("anchor="), "{other}");
+        let other = other.split("marT=\"").nth(1).unwrap();
+        let other: f64 = other.split('"').next().unwrap().parse().unwrap();
+        assert!(other / 12_700.0 < 10.0, "{other}");
     }
 }
 
@@ -2371,7 +2375,8 @@ const LONG: &str = "Alpha words that go on until the line is full, and then on o
 #[test]
 fn lines_of_a_paragraph_stand_as_far_apart_as_in_the_pdf() {
     // The master's text style holds what most paragraphs have, a paragraph
-    // with another leading its own, and a table's cells PowerPoint's spacing.
+    // with another leading its own, and so do a table's cells, which the
+    // master's style does not reach (#1986).
     let rule = "card { leading: 12pt; }\n";
     let text = format!("  = Title\n\n  {LONG}\n\n  Second\n\n  Third\n\n  #card[Apart]\n\n{TABLE}");
     let world = world(rule, &text);
@@ -2391,7 +2396,103 @@ fn lines_of_a_paragraph_stand_as_far_apart_as_in_the_pdf() {
     let apart = 11.0 * 1.371 + 12.0;
     close(13.2 * spacing(&world, body, "Apart"), apart);
     let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
-    assert!(!table.contains("<a:lnSpc>"), "{table}");
+    let cells = table.split("<a:tc>").skip(1);
+    for cell in cells {
+        let percent = cell.split("<a:spcPct val=\"").nth(1).expect("a percentage");
+        let percent: f64 = percent.split('"').next().unwrap().parse().unwrap();
+        let leading = 11.0 * 0.65;
+        assert!(
+            (13.2 * percent / 100_000.0 - 11.0 * 1.371 - leading).abs() < 1.0,
+            "{cell}"
+        );
+    }
+}
+
+/// Where PowerPoint sets the baseline of the last line of `cell`, whose text
+/// is `lines` lines of 11pt Source Serif 4, in a row from `top` that is
+/// `height` tall, in points.
+fn last_baseline(cell: &str, (top, height): (f64, f64), lines: f64) -> f64 {
+    let number = |before: &str| -> Option<f64> {
+        let after = cell.split(before).nth(1)?;
+        after.split('"').next()?.parse().ok()
+    };
+    let margin = |name: &str| number(&format!("{name}=\"")).unwrap() / 12_700.0;
+    let single = 13.2;
+    let below = single - DROP;
+    let (line, drop) = match number("<a:spcPct val=\"") {
+        Some(percent) => (single * percent / 100_000.0, 0.75),
+        None => (single, DROP / single),
+    };
+    let spaces: f64 = (cell.split("<a:spcBef><a:spcPts val=\"").skip(1))
+        .map(|s| s.split('"').next().unwrap().parse::<f64>().unwrap() / 100.0)
+        .sum();
+    // The last line has only a single one's part below its baseline.
+    let last = (lines - 1.0) * line + spaces + line * drop;
+    let (above, under) = (margin("marT"), margin("marB"));
+    let free = height - above - under - (last + below);
+    assert!(free > -0.2, "the row grows by {free}: {cell}");
+    let down = match cell {
+        c if c.contains("anchor=\"ctr\"") => free / 2.0,
+        c if c.contains("anchor=\"b\"") => free,
+        _ => 0.0,
+    };
+    top + above + down + last
+}
+
+/// The text of a table's cells stands where the PDF sets it, whatever their
+/// padding and alignment (#1986), and a formula alone in one too.
+#[test]
+fn a_tables_text_stands_on_the_pdfs_baselines() {
+    let grid = "  = Title\n\n  #grid(column-tracks: (1fr, 1fr))[\n\
+                #cell[Upper]\n#cell[Beside \\ under]\n\
+                #cell[\nFirst\n\nlast\n]\n#cell[$7$]\n]\n";
+    // Two lines with too little padding above them start at their cell's top.
+    let tight = |styles: &str| {
+        ["padding: 1pt", "padding: 0pt"]
+            .iter()
+            .any(|p| styles.contains(p))
+    };
+    for styles in [
+        "",
+        "cell { padding: 1pt; }\n",
+        "cell { padding: 14pt 20pt; border: 1pt solid; }\n",
+        "cell { align-content: center; }\n",
+        "cell { align-content: end; }\n",
+        "cell { align-content: end; padding: 0pt; }\n",
+        "cell { align-content: center; padding: 2pt; }\n",
+        "grid { row-tracks: 60pt 90pt; }\ncell { align-content: center; }\n",
+        "grid { row-tracks: 60pt 90pt; }\ncell { align-content: end; }\n",
+        "grid { padding: 8pt; background: #eeeeee; }\n",
+    ] {
+        let world = world(styles, grid);
+        let slide = slides(&world).remove(0);
+        let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
+        let mut top = frame(&table.replace("p:xfrm", "a:xfrm"))[1];
+        let mut checked = 0;
+        for row in table.split("<a:tr h=\"").skip(1) {
+            let height = row.split('"').next().unwrap().parse::<f64>().unwrap() / 12_700.0;
+            for cell in row.split("<a:tc>").skip(1) {
+                let (word, lines) = [("Upper", 1.0), ("under", 2.0), ("last", 2.0), ("7", 1.0)]
+                    .into_iter()
+                    .find(|(word, _)| cell.contains(&format!("{word}</")))
+                    .unwrap();
+                let set = last_baseline(cell, (top, height), lines);
+                let laid = baseline(&world, word);
+                let within = if lines > 1.0 && tight(styles) {
+                    1.8
+                } else {
+                    0.3
+                };
+                assert!(
+                    (set - laid).abs() < within,
+                    "{styles}{word}: {set} for {laid}"
+                );
+                checked += 1;
+            }
+            top += height;
+        }
+        assert_eq!(checked, 4);
+    }
 }
 
 #[test]
@@ -2799,7 +2900,8 @@ fn a_padded_title_stands_inside_its_padding() {
     };
     let text = "#banner[\n    First\n\n    #inner[Second]\n  ]";
     let plain = slides(&block_title("", text)).remove(0);
-    assert_eq!(margins(&plain, "First"), [Some(0.0), None]);
+    // As the master's title style.
+    assert_eq!(margins(&plain, "First"), [None, None]);
     let styles = "banner { padding: 6pt 30pt 0pt 10pt; }\ninner { padding-start: 8pt; }\n";
     let padded = slides(&block_title(styles, text)).remove(0);
     assert_eq!(margins(&padded, "First"), [Some(10.0), Some(30.0)]);
@@ -2813,7 +2915,7 @@ fn a_padded_title_stands_inside_its_padding() {
     let styles = "banner { padding-start: 10pt; }\ninner { align-box: body; }\n";
     let around = slides(&block_title(styles, text)).remove(0);
     assert_eq!(margins(&around, "First"), [Some(10.0), None]);
-    assert_eq!(margins(&around, "Second"), [Some(0.0), None]);
+    assert_eq!(margins(&around, "Second"), [None, None]);
     // A heading's padding likewise.
     let heading = slides(&world(
         "heading { padding-start: 12pt; }\n",
@@ -2884,4 +2986,48 @@ fn a_later_part_starts_as_high_whatever_its_line_spacing() {
     let (first, top, line) = later(12, "Two $frac(s, t)$\n\n  Three\\\n  Four");
     assert_eq!(line, 1.0);
     close(top + 1.1 * 11.0, first);
+}
+
+#[test]
+fn a_tables_rows_stay_as_tall_as_in_the_pdf() {
+    let row = |styles: &str, grid: &str| -> (f64, String) {
+        let world = world(styles, &format!("  = Title\n\n  {grid}\n"));
+        let slide = slides(&world).remove(0);
+        let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
+        let row = table.split("<a:tr h=\"").nth(1).unwrap().to_owned();
+        let height: f64 = row.split('"').next().unwrap().parse().unwrap();
+        (height / 12_700.0, row)
+    };
+    let margins = |cell: &str| -> f64 {
+        let one = |name: &str| -> f64 {
+            let after = cell.split(&format!("{name}=\"")).nth(1).unwrap();
+            after.split('"').next().unwrap().parse().unwrap()
+        };
+        (one("marT") + one("marB")) / 12_700.0
+    };
+    // An empty cell's line is PowerPoint's own 18pt.
+    let (height, cells) = row(
+        "cell { padding: 8pt; font-size: 9pt; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n  #cell[a]\n  #cell[]\n  ]",
+    );
+    let empty = cells.split("<a:tc>").nth(2).unwrap();
+    assert!(margins(empty) + 21.6 <= height + 0.01, "{height}: {empty}");
+    // A fraction in wrapped text, whose line the percentage would widen as a
+    // whole.
+    let wrapped = format!("#grid[\n  #cell[Halve $a/b$ {LONG}]\n  ]");
+    let (_, cells) = row("", &wrapped);
+    assert!(!cells.contains("<a:lnSpc>"), "{cells}");
+}
+
+/// Text in cells that end a table some of whose columns no cell starts in is
+/// no wider than in the PDF.
+#[test]
+fn a_cell_over_every_column_keeps_its_width() {
+    let grid = "  = Title\n\n  #grid(column-tracks: (25%, 25%))[\n  #cell(colspan: 2)[Both]\n  ]\n";
+    let slide = slides(&world("", grid)).remove(0);
+    let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
+    let width = frame(&table.replace("p:xfrm", "a:xfrm"))[2];
+    let right = table.split("marR=\"").nth(1).unwrap();
+    let right: f64 = right.split('"').next().unwrap().parse().unwrap();
+    assert!(right / 12_700.0 > width / 2.0, "{right} {width}");
 }

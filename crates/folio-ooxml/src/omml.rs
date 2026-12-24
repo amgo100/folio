@@ -18,7 +18,7 @@
 //! [`MAX_DEPTH`], as a script can build from shared parts, is not written
 //! ([`fits`]): the caller writes its fallback instead.
 
-use folio_math::layout::{VectorStyle, lost_spaces};
+use folio_math::layout::{VectorStyle, office_row};
 use folio_math::{
     Attach, CancelStroke, ColumnAlign, DecorationKind, Formula, MathClass, MathVariant, Node,
     NumberFormat, Row,
@@ -60,6 +60,12 @@ pub struct Math {
     /// one in text style. Read only where [`display`](Self::display) is
     /// off: a display has its size from the application.
     pub enlarge: Option<Enlarge>,
+    /// Whether quoted text that stands smaller than the formula's own, in
+    /// scripts and in the fractions of an inline formula, is written as
+    /// upright letters of the math, for PowerPoint: it sets normal text
+    /// (`m:nor`) at the size its run says, whatever it stands in, where
+    /// Word makes it smaller (D-1982-1).
+    pub upright_text: bool,
     /// Whether it is a paragraph of its own (`m:oMathPara`), or stands in
     /// a paragraph's line (`m:oMath`).
     pub paragraph: bool,
@@ -488,6 +494,8 @@ pub fn write_numbered(
         },
         style: Style::default(),
         script: false,
+        fraction: false,
+        upright_text: math.upright_text,
         cases: false,
         array: false,
         pending: None,
@@ -562,6 +570,8 @@ pub fn write_display_numbered(
         },
         style: Style::default(),
         script: false,
+        fraction: false,
+        upright_text: math.upright_text,
         cases: false,
         array: true,
         pending: None,
@@ -696,6 +706,10 @@ struct Writer<'a, 'w> {
     style: Style,
     /// Whether the nodes written now are in a script or a limit.
     script: bool,
+    /// Whether the nodes written now are in a fraction.
+    fraction: bool,
+    /// [`Math::upright_text`].
+    upright_text: bool,
     /// Whether the rows of an array written now are cases, whose parts each
     /// start at one place. An array sets what is before an odd `&` flush
     /// right at it and what follows flush left, so each part starts with one,
@@ -731,6 +745,7 @@ impl Writer<'_, '_> {
     /// denominator, enlarged where it is set as a display's (SPEC §8.3).
     fn parts(&mut self, num: &Row, den: &Row) {
         let larger = self.enlarge == Some(Enlarge::PowerPoint) && self.level == Level::Display;
+        let saved = std::mem::replace(&mut self.fraction, true);
         self.at(self.level.part(), |this| {
             for (name, row) in [("m:num", num), ("m:den", den)] {
                 if row.nodes().is_empty() {
@@ -748,6 +763,7 @@ impl Writer<'_, '_> {
                 this.w.end(name);
             }
         });
+        self.fraction = saved;
     }
 
     /// One `m:oMath` of a row.
@@ -907,19 +923,30 @@ impl Writer<'_, '_> {
         self.w.end(name);
     }
 
-    /// An argument element holding a row, with the `spaces` before and after
-    /// it, if any.
-    fn arg_between(&mut self, name: &str, nodes: &[Node], spaces: [Option<char>; 2]) {
-        if spaces == [None; 2] {
-            return self.arg(name, nodes, false);
-        }
+    /// An argument element holding a row as [`Writer::spaced_row`] takes it.
+    fn spaced_arg(&mut self, name: &str, nodes: &[Node], spaces: &[Option<char>]) {
         self.flush();
+        if nodes.is_empty() && spaces.iter().all(Option::is_none) {
+            self.w.empty(name, &[]);
+            return;
+        }
         self.w.start(name, &[]);
-        self.space(spaces[0]);
-        self.row(nodes, false);
-        self.space(spaces[1]);
+        self.spaced_row(nodes, spaces, false);
         self.flush();
         self.w.end(name);
+    }
+
+    /// The `m:e` of an operator, its operand. The space after it is written
+    /// by the row it is part of.
+    /// `spaces` are those before its nodes.
+    fn operand(&mut self, nodes: &[Node], spaces: &[Option<char>]) {
+        let mut spaces = spaces.to_vec();
+        spaces.push(None);
+        // The operator brings the thin space of a differential.
+        if let Some(Node::Differential(_)) = nodes.first() {
+            spaces[0] = None;
+        }
+        self.spaced_arg("m:e", nodes, &spaces);
     }
 
     /// A space, if any, as normal text, which keeps it.
@@ -948,7 +975,7 @@ impl Writer<'_, '_> {
     fn row(&mut self, nodes: &[Node], align: bool) {
         let flat = flat(nodes);
         let nodes = folio_math::number::format_numbers(&flat, &self.number);
-        let mut spaces = lost_spaces(&nodes, self.script);
+        let (nodes, mut spaces) = office_row(&nodes, self.script);
         if align {
             // What an odd point aligns starts at it, so a space before that
             // goes before the point, as in layout.
@@ -959,20 +986,26 @@ impl Writer<'_, '_> {
                 }
             }
         }
+        self.spaced_row(&nodes, &spaces, align);
+    }
+
+    /// The nodes of a row as [`office_row`] gives them, with the space before
+    /// each and the one at the end.
+    fn spaced_row(&mut self, nodes: &[Node], spaces: &[Option<char>], align: bool) {
         let mut i = 0;
         while i < nodes.len() {
             let node = &nodes[i];
             self.space(spaces[i]);
             match node {
                 Node::Nary(nary) => {
-                    let end = operand_run(&nodes, i + 1);
-                    self.nary(nary, &nodes[i + 1..end]);
+                    let end = operand_run(nodes, i + 1);
+                    self.nary(nary, &nodes[i + 1..end], &spaces[i + 1..end]);
                     i = end;
                 }
                 Node::Operator(_) | Node::Attach(_) if function_name(node) => {
-                    let end = operand(&nodes, i + 1);
+                    let end = operand(nodes, i + 1);
                     if end > i + 1 {
-                        self.func(node, &nodes[i + 1..end]);
+                        self.func(node, &nodes[i + 1..end], &spaces[i + 1..end]);
                         i = end;
                     } else {
                         self.node(node, align);
@@ -985,6 +1018,7 @@ impl Writer<'_, '_> {
                 }
             }
         }
+        self.space(spaces[nodes.len()]);
     }
 
     fn node(&mut self, node: &Node, align: bool) {
@@ -1020,8 +1054,10 @@ impl Writer<'_, '_> {
                     self.w.start("m:fPr", &[]);
                     self.w.empty("m:type", &[("m:val", "lin")]);
                     self.w.end("m:fPr");
+                    let saved = std::mem::replace(&mut self.fraction, true);
                     self.arg("m:num", frac.num.nodes(), false);
                     self.arg("m:den", frac.den.nodes(), false);
+                    self.fraction = saved;
                 } else {
                     self.parts(&frac.num, &frac.den);
                 }
@@ -1041,7 +1077,7 @@ impl Writer<'_, '_> {
                 self.w.end("m:d");
             }
             Node::Attach(attach) => self.attach(attach),
-            Node::Nary(nary) => self.nary(nary, &[]),
+            Node::Nary(nary) => self.nary(nary, &[], &[]),
             Node::Root(root) => {
                 self.flush();
                 self.w.start("m:rad", &[]);
@@ -1072,7 +1108,8 @@ impl Writer<'_, '_> {
             Node::Delimited(delimited) => {
                 // The body parted at its middle delimiters.
                 let nodes = flat(delimited.body.nodes());
-                let spaces = lost_spaces(&nodes, self.script);
+                let nodes = folio_math::number::format_numbers(&nodes, &self.number);
+                let (nodes, spaces) = office_row(&nodes, self.script);
                 let mut parts: Vec<std::ops::Range<usize>> = Vec::new();
                 let mut sep = None;
                 let mut start = 0;
@@ -1091,10 +1128,8 @@ impl Writer<'_, '_> {
                 self.delimited(delimited.open, delimited.close, sep.as_deref(), |this| {
                     for part in parts {
                         // The spaces beside a separator are its parts'.
-                        let at = |i: usize| spaces.get(i).copied().flatten();
-                        let before = at(part.start).filter(|_| part.start > 0);
-                        let after = at(part.end);
-                        this.arg_between("m:e", &nodes[part], [before, after]);
+                        let spaces = &spaces[part.start..=part.end];
+                        this.spaced_arg("m:e", &nodes[part], spaces);
                     }
                 });
             }
@@ -1238,6 +1273,10 @@ impl Writer<'_, '_> {
         if text.is_empty() {
             return;
         }
+        let small = self.script || (self.fraction && !self.display);
+        if kind == Kind::Text && self.upright_text && small {
+            return self.atom(&upright(text), Kind::Quoted);
+        }
         let boxed = self.array && kind != Kind::Mark && text.contains(['&', '#']);
         let props = match kind {
             Kind::Text => RunProps {
@@ -1245,6 +1284,13 @@ impl Writer<'_, '_> {
                 sty: None,
                 scr: None,
                 nor: true,
+                letter: false,
+            },
+            Kind::Quoted => RunProps {
+                boxed,
+                sty: Some(Sty::Plain),
+                scr: None,
+                nor: false,
                 letter: false,
             },
             _ => RunProps {
@@ -1400,7 +1446,7 @@ impl Writer<'_, '_> {
     /// sign as tall as a display's where it is set as one. Its limits stay
     /// beside it in an inline formula, where Word and PowerPoint set them
     /// so whatever `m:limLoc` says (#1333).
-    fn nary(&mut self, nary: &folio_math::Nary, operand: &[Node]) {
+    fn nary(&mut self, nary: &folio_math::Nary, operand: &[Node], spaces: &[Option<char>]) {
         self.flush();
         let below = self.display && !folio_math::is_integral(nary.op);
         let size = match self.level {
@@ -1436,20 +1482,20 @@ impl Writer<'_, '_> {
         self.w.end("m:naryPr");
         self.opt("m:sub", nary.sub.as_ref());
         self.opt("m:sup", nary.sup.as_ref());
-        self.arg("m:e", operand, false);
+        self.operand(operand, spaces);
         self.w.end("m:nary");
     }
 
     /// A function: an operator, or an operator with scripts or limits, and
     /// its operand.
-    fn func(&mut self, name: &Node, operand: &[Node]) {
+    fn func(&mut self, name: &Node, operand: &[Node], spaces: &[Option<char>]) {
         self.flush();
         self.w.start("m:func", &[]);
         self.w.start("m:fName", &[]);
         self.node(name, false);
         self.flush();
         self.w.end("m:fName");
-        self.arg("m:e", operand, false);
+        self.operand(operand, spaces);
         self.w.end("m:func");
     }
 
@@ -1595,9 +1641,29 @@ enum Kind {
     Upright,
     /// Quoted text, as normal text.
     Text,
+    /// Quoted text as upright letters of the math ([`upright`]).
+    Quoted,
     /// An `&` or a `#` that an `m:eqArr` reads: an alignment point, or the
     /// start of a row's number.
     Mark,
+}
+
+/// Quoted text as letters of the math ([`Math::upright_text`]), with the
+/// characters that PowerPoint reads as math changed for ones it draws as
+/// text does: a hyphen would be a minus sign and an apostrophe a prime,
+/// and a space after a comma or a full stop is lost, a no-break one too,
+/// where a three-per-em space stays. One that starts the text may stand
+/// after such a character of the formula, so it is written alike.
+fn upright(text: &str) -> String {
+    let mut before = None;
+    text.chars()
+        .map(|c| match (before.replace(c), c) {
+            (None | Some(',' | '.'), ' ' | '\u{a0}') => '\u{2004}',
+            (_, '-') => '\u{2010}',
+            (_, '\'') => '\u{2019}',
+            (_, c) => c,
+        })
+        .collect()
 }
 
 fn script(scr: &'static str) -> Style {
@@ -1848,6 +1914,7 @@ mod tests {
                 line: None,
                 display: false,
                 enlarge: None,
+                upright_text: false,
                 paragraph: false,
                 provenance: ProvenanceId(0),
             };

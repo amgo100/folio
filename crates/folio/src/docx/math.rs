@@ -181,6 +181,7 @@ mod tests {
                 line: None,
                 display: true,
                 enlarge: None,
+                upright_text: false,
                 paragraph: false,
                 provenance,
             }

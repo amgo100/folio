@@ -36,7 +36,7 @@ use folio_core::fonts::Fonts;
 use folio_core::layout::InRow;
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
-use folio_fonts::{FontStyle, FontVariant};
+
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
@@ -378,37 +378,8 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
         Some(Value::Length(abs)) => *abs,
         _ => Abs::zero(),
     };
-    let families: Vec<&str> = match value("font") {
-        Some(Value::Array(items)) => items
-            .iter()
-            .filter_map(|v| match v {
-                Value::Str(s) => Some(s.as_str()),
-                _ => None,
-            })
-            .collect(),
-        Some(Value::Str(s)) => vec![s.as_str()],
-        _ => Vec::new(),
-    };
-    let weight = match value("font-weight") {
-        Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
-        Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
-        _ => 400,
-    };
-    let italic = match value("font-style") {
-        Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
-        Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
-        _ => FontStyle::Normal,
-    };
-    let variant = FontVariant {
-        weight,
-        style: italic,
-        stretch: 1000,
-    };
     // As layout reads a face's metrics, and without one.
-    let (ascent, descent, single, below) = families
-        .iter()
-        .find_map(|family| fonts.select(family, variant))
-        .and_then(|face| fonts.faces()[face].font())
+    let (ascent, descent, single, below) = crate::office_shapes::text_font(props, style, fonts)
         .map_or((0.8, 0.2, None, 0.2), |font| {
             let m = font.metrics();
             let single = Some(font.office_spacing()).filter(|s| *s > 0.0);

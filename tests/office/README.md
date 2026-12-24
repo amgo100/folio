@@ -359,6 +359,7 @@ The second version, with a header's row of three cells, a leading heading in a r
 - **An exact spacing puts the baseline three quarters of it below the line's top**, in every font. The exception is 1.2 times the font size, which is also what 100% gives: there the font's own line of single spacing shares it, its line gap above the text as in Word: STIX Two Text, with a gap of 0.25em, stood 0.81 of the line down, not the 0.76 of its ascent and descent (#1969).
 - Lines are one spacing apart, and `spcBef` adds to that in full. The small run changes nothing.
 - **A percentage other than 100% puts the baseline three quarters of the line below its top too**, in every font (the 150% column; #1960: at 137.5% and 20pt the first line stood 5.4pt lower than at 100%). **Below 100% the line is cut above the text** and keeps below the baseline what single spacing has there (#2010): STIX Two Text at 20pt, with 4.57pt there, had 4.5pt at 91.7% (lines of 22.1pt) and at 83.3% (19.9pt), so the baseline was 17.5pt and 15.4pt down.
+- **In a table's cell the last line above 100% is cut below its baseline** to what single spacing has there (#1986): at 137.5% and 20pt STIX Two Text took 29.4pt for a line of 33pt, so text anchored in the middle of its row stood 1.9pt lower than whole lines would, and at its foot 3.7pt lower. The margins `marT` and `marB` and the space between paragraphs were kept to 0.3pt. Without a window PowerPoint does not draw rows again that typing makes taller.
 - **`normAutofit`'s `lnSpcReduction` is taken off the percentage** (#1960): 137.5% less 20% is 117.5%, lines 21.2pt apart at 15pt, not 80% of 137.5%. **`fontScale` gives whole sizes**: 20pt at 82.5% was set at 17pt, at 97.5% at 20pt, at 95% at 19pt; at 85%, 13, 26 and 27pt at 11, 22 and 23pt: the nearest, a half up.
 - **A line with a formula grows as a whole with the percentage** (#1960): a fraction's line of 35pt was 48.1pt tall at 137.5%, its baseline 43.5pt below the one above. **At 100% a line with a stacked fraction reaches 1.1 times the font size above its baseline** (#2010): 22.0pt at 20pt, for `s/t` and for a numerator with subscripts, in STIX Two Text, whose own line has 19.4pt; a superscript in the numerator adds its rise (27.4pt).
 - **List items.** `marL="0" indent="22pt"`: the bullet stands at 0, the first line's text at 22pt and the lines after at 0, as Folio sets a marker that does not hang. `marL="40pt" indent="-18pt"`: the bullet at 22pt and every line at 40pt. With `indent="0"` the text follows the bullet with no gap, whatever tab stops the paragraph has.
@@ -494,6 +495,16 @@ One space whose character spacing makes it 2, 6, 18 or 60pt wide, in 12pt and 24
 - **Justified lines.** Word stretches or shrinks a breakable one in proportion to its width, not by as much as the other spaces: 6pt became 7.6 in a loose line, 18pt 17.0 and 60pt 56.1 in lines it shrank. A no-break one keeps its width. PowerPoint keeps both, to within 0.4pt.
 - **Line ends.** One that ends a line takes no room, right-aligned and justified lines included, and with a no-break one the words on both sides go to the next line together.
 - **LibreOffice** draws one narrower than a plain space as a plain space.
+
+### Quoted text in small parts of formulas (§8.3, #1982): confirmed
+
+Word 16.0 and PowerPoint 16.0 on Windows 11, 23 and 24 December 2026, on decks and a document of formulas with quoted text in scripts, limits, fractions and cases, exported as PDF and measured.
+
+- **PowerPoint never makes normal text (`m:nor`) smaller**: it stands at its run's `sz`, 19pt beside letters of 13.9 and 11.4, in scripts and in the fractions of a line. `m:box` with an `m:argSz` and a run without `sz` do not change that. Word makes it as small as the letters beside it.
+- **Upright letters (`m:sty` `p`) take the letters' size** at every level, and keep it when the formula is set to 40pt, where normal text in a smaller size of its own goes to 40pt beside 29.2.
+- **PowerPoint's own sizes** are 0.73 of the text in a script and 0.6 further down and in a root's index. Each fraction of an inline formula goes one step down; a display's do not, one inside another included.
+- **Characters.** A typed hyphen is a minus sign in normal text and upright letters alike, and U+2010 a hyphen in both; a straight apostrophe is a prime and U+2019 an apostrophe. In upright letters the space after a comma or a full stop is lost, a no-break one too, and U+2004 stays (4.6pt); other spaces stay (2.9pt). `:` `;` `=` `>` `+` `&` `/` `%` `#`, digits, accents, Polish letters, curly quotes and an en dash stand as in normal text; `*` is the centred ∗ in both.
+- **`m:lit`** beside `m:sty` fails the repair check: PowerPoint drops the upright style when it saves.
 
 ## Notes for the writers
 

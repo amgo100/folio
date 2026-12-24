@@ -171,101 +171,101 @@
     <p:titleStyle>
       <a:lvl1pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="1470">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
-          <a:latin typeface="+mn-lt"/>
-          <a:ea typeface="+mn-ea"/>
-          <a:cs typeface="+mn-cs"/>
+          <a:latin typeface="Source Sans 3"/>
+          <a:ea typeface="Source Sans 3"/>
+          <a:cs typeface="Source Sans 3"/>
         </a:defRPr>
       </a:lvl9pPr>
     </p:titleStyle>
@@ -739,22 +739,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB" sz="1470">
-                <a:latin typeface="Source Sans 3"/>
-                <a:ea typeface="Source Sans 3"/>
-                <a:cs typeface="Source Sans 3"/>
-              </a:rPr>
+              <a:rPr lang="en-GB"/>
               <a:t>A trolley on a ramp</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="1470">
-              <a:latin typeface="Source Sans 3"/>
-              <a:ea typeface="Source Sans 3"/>
-              <a:cs typeface="Source Sans 3"/>
-            </a:endParaRPr>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>

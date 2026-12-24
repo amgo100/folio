@@ -1,29 +1,24 @@
 //! Faces made ready for embedding in DOCX and PPTX files (SPEC §2.5), as
-//! fonts that Word, PowerPoint and LibreOffice can install for the document:
-//! whole, as DOCX embeds them (D-1885-1), or as a subset of the glyphs a
-//! document's text uses, made with `subsetter`, where the licence allows
-//! subsetting, as PPTX does.
+//! fonts that Word, PowerPoint and LibreOffice can install for the
+//! document: whole, so that any letter can be typed later (D-1885-1,
+//! D-2006-1).
 //!
 //! Only faces with TrueType outlines are made ready: Word and PowerPoint
 //! ignore an embedded face with CFF outlines (#1069), so a CFF face is
 //! refused ([`EmbedError::Cff`]) and the document names it without
 //! embedding it (D-1069-1; converting such faces to TrueType is #1077).
 //!
-//! `subsetter` makes subsets for PDF, which maps characters to glyphs
-//! itself: it drops `cmap` and `OS/2`. An Office application installs an
-//! embedded font as a font of the system, so this module puts back a
-//! `cmap` of the subset's characters and the face's `OS/2`. It also gives
-//! the face the family name the document writes, which can differ from the
-//! file's own (`NewComputerModern10` for New Computer Modern), so that the
-//! application finds it by that name; the copyright and licence notices are
-//! kept.
+//! An Office application installs an embedded font as a font of the
+//! system, so this module gives the face the family name the document
+//! writes, which can differ from the file's own (`NewComputerModern10` for
+//! New Computer Modern), so that the application finds it by that name; the
+//! copyright and licence notices are kept.
 //!
-//! The output is a function of the face's bytes, the characters and the
-//! names alone, so the same inputs give the same bytes (SPEC §2.4).
+//! The output is a function of the face's bytes and the names alone, so
+//! the same inputs give the same bytes (SPEC §2.4).
 
 use skrifa::raw::types::Tag;
 use skrifa::{FontRef, MetadataProvider, string::StringId};
-use subsetter::GlyphRemapper;
 
 use crate::Font;
 
@@ -84,7 +79,7 @@ pub enum EmbedError {
     /// Its outlines are CFF, not TrueType, and Word and PowerPoint embed
     /// only TrueType outlines.
     Cff,
-    /// It could not be subset or read: the reason.
+    /// It could not be read: the reason.
     Malformed(String),
 }
 
@@ -102,31 +97,16 @@ impl std::fmt::Display for EmbedError {
 
 impl std::error::Error for EmbedError {}
 
-/// A face ready to embed in an Office document.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub struct OfficeFace {
-    /// The font file: an OpenType font of one face.
-    pub data: Vec<u8>,
-    /// Whether it is a subset, rather than the whole face.
-    pub subset: bool,
-}
-
 /// Makes `font` ready to embed in an Office document as the face of
-/// `style` in `family`: a subset with the glyphs of `chars` where the
-/// licence allows subsetting, else, and where `chars` is `None`, the whole
-/// face. Faces without TrueType outlines are refused, since Word and
-/// PowerPoint ignore them, as are fonts whose licence forbids embedding and
-/// faces that only allow their bitmaps.
+/// `style` in `family`: the whole face, as an OpenType font of its own.
+/// Faces without TrueType outlines are refused, since Word and PowerPoint
+/// ignore them, as are fonts whose licence forbids embedding and faces that
+/// only allow their bitmaps.
 ///
-/// A whole face depends on the font, the family and the style alone, so
-/// every document embeds the same one. A variable face is embedded at its
-/// default instance, as Folio sets text in it.
-pub fn office_face(
-    font: &Font,
-    chars: Option<&[char]>,
-    family: &str,
-    style: OfficeStyle,
-) -> Result<OfficeFace, EmbedError> {
+/// It depends on the font, the family and the style alone, so every
+/// document embeds the same one. A variable face is embedded at its default
+/// instance, as Folio sets text in it.
+pub fn office_face(font: &Font, family: &str, style: OfficeStyle) -> Result<Vec<u8>, EmbedError> {
     let face = font.font_ref();
     let truetype = face.table_data(Tag::new(b"glyf")).is_some();
     let cff = [*b"CFF ", *b"CFF2"]
@@ -135,71 +115,25 @@ pub fn office_face(
     if cff && !truetype {
         return Err(EmbedError::Cff);
     }
-    let embedding = font.info().embedding;
-    if !embedding.allows_embedding() {
+    if !font.info().embedding.allows_embedding() {
         return Err(EmbedError::Restricted);
     }
     let malformed = |what: &str| EmbedError::Malformed(what.to_owned());
-    let os2 = face
-        .table_data(Tag::new(b"OS/2"))
-        .map(|d| d.as_bytes().to_vec())
-        .ok_or_else(|| malformed("it has no OS/2 table"))?;
-    let name = name_table(&face, family, style);
-
-    let subset = |chars: &[char], name: Vec<u8>| -> Result<Option<Vec<u8>>, EmbedError> {
-        let mut mapped: Vec<(u32, u16)> = chars
-            .iter()
-            .filter_map(|&c| {
-                let glyph = face.charmap().map(c)?.to_u32();
-                Some((u32::from(c), u16::try_from(glyph).ok()?))
-            })
-            .collect();
-        mapped.sort_unstable();
-        mapped.dedup();
-        let glyphs: Vec<u16> = mapped.iter().map(|&(_, g)| g).collect();
-        let remapper = GlyphRemapper::new_from_glyphs_sorted(&glyphs);
-        let data: &[u8] = font.data();
-        let sub = subsetter::subset(data, font.index(), &remapper)
-            .map_err(|e| EmbedError::Malformed(e.to_string()))?;
-        let mut tables =
-            read_tables(&sub, 0).ok_or_else(|| malformed("the subset is unreadable"))?;
-        let cmap: Vec<(u32, u16)> = mapped
-            .iter()
-            .filter_map(|&(c, g)| Some((c, remapper.get(g)?)))
-            .collect();
-        // A `cmap` too large for format 4 leaves the face whole.
-        let Some(cmap_data) = cmap_table(&cmap) else {
-            return Ok(None);
-        };
-        tables.retain(|(tag, _)| !matches!(tag, b"cmap" | b"OS/2" | b"name"));
-        tables.push((*b"cmap", cmap_data));
-        tables.push((*b"OS/2", os2_with_range(os2.clone(), &cmap)));
-        tables.push((*b"name", name));
-        restyle(&mut tables, style);
-        Ok(Some(assemble(&sub[..4], tables)))
-    };
-    let made = match chars {
-        Some(chars) if embedding.subsetting && truetype => subset(chars, name.clone())?,
-        _ => None,
-    };
-    let (data, subset) = if let Some(data) = made {
-        (data, true)
-    } else {
-        // The whole face, out of its collection where it is in one.
-        let data: &[u8] = font.data();
-        let offset = face_offset(data, font.index()).ok_or_else(|| malformed("bad collection"))?;
-        let mut tables =
-            read_tables(data, offset).ok_or_else(|| malformed("the face is unreadable"))?;
-        tables
-            .retain(|(tag, _)| tag != b"name" && tag != b"DSIG" && !VARIATION_TABLES.contains(tag));
-        tables.push((*b"name", name));
-        restyle(&mut tables, style);
-        let flavor = data
-            .get(offset..offset + 4)
-            .ok_or_else(|| malformed("the face is unreadable"))?;
-        (assemble(flavor, tables), false)
-    };
-    Ok(OfficeFace { data, subset })
+    if face.table_data(Tag::new(b"OS/2")).is_none() {
+        return Err(malformed("it has no OS/2 table"));
+    }
+    // Out of its collection where it is in one.
+    let data: &[u8] = font.data();
+    let offset = face_offset(data, font.index()).ok_or_else(|| malformed("bad collection"))?;
+    let mut tables =
+        read_tables(data, offset).ok_or_else(|| malformed("the face is unreadable"))?;
+    tables.retain(|(tag, _)| tag != b"name" && tag != b"DSIG" && !VARIATION_TABLES.contains(tag));
+    tables.push((*b"name", name_table(&face, family, style)));
+    restyle(&mut tables, style);
+    let flavor = data
+        .get(offset..offset + 4)
+        .ok_or_else(|| malformed("the face is unreadable"))?;
+    Ok(assemble(flavor, tables))
 }
 
 /// The tables that make a font variable. Without them it is the static
@@ -340,114 +274,6 @@ fn assemble(flavor: &[u8], mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     out
 }
 
-/// Runs of consecutive characters with consecutive glyphs: the first
-/// character, the last and the first glyph.
-fn runs(map: &[(u32, u16)]) -> Vec<(u32, u32, u16)> {
-    let mut runs: Vec<(u32, u32, u16)> = Vec::new();
-    for &(c, g) in map {
-        match runs.last_mut() {
-            Some((first, last, glyph))
-                if c == *last + 1 && u32::from(g) == u32::from(*glyph) + (c - *first) =>
-            {
-                *last = c;
-            }
-            _ => runs.push((c, c, g)),
-        }
-    }
-    runs
-}
-
-/// A `cmap` of the characters of `map`, sorted, to their glyphs: format 4
-/// for the Basic Multilingual Plane (Windows, Unicode BMP), and format 12
-/// for all of them where any is beyond it (Windows, Unicode full). `None`
-/// when the format 4 subtable would be longer than its length can say.
-fn cmap_table(map: &[(u32, u16)]) -> Option<Vec<u8>> {
-    let bmp: Vec<(u32, u16)> = map.iter().copied().filter(|&(c, _)| c < 0xFFFF).collect();
-    let mut segments = runs(&bmp);
-    // The required last segment, which maps U+FFFF to `.notdef`.
-    segments.push((0xFFFF, 0xFFFF, 0));
-    let mut format4 = Vec::new();
-    let seg_count = u16::try_from(segments.len()).unwrap_or(u16::MAX);
-    let mut selector = 0u16;
-    while (2u32 << selector) <= u32::from(seg_count) {
-        selector += 1;
-    }
-    let range = 2 * (1u16 << selector);
-    let length = u16::try_from(16 + 8 * segments.len()).ok()?;
-    let push16 = |out: &mut Vec<u8>, v: u16| out.extend_from_slice(&v.to_be_bytes());
-    push16(&mut format4, 4);
-    push16(&mut format4, length);
-    push16(&mut format4, 0);
-    push16(&mut format4, seg_count * 2);
-    push16(&mut format4, range);
-    push16(&mut format4, selector);
-    push16(&mut format4, seg_count * 2 - range);
-    for &(_, last, _) in &segments {
-        push16(&mut format4, u16::try_from(last).unwrap_or(u16::MAX));
-    }
-    push16(&mut format4, 0);
-    for &(first, _, _) in &segments {
-        push16(&mut format4, u16::try_from(first).unwrap_or(u16::MAX));
-    }
-    for &(first, _, glyph) in &segments {
-        // `glyph = c + delta`, modulo 65,536.
-        let delta = u32::from(glyph).wrapping_sub(first) as u16;
-        push16(&mut format4, delta);
-    }
-    for _ in &segments {
-        push16(&mut format4, 0);
-    }
-
-    let wide = map.iter().any(|&(c, _)| c > 0xFFFF);
-    let mut format12 = Vec::new();
-    if wide {
-        let groups = runs(map);
-        format12.extend_from_slice(&12u16.to_be_bytes());
-        format12.extend_from_slice(&0u16.to_be_bytes());
-        let len = u32::try_from(16 + 12 * groups.len()).unwrap_or(u32::MAX);
-        format12.extend_from_slice(&len.to_be_bytes());
-        format12.extend_from_slice(&0u32.to_be_bytes());
-        let n = u32::try_from(groups.len()).unwrap_or(u32::MAX);
-        format12.extend_from_slice(&n.to_be_bytes());
-        for (first, last, glyph) in groups {
-            format12.extend_from_slice(&first.to_be_bytes());
-            format12.extend_from_slice(&last.to_be_bytes());
-            format12.extend_from_slice(&u32::from(glyph).to_be_bytes());
-        }
-    }
-
-    let tables: u16 = if wide { 2 } else { 1 };
-    let header = 4 + 8 * u32::from(tables);
-    let mut out = Vec::new();
-    push16(&mut out, 0);
-    push16(&mut out, tables);
-    push16(&mut out, 3);
-    push16(&mut out, 1);
-    out.extend_from_slice(&header.to_be_bytes());
-    if wide {
-        push16(&mut out, 3);
-        push16(&mut out, 10);
-        let at = header + u32::try_from(format4.len()).unwrap_or(0);
-        out.extend_from_slice(&at.to_be_bytes());
-    }
-    out.extend_from_slice(&format4);
-    out.extend_from_slice(&format12);
-    Some(out)
-}
-
-/// The face's `OS/2` table with its first and last characters those of
-/// the subset.
-fn os2_with_range(mut os2: Vec<u8>, map: &[(u32, u16)]) -> Vec<u8> {
-    if os2.len() >= 68 {
-        let clamp = |c: u32| u16::try_from(c.min(0xFFFF)).unwrap_or(u16::MAX);
-        let first = map.first().map_or(0x20, |&(c, _)| clamp(c));
-        let last = map.last().map_or(0x20, |&(c, _)| clamp(c));
-        os2[64..66].copy_from_slice(&first.to_be_bytes());
-        os2[66..68].copy_from_slice(&last.to_be_bytes());
-    }
-    os2
-}
-
 /// A `name` table that names the face `family` in `style`, in Windows
 /// English records, keeping its copyright, trademark, manufacturer,
 /// licence and PostScript name.
@@ -533,41 +359,28 @@ mod tests {
             .expect("a bundled face")
     }
 
-    /// A face reads back as a font with the family it is given, its
-    /// characters mapped to glyphs, a TrueType subset with nothing else,
-    /// and the same bytes every time.
+    /// A face reads back as a font with the family it is given, every
+    /// character of its own, and the same bytes every time.
     #[test]
     fn faces_read_back() {
         for postscript in ["STIXTwoText-Regular", "STIXTwoMath-Regular"] {
             let font = bundled_face(postscript);
-            let chars: Vec<char> = "Hello, world! ≈ 9.81".chars().collect();
-            let face = office_face(&font, Some(&chars), "Folio Test", OfficeStyle::Regular)
-                .expect("embeddable");
-            assert!(face.subset, "{postscript}");
-            assert!(face.data.len() < font.data().len() / 2, "{postscript}");
-            let again = office_face(&font, Some(&chars), "Folio Test", OfficeStyle::Regular);
-            assert_eq!(again.as_ref().map(|f| &f.data), Ok(&face.data));
-            let read = FontRef::new(&face.data).expect("a font");
+            let make = || office_face(&font, "Folio Test", OfficeStyle::Regular);
+            let data = make().expect("embeddable");
+            assert_eq!(make().as_ref(), Ok(&data));
+            let read = FontRef::new(&data).expect("a font");
             let family = read
                 .localized_strings(StringId::FAMILY_NAME)
                 .english_or_first()
                 .map(|s| s.to_string());
             assert_eq!(family.as_deref(), Some("Folio Test"));
-            for c in chars.into_iter().filter(|&c| font.has_char(c)) {
-                let glyph = read.charmap().map(c);
-                assert!(glyph.is_some_and(|g| g.to_u32() != 0), "{postscript} {c:?}");
-            }
-            assert_eq!(read.charmap().map('Z').is_none(), face.subset);
-            // The last segment maps U+FFFF to `.notdef`.
-            assert!(
-                read.charmap()
-                    .map('\u{FFFF}')
-                    .is_none_or(|g| g.to_u32() == 0)
-            );
             assert!(read.os2().is_ok());
             assert!(read.head().is_ok());
             assert!(read.hhea().is_ok());
-            assert_eq!(checksum(&face.data), 0xB1B0_AFBA, "{postscript}");
+            assert!(read.table_data(Tag::new(b"DSIG")).is_none());
+            assert_eq!(checksum(&data), 0xB1B0_AFBA, "{postscript}");
+            let whole = Font::new(crate::FontData::from(data), 0).expect("a font");
+            assert_eq!(whole.coverage(), font.coverage(), "{postscript}");
         }
     }
 
@@ -583,48 +396,17 @@ mod tests {
         ] {
             let font = bundled_face(postscript);
             assert_eq!(
-                office_face(&font, Some(&['a']), "F", OfficeStyle::Regular),
+                office_face(&font, "F", OfficeStyle::Regular),
                 Err(EmbedError::Cff),
                 "{postscript}"
             );
         }
     }
 
-    /// A TrueType face whose licence forbids subsetting goes in whole,
-    /// under the family it is given.
+    /// A variable face is embedded as the static font of its default
+    /// instance.
     #[test]
-    fn faces_that_forbid_subsetting_go_in_whole() {
-        let stix = bundled_face("STIXTwoText-Regular");
-        let mut data = stix.data().to_vec();
-        let os2 = stix
-            .font_ref()
-            .table_directory
-            .table_records()
-            .iter()
-            .find(|r| r.tag() == Tag::new(b"OS/2"))
-            .map(|r| r.offset() as usize)
-            .expect("an OS/2 table");
-        // fsType: installable, no subsetting.
-        data[os2 + 8..os2 + 10].copy_from_slice(&0x0100u16.to_be_bytes());
-        let font = Font::new(crate::FontData::from(data), 0).expect("a font");
-        let face =
-            office_face(&font, Some(&['a']), "Whole", OfficeStyle::Regular).expect("embeddable");
-        assert!(!face.subset);
-        let read = FontRef::new(&face.data).expect("a font");
-        assert!(read.charmap().map('Z').is_some_and(|g| g.to_u32() != 0));
-        let family = read
-            .localized_strings(StringId::FAMILY_NAME)
-            .english_or_first()
-            .map(|s| s.to_string());
-        assert_eq!(family.as_deref(), Some("Whole"));
-        assert_eq!(checksum(&face.data), 0xB1B0_AFBA);
-        assert!(read.table_data(Tag::new(b"DSIG")).is_none());
-    }
-
-    /// #1885: without characters the whole face goes in, though its licence
-    /// allows subsetting, static where the font is variable.
-    #[test]
-    fn whole_faces_have_every_character() {
+    fn variable_faces_are_made_static() {
         let stix = bundled_face("STIXTwoText-Italic");
         let mut tables = read_tables(stix.data(), 0).expect("tables");
         tables.extend(VARIATION_TABLES.map(|tag| (tag, vec![0; 4])));
@@ -633,12 +415,8 @@ mod tests {
             0,
         )
         .expect("a font");
-        let make = |font| office_face(font, None, "Whole", OfficeStyle::Italic);
-        let face = make(&stix).expect("embeddable");
-        assert!(!face.subset);
-        let whole = Font::new(crate::FontData::from(face.data.clone()), 0).expect("a font");
-        assert_eq!(whole.coverage(), stix.coverage());
-        assert_eq!(make(&variable), Ok(face));
+        let make = |font| office_face(font, "Whole", OfficeStyle::Italic).expect("embeddable");
+        assert_eq!(make(&variable), make(&stix));
     }
 
     /// A directory that names the file over and over, or has more tables
@@ -660,27 +438,13 @@ mod tests {
         assert!(read_tables(&font(257, 0), 0).is_none());
     }
 
-    /// Characters beyond the Basic Multilingual Plane get a format 12
-    /// subtable.
-    #[test]
-    fn maps_characters_beyond_the_bmp() {
-        let font = bundled_face("STIXTwoMath-Regular");
-        let chars = ['x', '𝑥'];
-        let face =
-            office_face(&font, Some(&chars), "Math", OfficeStyle::Regular).expect("embeddable");
-        let read = FontRef::new(&face.data).expect("a font");
-        assert!(read.charmap().map('𝑥').is_some_and(|g| g.to_u32() != 0));
-        assert!(read.charmap().map('x').is_some_and(|g| g.to_u32() != 0));
-    }
-
     /// A face embedded in a slot of another weight takes the slot's
     /// weight and style bits.
     #[test]
     fn restyles_faces_for_their_slot() {
         let font = bundled_face("STIXTwoText-Regular");
-        let face =
-            office_face(&font, Some(&['a']), "F", OfficeStyle::BoldItalic).expect("embeddable");
-        let read = FontRef::new(&face.data).expect("a font");
+        let face = office_face(&font, "F", OfficeStyle::BoldItalic).expect("embeddable");
+        let read = FontRef::new(&face).expect("a font");
         let os2 = read.os2().unwrap();
         assert_eq!(os2.us_weight_class(), 700);
         assert_eq!(os2.fs_selection().bits() & 0x61, 0x21);

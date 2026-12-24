@@ -302,7 +302,7 @@
     <p:titleStyle>
       <a:lvl1pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -313,7 +313,7 @@
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -324,7 +324,7 @@
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -335,7 +335,7 @@
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -346,7 +346,7 @@
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -357,7 +357,7 @@
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -368,7 +368,7 @@
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -379,7 +379,7 @@
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -390,7 +390,7 @@
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -1190,14 +1190,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Projectile motion</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1276,14 +1273,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Starter</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1600,14 +1594,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Learning objectives</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1929,14 +1920,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Two independent motions</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -2376,14 +2364,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The forces on the ball</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -2727,14 +2712,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Resolving the launch velocity</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3152,14 +3134,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Resolving the launch velocity</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3567,14 +3546,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Resolving the launch velocity</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3984,14 +3960,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The equations of motion</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -4168,6 +4141,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4191,7 +4167,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4199,6 +4175,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4222,7 +4201,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4230,6 +4209,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4253,7 +4235,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="640334">
@@ -4263,6 +4245,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4286,7 +4271,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4322,7 +4307,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4369,7 +4354,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="640334">
@@ -4379,6 +4364,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4402,7 +4390,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4494,7 +4482,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4608,7 +4596,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="650494">
@@ -4618,6 +4606,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4641,7 +4632,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marR="59220"/>
+                      <a:tcPr marB="102768" marL="127000" marR="23660" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4727,7 +4718,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4891,7 +4882,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="41859" marL="127000" marR="127000" marT="85141"/>
                     </a:tc>
                   </a:tr>
                 </a:tbl>
@@ -4930,6 +4921,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4953,7 +4947,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4961,6 +4955,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -4984,7 +4981,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -4992,6 +4989,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -5015,7 +5015,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="34392"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="640334">
@@ -5025,6 +5025,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -5048,7 +5051,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5069,7 +5072,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5090,7 +5093,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="640334">
@@ -5100,6 +5103,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -5123,7 +5129,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="102768" marL="127000" marR="127000" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5144,7 +5150,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5165,7 +5171,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                   </a:tr>
                   <a:tr h="650494">
@@ -5175,6 +5181,9 @@
                         <a:lstStyle/>
                         <a:p>
                           <a:pPr indent="0" marL="0">
+                            <a:lnSpc>
+                              <a:spcPct val="168400"/>
+                            </a:lnSpc>
                             <a:buNone/>
                           </a:pPr>
                           <a:r>
@@ -5198,7 +5207,7 @@
                           </a:endParaRPr>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr marR="59220"/>
+                      <a:tcPr marB="102768" marL="127000" marR="23660" marT="24232"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5219,7 +5228,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="8073" marL="127000" marR="127000" marT="118927"/>
                     </a:tc>
                     <a:tc>
                       <a:txBody>
@@ -5240,7 +5249,7 @@
                           <a:endParaRPr lang="en-GB"/>
                         </a:p>
                       </a:txBody>
-                      <a:tcPr/>
+                      <a:tcPr marB="41859" marL="127000" marR="127000" marT="85141"/>
                     </a:tc>
                   </a:tr>
                 </a:tbl>
@@ -5383,14 +5392,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Time of flight</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -6192,14 +6198,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The range</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -7133,14 +7136,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Worked example</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -8255,14 +8255,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The path is a parabola</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -9027,14 +9024,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Range and launch angle</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -9504,14 +9498,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Measuring the range</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -9818,14 +9809,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Explore: launch angle and speed</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -10186,14 +10174,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Explore: launch angle and speed</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -10542,14 +10527,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Explore: launch angle and speed</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -10898,14 +10880,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Air resistance</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -11240,14 +11219,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Common mistakes</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -11714,14 +11690,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Practice</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -12130,14 +12103,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Practice: answers</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -13040,14 +13010,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Summary</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -13626,14 +13593,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Exit ticket</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
