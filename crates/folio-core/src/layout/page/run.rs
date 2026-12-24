@@ -38,6 +38,9 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(in crate::layout) caches: Caches<'a>,
     /// The size of the page's body: its master's body.
     pub(super) region: Size,
+    /// How tall the body of the page it is on is: its own height, but for a
+    /// region of a layout container or a cell, which may be shorter.
+    pub(super) full: Abs,
     /// Where the page starts.
     pub(super) state: State,
     /// The notes carried over to it.
@@ -951,7 +954,7 @@ impl<'a> Run<'a> {
             // Over the lines of a space, as tall as those are counted by.
             let most = match leaf.over {
                 Some(_) => Abs::inf(),
-                None => page.region.height,
+                None => page.full,
             };
             let laid = lay_alone(leaf, page.caches, width, false, top, grid, most);
             self.leaves.push(Placed {
@@ -998,6 +1001,7 @@ impl<'a> Run<'a> {
                 over.map_or(page.region.height, |over| {
                     over.resumed().room(page.region.height)
                 }),
+                page.full,
                 must,
                 resume,
                 true,
@@ -1047,6 +1051,7 @@ impl<'a> Run<'a> {
             flow: page.flow,
             caches: page.caches,
             region: page.region,
+            full: page.full,
             state: State::START,
             queue: &[],
             width: self.body,

@@ -1941,6 +1941,23 @@ fn a_set_in_a_cell_splits_a_note_rather_than_outgrow_the_page() {
         let text: String = laid.pages.iter().map(page_text).collect();
         assert_eq!(text.contains("(cont.)"), split, "{long}: {text}");
     }
+    // In a column near the page's foot, which holds less than the page, the
+    // cell goes on whole in the next column.
+    let note = note_words("n", 60);
+    let set = format!(
+        "#set(class: \"in\")[{} Noted.#footnote[{note}]]",
+        prose(3, 20)
+    );
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]");
+    for before in [300, 400, 440] {
+        let body = set_of("bal", &format!("Some words.\n\n{grid}\n\n{}", prose(4, 80)));
+        let main = body.replace("Before it.", &format!("{} Before it.", prose(7, before)));
+        let rules = ".in { columns: 1; footnote-columns: per-column; }\n";
+        let world = world_with(&main, &short_sheet(rules));
+        let laid = whole_note(&world, "n", 60).unwrap_or_else(|e| panic!("{before}: {e}"));
+        let text: String = laid.pages.iter().map(page_text).collect();
+        assert!(!text.contains("(cont.)"), "{before}: {text}");
+    }
 }
 
 /// Edits around a note that goes on from a set on the next page, and of the
