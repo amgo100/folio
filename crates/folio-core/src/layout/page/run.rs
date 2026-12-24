@@ -85,6 +85,11 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// does not unless the container asks, as its notes go to the foot of
     /// the page (SPEC §3.3, §7.8).
     pub(in crate::layout) places_notes: bool,
+    /// Whether the last line of its flow leaves for the next region with its
+    /// note rather than start a note that finds no room for all of it: in
+    /// a layout container laid out alone, whose notes have no page after it
+    /// to go on in (D-2003-1).
+    pub(in crate::layout) whole_notes: bool,
     /// Whether it is a region of a layout container's child flow.
     pub(in crate::layout) in_container: bool,
     /// Whether that container stands in a note, whose lines the page that
@@ -996,6 +1001,7 @@ impl<'a> Run<'a> {
                 must,
                 resume,
                 true,
+                false,
                 first,
                 page.limits,
                 grid,
@@ -1058,6 +1064,7 @@ impl<'a> Run<'a> {
             note: false,
             sought: None,
             places_notes: true,
+            whole_notes: false,
             in_container: false,
             in_note: false,
             outer_right: self.page.outer_right,
@@ -2685,7 +2692,20 @@ pub(super) fn break_page<'a>(
         // The notes take what the body's content leaves, and a page must
         // take its first leaf.
         let placed = notes.place(space - bottom, k <= must);
-        let fits = bottom.to_pt() <= space.to_pt() + EPSILON && placed.ok;
+        // A region of a layout container that must end before the leaf
+        // after this one (D-1126-1).
+        let stop = !last
+            && run.page.until.is_some_and(|until| {
+                let next = &run.leaves[k + 1];
+                next.item >= until && next.line.as_ref().is_none_or(|(_, line)| *line == 0)
+            });
+        // The flow's last line leaves for the next region with its note,
+        // unless that parts what is kept together (D-2003-1).
+        let moves_on = run.page.whole_notes
+            && placed.split
+            && (last || stop)
+            && (best.as_ref()).is_some_and(|(end, ..)| run.boundary(*end).penalty < KEEP);
+        let fits = bottom.to_pt() <= space.to_pt() + EPSILON && placed.ok && !moves_on;
         if !fits && k > must {
             let (end, _, notes, floats) = best.expect("a break before the leaf that overflows");
             return Break {
@@ -2698,13 +2718,6 @@ pub(super) fn break_page<'a>(
             };
         }
         let overflow = (bottom - space).max(Abs::zero());
-        // A region of a layout container that must end before the leaf
-        // after this one (D-1126-1).
-        let stop = !last
-            && run.page.until.is_some_and(|until| {
-                let next = &run.leaves[k + 1];
-                next.item >= until && next.line.as_ref().is_none_or(|(_, line)| *line == 0)
-            });
         if last || stop || boundary.forced || boundary.column && run.page.column_breaks {
             return Break {
                 end: k + 1,

@@ -1609,15 +1609,16 @@ fn notes_in_nested_layouts_count_for_what_they_are() {
         assert!(reported.is_empty(), "{reported:?}");
         page_runs(&pages(&world).pages[0])
     };
-    // Its text ends in a column below which the whole
-    // note finds room.
-    let left = |t: &str| !t.contains(" it.");
     let plain = lay(&cell, &format!(".bal {{ {per} }}\n"));
-    let above = |(at, t): &&(Point, String)| at.x < half && left(t);
-    let noted = plain.iter().find(|(_, t)| t.contains("Noted.")).unwrap().0;
-    let mut lines: Vec<i64> = (plain.iter().filter(above))
-        .filter(|(at, _)| at.y <= noted.y)
-        .map(|(at, _)| at.y.to_pt().round() as i64)
+    // The lines of its text: all of its first column, and those above the
+    // note in the second.
+    let note = plain.iter().find(|(_, t)| t.starts_with("1\u{a0}"));
+    let note = note.unwrap().0;
+    assert!(note.x > half, "{plain:?}");
+    let mut lines: Vec<(bool, i64)> = (plain.iter())
+        .filter(|(_, t)| !t.contains(" it.") && t != "1")
+        .filter(|(at, _)| at.x < half || at.y < note.y)
+        .map(|(at, _)| (at.x < half, at.y.to_pt().round() as i64))
         .collect();
     lines.sort_unstable();
     lines.dedup();
@@ -1671,6 +1672,35 @@ fn a_set_gives_its_notes_the_room_they_take() {
     // Not filled in order down to the page's foot, 552pt below its top.
     let after = runs.iter().find(|(_, t)| t.contains("After")).unwrap().0.y;
     assert!(after < Abs::pt(400.0), "{after:?}");
+}
+
+/// A set in a table cell uses its columns where the note of its text's
+/// last line finds no room below that line: the line moves on to the next
+/// column with its note, on a baseline grid too (SPEC §13.2, D-2003-1).
+#[test]
+fn a_set_laid_out_alone_moves_a_line_on_with_its_note() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    for (words, long) in [(20, 60), (26, 30), (26, 60), (32, 60), (38, 60)] {
+        let (text, noted) = (prose(3, words), prose(5, long));
+        let set = format!("#set(class: \"bal\")[{text} Noted.#footnote[{noted} Its end.]]");
+        let main = format!("{ELEMENT}Before it.\n\n#grid[\n#cell[{set}]\n]\n\nAfter it.\n");
+        for grid in ["", "page { baseline-grid: 12pt; }\n"] {
+            let laid = pages(&world_with(&main, &short_sheet(grid)));
+            let runs = page_runs(&laid.pages[0]);
+            let case = format!("{words} words, a note of {long}, {grid:?}: {runs:?}");
+            assert!(runs.iter().any(|(at, _)| at.x > half), "{case}");
+            assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{case}");
+        }
+    }
+
+    // But not where a heading would be left alone.
+    let noted = prose(5, 60);
+    let set = format!("#set(class: \"bal\")[= Mass\n\nNoted.#footnote[{noted}]]");
+    let grid = format!("#grid(column-tracks: (1fr,))[\n#cell[{set}]\n]");
+    let main = format!("{ELEMENT}Before it.\n\n{grid}\n\nAfter it.\n");
+    let page = &pages(&world_with(&main, &short_sheet(""))).pages[0];
+    assert!(x_of(page, "Mass").unwrap() < half);
+    assert!(x_of(page, "Noted.").unwrap() < half);
 }
 
 /// Levelling columns breaks no paragraph that fits a line, and leaves no
