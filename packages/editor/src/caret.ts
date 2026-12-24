@@ -303,6 +303,30 @@ export class CaretMap {
     return to.reduce((a, b) => (away(b) < away(a) ? b : a));
   }
 
+  /**
+   * Whether stop `to` stands in a table cell under the left edge of the
+   * cell that stop `from` is in, on its page or a later one.
+   */
+  isBelow(from: number, to: number): boolean {
+    const boxes = (stop: number) => {
+      const { page, x, line } = this.stops[stop]!;
+      const { top, bottom, cell } = this.lines[line]!;
+      const y = (top + bottom) / 2;
+      const around = this.cells.filter((c) => c.page === page).map((c) => c.box)
+        .filter((b) => b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3]);
+      return cell ? [cell, ...around] : around;
+    };
+    const area = (b: readonly number[]) => (b[2]! - b[0]!) * (b[3]! - b[1]!);
+    const [own, ...around] = boxes(from).sort((a, b) => area(a) - area(b));
+    if (!own) return false;
+    // The cell itself, not one of a table in it, nor one around both.
+    const cell = boxes(to).filter((b) => ![own, ...around].includes(b)).sort((a, b) => area(b) - area(a))[0];
+    if (!cell) return false;
+    const x = own[0] + Math.min(1, (own[2] - own[0]) / 2);
+    const later = this.stops[to]!.page - this.stops[from]!.page;
+    return cell[0] <= x && x <= cell[2] && (later > 0 || later === 0 && cell[1] >= own[3] - 1);
+  }
+
   /** The stop after `index` in reading order. */
   next(index: number): number | null {
     return index + 1 < this.stops.length ? index + 1 : null;

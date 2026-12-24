@@ -88,6 +88,18 @@ export class MathEditing {
     on("dblclick", (e) => void this.openAt(e).catch(this.onError));
     on("pointerdown", (e) => this.down(e));
     on("keydown", (e) => this.key(e));
+    // The page's caret is not the formula's: with one open, the clipboard
+    // does nothing to the page (`EditorInput` takes the body's events).
+    const clipboard = (e: Event) => {
+      if (this.open && e.target === document.body && document.activeElement === editor) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    for (const type of ["copy", "cut", "paste"]) {
+      document.addEventListener(type, clipboard, { capture: true });
+      this.stops.push(() => document.removeEventListener(type, clipboard, { capture: true }));
+    }
     this.stops.push(session.subscribe((change) => {
       const math = this.math;
       if (!math) return;

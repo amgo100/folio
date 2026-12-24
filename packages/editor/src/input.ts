@@ -103,14 +103,28 @@ export class EditorInput {
     if (element.tabIndex < 0) element.tabIndex = 0;
     if (hasEditContext()) this.attachContext();
     this.on(element, "keydown", (e) => this.keydown(e as KeyboardEvent));
-    this.on(element, "copy", (e) => this.clipboard(e as ClipboardEvent, false));
-    this.on(element, "cut", (e) => this.clipboard(e as ClipboardEvent, true));
-    this.on(element, "paste", (e) => {
-      const ev = e as ClipboardEvent;
-      const text = ev.clipboardData?.getData("text/plain") ?? "";
-      ev.preventDefault();
-      if (text !== "") void this.session.paste(text);
-    });
+    const clipboard: Record<string, (e: Event) => void> = {
+      copy: (e) => this.clipboard(e as ClipboardEvent, false),
+      cut: (e) => this.clipboard(e as ClipboardEvent, true),
+      paste: (e) => {
+        const ev = e as ClipboardEvent;
+        const text = ev.clipboardData?.getData("text/plain") ?? "";
+        ev.preventDefault();
+        if (text !== "") void this.session.paste(text);
+      },
+    };
+    const { ownerDocument: page } = element;
+    for (const [type, listener] of Object.entries(clipboard)) {
+      this.on(element, type, listener);
+      // Chromium sends these to the body while an element with an
+      // EditContext has the focus, as the page itself selects nothing.
+      if (page) {
+        this.on(page, type, (e) => {
+          const root = element.getRootNode() as Document | ShadowRoot;
+          if (e.target === page.body && root.activeElement === element) listener(e);
+        });
+      }
+    }
     const unsubscribe = session.subscribe((change) => {
       if (change.kind === "idle") this.sync();
       // The session committed the composition itself (a click, a move):

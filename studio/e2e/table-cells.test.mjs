@@ -1,7 +1,8 @@
 // Typing in table cells on the page (#2040, SPEC §12.4): spaces are kept
 // as they are typed, at the ends of a cell's text too, Tab and Shift+Tab
 // go from cell to cell and never leave the page, Escape and then Tab does,
-// and undo gives back the source as it was.
+// and undo gives back the source as it was. Enter goes to the cell below
+// and never breaks a row (#2066).
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -73,6 +74,46 @@ test("a table is filled from the keyboard, its spaces kept", { skip }, async () 
   for (let i = 0; i < 40 && (await state()).text !== empty; i++) {
     await window.keyboard.press("ControlOrMeta+KeyZ");
     await window.evaluate(() => window.folioStudio.session.settled());
+  }
+  assert.equal((await state()).text, empty, "undo gives back the empty table");
+});
+
+test("Enter goes down a column and leaves the rows whole (#2066)", { skip }, async () => {
+  const { app, window, until, state } = studio;
+  const settle = () => window.evaluate(() => window.folioStudio.session.settled());
+  const empty = (await state()).text;
+  const table = (s) => s.text.slice(s.text.indexOf("#grid(column-tracks: (auto, auto)"));
+  const rows = (s) => table(s).split("\n").filter((l) => /^\s*\|/u.test(l) && !/\|-/u.test(l)).slice(0, 2)
+    .map((l) => l.split("|").slice(1, -1).map((c) => c.trim()));
+  const holds = (...want) => (s) => s.laidOut && JSON.stringify(rows(s)) === JSON.stringify(want);
+  // The first cell of the table the test before left empty.
+  const first = Buffer.byteLength(empty.slice(0, empty.indexOf("|", empty.indexOf("#grid(column-tracks: (auto, auto)")) + 2));
+  await window.evaluate(async (at) => {
+    await window.folioStudio.session.select("main.fol", at, at);
+    await window.folioStudio.session.settled();
+  }, first);
+  await window.locator("#editor").focus();
+
+  await window.keyboard.type("ab", { delay: 30 });
+  await window.keyboard.press("Enter");
+  await window.keyboard.type("ef", { delay: 30 });
+  await until("Enter goes to the cell below", holds(["ab", ""], ["ef", ""]), 60_000);
+  await window.keyboard.press("ArrowLeft");
+  await window.keyboard.press("Enter");
+  await settle();
+  await window.keyboard.type("g", { delay: 30 });
+  await until("in the last row the caret stays", holds(["ab", ""], ["egf", ""]), 60_000);
+
+  // Lines from the clipboard come in on one.
+  await window.keyboard.press("Tab");
+  await app.evaluate(({ clipboard }) => clipboard.writeText("one\ntwo\n"));
+  await window.keyboard.press("ControlOrMeta+KeyV");
+  await until("pasted lines come in on one", holds(["ab", ""], ["egf", "one two"]), 60_000);
+  assert.equal((await state()).text.split("\n").length, empty.split("\n").length, "no line was added");
+
+  for (let i = 0; i < 20 && (await state()).text !== empty; i++) {
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await settle();
   }
   assert.equal((await state()).text, empty, "undo gives back the empty table");
 });
