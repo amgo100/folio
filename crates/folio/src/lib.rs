@@ -135,8 +135,8 @@ pub use folio_core::style;
 pub use folio_core::text::{SegmentStyle, Text, TextBlock, TextFlow, TextParagraph, TextSource};
 pub use folio_fonts::{
     BUNDLED_FAMILIES, FaceKey, FontCache, FontFile, FontHash, FontOrigin, FontSettings, FontStyle,
-    FontVariant, PROJECT_FONT_DIR, SystemFont, bundled as bundled_fonts, project_fonts,
-    system_fonts,
+    FontVariant, PROJECT_FONT_DIR, SystemFont, bundled as bundled_fonts, is_font_path,
+    project_fonts, system_fonts,
 };
 pub use folio_pdf::SvgFonts;
 pub use folio_syntax::{FileId, NodeId, Source, Span};

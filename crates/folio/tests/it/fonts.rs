@@ -1041,6 +1041,47 @@ fn a_family_without_the_face_says_so() {
 }
 
 #[test]
+fn an_installed_face_that_cannot_be_locked_is_not_offered() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = half_locked(
+        dir.path(),
+        BuildMode::Build,
+        "",
+        "Plain _italic_ text.\n",
+        &[SANS, SANS_ITALIC],
+    );
+    // `folio fonts lock` skips a face whose licence forbids embedding.
+    fs::write(
+        dir.path().join(SANS_ITALIC),
+        restricted(sample(SANS_ITALIC)),
+    )
+    .unwrap();
+    let hint = only(&compile(&world)).hints[0].clone();
+    assert!(hint.starts_with("Folio finds no italic face"), "{hint}");
+}
+
+#[test]
+fn a_family_is_all_the_faces_that_have_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut world = world("", "Text.\n");
+    world.set_fonts([folio::FontFile::new(
+        FontOrigin::Project("fonts/Mine.otf".into()),
+        sample(SANS),
+    )]);
+    let mut system = installed(dir.path(), &[SANS_ITALIC]);
+    // A second name, as a light face of a family has.
+    system[0].key.families.insert(0, "Another".into());
+    world.set_system_fonts(system);
+    let fonts = folio::fonts(&world).unwrap();
+    let names: Vec<&str> = fonts
+        .family("sample sans 3")
+        .into_iter()
+        .map(|i| fonts.faces()[i].postscript_name.as_str())
+        .collect();
+    assert_eq!(names, ["SampleSans3-Regular", "SampleSans3-It"]);
+}
+
+#[test]
 fn symbols_from_the_symbol_font_are_not_reported() {
     // STIX Two Math has one face; what it stands in for is no fault, but
     // text set in it by choice is.
@@ -1149,6 +1190,10 @@ fn a_package_carries_its_fonts() {
     let compiled = compile(&world);
     assert_eq!(messages(&compiled), []);
     assert!(compiled.output.is_some());
+    // They are among the files the build read, and the licence is not.
+    let read = |path: &str| compiled.files.iter().any(|f| f.path.as_str() == path);
+    assert!(read("theme/fonts/sans/Italic.otf"));
+    assert!(!read("theme/fonts/sans/OFL.txt"));
     assert_eq!(
         regular(&world),
         (

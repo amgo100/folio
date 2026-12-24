@@ -46,7 +46,7 @@ use folio_fonts::{
 use folio_syntax::{DiagSpan, Span};
 use folio_text::SegmentKind;
 
-use crate::db::{Build, BuildMode, DataFile, Db, Project, data_file};
+use crate::db::{Build, BuildMode, DataFile, Db, FileKind, Project, data_file, report_read};
 use crate::diag::{self, Diagnostic};
 use crate::locate::Location;
 use crate::package::{package_root, served_root};
@@ -254,6 +254,17 @@ impl Fonts {
             self.installed_faces.push(index);
         }
         self.faces.push(face);
+    }
+
+    /// Every face that has a family name, among all the names a face has, as
+    /// indices into [`Self::faces`], in order.
+    pub fn family(&self, family: &str) -> Vec<usize> {
+        let pinned = self.pinned.family(family).iter();
+        let system = self.system.family(family).iter();
+        pinned
+            .map(|&i| self.pinned_faces[i])
+            .chain(system.map(|&i| self.system_faces[i]))
+            .collect()
     }
 
     /// The family names faces have, in the case the fonts write them.
@@ -593,7 +604,10 @@ pub fn package_fonts(db: &dyn Db, project: Project) -> EcoVec<PackageFonts> {
         paths.sort_by_key(|path| path.as_str());
         let fonts: EcoVec<FontFile> = paths
             .into_iter()
-            .filter_map(|path| data_file(db, project, path.clone()))
+            .filter_map(|path| {
+                report_read(db, path.clone(), FileKind::Data);
+                data_file(db, project, path.clone())
+            })
             .map(|file| package_font(db, file).clone())
             .collect();
         if !fonts.is_empty() {
@@ -1623,15 +1637,18 @@ fn report_lost_look(
     } else {
         Diagnostic::warning(span, message)
     };
-    // A face installed here that has the look: the lock lacks it, or the
-    // project's or a package's fonts do.
+    // A face installed here that has the look and that `folio fonts lock`
+    // locks, which skips one that forbids embedding: the lock lacks it, or
+    // the project's or a package's fonts do.
     let installed = fonts
         .select_installed(family, request.variant)
         .filter(|&i| i != face)
         .filter(|&i| {
-            fonts.faces[i]
-                .font()
-                .is_some_and(|font| Lost::of(font.info().variant, request.variant).is_none())
+            fonts.faces[i].font().is_some_and(|font| {
+                let info = font.info();
+                info.embedding.allows_embedding()
+                    && Lost::of(info.variant, request.variant).is_none()
+            })
         });
     let hint = match installed {
         Some(i) => {

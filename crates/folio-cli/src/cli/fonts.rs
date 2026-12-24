@@ -13,14 +13,14 @@
 //! whose installed file no longer has its locked hash is an error, and a
 //! locked face found nowhere is kept and reported (D-396-4 = A).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use folio::diag::TextFiles;
-use folio::{Diagnostic, FontCache, FontHash, FontOrigin, FontStyle, FontVariant, Pin, World};
+use folio::{Diagnostic, FontCache, FontHash, FontOrigin, Pin, World};
 
 use super::build::{error, print, replace};
 use super::project::{self, LOCKFILE, MANIFEST};
@@ -207,7 +207,7 @@ fn lock(args: &LockArgs) -> ExitCode {
         }
     } else {
         for family in &args.families {
-            let of_family = family_faces(&fonts, family);
+            let of_family = fonts.family(family);
             if of_family.is_empty() {
                 problems.push(error(format!(
                     "there is no font family `{family}` on this machine or in the project"
@@ -345,33 +345,6 @@ fn lock(args: &LockArgs) -> ExitCode {
         errln!("the project's builds use no system font, so there is nothing to lock");
     }
     ExitCode::SUCCESS
-}
-
-/// The faces of a family, found as builds find them ([`folio::Fonts::select`],
-/// which knows every name a face has, not only the first): the face it
-/// gives for each weight and style, and every face whose first family
-/// name it is.
-fn family_faces(fonts: &folio::Fonts, family: &str) -> Vec<usize> {
-    let mut out = BTreeSet::new();
-    for weight in (100..=900).step_by(100) {
-        for style in [FontStyle::Normal, FontStyle::Italic, FontStyle::Oblique] {
-            let variant = FontVariant {
-                weight,
-                style,
-                stretch: 1000,
-            };
-            out.extend(fonts.select(family, variant));
-        }
-    }
-    out.extend(
-        fonts
-            .faces()
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.family.eq_ignore_ascii_case(family))
-            .map(|(i, _)| i),
-    );
-    out.into_iter().collect()
 }
 
 /// Whether the font cache holds a file with this hash: one that a lock of
