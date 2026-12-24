@@ -2241,6 +2241,7 @@ mod tests {
                         line: None,
                         display: false,
                         enlarge: None,
+                        upright_text: false,
                         paragraph: false,
                         provenance: ProvenanceId(0),
                     },

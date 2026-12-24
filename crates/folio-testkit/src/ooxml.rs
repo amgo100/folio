@@ -213,6 +213,7 @@ pub fn sample_drawing() -> shapes::Drawing {
         line: None,
         display: false,
         enlarge: None,
+        upright_text: false,
         paragraph: false,
         provenance: ProvenanceId(31),
     };
