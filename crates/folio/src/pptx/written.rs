@@ -73,7 +73,7 @@ impl Written<'_> {
                 ..style.clone()
             },
         };
-        let title = placeholder(&master.title, FontRef::Major);
+        let title = placeholder(&master.title_on(slide.layout), FontRef::Major);
         let body = placeholder(&master.body, FontRef::Minor);
         let own = TextStyle {
             font: Some(FontRef::Minor),

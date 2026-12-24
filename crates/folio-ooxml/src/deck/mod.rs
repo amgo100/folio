@@ -100,6 +100,11 @@ pub struct Master {
     pub background: Option<Color>,
     /// The style of titles.
     pub title: TextStyle,
+    /// The alignment of titles; `None` for the start.
+    pub title_align: Option<Align>,
+    /// What the titles of its copies of the layouts have beyond that, a
+    /// layout once at most.
+    pub layout_titles: Vec<LayoutTitle>,
     /// The style of the body placeholder's text, and of other text.
     pub body: TextStyle,
     /// The space before each paragraph of its body text, in hundredths of a
@@ -112,6 +117,19 @@ pub struct Master {
     /// Which placeholders its copies of the layouts have higher than the
     /// layouts say.
     pub raises: Vec<Raise>,
+}
+
+/// What the title placeholder of a master's copy of a layout has beyond the
+/// master's title style (`a:lstStyle`, D-1996-1).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LayoutTitle {
+    /// The layout, as an index into [`Deck::layouts`]; 0 in a deck without
+    /// any.
+    pub layout: usize,
+    /// What differs from the master's style.
+    pub style: TextStyle,
+    /// Its alignment, where another than the master's.
+    pub align: Option<Align>,
 }
 
 /// How much higher than a layout says a master's copy of it has the top of a
@@ -129,6 +147,22 @@ pub struct Raise {
 }
 
 impl Master {
+    /// The style a title takes on a slide of the `layout`th layout where it
+    /// says nothing itself: the master's, with what the layout's title has
+    /// beyond it.
+    pub fn title_on(&self, layout: usize) -> TextStyle {
+        let base = base_style(&self.title, FontRef::Major);
+        match self.layout_title(layout) {
+            Some(own) => merge(&base, &own.style),
+            None => base,
+        }
+    }
+
+    /// What the title of its copy of the `layout`th layout has of its own.
+    fn layout_title(&self, layout: usize) -> Option<&LayoutTitle> {
+        self.layout_titles.iter().find(|own| own.layout == layout)
+    }
+
     /// The box of the `layout`th layout's placeholder of `kind`, which the
     /// layout puts at `frame`.
     pub fn text_box(&self, kind: &PlaceholderKind, layout: usize, frame: Frame) -> Frame {
@@ -156,6 +190,8 @@ impl Default for Master {
                 size: Some(4400),
                 ..TextStyle::default()
             },
+            title_align: None,
+            layout_titles: Vec::new(),
             body: TextStyle {
                 font: Some(FontRef::Minor),
                 size: Some(2800),
@@ -268,6 +304,18 @@ pub enum Align {
     End,
     /// Justified.
     Justify,
+}
+
+impl Align {
+    /// The value of a paragraph's `algn` attribute.
+    fn attr(self) -> &'static str {
+        match self {
+            Align::Start => "l",
+            Align::Center => "ctr",
+            Align::End => "r",
+            Align::Justify => "just",
+        }
+    }
 }
 
 /// A paragraph.
@@ -1833,14 +1881,8 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     if paragraph.level > 0 {
         attrs.push(("lvl", &level));
     }
-    let align = paragraph.align.map(|a| match a {
-        Align::Start => "l",
-        Align::Center => "ctr",
-        Align::End => "r",
-        Align::Justify => "just",
-    });
-    if let Some(align) = align {
-        attrs.push(("algn", align));
+    if let Some(align) = paragraph.align {
+        attrs.push(("algn", align.attr()));
     }
     // Outside a placeholder, a marked paragraph hangs its marker at its
     // level's indent, as the master's body style does.
@@ -2011,12 +2053,14 @@ fn write_levels(
     style: &TextStyle,
     (lines, space): (Option<u32>, Option<u32>),
     bullets: bool,
+    align: Option<Align>,
 ) {
+    let align = align.unwrap_or(Align::Start).attr();
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
         let (start, gutter) = level_hang(level - 1, style.size.unwrap_or(1800));
         let (margin, indent) = (start.to_string(), (-gutter).to_string());
-        let mut attrs: Vec<(&str, &str)> = vec![("algn", "l")];
+        let mut attrs: Vec<(&str, &str)> = vec![("algn", align)];
         if bullets {
             attrs.push(("marL", &margin));
             attrs.push(("indent", &indent));
@@ -2193,8 +2237,12 @@ impl Deck {
                         0 => "/ppt/theme/theme1.xml".to_owned(),
                         m => format!("/ppt/theme/theme{}.xml", m + 2),
                     };
-                    let theme =
-                        pkg.add_part(&theme_name, content_type::THEME, self.theme.to_xml())?;
+                    // PowerPoint calls a master by its theme's name (#2024).
+                    let mut own = self.theme.clone();
+                    if m > 0 {
+                        own.name.clone_from(&master_style.name);
+                    }
+                    let theme = pkg.add_part(&theme_name, content_type::THEME, own.to_xml())?;
                     first_theme.get_or_insert(theme);
                     let id = self.master_id(m, layouts.len());
                     master_rels
@@ -2647,6 +2695,7 @@ impl Deck {
             &base_style(&master.title, FontRef::Major),
             (None, None),
             false,
+            master.title_align,
         );
         w.end("p:titleStyle");
         w.start("p:bodyStyle", &[]);
@@ -2655,6 +2704,7 @@ impl Deck {
             &base_style(&master.body, FontRef::Minor),
             (master.line_percent, master.space_before),
             true,
+            None,
         );
         w.end("p:bodyStyle");
         w.start("p:otherStyle", &[]);
@@ -2662,7 +2712,7 @@ impl Deck {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, (None, None), false);
+        write_levels(&mut w, &other, (None, None), false, None);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
@@ -2696,13 +2746,17 @@ impl Deck {
             let id = i as u32 + 2;
             let (ph, name) = placeholder_attrs(&placeholder.kind, &mut others, &mut pictures);
             let attrs: Vec<(&str, &str)> = ph.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            let title = match placeholder.kind {
+                PlaceholderKind::Title => master.layout_title(index),
+                _ => None,
+            };
             write_placeholder_shape(
                 &mut w,
                 id,
                 &name,
                 &attrs,
                 Some(master.text_box(&placeholder.kind, index, placeholder.frame)),
-                PlaceholderText::Empty(&self.language, placeholder.anchor),
+                PlaceholderText::Empty(&self.language, placeholder.anchor, title),
             );
         }
         // The footer's placeholders, as the master's (#1067), with its
@@ -2779,7 +2833,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, (None, None), false);
+        write_levels(&mut w, &notes, (None, None), false, None);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -3595,6 +3649,7 @@ impl Deck {
                     &base_style(&cx.master.body, FontRef::Minor),
                     (None, None),
                     true,
+                    None,
                 );
                 w.end("a:lstStyle");
             }
@@ -4137,7 +4192,8 @@ enum PlaceholderText<'a> {
     /// what the placeholder inherits: a layout's placeholders, as
     /// PowerPoint writes them. Without one, PowerPoint sets a slide's text
     /// in its own defaults rather than the master's text styles (#1058).
-    Empty(&'a str, Option<Anchor>),
+    /// A title's may have a style of its own.
+    Empty(&'a str, Option<Anchor>, Option<&'a LayoutTitle>),
     /// The prompt PowerPoint shows in an empty placeholder of a master,
     /// one paragraph per level from the first, with the text's anchor
     /// (`ctr`, `t`) and language. A body's prompt names each level of the
@@ -4180,11 +4236,27 @@ fn write_placeholder_shape(
     }
     match text {
         PlaceholderText::None => {}
-        PlaceholderText::Empty(language, anchor) => {
+        PlaceholderText::Empty(language, anchor, title) => {
             w.start("p:txBody", &[]);
             let anchor: Vec<_> = Anchor::attr(anchor).into_iter().collect();
             w.empty("a:bodyPr", &anchor);
-            w.empty("a:lstStyle", &[]);
+            match title {
+                Some(title) => {
+                    let align: Vec<_> = (title.align.iter())
+                        .map(|align| ("algn", align.attr()))
+                        .collect();
+                    w.start("a:lstStyle", &[]);
+                    // A nested list in a title has paragraphs of deeper levels.
+                    for level in 1..=LEVELS {
+                        let name = format!("a:lvl{level}pPr");
+                        w.start(&name, &align);
+                        write_run_props(w, "a:defRPr", None, &title.style);
+                        w.end(&name);
+                    }
+                    w.end("a:lstStyle");
+                }
+                None => w.empty("a:lstStyle", &[]),
+            }
             w.start("a:p", &[]);
             w.empty("a:endParaRPr", &[("lang", language)]);
             w.end("a:p");

@@ -1320,8 +1320,13 @@ pub(super) fn alignment(
     props: &Properties,
     style: &ComputedStyle,
 ) -> Option<folio_ooxml::deck::Align> {
-    match style.value(props, props.builtin("align")) {
-        Some(Value::Keyword(k)) => match k.as_str() {
+    align_of(style.value(props, props.builtin("align"))?)
+}
+
+/// The same of a value of `align`.
+pub(super) fn align_of(value: &Value) -> Option<folio_ooxml::deck::Align> {
+    match value {
+        Value::Keyword(k) => match k.as_str() {
             "center" => Some(folio_ooxml::deck::Align::Center),
             "end" => Some(folio_ooxml::deck::Align::End),
             _ => None,

@@ -157,6 +157,7 @@ mod pptx_placement;
 mod pptx_refit;
 mod pptx_ruled;
 mod pptx_template;
+mod pptx_titles;
 mod promote;
 mod quantities;
 mod queries;
