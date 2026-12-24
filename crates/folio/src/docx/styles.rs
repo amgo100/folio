@@ -1045,6 +1045,28 @@ pub(super) struct Flow {
     story: Story,
 }
 
+/// What a paragraph is written in.
+#[derive(Debug, Clone)]
+pub(super) enum Within {
+    /// The body's flow.
+    Body(Flow),
+    /// A footnote, which is out of it.
+    Note(Option<InNote>),
+}
+
+/// A paragraph of a footnote among those of it.
+#[derive(Debug, Clone)]
+pub(super) struct InNote {
+    pub(super) note: Location,
+    /// The innermost block it is in.
+    pub(super) block: (Location, Option<Name>),
+    /// What its lines hold.
+    pub(super) lines: Lines,
+    /// Half of what a line of its text has beyond it, in twentieths of a
+    /// point.
+    pub(super) half: u32,
+}
+
 /// A cell, and a float or note out of the flow, that paragraphs are in.
 pub(super) type Story = (usize, Option<Location>);
 
@@ -1084,6 +1106,11 @@ pub(super) struct FormulaLine {
     more: (i32, i32),
     /// How it stands above and below another display (D-1981-1).
     in_row: Option<(Beside, Beside)>,
+    /// The height of a line of Word's math font, in twentieths of a point.
+    line: u32,
+    /// How much of what a multiple below single spacing takes off its line it
+    /// goes up by, in hundredths ([`RAISED`], [`RAISED_TALL`]).
+    raised: u32,
 }
 
 /// One side of a display that another one stands next to, in twentieths of
@@ -1133,6 +1160,16 @@ const ARRAY_REACH: (f64, f64) = (0.83, 0.0);
 /// first reaches less far (measured, #1973).
 const UNALIGNED_REACH: (f64, f64) = (0.75, 0.0);
 
+/// By how much of what a multiple below single spacing takes off the line of a
+/// display formula Word sets the formula higher (measured, #1993): one of
+/// text's height, and one higher than that or of several lines, in hundredths.
+/// The rest comes off below it.
+const RAISED: u32 = 79;
+const RAISED_TALL: u32 = 44;
+
+/// The least multiple of single spacing a formula's line takes, in 240ths.
+const LEAST_MULTIPLE: u32 = 12;
+
 /// How far a display formula reaches.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Reach {
@@ -1141,6 +1178,8 @@ pub(super) struct Reach {
     pub(super) below: Abs,
     /// How much further in Word ([`folio_ooxml::omml::past`]).
     pub(super) past: (f64, f64),
+    /// Whether one of its lines is higher than text.
+    pub(super) high: bool,
     /// Whether Word sets its lines as one array.
     pub(super) array: bool,
     /// Whether they align.
@@ -1205,7 +1244,32 @@ impl FormulaLine {
             text: height.at_least(),
             more,
             in_row,
+            line: twips(size * (FORMULA_REACH.0 + FORMULA_REACH.1)),
+            raised: match reach {
+                Some(reach) if !reach.array && !reach.high => RAISED,
+                _ => RAISED_TALL,
+            },
         }
+    }
+
+    /// How much further above its baseline than in Folio its first line
+    /// reaches in Word, in twentieths of a point.
+    fn past(self) -> i32 {
+        self.in_row.map_or(0, |(over, _)| over.past)
+    }
+
+    /// The multiple of single spacing that sets it `up` higher, as far as one
+    /// can, and what of the line that takes off comes off below it, in
+    /// twentieths of a point.
+    fn raise(self, up: u32) -> (LineHeight, u32) {
+        let line = f64::from(self.line.max(1));
+        let raised = f64::from(self.raised) / 100.0;
+        let off = f64::from(up) / raised;
+        let multiple = (240.0 * (1.0 - off / line)).round();
+        let multiple = (multiple.max(0.0) as u32).max(LEAST_MULTIPLE);
+        let off = line * (1.0 - f64::from(multiple) / 240.0);
+        let below = (off * (1.0 - raised)).round() as u32;
+        (LineHeight::Multiple(multiple), below)
     }
 }
 
@@ -1887,6 +1951,8 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         paragraphs, signatures, &ends, &starts, &edges, &leading, &moved,
     );
     above_formulas(paragraphs, signatures, &neighbours);
+    first_formulas(paragraphs, signatures, &neighbours, &starts);
+    note_formulas(paragraphs, signatures);
     Frames {
         edges,
         held,
@@ -2395,6 +2461,128 @@ fn above_formulas(
         if own > after {
             signatures[before].paragraph.space_after = Some(own);
             signatures[i].paragraph.space_before = Some(0);
+        }
+    }
+}
+
+/// Sets the display formulas that nothing stands above, at the start of a
+/// table's cell or of a page that a break starts, as high as Folio does
+/// (#1993). Word's line of one reaches further above it than Folio's, which
+/// the space above others makes up for: here its own space before does, and
+/// past that a multiple of single spacing, whose line is lower. What either
+/// takes below the formula goes to the space there. Word also sets a formula
+/// lower by twice its space before, but at a page's top, and what follows it
+/// by once, so a formula that keeps one, as below a table, has half of it.
+///
+/// One in a frame, or in a box out of the flow, keeps its place, as the box
+/// is made to fit it.
+fn first_formulas(
+    paragraphs: &[ParagraphUse],
+    signatures: &mut [Signature],
+    neighbours: &[(usize, usize)],
+    starts: &[bool],
+) {
+    let above: HashSet<usize> = neighbours.iter().map(|&(_, i)| i).collect();
+    let below: HashMap<usize, usize> = neighbours.iter().copied().collect();
+    let first = paragraphs.iter().position(|used| used.flow.is_some());
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(flow) = &used.flow else {
+            continue;
+        };
+        let Lines::Formula(line) = flow.lines else {
+            continue;
+        };
+        if used.table || flow.frame.is_some() || flow.boxed || flow.story.1.is_some() {
+            continue;
+        }
+        let own = signatures[i].paragraph.space_before.unwrap_or(0) as i32;
+        // Folio drops the space at the top of a page, but the first.
+        let own = if starts[i] && Some(i) != first {
+            0
+        } else {
+            own
+        };
+        // One below a box in a cell of its own is not first either.
+        let leads = starts[i] || flow.cell != 0 && !above.contains(&i) && !follows(paragraphs, i);
+        let wanted = own - if leads { line.past() } else { 0 };
+        let wanted = match wanted.unsigned_abs() < LEAST_CHANGE {
+            true => 0,
+            false => wanted,
+        };
+        let mut more = 0;
+        let before = match wanted {
+            0.. if starts[i] => wanted,
+            0.. => {
+                more = wanted - wanted / 2;
+                wanted / 2
+            }
+            _ => {
+                let (multiple, below) = line.raise(wanted.unsigned_abs());
+                signatures[i].paragraph.line = Some(multiple);
+                more = below as i32;
+                0
+            }
+        };
+        signatures[i].paragraph.space_before = Some(before.unsigned_abs());
+        if more > 0 {
+            let next = below.get(&i).filter(|&&at| !paragraphs[at].table);
+            let next = next.and_then(|&at| signatures[at].paragraph.space_before);
+            let after = &mut signatures[i].paragraph.space_after;
+            *after = Some(after.unwrap_or(0).max(next.unwrap_or(0)) + more.unsigned_abs());
+        }
+    }
+}
+
+/// Whether anything of its story stands before paragraph `i`.
+fn follows(paragraphs: &[ParagraphUse], i: usize) -> bool {
+    let story = |used: &ParagraphUse| used.flow.as_ref().map(|f| f.story);
+    let own = story(&paragraphs[i]);
+    paragraphs[..i].iter().rev().any(|used| story(used) == own)
+}
+
+/// Sets the space above the display formulas of footnotes as Folio does
+/// (#1993), whose text Word sets with all that its lines have beyond it above
+/// it: between a text and a formula, half of that; between two displays, and
+/// the lines of one, what Folio has. What Word's line reaches further than
+/// Folio's comes off it, and past that the formula goes up in its line.
+fn note_formulas(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
+    // What each note ends with so far.
+    let mut ended: HashMap<Location, usize> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(own) = &used.noted else {
+            // A space or a line of an answer, in some note.
+            if used.flow.is_none() {
+                ended.clear();
+            }
+            continue;
+        };
+        let before = ended.insert(own.note, i);
+        let (Some(before), Lines::Formula(line)) = (before, own.lines) else {
+            continue;
+        };
+        let Some(above) = &paragraphs[before].noted else {
+            continue;
+        };
+        let space = match above.lines {
+            Lines::Text(_) => above.half as i32 - line.past(),
+            Lines::Formula(_) if above.block == own.block => {
+                line.leading as i32 - line.above as i32
+            }
+            Lines::Formula(other) => match other.in_row.zip(line.in_row) {
+                Some(((_, under), (over, _))) => {
+                    under.apart(over, 0, true) as i32 - under.past - over.past
+                }
+                None => 0,
+            },
+            Lines::Other => 0,
+        };
+        // On the paragraph above, as in the body.
+        let after = &mut signatures[before].paragraph.space_after;
+        *after = Some(after.unwrap_or(0) + space.max(0).unsigned_abs());
+        if space <= -(LEAST_CHANGE as i32) {
+            let (multiple, below) = line.raise(space.unsigned_abs());
+            signatures[i].paragraph.line = Some(multiple);
+            signatures[i].paragraph.space_after = Some(below);
         }
     }
 }
@@ -3017,6 +3205,8 @@ struct ParagraphUse {
     /// For a paragraph of the body, the blocks around it, which give its
     /// signature its paragraph formatting.
     flow: Option<Flow>,
+    /// For a paragraph of a footnote, its place in it.
+    noted: Option<InNote>,
     /// Whether its lines are of an exact height, as a ruled line's and a
     /// kept space's are: its signature is its source's main one with only
     /// the spaces and page break its place gives, without keeps, and it
@@ -3172,6 +3362,34 @@ impl Styles {
         self.note(source, signature, mask, ancestor, Some(flow))
     }
 
+    /// Notes a paragraph of the text stage, written in what `within` says,
+    /// and returns the provisional id its draft takes.
+    pub(super) fn written(
+        &mut self,
+        source: StyleSource,
+        signature: Signature,
+        mask: Mask,
+        ancestor: Option<StyleSource>,
+        within: Within,
+    ) -> String {
+        match within {
+            Within::Body(flow) => self.body_paragraph(source, signature, mask, ancestor, flow),
+            Within::Note(noted) => {
+                let id = self.paragraph(source, signature, mask, ancestor);
+                if let Some(last) = self.paragraphs.last_mut() {
+                    last.noted = noted;
+                }
+                id
+            }
+        }
+    }
+
+    /// Whether the last paragraph noted is one of the footnote at `note`.
+    pub(super) fn goes_on(&self, note: Location) -> bool {
+        let last = self.paragraphs.last().and_then(|used| used.noted.as_ref());
+        last.is_some_and(|last| last.note == note)
+    }
+
     fn note(
         &mut self,
         source: StyleSource,
@@ -3187,6 +3405,7 @@ impl Styles {
             mask,
             ancestor,
             flow,
+            noted: None,
             exact: false,
             table: false,
             numbered: None,
@@ -3403,9 +3622,13 @@ impl Styles {
                 false => &signatures,
             };
             // Nor is a display formula's, whose lines are lower than text's.
-            let formula = |i: usize| match self.paragraphs[i].flow.as_ref()?.lines {
-                Lines::Formula(line) => Some(line.text),
-                _ => None,
+            let formula = |i: usize| {
+                let used = &self.paragraphs[i];
+                let flow = used.flow.as_ref().map(|flow| flow.lines);
+                match flow.or_else(|| used.noted.as_ref().map(|own| own.lines))? {
+                    Lines::Formula(line) => Some(line.text),
+                    _ => None,
+                }
             };
             let voting =
                 |breaks: bool, framed: bool, (shifted, behind): (bool, bool), formulas: bool| {

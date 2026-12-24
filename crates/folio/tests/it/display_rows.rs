@@ -236,6 +236,11 @@ fn hidden_content_that_ends_with_a_pause_keeps_its_room() {
 
 /// The document and styles parts of the Word file of `text`.
 fn word(style: &str, text: &str) -> (String, String) {
+    parts(style, text, "word/document.xml")
+}
+
+/// The part `name` and the styles of the Word file of `text`.
+fn parts(style: &str, text: &str, name: &str) -> (String, String) {
     let variant = Name::new("notes").unwrap();
     let world = world("docx", style, text);
     let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
@@ -248,12 +253,12 @@ fn word(style: &str, text: &str) -> (String, String) {
         part.read_to_string(&mut text).unwrap();
         text
     };
-    (read("word/document.xml"), read("word/styles.xml"))
+    (read(name), read("word/styles.xml"))
 }
 
 #[test]
 fn word_sets_displays_in_a_row_as_far_apart() {
-    let (document, styles) = word("", ROW);
+    let (document, styles) = word("", &format!("Text.\n\n{ROW}"));
     // Word's line of a formula reaches 0.95em above its baseline and
     // 0.222em below (measured, #1941).
     let after = f64::from(twips(&document, &styles, ">1</m:t>", "after"));
@@ -282,7 +287,7 @@ fn word_keeps_the_space_above_a_formula_on_the_paragraph_before_it() {
 /// of a shown one on both sides (#1993).
 #[test]
 fn word_keeps_the_room_beside_a_hidden_display() {
-    let row = "$ 1 $\n\n#card[$ 2 $]\n\n$ 3 $\n";
+    let row = "Text.\n\n$ 1 $\n\n#card[$ 2 $]\n\n$ 3 $\n";
     for style in [
         "card { display: hidden; }",
         "card math { display: hidden; }",
@@ -309,4 +314,73 @@ fn word_keeps_the_room_beside_a_hidden_display() {
     let (document, styles) = word("card { display: hidden; }", text);
     let after = twips(&document, &styles, ">1</m:t>", "after");
     assert!(after < 200, "{after}");
+}
+
+/// How far Word sets the baseline of the formula that shows `1`, of `size`,
+/// which comes first, below the top of its line, by what was measured (#1993):
+/// of what a multiple below single spacing takes off, 0.79 comes off above it,
+/// and it goes down by twice its space before.
+fn first(document: &str, styles: &str, size: f64) -> f64 {
+    let read = |side| f64::from(twips(document, styles, ">1</m:t>", side));
+    let off = 1.172 * size * (1.0 - read("line") / 240.0);
+    0.95 * size - 0.79 * off + read("before") / 10.0
+}
+
+#[test]
+fn word_sets_a_formula_at_a_pages_top_as_high() {
+    let text = "Text.\n\n#styled(break-before: page)[$ 1 $]\n\nAfter.\n";
+    let laid = pages("", text);
+    // The page's margin is 20mm.
+    let wanted = baseline(&laid, 1, "1") - 20.0 * 72.0 / 25.4;
+    let (document, styles) = word("", text);
+    let stands = first(&document, &styles, 10.0);
+    assert!((stands - wanted).abs() < 0.2, "{stands}, not {wanted}");
+    // Its space before goes there, as Folio drops it.
+    let style = "math { space-before: 2em; }";
+    let (document, styles) = word(style, text);
+    assert_eq!(twips(&document, &styles, ">1</m:t>", "before"), 0);
+}
+
+#[test]
+fn word_sets_a_formula_that_starts_a_cell_as_high() {
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell[$ 1 $\n\nMore.]\n#cell[Text]\n]\n";
+    let style = "cell { padding: 8pt; }";
+    let laid = pages(style, text);
+    let wanted = baseline(&laid, 0, "1") - baseline(&laid, 0, "Text");
+    let (document, styles) = word(style, text);
+    let stands = first(&document, &styles, 10.0);
+    // The text's line, of 10pt, has all of its leading above it.
+    let line = f64::from(twips(&document, &styles, "Text", "line")) / 20.0;
+    let descent = 10.0 * 0.335;
+    let text = line - descent;
+    assert!(
+        (stands - text - wanted).abs() < 0.5,
+        "{stands}, {text}, {wanted}"
+    );
+}
+
+#[test]
+fn word_sets_a_formula_in_a_footnote_as_high() {
+    // One that Folio sets lower than Word's least line would, and one that it
+    // sets higher.
+    for style in ["", "footnote paragraph { leading: 0.2em; }"] {
+        let text = "Text.#footnote[\n  Note\n\n  $ 1 $\n\n  $ 2 $\n]\n";
+        // No mark is a figure.
+        let style = &format!("footnote {{ numbering: \"a\"; }}\n{style}");
+        let laid = pages(style, text);
+        let wanted = baseline(&laid, 0, "1") - baseline(&laid, 0, "Note");
+        let (notes, styles) = parts(style, text, "word/footnotes.xml");
+        let after = |word| f64::from(twips(&notes, &styles, word, "after")) / 20.0;
+        // The text is of 8pt, the formula of 7pt.
+        let stands = 8.0 * 0.335 + after("Note") + first(&notes, &styles, 7.0);
+        assert!(
+            (stands - wanted).abs() < 0.6,
+            "{style}: {stands}, not {wanted}"
+        );
+        let row = baseline(&laid, 0, "2") - baseline(&laid, 0, "1");
+        let line = f64::from(twips(&notes, &styles, ">1</m:t>", "line")) / 240.0;
+        let below = after(">1</m:t>") - 0.21 * 1.172 * 7.0 * (1.0 - line);
+        let apart = 1.172 * 7.0 + below;
+        assert!((apart - row).abs() < 0.3, "{style}: {apart}, not {row}");
+    }
 }
