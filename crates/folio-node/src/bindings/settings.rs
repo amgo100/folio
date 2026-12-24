@@ -25,7 +25,9 @@ impl JsProject {
     /// `{ name }`, `setSwitchValue` `{ variant, switch, value }`, `addVariant` `{ name, targets }`, `removeVariant`
     /// `{ name }`, `setTargets` `{ variant, targets }`, `setGroup` `{ name,
     /// variants, counters }`, `removeGroup` `{ name }`, `setOutput`
-    /// `{ path }` and `setEmbedFonts` `{ on }`, as `{ text, label }`. The
+    /// `{ path }`, `setEmbedFonts` `{ on }` and `pinCompiler`, which pins
+    /// the addon's compiler in place of an older pre-release
+    /// (`Project.pin()`'s `movable`), as `{ text, label }`. The
     /// file's comments and layout are kept. The project is not changed:
     /// the host writes the text to its store. Throws why where the change
     /// would leave a manifest that does not read. `text`, where given, is

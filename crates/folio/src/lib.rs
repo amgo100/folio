@@ -70,6 +70,7 @@ mod office_shapes;
 mod one_column;
 pub mod outline;
 pub mod outputs;
+pub mod pin;
 mod pipeline;
 pub mod portable;
 mod pptx;
@@ -151,6 +152,18 @@ pub use self::world::{Canceller, Event, Snapshot, World, WorldBuilder, WorldErro
 /// The version of this compiler, which `folio.toml` pins for byte-identical
 /// output (SPEC §2.4).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// This compiler as people name it when they report a problem: its
+/// version and, when its build named one ([`portable::COMMIT`]), the first
+/// twelve digits of its commit, `0.1.0-alpha.1 (0123456789ab)`.
+pub fn version_with_commit() -> &'static str {
+    static TEXT: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| match portable::COMMIT {
+            Some(commit) => format!("{VERSION} ({})", commit.get(..12).unwrap_or(commit)),
+            None => VERSION.to_owned(),
+        });
+    &TEXT
+}
 
 /// Compiles a variant of the world's document for a target, through
 /// every stage of SPEC §2.1. The variant is `None` only for a project that

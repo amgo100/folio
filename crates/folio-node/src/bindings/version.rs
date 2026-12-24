@@ -53,6 +53,9 @@ pub struct JsPin {
     pub compiler: String,
     /// Whether the two are the same.
     pub matches: bool,
+    /// Whether the pin is an older pre-release, which `editSettings({ op:
+    /// "pinCompiler" })` moves to the addon's compiler.
+    pub movable: bool,
 }
 
 /// `Project.pin()`, which `bindings.rs` registers in the class's one
@@ -64,5 +67,6 @@ pub(super) fn pin(project: &JsProject) -> JsPin {
         pinned: pin.pinned,
         compiler: pin.compiler.to_owned(),
         matches: pin.matches,
+        movable: pin.movable,
     }
 }

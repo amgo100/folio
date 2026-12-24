@@ -29,7 +29,11 @@ export interface StepLists { width: number; height: number; lists: Uint8Array[] 
 export interface FontBytes { data: Uint8Array; index: number }
 
 /** The compiler version a project pins and the one that builds it (SPEC §2.4). */
-export interface Pin { pinned: string; compiler: string; matches: boolean }
+export interface Pin {
+  pinned: string; compiler: string; matches: boolean;
+  /** Whether the pin is an older pre-release, which can move to this compiler (API 0.2.55). */
+  movable?: boolean;
+}
 
 /** A project font: its path in the project and its bytes. */
 export interface FontInput { path: string; bytes: Uint8Array }

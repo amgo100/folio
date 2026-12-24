@@ -328,7 +328,7 @@ Lists the components a project can use: those that come with Folio and the packa
 
 ```sh
 $ folio components
-exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
+exam 0.1.0-alpha.1: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
 @school/house 1.0.0: package; interface 1; namespace house; targets pdf, docx, pptx, live; local; path house-style; locked at 1.0.0
 ```
 
@@ -373,6 +373,8 @@ Downloads a compiler version from the Folio release channel, checks its signatur
 
 When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `--compiler current` to build with the running version.
 
+A project that pins a pre-release, such as `0.1.0-alpha.1`, builds with any other version, with a warning. After an update, set `compiler` in `folio.toml` to the version the warning names, or press *Pin Folio …* at the foot of Folio Studio's window; until then the project still builds.
+
 Releases are paused: no version of Folio has been released, so there is nothing to install, and `folio toolchain install` refuses every version ("this Folio trusts no release key, so it cannot verify a release to install", with a hint that releases are paused). Once releases resume, the error of a pin that is not installed also suggests `folio toolchain install`.
 
 ## `folio lsp`
@@ -394,7 +396,7 @@ Every project has a `folio.toml` in its top folder. This is the manifest of [`ex
 [project]
 entry = "main.fol"
 edition = "2027"
-compiler = "0.0.0"
+compiler = "0.1.0-alpha.1"
 lang = "en-GB"
 styles = ["styles/worksheet.fsty"]
 today = 2026-11-24
@@ -423,7 +425,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 | --- | --- | --- |
 | `entry` | The content file the build starts from | Required |
 | `edition` | The language edition: `"2027"` | Required |
-| `compiler` | The exact compiler version, such as `"0.0.0"` | Required |
+| `compiler` | The exact compiler version, such as `"0.1.0-alpha.1"` | Required |
 | `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
 | `styles` | Stylesheets every build reads, in order | None |
 | `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |

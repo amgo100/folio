@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   openProject: (): Promise<string | null> => ipcRenderer.invoke("studio:open-project"),
   /** The project templates (#160), each its name, what it makes and the components it declares. */
   templates: (): Promise<{ name: string; what: string; declares: string[] }[]> => ipcRenderer.invoke("studio:templates"),
+  /** Studio's version, commit and system, as a report of a problem names them (#2029). */
+  about: (): Promise<string> => ipcRenderer.invoke("studio:about"),
   /** The first-party components a new project can declare (D-1602-1), with what each offers. */
   components: (): Promise<{ name: string; version: string; elements: string[]; properties: string[]; constants: number }[]> =>
     ipcRenderer.invoke("studio:components"),

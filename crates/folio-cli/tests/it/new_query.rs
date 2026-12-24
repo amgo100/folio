@@ -405,7 +405,7 @@ fn query_writes_values_in_source_form() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n",
     )
     .unwrap();
     fs::write(

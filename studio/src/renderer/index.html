@@ -136,6 +136,7 @@
   <button type="button" id="problems" class="tb small">No problems</button>
   <span id="touches" class="touches" role="status" hidden></span>
   <span id="pin" class="pin" hidden></span>
+  <button type="button" id="pin-move" class="tb small" hidden></button>
   <span id="page-place" class="page-place"></span>
   <span id="save-state" class="save-state"></span>
   <button type="button" id="dock-toggle" class="tb small" aria-controls="dock" aria-keyshortcuts="Control+`">Source <kbd>Ctrl `</kbd></button>
@@ -223,6 +224,12 @@
       <button type="submit" value="insert">Insert</button>
     </menu>
   </form>
+</dialog>
+<dialog id="about" class="about" aria-labelledby="about-title">
+  <h2 id="about-title">About Folio Studio</h2>
+  <pre id="about-text"></pre>
+  <p>Send these lines with a report of a problem.</p>
+  <menu><button type="button" id="about-copy">Copy</button><button type="button" id="about-close">Close</button></menu>
 </dialog>
 <dialog id="settings" class="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Project settings</h2>

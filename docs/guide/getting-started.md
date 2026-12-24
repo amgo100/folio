@@ -15,10 +15,44 @@ with the answers and mark codes. The project these commands make is in
 
 ## Install Folio
 
-Folio is one program, `folio`. There is no download yet: releases are
-paused for now, so you build the program from its source. It takes a few
-minutes, once. Folio is developed and tested on Linux; building it on
-macOS and Windows should work but is not yet checked.
+Folio is one program, `folio`, and [Folio Studio](studio.md) is its
+editor. If you were given the two files for Windows, install them as
+below. There is no public download yet: releases are paused for now, so
+everyone else builds the program from its source.
+
+### On Windows, from the two files
+
+You need `folio-studio-<version>-win-x64.exe`, the installer of Folio
+Studio, and `folio-<version>-win-x64.zip`, the `folio` command. Each works
+without the other. Neither is signed yet, so Windows warns about both.
+
+**Folio Studio.** Run the installer. Windows may say *Windows protected
+your PC*: choose *More info*, then *Run anyway*. Do this only with a file
+from someone you trust. The installer asks where to put Studio, needs no
+administrator rights, and adds *Folio Studio* to the Start menu.
+
+**The `folio` command.**
+
+1. Right-click the zip file and choose *Properties*. Tick *Unblock* if it
+   is there, and choose *OK*.
+2. Extract the zip into a folder of its own that stays where it is, such
+   as `C:\Users\<you>\folio`.
+3. Open the Start menu, type *environment variables* and choose *Edit
+   environment variables for your account*. Select *Path*, choose *Edit*,
+   then *New*, and enter that folder.
+4. Open a new terminal and run `folio --version`. It prints the version
+   and the commit it was built from.
+
+To update, run the newer installer, which replaces the old Studio, and
+extract the newer zip over the old folder. Your projects stay as they
+are. A project made with an earlier pre-release still builds, with a
+warning that offers to move it to the new version.
+
+### From source
+
+Building takes a few minutes, once. Folio is developed and tested on
+Linux; its Windows build is checked too, and building it on macOS should
+work.
 
 First install what the build needs:
 
@@ -59,8 +93,9 @@ are built in.
 | `styles/exam.fsty` | The stylesheet: the page size, the margins and the fonts |
 
 `folio new notes` makes a project for notes instead, with one output, and
-`folio new slides` a lesson's slides, as a PDF and a PowerPoint deck, and
-a handout for the class (see [Slides](slides.md)).
+`folio new slides` a lesson's slides, to present live, as a PDF and as a
+PowerPoint deck, and a handout for the class (see
+[Present a lesson](#present-a-lesson)).
 
 The manifest pins the version of Folio that builds the project, and
 declares two variants:
@@ -69,7 +104,7 @@ declares two variants:
 [project]
 entry = "main.fol"
 edition = "2027"
-compiler = "0.0.0"
+compiler = "0.1.0-alpha.1"
 lang = "en-GB"
 styles = ["styles/exam.fsty"]
 
@@ -169,6 +204,29 @@ Once you stop typing for a second, `folio watch` also writes the PDFs to
 
 The preview serves only your own computer, and only to a browser that
 has the address with its token.
+
+## Present a lesson
+
+`folio new slides` makes a lesson's slides, and `folio present` shows them
+live in your browser, step by step:
+
+```sh
+folio new slides newton
+folio present --root newton
+```
+
+It prints two addresses. Open the first in a window on the projector and
+press F for full screen; open the second on your own screen, for the
+current step, the next one and your notes. The arrow keys, Space and most
+clickers move on. Countdowns, sliders and other controls run in the
+presentation. [Presenting live](slides.md#presenting-live) has the rest.
+
+## Word and PowerPoint
+
+A variant can also be written as a Word file or a PowerPoint deck: add
+`"docx"` or `"pptx"` to its `targets` in `folio.toml`. They follow the
+PDF's look, which makes them harder to edit than a file written in Word or
+PowerPoint. To print or to teach from, use the PDF and `folio present`.
 
 ## Next
 

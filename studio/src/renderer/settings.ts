@@ -35,7 +35,8 @@ export type SettingsChange =
   | { op: "setGroup"; name: string; variants: string[]; counters: string[] }
   | { op: "removeGroup"; name: string }
   | { op: "setOutput"; path: string }
-  | { op: "setEmbedFonts"; on: boolean };
+  | { op: "setEmbedFonts"; on: boolean }
+  | { op: "pinCompiler" };
 
 /** The core's calls the dialog makes. */
 export interface SettingsCore {

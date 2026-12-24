@@ -37,6 +37,8 @@ The tools are in `scripts/release/`, thin wrappers around `folio-release`
 | `build-macos.sh <version>` | Builds `folio-aarch64-macos` (macOS only). Not used for 0.1. |
 | `channel.sh <previous \| --first> <security-fixes-from> <out>` | Writes the next `channel.toml`, with a serial one above the last published one. |
 | `sign.sh <key-file> <version> <dir>` | Writes the `.sig` of `channel.toml` and of each binary in a release directory, checks them, and writes `SHA256SUMS`. |
+| `set-version.sh <version>` | Gives the workspace another version, with what pins it. |
+| `build-windows.ps1` | Builds `folio.exe` and Studio's installer on Windows, for a pre-release. |
 | `tool.sh <command>` | Runs `folio-release` itself: `public-key`, `verify`, `hash`, `asset-name`, `licences`. |
 
 Each build writes into `target/release-dist/v<version>/` by default, with
@@ -45,6 +47,38 @@ Each build writes into `target/release-dist/v<version>/` by default, with
 binary. Builds use `cargo build --release --locked` from a clean checkout
 of the release commit, in `target/release-dist/build`; delete that
 directory afterwards, as it is large.
+
+## A pre-release for Windows
+
+A pre-release, such as `0.1.0-alpha.1`, is for people the maintainer gives
+it to. It has no signature, is not on the release channel and is no
+GitHub release, so none of the steps below apply to it. **Building one
+publishes nothing**; how its files reach someone is the maintainer's
+choice each time.
+
+1. Set the version in a pull request:
+   `scripts/release/set-version.sh 0.1.0-alpha.2`, which changes the
+   workspace, the lockfiles and the projects that pin the running compiler.
+   Every build given to someone has a version of its own.
+2. On Windows, from a clean checkout of the merge commit:
+
+   ```powershell
+   scripts\release\build-windows.ps1
+   ```
+
+   It builds `folio.exe` and Studio's installer from that commit, fully
+   optimised, checks that both run without Microsoft's redistributable C
+   runtime, that `folio.exe` builds a new exam and that `folio present`
+   presents a deck in Microsoft Edge, and writes them to
+   `target\windows-dist\<version>-<commit>\` with `SHA256SUMS`. It needs
+   Git, Node.js 22 and Rust with the Visual Studio C++ build tools.
+3. The recipient installs both as `docs/guide/getting-started.md` says.
+
+The workflow *Studio installers*, started by hand for `windows`, runs the
+same script on GitHub's runner, installs Studio there, opens an exam in
+it and presents a deck. It uploads nothing, so it shows that a commit builds and gives no
+files. On pull requests that change the packaging it does the same with
+little optimisation.
 
 ## Once: the release key
 
@@ -82,9 +116,10 @@ key in a later release.
 
 ### 1. Prepare the release commit (pull request, cloud session)
 
-1. Set `version` in `[workspace.package]` of the root `Cargo.toml` to the
-   release version, and update what pins the old version (the corpus's and
-   the tests' `compiler = "…"`, and the determinism digests if they move).
+1. Run `scripts/release/set-version.sh <version>`, which sets the
+   workspace's version and what pins the old one (the corpus's, the guide's
+   and the tests' `compiler = "…"`), and bless the determinism digests if
+   they move.
 2. In `CHANGELOG.md`, give the release its date and check its known
    limitations.
 3. Run `scripts/check.sh` and merge the pull request as usual. The merge
@@ -216,15 +251,16 @@ session, without touching the real one:
 
 ```bash
 key_dir=$(mktemp -d)
+version=0.1.0-alpha.1   # the workspace's, in Cargo.toml
 scripts/release/keygen.sh "$key_dir/test.key"
-scripts/release/build-linux-windows.sh --allow-dirty 0.0.0 "$key_dir/release"
+scripts/release/build-linux-windows.sh --allow-dirty "$version" "$key_dir/release"
 mkdir "$key_dir/site"   # a channel that publishes nothing yet
-scripts/release/channel.sh --first 0.0.0 "$key_dir/release/channel.toml" \
+scripts/release/channel.sh --first "$version" "$key_dir/release/channel.toml" \
     --channel-url "file://$key_dir/site"
-scripts/release/sign.sh "$key_dir/test.key" 0.0.0 "$key_dir/release" --allow-untrusted-key
+scripts/release/sign.sh "$key_dir/test.key" "$version" "$key_dir/release" --allow-untrusted-key
 # Install the Linux binary from a local channel, through curl, as
 # `folio toolchain install` does, and run it.
-FOLIO_REHEARSAL_DIR="$key_dir/release" FOLIO_REHEARSAL_VERSION=0.0.0 \
+FOLIO_REHEARSAL_DIR="$key_dir/release" FOLIO_REHEARSAL_VERSION="$version" \
 FOLIO_REHEARSAL_PUBLIC_KEY=$(scripts/release/tool.sh public-key --hex "$key_dir/test.key") \
     cargo test -p folio-release --test release a_rehearsed_release_installs
 rm -rf "$key_dir"

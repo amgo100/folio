@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
 use folio::diag::TextFiles;
+use folio::pin;
 use folio::toolchain::{self, Channel, Curl, InstallError, Toolchains};
 use folio::{Diagnostic, Manifest, World};
 use folio_syntax::{DiagSpan, Spanned};
@@ -630,9 +631,18 @@ fn cannot_run(binary: &Path, version: &Version, why: &std::io::Error, color: boo
 /// this version runs (SPEC §2.4, §14.3): with another pin, the build fails,
 /// as when the pinned version is not installed, unless `--compiler current`
 /// asks for this one, which is a warning. A pin below the oldest version
-/// that still receives security fixes is a warning.
+/// that still receives security fixes is a warning, and so is a pinned
+/// pre-release other than this version ([`folio::pin`]).
 pub(crate) fn check(manifest: &Manifest, current: bool) -> Option<Diagnostic> {
     check_version(&manifest.project.compiler, current)
+}
+
+/// Whether the toolchain cache holds a version, which commands are handed
+/// to when a project pins it.
+pub(crate) fn is_installed(version: &Version) -> bool {
+    Toolchains::default_dir()
+        .map(Toolchains::new)
+        .is_some_and(|t| t.get(version).is_some())
 }
 
 /// [`check`], given the pin alone, as [`Manifest::compiler_pin`] reads it.
@@ -670,6 +680,14 @@ fn check_pin(
         // The version that handed the build on warned already.
         return (dispatched.is_none() && pinned.v < *floor)
             .then(|| unfixed(pinned.span, &pinned.v, floor));
+    }
+    // Pre-releases are not on the release channel, so a project that pins
+    // one builds with any version (D-2029-1). A binary that stands in the
+    // cache for another version is still an error.
+    if dispatched.is_none()
+        && let Some(warning) = pin::prerelease_warning(pinned)
+    {
+        return Some(warning);
     }
     if current {
         return Some(Diagnostic::warning(
@@ -814,7 +832,7 @@ mod tests {
     }
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-        compiler = \"0.0.0\"\n";
+        compiler = \"0.1.0-alpha.1\"\n";
 
     fn checked(pin: &str, current: bool, dispatched: bool, floor: &str) -> Option<Diagnostic> {
         checked_with(pin, current, dispatched, floor, true)
@@ -827,7 +845,7 @@ mod tests {
         floor: &str,
         installable: bool,
     ) -> Option<Diagnostic> {
-        let world = World::new(&MANIFEST.replace("0.0.0", pin)).unwrap();
+        let world = World::new(&MANIFEST.replace(folio::VERSION, pin)).unwrap();
         let toolchains = Toolchains::new("/cache/toolchains");
         let by = OsString::from("9.9.9");
         check_pin(

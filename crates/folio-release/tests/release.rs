@@ -635,5 +635,18 @@ fn a_rehearsed_release_installs() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stdout(&output).trim(), format!("folio {version}"));
+    // With its commit, where the checkout was clean.
+    let said = stdout(&output);
+    let said = said.trim();
+    let commit = said
+        .strip_prefix(&format!("folio {version}"))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        commit.is_empty()
+            || commit
+                .strip_prefix(" (")
+                .and_then(|c| c.strip_suffix(')'))
+                .is_some_and(|c| c.len() == 12 && c.bytes().all(|b| b.is_ascii_hexdigit())),
+        "{said}"
+    );
 }
