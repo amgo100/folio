@@ -6,7 +6,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use folio_ooxml::deck::{Deck, DeckSlide, FontRef, Master, Shape, TableCell, TextBody, TextStyle};
+use folio_ooxml::deck::{
+    Bullet, Deck, DeckSlide, FontRef, Master, Shape, TableCell, TextBody, TextStyle,
+};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
 
@@ -129,17 +131,22 @@ impl Written<'_> {
 
     fn body(&mut self, text: &TextBody, base: &TextStyle) {
         for paragraph in &text.paragraphs {
-            for run in &paragraph.runs {
+            for (at, run) in paragraph.runs.iter().enumerate() {
                 let style = merge(&run.style, base);
                 let Some(family) = self.fonts.family(style.font.as_ref()) else {
                     continue;
                 };
-                let own = extra(
+                let mut own = extra(
                     &family,
                     style.bold == Some(true),
                     style.italic == Some(true),
                     &run.text,
                 );
+                // PowerPoint numbers the paragraph itself, in the look of
+                // its first run, whose own characters its face may lack.
+                if at == 0 && matches!(paragraph.bullet, Bullet::Number(_)) {
+                    own.text.push('.');
+                }
                 self.add(own, run.provenance);
             }
         }

@@ -1014,3 +1014,19 @@ fn text_set_by_fallback_needs_no_face_of_the_first_family() {
     let messages = font_messages(messages);
     assert!(messages.is_empty(), "{messages:?}");
 }
+
+/// PowerPoint draws an item's number itself, in the look of the item's
+/// first run, so the face of that look is embedded even where the run's
+/// own characters are set by fallback.
+#[test]
+fn pptx_embeds_the_face_of_a_number_before_fallback_text() {
+    // A sign STIX Two Text lacks.
+    let (pptx, messages) = stix_deck(
+        "strong { font: \"STIX Two Text\", \"STIX Two Math\"; }\n",
+        "#slide[\n  Text.\n\n  + *\u{2a0c}*\n]\n",
+    );
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(text(&pptx, "ppt/slides/slide1.xml").contains("buAutoNum"));
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert_covers(&faces, "STIX Two Text", true, false, "1.");
+}
