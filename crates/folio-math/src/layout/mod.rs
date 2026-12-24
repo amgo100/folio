@@ -265,11 +265,11 @@ pub fn layout_inline(
             let mut current: Vec<MathFragment> = Vec::new();
             for (i, fragments) in laid.into_iter().enumerate() {
                 current.extend(fragments);
-                if let Some(&(_, penalty)) = breaks.iter().find(|(at, _)| *at == i) {
-                    let space = prepared[i].rspace * ctx.font_size(style);
+                if let Some((before, penalty)) = breaks.iter().find(|(p, _)| p.index == i) {
+                    let space = before.rspace * ctx.font_size(style);
                     chunks.push((
                         run::into_line_frame(std::mem::take(&mut current)),
-                        Some((penalty, space)),
+                        Some((*penalty, space)),
                     ));
                 }
             }
@@ -1340,8 +1340,8 @@ pub fn office_row(nodes: &[Node], script: bool) -> (Vec<Node>, Vec<Option<char>>
 /// The places in a prepared sequence where a line may break: after a
 /// relation that no relation or closing delimiter follows, and after a
 /// binary operator that no closing delimiter follows, each with its cost.
-/// A place is the index of the node a break follows.
-fn breaks(prepared: &[Prepared], whole: &[bool]) -> Vec<(usize, i32)> {
+/// A place is the item a break follows.
+fn breaks<'a>(prepared: &'a [Prepared], whole: &[bool]) -> Vec<(&'a Prepared, i32)> {
     prepared
         .windows(2)
         .filter_map(|pair| {
@@ -1366,7 +1366,7 @@ fn breaks(prepared: &[Prepared], whole: &[bool]) -> Vec<(usize, i32)> {
                 }
                 _ => return None,
             };
-            Some((here.index, penalty))
+            Some((here, penalty))
         })
         .collect()
 }

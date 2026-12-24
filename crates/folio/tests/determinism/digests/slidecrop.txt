@@ -1,2 +1,2 @@
 4ccc331c0d5d6d1454c6ab9c2a296d015d20b087cce6e48f1e53d75616736c93  slidecrop-slides.pdf
-49d7ed5c529efd4a7e5c11365c041b01e476895825c65fe40d808da9f7e35169  slidecrop-slides.pptx
+d6c29405b1345ce0bf0bec5ab77b6b884457b5d07f586ef705d0b81c9fd767e1  slidecrop-slides.pptx

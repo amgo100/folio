@@ -448,6 +448,30 @@ fn a_space_typed_in_quoted_text_is_the_gap() {
     assert!((space - word).abs() < 0.01, "{space}");
 }
 
+/// Texts of nothing but spaces are no items of their own, so a break after
+/// them still finds its relation's or operator's space (#2036).
+#[test]
+fn blank_texts_before_a_relation_keep_the_space_at_its_break() {
+    let opts = options(font("NewCMMath-Regular.otf"));
+    let spaces = |src: &str| -> Vec<Option<Abs>> {
+        let laid = layout_inline(&formula(src), &opts, &|_| {
+            folio_component::SourceRef::DETACHED
+        });
+        assert_eq!(laid.chunks.len(), inline_chunks(&formula(src)), "{src}");
+        let after = |c: &folio_math::layout::Chunk| c.after.as_ref().map(|b| b.space);
+        laid.chunks.iter().map(after).collect()
+    };
+    let plain = spaces("x = y + z");
+    assert_eq!(plain.len(), 3);
+    for src in [
+        r"x\text{ } = y + z",
+        r"x\text{ }\text{ } = y + z",
+        r"\text{ }x\text{ }\text{ }\text{ } = y\text{ } + z\text{ }",
+    ] {
+        assert_eq!(spaces(src), plain, "{src}");
+    }
+}
+
 #[test]
 fn nested_middle_delimiters_are_laid_out_once() {
     // Each level is laid out once, so deep nesting stays linear (#700).
