@@ -186,7 +186,7 @@
     <p:titleStyle>
       <a:lvl1pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -197,7 +197,7 @@
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -208,7 +208,7 @@
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -219,7 +219,7 @@
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -230,7 +230,7 @@
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -241,7 +241,7 @@
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -252,7 +252,7 @@
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -263,7 +263,7 @@
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -274,7 +274,7 @@
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="0" marL="0">
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -754,14 +754,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A series circuit</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1087,14 +1084,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Three quantities</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -2113,14 +2107,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Measuring resistance</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3269,14 +3260,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A key point</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3718,14 +3706,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Units</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>

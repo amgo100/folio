@@ -10,9 +10,9 @@ use std::io::{Cursor, Read};
 
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
-    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
-    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Section, Shape, Shrink, Table,
-    TableCell, TextBody, TextColumns, TextStyle,
+    Align, Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame,
+    Layout, LayoutPlaceholder, LayoutTitle, Master, Metadata, Paragraph, PlaceholderKind, Section,
+    Shape, Shrink, Table, TableCell, TextBody, TextColumns, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
@@ -254,6 +254,8 @@ fn deck() -> Deck {
                 size: Some(2000),
                 ..TextStyle::default()
             },
+            title_align: None,
+            layout_titles: Vec::new(),
             space_before: None,
             raises: Vec::new(),
             line_percent: None,
@@ -590,6 +592,15 @@ fn slides_on_several_masters() {
             size: Some(4000),
             ..TextStyle::default()
         },
+        title_align: Some(Align::Center),
+        layout_titles: vec![LayoutTitle {
+            layout: 0,
+            style: TextStyle {
+                bold: Some(true),
+                ..TextStyle::default()
+            },
+            align: Some(Align::End),
+        }],
         body: TextStyle::default(),
         space_before: None,
         raises: vec![folio_ooxml::deck::Raise {
@@ -617,6 +628,23 @@ fn slides_on_several_masters() {
     assert!(second.contains(r#"name="Recap""#), "{second}");
     assert!(second.contains("102030"), "{second}");
     assert!(second.contains(r#"sz="4000""#), "{second}");
+    // Its titles are centred, but on its copy of the first layout, whose
+    // title has a style of its own (D-1996-1).
+    assert!(
+        second.contains(r#"<p:titleStyle><a:lvl1pPr algn="ctr""#),
+        "{second}"
+    );
+    // On every level, as the master's, for a nested list in a title.
+    let level = |n| format!(r#"<a:lvl{n}pPr algn="r"><a:defRPr b="1"/></a:lvl{n}pPr>"#);
+    let levels: String = (1..=9).map(level).collect();
+    let own = format!("<a:lstStyle>{levels}</a:lstStyle>");
+    let styled = |(name, data): &&(String, Vec<u8>)| {
+        name.starts_with("ppt/slideLayouts/slideLayout")
+            && String::from_utf8_lossy(data).contains(&own)
+    };
+    let styled: Vec<_> = entries.iter().filter(styled).map(|(n, _)| n).collect();
+    let copy = format!("ppt/slideLayouts/slideLayout{}.xml", layouts + 1);
+    assert_eq!(styled, [&copy]);
     // Its titles start a point higher than the first master's.
     let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
     let top = |xml: &str| -> i64 {
@@ -627,6 +655,9 @@ fn slides_on_several_masters() {
     assert_eq!(top(&first) - top(&second), 12_700);
     let rels = part(&entries, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
     assert!(rels.contains("theme3.xml"), "{rels}");
+    // PowerPoint calls a master by the name of its theme (#2024).
+    let theme = part(&entries, "ppt/theme/theme3.xml");
+    assert!(theme.contains(r#" name="Recap""#), "{theme}");
     // The ids of the masters and their layouts are unique.
     let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
     let ids = |xml: &str, tag: &str| -> Vec<String> {
@@ -732,6 +763,8 @@ fn each_masters_footer_reads_on_its_background() {
             color: Some(Color::Rgb(Rgb(0xff, 0xff, 0xff))),
             ..TextStyle::default()
         },
+        title_align: None,
+        layout_titles: Vec::new(),
         space_before: None,
         raises: Vec::new(),
         line_percent: None,
