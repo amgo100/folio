@@ -175,7 +175,7 @@ fn columns_are_the_style_stages() {
     world
         .set_source(
             "main.fol",
-            "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  #cell[a] #cell[b] #cell[c]\n  \
+            "#grid(column-tracks: (1fr, 1fr, 1fr), header-rows: 1)[\n  #cell[a] #cell[b] #cell[c]\n  \
              #cell(colspan: 2)[d] #cell[e]\n  #cell[f] #cell[g] #cell[h]\n]\n",
         )
         .unwrap();
@@ -189,6 +189,9 @@ fn columns_are_the_style_stages() {
         ("cell:nth-col(2)", vec!["b", "g"]),
         ("cell:nth-col(3)", vec!["c", "e", "h"]),
         ("cell:nth-col(4)", vec![]),
+        ("cell:nth-row(2)", vec!["d", "e"]),
+        ("cell:header", vec!["a", "b", "c"]),
+        ("cell:not(:header):nth-col(1)", vec!["d", "f"]),
     ] {
         let query = Query::new(&world, selector).unwrap();
         let queried = query::run(&world, &build, &query).unwrap();
@@ -202,6 +205,7 @@ fn columns_are_the_style_stages() {
         assert_eq!(texts, expected, "{selector}");
     }
     assert!(Query::check("cell:nth-col(0)").is_err());
+    assert!(Query::check("cell:nth-row(0)").is_err());
 
     // Where the stylesheet tests columns too, and hides a cell, the query
     // finds the cells the rule styles: the hidden cell takes no column, so

@@ -937,6 +937,22 @@ fn template_grid_cells_have_columns() {
     assert_eq!(indents, [pt(0.0), pt(5.0), pt(0.0)]);
 }
 
+/// They have rows too, and none is a header row (D-2049-1).
+#[test]
+fn template_grid_cells_have_rows() {
+    let grid = "grid(\"x\", \"y\", \"z\", columns: 2)";
+    let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
+    for (selector, expected) in [
+        ("cell:nth-row(1)", [pt(5.0), pt(5.0), pt(0.0)]),
+        ("cell:nth-row(2)", [pt(0.0), pt(0.0), pt(5.0)]),
+        ("cell:header", [pt(0.0), pt(0.0), pt(0.0)]),
+        ("cell:not(:header)", [pt(5.0), pt(5.0), pt(5.0)]),
+    ] {
+        let rule = format!("{selector} {{ indent: 5pt; }}\n");
+        assert_eq!(template_cell_texts(grid, &rule), expected, "{selector}");
+    }
+}
+
 /// The indent of the first text in each cell of the grid that starts a
 /// template's body, for a grid given as `grid` and the rules in `rules`.
 fn template_cell_texts(grid: &str, rules: &str) -> Vec<Option<folio_component::Value>> {

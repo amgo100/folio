@@ -247,6 +247,24 @@ fn tables(document: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Rules on header rows and rows reach Word's cells (D-2049-1).
+#[test]
+fn header_cells_and_rows_take_their_fills() {
+    let world = world(
+        "cell:header { background: #112233; }\ncell:nth-row(3) { background: #445566; }\n",
+        "#grid(column-tracks: 2)[\n| A | B |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |\n\
+         | 7 | 8 |\n]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let rows: Vec<&str> = document.split("</w:tr>").take(5).collect();
+    let fills = |fill: &str| -> Vec<usize> {
+        let fill = format!("w:fill=\"{fill}\"");
+        rows.iter().map(|row| row.matches(&fill).count()).collect()
+    };
+    assert_eq!(fills("112233"), [2, 0, 0, 0, 0], "{document}");
+    assert_eq!(fills("445566"), [0, 0, 2, 0, 0], "{document}");
+}
+
 #[test]
 fn tracks_narrower_than_the_grid_keep_their_width() {
     // The body is 160 mm wide, 9,071 twentieths of a point; the base

@@ -45,8 +45,8 @@ use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
 use crate::style::{
-    Child, ComputedStyle, Decl, Needs, NodeName, NodeView, Restyler, Role, StepRule, Styled,
-    StyledNode, plain_view,
+    CellPlace, Child, ComputedStyle, Decl, Needs, NodeName, NodeView, Restyler, Role, StepRule,
+    Styled, StyledNode, plain_view,
 };
 
 /// A set of steps: ranges of steps, each from its first step to its last,
@@ -638,10 +638,10 @@ fn matched<'a>(
         for rule in &rules {
             needs.add(&rule.rule.selector);
         }
-        // The columns of grids' cells, as the cascade places them, where a
+        // The places of grids' cells, as the cascade places them, where a
         // rule tests one (`:nth-col(n)`).
-        let columns: HashMap<Location, u32> = if needs.any_column() {
-            crate::style::cell_columns(db, build)
+        let cells: HashMap<Location, CellPlace> = if needs.any_cell() {
+            crate::style::cell_places(db, build)
                 .iter()
                 .copied()
                 .collect()
@@ -652,7 +652,7 @@ fn matched<'a>(
         let mut cx = MatchCx {
             rules: &rules,
             needs: &needs,
-            columns: &columns,
+            cells: &cells,
             chain: Vec::new(),
             out: &mut matched,
             order: &mut order,
@@ -1101,8 +1101,8 @@ pub fn hidden(slide: &Slide, step: u32, tree: &StyledNode) -> HashSet<Location> 
 struct MatchCx<'a, 'r> {
     rules: &'a [&'r StepRule],
     needs: &'a Needs,
-    /// The column of each grid cell, by location (`:nth-col(n)`).
-    columns: &'a HashMap<Location, u32>,
+    /// The place of each grid cell, by location (`:nth-col(n)`).
+    cells: &'a HashMap<Location, CellPlace>,
     chain: Vec<NodeView>,
     out: &'a mut HashMap<Location, Vec<usize>>,
     order: &'a mut Vec<Location>,
@@ -1110,7 +1110,7 @@ struct MatchCx<'a, 'r> {
 
 fn match_rules(siblings: &[Child<'_>], i: usize, cx: &mut MatchCx<'_, '_>) {
     let child = siblings[i];
-    let view = |role| plain_view(siblings, i, role, cx.needs, cx.columns);
+    let view = |role| plain_view(siblings, i, role, cx.needs, cx.cells);
     if let Child::Element(element) = child {
         let subject = view(Role::Subject);
         let views: Vec<&NodeView> = std::iter::once(&subject)

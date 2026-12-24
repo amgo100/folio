@@ -709,6 +709,25 @@ fn blocks_stand_for_cells() {
     assert!(pdf.diagnostics.is_empty(), "{:?}", pdf.diagnostics);
 }
 
+/// A header row looks the same on every page that repeats it (D-2049-1).
+#[test]
+fn repeated_header_rows_keep_the_look_of_their_cells() {
+    let world = world(
+        "cell:header { background: #112233; }\n",
+        &format!(
+            "#grid(column-tracks: 2)[\n| A | B |\n|---|---|\n{}]\n",
+            "| 1 | 2 |\n".repeat(120)
+        ),
+    );
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 2);
+    for page in &pages.pages {
+        let mut found = Vec::new();
+        fills(&page.fragment, Point::zero(), &mut found);
+        assert_eq!(found.len(), 2);
+    }
+}
+
 #[test]
 fn a_finished_cell_keeps_its_box_where_its_row_continues() {
     let world = world(

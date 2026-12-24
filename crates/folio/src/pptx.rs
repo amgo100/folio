@@ -13280,7 +13280,7 @@ impl<'a> Cx<'a> {
                 .value(self.props, self.props.builtin("header-rule"))
                 .and_then(folio_core::layout::stroke)
                 .is_some();
-        let headers = grid::headers(&places, header_rows).min(row_count);
+        let headers = folio_core::style::headers(&places, header_rows).min(row_count);
         // Whether a cell of the last column draws lines or a fill there.
         let mut covered = false;
         let base = TextStyle::default();
