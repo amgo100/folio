@@ -40,6 +40,8 @@ export interface SheetDeclaration {
 /** A rule of a stylesheet. */
 export interface SheetRule {
   path: string;
+  /** The package whose stylesheet it is, which the project cannot change: only among the masters. */
+  package?: string | null;
   /** Its start names it. */
   range: ByteRange;
   kind: "style" | "slide-master" | "placeholder" | "slide-layout";

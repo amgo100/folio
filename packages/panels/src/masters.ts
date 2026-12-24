@@ -17,7 +17,14 @@ export interface MasterEntry {
   target: MasterTarget;
   /** `page`, `page.landscape footer`, `slide-master "Lesson" title`. */
   title: string;
+  /** Its rules, those of packages first ({@link SheetRule.package}). */
   rules: SheetRule[];
+  /**
+   * Whether it cannot be changed: a slide master or layout that only a
+   * package defines. A page master is not, as the project's rules for it
+   * come after a package's.
+   */
+  readOnly: boolean;
 }
 
 /** The master editor: the project's masters and their properties. */
@@ -70,9 +77,14 @@ export class MasterEditor extends Model {
 
   /** Every master and part, in the order an editor lists them: pages, then slide masters, then layouts. */
   entries(): MasterEntry[] {
-    const out: MasterEntry[] = [];
+    const found: Omit<MasterEntry, "readOnly">[] = [];
+    this.collect(found);
+    return found.map((e) => ({ ...e, readOnly: e.target.kind !== "page" && e.rules.length > 0 && e.rules.every((r) => !!r.package) }));
+  }
+
+  private collect(out: Omit<MasterEntry, "readOnly">[]): void {
     const masters = this.masters;
-    if (!masters) return out;
+    if (!masters) return;
     for (const page of masters.pages) {
       const master = page.master.selector;
       out.push({ target: { kind: "page", master }, title: master, rules: page.rules });
@@ -93,7 +105,6 @@ export class MasterEditor extends Model {
     for (const layout of masters.layouts) {
       out.push({ target: { kind: "layout", name: layout.selector }, title: `slide-layout "${layout.selector}"`, rules: [layout] });
     }
-    return out;
   }
 
   /** The value a master's rules give a property: the last declaration of the last rule. */
@@ -115,8 +126,9 @@ export class MasterEditor extends Model {
     return this.make(label, () => this.core.setMasterProperty(sheet ?? null, target, property, value));
   }
 
-  /** Sets a property in one of a master's rules, or takes it away with null. */
+  /** Sets a property in one of a master's rules, or takes it away with null; refused for a package's rule. */
   setRuleProperty(rule: SheetRule, property: string, value: string | null): Promise<boolean> {
+    if (rule.package) return this.refuse(`\`${rule.selector}\` is a rule of the package \`${rule.package}\``);
     const label = value === null ? `Remove ${property}` : `Set ${property}`;
     return this.make(label, async () => this.core.setDeclaration(await ruleNow(this.core, rule), property, value));
   }

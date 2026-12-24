@@ -66,6 +66,31 @@ overrides-sheet = "styles/overrides.fsty"   # rules for single elements
 - A stylesheet reached twice (listed and imported, or imported by two sheets) is read once.
 - A project with no stylesheets builds too: Folio's [base stylesheet](#the-base-stylesheet) gives every element a readable look.
 
+### Stylesheets of a package
+
+A package, such as a school's theme, has stylesheets of its own. It names them in its `folio-package.toml`:
+
+```toml
+[package]
+name = "@school/theme"
+style = ["styles/base.fsty", "styles/slides.fsty"]   # one file, or a list read in order
+optional-styles = ["styles/access.fsty"]             # read only where a project lists them
+```
+
+The files of `style` are the package's default stylesheet. Every project that declares the package reads them, and the project's own rules win over them. A stylesheet in `optional-styles` is a variation the package offers, such as larger type. List it by the package's name and the file's path in the package, for the whole project or for one variant:
+
+```toml
+[variants.large-print]
+targets = ["pdf"]
+styles = ["@school/theme/styles/access.fsty"]
+```
+
+- It stands where the list has it, so it wins over the package's default stylesheet and over the stylesheets listed before it.
+- Names of elements and properties in a package's stylesheets are the package's. When an optional stylesheet defines a token of the package again, such as `$ink`, the package's rules and yours take the new value.
+- A package's stylesheet can define page masters, an `@export theme` block, and [slide masters and layouts](slides.md#masters-layouts-and-roles).
+- It cannot use `@import`: list the files in `style` instead.
+- An error in a package's stylesheet is shown with its file, line and column, as an error in your own is.
+
 ## Rules and selectors
 
 A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`. A selector names the elements the rule styles.

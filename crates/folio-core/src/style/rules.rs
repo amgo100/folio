@@ -426,17 +426,17 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     let overlays = (!build.untargeted(db)).then_some(target);
 
     // The stylesheets the build names, in cascade order.
-    let mut roots: Vec<(&ProjectPath, Origin)> = manifest
-        .project
-        .styles
-        .iter()
-        .map(|path| (&path.v, Origin::Project))
-        .collect();
-    if let Some(variant) = &variant
-        && let Some(decl) = manifest.variants.iter().find(|v| v.name.v == *variant)
-    {
-        roots.extend(decl.styles.iter().map(|path| (&path.v, Origin::Variant)));
-    }
+    let mut roots: Vec<(&ProjectPath, Origin)> =
+        crate::package::listed_styles(db, project, variant.clone())
+            .iter()
+            .map(|listed| {
+                let origin = match listed.overlay {
+                    true => Origin::Variant,
+                    false => Origin::Project,
+                };
+                (&listed.path, origin)
+            })
+            .collect();
     if let Some(path) = &manifest.formatting.overrides_sheet {
         roots.push((&path.v, Origin::Overrides));
     }
@@ -446,6 +446,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     let mut gather = Gather {
         db,
         project,
+        host,
         manifest,
         variant,
         target: overlays,
@@ -466,7 +467,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         gather.reach(path, origin);
     }
     gather.base();
-    gather.components(host);
+    gather.components();
     for &(path, origin) in &roots {
         gather.file(path, origin);
     }
@@ -519,18 +520,23 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     let mut state_rules = Vec::new();
     // The default stylesheet of a component, by its namespace (#386).
     let sheet_of = |namespace: &Option<Name>| ComponentText::sheet(host?, namespace.as_ref()?);
+    // The values of an item, and the compiler made ready for it: its names
+    // resolve in the component whose sheet holds it.
+    let in_component = |pending: &Pending| {
+        let sheet = sheet_of(&pending.component);
+        *cx.own.borrow_mut() = pending.component.clone();
+        *cx.sheet.borrow_mut() = sheet.clone();
+        Values::new(cx.values, pending.file.clone())
+            .applying(pending.applies)
+            .in_sheet(sheet)
+    };
     for pending in &gather.rules {
         let rule = pending
             .node
             .cast::<ast::StyleRule<'_>>()
             .expect("a style rule");
-        let sheet = sheet_of(&pending.component);
-        let values = Values::new(cx.values, pending.file.clone())
-            .applying(pending.applies)
-            .in_sheet(sheet.clone());
+        let values = in_component(pending);
         cx.applies.set(pending.applies);
-        *cx.own.borrow_mut() = pending.component.clone();
-        *cx.sheet.borrow_mut() = sheet;
         let compiled = cx.compile_rule(
             &values,
             rule.selectors(),
@@ -591,7 +597,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     // PPTX or DOCX build is not warned (#902).
     let lays_out = matches!(target, Target::Pdf | Target::Live);
     for pending in &gather.slides {
-        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
+        let values = in_component(pending);
         cx.applies.set(pending.applies && lays_out);
         if let Some(master) = pending.node.cast::<ast::SlideMaster<'_>>() {
             if let Some(master) = cx.slide_master(&values, master)
@@ -603,9 +609,10 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             && let Some(layout) = cx.slide_layout(&values, layout)
             && pending.applies
         {
-            slides.layouts.push(layout);
+            slides.layouts.push((layout, pending.origin));
         }
     }
+    let slides = slides.replaced();
     cx.applies.set(true);
     // The Office theme (SPEC §11.2): each block's mappings in cascade
     // order, a later one winning. Those of other variants and targets are
@@ -614,7 +621,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     let mut exports: Vec<&Pending> = gather.exports.iter().collect();
     exports.sort_by_key(|p| (p.origin, p.order));
     for pending in exports {
-        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
+        let values = in_component(pending);
         if let Some(block) = pending.node.cast::<ast::ExportBlock<'_>>() {
             let mut own = super::ExportTheme::default();
             cx.export_block(&values, block, pending.applies, &mut own);
@@ -682,7 +689,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         .collect();
     let slides = SlideSheet {
         masters: slides.masters.into_iter().map(|(m, ..)| m).collect(),
-        layouts: slides.layouts,
+        layouts: slides.layouts.into_iter().map(|(l, _)| l).collect(),
     };
     rules.sort_by_key(|r| r.priority);
 
@@ -693,13 +700,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .node
             .cast::<ast::RenderBlock<'_>>()
             .expect("a render block");
-        let sheet = sheet_of(&pending.component);
-        let values = Values::new(cx.values, pending.file.clone())
-            .applying(pending.applies)
-            .in_sheet(sheet.clone());
+        let values = in_component(pending);
         cx.applies.set(pending.applies);
-        *cx.own.borrow_mut() = pending.component.clone();
-        *cx.sheet.borrow_mut() = sheet;
         let compiled = cx.compile_template(
             &values,
             render,
@@ -834,8 +836,33 @@ const SLIDE_BODY: &str = "slide-body-placeholder";
 struct PendingSlides {
     /// The slide masters that apply, each with its origin and order.
     masters: Vec<(SlideMaster, Origin, u32)>,
-    /// The slide layouts that apply.
-    layouts: EcoVec<SlideLayout>,
+    /// The slide layouts that apply, each with its origin.
+    layouts: Vec<(SlideLayout, Origin)>,
+}
+
+impl PendingSlides {
+    /// The masters and layouts of components' sheets with those the
+    /// project's sheets define again, whole, left out (D-2047-1). The
+    /// project's layouts come first, as the first layout is the one of a
+    /// slide that names none; its masters are last already, as the last
+    /// master is the deck's.
+    fn replaced(mut self) -> Self {
+        let component = |origin: Origin| origin == Origin::ComponentDefault;
+        let own: HashSet<EcoString> = (self.masters.iter())
+            .filter(|(_, origin, _)| !component(*origin))
+            .map(|(m, ..)| m.name.clone())
+            .collect();
+        self.masters
+            .retain(|(m, origin, _)| !component(*origin) || !own.contains(&m.name));
+        let own: HashSet<EcoString> = (self.layouts.iter())
+            .filter(|(_, origin)| !component(*origin))
+            .map(|(l, _)| l.name.clone())
+            .collect();
+        self.layouts
+            .retain(|(l, origin)| !component(*origin) || !own.contains(&l.name));
+        self.layouts.sort_by_key(|(_, origin)| component(*origin));
+        self
+    }
 }
 
 /// The base stylesheet's rules as compiling `base.fsty` gives them, with
@@ -1092,7 +1119,10 @@ fn sheet_items<'a>(
             StyleItem::Token(token) => refuse(token.to_untyped().span(), "a token"),
             StyleItem::Render(render) => refuse(render.to_untyped().span(), "a `render` block"),
             StyleItem::Import(import) => refuse(import.to_untyped().span(), "an import"),
-            StyleItem::Export(_) | StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {}
+            StyleItem::Export(_) => refuse(item.to_untyped().span(), "an `@export` block"),
+            StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {
+                refuse(item.to_untyped().span(), "a slide master or layout");
+            }
         }
     }
 }
@@ -1128,6 +1158,7 @@ struct Pending {
 struct Gather<'a> {
     db: &'a dyn Db,
     project: Project,
+    host: Option<&'a ComponentHost>,
     manifest: &'a Manifest,
     variant: Option<Name>,
     /// The target whose `@target` blocks apply; `None` for a build styled
@@ -1167,8 +1198,12 @@ impl Gather<'_> {
 
     /// Gathers the default stylesheets of the components in use, in the
     /// order they are registered (SPEC §3.2, §5.1).
-    fn components(&mut self, host: Option<&ComponentHost>) {
-        for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
+    ///
+    /// A package's sheets are files, gathered as the project's are, and the
+    /// blocks in them that say how a deck or an Office file is made count
+    /// too: slide masters and layouts, and `@export` (D-2047-1).
+    fn components(&mut self) {
+        for (component, sheet) in self.host.into_iter().flat_map(|h| h.stylesheets()) {
             if !sheet.errors.is_empty() {
                 for error in &sheet.errors {
                     diag::report(
@@ -1198,6 +1233,11 @@ impl Gather<'_> {
             self.items(&path, &items, Origin::ComponentDefault, true);
             self.component = None;
         }
+        for (_, sheets) in self.host.into_iter().flat_map(|h| h.package_sheets()) {
+            for path in sheets {
+                self.sheet(path, Origin::ComponentDefault);
+            }
+        }
     }
 
     /// Records that a stylesheet is reached at an origin, and follows its
@@ -1214,6 +1254,10 @@ impl Gather<'_> {
             }
         };
         if !first {
+            return;
+        }
+        // A package's sheet imports nothing.
+        if self.host.is_some_and(|h| h.sheet_component(path).is_some()) {
             return;
         }
         let Some(file) = source_file(self.db, self.project, path.clone()) else {
@@ -1235,7 +1279,15 @@ impl Gather<'_> {
     /// highest origin [`Gather::reach`] found for it. A missing file is
     /// reported by the search for the build's files.
     fn file(&mut self, path: &ProjectPath, origin: Origin) {
-        if self.origins.get(path) != Some(&origin) || !self.seen.insert(path.clone()) {
+        if self.origins.get(path) == Some(&origin) {
+            self.sheet(path, origin);
+        }
+    }
+
+    /// Gathers a stylesheet at an origin, unless it is gathered already.
+    /// Names in a package's sheet resolve in the package.
+    fn sheet(&mut self, path: &ProjectPath, origin: Origin) {
+        if !self.seen.insert(path.clone()) {
             return;
         }
         let Some(file) = source_file(self.db, self.project, path.clone()) else {
@@ -1255,7 +1307,10 @@ impl Gather<'_> {
         };
         report_misplaced_tokens(self.db, root, None);
         let items: Vec<_> = sheet.items().collect();
+        let component = self.host.and_then(|h| h.sheet_component(path));
+        let outer = std::mem::replace(&mut self.component, component);
         self.items(path, &items, origin, true);
+        self.component = outer;
     }
 
     fn items(
@@ -1267,8 +1322,18 @@ impl Gather<'_> {
     ) {
         for item in items {
             match *item {
-                // The host rejects a component sheet that imports.
-                StyleItem::Import(_) if self.component.is_some() => {}
+                // The host rejects a native component's sheet that imports.
+                StyleItem::Import(import) if self.component.is_some() => diag::report(
+                    self.db,
+                    Diagnostic::error(
+                        import.to_untyped().span(),
+                        "a package's stylesheet cannot import another",
+                    )
+                    .with_hint(
+                        "`style` in the package's manifest takes a list of stylesheets, read in \
+                         that order",
+                    ),
+                ),
                 // An import stands at the top level (SPEC §5.1): the parser
                 // makes one in a block a syntax error, so it is never in a
                 // block here.
@@ -1287,6 +1352,7 @@ impl Gather<'_> {
                                 node: token.to_untyped().clone(),
                                 file: path.clone(),
                                 origin,
+                                component: self.component.clone(),
                             },
                         ));
                     }
@@ -1331,10 +1397,8 @@ impl Gather<'_> {
                     });
                 }
                 // Slide masters and layouts (SPEC §11.3), compiled with the
-                // cascade. A component's default sheet has none.
-                StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_)
-                    if self.component.is_none() =>
-                {
+                // cascade.
+                StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {
                     self.order += 1;
                     self.slides.push(Pending {
                         node: item.to_untyped().clone(),
@@ -1342,12 +1406,12 @@ impl Gather<'_> {
                         origin,
                         order: self.order,
                         applies,
-                        component: None,
+                        component: self.component.clone(),
                     });
                 }
                 // The Office theme (SPEC §11.2), compiled with the
-                // cascade. A component's default sheet maps none.
-                StyleItem::Export(_) if self.component.is_none() => {
+                // cascade.
+                StyleItem::Export(_) => {
                     self.order += 1;
                     self.exports.push(Pending {
                         node: item.to_untyped().clone(),
@@ -1355,10 +1419,9 @@ impl Gather<'_> {
                         origin,
                         order: self.order,
                         applies,
-                        component: None,
+                        component: self.component.clone(),
                     });
                 }
-                StyleItem::Export(_) | StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {}
             }
         }
     }
@@ -1367,12 +1430,12 @@ impl Gather<'_> {
     /// the build. Reports scopes that name no declared variant or no
     /// target. An overlay in a component's default stylesheet keeps its
     /// origin (SPEC §3.2), so a project's rules still win over it, and may
-    /// name variants the project does not declare: they do not match, and
-    /// its unknown targets are the host's to report.
+    /// name variants the project does not declare: they do not match. So
+    /// may a package's sheet that the project lists.
     fn overlay(&self, overlay: ast::Overlay<'_>, outer: Origin) -> (Origin, bool) {
         let mut origin = outer;
-        let component = outer == Origin::ComponentDefault;
-        let raises = !component;
+        let component = self.component.is_some();
+        let raises = outer != Origin::ComponentDefault;
         let mut matches = true;
         for scope in overlay.scopes() {
             let names: Vec<_> = scope.names().collect();
@@ -1426,7 +1489,6 @@ impl Gather<'_> {
                     for name in names {
                         match Target::from_name(name.get()) {
                             Some(target) => any |= Some(target) == self.target,
-                            None if component => {}
                             None => diag::report(
                                 self.db,
                                 Diagnostic::error(

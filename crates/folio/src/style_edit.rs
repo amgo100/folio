@@ -39,6 +39,7 @@ use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{LAYOUT_HINTS, QualifiedName, Target};
+use folio_core::package::own_styles;
 use folio_core::project::FormattingMode;
 use folio_core::style::Origin;
 use folio_syntax::ast::{self, AstNode};
@@ -115,6 +116,9 @@ pub enum StyleEditError {
     Repeated,
     /// No page master, slide master or layout has the name.
     NoMaster(EcoString),
+    /// The slide master or layout is a package's: its name and the
+    /// package's.
+    PackageMaster(EcoString, EcoString),
     /// Promoting the override failed ([`crate::promote`]).
     Promote(PromoteError),
     /// The compilation failed: cancelled, or a panic in a long-lived world.
@@ -160,6 +164,11 @@ impl Display for StyleEditError {
                  every element made there: give it a class instead",
             ),
             Self::NoMaster(name) => write!(f, "no master or layout is called `{name}`"),
+            Self::PackageMaster(name, package) => write!(
+                f,
+                "`{name}` is defined by the package `{package}`: to change it, define one of \
+                 that name in a stylesheet of the project, which replaces it"
+            ),
             Self::Promote(error) => write!(f, "{error}"),
             Self::Failed(failed) => write!(f, "{failed}"),
         }
@@ -176,8 +185,9 @@ impl From<Failed> for StyleEditError {
 
 // ---- Stylesheets and rules ----
 
-/// The project's stylesheets, as project paths: `project.styles`, then the
-/// variants' overlays, then the overrides sheet, each once.
+/// The project's own stylesheets, as project paths: `project.styles`, then
+/// the variants' overlays, then the overrides sheet, each once. An optional
+/// stylesheet of a package is the package's (D-2046-1).
 pub fn stylesheets(world: &World) -> Vec<EcoString> {
     let manifest = world.manifest();
     let mut out: Vec<EcoString> = Vec::new();
@@ -186,12 +196,12 @@ pub fn stylesheets(world: &World) -> Vec<EcoString> {
             out.push(path.into());
         }
     };
-    for sheet in &manifest.project.styles {
-        add(sheet.v.as_str());
+    for sheet in own_styles(manifest, &manifest.project.styles) {
+        add(sheet.as_str());
     }
     for variant in &manifest.variants {
-        for sheet in &variant.styles {
-            add(sheet.v.as_str());
+        for sheet in own_styles(manifest, &variant.styles) {
+            add(sheet.as_str());
         }
     }
     if let Some(sheet) = &manifest.formatting.overrides_sheet {
@@ -221,6 +231,9 @@ pub enum RuleKind {
 pub struct SheetRule {
     /// The stylesheet.
     pub path: EcoString,
+    /// The package whose stylesheet it is, which the project cannot
+    /// change; `None` for the project's own.
+    pub package: Option<EcoString>,
     /// The bytes of the whole rule. Its start names it ([`RuleRef::At`]).
     pub range: Range<usize>,
     /// What it is.
@@ -280,6 +293,7 @@ fn collect_rules(
                 let rule = child.get().cast::<ast::StyleRule<'_>>().expect("a rule");
                 out.push(SheetRule {
                     path: path.into(),
+                    package: None,
                     range: child.range(),
                     kind: RuleKind::Style,
                     selector: squeeze(&rule.selectors().to_untyped().full_text()),
@@ -314,6 +328,7 @@ fn collect_rules(
                     .find(|c| c.kind() == SyntaxKind::MasterBlock);
                 out.push(SheetRule {
                     path: path.into(),
+                    package: None,
                     range: child.range(),
                     kind: RuleKind::SlideMaster,
                     selector: name.clone(),
@@ -331,6 +346,7 @@ fn collect_rules(
                         .expect("a placeholder");
                     out.push(SheetRule {
                         path: path.into(),
+                        package: None,
                         range: placeholder.range(),
                         kind: RuleKind::Placeholder {
                             master: name.clone(),
@@ -348,6 +364,7 @@ fn collect_rules(
                     .expect("a layout");
                 out.push(SheetRule {
                     path: path.into(),
+                    package: None,
                     range: child.range(),
                     kind: RuleKind::SlideLayout,
                     selector: layout.name().get().clone(),
@@ -1017,8 +1034,8 @@ pub fn element_style(
     let formatting = element_formatting(world, path);
     let name = element.name.to_string();
     let mut suggestions = Vec::new();
-    if let Some(first) = world.manifest().project.styles.first() {
-        let sheet: EcoString = first.v.as_str().into();
+    if let Some(first) = own_styles(world.manifest(), &world.manifest().project.styles).next() {
+        let sheet: EcoString = first.as_str().into();
         suggestions.push(RuleRef::New {
             path: sheet.clone(),
             selector: name.as_str().into(),
@@ -1634,15 +1651,83 @@ pub struct Masters {
     pub slide_properties: Vec<EcoString>,
 }
 
-/// The page masters, slide masters and slide layouts of the project's
-/// stylesheets, with the rules that style each. Rules inside overlays
-/// are listed too, with their scopes.
+/// The stylesheets of the packages the project uses, each with its
+/// package's name: their default ones, then the optional ones that the
+/// project or a variant lists.
+pub(crate) fn package_sheets(world: &World) -> Vec<(EcoString, EcoString)> {
+    let listed = || {
+        let (db, project) = (world.db(), world.project());
+        let mut out: Vec<(EcoString, EcoString)> = Vec::new();
+        for package in folio_core::package::packages(db, project) {
+            let name: EcoString = package.manifest.name.v.as_str().into();
+            out.extend((package.sheets.iter()).map(|s| (s.as_str().into(), name.clone())));
+        }
+        let variants = world.manifest().variants.iter().map(|v| v.name.v.clone());
+        for variant in std::iter::once(None).chain(variants.map(Some)) {
+            for sheet in folio_core::package::listed_styles(db, project, variant) {
+                let Some(name) = &sheet.package else {
+                    continue;
+                };
+                let entry = (sheet.path.as_str().into(), name.as_str().into());
+                if !out.contains(&entry) {
+                    out.push(entry);
+                }
+            }
+        }
+        out
+    };
+    crate::stage(world, listed).unwrap_or_default()
+}
+
+/// The rules of a package's stylesheet, as [`rules`] gives the project's.
+fn package_rules(world: &World, path: &str, package: &EcoString) -> Vec<SheetRule> {
+    let Some(source) = world.source(path) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    collect_rules(
+        &LinkedNode::new(source.root()),
+        path,
+        &mut Vec::new(),
+        &mut out,
+    );
+    for rule in &mut out {
+        rule.package = Some(package.clone());
+    }
+    out
+}
+
+/// The page masters, slide masters and slide layouts of the stylesheets of
+/// the project and of the packages it uses, with the rules that style each,
+/// the packages' first ([`SheetRule::package`]). A package's slide master
+/// or layout that the project defines again is not listed (D-2047-1).
+/// Rules inside overlays are listed too, with their scopes.
 pub fn masters(world: &World) -> Masters {
     let mut out = Masters::default();
-    for sheet in stylesheets(world) {
-        let Ok(rules) = rules(world, &sheet) else {
-            continue;
+    let own: Vec<SheetRule> = stylesheets(world)
+        .iter()
+        .filter_map(|sheet| rules(world, sheet).ok())
+        .flatten()
+        .collect();
+    let replaced = |rule: &SheetRule| {
+        let (kind, name) = match &rule.kind {
+            RuleKind::Style => return false,
+            RuleKind::Placeholder { master } => (&RuleKind::SlideMaster, master),
+            kind => (kind, &rule.selector),
         };
+        own.iter()
+            .any(|r| r.scopes.is_empty() && r.kind == *kind && r.selector == *name)
+    };
+    let mut sheets: Vec<Vec<SheetRule>> = package_sheets(world)
+        .iter()
+        .map(|(path, package)| {
+            let mut rules = package_rules(world, path, package);
+            rules.retain(|rule| !replaced(rule));
+            rules
+        })
+        .collect();
+    sheets.push(own.clone());
+    for rules in sheets {
         for rule in rules {
             match &rule.kind {
                 RuleKind::Style => {
@@ -1765,24 +1850,17 @@ pub fn set_master_property(
     let default_sheet = || -> Result<EcoString, StyleEditError> {
         match sheet {
             Some(path) => Ok(path.into()),
-            None => world
-                .manifest()
-                .project
-                .styles
-                .first()
-                .map(|s| s.v.as_str().into())
+            None => own_styles(world.manifest(), &world.manifest().project.styles)
+                .next()
+                .map(|s| s.as_str().into())
                 .ok_or_else(|| StyleEditError::NoSheet("".into())),
         }
     };
     // The masters of the project's own stylesheets, outside any overlay:
     // a variant's overlay sheet, which only that variant reads, and the
     // overrides sheet are not edited here.
-    let own: Vec<EcoString> = world
-        .manifest()
-        .project
-        .styles
-        .iter()
-        .map(|s| s.v.as_str().into())
+    let own: Vec<EcoString> = own_styles(world.manifest(), &world.manifest().project.styles)
+        .map(|s| s.as_str().into())
         .collect();
     let all: Vec<SheetRule> = own
         .iter()
@@ -1823,7 +1901,10 @@ pub fn set_master_property(
                 .iter()
                 .rev()
                 .find(|r| r.kind == RuleKind::SlideLayout && r.selector == *name)
-                .ok_or_else(|| StyleEditError::NoMaster(name.clone()))?;
+                .ok_or_else(|| {
+                    in_package(world, &RuleKind::SlideLayout, name)
+                        .unwrap_or_else(|| StyleEditError::NoMaster(name.clone()))
+                })?;
             let at = RuleRef::At {
                 path: rule.path.clone(),
                 start: rule.range.start,
@@ -1882,8 +1963,12 @@ pub fn set_master_property(
                     (master.path.clone(), text)
                 }
                 (Some(_), None) => unreachable!("the master's own rule is found above"),
-                // A new slide master at the end of the sheet.
+                // A new slide master at the end of the sheet, unless it
+                // would replace a package's.
                 (None, placeholder) => {
+                    if let Some(error) = in_package(world, &RuleKind::SlideMaster, name) {
+                        return Err(error);
+                    }
                     let path = default_sheet()?;
                     let text = sheet_source(world, &path)?.text().to_owned();
                     let body = match placeholder {
@@ -1908,6 +1993,17 @@ pub fn set_master_property(
             })
         }
     }
+}
+
+/// Why a slide master or layout that no sheet of the project defines
+/// cannot be edited, where a package does.
+fn in_package(world: &World, kind: &RuleKind, name: &EcoString) -> Option<StyleEditError> {
+    package_sheets(world).iter().find_map(|(path, package)| {
+        package_rules(world, path, package)
+            .iter()
+            .any(|r| r.kind == *kind && r.selector == *name)
+            .then(|| StyleEditError::PackageMaster(name.clone(), package.clone()))
+    })
 }
 
 /// A name as a stylesheet string: `"School"`.

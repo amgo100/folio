@@ -964,6 +964,9 @@ pub(super) struct TokenDef {
     /// The origin of the stylesheet or block it is in: a definition from a
     /// higher origin wins over one from a lower origin (SPEC §5.1).
     pub(super) origin: Origin,
+    /// The namespace of the component whose stylesheet it is in: the
+    /// names its value writes resolve there.
+    pub(super) component: Option<Name>,
 }
 
 /// The tokens that the rules an element matches set for its subtree, by
@@ -979,18 +982,22 @@ type Reach = std::sync::Arc<std::collections::BTreeSet<EcoString>>;
 
 /// The tokens of a build, evaluated when first used.
 pub(super) struct Tokens {
-    /// The definition of each name that wins in the build's own
-    /// stylesheets: from the highest origin, and the last there.
-    defs: HashMap<EcoString, TokenDef>,
-    /// The definitions in each component's default sheet, by the sheet's
-    /// path and the name, the last of each: what that sheet's `$name`
-    /// means unless the project defines the name (SPEC §5.1, D-385-1).
-    own: HashMap<(ProjectPath, EcoString), TokenDef>,
+    /// Every definition, by origin and then in source order, so that the
+    /// later of two is the one that wins.
+    table: Vec<(EcoString, TokenDef)>,
+    /// The definition of each name that wins in the build, in the table.
+    defs: HashMap<EcoString, usize>,
+    /// The same among the definitions in no component's stylesheet.
+    project: HashMap<EcoString, usize>,
+    /// The same among those and the definitions in one component's
+    /// stylesheets, for each name the component defines, by its namespace
+    /// and the name (SPEC §5.1, D-385-1).
+    own: HashMap<(Name, EcoString), usize>,
     /// The values of the definitions used, by their stylesheet and name.
     values: RefCell<HashMap<(ProjectPath, EcoString), Option<Declared>>>,
-    /// The namespaces of the components in use, read when a token is
-    /// first used: which stylesheets are components' sheets.
-    components: std::cell::OnceCell<std::collections::HashSet<Name>>,
+    /// The namespace of the component whose sheet each stylesheet is, if
+    /// it is one, found when first asked.
+    components: RefCell<HashMap<ProjectPath, Option<Name>>>,
     /// The definitions being evaluated, by stylesheet and name, to find
     /// cycles.
     active: RefCell<Vec<(ProjectPath, EcoString)>>,
@@ -1008,19 +1015,29 @@ impl Tokens {
     /// of a name, the one from the highest origin wins, and among those
     /// the last (SPEC §5.1).
     pub(super) fn new(defs: impl IntoIterator<Item = (EcoString, TokenDef)>) -> Self {
-        let mut defs: Vec<_> = defs.into_iter().collect();
+        let mut table: Vec<_> = defs.into_iter().collect();
         // A stable sort keeps source order within an origin, so a later
-        // definition replaces an earlier one as the map is built.
-        defs.sort_by_key(|(_, def)| def.origin);
-        let own = defs
-            .iter()
-            .filter(|(_, def)| def.origin == Origin::ComponentDefault)
-            .map(|(name, def)| ((def.file.clone(), name.clone()), def.clone()))
-            .collect();
+        // definition replaces an earlier one as the maps are built.
+        table.sort_by_key(|(_, def)| def.origin);
+        let mut defs = HashMap::new();
+        let mut project = HashMap::new();
+        let mut own = HashMap::new();
+        for (i, (name, def)) in table.iter().enumerate() {
+            defs.insert(name.clone(), i);
+            match &def.component {
+                Some(component) => own.insert((component.clone(), name.clone()), i),
+                None => project.insert(name.clone(), i),
+            };
+        }
+        for ((_, name), i) in &mut own {
+            *i = (*i).max(project.get(name).copied().unwrap_or(0));
+        }
         let mut this = Self {
-            defs: defs.into_iter().collect(),
+            table,
+            defs,
+            project,
             own,
-            components: std::cell::OnceCell::new(),
+            components: RefCell::default(),
             values: RefCell::default(),
             active: RefCell::default(),
             cyclic: Vec::new(),
@@ -1053,11 +1070,11 @@ impl Tokens {
         // Every definition that a stylesheet can see: the build's, and
         // each component's own.
         let mut nodes: HashMap<Key, &TokenDef> = HashMap::new();
-        for (name, def) in self
-            .defs
-            .iter()
-            .chain(self.own.iter().map(|((_, n), d)| (n, d)))
+        for &i in (self.defs.values())
+            .chain(self.project.values())
+            .chain(self.own.values())
         {
+            let (name, def) = &self.table[i];
             nodes.insert((def.file.clone(), name.clone()), def);
         }
         let uses: HashMap<&Key, Vec<Key>> = nodes
@@ -1070,7 +1087,7 @@ impl Tokens {
                         names(value.to_untyped(), &mut written);
                     }
                 }
-                let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
+                let scope = def.component.as_ref();
                 let targets = written
                     .iter()
                     .filter_map(|n| {
@@ -1114,8 +1131,9 @@ impl Tokens {
 
     /// The stylesheet of the definition a name stands for in `cx`'s file.
     pub(super) fn definition(&self, cx: &Values<'_>, name: &str) -> Option<ProjectPath> {
-        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
-        self.resolve(scope, name).map(|def| def.file.clone())
+        let scope = self.component_of(cx, &cx.file);
+        self.resolve(scope.as_ref(), name)
+            .map(|def| def.file.clone())
     }
 
     /// The token names a value written in `file` uses, directly or through
@@ -1128,10 +1146,10 @@ impl Tokens {
         file: &ProjectPath,
     ) -> std::collections::BTreeSet<EcoString> {
         let mut out = std::collections::BTreeSet::new();
-        let scope = self.is_component_sheet(cx, file).then_some(file);
+        let scope = self.component_of(cx, file);
         for name in token_names(node) {
-            if let Some(def) = self.resolve(scope, &name) {
-                out.extend(self.reach(cx, def, &name).iter().cloned());
+            if let Some(def) = self.resolve(scope.as_ref(), &name) {
+                out.extend(self.reach(def, &name).iter().cloned());
             }
             out.insert(name);
         }
@@ -1142,7 +1160,6 @@ impl Tokens {
     /// it uses (its own among them where it is in a cycle).
     fn reach(
         &self,
-        cx: &Values<'_>,
         def: &TokenDef,
         name: &str,
     ) -> std::sync::Arc<std::collections::BTreeSet<EcoString>> {
@@ -1157,8 +1174,7 @@ impl Tokens {
             if !seen.insert(key) {
                 continue;
             }
-            let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
-            let scope = scope.filter(|file| self.is_component_sheet(cx, file));
+            let scope = def.component.as_ref();
             for value in def
                 .node
                 .cast::<ast::TokenDecl<'_>>()
@@ -1182,10 +1198,10 @@ impl Tokens {
     /// whether or not a rule uses it (SPEC §5.1, #591).
     pub(super) fn report_cycles(&self, db: &dyn Db) {
         for (file, name) in &self.cyclic {
-            let def = self
-                .resolve(Some(file), name)
-                .filter(|def| def.file == *file)
-                .unwrap_or(&self.defs[name]);
+            let last = (self.table.iter()).rfind(|(n, def)| n == name && def.file == *file);
+            let Some((_, def)) = last else {
+                continue;
+            };
             diag::report(
                 db,
                 EvalError::new(
@@ -1207,7 +1223,8 @@ impl Tokens {
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
         // A token a rule sets for the element's subtree (D-1636-1), where
         // the name here stands for the definition it sets.
-        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
+        let scope = self.component_of(cx, &cx.file);
+        let scope = scope.as_ref();
         let def = self.resolve(scope, name);
         if let Some((file, value)) = cx.scope.as_ref().and_then(|scope| scope.get(name))
             && def.is_some_and(|def| def.file == *file)
@@ -1236,7 +1253,7 @@ impl Tokens {
         // evaluated again there, quietly: its errors are the definition's,
         // reported where it is evaluated for the whole build.
         let scoped = cx.scope.as_ref().filter(|scope| {
-            let reach = self.reach(cx, def, name);
+            let reach = self.reach(def, name);
             scope.keys().any(|set| reach.contains(set))
         });
         if let Some(scope) = scoped {
@@ -1300,43 +1317,36 @@ impl Tokens {
         value.ok_or(Fail::Reported)
     }
 
-    /// Whether a stylesheet is the default sheet, or holds the templates,
-    /// of a component in use: the cascade gives each the path
-    /// `folio-component-<namespace>.fsty`, which no other stylesheet the
-    /// build reads has unless a project names one so for a namespace in
-    /// use.
-    fn is_component_sheet(&self, cx: &Values<'_>, file: &ProjectPath) -> bool {
-        let Some(namespace) = file
-            .as_str()
-            .strip_prefix("folio-component-")
-            .and_then(|rest| rest.strip_suffix(".fsty"))
-            .and_then(Name::new)
-        else {
-            return false;
-        };
+    /// The namespace of the component whose stylesheet, or templates, are
+    /// at `file` ([`ComponentHost::sheet_component`]
+    /// (crate::component::ComponentHost::sheet_component)).
+    fn component_of(&self, cx: &Values<'_>, file: &ProjectPath) -> Option<Name> {
+        if let Some(found) = self.components.borrow().get(file) {
+            return found.clone();
+        }
+        let found = crate::db::component_host(cx.db, cx.project)
+            .as_ref()
+            .and_then(|host| host.sheet_component(file));
         self.components
-            .get_or_init(|| {
-                crate::db::component_host(cx.db, cx.project)
-                    .as_ref()
-                    .map(|host| host.components().map(|c| c.manifest.namespace()).collect())
-                    .unwrap_or_default()
-            })
-            .contains(&namespace)
+            .borrow_mut()
+            .insert(file.clone(), found.clone());
+        found
     }
 
-    /// The definition that `$name` means in a stylesheet: in the default
-    /// sheet `component` of a component, the project's definition if it
-    /// has one (a project re-themes a component), else the component's
-    /// own, as another component's definition of the same name never
-    /// reaches it (SPEC §5.1, D-385-1); elsewhere (`None`), the build's.
-    fn resolve(&self, component: Option<&ProjectPath>, name: &str) -> Option<&TokenDef> {
-        let def = self.defs.get(name)?;
-        match component {
-            Some(file) if def.origin == Origin::ComponentDefault => {
-                self.own.get(&(file.clone(), EcoString::from(name)))
-            }
-            _ => Some(def),
-        }
+    /// The definition that `$name` means in a stylesheet: in a sheet of
+    /// the component with the namespace `component`, the project's
+    /// definition if it has one (a project re-themes a component), else the
+    /// component's own, as another component's definition of the same name
+    /// never reaches it (SPEC §5.1, D-385-1); elsewhere (`None`), the
+    /// build's.
+    fn resolve(&self, component: Option<&Name>, name: &str) -> Option<&TokenDef> {
+        let i = match component {
+            Some(namespace) => (self.own)
+                .get(&(namespace.clone(), EcoString::from(name)))
+                .or_else(|| self.project.get(name)),
+            None => self.defs.get(name),
+        }?;
+        Some(&self.table[*i].1)
     }
 }
 
