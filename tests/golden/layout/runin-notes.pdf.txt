@@ -39,16 +39,16 @@ page 1 419.53 × 595.28, 19 line(s)
               text (0.00, 54.03) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "heavier the body, the harder it is to change how it moves."
           box (0.00, 101.58) 249.45 × 57.38 main.fol:18:1 baselines 13.61..54.03
             box (0.00, 0.00) 249.45 × 57.38 main.fol:20:1 baselines 13.61..54.03
-              box (0.00, 3.25) 158.70 × 13.71 main.fol:18:1
-                text (0.00, 10.36) SourceSerif4-Bold 10.00 w 115.61 25 glyph(s) fill #a4562aff "1.1.2\u{a0}Equilibrium, where "
-                box (115.61, 2.86) 33.33 × 10.00 main.fol:18:24
+              box (0.00, 3.25) 159.41 × 13.71 main.fol:18:1
+                text (0.00, 10.36) SourceSerif4-Bold 10.00 w 115.12 25 glyph(s) fill #a4562aff "1.1.2\u{a0}Equilibrium, where "
+                box (115.12, 2.86) 33.93 × 10.00 main.fol:18:24
                   text (0.00, 7.50) NewCMMath-Regular 10.00 w 10.56 1 glyph(s) fill #a4562aff "∑"
-                  text (12.23, 7.50) NewCMMath-Regular 10.00 w 7.77 1 glyph(s) fill #a4562aff "𝐹"
-                  text (22.77, 7.50) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) fill #a4562aff "="
-                box (148.94, 3.70) 5.00 × 6.88 main.fol:18:24
-                  text (0.00, 6.66) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) fill #a4562aff "0"
-                text (153.94, 10.36) SourceSerif4-Bold 10.00 w 4.76 2 glyph(s) fill #a4562aff ". "
-              text (158.70, 13.61) SourceSerif4-Regular 10.00 w 90.75 20 glyph(s) "The forces on a body"
+                  text (12.23, 7.50) NewCMMath-Regular 10.00 w 8.37 1 glyph(s) fill #a4562aff "𝐹"
+                  text (23.37, 7.50) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) fill #a4562aff "="
+                box (149.06, 3.81) 5.75 × 6.66 main.fol:18:24
+                  text (0.00, 6.55) NewCMMath-Regular 10.00 w 5.75 1 glyph(s) fill #a4562aff "0"
+                text (154.81, 10.36) SourceSerif4-Bold 10.00 w 4.60 2 glyph(s) fill #a4562aff ". "
+              text (159.41, 13.61) SourceSerif4-Regular 10.00 w 90.04 20 glyph(s) "The forces on a body"
               text (0.00, 33.82) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "in equilibrium add up to zero. It may be at rest or moving"
               text (0.00, 54.03) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "at a constant velocity, so equilibrium does not mean rest."
   box (303.31, 45.35) 79.37 × 498.90

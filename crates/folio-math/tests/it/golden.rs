@@ -111,6 +111,7 @@ fn every_font_sets_the_corpus() {
             number: folio_math::NumberFormat::POINT,
             display_style: false,
             limits_beside: false,
+            bold: false,
         };
         let (dump, page) = lay_out(&options);
         let dir = manifest().join("tests/golden");
@@ -159,6 +160,7 @@ fn mathml_tokens_are_in_drawing_order() {
             number: folio_math::NumberFormat::POINT,
             display_style: false,
             limits_beside: false,
+            bold: false,
         };
         for src in DISPLAYS.iter().chain([&ALIGNED]).chain(ORDERED) {
             let formula = formula(src);

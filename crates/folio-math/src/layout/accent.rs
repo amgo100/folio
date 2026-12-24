@@ -78,6 +78,7 @@ pub(crate) fn layout_accent(
         features,
         stretch,
     ) else {
+        ctx.missing(&text, span);
         out.push(base);
         return;
     };

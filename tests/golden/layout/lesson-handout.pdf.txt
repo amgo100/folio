@@ -93,9 +93,9 @@ page 4 595.28 × 841.89, 2 line(s)
                           text (0.00, 15.06) SourceSans3-Bold 15.06 w 173.45 23 glyph(s) fill #1f5fa8ff "Two independent motions"
                         box (0.00, 30.76) 433.70 × 20.29 main.fol:83:4 baselines 13.66..13.66
                           text (0.00, 13.66) SourceSerif4-Bold 10.04 w 257.40 56 glyph(s) "Treat each direction on its own, then join them through "
-                          box (257.40, 7.38) 3.62 × 6.40 main.fol:83:85
-                            text (0.00, 6.28) NewCMMath-Regular 10.04 w 3.62 1 glyph(s) "𝑡"
-                          text (261.02, 13.66) SourceSerif4-Bold 10.04 w 3.01 1 glyph(s) "."
+                          box (257.40, 7.21) 4.17 × 6.54 main.fol:83:85
+                            text (0.00, 6.46) NewCMMath-Regular 10.04 w 4.17 1 glyph(s) "𝑡"
+                          text (261.57, 13.66) SourceSerif4-Bold 10.04 w 3.01 1 glyph(s) "."
                         box (0.00, 56.07) 433.70 × 61.62 main.fol:85:3 baselines 13.66..58.26
                           box (15.06, 0.00) 418.64 × 20.29 main.fol:85:3 baselines 13.66..13.66
                             box (15.06, 0.00) 403.58 × 20.29 main.fol:85:5 baselines 13.66..13.66
