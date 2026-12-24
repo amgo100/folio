@@ -136,6 +136,10 @@ fn larger_text_and_tall_formulas_make_their_line_taller() {
     // 0.1 more each side of the larger text's own line.
     let up = 1.1 * FONT.0 / (FONT.0 + FONT.1);
     near(apart(style, larger, "One", "Two"), 22.0 + 20.0 * up);
+    // Lines further apart than the font is tall too.
+    let loose = "doc { line-height: 1.6; }\n.big { font-size: 40pt; }\n";
+    let both = "#styled(class: \"big\")[One]\\\n#styled(class: \"big\")[Two]\\\nThree\n";
+    near(apart(loose, both, "One", "Two"), 64.0);
     // A letter fits in the line; a fraction does not, and keeps clear.
     near(
         apart(style, "One\\\nTwo $x$\\\nThree\n", "One", "Two"),
@@ -207,6 +211,18 @@ fn answers_over_rules_keep_their_place() {
     );
     near(plain, 48.0);
     near(tight, plain);
+}
+
+/// A larger word on one line does not move the lines after it further down.
+#[test]
+fn a_larger_word_over_rules_takes_its_own_line_s_room() {
+    let style = "doc { font-size: 10pt; }\n.big { font-size: 30pt; }\n\
+                 card { rule-lines: 6; rule-spacing: 24pt; rule-stroke: 0.5pt solid black; \
+                 display: overlay; }\n";
+    let text = "#card[One #styled(class: \"big\")[big]\\\nTwo\\\nThree]\n";
+    near(apart(style, text, "Two", "Three"), 24.0);
+    let tight = format!("{style}card {{ line-height: 1.1; }}\n");
+    near(apart(&tight, text, "Two", "Three"), 24.0);
 }
 
 #[test]

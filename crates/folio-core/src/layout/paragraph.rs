@@ -110,8 +110,10 @@ impl LineStrut {
             if m.size > style.font_size {
                 // Larger text takes a line as much taller.
                 let scale = m.size.to_pt() / style.font_size.to_pt();
-                ascent = ascent.max(self.ascent * scale + m.shift);
-                descent = descent.max(self.descent * scale - m.shift);
+                // What its lines have of leading beyond the paragraph's.
+                let more = style.leading * ((scale - 1.0) / 2.0);
+                ascent = ascent.max(self.ascent * scale + more + m.shift);
+                descent = descent.max(self.descent * scale + more - m.shift);
             } else if m.shift != Abs::zero() {
                 // Raised and lowered text counts by its capitals, so that
                 // a note's marker does not move the lines apart.

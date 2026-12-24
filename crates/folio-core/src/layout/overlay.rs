@@ -20,7 +20,7 @@ use folio_component::Abs;
 
 use super::flow::{Fx, Leaf, leaf_height};
 use super::master::{BaselineGrid, BlockBox, GridAlign, GridSnap};
-use super::paragraph::{ParagraphLayout, SegmentMetrics};
+use super::paragraph::{ParagraphLayout, ParagraphStyle, SegmentMetrics};
 
 /// How much of a step rounding may take.
 const FUZZ: f64 = 1e-6;
@@ -36,6 +36,9 @@ pub(super) struct OnGrid {
     grid: BaselineGrid,
     /// The font its lines stand by.
     strut: Strut,
+    /// How far that font reaches where `line-height` sets the lines'
+    /// distance: they stand on the grid as if they reached as far.
+    font: Option<(Abs, Abs)>,
     /// How thick the lines of the grid are drawn, above their place.
     thickness: Abs,
     /// Whether the regions of a layout container put its lines on the grid,
@@ -108,19 +111,19 @@ impl OnGrid {
             Abs::zero()
         };
         let mut layout = layout.clone();
-        // Lines that `line-height` sets closer than the font's height stand
-        // on the grid as others do.
-        let mut lower = Abs::zero();
-        for line in layout.lines.make_mut() {
-            let above = (strut.ascent - line.ascent).max(Abs::zero());
-            let below = (strut.descent - line.descent).max(Abs::zero());
-            line.ascent += above;
-            line.descent += below;
-            lower += above;
-            line.baseline += lower;
-            lower += below;
+        if let Some((ascent, descent)) = self.font {
+            let mut lower = Abs::zero();
+            for line in layout.lines.make_mut() {
+                let above = (ascent - line.ascent).max(Abs::zero());
+                let below = (descent - line.descent).max(Abs::zero());
+                line.ascent += above;
+                line.descent += below;
+                lower += above;
+                line.baseline += lower;
+                lower += below;
+            }
+            layout.height += lower;
         }
-        layout.height += lower;
         if self.regions {
             let mut above = Abs::zero();
             for line in layout.lines.make_mut() {
@@ -382,6 +385,21 @@ impl Overlay {
         snap: GridSnap,
         top: Abs,
         segments: &[SegmentMetrics],
+        style: &ParagraphStyle,
+    ) -> Option<OnGrid> {
+        let on = self.on(snap, top, segments, style.font_size)?;
+        Some(OnGrid {
+            font: style.strut.map(|s| s.font),
+            ..on
+        })
+    }
+
+    /// The same for text of `size` whose lines have no `line-height`.
+    fn on(
+        &self,
+        snap: GridSnap,
+        top: Abs,
+        segments: &[SegmentMetrics],
         size: Abs,
     ) -> Option<OnGrid> {
         let grid = match snap {
@@ -401,6 +419,7 @@ impl Overlay {
                 ..grid
             },
             strut: Strut::of(segments, size),
+            font: None,
             thickness,
             regions: false,
         })
@@ -412,9 +431,9 @@ impl Overlay {
         &self,
         snap: GridSnap,
         segments: &[SegmentMetrics],
-        size: Abs,
+        style: &ParagraphStyle,
     ) -> Option<OnGrid> {
-        let on = self.paragraph(snap, Abs::zero(), segments, size)?;
+        let on = self.paragraph(snap, Abs::zero(), segments, style)?;
         Some(OnGrid {
             regions: true,
             ..on
@@ -462,7 +481,7 @@ impl Overlay {
         segments: &[SegmentMetrics],
         size: Abs,
     ) -> SetOver {
-        let on = self.paragraph(snap, top, segments, size);
+        let on = self.on(snap, top, segments, size);
         SetOver {
             grid: on.map(|on| {
                 let descent = on.strut.descent + on.strut.size * CLEARANCE + on.thickness;
