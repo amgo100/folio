@@ -277,7 +277,7 @@ impl Properties {
     }
 
     /// A built-in property by its name, through the table every registry
-    /// shares ([`super::builtin::builtin`]): the Office writers ask for
+    /// shares (`style::builtin`): the Office writers ask for
     /// properties by name for every block and paragraph, as layout does.
     /// Panics if there is none: for names the code knows.
     pub fn builtin(&self, name: &str) -> PropId {
