@@ -11,7 +11,7 @@ use std::any::Any;
 use std::path::Path;
 use std::sync::Arc;
 
-use folio::caret::{CaretPages, CaretRequest};
+use folio::caret::{Bodies, CaretPages, CaretRequest};
 use folio::edit::Editor;
 use folio::float_drag::Frame;
 use folio::handles::Handles;
@@ -73,7 +73,8 @@ pub fn editor_pages(world: &World, variant: Option<&Name>) -> Box<dyn Any> {
     let frames: Vec<Frame> = pages.pages.iter().map(|p| Frame::of(&p.master)).collect();
     let kept: Arc<Vec<Fragment>> =
         Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect());
-    let carets = CaretPages::new(Arc::clone(&kept), Arc::clone(&index), fonts);
+    let bodies = Bodies::new(world, target, variant, None, false).expect("not cancelled");
+    let carets = CaretPages::new(Arc::clone(&kept), Arc::clone(&index), fonts, bodies);
     let middle = fragments.len() / 2;
     let caret = carets.answer(&CaretRequest {
         pages: vec![middle, middle + 1],

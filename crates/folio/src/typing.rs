@@ -93,6 +93,8 @@ struct Base {
     flow_ends: Vec<Option<Abs>>,
     props: Arc<Properties>,
     fonts: Fonts,
+    /// The build's empty bodies, for the caret maps of its pages.
+    bodies: crate::caret::Bodies,
     /// The page that shows each paragraph whole ([`typing::placed`]).
     placed: HashMap<usize, usize>,
     /// The paragraphs the fast path may set again
@@ -139,7 +141,9 @@ impl Base {
             self.edited.insert(index, (paragraph, layout));
         }
         // Only the page shown names them ([`set`](Typist::set) checks).
-        for (old, new) in refs(renumbered) {
+        let renumbered = refs(renumbered);
+        self.bodies.renumber(&renumbered);
+        for (old, new) in renumbered {
             if let Some(on) = self.named.remove(&old) {
                 self.named.entry(new).or_default().extend(on);
             }
@@ -301,10 +305,11 @@ impl Typist {
             return None;
         }
         let files = Edited { world, parsed };
-        Some(crate::caret::CaretMap::with_fonts(
+        Some(crate::caret::CaretMap::with_bodies(
             &files,
             &[&page.fragment],
             &base.fonts,
+            &base.bodies,
         ))
     }
 
@@ -329,6 +334,7 @@ impl Typist {
             return Ok(false);
         };
         let fonts = crate::fonts(world)?;
+        let bodies = crate::caret::Bodies::new(world, self.target, variant, None, false)?;
         let (props, listed) = crate::stage(world, || {
             let db = world.db();
             let build =
@@ -376,6 +382,7 @@ impl Typist {
             named: named(pages.pages.iter().map(|page| &page.fragment)),
             props,
             fonts,
+            bodies,
             placed,
             editable,
             spans,

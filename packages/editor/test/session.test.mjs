@@ -253,6 +253,30 @@ test("clicks and drags select by the caret map", async () => {
   assert.equal(view.caret.y, 24);
 });
 
+test("a click in the space of content left out takes the caret away", async () => {
+  const core = toyCore({ "main.fol": "abcdef\nghij\n" });
+  const layout = core.layout;
+  core.layout = () => {
+    const laid = layout();
+    return { ...laid, caret: { ...laid.caret, spaces: [{ page: 0, box: [10, 60, 200, 90] }] } };
+  };
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.click(0, 10 + 6 * 2, 15);
+  // Not where a selection is drawn into it.
+  await session.click(0, 50, 70, true);
+  assert.equal(session.focus.offset, 2);
+  await session.click(0, 50, 70);
+  assert.equal(session.focus, null);
+  assert.equal(session.view().caret, null);
+  await session.insertText("x");
+  assert.equal(core.files.get("main.fol"), "abcdef\nghij\n");
+  // Below it, the nearest line as before.
+  await session.click(0, 10, 95);
+  assert.equal(session.focus.offset, 7);
+});
+
 test("a composition cancelled after an autosave split it leaves nothing", async () => {
   const { core, session, text } = await opened("ab\n");
   await session.move("right");

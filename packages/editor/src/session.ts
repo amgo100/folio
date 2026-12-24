@@ -579,6 +579,7 @@ export class EditorSession {
       lines: data.lines.map((l) => ({ ...l, page: index })),
       stops: data.stops.map((s) => ({ ...s, page: index })),
       cells: (data.cells ?? []).map((c) => ({ ...c, page: index })),
+      spaces: (data.spaces ?? []).map((c) => ({ ...c, page: index })),
     };
     this.map = new CaretMap(moveCaret(this.map, (path, at) => this.through(path, at, seq))).with(page);
     this.mapSeq = this.edits.length + this.editsDropped;
@@ -720,7 +721,12 @@ export class EditorSession {
     }).then(() => undefined);
   }
 
-  /** Places the caret at the stop nearest a point of a page, in points; extends with `extend`. */
+  /**
+   * Places the caret at the stop nearest a point of a page, in points;
+   * extends with `extend`. In the space of content the variant leaves out
+   * (a paper's answer space) there is no text to stand in: the caret goes,
+   * so that what is typed next is not written into the text beside it.
+   */
   click(page: number, x: number, y: number, extend = false): Promise<void> {
     // The point is on the pages shown now: it is hit there, and the stop's
     // offset moved through the edits made after, not hit on pages laid out
@@ -741,6 +747,15 @@ export class EditorSession {
       } else if (same()) map = this.map;
       const stop = map.hit(page, x, y);
       const path = stop === null ? null : map.path(stop);
+      if (stop === null && !extend && map.inSpace(page, x, y)) {
+        this.focus = null;
+        this.anchor = null;
+        this.hint = null;
+        this.goalX = null;
+        this.typing = null;
+        this.emit({ kind: "selection" });
+        return;
+      }
       if (stop === null || path === null) return;
       const offset = this.current(map, since, stop);
       await this.ensureOpen(path);
