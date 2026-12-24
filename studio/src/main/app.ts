@@ -37,7 +37,7 @@ export interface StudioOptions {
 export type Command = "new-project" | "settings" | "insert-image" | "import-data" | "insert-reference" | "insert-table" | "set-label" | "document-properties" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export" | "export-all" | "palette" | "toggle-navigator" | "toggle-panels" | "toggle-dock" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
   | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
-  | "cells-merge" | "cell-split" | "define-value" | "define-function";
+  | "cells-merge" | "cell-split" | "define-value" | "define-function" | "about";
 
 /**
  * Finds the addon: `FOLIO_NODE_ADDON`, else the prebuilt `@folio/node`
@@ -71,6 +71,17 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   }
 }
 
+/**
+ * What a report of a problem names (#2029): Folio's version and the commit
+ * it was built from, the system and Electron. The compiler's version is
+ * Studio's own, as both are built from one commit.
+ */
+export function aboutText(built: { compiler: string; commit: string | null } | null, system: string, electron: string | undefined): string {
+  const folio = built ? `Folio ${built.compiler}${built.commit ? ` (${built.commit.slice(0, 12)})` : " (built without its commit)"}`
+    : "Folio's compiler did not start";
+  return `${folio}\nSystem: ${system}\nElectron: ${electron ?? "unknown"}`;
+}
+
 /** The running app: one core process, one project, its windows. */
 export class Studio {
   core: UtilityProcess | null = null;
@@ -89,6 +100,8 @@ export class Studio {
   problem: string | null = null;
   /** The project templates, as the core gave them when it was ready (#160). */
   templates: Template[] = [];
+  /** The compiler in the addon and the commit it was built from, as the core gave them. */
+  private built: { compiler: string; commit: string | null } | null = null;
   /** The first-party components a new project can declare, as the core gave them (D-1602-1). */
   components: DeclarableComponent[] = [];
   /** The template files asked of the core, by id, each waiting for its answer. */
@@ -187,6 +200,10 @@ export class Studio {
     ipcMain.handle("studio:templates", async () => {
       await this.ready.catch(() => {});
       return this.templates.map(({ name, what, declares }) => ({ name, what, declares: declares ?? [] }));
+    });
+    ipcMain.handle("studio:about", async () => {
+      await this.ready.catch(() => {});
+      return aboutText(this.built, `${process.platform} ${process.getSystemVersion()} ${process.arch}`, process.versions.electron);
     });
     ipcMain.handle("studio:components", async () => {
       await this.ready.catch(() => {});
@@ -544,6 +561,7 @@ export class Studio {
     this.ready = new Promise((done, fail) => {
       core.on("message", (message: CoreMessage) => {
         if (message.type === "ready") {
+          this.built = { compiler: message.compiler, commit: message.commit };
           this.templates = message.templates;
           this.components = message.components ?? [];
           done();
@@ -787,6 +805,7 @@ export class Studio {
         ],
       },
       { role: "windowMenu" },
+      { label: "&Help", submenu: [{ label: "&About Folio Studio…", click: () => this.command("about") }] },
     ];
     return Menu.buildFromTemplate(template);
   }

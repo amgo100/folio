@@ -205,9 +205,10 @@ fn components_are_listed() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
-        text.contains(
-            "exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx, live; strict\n"
-        ),
+        text.contains(&format!(
+            "exam {}: first-party; interface 1; namespace exam; targets pdf, docx, pptx, live; strict\n",
+            folio::VERSION
+        )),
         "{text}"
     );
     assert!(

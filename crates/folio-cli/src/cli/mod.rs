@@ -38,7 +38,7 @@ const USAGE: u8 = 2;
 /// Folio compiles one semantic source into PDF, DOCX, PPTX and live
 /// presentations.
 #[derive(Debug, Parser)]
-#[command(name = "folio", version = folio::VERSION)]
+#[command(name = "folio", version = folio::version_with_commit())]
 struct Cli {
     #[command(subcommand)]
     command: Command,

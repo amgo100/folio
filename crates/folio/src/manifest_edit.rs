@@ -212,6 +212,9 @@ pub enum Change {
         /// Whether they do.
         on: bool,
     },
+    /// Pins the running compiler in place of an older pre-release
+    /// ([`crate::pin`]).
+    PinCompiler,
 }
 
 impl Change {
@@ -230,6 +233,7 @@ impl Change {
             Self::RemoveGroup { .. } => "Remove Numbering Group",
             Self::SetOutput { .. } => "Set Output Path",
             Self::SetEmbedFonts { .. } => "Embed Fonts",
+            Self::PinCompiler => "Pin This Compiler",
         }
     }
 }
@@ -292,6 +296,17 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
         })
         .collect();
     match change {
+        Change::PinCompiler => {
+            let project = table(root, "project", false)?;
+            let pinned = project
+                .get("compiler")
+                .and_then(Item::as_str)
+                .and_then(|text| semver::Version::parse(text).ok());
+            if !pinned.is_some_and(|pinned| crate::pin::can_move(&pinned)) {
+                return Err("only the pin of an older pre-release is moved".into());
+            }
+            set(project, "compiler", value(crate::VERSION));
+        }
         Change::SetLang { lang } => {
             table(root, "project", false)?["lang"] = value(lang.as_str());
         }
@@ -603,6 +618,23 @@ mod tests {
         };
         assert_eq!(change(&given, gone.clone()), ACCEPTANCE);
         assert!(edit(ACCEPTANCE, &gone).is_err());
+    }
+
+    #[test]
+    fn moves_the_pin_of_an_older_pre_release_only() {
+        let pinned = |version: &str| {
+            ACCEPTANCE.replace(
+                &format!("\"{}\"", crate::VERSION),
+                &format!("\"{version}\" # ours"),
+            )
+        };
+        assert_eq!(
+            change(&pinned("0.0.0"), Change::PinCompiler),
+            pinned(crate::VERSION)
+        );
+        for kept in ["99.0.0-alpha.1", "99.0.0", crate::VERSION] {
+            assert!(edit(&pinned(kept), &Change::PinCompiler).is_err(), "{kept}");
+        }
     }
 
     #[test]

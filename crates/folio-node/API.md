@@ -24,6 +24,14 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.55
+
+Pins of pre-releases (SPEC §2.4, D-2029-1). `Project.pin()` gives
+`movable`, true where the project pins an older pre-release, and
+`Project.editSettings` takes `{ op: "pinCompiler" }`, which moves that pin
+to the addon's compiler and leaves any other. The `compiler-pin` warning
+of such a build has a fix that does the same. Breaks nothing.
+
 ## 0.2.54
 
 Adds a drawing's own centre and baseline (SPEC §7.1, §9.6, #965).

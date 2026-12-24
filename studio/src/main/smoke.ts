@@ -149,7 +149,7 @@ async function run(): Promise<void> {
     "[typeof require, typeof process, typeof module, typeof Buffer, typeof global]");
   check(globals.every((g) => g === "undefined"), `no Node globals in the page (${globals.join(", ")})`);
   const bridge = await page<string>(window, "Object.keys(window.studio).sort().join()");
-  check(bridge === "chooseFile,components,connect,endPresentation,newProject,onCommand,onFlush,onProblem,openProject,present,status,templates", `the preload exposes only its calls (${bridge})`);
+  check(bridge === "about,chooseFile,components,connect,endPresentation,newProject,onCommand,onFlush,onProblem,openProject,present,status,templates", `the preload exposes only its calls (${bridge})`);
   const answer = await session.defaultSession.fetch(`${ORIGIN}/index.html`);
   check(answer.headers.get("content-security-policy") === CSP, "the app's scheme answers with the policy");
   check((await session.defaultSession.fetch(`${ORIGIN}/../main/app.js`)).status === 404,

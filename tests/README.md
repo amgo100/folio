@@ -113,7 +113,7 @@ them:
 | Workflow | On pull requests that change | What it does |
 | --- | --- | --- |
 | `studio.yml` | `studio/`, `packages/` | the TypeScript packages' checks, then `cargo test -p folio-node --all-features --test it studio`: Studio's smoke test and its end-to-end tests (`studio/e2e`) in Electron |
-| `studio-installers.yml` | Studio's packaging, `scripts/addon/` | the unsigned installer built, installed on the runner and opened on the acceptance exam (`studio/scripts/check-package.mjs`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
+| `studio-installers.yml` | Studio's packaging, `scripts/addon/`, `scripts/release/build-windows.ps1` | `folio.exe` and the unsigned installer built by `scripts/release/build-windows.ps1`, the installer installed on the runner and opened on the acceptance exam, and on the acceptance lesson, which it presents (`studio/scripts/check-package.mjs`; `scripts/release/check-present.mjs` checks `folio present`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
 
 A pull request on which they run merges when they passed too.
 

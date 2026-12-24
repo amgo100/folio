@@ -64,7 +64,9 @@ the `.deb` about 120 MB.
 
 ### Windows
 
-Build the addon on Windows first, then name its package:
+`scripts\release\build-windows.ps1` builds the installer and `folio.exe`
+from one commit (`docs/release.md`, "A pre-release for Windows"). To build
+the installer alone, build the addon first, then name its package:
 
 ```powershell
 npm ci
@@ -92,14 +94,16 @@ on and add notarisation (`mac.notarize`).
 
 ### Checked in CI
 
-`.github/workflows/studio-installers.yml` builds the Windows installer and
-the macOS disk images on GitHub's runners: Windows when Studio, its
-packages or the packaging changes on `main`, and on pull requests that
-change the packaging; macOS once a day on `main` and by hand. It installs each (on macOS the Apple silicon one) and runs
+`.github/workflows/studio-installers.yml` builds the Windows installer,
+with `folio.exe`, and the macOS disk images on GitHub's runners: Windows
+when Studio, its packages or the packaging changes on `main`, on pull
+requests that change the packaging, and by hand, then fully optimised;
+macOS once a day on `main` and by hand. It installs each (on macOS the Apple silicon one) and runs
 `node studio/scripts/check-package.mjs <executable>`, which opens the
-acceptance exam in the installed app and waits for its pages. The
-installers, whose addon is built with little optimisation to save the
-runners' time, are thrown away with the runner: none is uploaded or published,
+acceptance exam in the installed app and waits for its pages; with
+`lesson --present` on Windows, it then presents the lesson. The
+installers, built with little optimisation to save the runners' time
+except by hand, are thrown away with the runner: none is uploaded or published,
 and a release's are built as above. The script checks any packaged Studio,
 such as `studio/release/out/linux-unpacked/folio-studio`.
 

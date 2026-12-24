@@ -8,7 +8,7 @@ const MAIN: &str = "= Forces\n\n#figure(placement: top, class: \"wide\")[A] <fig
 
 fn host() -> Host {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          styles = [\"main.fsty\"]\n",
         None,
     )

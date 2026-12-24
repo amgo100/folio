@@ -144,7 +144,7 @@ parent.on("message", ({ data, ports }) => {
   }
 });
 
-const { api, compiler } = addon.version();
+const { api, compiler, commit = null } = addon.version();
 // Templates from API 0.2.31 (#160); an older addon offers none. Components
 // a new project can declare from API 0.2.48 (D-1602-1).
-send({ type: "ready", api, compiler, templates: addon.templates?.() ?? [], components: addon.components?.() ?? [] });
+send({ type: "ready", api, compiler, commit, templates: addon.templates?.() ?? [], components: addon.components?.() ?? [] });

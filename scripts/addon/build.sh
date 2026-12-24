@@ -141,6 +141,10 @@ remap="--remap-path-prefix=$root=/folio$sep--remap-path-prefix=$cargo_home=/carg
 cmap="-ffile-prefix-map=$root=/folio -ffile-prefix-map=$cargo_home=/cargo"
 build_dir="$root/target/addon-dist/build"
 rustc_version=$(rustc -V)
+# The commit that `version()` and Studio name; none for a dirty checkout,
+# which no commit describes.
+unset FOLIO_COMMIT
+if ! $dirty; then export FOLIO_COMMIT="$commit"; fi
 
 for target in "$@"; do
     platform=$(platform_of "$target")

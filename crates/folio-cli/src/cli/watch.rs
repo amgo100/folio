@@ -104,6 +104,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     // checked and written, since quiet revisions write on threads that may
     // overlap.
     let stopped = Mutex::new(false);
+    let pin = Mutex::new(pin);
     // The revision whose outputs were last handed over, with the builds
     // whose outputs could not be written.
     let failed: Mutex<Option<(u64, HashMap<String, String>)>> = Mutex::new(None);
@@ -128,7 +129,8 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
                 if *stopped {
                     return;
                 }
-                if !current && pin_changed(&root, pin.as_ref(), color) {
+                let mut pin = pin.lock().unwrap_or_else(|e| e.into_inner());
+                if !current && pin_changed(&root, &mut pin, color) {
                     *stopped = true;
                     return;
                 }
@@ -192,6 +194,9 @@ fn check_pin(root: &Path, current: bool, color: bool) -> Result<Option<Version>,
 /// Whether the manifest on disk pins another compiler version than it did
 /// when the command started (or, without a valid pin then, another than this
 /// version); if so, prints an error that the outputs are no longer written.
+/// A pin moved to a pre-release stops nothing: it becomes `started`, with
+/// the warning of `folio build` once (D-2029-1), unless the toolchain cache
+/// holds that version, to which `folio build` would hand over.
 /// A manifest without a valid pin has not changed it: the preview keeps the
 /// last valid manifest and reports the new one's errors.
 ///
@@ -199,18 +204,23 @@ fn check_pin(root: &Path, current: bool, color: bool) -> Result<Option<Version>,
 /// outputs were compiled with: what matters is that the project no longer
 /// asks for this version, and writing stops at the first revision that
 /// sees so.
-fn pin_changed(root: &Path, started: Option<&Version>, color: bool) -> bool {
+fn pin_changed(root: &Path, started: &mut Option<Version>, color: bool) -> bool {
     let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST)) else {
         return false;
     };
     let Some(pin) = Manifest::compiler_pin(&text, World::MANIFEST) else {
         return false;
     };
-    let unchanged = match started {
-        Some(started) => *started == pin.v,
-        None => pin.v.to_string() == folio::VERSION,
-    };
-    if unchanged {
+    if started.as_ref() == Some(&pin.v) || pin.v.to_string() == folio::VERSION {
+        return false;
+    }
+    let mut files = TextFiles::new();
+    files.insert(World::MANIFEST, project::MANIFEST, text);
+    if !toolchain::is_installed(&pin.v)
+        && let Some(warning) = folio::pin::prerelease_warning(&pin)
+    {
+        print(&files, &[warning], color);
+        *started = Some(pin.v);
         return false;
     }
     let error = Diagnostic::error(
@@ -236,8 +246,6 @@ fn pin_changed(root: &Path, started: Option<&Version>, color: bool) -> bool {
             pin.v
         ),
     });
-    let mut files = TextFiles::new();
-    files.insert(World::MANIFEST, project::MANIFEST, text);
     print(&files, &[error], color);
     true
 }

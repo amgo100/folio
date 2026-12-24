@@ -1587,9 +1587,14 @@ impl Server<'_> {
         if pin == folio::VERSION || !self.noticed.insert(pin.to_owned()) {
             return;
         }
+        // Any version builds a project that pins a pre-release (D-2029-1).
+        let what = if semver::Version::parse(pin).is_ok_and(|pin| folio::pin::is_prerelease(&pin)) {
+            "the output may differ from that of the version it pins"
+        } else {
+            "its diagnostics may differ from those of `folio build`"
+        };
         let message = format!(
-            "This project pins Folio {pin}, but the language server is Folio {}: \
-             its diagnostics may differ from those of `folio build`.",
+            "This project pins Folio {pin}, but the language server is Folio {}: {what}.",
             folio::VERSION
         );
         // Also in the log, where it stays when the editor hides notices.

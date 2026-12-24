@@ -86,7 +86,7 @@ export interface Unsaved { path: string; reason: "changed" | "failed"; message: 
 /** What the core process tells the main process. */
 export type CoreMessage =
   /** The core loaded the addon and waits for a project. */
-  | { type: "ready"; api: string; compiler: string; templates: Template[]; components?: DeclarableComponent[] }
+  | { type: "ready"; api: string; compiler: string; commit: string | null; templates: Template[]; components?: DeclarableComponent[] }
   /** The files `template-files` asked for, or why there are none. */
   | { type: "template-files"; id: number; files: { path: string; text: string }[] | null; error: string | null }
   /** A project opened, or failed to. */
@@ -132,9 +132,10 @@ export interface ProjectInfo {
   epoch: number;
   /**
    * The compiler version the project pins and the addon's, which builds
-   * it; null before a project is open.
+   * it; null before a project is open. `movable` where the pin is an
+   * older pre-release, which can move to the addon's (D-2029-1).
    */
-  pin: { pinned: string; compiler: string; matches: boolean } | null;
+  pin: { pinned: string; compiler: string; matches: boolean; movable?: boolean } | null;
 }
 
 /** The editing event of a transaction, undo, redo or reload (`folio-node`'s `Editor`). */

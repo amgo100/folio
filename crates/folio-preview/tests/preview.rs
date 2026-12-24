@@ -1289,7 +1289,7 @@ fn long_project(sections: usize) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          lang = \"en\"\n",
     )
     .unwrap();
@@ -1860,7 +1860,7 @@ fn versioned_project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          lang = \"en\"\nversions = [\"A\", \"B\"]\n",
     )
     .unwrap();
@@ -2025,7 +2025,7 @@ fn svg_text_project() -> tempfile::TempDir {
     let root = dir.path();
     std::fs::write(
         root.join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n",
     )
     .unwrap();
@@ -2118,7 +2118,7 @@ fn the_preview_leaves_out_the_layout_details_plain_check_leaves_out() {
     // SPEC §7.9, §12.2: the preview shows the diagnostics of plain `folio
     // check`, without underfull lines, in the previewed version and in the
     // variant's other versions, whose diagnostics are merged with them.
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\nversions = [\"A\", \"B\"]\n";
     let style = "page { page-size: A6; }\n\
                  doc { font: \"Source Serif 4\"; justify: true; }\n\
@@ -2199,7 +2199,7 @@ fn a_changed_grid_is_sent_without_pages() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          lang = \"en\"\nstyles = [\"main.fsty\"]\n",
     )
     .unwrap();
@@ -2563,7 +2563,7 @@ fn controls_project() -> tempfile::TempDir {
     std::fs::write(
         dir.path().join("folio.toml"),
         "[components]\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n\
-         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )
     .unwrap();
@@ -2955,7 +2955,7 @@ fn a_presentation_clips_a_live_region_that_outgrows_its_box_and_warns() {
     std::fs::write(
         dir.path().join("folio.toml"),
         "[components]\ninputs = {}\n\n\
-         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )
     .unwrap();
@@ -3205,7 +3205,7 @@ fn a_presentation_acknowledges_each_window_s_messages() {
 fn a_strict_deck_with_a_missing_image_is_not_presented() {
     let dir = tempfile::tempdir().unwrap();
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                    compiler = \"0.0.0\"\n\n[variants.deck]\ntargets = [\"live\"]\n";
+                    compiler = \"0.1.0-alpha.1\"\n\n[variants.deck]\ntargets = [\"live\"]\n";
     let deck = "#slide[\n= Balls\n\n#image(\"nowhere.png\", alt: \"A ball\")\n]\n";
     std::fs::write(dir.path().join("main.fol"), deck).unwrap();
     let start = |manifest: &str| {

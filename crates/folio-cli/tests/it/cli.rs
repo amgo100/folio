@@ -57,7 +57,7 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n";
 
 /// The digests the determinism check recorded, in the format of
 /// `sha256sum`, project after project. Every corpus project has a file of
@@ -738,7 +738,7 @@ fn presents_nothing_without_slides() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        format!("folio {}", folio::VERSION)
+        format!("folio {}", folio::version_with_commit())
     );
 }
 

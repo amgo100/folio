@@ -212,7 +212,7 @@ mod tests {
     use super::*;
 
     const MANIFEST: &str =
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n";
 
     const MAIN: &str = "One claim. Another claim.\n";
 
