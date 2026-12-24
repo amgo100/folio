@@ -1,0 +1,53 @@
+// A slide's grid under areas that start between its lines.
+slide-master "Grid" {
+  slide-size: 16:9;
+  baseline-grid: 26pt;
+  title {
+    font: "Source Sans 3";
+    font-size: 30pt;
+  }
+  body {
+    font: "Source Serif 4";
+    font-size: 18pt;
+  }
+}
+
+slide-layout "Beside" {
+  title: area(6%, 6%, 88%, 14%);
+  body: area(6%, 24%, 56%, 68%);
+  aside: area(66%, 31%, 28%, 61%);
+}
+
+slide-layout "Flow" {
+  title: area(6%, 6%, 88%, 14%);
+  body: area(6%, 24%, 88%, 68%);
+}
+
+slide {
+  slide-layout: "Beside";
+}
+
+slide.flow {
+  slide-layout: "Flow";
+}
+
+heading {
+  slide-role: title;
+  space-before: 0pt;
+  space-after: 0pt;
+}
+
+aside {
+  slide-area: aside;
+  font-size: 15pt;
+}
+
+across {
+  column-span: all;
+  font-weight: bold;
+}
+
+.pair {
+  columns: 2;
+  column-gap: 20pt;
+}
