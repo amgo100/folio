@@ -720,11 +720,18 @@ impl CaretMap {
             .iter()
             .filter(|l| l.page == page && !l.stops.is_empty())
             .filter(|l| {
-                let line = Rect::new(
-                    Point::new(l.left, (l.top + l.bottom) / 2.0),
-                    Size::new(l.right - l.left, Abs::zero()),
-                );
-                own.is_none_or(|own| within(l.cell.unwrap_or(line), own))
+                let Some(own) = own else { return true };
+                match l.cell {
+                    Some(body) => within(body, own),
+                    // A long word's line may reach past the cell.
+                    None => {
+                        let middle = (l.top + l.bottom) / 2.0;
+                        l.left <= own.origin.x + own.size.width
+                            && own.origin.x <= l.right
+                            && own.origin.y <= middle
+                            && middle <= own.origin.y + own.size.height
+                    }
+                }
             })
             .map(|l| {
                 // An empty cell's line takes a click anywhere in its box.

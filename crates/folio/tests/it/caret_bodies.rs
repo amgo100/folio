@@ -22,7 +22,12 @@ fn world(sheet: &str, text: &str) -> World {
 fn map(world: &World, variant: &str) -> CaretMap {
     let variant = Name::new(variant).unwrap();
     let variant = Some(&variant);
-    let checked = folio::check(world, Target::Pdf, variant).unwrap();
+    let mut checked = folio::check(world, Target::Pdf, variant).unwrap();
+    // A narrow column may set its words badly.
+    let fits = ["underfull-line", "overfull-line"];
+    checked
+        .diagnostics
+        .retain(|d| d.code.as_ref().is_none_or(|c| !fits.contains(&c.as_ref())));
     assert_eq!(checked.diagnostics, []);
     let pages = folio::pages(world, Target::Pdf, variant).unwrap().unwrap();
     let fragments: Vec<&Fragment> = pages.pages.iter().map(|p| &p.fragment).collect();
@@ -291,4 +296,19 @@ fn the_brackets_that_are_the_body_take_the_text() {
             );
         }
     }
+}
+
+#[test]
+fn a_word_wider_than_its_cell_keeps_its_clicks_above_an_empty_answer() {
+    let text = "#grid[\n  #cell[One.] #cell[Electromagnetically #answer(lines: 2)[]]\n]\n";
+    let world = world(
+        "grid { column-tracks: 1fr 1.5cm; }\ncell { hyphenate: false; }\n",
+        text,
+    );
+    let map = map(&world, "markscheme");
+    let start = text.find("Electro").unwrap();
+    let word = map.caret(map.at("main.fol", start).unwrap()).unwrap();
+    let on = Point::new(word.pos.x + Abs::pt(3.0), word.pos.y + word.height / 2.0);
+    let hit = map.stop(map.hit(0, on).unwrap()).unwrap().offset;
+    assert!((start..start + 3).contains(&hit), "{hit}");
 }

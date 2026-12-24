@@ -337,6 +337,16 @@ test("in a table cell with an empty body, a click anywhere is the body's", () =>
   });
   assert.equal(map.hit(0, 150, 65), 2);
   assert.equal(map.hit(0, 90, 65), 1);
+  // The cell's own text keeps its clicks, also where a word is wider than the cell.
+  const wide = new CaretMap({
+    paths: ["main.fol"],
+    lines: [{ ...line(105, 10), right: 230 }, line(105, 30, { cell: [100, 28, 200, 44] })],
+    stops: [stop(0, 105, 20), stop(0, 230, 29), stop(1, 105, 40)],
+    segments: [],
+    cells: [{ page: 0, box: [100, 0, 200, 80] }],
+  });
+  assert.equal(wide.hit(0, 120, 15), 0);
+  assert.equal(wide.hit(0, 120, 70), 2);
 });
 
 test("a composition cancelled after an autosave split it leaves nothing", async () => {

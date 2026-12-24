@@ -364,8 +364,13 @@ export class CaretMap {
     let key: [number, number] = [Infinity, Infinity];
     this.lines.forEach((l, i) => {
       if (l.page !== page || (this.lineStops[i]?.length ?? 0) === 0) return;
-      const middle = (l.top + l.bottom) / 2;
-      if (own !== null && !within(l.cell ?? [l.left, middle, l.right, middle], own)) return;
+      if (own !== null) {
+        const middle = (l.top + l.bottom) / 2;
+        // A long word's line may reach past the cell.
+        const there = l.cell ? within(l.cell, own)
+          : l.left <= own[2] && own[0] <= l.right && own[1] <= middle && middle <= own[3];
+        if (!there) return;
+      }
       // An empty cell's line takes a click anywhere in its box; a click in
       // the blank of a cell that holds text stays in that cell; elsewhere
       // it goes by how far the box is.
