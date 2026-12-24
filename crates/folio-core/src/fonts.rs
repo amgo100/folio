@@ -209,7 +209,7 @@ impl Fonts {
     /// The faces formulas set with a `math-font` chain are set in (SPEC
     /// §8.2): that of its first available family, else New Computer Modern
     /// Math, and for bold formulas also the family's bold face where it has
-    /// one ([`Self::bold_math_face`]), beside the regular one, which sets
+    /// one, beside the regular one, which sets
     /// equation numbers and formulas the bold face lacks a sign of.
     pub fn math_faces(&self, families: &[EcoString], bold: bool) -> Vec<usize> {
         let found = chosen_family(self, families).or_else(|| {

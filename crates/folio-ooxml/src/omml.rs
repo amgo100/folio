@@ -51,6 +51,11 @@ pub struct Math {
     pub number: NumberFormat,
     /// How its vectors are set: `math.vector`'s `math-style`.
     pub vector: VectorStyle,
+    /// Whether it is bold, as a whole (SPEC §8.2, D-2056-1): its runs in
+    /// the math's bold styles, a variable's letters in bold italic. The
+    /// signs that are properties of an element, such as a large operator's
+    /// and brackets, and equation numbers stay regular.
+    pub bold: bool,
     /// Only this line, without its alignment points, or the whole formula.
     pub line: Option<usize>,
     /// Whether it is set as a display: limits of n-ary operators below and
@@ -486,6 +491,7 @@ pub fn write_numbered(
         props,
         number: math.number,
         vector: math.vector,
+        bold: math.bold,
         display: math.display,
         enlarge: math.enlarge.filter(|_| !math.display),
         level: match math.enlarge {
@@ -562,6 +568,7 @@ pub fn write_display_numbered(
         props,
         number: math.number,
         vector: math.vector,
+        bold: math.bold,
         display: math.display,
         enlarge: math.enlarge.filter(|_| !math.display),
         level: match math.enlarge {
@@ -659,6 +666,23 @@ struct RunProps {
     letter: bool,
 }
 
+impl RunProps {
+    /// Whether the math italicises the run where no style is written: a
+    /// variable's letters in no other alphabet.
+    fn italic(self) -> bool {
+        self.letter && !self.nor && self.scr.is_none()
+    }
+
+    /// Its style in a bold formula: the bold form of the one it has.
+    fn bolder(self) -> Sty {
+        match self.sty {
+            Some(Sty::Italic | Sty::BoldItalic) => Sty::BoldItalic,
+            None if self.italic() => Sty::BoldItalic,
+            Some(Sty::Plain | Sty::Bold) | None => Sty::Bold,
+        }
+    }
+}
+
 /// What the nodes written now are part of, in an inline formula that is
 /// enlarged ([`Math::enlarge`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -700,6 +724,8 @@ struct Writer<'a, 'w> {
     props: &'a dyn Fn(&mut XmlWriter, RunLook),
     number: NumberFormat,
     vector: VectorStyle,
+    /// Whether the runs written now are bold ([`Math::bold`]).
+    bold: bool,
     display: bool,
     enlarge: Option<Enlarge>,
     level: Level,
@@ -827,8 +853,10 @@ impl Writer<'_, '_> {
     /// A `#` and an equation number after it, at the end of an
     /// `m:eqArr`'s row, each a run of its own, the number normal text, so
     /// that its spaces and punctuation stay as its pattern writes them.
+    /// It is regular beside a bold formula too (D-2056-1).
     fn line_number(&mut self, number: &LineNumber) {
         self.flush();
+        let bold = std::mem::replace(&mut self.bold, false);
         self.atom("#", Kind::Mark);
         self.flush();
         if number.parts.is_empty() {
@@ -877,6 +905,7 @@ impl Writer<'_, '_> {
             self.atom(&number.after, Kind::Text);
             self.flush();
         }
+        self.bold = bold;
     }
 
     /// A run of a field's character (`w:fldChar`) among the runs.
@@ -1317,9 +1346,15 @@ impl Writer<'_, '_> {
 
     /// Writes the pending run.
     fn flush(&mut self) {
-        let Some((props, text)) = self.pending.take() else {
+        let Some((mut props, text)) = self.pending.take() else {
             return;
         };
+        // Those alphabets have no bold letters, and stay regular as layout
+        // sets them.
+        let bold = self.bold && !matches!(props.scr, Some("double-struck" | "monospace"));
+        if bold && !props.nor {
+            props.sty = Some(props.bolder());
+        }
         if props.boxed {
             self.w.start("m:box", &[]);
             self.w.start("m:e", &[]);
@@ -1344,7 +1379,7 @@ impl Writer<'_, '_> {
             Some(Sty::Bold) => (false, true),
             Some(Sty::Italic) => (true, false),
             Some(Sty::BoldItalic) => (true, true),
-            None => (props.letter && !props.nor && props.scr.is_none(), false),
+            None => (props.italic(), bold),
         };
         let look = RunLook {
             italic,
@@ -1911,6 +1946,7 @@ mod tests {
                 formula: folio_math::tex::parse(latex, Span::detached(), 256).unwrap(),
                 number: NumberFormat::POINT,
                 vector: VectorStyle::BoldUpright,
+                bold: false,
                 line: None,
                 display: false,
                 enlarge: None,

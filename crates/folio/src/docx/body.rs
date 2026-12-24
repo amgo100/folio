@@ -2525,11 +2525,11 @@ impl<'a> Cx<'a> {
         // §7.2, D-1631-2).
         self.inline_boxes(context.paragraph, at..at + 1, &mut run);
         if let Some(quantity) = lone_quantity(&math.formula) {
-            let set = styles::complete_run(&run, &self.defaults);
-            // Its run has the weight of its text, not its `math-weight`.
-            if set.bold != Some(true) {
-                self.report_weight(math, provenance);
+            // Bold by its `math-weight` in light text too (D-2056-1).
+            if math.settings.bold {
+                run.bold = Some(true);
             }
+            let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
             for piece in quantity
                 .plain_pieces(&math.settings.number)
@@ -2548,8 +2548,12 @@ impl<'a> Cx<'a> {
             return;
         }
         if folio_ooxml::omml::fits(&math.formula) {
-            self.report_weight(math, provenance);
-            // In the format of the text around it, as its runs are.
+            // In the format of the text around it, as its runs are, but
+            // for a weight of its own (D-2056-1).
+            let set = styles::complete_run(&run, &self.defaults);
+            if (set.bold == Some(true)) != math.settings.bold {
+                run.bold = Some(math.settings.bold);
+            }
             let omml = Box::new(omml(math, None, false, provenance));
             self.styled(
                 items,
@@ -2570,18 +2574,6 @@ impl<'a> Cx<'a> {
         run.italic = Some(true);
         let reading = math.formula.reading(&math.settings.number).to_string();
         self.styled_run(items, reading, &run, location, context, provenance);
-    }
-
-    /// Reports a bold formula, which Office Math does not show in bold
-    /// yet (D-2056-1).
-    pub(super) fn report_weight(&mut self, math: &folio_core::text::TextMath, at: ProvenanceId) {
-        if math.settings.bold {
-            self.omitted.push(folio_ooxml::docx::Omitted {
-                property: "math-weight".into(),
-                element: "math".into(),
-                at: Some(at),
-            });
-        }
     }
 
     /// How far a display formula reaches, `split` where its
@@ -2710,7 +2702,6 @@ impl<'a> Cx<'a> {
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
             return;
         }
-        self.report_weight(math, provenance);
         let numbered = |line: Option<usize>, text: &ecow::EcoString, this: &mut Self| {
             let mut items = vec![
                 Item::Inline(Inline::PositionTab(PositionTab::Center)),
@@ -3218,6 +3209,7 @@ fn omml(
         formula: math.formula.clone(),
         number: math.settings.number,
         vector: math.settings.vector,
+        bold: math.settings.bold,
         line,
         display,
         enlarge: enlarge(math),

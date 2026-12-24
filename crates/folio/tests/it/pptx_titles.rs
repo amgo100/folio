@@ -238,13 +238,18 @@ fn an_alignment_the_master_declares_is_kept() {
     assert!(start.contains(r#"<a:pPr algn="l"/>"#), "{start}");
 }
 
+/// A formula in a title says its own weight, which the title's bold does
+/// not give it (D-2056-1).
 #[test]
-fn a_formula_in_a_title_is_not_made_bold() {
-    let parts = deck("", &[("", "Energy $E$"), ("", "Two")]);
-    assert!(master_title(&parts, 1).contains(r#"b="1""#));
-    let title = title(&parts, 1);
-    let formula = between(title, "<m:oMath", "</m:oMath>");
-    assert!(formula.contains(r#"b="0""#), "{title}");
+fn a_formula_in_a_title_has_its_own_weight() {
+    let light = "math { math-weight: regular; }\n";
+    for (styles, bold) in [("", r#"b="1""#), (light, r#"b="0""#)] {
+        let parts = deck(styles, &[("", "Energy $E$"), ("", "Two")]);
+        assert!(master_title(&parts, 1).contains(r#"b="1""#));
+        let title = title(&parts, 1);
+        let formula = between(title, "<m:oMath", "</m:oMath>");
+        assert!(formula.contains(bold), "{title}");
+    }
 }
 
 #[test]

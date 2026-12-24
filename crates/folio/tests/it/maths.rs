@@ -465,46 +465,96 @@ fn bold_formulas_are_set_in_the_bold_face_of_their_font() {
     );
 }
 
-#[test]
-fn contents_in_word_report_their_bold_formulas() {
-    let text = "#outline(target: heading)\n\n= Motion with #styled(font-weight: 400)[$a = 2$]\n";
-    let reported = |style: &str| weights_reported(&world(style, text), Target::Docx);
-    assert_eq!(reported("outline { font-weight: bold; }\n"), [1]);
-    assert!(reported("").is_empty());
-}
-
-/// How many formulas the export report says lose their weight.
-fn weights_reported(world: &World, target: Target) -> Vec<u32> {
-    let build = folio::BuildKey {
-        target,
-        variant: None,
-        version: None,
-    };
-    let reports = folio::export_report(world, [build]).unwrap();
-    (reports[0].items.iter())
-        .filter_map(|item| match &item.item {
-            folio::ReportItem::Unsupported {
-                property, count, ..
-            } if property == "math-weight" => Some(*count),
-            _ => None,
-        })
-        .collect()
-}
-
-#[test]
-fn office_reports_name_the_bold_formulas_they_do_not_write() {
-    // Its contents entry in Word too; a quantity where it is bold against
-    // its text.
-    let bold = "*At $x = 2$ and #qty(3, \"m\")* and $y$.\n";
-    let quantity = "At #qty(3, \"m\") and *#qty(4, \"m\")*.\n";
-    let weight = "math { math-weight: bold; }\n";
-    for (target, style, text) in [Target::Docx, Target::Pptx]
-        .into_iter()
-        .flat_map(|target| [(target, "", bold), (target, weight, quantity)])
-    {
-        let counts = weights_reported(&world(style, text), target);
-        assert_eq!(counts, [1], "{target:?} {text}");
+/// The parts of a build's Office file that hold its text.
+fn office_text(style: &str, text: &str, target: Target) -> String {
+    let compiled = folio::compile(&world(style, text), target, None).unwrap();
+    let file = compiled.output.expect("a file");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(file.to_vec())).unwrap();
+    let mut out = String::new();
+    for i in 0..zip.len() {
+        let mut part = zip.by_index(i).unwrap();
+        let name = part.name().unwrap().into_owned();
+        if name == "word/document.xml" || name.starts_with("ppt/slides/slide") {
+            std::io::Read::read_to_string(&mut part, &mut out).unwrap();
+        }
     }
+    out
+}
+
+/// The `m:sty` of the maths run that holds `text`, and whether its host's
+/// run properties make it bold, if they say.
+fn math_run(xml: &str, text: &str) -> (Option<String>, Option<bool>) {
+    let run = (xml.split("<m:r>").skip(1))
+        .map(|run| run.split("</m:r>").next().unwrap())
+        .find(|run| run.contains(&format!(">{text}</m:t>")))
+        .unwrap_or_else(|| panic!("no maths run {text}: {xml}"));
+    let sty = run.split("<m:sty m:val=\"").nth(1);
+    let bold = match run {
+        _ if run.contains("<w:b/>") || run.contains(" b=\"1\"") => Some(true),
+        _ if run.contains("<w:b w:val=\"0\"/>") || run.contains(" b=\"0\"") => Some(false),
+        _ => None,
+    };
+    (sty.map(|s| s.split('"').next().unwrap().to_owned()), bold)
+}
+
+/// A light formula of a heading in Word undoes the bold of its style.
+#[test]
+fn light_formulas_in_word_headings_are_not_bold() {
+    let style = "math { math-weight: regular; }\n";
+    let xml = office_text(style, "= Motion with $x$\n", Target::Docx);
+    assert_eq!(math_run(&xml, "x"), (None, Some(false)));
+}
+
+/// Word and PowerPoint get a bold formula in the bold styles of Office
+/// Math, a light one in bold text by `math-weight: regular` without them,
+/// and a quantity alone as a bold run (D-2056-1).
+#[test]
+fn office_files_hold_bold_formulas_and_quantities() {
+    for target in [Target::Docx, Target::Pptx] {
+        let sty = |style: &str, main: &str, text: &str| {
+            let (sty, bold) = math_run(&office_text(style, main, target), text);
+            (sty.unwrap_or_default(), bold)
+        };
+        let bold = "*At $x = 2 \"m\"$ it stops.*\n";
+        assert_eq!(sty("", bold, "x"), ("bi".into(), Some(true)), "{target:?}");
+        assert_eq!(sty("", bold, "=2").0, "b", "{target:?}");
+        let light = sty("math { math-weight: regular; }\n", bold, "x");
+        assert_eq!(light.0, "", "{target:?}");
+        assert_ne!(light.1, Some(true), "{target:?}");
+        let display = "$ y = 3 $\n";
+        let all = "math { math-weight: bold; }\n";
+        assert_eq!(sty(all, display, "y"), ("bi".into(), Some(true)));
+        assert_eq!(sty("", display, "y").0, "", "{target:?}");
+
+        // A quantity alone: bold with its text, or by itself.
+        let run = |style: &str, main: &str| {
+            let xml = office_text(style, main, target);
+            let at = xml.find(">3\u{a0}m<").or_else(|| xml.find(">3\u{202f}m<"));
+            let at = at.unwrap_or_else(|| panic!("{target:?}: {xml}"));
+            let start = xml[..at].rfind(if target == Target::Docx {
+                "<w:r>"
+            } else {
+                "<a:r>"
+            });
+            let run = &xml[start.unwrap()..at];
+            run.contains("<w:b/>") || run.contains(" b=\"1\"")
+        };
+        assert!(run(all, "It is #qty(3, \"m\") long.\n"), "{target:?}");
+        assert!(!run("", "It is #qty(3, \"m\") long.\n"), "{target:?}");
+        let light = "math { math-weight: regular; }\n";
+        assert!(run(light, "Now *#qty(3, \"m\")* long.\n"), "{target:?}");
+    }
+}
+
+#[test]
+fn contents_in_word_hold_their_bold_formulas() {
+    let text = "#outline(target: heading)\n\n= Motion with #styled(font-weight: 400)[$a = 2$]\n";
+    let first = |style: &str| math_run(&office_text(style, text, Target::Docx), "a").0;
+    assert_eq!(
+        first("outline { font-weight: bold; }\n").as_deref(),
+        Some("bi")
+    );
+    assert_eq!(first(""), None);
 }
 
 #[test]

@@ -1063,6 +1063,7 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
         formula: math.formula.clone(),
         number: math.settings.number,
         vector: math.settings.vector,
+        bold: math.settings.bold,
         line: None,
         display,
         // As the DOCX writer has it: the size does not change the text.

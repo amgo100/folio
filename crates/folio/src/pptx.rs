@@ -10567,9 +10567,6 @@ impl<'a> Cx<'a> {
             let style = fonts.refer(&run_style(self.props, style));
             let body = folio_ooxml::omml::fits(&math.formula)
                 .then(|| self.display_math(math, &style, provenance));
-            if body.is_some() {
-                self.report_weight(math, provenance);
-            }
             if body.is_none() {
                 self.warn_once(
                     "math-too-large-display",
@@ -10585,16 +10582,6 @@ impl<'a> Cx<'a> {
                     math: body.map(Box::new),
                 },
             });
-        }
-    }
-
-    /// Reports a bold formula, which Office Math does not show in bold
-    /// yet (D-2056-1), once however many steps' slides hold it.
-    fn report_weight(&mut self, math: &folio_core::text::TextMath, at: ProvenanceId) {
-        let met = (math.span, math.location);
-        if math.settings.bold && self.render.reported_boxes.insert(met) {
-            let what = ("math-weight", "math".into(), at);
-            self.render.unsupported.push(what);
         }
     }
 
@@ -12420,7 +12407,7 @@ impl<'a> Cx<'a> {
                             // value) is text, as it reads, upright and
                             // without a warning (D-969-1).
                             if let Some(quantity) = lone_quantity(&math.formula) {
-                                let plain = fonts.refer(&run_style(self.props, &style.style));
+                                let mut plain = fonts.refer(&run_style(self.props, &style.style));
                                 let computed = self.step_style(math.location, &style.style);
                                 let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
@@ -12428,12 +12415,13 @@ impl<'a> Cx<'a> {
                                 // Set as written (D-1339-1): `mm` in
                                 // capitals would be another unit.
                                 style.caps = style.caps.and(Some(false));
-                                let set = merge(&style, base);
-                                // It has the weight of its text, not its
-                                // `math-weight`.
-                                if set.bold != Some(true) {
-                                    self.report_weight(math, id);
+                                // Bold by its `math-weight` in light text
+                                // too (D-2056-1).
+                                if math.settings.bold {
+                                    plain.bold = Some(true);
+                                    style.bold = Some(true);
                                 }
+                                let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
                                     quantity,
@@ -12474,7 +12462,6 @@ impl<'a> Cx<'a> {
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
                             if folio_ooxml::omml::fits(&math.formula) {
-                                self.report_weight(math, id);
                                 // As Office Math, in the text's size and
                                 // colour (SPEC §8.3).
                                 let set = merge(&style, base);
@@ -13230,6 +13217,7 @@ fn omml(
         formula: math.formula.clone(),
         number: math.settings.number,
         vector: math.settings.vector,
+        bold: math.settings.bold,
         line,
         display,
         // An inline formula in display style (SPEC §8.3, D-1333-3).

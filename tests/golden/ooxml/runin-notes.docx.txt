@@ -593,16 +593,26 @@
           <m:sup/>
           <m:e>
             <m:r>
+              <m:rPr>
+                <m:sty m:val="bi"/>
+              </m:rPr>
               <w:rPr>
                 <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:b/>
+                <w:bCs/>
               </w:rPr>
               <m:t xml:space="preserve">F</m:t>
             </m:r>
           </m:e>
         </m:nary>
         <m:r>
+          <m:rPr>
+            <m:sty m:val="b"/>
+          </m:rPr>
           <w:rPr>
             <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:b/>
+            <w:bCs/>
           </w:rPr>
           <m:t xml:space="preserve">=0</m:t>
         </m:r>
