@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.56
+
+A build's caret map (`Pages.caret`, `caretPages`, `Typing`'s) gives `places`,
+where each table cell its pages show is written, `{ page, file, start, end,
+grid }`: the bytes between its pipes or in the brackets of its `#cell[..]`,
+and where the call of its grid starts, with which `@folio/editor` moves the
+caret from cell to cell by Tab. `insertText` takes a space at the end of a
+cell, an item, a heading or a paragraph before a blank line, and text after
+it, which it refused (SPEC §12.4, #2040). Breaks nothing.
+
 ## 0.2.55
 
 Pins of pre-releases (SPEC §2.4, D-2029-1). `Project.pin()` gives

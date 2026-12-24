@@ -277,8 +277,11 @@ test("a file changed on disk is asked about, and saved over only where told to",
 });
 
 test("an autosave never writes over a file changed on disk", { skip }, async () => {
-  const { window, until, read, file } = await typed({ autosave: true });
+  const { window, until, read, want, file } = await typed({ autosave: true });
   await until("the word is saved", (s) => s.modified.length === 0, 20_000);
+  // On disk too: the window hears of a save before its write is done.
+  for (const end = Date.now() + 20_000; read() !== want && Date.now() < end;) await sleep(50);
+  assert.equal(read(), want);
   // Typed and changed at once, before either is told of the other.
   await window.evaluate(() => window.folioStudio.session.insertText("Mine"));
   writeFileSync(file, "Theirs.\n");
