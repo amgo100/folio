@@ -1667,6 +1667,46 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     let reach = FRACTION * set.first.size / set.scale;
                     set.grown = (reach - set.raised - single).max(0.0);
                 }
+                if tall && wraps {
+                    let first = lines.first()?;
+                    let objects = collected.paragraphs.get(*index)?.objects.iter();
+                    let mut maths = objects
+                        .filter(|o| first.range.contains(&o.at))
+                        .filter_map(|o| collected.maths.get(o.math.as_ref()?.formula))
+                        .map(|math| &math.formula);
+                    let above = set.raised + set.first.single(set.scale).1;
+                    let reach = FRACTION * set.first.size / set.scale;
+                    set.grows = Some(match maths.any(folio_ooxml::omml::has_fraction) {
+                        true => (reach - above).max(0.0),
+                        false => 0.0,
+                    });
+                }
+                // One line of a formula alone, which has no face.
+                let alone = collected.paragraphs.get(*index)?.objects.iter();
+                let mut alone = alone.filter(|o| o.math.is_some()).peekable();
+                if let [line] = &lines[..]
+                    && texts().next().is_none()
+                    && alone.peek().is_some()
+                    && let Some(font) =
+                        crate::office_shapes::text_font(props, &block.style, cx.render.fonts)
+                    && font.office_spacing() > 0.0
+                {
+                    let drop = 1.0 - font.office_descent() / font.office_spacing();
+                    let text = TextLine::of(size, line.ascent, line.descent, Some(drop));
+                    let (single, drop) = text.single(set.scale);
+                    let mut maths = alone.filter_map(|o| {
+                        let math = collected.maths.get(o.math.as_ref()?.formula)?;
+                        Some(&math.formula)
+                    });
+                    let fraction = match maths.any(folio_ooxml::omml::has_fraction) {
+                        true => FRACTION * text.size / set.scale,
+                        false => 0.0,
+                    };
+                    set.lone = Some((
+                        drop.max(text.ascent).max(fraction),
+                        (single - drop).max(text.descent),
+                    ));
+                }
                 // The lines of a block of several paragraphs are not known
                 // by its first.
                 let paragraphs = block.children.iter();
@@ -3713,10 +3753,14 @@ impl Draft {
         })
     }
 
-    /// The blocks that hold the text of its grids written as shapes.
+    /// The blocks that hold the text of its grids' cells.
     fn cell_owners(&self) -> impl Iterator<Item = Location> + '_ {
         self.free.iter().flat_map(|f| match &f.kind {
             FreeKind::Cells(cells) => cells.owners().collect(),
+            FreeKind::Table(_, cells) => {
+                let owners = cells.places.iter().flat_map(|c| &c.owners);
+                owners.copied().collect()
+            }
             _ => Vec::new(),
         })
     }
@@ -4204,6 +4248,14 @@ struct LineSet {
     /// How much higher than `raised` PowerPoint's first line reaches above its
     /// baseline for a fraction in it, in points.
     grown: f64,
+    /// How far above and below its baseline PowerPoint's line reaches, in
+    /// points, where it is a formula alone.
+    lone: Option<(f64, f64)>,
+    /// How much higher than its text its first line reaches in single spacing
+    /// for a fraction in it, in points, where it is several lines and one of
+    /// them holds a tall formula, which PowerPoint widens by the percentage as
+    /// a whole.
+    grows: Option<f64>,
     /// The widths of its lines, from one forced break to the next.
     stretches: Vec<Vec<f64>>,
     /// The words of its text, how wide its lines may be, and how much wider
@@ -4457,6 +4509,8 @@ impl LineSet {
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
             hangs: 0.0,
             grown: 0.0,
+            lone: None,
+            grows: None,
             stretches: Vec::new(),
             pieces: Vec::new(),
             slot: 0.0,
@@ -4694,6 +4748,23 @@ impl LineSet {
         emu(Abs::pt(single - drop - last.descent))
     }
 
+    /// How much less of its height its last line takes at the end of a text,
+    /// in EMU of layout's page: spaced wider than single lines, it keeps below
+    /// its baseline only what a single line has there (measured,
+    /// `tests/office/README.md`).
+    fn cut(&self) -> i64 {
+        let Some(last) = self.heights.last().filter(|_| self.percent > SINGLE) else {
+            return 0;
+        };
+        let text = match self.baselines.len() {
+            0 | 1 => self.first,
+            _ => self.rest,
+        };
+        let (single, drop) = text.single(self.scale);
+        let below = text.below(self.scale, self.percent, *last, self.lowered);
+        emu(Abs::pt((below - (single - drop) - self.lowered).max(0.0)))
+    }
+
     /// From one line's baseline to the next's, in points, where the last
     /// of `lines` is `reach` below the first: alike, as PowerPoint sets
     /// them, where a tall object in one spaces them unevenly in layout.
@@ -4821,6 +4892,33 @@ impl Measured<'_> {
             true => 1.0,
             false => self.tighter.get(&owner).copied().unwrap_or(1.0),
         }
+    }
+
+    /// How much less of its height the last line of a block takes at the end
+    /// of a text in PowerPoint, in EMU of layout's page.
+    fn cut(&self, owner: Location) -> i64 {
+        let set = self.line_sets.get(&owner).filter(|_| !self.natural);
+        set.map_or(0, LineSet::cut)
+    }
+
+    /// Whether a text is one line of one block.
+    fn is_one_line(&self, owners: &[Location]) -> bool {
+        let [owner] = owners else {
+            return false;
+        };
+        let set = self.line_sets.get(owner);
+        set.is_some_and(|set| set.heights.len() == 1 && set.more == 0)
+    }
+
+    /// How much higher than its text the first line of a text reaches in
+    /// single spacing for a fraction in it, in EMU of layout's page, where one
+    /// of its wrapped blocks holds a tall formula ([`LineSet::grows`]).
+    fn grows(&self, owners: &[Location]) -> Option<i64> {
+        let sets = owners.iter().map(|owner| self.line_sets.get(owner));
+        let mut rises = sets.map(|set| set.and_then(|set| set.grows));
+        let first = rises.next()?;
+        let any = first.is_some() || rises.any(|rise| rise.is_some());
+        any.then(|| emu(Abs::pt(first.unwrap_or(0.0))))
     }
 
     /// How far above a block's text its first line starts in PowerPoint
@@ -4997,6 +5095,17 @@ impl Measured<'_> {
         let top = first.baseline - points(set.raised + drop + set.grown);
         let foot = first.baseline + points(single - drop + more as f64 * after) + taller;
         Some((first.page, top, foot))
+    }
+
+    /// Where the line of a block that is a formula alone starts and ends down
+    /// layout's page in PowerPoint, as [`Self::on_first_line`].
+    fn on_lone(&self, owner: Location) -> Option<(usize, i64, i64)> {
+        let (above, below) = self.line_sets.get(&owner)?.lone?;
+        let down = self.extents.lone.get(&owner)?;
+        let (page, frame) = self.extents.get(&owner)?.first()?;
+        let baseline = frame.y + down;
+        let points = |pt: f64| emu(Abs::pt(pt));
+        Some((*page, baseline - points(above), baseline + points(below)))
     }
 
     /// Where PowerPoint's text of a title starts and ends down layout's page,
@@ -11584,6 +11693,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                bottom: None,
                                 left: None,
                                 right: None,
                             });
@@ -12786,6 +12896,7 @@ impl<'a> Cx<'a> {
                     colspan: place.colspan as u32,
                     rowspan: place.rowspan as u32,
                     top: None,
+                    bottom: None,
                     left: None,
                     right: None,
                 });
@@ -12817,7 +12928,12 @@ impl<'a> Cx<'a> {
                     boxed.padding.left + border(&boxed.border.left),
                     boxed.padding.right + border(&boxed.border.right),
                 ),
+                heads: (
+                    boxed.padding.top + border(&boxed.border.top),
+                    boxed.padding.bottom + border(&boxed.border.bottom),
+                ),
                 whole: None,
+                stands: None,
                 at: cell.location,
                 owners: texts,
                 over,
@@ -12849,6 +12965,7 @@ impl<'a> Cx<'a> {
                                 colspan: 1,
                                 rowspan: 1,
                                 top: None,
+                                bottom: None,
                                 left: None,
                                 right: None,
                             })
@@ -12990,6 +13107,9 @@ type Extent = Vec<(usize, Frame)>;
 struct Extents {
     boxes: HashMap<Location, Extent>,
     first_lines: HashMap<Location, FirstLine>,
+    /// How far below the top of its first box the first line of each block is
+    /// that has no text in it, such as a formula alone.
+    lone: HashMap<Location, i64>,
     /// The blocks whose first line starts a column set of one column, which
     /// layout keeps the leading above it outside of (SPEC §3.3).
     unled: HashSet<Location>,
@@ -13340,6 +13460,7 @@ fn boxes(
         out: Boxes,
         on: On,
         first_lines: HashMap<Location, FirstLine>,
+        lone: HashMap<Location, i64>,
         led: &'w HashSet<Location>,
         columned: &'w HashSet<Location>,
         /// The innermost column set, where it is one of one column: its
@@ -13412,6 +13533,10 @@ fn boxes(
                     }
                 });
             }
+            if self.measured.contains(&location) && fragment.first_baseline != Abs::zero() {
+                let down = emu(fragment.first_baseline);
+                self.lone.entry(location).or_insert(down);
+            }
             for (at, item) in &fragment.items {
                 match item {
                     FragmentItem::Group(group) => self.walk(group, origin + *at, page),
@@ -13444,6 +13569,7 @@ fn boxes(
         out: HashMap::new(),
         on: Vec::new(),
         first_lines: HashMap::new(),
+        lone: HashMap::new(),
         led,
         columned,
         set: None,
@@ -13459,6 +13585,7 @@ fn boxes(
         mut out,
         on,
         first_lines,
+        lone,
         unled,
         single,
         ..
@@ -13478,6 +13605,7 @@ fn boxes(
     }
     let mut extents = Extents {
         first_lines,
+        lone,
         unled,
         single,
         ..Extents::default()
@@ -13887,7 +14015,7 @@ fn place(
             FreeKind::Table(mut table, cells) => {
                 let frame = match laid {
                     Some((frame, _, _)) => {
-                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale.0);
+                        let width = grid::size_tracks(&mut table, &cells, frame, boxes, scale);
                         Frame { width, ..frame }
                     }
                     None => {

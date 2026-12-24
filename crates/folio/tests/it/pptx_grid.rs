@@ -400,17 +400,18 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     };
     let one = |track: &str| format!("#grid(column-tracks: ({track},))[\n#cell[Some words]\n]");
 
-    // The rules go on over the room, which is the cell's right margin: its
-    // text is as wide as in layout, from PowerPoint's own left margin.
+    // The rules go on over the room, which is in the cell's right margin: its
+    // text is as wide as in layout.
     let (columns, _, margins) = table("", &one("50%"));
     assert!(near(columns[0], full), "{columns:?}");
     let text = full / 2 - 2 * pad;
-    assert!(near(margins[0], full - 91_440 - text), "{margins:?}");
+    assert!(near(margins[0], full - pad - text), "{margins:?}");
 
-    // A fraction fills the grid, as before.
+    // A fraction fills the grid: the margins are the cells' padding (#1986).
+    let padded = |margins: &[i64]| margins.iter().all(|m| near(*m, pad));
     let (columns, _, margins) = table("", &one("1fr"));
     assert!(near(columns[0], full), "{columns:?}");
-    assert!(margins.is_empty(), "{margins:?}");
+    assert!(padded(&margins), "{margins:?}");
 
     // Borders of the cell's own, or no rules: the table ends at the track.
     for styles in [
@@ -419,7 +420,11 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     ] {
         let (columns, _, margins) = table(styles, &one("50%"));
         assert!(near(columns[0], full / 2), "{styles}: {columns:?}");
-        assert!(margins.is_empty(), "{margins:?}");
+        // With the cell's own border.
+        assert!(
+            margins.iter().all(|m| (m - pad).abs() <= 6_350 + 1_300),
+            "{margins:?}"
+        );
     }
 
     // Lines above and below that run along the grid's own, or along the rule
@@ -441,7 +446,7 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
         let (columns, _, margins) = table(lined, &grid);
         let expected = if wide { full } else { full / 2 };
         assert!(near(columns[0], expected), "{grid}: {columns:?}");
-        assert_eq!(margins.is_empty(), !wide, "{grid}: {margins:?}");
+        assert_eq!(padded(&margins), !wide, "{grid}: {margins:?}");
     }
     // Where the grid has no line there, the cell's own is the last.
     let open = format!("{lined}grid {{ border-bottom: none; }}\n");
@@ -453,20 +458,22 @@ fn tracks_narrower_than_the_grid_keep_their_width() {
     let (columns, _, margins) = table("", spans);
     assert!(near(columns[0], 1_440_000), "{columns:?}");
     assert!(near(columns[1], full - 1_440_000), "{columns:?}");
-    assert_eq!(margins.len(), 2);
-    let room = full - 2 * 1_440_000 + 2 * pad - 91_440;
-    assert!(margins.iter().all(|m| near(*m, room)), "{margins:?}");
+    let room = full - 2 * 1_440_000 + pad;
+    assert_eq!(margins.len(), 3);
+    assert!(near(margins[0], pad), "{margins:?}");
+    assert!(margins[1..].iter().all(|m| near(*m, room)), "{margins:?}");
 
-    // An automatic track breaks no line, so its text needs no margin, but
-    // where it does not start at the left.
+    // An automatic track breaks no line, so the room beside it is in no
+    // margin, but where its text does not start at the left. The one before
+    // it gives its line room.
     let auto = "#grid(column-tracks: (auto, auto))[\n| a | Some words |\n]";
     let (columns, _, margins) = table("", auto);
     assert!(near(columns.iter().sum(), full), "{columns:?}");
-    assert!(margins.is_empty(), "{margins:?}");
+    assert!(margins[0] < pad && near(margins[1], pad), "{margins:?}");
     let (columns, _, margins) = table("cell { align: end; }\n", auto);
     let (tight, ..) = table("grid { border-top: none; border-bottom: none; }\n", auto);
     // The room for its line in a table that ends with it is the same.
-    let text = columns[1] - margins[0] - 91_440;
+    let text = columns[1] - margins[1] - pad;
     assert!(near(tight[1] - text, 2 * pad), "{tight:?} {text}");
 }
 
@@ -486,7 +493,7 @@ fn a_grid_as_shapes_keeps_its_boxes() {
 #[test]
 fn words_that_just_fit_a_table_cell_have_room() {
     // Automatic columns are as wide as their longest word and the cells'
-    // padding, 10pt a side; PowerPoint's own margins are 7.2pt (#1890).
+    // padding, 10pt a side (#1890).
     let grid = "#grid(column-tracks: (auto, auto, 1fr))[\n| Temperature | Resistance | x |\n\
                 |---|---|---|\n| thermometer | a | x |\n]";
     // Each cell's `marL` and `marR`, row by row.
@@ -505,32 +512,30 @@ fn words_that_just_fit_a_table_cell_have_room() {
             .map(|c| (one(c, "marL"), one(c, "marR")))
             .collect()
     };
-    let own = (91_440, 91_440);
+    let own = (127_000, 127_000);
     // Text at the left takes the room at its right alone; a cell with room
-    // to spare keeps PowerPoint's margins.
+    // to spare keeps its padding.
     let start = margins("");
-    assert_eq!(start[0], own, "{start:?}");
-    assert_eq!(start[3].0, 91_440, "{start:?}");
-    assert!((1..80_000).contains(&start[3].1), "{start:?}");
+    for tight in [0, 1, 3] {
+        assert_eq!(start[tight].0, own.0, "{start:?}");
+        assert!((1..100_000).contains(&start[tight].1), "{start:?}");
+    }
     assert_eq!((start[2], start[4], start[5]), (own, own, own));
     // Text at the right, at its left; centred text stays in the middle.
     let end = margins("cell { align: end; }\n");
-    assert_eq!(end[3], (start[3].1, 91_440), "{end:?}");
+    assert_eq!(end[3], (start[3].1, own.1), "{end:?}");
     let centred = margins("cell { align: center; }\n");
     let (left, right) = centred[3];
     assert_eq!(left, right, "{centred:?}");
     assert!(
-        (left + right - start[3].1 - 91_440).abs() <= 1,
+        (left + right - start[3].1 - own.1).abs() <= 1,
         "{centred:?}"
     );
 
-    // Where the margins have too little, the whole column has the cells'
-    // padding, so that its text stays in line.
+    // Where the padding has too little, the line takes all of it.
     let small = margins("cell { padding: 4pt; }\n");
-    assert_eq!(small[0].0, 50_800, "{small:?}");
-    assert_eq!(small[3].0, 50_800, "{small:?}");
-    assert_eq!((small[1].0, small[4].0), (50_800, 50_800), "{small:?}");
-    assert_eq!(small[2], own, "{small:?}");
+    assert_eq!(small[3], (50_800, 0), "{small:?}");
+    assert_eq!((small[2], small[4].0), ((50_800, 50_800), 50_800));
 }
 
 #[test]
@@ -600,6 +605,6 @@ fn every_paragraph_of_a_cell_counts() {
                 #cell[\nHi\n- b\nTemperature\n]\n#cell[x]\n]";
     let (slides, _, _) = build(&world("", grid));
     let right = numbers(tables(&slides[0])[0], "marR=\"");
-    assert_eq!(right.len(), 1, "{right:?}");
     assert!(right[0] < 80_000, "{right:?}");
+    assert_eq!(right[1], 127_000, "{right:?}");
 }

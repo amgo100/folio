@@ -1705,13 +1705,16 @@
               <a:tblGrid>
                 <a:gridCol w="8229600"/>
               </a:tblGrid>
-              <a:tr h="718020">
+              <a:tr h="586461">
                 <a:tc>
                   <a:txBody>
                     <a:bodyPr/>
                     <a:lstStyle/>
                     <a:p>
                       <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:lnSpc>
+                          <a:spcPct val="168400"/>
+                        </a:lnSpc>
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
@@ -1735,16 +1738,19 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr marR="6974630"/>
+                  <a:tcPr marB="92491" marL="114300" marR="6951770" marT="31969"/>
                 </a:tc>
               </a:tr>
-              <a:tr h="454901">
+              <a:tr h="586460">
                 <a:tc>
                   <a:txBody>
                     <a:bodyPr/>
                     <a:lstStyle/>
                     <a:p>
                       <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:lnSpc>
+                          <a:spcPct val="168400"/>
+                        </a:lnSpc>
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
@@ -1768,7 +1774,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr marR="6974630"/>
+                  <a:tcPr marB="92492" marL="114300" marR="6951770" marT="21808"/>
                 </a:tc>
               </a:tr>
             </a:tbl>
@@ -2475,6 +2481,9 @@
                     <a:lstStyle/>
                     <a:p>
                       <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:lnSpc>
+                          <a:spcPct val="168400"/>
+                        </a:lnSpc>
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
@@ -2499,8 +2508,11 @@
                     </a:p>
                     <a:p>
                       <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:lnSpc>
+                          <a:spcPct val="168400"/>
+                        </a:lnSpc>
                         <a:spcBef>
-                          <a:spcPts val="9060"/>
+                          <a:spcPts val="7582"/>
                         </a:spcBef>
                         <a:buNone/>
                       </a:pPr>
@@ -2525,7 +2537,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr marT="160983"/>
+                  <a:tcPr marB="92492" marL="114300" marR="114300" marT="31968"/>
                 </a:tc>
                 <a:tc>
                   <a:txBody>
@@ -2533,6 +2545,9 @@
                     <a:lstStyle/>
                     <a:p>
                       <a:pPr algn="ctr" indent="0" marL="0">
+                        <a:lnSpc>
+                          <a:spcPct val="168400"/>
+                        </a:lnSpc>
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
@@ -2556,7 +2571,7 @@
                       </a:endParaRPr>
                     </a:p>
                   </a:txBody>
-                  <a:tcPr/>
+                  <a:tcPr marB="92492" marL="114300" marR="114300" marT="31968"/>
                 </a:tc>
               </a:tr>
             </a:tbl>
