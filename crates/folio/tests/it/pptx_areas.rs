@@ -551,6 +551,33 @@ fn a_grid_of_shapes_in_an_area_stands_there_beside_the_text() {
     assert!(shape(&slide, "Text").contains("idx=\"1\""), "{slide}");
 }
 
+/// A section that stands in an area is written there alone, with its lists,
+/// its text and what a template draws a grid for (#2060).
+#[test]
+fn a_section_in_an_area_is_written_once() {
+    let slide = slide(
+        "section.beside { slide-area: aside; }\n\
+         clock { slide-area: auto; }\n\
+         render clock { body: grid(\"Tick\", slot()); }\n",
+        "  Body text.\n\n  #section(class: \"beside\")[\n    - First\n    - Second\n\n    \
+         Plain text.\n\n    #clock[Timed.]\n  ]",
+    );
+    for text in [
+        "Body text.",
+        "First",
+        "Second",
+        "Plain text.",
+        "Tick",
+        "Timed.",
+    ] {
+        let count = slide.matches(&format!("<a:t>{text}</a:t>")).count();
+        assert_eq!(count, 1, "{text}: {slide}");
+    }
+    let aside = shape(&slide, "Plain text.");
+    assert!(aside.contains("First"), "{aside}");
+    assert!(!shape(&slide, "Body text.").contains("First"), "{slide}");
+}
+
 #[test]
 fn the_texts_of_a_row_stand_level_where_layout_sets_them() {
     let styles = STYLES.replace(

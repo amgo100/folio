@@ -274,7 +274,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -292,7 +292,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -310,7 +310,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -328,7 +328,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -346,7 +346,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -364,7 +364,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -382,7 +382,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -400,7 +400,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -418,7 +418,7 @@
           <a:spcPct val="168400"/>
         </a:lnSpc>
         <a:spcBef>
-          <a:spcPts val="500"/>
+          <a:spcPts val="700"/>
         </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
@@ -786,9 +786,6 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
-              <a:spcBef>
-                <a:spcPts val="700"/>
-              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -800,30 +797,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="8142"/>
-              </a:spcBef>
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Are the forces on the trolley balanced?</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Balanced</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:spcBef>
-                <a:spcPts val="16152"/>
+                <a:spcPts val="28836"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -1475,7 +1449,162 @@
       </mc:AlternateContent>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr id="5" name="method"/>
+          <p:cNvPr id="5" name="check"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="540000" y="2820412"/>
+            <a:ext cx="4248000" cy="733534"/>
+            <a:chOff x="540000" y="2820412"/>
+            <a:chExt cx="4248000" cy="733534"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="6" name="TextBox 5"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="543175" y="3143754"/>
+              <a:ext cx="4241650" cy="407017"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln w="6350">
+              <a:solidFill>
+                <a:srgbClr val="1F5FA8"/>
+              </a:solidFill>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr bIns="75175" lIns="75175" rIns="75175" rtlCol="0" tIns="75175" wrap="square">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:endParaRPr lang="en-GB"/>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="7" name="TextBox 6"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="540000" y="2820412"/>
+              <a:ext cx="4248000" cy="733534"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="-19634" wrap="square">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:lnSpc>
+                  <a:spcPct val="168400"/>
+                </a:lnSpc>
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr lang="en-GB" sz="1000">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:rPr>
+                <a:t>Are the forces on the trolley balanced?</a:t>
+              </a:r>
+              <a:endParaRPr lang="en-GB" sz="1000">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="8" name="TextBox 7"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="540000" y="3140579"/>
+              <a:ext cx="4248000" cy="413367"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr bIns="78350" lIns="78350" rIns="78350" rtlCol="0" tIns="58716" wrap="square">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:lnSpc>
+                  <a:spcPct val="168400"/>
+                </a:lnSpc>
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr lang="en-GB" sz="1000">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:rPr>
+                <a:t>Balanced</a:t>
+              </a:r>
+              <a:endParaRPr lang="en-GB" sz="1000">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr id="9" name="method"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
@@ -1489,7 +1618,7 @@
         </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="6" name="TextBox 5"/>
+            <p:cNvPr id="10" name="TextBox 9"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
@@ -1544,7 +1673,7 @@
         </p:sp>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="7" name="TextBox 6"/>
+            <p:cNvPr id="11" name="TextBox 10"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
@@ -1595,7 +1724,7 @@
       </p:grpSp>
       <p:graphicFrame>
         <p:nvGraphicFramePr>
-          <p:cNvPr id="8" name="Table 7"/>
+          <p:cNvPr id="12" name="Table 11"/>
           <p:cNvGraphicFramePr>
             <a:graphicFrameLocks noGrp="1"/>
           </p:cNvGraphicFramePr>
@@ -1691,7 +1820,7 @@
       </p:graphicFrame>
       <p:graphicFrame>
         <p:nvGraphicFramePr>
-          <p:cNvPr id="9" name="Table 8"/>
+          <p:cNvPr id="13" name="Table 12"/>
           <p:cNvGraphicFramePr>
             <a:graphicFrameLocks noGrp="1"/>
           </p:cNvGraphicFramePr>
@@ -1789,7 +1918,7 @@
         <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
           <p:graphicFrame>
             <p:nvGraphicFramePr>
-              <p:cNvPr id="10" name="Table 9"/>
+              <p:cNvPr id="14" name="Table 13"/>
               <p:cNvGraphicFramePr>
                 <a:graphicFrameLocks noGrp="1"/>
               </p:cNvGraphicFramePr>
@@ -1951,7 +2080,7 @@
         <mc:Fallback>
           <p:graphicFrame>
             <p:nvGraphicFramePr>
-              <p:cNvPr id="10" name="Table 9"/>
+              <p:cNvPr id="14" name="Table 13"/>
               <p:cNvGraphicFramePr>
                 <a:graphicFrameLocks noGrp="1"/>
               </p:cNvGraphicFramePr>
