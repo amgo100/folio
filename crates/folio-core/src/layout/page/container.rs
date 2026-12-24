@@ -19,7 +19,7 @@ use super::super::overlay::SetOver;
 use super::PageLine;
 use super::floats::{Edges, Limits, Waiting};
 use super::run::{PageRequest, Taller, layout_page};
-use super::{CellAt, State};
+use super::{CellAt, Reports, State};
 
 /// The data of a [`ContainerState`] that the core gives a container that
 /// failed to place anything in a fresh region: the core lays the rest of
@@ -43,9 +43,8 @@ pub(in crate::layout) struct Laid {
     pub(in crate::layout) nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// What to report: the source of each problem and what it is.
     pub(in crate::layout) reports: EcoVec<(Span, EcoString)>,
-    /// The tables it starts whose columns are wider than they are in its
-    /// regions, by how much.
-    pub(in crate::layout) overfull: EcoVec<(Span, Abs)>,
+    /// What its regions report of what they set.
+    pub(in crate::layout) reported: Reports,
     /// Where in the child flow its part starts and where it ends: the
     /// footnotes anchored between them are its (SPEC §7.8).
     pub(in crate::layout) from: State,
@@ -307,25 +306,31 @@ pub(in crate::layout) fn lay_alone(
     };
     // The child flow's height leaves out the notes set at a region's foot:
     // where they find no room beside its content, it takes theirs too.
+    let whole_in = |laid: &Option<Laid>| laid.as_ref().is_some_and(|laid| !laid.notes_left);
     let mut laid = lay(room);
-    if laid.as_ref().is_none_or(|laid| laid.notes_left) {
-        let notes = notes_height(&leaf.flow);
+    let mut notes = Abs::zero();
+    if !whole_in(&laid) {
+        notes = notes_height(&leaf.flow);
         if notes > Abs::zero() {
             room += notes;
             laid = lay(room).or(laid);
         }
     }
     // The grid may move each line, and each part of the container, by a step
-    // more than in one column. Only as much as it needs: notes stand at the
+    // more than in one column, and the notes are taller in a region narrower
+    // than the body (D-1988-1). Only as much as it needs: notes stand at the
     // region's foot, and a set filled in order fills its first column first.
-    let whole_in = |laid: &Option<Laid>| laid.as_ref().is_some_and(|laid| !laid.notes_left);
-    if let Some(grid) = on_grid
-        && !whole_in(&laid)
-    {
-        let most = 2 * line_count(&leaf.flow) + 1;
+    let step = match on_grid {
+        Some(grid) => grid.step,
+        None => notes / 8.0,
+    };
+    if step > Abs::zero() && !whole_in(&laid) {
+        let lines = on_grid.map_or(0, |_| 2 * line_count(&leaf.flow) + 1);
+        let taller = (notes.to_pt() * NARROWEST / step.to_pt()).ceil() as usize;
+        let most = lines.max(taller);
         let (mut short, mut steps) = (0, 1);
         loop {
-            let more = lay(room + grid.step * steps as f64);
+            let more = lay(room + step * steps as f64);
             let fits = whole_in(&more);
             laid = more.or(laid);
             if fits || steps == most {
@@ -337,7 +342,7 @@ pub(in crate::layout) fn lay_alone(
         // The least of the steps between that holds it.
         while whole_in(&laid) && steps - short > 1 {
             let middle = short + (steps - short) / 2;
-            let less = lay(room + grid.step * middle as f64);
+            let less = lay(room + step * middle as f64);
             if whole_in(&less) {
                 (laid, steps) = (less, middle);
             } else {
@@ -352,6 +357,10 @@ pub(in crate::layout) fn lay_alone(
     whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
 }
 
+/// How many times as tall as at the width of the body [`lay_alone`] expects
+/// the notes of a narrow region to be at most.
+const NARROWEST: f64 = 16.0;
+
 /// How many lines of text `flow` has, a leaf that is no paragraph counted
 /// as one, and the leaves of a layout container in it one by one.
 fn line_count(flow: &Flow) -> usize {
@@ -363,8 +372,9 @@ fn line_count(flow: &Flow) -> usize {
     flow.items.iter().map(lines).sum()
 }
 
-/// How tall the notes anchored in the paragraphs of `flow` are at a region's
-/// foot, with the separator above them; zero where there are none.
+/// How tall the notes anchored in the paragraphs of `flow` are at the
+/// width of the body, with the separator above them; zero where there are
+/// none.
 fn notes_height(flow: &Flow) -> Abs {
     let mut height = Abs::zero();
     for item in &flow.items {
@@ -564,8 +574,8 @@ struct PieceMarks {
     nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// What to report.
     reports: EcoVec<(Span, EcoString)>,
-    /// As [`Laid::overfull`].
-    overfull: EcoVec<(Span, Abs)>,
+    /// As [`Laid::reported`].
+    reported: Reports,
     /// Whether notes were carried past it.
     lost: bool,
     /// Whether any did not fit in it: carried past it, or taller than it.
@@ -610,7 +620,7 @@ impl Cx<'_> {
             items: items.into_iter().collect(),
             nested: marks.nested,
             reports: self.reports,
-            overfull: marks.overfull,
+            reported: marks.reported,
             from: State::START,
             to: State::end(len),
             page_notes: !self.in_regions,
@@ -745,6 +755,7 @@ impl Cx<'_> {
             sought: None,
             places_notes: self.in_regions,
             in_container: true,
+            in_note: self.leaf.in_note,
             outer_right: true,
             ends_spread: false,
             drops_start: self.top,
@@ -842,7 +853,7 @@ impl Cx<'_> {
                 items,
                 nested,
                 reports,
-                overfull: out.overfull.clone(),
+                reported: out.reported.clone(),
                 lost: !out.queue.is_empty(),
                 notes_left,
                 baselines: out.baselines.clone(),
@@ -1078,7 +1089,7 @@ fn piece_marks(
             add_nested(&mut out.nested, path, set);
         }
         out.reports.extend(marks.reports.iter().cloned());
-        out.overfull.extend(marks.overfull.iter().copied());
+        out.reported.add(&marks.reported);
         out.lost |= marks.lost;
         out.notes_left |= marks.notes_left;
         return;

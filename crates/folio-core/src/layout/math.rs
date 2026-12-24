@@ -1385,6 +1385,9 @@ impl DisplayContent {
     }
 }
 
+/// A display wider than its space by more than this many points is reported.
+pub(super) const OVERFULL_DISPLAY: f64 = 0.1;
+
 /// How far a display, with the lead beside it `lead` wide, is wider than
 /// its block's content, or zero.
 pub(super) fn display_overflow(display: &Display, width: Abs, lead: Abs) -> Abs {

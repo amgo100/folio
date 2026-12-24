@@ -342,6 +342,9 @@ pub(super) struct ContainerLeaf {
     /// Whether its container is to keep to the width its flow was built
     /// for ([`LayoutCx::keeps_width`](folio_component::LayoutCx::keeps_width)).
     pub keeps_width: bool,
+    /// Whether it stands in a note, whose lines the page reports at the width
+    /// it sets them at (SPEC §7.8, D-1988-1).
+    pub in_note: bool,
     /// Whether the build's layout only measures ([`Containers::measures_only`]),
     /// so that the core finds no ways to stretch the flow.
     pub measured: bool,
@@ -510,6 +513,7 @@ impl ContainerLeaf {
             over: None,
             alone: None,
             keeps_width: false,
+            in_note: false,
             measured: false,
         }
     }
