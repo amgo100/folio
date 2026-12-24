@@ -1167,6 +1167,44 @@ fn the_mark_of_a_note_continued_in_a_sized_item_stands_at_the_notes_edge() {
 }
 
 #[test]
+fn the_mark_of_a_note_continued_in_a_framed_table_stands_above_its_frame() {
+    // Where the page goes on inside the table, and where the table starts
+    // on it (#2001).
+    fn note_box(fragment: &Fragment, location: Location) -> Option<&Fragment> {
+        fragment.items.iter().find_map(|(_, item)| match item {
+            FragmentItem::Group(g) if g.location() == location => Some(g),
+            FragmentItem::Group(g) => note_box(g, location),
+            _ => None,
+        })
+    }
+    let rows: String = (0..30).map(|i| format!("| {i} | words |\n")).collect();
+    let grid = format!("#grid(column-tracks: (1fr, 3fr))[\n{rows}]");
+    let style = "grid { border: 1pt solid #ff0000; background: #eeeeee; }\n";
+    for note in [
+        format!("Start.\n\n{grid}"),
+        format!("{}\n\n{grid}", prose(3, 300)),
+    ] {
+        let world = across(&["plain", "wide"], style, &note);
+        let pages = pages(&world);
+        let location = text(&world).notes[0].location;
+        let mut marks = 0;
+        for page in pages_showing(&pages, location).into_iter().skip(1) {
+            let found = note_box(&pages.pages[page].fragment, location).unwrap();
+            let Some((_, FragmentItem::Text(run))) = found.items.first() else {
+                continue;
+            };
+            assert_eq!(run.text, "(cont.)");
+            // The table's box is below the mark's line.
+            let (at, _) = &found.items[1];
+            assert!(matches!(&found.items[1].1, FragmentItem::Group(_)));
+            assert!(at.y >= found.items[0].0.y, "{at:?}");
+            marks += 1;
+        }
+        assert!(marks > 0);
+    }
+}
+
+#[test]
 fn a_table_in_a_continued_note_keeps_its_rows_on_pages_with_margin_columns() {
     // The pages give a table that takes in the margin column several widths
     // (D-851-1): a note goes on at the row, or inside the row, where the

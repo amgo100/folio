@@ -1366,6 +1366,29 @@ impl<'a> Tagger<'a> {
         text
     }
 
+    /// Has the mark of a continued footnote, drawn next in `node`, go in a
+    /// `P` of its own where the text `node` holds directly is not the last
+    /// thing before it (SPEC §7.8): it stands where its page goes on, not
+    /// with text from before a table. Returns the `P` of that text, for
+    /// [`Self::end_mark`].
+    pub(crate) fn start_mark(&mut self, node: usize) -> Option<usize> {
+        let text = self.nodes[node].text;
+        let last = text.is_some_and(|text| {
+            let parent = self.nodes[text].parent;
+            parent.is_some_and(|parent| self.is_last(parent, text))
+        });
+        if !last {
+            self.nodes[node].text = None;
+        }
+        text
+    }
+
+    /// Ends the mark started in `node`: text that it holds directly goes on
+    /// in `text`, as before the mark.
+    pub(crate) fn end_mark(&mut self, node: usize, text: Option<usize>) {
+        self.nodes[node].text = text;
+    }
+
     /// The tag tree, in the document's language, the headings for the
     /// outline, and what PDF/UA-1 does not allow in it.
     pub(crate) fn finish(

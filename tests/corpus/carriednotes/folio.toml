@@ -6,6 +6,7 @@ lang = "en-GB"
 styles = ["styles/carriednotes.fsty"]
 
 # SPEC §7.8, #1967: a footnote that continues from a landscape page on a
-# portrait one, and on a landscape page again, broken again on each.
+# portrait one, and on a landscape page again, broken again on each. #2001: the
+# mark of a part that starts inside a table stands before the table.
 [variants.notes]
 targets = ["pdf"]

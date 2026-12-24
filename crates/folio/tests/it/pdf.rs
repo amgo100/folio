@@ -2210,6 +2210,77 @@ Document
     }
 }
 
+/// The mark of a footnote that a page breaks inside a table, or before a
+/// display, stands before it in the note, outside its element: a `Table`
+/// holds only rows, and a `Formula` is read as its description (#2001).
+#[test]
+fn the_mark_of_a_continued_note_stands_outside_tables_and_displays() {
+    let row = |i: usize| format!("| Row {i} | {} |\n", "some words of the row ".repeat(6));
+    let rows: String = (1..13).map(row).collect();
+    let grid = format!("#grid(column-tracks: (1fr, 3fr))[\n{rows}]");
+    let header = format!("#grid(column-tracks: (1fr, 3fr))[\n| A | B |\n|---|---|\n{rows}]");
+    let display = "$ a = frac(frac(b, c), frac(d, e)) $\n\n".repeat(18);
+    let items = "- $ a = frac(frac(b, c), frac(d, e)) $\n".repeat(18);
+    let in_item = format!("- An item\n\n  {}", grid.replace('\n', "\n  "));
+    // What the last mark is in, and what it is not in.
+    for (name, body, inside, outside) in [
+        ("table", &grid, "Note", "Table"),
+        ("header", &header, "Note", "Table"),
+        ("item", &in_item, "LBody", "Table"),
+        ("display", &display, "Note", "Formula"),
+        ("items", &items, "LBody", "Formula"),
+    ] {
+        for ua2 in [false, true] {
+            let mut manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                 compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n"
+                .to_owned();
+            if ua2 {
+                manifest = as_ua_2(&manifest);
+            }
+            let mut world = World::new(&manifest).unwrap();
+            let main = format!("#doc(title: [T])\n\nBody.#footnote[Start.\n\n{body}\n\nEnd.]\n");
+            world.set_source("main.fol", &main).unwrap();
+            let style = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
+                         margin-inner: 12mm; margin-outer: 12mm; }\n";
+            world.set_source("main.fsty", style).unwrap();
+            let (pdf, diagnostics) = build(&world);
+            assert!(diagnostics.is_empty(), "{name} {ua2}: {diagnostics:#?}");
+            let part = if ua2 { 2 } else { 1 };
+            let claim = format!("<pdfuaid:part>{part}</pdfuaid:part>");
+            assert!(String::from_utf8_lossy(&pdf).contains(&claim), "{name}");
+            let tree = structure_tree(&pdf);
+            // Each `P` directly in the element the mark stands in.
+            let lines: Vec<&str> = tree.lines().collect();
+            let depth = |line: &str| line.len() - line.trim_start().len();
+            let parent = |i: usize| {
+                let above = lines[..i].iter().rev();
+                above
+                    .copied()
+                    .find(|l| depth(l) < depth(lines[i]))
+                    .map(str::trim)
+            };
+            let marks = (0..lines.len()).filter(|&i| lines[i].trim() == "P");
+            let marks: Vec<Option<&str>> = marks.map(parent).collect();
+            assert!(!marks.contains(&Some(outside)), "{name} {ua2}:\n{tree}");
+            let inside = if ua2 && inside == "Note" {
+                "FENote"
+            } else {
+                inside
+            };
+            let own = marks.iter().filter(|p| **p == Some(inside)).count();
+            let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+            // Those of the text around it, then one a page but the first.
+            let text = match name {
+                "item" => 1,
+                "items" => 0,
+                _ => 2,
+            };
+            assert!(pages.pages.len() > 1, "{name}");
+            assert_eq!(own, text + pages.pages.len() - 1, "{name} {ua2}:\n{tree}");
+        }
+    }
+}
+
 /// The expected text puts a page's notes where the page ends, also in a
 /// paragraph that a page of another master, or a column, breaks into other
 /// lines than the default master does (#1995).

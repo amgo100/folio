@@ -2331,7 +2331,26 @@ impl Writer<'_> {
     /// Draws a glyph run with its baseline starting at `at`, as content of
     /// the structure node `node`.
     fn text(&mut self, surface: &mut Surface<'_>, run: &GlyphRun, at: Point, node: usize) {
-        self.tagger.advance();
+        // The mark of a continued footnote, the first text of the note's
+        // part on the page, names the footnote itself. The box after it
+        // still goes on from the page before (SPEC §7.8).
+        let mark = self.in_artifact == 0
+            && self.tagger.leading()
+            && self.drawing_foot.is_some_and(|foot| {
+                !run.glyphs.is_empty() && run.glyphs.iter().all(|g| g.source.0 == foot.source)
+            });
+        if mark {
+            let text = self.tagger.start_mark(node);
+            self.text_run(surface, run, at, node);
+            self.tagger.end_mark(node, text);
+        } else {
+            self.tagger.advance();
+            self.text_run(surface, run, at, node);
+        }
+    }
+
+    /// Draws the glyphs of [`Self::text`].
+    fn text_run(&mut self, surface: &mut Surface<'_>, run: &GlyphRun, at: Point, node: usize) {
         // Two hyphens at line ends are not text: the one a break inserts,
         // which names an empty range of its source, and the one a line
         // repeats (Polish, after a break at an explicit hyphen), which shows

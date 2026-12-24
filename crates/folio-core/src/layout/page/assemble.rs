@@ -783,12 +783,19 @@ pub(super) fn lay_with(
         })
     };
     let head = &run.leaves[0];
+    // The block that goes on after a footnote's mark rather than around it.
+    let mut resumed = None;
     if matches!(start, Walk::Through | Walk::Start) {
         let base = y;
         y += walk(0, start, base, asm);
     } else {
         let stack = &run.flow.items[head.item].stack;
-        let continued = stack.len().saturating_sub(head.before.opens());
+        let mut continued = stack.len().saturating_sub(head.before.opens());
+        if run.mark_before {
+            continued = continued.saturating_sub(1);
+            let starts = (run.leaves.get(1)).is_some_and(|next| next.before.opens() > 0);
+            resumed = stack.last().filter(|_| !starts);
+        }
         for (block, location) in &stack[..continued] {
             asm.open_box(block, *location, y, true);
         }
@@ -972,6 +979,9 @@ pub(super) fn lay_with(
         if k + 1 < end {
             let base = y;
             y += walk(k + 1, Walk::Through, base, asm);
+            if let Some((block, location)) = resumed.take() {
+                asm.open_box(block, *location, y, true);
+            }
         }
     }
     let base = y;
