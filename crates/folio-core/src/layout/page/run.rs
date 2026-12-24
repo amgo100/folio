@@ -17,6 +17,7 @@ use super::super::flow::{
     ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
+use super::super::grid;
 use super::super::master::{
     AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap, PageMaster,
 };
@@ -1287,6 +1288,15 @@ impl<'a> Run<'a> {
                                 });
                             }
                         }
+                    }
+                }
+            } else {
+                for leaf in runs.iter().flat_map(|run| &run.leaves) {
+                    if let Some(laid) = &leaf.container {
+                        reported.add_again(&laid.reported);
+                    }
+                    if let Some(inner) = &leaf.piece {
+                        reported.add_again(&inner.reported);
                     }
                 }
             }
@@ -3156,7 +3166,47 @@ fn note_cells(leaves: &[Placed], body: Abs, caches: Caches<'_>, out: &mut Report
             for cell in &piece.band.cells {
                 note_flow(&cell.flow, body, body, piece.repeat, caches, out);
             }
+            if piece.repeat {
+                // The tables in it, on a page or in a column that may be
+                // narrower than the one before.
+                let mut again = Reports::default();
+                for item in piece.band.cells.iter().flat_map(|c| &c.flow.items) {
+                    if let Leaf::Band(inner) = &item.leaf {
+                        super::overfull_grids(inner, &mut again);
+                    }
+                }
+                out.add_again(&again);
+            }
         }
+    }
+}
+
+/// Gives `out` the table whose row `run`, the lines of a note, starts with
+/// the rest of, where the row, which keeps the width it started at, is wider
+/// than the table is there (D-1988-1).
+fn torn_row(run: &Run<'_>, leaves: &[Placed], out: &mut Reports) {
+    let rest = leaves.iter().find_map(|leaf| {
+        let piece = leaf.piece.as_ref()?;
+        (!piece.repeat).then_some((leaf.item, piece))
+    });
+    let Some((item, piece)) = rest.filter(|(_, piece)| !piece.starts()) else {
+        return;
+    };
+    let band = &piece.band;
+    let item = &run.flow.items[item];
+    let Leaf::Band(first) = &item.leaf else {
+        return;
+    };
+    // The table there, whose rows after this one report the same where the
+    // tracks are lengths; other tracks are narrower in them.
+    let there = placed_band(item, first, run.page.width - run.body);
+    let by = grid::overflow(band.columns, there.width);
+    if by > Abs::zero() {
+        out.overfull.push(Overfull {
+            span: band.span,
+            by,
+            continues: true,
+        });
     }
 }
 
@@ -3864,6 +3914,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         if !run.note.blank {
             let leaves = &run.run.leaves[..count];
             let mut of_note = Reports::default();
+            torn_row(&run.run, leaves, &mut of_note);
             overfull_leaves(leaves, true, &mut of_note);
             note_cells(leaves, run.note.body, page.caches, &mut of_note);
             of_note.name(run.note.location);

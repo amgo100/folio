@@ -3739,7 +3739,10 @@ fn build_pages(
             }
         }
         for (note, line) in &set.lines {
-            let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
+            let index = by_note.get_or_insert_with(|| {
+                let placed = super::PlacedInNotes::of(text, props, containers);
+                super::note_paragraphs(text, &placed)
+            });
             let paragraphs = (note.as_ref())
                 .and_then(|note| index.get(note))
                 .map_or(&[][..], |list| list);
@@ -4887,6 +4890,19 @@ impl Reports {
         self.overfull.extend(part.overfull.iter().copied());
         self.lines.extend(part.lines.iter().cloned());
         self.displays.extend(part.displays.iter().copied());
+    }
+
+    /// Adds what a part reports that a header row set again holds, which the
+    /// page or region before may have reported at another width.
+    fn add_again(&mut self, part: &Self) {
+        let mut part = part.clone();
+        for table in part.overfull.make_mut() {
+            table.continues = true;
+        }
+        for (_, lines) in part.lines.make_mut() {
+            lines.repeat = true;
+        }
+        self.add(&part);
     }
 }
 

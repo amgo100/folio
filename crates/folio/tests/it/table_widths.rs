@@ -633,6 +633,82 @@ fn a_table_that_goes_on_is_reported_overfull_where_the_page_is_narrower() {
     assert_eq!(count(&(on("broad", &table(100)) + &landing("slim"))), 1);
 }
 
+/// The rest of a row keeps the width it started at, and is reported where
+/// the page it goes on to is too narrow for it.
+#[test]
+fn the_rest_of_a_row_is_reported_where_the_page_is_narrower() {
+    let style = format!("{MASTERS}grid {{ row-breakable: true; }}\n");
+    let count = |from, to, tracks: &str, words: usize, after: &str| {
+        let text = "words of a long cell ".repeat(words);
+        let table = format!("#grid(column-tracks: ({tracks},))[\n#cell[{text}]\n{after}]");
+        let text = on(from, &format!("Text#footnote[Note.\n\n{table}\n\n] here."));
+        overfull(&world(&style, &(text + &on(to, "Landing."))))
+    };
+    assert_eq!(count("broad", "slim", "105mm", 180, ""), 1);
+    // Over several pages as narrow, once.
+    assert_eq!(count("broad", "slim", "105mm", 600, ""), 1);
+    assert_eq!(count("broad", "slim", "1fr", 180, ""), 1);
+    // The rows after it are as wide, and part of the same report.
+    assert_eq!(count("broad", "slim", "105mm", 180, "| x |\n"), 1);
+    let fixed = "35mm, 45mm, 25mm";
+    assert_eq!(count("broad", "slim", fixed, 80, "#cell[y]\n"), 1);
+    let three = "#cell[y]\n#cell[z]\n| x | y | z |\n";
+    assert_eq!(count("broad", "slim", fixed, 80, three), 1);
+    let two = "#cell[y]\n#cell(column: 1)[x]\n#cell[y]\n#cell[z]\n";
+    assert_eq!(count("broad", "slim", fixed, 80, two), 1);
+    assert_eq!(count("broad", "slim", "60mm", 400, ""), 0);
+    // Hidden, it reports nothing.
+    let hidden = "words of a long cell ".repeat(300);
+    let text = on(
+        "plain",
+        &format!(
+            "Text#footnote[Note.\n\n#section(class: \"gone\")[\n#grid(column-tracks: (110mm,))[\n\
+         #cell[{hidden}]\n]\n]\n\n] here."
+        ),
+    );
+    let gone = format!("{style}.gone {{ display: hidden; }}\n");
+    assert_eq!(overfull(&world(&gone, &text)), 0);
+    assert_eq!(overfull(&world(&style, &text)), 1);
+    // Wider by less than an overfull table is.
+    assert_eq!(count("slim", "slim", "70.02mm", 400, ""), 0);
+    assert_eq!(count("broad", "broad", "105mm", 180, ""), 0);
+    assert_eq!(count("slim", "broad", "1fr", 180, ""), 0);
+}
+
+/// A table in a header is reported where the header is set again on a page
+/// too narrow for it.
+#[test]
+fn a_table_in_a_header_set_again_is_reported() {
+    let count = |from, to, width: u32| {
+        let inner = format!("#grid(column-tracks: ({width}mm,))[\n| x |\n]");
+        let rows = "| x |\n".repeat(90);
+        let table =
+            format!("#grid(column-tracks: (100%,), header-rows: 1)[\n#cell[{inner}]\n{rows}]");
+        let text = on(from, &format!("Text#footnote[Note.\n\n{table}\n\n] here."));
+        overfull(&world(MASTERS, &(text + &on(to, "Landing."))))
+    };
+    assert_eq!(count("broad", "slim", 105), 1);
+    assert_eq!(count("broad", "slim", 60), 0);
+    assert_eq!(count("broad", "broad", 105), 0);
+    assert_eq!(count("slim", "slim", 105), 1);
+    // So are the lines of a column set in it.
+    let style = format!("{MASTERS}doc {{ hyphenate: false; }}\n");
+    let count = |from, to, letters: usize| {
+        let word = "nominative".repeat(8)[..letters].to_owned();
+        let rows = "| x |\n".repeat(90);
+        let table = format!(
+            "#grid(column-tracks: (100%,), header-rows: 1)[\n#cell[\n\
+             #section(class: \"two\")[\n\n{word}\n\n]\n]\n{rows}]"
+        );
+        let text = on(from, &format!("Text#footnote[Note.\n\n{table}\n\n] here."));
+        overfull(&world(&style, &(text + &on(to, "Landing."))))
+    };
+    assert_eq!(count("broad", "slim", 30), 1);
+    assert_eq!(count("broad", "slim", 12), 0);
+    assert_eq!(count("broad", "broad", 30), 0);
+    assert_eq!(count("slim", "slim", 30), 1);
+}
+
 /// The lines of the cells of a footnote's table are reported at the width
 /// of the page or column that sets them.
 #[test]
@@ -655,6 +731,20 @@ fn lines_of_a_table_in_a_footnote_are_reported_where_they_are_set() {
     let per_column = "section.two { footnote-columns: per-column; }\n";
     assert_eq!(count(&style, &text), 0);
     assert_eq!(count(&format!("{style}{per_column}"), &text), 1);
+}
+
+/// Content that stands in a footnote's table and beside it is reported in
+/// both places.
+#[test]
+fn content_in_a_table_and_beside_it_is_reported_in_both() {
+    let word = "nominative".repeat(8);
+    let text =
+        |note: &str| format!("#let w = [{word}]\n\nText#footnote[Note.\n\n{note}\n\n] here.");
+    let table = "#grid(column-tracks: (30mm,))[\n#cell[#w]\n]";
+    let count = |note: &str| overfull(&world("doc { hyphenate: false; }\n", &text(note)));
+    let alone = count("#w");
+    assert_eq!(count(table), 1);
+    assert_eq!(count(&format!("#w\n\n{table}")), alone + 1);
 }
 
 /// A header row set again on a narrower page is reported there too, once.
