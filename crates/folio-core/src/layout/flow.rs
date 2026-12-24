@@ -6310,6 +6310,7 @@ impl Builder<'_> {
             nested || item.stack.iter().any(|(b, _)| b.overlay)
         });
         leaf.keeps_width = self.over_space() || counted;
+        leaf.in_note = self.in_note;
         leaf.measured = self.containers.measures_only();
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where

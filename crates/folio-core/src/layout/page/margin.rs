@@ -35,7 +35,7 @@ use folio_component::{Abs, Fragment, FragmentItem, Name, Point, Rect, Size};
 use folio_syntax::Span;
 use folio_text::Shaped;
 
-use super::super::flow::{AlignPoint, Caches, Flow, Leaf, Level, Note, Part};
+use super::super::flow::{AlignPoint, Caches, Flow, Leaf, Level, Note, ParagraphInfo, Part};
 use super::super::furniture::Furnisher;
 use super::super::paragraph::ParagraphLayout;
 use super::assemble::Keepout;
@@ -109,9 +109,21 @@ pub(in crate::layout) struct NoteLines {
     span: Span,
     shaped: Arc<Shaped>,
     pub layout: Arc<ParagraphLayout>,
+    /// Whether they are set again, in a header row of a table that goes on.
+    pub repeat: bool,
 }
 
 impl NoteLines {
+    /// Those of `paragraph` as it is broken.
+    pub(super) fn of(paragraph: &ParagraphInfo) -> Self {
+        Self {
+            span: paragraph.span,
+            shaped: paragraph.shaped.clone(),
+            layout: paragraph.layout.clone(),
+            repeat: false,
+        }
+    }
+
     /// Whether they are the lines of `paragraph`.
     pub(super) fn is(&self, paragraph: &TextParagraph) -> bool {
         self.span == paragraph.span && self.shaped.text() == paragraph.shaped.text()
@@ -119,7 +131,8 @@ impl NoteLines {
 }
 
 /// Adds the paragraphs of `flow`, built for a body `body` wide and set in a
-/// region `width` wide, to `out`, but for those in layout containers.
+/// region `width` wide, to `out`, but for those in layout containers, whose
+/// regions report them.
 pub(super) fn note_lines(
     flow: &Flow,
     body: Abs,
@@ -129,11 +142,9 @@ pub(super) fn note_lines(
 ) {
     for item in &flow.items {
         match &item.leaf {
-            Leaf::Paragraph(info) => out.push(NoteLines {
-                span: info.span,
-                shaped: info.shaped.clone(),
-                layout: info.at_width(body, width, caches).0.layout.clone(),
-            }),
+            Leaf::Paragraph(info) => {
+                out.push(NoteLines::of(&info.at_width(body, width, caches).0));
+            }
             Leaf::Band(band) => {
                 // Its cells are as wide as they are set.
                 for cell in &placed_band(item, band, width - body).cells {
@@ -495,6 +506,7 @@ pub(super) fn lay(
         },
         places_notes: true,
         in_container: false,
+        in_note: false,
         outer_right: true,
         ends_spread: false,
         drops_start: false,
@@ -533,11 +545,13 @@ pub(super) fn lay(
         FragmentItem::Group(group) => Some((at.y, at.y + group.size.height)),
         _ => None,
     });
+    let mut tables = out.tables.clone();
+    tables.name(note.location);
     Laid {
         edges: boxed.unwrap_or((Abs::zero(), out.used)),
         bleed: Abs::zero(),
         lines,
-        tables: out.tables.clone(),
+        tables,
         nested,
         note: note.clone(),
         first: out.fragment.first_baseline,

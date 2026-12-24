@@ -657,16 +657,52 @@ fn lines_of_a_table_in_a_footnote_are_reported_where_they_are_set() {
     assert_eq!(count(&format!("{style}{per_column}"), &text), 1);
 }
 
-/// The lines of a table in a column set inside a margin note are reported.
+/// A header row set again on a narrower page is reported there too, once.
 #[test]
-fn lines_of_a_table_in_a_set_in_a_margin_note_are_reported() {
-    let word = "Pneumonoultramicroscopicsilicovolcanoconiosis".repeat(3);
-    let text = format!(
-        "Text#sidenote[Note.\n\n#section(class: \"two\")[\n\n#grid(column-tracks: (100%,))[\n\
-         | {word} |\n]\n\n]\n\n] here.\n"
-    );
-    let style = "cell { hyphenate: false; }\n";
-    assert_eq!(overfull(&world(style, &text)), 1);
+fn lines_of_a_header_set_again_in_a_footnote_are_reported() {
+    let word = "Pneumonoultramicroscopicsilicovolcanoconiosis";
+    let style = format!("{MASTERS}cell {{ hyphenate: false; }}\n");
+    let note = |tracks: &str| {
+        let rows = "| x | y |\n".repeat(80);
+        let table = format!("| {word} | B |\n|---|---|\n{rows}");
+        format!("Text#footnote[Note.\n\n#grid(column-tracks: ({tracks}))[\n{table}]\n\n] here.")
+    };
+    let count = |from, to, tracks: &str| {
+        let text = on(from, &note(tracks)) + &on(to, "Landing.");
+        overfull(&world(&style, &text))
+    };
+    assert_eq!(count("broad", "slim", "2fr, 1fr"), 1);
+    assert_eq!(count("broad", "broad", "2fr, 1fr"), 0);
+    // As wide on both pages, once.
+    assert_eq!(count("broad", "slim", "30mm, 30mm"), 1);
+}
+
+/// The lines of a column set in a note, those of its tables among them, are
+/// reported at the width of its columns there.
+#[test]
+fn lines_of_a_set_in_a_note_are_reported_in_its_columns() {
+    let style = format!("{MASTERS}doc {{ hyphenate: false; }}\n");
+    let word = |letters: usize| "nominative".repeat(8)[..letters].to_owned();
+    let count = |class: &str, note: &str, content: String| {
+        let set = format!("#section(class: \"two\")[\n\n{content}\n\n]");
+        let text = on(class, &format!("Text#{note}[Note.\n\n{set}\n\n] here."));
+        overfull(&world(&style, &text))
+    };
+    let table = |word: String| format!("#grid(column-tracks: (100%,))[\n| {word} |\n]");
+    // Columns of 30mm, 45mm and 65mm at the foot of a page.
+    for (class, fits, wide) in [("slim", 12, 30), ("plain", 22, 40), ("broad", 30, 60)] {
+        for content in [&table as &dyn Fn(String) -> String, &|word| word] {
+            assert_eq!(count(class, "footnote", content(word(fits))), 0, "{class}");
+            assert_eq!(count(class, "footnote", content(word(wide))), 1, "{class}");
+        }
+    }
+    // Columns of 6mm and 17.5mm in a margin column.
+    for (class, fits, wide) in [("slim", 2, 8), ("broad", 7, 20)] {
+        for content in [&table as &dyn Fn(String) -> String, &|word| word] {
+            assert_eq!(count(class, "sidenote", content(word(fits))), 0, "{class}");
+            assert_eq!(count(class, "sidenote", content(word(wide))), 1, "{class}");
+        }
+    }
 }
 
 /// A column set in a cell gives the footnotes it keeps in its columns the

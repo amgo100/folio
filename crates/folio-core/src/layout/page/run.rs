@@ -25,7 +25,7 @@ use super::super::paragraph::{LineSlot, ParagraphLayout};
 use super::assemble::assemble;
 use super::container::{Laid, lay_alone, lay_container, whole};
 use super::floats::{Area, DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
-use super::margin::note_lines;
+use super::margin::{NoteLines, note_lines};
 use super::{
     Aligned, Aligning, BesideLine, CellAt, EPSILON, FILL, Overfull, PageOut, State, TableReports,
     content_hash,
@@ -86,6 +86,9 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(in crate::layout) places_notes: bool,
     /// Whether it is a region of a layout container's child flow.
     pub(in crate::layout) in_container: bool,
+    /// Whether that container stands in a note, whose lines the page that
+    /// sets the note reports.
+    pub(in crate::layout) in_note: bool,
     /// Whether the page's outer side is on the right, where a `wrap` float
     /// with `side: outer` stands (SPEC §7.7): every page of a one-sided
     /// document, and the right-hand pages of a two-sided one.
@@ -654,7 +657,12 @@ pub(in crate::layout) struct CellLine {
 impl Piece {
     /// Whether it starts its band, other than as a header set again.
     fn starts_band(&self) -> bool {
-        self.fresh && self.from == Abs::zero() && !self.repeat
+        self.starts() && !self.repeat
+    }
+
+    /// Whether it starts its band, or sets a header band again.
+    fn starts(&self) -> bool {
+        self.fresh && self.from == Abs::zero()
     }
 }
 
@@ -1050,6 +1058,7 @@ impl<'a> Run<'a> {
             sought: None,
             places_notes: true,
             in_container: false,
+            in_note: false,
             outer_right: self.page.outer_right,
             ends_spread: false,
             drops_start: false,
@@ -3128,18 +3137,21 @@ fn overfull_leaves(leaves: &[Placed], all: bool, out: &mut TableReports) {
     }
 }
 
-/// Gives `out` the lines of the tables in `leaves` of `note`, a footnote,
-/// each at the width of the page or region that starts its row.
-fn note_cells(leaves: &[Placed], note: &Note, caches: Caches<'_>, out: &mut TableReports) {
+/// Gives `out` the lines of the tables that `leaves` of a note start or
+/// set the header rows of again, at the width they are set at.
+fn note_cells(leaves: &[Placed], body: Abs, caches: Caches<'_>, out: &mut TableReports) {
     let mut lines = Vec::new();
     for piece in leaves.iter().filter_map(|leaf| leaf.piece.as_ref()) {
-        if piece.starts_band() {
+        if piece.starts() {
             for cell in &piece.band.cells {
-                note_lines(&cell.flow, note.body, note.body, caches, &mut lines);
+                note_lines(&cell.flow, body, body, caches, &mut lines);
+            }
+            for mut set in lines.drain(..) {
+                set.repeat = piece.repeat;
+                out.lines.push((None, set));
             }
         }
     }
-    (out.lines).extend(lines.into_iter().map(|lines| (note.location, lines)));
 }
 
 /// Gives `out` the tables of `float` whose columns are wider than they are
@@ -3818,12 +3830,23 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     // in the region of a layout container and in notes.
     let mut tables = TableReports::default();
     overfull_leaves(placed, page.in_container || page.note, &mut tables);
+    if page.in_note {
+        note_cells(placed, page.body, page.caches, &mut tables);
+        for (paragraph, line) in placed.iter().filter_map(|leaf| leaf.line.as_ref()) {
+            if *line == 0 {
+                tables.lines.push((None, NoteLines::of(paragraph)));
+            }
+        }
+    }
     for (run, &count) in notes.runs.iter().zip(&found.notes.leaves) {
         // The note of hidden content is not shown.
         if !run.note.blank {
             let leaves = &run.run.leaves[..count];
-            overfull_leaves(leaves, true, &mut tables);
-            note_cells(leaves, run.note, page.caches, &mut tables);
+            let mut of_note = TableReports::default();
+            overfull_leaves(leaves, true, &mut of_note);
+            note_cells(leaves, run.note.body, page.caches, &mut of_note);
+            of_note.name(run.note.location);
+            tables.add(&of_note);
         }
     }
     if page.in_container {

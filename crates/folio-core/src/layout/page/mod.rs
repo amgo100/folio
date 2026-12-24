@@ -1177,7 +1177,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             .collect();
         order.sort_unstable();
         for i in order {
-            if let Some(layout) = placements.note_lines.get(&i) {
+            for layout in placements.note_lines.get(&i).into_iter().flatten() {
                 report_lines(db, project, props, &text.paragraphs[i], layout, &[]);
             }
         }
@@ -3713,21 +3713,23 @@ fn build_pages(
     let mut margin_no_part: Vec<(Span, Name)> = Vec::new();
     let mut unextended: Vec<Span> = Vec::new();
     let mut margin_overfull: Vec<Overfull> = Vec::new();
-    let mut note_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
+    let mut note_lines: HashMap<usize, Vec<Arc<ParagraphLayout>>> = HashMap::new();
     // The paragraphs of each note, by index into the build's text, in the
-    // order of its flow; made when a margin note is first set.
-    // Which paragraphs of its text each note holds, those whose lines are
-    // not known yet.
+    // order of its flow; made when their lines are first known.
     let mut by_note: Option<HashMap<Location, Vec<usize>>> = None;
     let mut keep_lines = |note: Location, lines: Vec<NoteLines>| {
         let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
-        let Some(left) = index.get_mut(&note) else {
-            return;
-        };
+        let paragraphs = index.get(&note).map_or(&[][..], |list| list);
         for line in lines {
-            let at = left.iter().position(|&i| line.is(&text.paragraphs[i]));
-            if let Some(at) = at {
-                note_lines.insert(left.remove(at), line.layout);
+            // A header row set again is one whose lines are known.
+            let at = (paragraphs.iter()).find(|&i| {
+                line.repeat == note_lines.contains_key(i) && line.is(&text.paragraphs[*i])
+            });
+            if let Some(&at) = at {
+                let layouts = note_lines.entry(at).or_default();
+                if !layouts.contains(&line.layout) {
+                    layouts.push(line.layout);
+                }
             }
         }
     };
@@ -3895,6 +3897,7 @@ fn build_pages(
             sought: None,
             places_notes: true,
             in_container: false,
+            in_note: false,
             outer_right: !page_master.inner_right,
             ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
             drops_start,
@@ -3937,7 +3940,9 @@ fn build_pages(
         }
         notes(&out, &rebroken);
         for (note, lines) in &out.tables.lines {
-            keep_lines(*note, vec![lines.clone()]);
+            if let Some(note) = note {
+                keep_lines(*note, vec![lines.clone()]);
+            }
         }
         let rebroken_paragraphs: EcoVec<usize> = rebroken.iter().map(|(p, _)| *p).collect();
         // The running marks set on the page (SPEC §7.8): at the leaves
@@ -4110,6 +4115,11 @@ fn build_pages(
             );
             for (note, lines) in placed.lines {
                 keep_lines(note, lines);
+            }
+            for (note, lines) in placed.tables.lines {
+                if let Some(note) = note {
+                    keep_lines(note, vec![lines]);
+                }
             }
         }
         let view = view_of(printed, &carried, &set)
@@ -4595,8 +4605,8 @@ pub(super) struct Placements {
     /// The paragraphs of the margin notes set in a margin column, by index
     /// into the build's text, broken at the column's width (SPEC §7.6), and
     /// those of the tables in footnotes, at the width of their page or region
-    /// (§7.8).
-    pub note_lines: HashMap<usize, Arc<ParagraphLayout>>,
+    /// (§7.8); more than once for a header row set again at another width.
+    pub note_lines: HashMap<usize, Vec<Arc<ParagraphLayout>>>,
     /// The tables in those notes whose columns are wider than the column
     /// gives them room for, and by how much.
     pub margin_overfull: Vec<Overfull>,
@@ -4840,12 +4850,22 @@ fn cell_origin(cells: &CellOrigins, item: usize, path: &[(usize, usize)]) -> Opt
 pub(in crate::layout) struct TableReports {
     /// Those whose columns are wider than they are.
     overfull: EcoVec<Overfull>,
-    /// The paragraphs in the tables of footnotes, each with its note's
-    /// element instance (SPEC §7.8).
-    lines: EcoVec<(Location, NoteLines)>,
+    /// The paragraphs in the tables of footnotes and in the layout
+    /// containers of notes, each with its note's element instance (SPEC
+    /// §7.8); `None` in a part of a note, which does not know it.
+    lines: EcoVec<(Option<Location>, NoteLines)>,
 }
 
 impl TableReports {
+    /// They are those of `note`, but for the parts of notes in it.
+    fn name(&mut self, note: Location) {
+        if self.lines.iter().any(|(of, _)| of.is_none()) {
+            for (of, _) in self.lines.make_mut() {
+                of.get_or_insert(note);
+            }
+        }
+    }
+
     /// Adds what a part of it reports.
     fn add(&mut self, part: &Self) {
         self.overfull.extend(part.overfull.iter().copied());
