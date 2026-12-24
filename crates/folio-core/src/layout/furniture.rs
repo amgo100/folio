@@ -286,7 +286,7 @@ fn styled_runs(
     footer: bool,
     item: Option<usize>,
 ) -> StyledRuns {
-    let set = runs
+    let set: EcoVec<_> = runs
         .iter()
         .map(|run| {
             let own = match &run.piece {
@@ -296,11 +296,21 @@ fn styled_runs(
             (run.text(), own.clone())
         })
         .collect();
+    // Set as wide as it is, its text has more lines by forced breaks alone.
+    let breaks = |c| {
+        matches!(
+            c,
+            '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    let one = !set
+        .iter()
+        .any(|(text, _): &(EcoString, _)| text.contains(breaks));
     StyledRuns {
         runs: set,
         pieces,
         drawings: runs.iter().any(Run::draws),
-        baseline: Some(baseline),
+        baseline: one.then_some(baseline),
     }
 }
 

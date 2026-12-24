@@ -301,6 +301,14 @@ fn header_text_stands_on_its_line_beside_a_drawing() {
     let level = top("\"Waves\"", "");
     let raised = top("\"Waves\"", "baseline-shift: 4pt;");
     assert!((raised - level).abs() < 3.0, "{raised} {level}");
+    // One on two lines stays in the middle of its box, as an item too.
+    let whole = top("\"Waves\\nYear 12\"", "");
+    let style = "page { margin-top: 20mm; }\n\
+                 page header start { content: \"Waves\\nYear 12\"; }\n";
+    let shapes = shapes(&slide(&world(style, "Text.\n")));
+    let item = shapes.iter().find(|s| s.text.contains("Waves")).unwrap();
+    let middle = item.at[1] + item.at[3] / 2.0;
+    assert!((middle - whole).abs() < 0.1, "{middle} {whole}");
 }
 
 /// The parts of a template share their element's place, which is the first
