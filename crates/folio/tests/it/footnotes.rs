@@ -1186,17 +1186,109 @@ fn a_table_in_a_continued_note_keeps_its_rows_on_pages_with_margin_columns() {
     for (style, note, expected) in [
         ("", &note, format!("Start{rows}End")),
         (breakable, &note, format!("Start{rows}End")),
-        (breakable, &row, long),
+        (breakable, &row, long.clone()),
     ] {
         for classes in ROUTES {
             let world = across(classes, &format!("{masters}{style}"), note);
             let parts = parts(&pages(&world), text(&world).notes[0].location);
             assert!(parts.len() > 1, "{classes:?}");
-            assert_eq!(
-                letters(&parts),
-                format!("1{}", plain(&expected)),
-                "{classes:?} {style}"
-            );
+            let (set, all) = (letters(&parts), format!("1{}", plain(&expected)));
+            if set == all {
+                continue;
+            }
+            // A row that a page breaks may part the lines of its two cells,
+            // so they are read in turn: each cell is still set once, and
+            // each column in order.
+            assert_ne!(expected, long, "{classes:?} {style}: {set}");
+            let sorted = |text: &str| {
+                let mut chars: Vec<char> = text.chars().collect();
+                chars.sort_unstable();
+                chars
+            };
+            assert_eq!(sorted(&set), sorted(&all), "{classes:?} {style}: {set}");
+            for column in ["a", "b"] {
+                let at: Vec<_> = (0..40)
+                    .map(|i| set.find(&format!("{column}{i}x")))
+                    .collect();
+                assert!(
+                    at.iter().all(Option::is_some) && at.is_sorted(),
+                    "{classes:?} {style}: {set}"
+                );
+            }
         }
+    }
+}
+
+/// The size of each run of text in `fragment`, in drawing order.
+fn sizes(fragment: &Fragment, out: &mut Vec<(String, f64)>) {
+    for (_, item) in fragment.items.iter() {
+        match item {
+            FragmentItem::Group(group) => sizes(group, out),
+            FragmentItem::Text(run) => out.push((run.text.to_string(), run.size.to_pt())),
+            _ => {}
+        }
+    }
+}
+
+/// Every built-in block of a note has the size of its text, 0.8 of the body's, as
+/// inline formulas do, and code 0.9 of that (D-1994-1).
+#[test]
+fn every_block_of_a_note_has_the_size_of_its_text() {
+    let style = "doc { font-size: 10pt; }\n\
+                 page { margin-outer: 40mm; margin-column: outer, width 30mm, gap 5mm; }\n";
+    let bodies = [
+        ("Word $x$ on.", 8.0),
+        ("$ x $", 8.0),
+        ("Word.\n\n$ x $\n\nWord.", 8.0),
+        ("- Word.\n\n  $ x $", 8.0),
+        ("#except-variant(\"other\")[\n\nWord.\n\n$ x $\n\n]", 8.0),
+        ("#draw[#label((1, 1))[Word]]", 8.0),
+        ("#styled(font-weight: 400)[\n\nWord.\n\n$ x $\n\n]", 8.0),
+        ("Word.\n\n#grid[\n| a | $x$ |\n]", 8.0),
+        ("```\nx = 1\n```", 7.2),
+    ];
+    for note in ["footnote", "sidenote", "marginfigure"] {
+        for (body, size) in bodies {
+            let main = format!("Text#{note}[{body}]\n");
+            let pages = pages(&world(style, &main));
+            let mut runs = Vec::new();
+            for page in &pages.pages {
+                sizes(&page.fragment, &mut runs);
+            }
+            // Left out: the text and a footnote's two markers.
+            runs.retain(|(text, _)| text != "Text" && !text.starts_with('1'));
+            assert!(!runs.is_empty(), "{note} of {body:?} is set");
+            for (text, found) in &runs {
+                assert!(
+                    (found - size).abs() < 0.01,
+                    "{text:?} in a {note} of {body:?} is {found}pt"
+                );
+            }
+        }
+    }
+}
+
+/// What a footnote's own render template sets keeps the marker's style, and
+/// the blocks it places are scaled once, in a grid of it too (D-1994-1).
+#[test]
+fn a_footnotes_template_keeps_the_markers_size() {
+    for template in [
+        "strong(counter()) body",
+        "grid { row(strong(counter()), body) }",
+        "row(strong(counter()), body)",
+    ] {
+        let style = format!("doc {{ font-size: 10pt; }}\nrender footnote {{ {template} }}\n");
+        let pages = pages(&world(&style, "Text.#footnote[Word.\n\n$ x $]\n"));
+        let mut runs = Vec::new();
+        sizes(&pages.pages[0].fragment, &mut runs);
+        let of = |word: &str| {
+            runs.iter()
+                .rfind(|(text, _)| text.contains(word))
+                .unwrap()
+                .1
+        };
+        assert!((of("1") - 7.0).abs() < 0.01, "{template}: {runs:?}");
+        assert!((of("Word") - 8.0).abs() < 0.01, "{template}: {runs:?}");
+        assert!((of("𝑥") - 8.0).abs() < 0.01, "{template}: {runs:?}");
     }
 }

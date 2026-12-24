@@ -112,13 +112,19 @@ footnote {
   numbering: "1"; font-size: 0.7em; baseline-shift: 0.35em; font-weight: normal;
   font-style: normal; space-before: 0.4em; docx-note: footnote;
 }
+// So are its displays, drawings, tables and what a condition or a `styled`
+// block holds (D-1994-1). Code keeps its 0.9 of the text around it. A grid
+// of the note's render template has no fields: it stays in the note's style,
+// which the blocks in it scale from.
 footnote > paragraph, footnote > section, footnote > list, footnote > enum, footnote > terms,
-footnote > figure {
+footnote > figure, footnote > math, footnote > draw, footnote > grid[header-rows], footnote > styled,
+footnote > in-variant, footnote > except-variant {
   font-size: 1.143em; baseline-shift: 0pt;
 }
+footnote > raw { font-size: 1.029em; baseline-shift: 0pt; }
 footnote paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; }
 footnote math[block=true], sidenote math[block=true], marginfigure math[block=true] {
-  space-before: 0pt; space-after: 0pt;
+  leading: 0.65em; space-before: 0pt; space-after: 0pt;
 }
 
 // Sidenotes (SPEC §7.6): unmarked (D-81-2), level with the line of their
