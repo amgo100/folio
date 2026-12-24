@@ -356,7 +356,7 @@ The second version, with a header's row of three cells, a leading heading in a r
 | Cambria | 12.1 | 19.5 | 22.6 | 30.1 | 19.5 | 27.1 |
 | Times New Roman | 12.1 | 19.4 | 22.6 | 30.1 | 19.4 | 27.1 |
 
-- **An exact spacing puts the baseline three quarters of it below the line's top**, in every font. The exception is 1.2 times the font size, which is also what 100% gives: there the font's ascent and descent share the line.
+- **An exact spacing puts the baseline three quarters of it below the line's top**, in every font. The exception is 1.2 times the font size, which is also what 100% gives: there the font's own line of single spacing shares it, its line gap above the text as in Word: STIX Two Text, with a gap of 0.25em, stood 0.81 of the line down, not the 0.76 of its ascent and descent (#1969).
 - Lines are one spacing apart, and `spcBef` adds to that in full. The small run changes nothing.
 - **A percentage other than 100% puts the baseline three quarters of the line below its top too**, in every font (the 150% column; #1960: at 137.5% and 20pt the first line stood 5.4pt lower than at 100%). At 83.3%, lines of 19.9pt, it was about 77% (15.4pt), 0.4pt lower.
 - **`normAutofit`'s `lnSpcReduction` is taken off the percentage** (#1960): 137.5% less 20% is 117.5%, lines 21.2pt apart at 15pt, not 80% of 137.5%. **`fontScale` gives whole sizes**: 20pt at 82.5% was set at 17pt, at 97.5% at 20pt, at 95% at 19pt; at 85%, 13, 26 and 27pt at 11, 22 and 23pt: the nearest, a half up.

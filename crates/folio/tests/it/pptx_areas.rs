@@ -5,6 +5,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{Deck, DeckSlide, Frame, Layout, LayoutPlaceholder, PlaceholderKind};
@@ -51,7 +52,8 @@ fn slides(world: &World) -> Vec<String> {
             let mut out = String::new();
             let mut file = archive.by_name(&format!("ppt/slides/slide{n}.xml")).ok()?;
             file.read_to_string(&mut out).unwrap();
-            Some(out)
+            drop(file);
+            Some(with_layout_frames(&mut archive, &out, n))
         })
         .collect()
 }

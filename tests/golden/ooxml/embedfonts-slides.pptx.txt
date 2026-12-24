@@ -104,8 +104,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="235245"/>
-            <a:ext cx="11155680" cy="1182075"/>
+            <a:off x="518160" y="212031"/>
+            <a:ext cx="11155680" cy="1205289"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -136,8 +136,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1463040"/>
-            <a:ext cx="11155680" cy="4892040"/>
+            <a:off x="518160" y="873176"/>
+            <a:ext cx="11155680" cy="5481904"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -595,8 +595,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="235245"/>
-            <a:ext cx="11155680" cy="1182075"/>
+            <a:off x="518160" y="212031"/>
+            <a:ext cx="11155680" cy="1205289"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -622,8 +622,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="518160" y="1463040"/>
-            <a:ext cx="11155680" cy="4892040"/>
+            <a:off x="518160" y="873176"/>
+            <a:ext cx="11155680" cy="5481904"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -818,12 +818,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="873176"/>
-            <a:ext cx="11155680" cy="5481904"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -957,12 +952,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="518160" y="873176"/>
-            <a:ext cx="11155680" cy="5481904"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>

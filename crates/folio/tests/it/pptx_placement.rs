@@ -5,6 +5,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
 
 const ELEMENTS: &str = "#element card() {\n  kind: block\n  body: blocks\n}\n\n";
@@ -46,6 +47,10 @@ fn parts(world: &World, prefix: &str) -> Vec<String> {
             let mut out = String::new();
             let mut file = archive.by_name(&format!("{prefix}{n}.xml")).ok()?;
             file.read_to_string(&mut out).unwrap();
+            drop(file);
+            if prefix == "ppt/slides/slide" {
+                out = with_layout_frames(&mut archive, &out, n);
+            }
             Some(out)
         })
         .collect()
@@ -99,13 +104,8 @@ fn shape<'a>(slide: &'a str, text: &str) -> &'a str {
 /// own, or where it has none its layout's, the declared area of [`STYLES`]
 /// (75pt down, 195pt tall) with PowerPoint's insets around it.
 fn stretch(shape: &str) -> [f64; 2] {
-    match shape.contains("<p:spPr/>") {
-        true => [71.4, 202.2],
-        false => {
-            let [_, top, _, height] = frame(shape);
-            [top, height]
-        }
-    }
+    let [_, top, _, height] = frame(shape);
+    [top, height]
 }
 
 /// The left, top, width and height of the first frame in `xml`, in points.
@@ -1563,8 +1563,19 @@ fn text_starts_on_the_edges_of_a_declared_layouts_areas() {
         assert!((top - 11.4).abs() < 4.0, "{title}");
         at(title, [left, top + 3.6, width, height - 7.2]);
         assert!((top + height - 63.6).abs() < 0.1, "{title}");
-        at(shape(layout, "idx=\"1\""), [left, 75.0, width, 195.0]);
-        at(shape(layout, "idx=\"10\""), [200.0, 75.0, 180.0, 105.0]);
+        // So do the texts', a little above their areas.
+        for (idx, area) in [
+            (1, [left, 75.0, width, 195.0]),
+            (10, [200.0, 75.0, 180.0, 105.0]),
+        ] {
+            let text = shape(layout, &format!("idx=\"{idx}\""));
+            let [_, top, _, height] = frame(text);
+            let up = 71.4 - top;
+            assert!((0.0..8.0).contains(&up), "{text}");
+            let [x, y, width, tall] = area;
+            at(text, [x, y - up, width, tall + up]);
+            assert!((top + height - (y + tall + 3.6)).abs() < 0.1, "{text}");
+        }
         let picture = frame(shape(layout, "type=\"pic\""));
         assert_eq!(picture, [200.0, 180.0, 180.0, 90.0]);
         // The title and the texts keep their layout's places across.
@@ -2467,4 +2478,52 @@ fn wrapped_text_shrinks_no_more_than_its_fewer_lines_need() {
     let scale = slide.split("fontScale=\"").nth(1).expect("shrunk text");
     let scale: u32 = scale.split('"').next().unwrap().parse().unwrap();
     assert!((60_000..100_000).contains(&scale), "{scale}");
+}
+
+/// A layout's box of text starts where most of its slides' texts do (#1969):
+/// one of its slides given its layout again keeps its text there, and a new
+/// one starts it there. A text that something above it moves down, or that its
+/// slide aligns, says nothing of the layout.
+#[test]
+fn a_layouts_text_box_starts_where_its_slides_texts_do() {
+    let styles = "slide.low { align-content: end; }\n";
+    let text = "  = One\n\n  Text.\n]\n\n#slide[\n  = Two\n\n  Text.\n]\n\n\
+                #slide[\n  = Three\n\n  #draw(unit: 10pt, alt: \"A box.\")[\n    \
+                #shape(rect((0, 0), (6, 4)))\n  ]\n\n  Below.\n]\n\n\
+                #slide(class: \"low\")[\n  = Four\n\n  Low.";
+    let world = world(styles, text);
+    let slides = slides(&world);
+    let layout = parts(&world, "ppt/slideLayouts/slideLayout").remove(0);
+    let laid = frame(shape(&layout, "idx=\"1\""));
+    for slide in &slides[..2] {
+        let body = shape(slide, "Text.");
+        assert!(body.contains("<p:spPr/>"), "{slide}");
+        assert_eq!(frame(body), laid);
+    }
+    let foot = |[_, top, _, height]: [f64; 4]| top + height;
+    for (slide, text) in slides[2..].iter().zip(["Below.", "Low."]) {
+        let body = shape(slide, text);
+        assert!(!body.contains("<p:spPr/>"), "{slide}");
+        let own = frame(body);
+        assert!(own[1] > laid[1] + 5.0, "{own:?} {laid:?}");
+        assert!((foot(own) - foot(laid)).abs() < 0.1, "{own:?} {laid:?}");
+    }
+    // The master's, too.
+    let master = parts(&world, "ppt/slideMasters/slideMaster").remove(0);
+    assert_eq!(frame(shape(&master, "type=\"body\"")), laid);
+}
+
+/// Slides without a title start their text at the top: their layout, which has
+/// a title, does not put a new slide's text over it (#1969).
+#[test]
+fn slides_without_titles_leave_their_layouts_text_below_its_title() {
+    let world = world("", "  Text.\n]\n\n#slide[\n  Text.");
+    let layout = parts(&world, "ppt/slideLayouts/slideLayout").remove(0);
+    let [title, body] = ["type=\"title\"", "idx=\"1\""].map(|ph| frame(shape(&layout, ph)));
+    for slide in slides(&world) {
+        let own = frame(shape(&slide, "Text."));
+        assert!(own[1] < title[1] + title[3], "{own:?} {title:?}");
+    }
+    // They may overlap by PowerPoint's insets.
+    assert!(body[1] + 7.3 > title[1] + title[3], "{body:?} {title:?}");
 }

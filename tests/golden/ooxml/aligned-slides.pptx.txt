@@ -131,8 +131,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="640080" y="1463040"/>
-            <a:ext cx="10911840" cy="4892040"/>
+            <a:off x="640080" y="2921305"/>
+            <a:ext cx="10911840" cy="3433775"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -617,8 +617,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="640080" y="1463040"/>
-            <a:ext cx="10911840" cy="4892040"/>
+            <a:off x="640080" y="2921305"/>
+            <a:ext cx="10911840" cy="3433775"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -805,7 +805,12 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="640080" y="1463040"/>
+            <a:ext cx="10911840" cy="4892040"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr anchor="ctr">
             <a:normAutofit/>
@@ -888,12 +893,7 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="640080" y="2921305"/>
-            <a:ext cx="10911840" cy="3433775"/>
-          </a:xfrm>
-        </p:spPr>
+        <p:spPr/>
         <p:txBody>
           <a:bodyPr anchor="t">
             <a:normAutofit/>
@@ -1104,7 +1104,12 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="640080" y="1463040"/>
+            <a:ext cx="10911840" cy="4892040"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr anchor="ctr">
             <a:normAutofit/>
@@ -1187,7 +1192,12 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="640080" y="1463040"/>
+            <a:ext cx="10911840" cy="4892040"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr anchor="b">
             <a:normAutofit/>

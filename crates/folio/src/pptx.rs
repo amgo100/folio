@@ -463,7 +463,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         body: body_master.clone(),
         // Read from its slides once they are made.
         space_before: None,
-        title_raises: Vec::new(),
+        raises: Vec::new(),
         line_percent: None,
     };
     // The other slide masters the slides are on (SPEC §11.3, #1321), in
@@ -517,7 +517,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
                     body: fonts.refer(&slide_base),
                     space_before: None,
-                    title_raises: Vec::new(),
+                    raises: Vec::new(),
                     line_percent: None,
                 },
             ));
@@ -1554,6 +1554,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             Some((lines, folio_core::text::text(db, pass).as_ref()?))
         });
         set.map_or_else(HashMap::new, |(lines, text)| {
+            // How each face shares PowerPoint's single spacing, read once.
+            let drops = std::cell::RefCell::new(HashMap::<usize, Option<f64>>::new());
             let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
                 let length = |name: &str| match block.style.value(props, props.builtin(name)) {
                     Some(Value::Length(l)) => *l,
@@ -1566,14 +1568,21 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let input = folio_core::layout::input(paragraph, props, cx.render.fonts);
                 // Its text on the line, not raised, and no objects, which
                 // have no face.
-                let texts = || {
-                    let ranges = paragraph.shaped.paragraph.segments.iter();
-                    let segments = paragraph.segments.iter().zip(&input.segments);
-                    ranges
-                        .zip(segments)
-                        .filter(|(_, (s, m))| s.face.is_some() && m.shift == Abs::zero())
-                        .map(|(t, (_, m))| (&t.range, TextLine::of(m.size, m.ascent, m.descent)))
-                };
+                let ranges = paragraph.shaped.paragraph.segments.iter();
+                let segments = paragraph.segments.iter().zip(&input.segments);
+                let texts: Vec<_> = ranges
+                    .zip(segments)
+                    .filter(|(_, (_, m))| m.shift == Abs::zero())
+                    .filter_map(|(t, (s, m))| {
+                        let drop = *drops.borrow_mut().entry(s.face?).or_insert_with(|| {
+                            let font = cx.render.fonts.faces().get(s.face?)?.font()?;
+                            let spacing = font.office_spacing();
+                            (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
+                        });
+                        Some((&t.range, TextLine::of(m.size, m.ascent, m.descent, drop)))
+                    })
+                    .collect();
+                let texts = || texts.iter().copied();
                 // The largest text on a line is what PowerPoint spaces it by.
                 let on = |line: &folio_core::layout::Line| {
                     texts()
@@ -2536,7 +2545,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .or(moved_title);
         // Its first line on layout's baseline, down to its box's foot. A
         // slide that needs no box of its own for that follows its master
-        // ([`title_raises`]).
+        // ([`raises`]).
         let set_title = set_title.map(|(top, _)| {
             let within = own_title.unwrap_or(title_frame);
             let y = top - INSET_Y;
@@ -2973,8 +2982,24 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         {
             master.space_before = common_space(&mut deck_slides, &layouts, n);
             if !on_template {
-                let own = frames.get(n).map(|[title, _]| *title);
-                master.title_raises = title_raises(&mut deck_slides, &layouts, own, n);
+                let own = frames.get(n);
+                let mut kinds = vec![PlaceholderKind::Title, PlaceholderKind::Body];
+                for placeholder in layouts.iter().flat_map(|l| &l.placeholders) {
+                    if matches!(placeholder.kind, PlaceholderKind::Other(_))
+                        && !kinds.contains(&placeholder.kind)
+                    {
+                        kinds.push(placeholder.kind.clone());
+                    }
+                }
+                for kind in kinds {
+                    let own = own.and_then(|[title, body]| match kind {
+                        PlaceholderKind::Title => Some(*title),
+                        PlaceholderKind::Body => Some(*body),
+                        _ => None,
+                    });
+                    let raised = raises(&kind, &mut deck_slides, &layouts, own, n);
+                    master.raises.extend(raised);
+                }
                 master.line_percent = common_lines(&mut deck_slides, &layouts, n);
             }
         }
@@ -4082,14 +4107,22 @@ struct TextLine {
     /// How far it reaches above its baseline and below it.
     ascent: f64,
     descent: f64,
+    /// The share of PowerPoint's single spacing above its baseline.
+    drop: f64,
 }
 
 impl TextLine {
-    fn of(size: Abs, ascent: Abs, descent: Abs) -> Self {
+    /// Text of a face that shares single spacing by `drop`, else by its
+    /// ascent and descent.
+    fn of(size: Abs, ascent: Abs, descent: Abs, drop: Option<f64>) -> Self {
+        let (ascent, descent) = (ascent.to_pt(), descent.to_pt());
+        let height = ascent + descent;
+        let own = if height > 0.0 { ascent / height } else { 0.0 };
         Self {
             size: size.to_pt(),
-            ascent: ascent.to_pt(),
-            descent: descent.to_pt(),
+            ascent,
+            descent,
+            drop: drop.unwrap_or(own),
         }
     }
 
@@ -4099,11 +4132,12 @@ impl TextLine {
 
     /// Its height in PowerPoint's own single spacing, 1.2 times the font's
     /// size, and how far below its top its baseline is there: the font's
-    /// ascent and descent share it. In points of layout's page, on a slide
-    /// `scale` times its size.
+    /// metrics share it, its line gap above the text as in Word
+    /// ([`folio_fonts::Font::office_descent`]). In points of layout's page, on
+    /// a slide `scale` times its size.
     fn single(&self, scale: f64) -> (f64, f64) {
         let single = 1.2 * self.size / scale;
-        (single, single * self.ascent / self.height())
+        (single, single * self.drop)
     }
 
     /// That height where the paragraph has `percent` of single spacing.
@@ -4157,7 +4191,7 @@ impl LineSet {
         let first = on(line)
             .or(own)
             .filter(plain)
-            .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent));
+            .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent, None));
         let ending = on(last).or(own).filter(plain).unwrap_or(first);
         let rest = own.filter(plain).unwrap_or(first);
         // To a tenth of a percent, a font's metrics halfway between two alike
@@ -7860,27 +7894,68 @@ fn top_against_layout(slide: &mut DeckSlide, layouts: &[Layout]) {
     }
 }
 
-/// How much higher than each layout says titles start on most of its slides
-/// under the `master`th master, in EMU, whose slides follow that layout then:
-/// the others keep boxes of their own. A layout without slides takes what most
-/// of the master's do, where that is about where their layouts say. `own` is
-/// where titles stand in a deck without layouts.
-fn title_raises(
+/// How much higher than each layout says the text of its placeholder of `kind`
+/// starts on most of its slides under the `master`th
+/// master, in EMU (D-1969-1), whose slides follow that layout then: the others
+/// keep boxes of their own. Body text below something else, such as a picture,
+/// starts where that ends, and says nothing of its layout, nor does text on a
+/// slide that has no title above it. A layout without
+/// slides takes what most of the master's do, where that is about where their
+/// layouts say. `own` is where the text stands in a deck without layouts.
+fn raises(
+    kind: &PlaceholderKind,
     slides: &mut [DeckSlide],
     layouts: &[Layout],
     own: Option<Frame>,
     master: usize,
-) -> Vec<i64> {
+) -> Vec<folio_ooxml::deck::Raise> {
+    let title = *kind == PlaceholderKind::Title;
+    let area = |slide: &DeckSlide| match kind {
+        PlaceholderKind::Other(name) => {
+            (slide.areas.iter()).position(|area| area.name == *name && area.placeholder.is_some())
+        }
+        _ => None,
+    };
+    let text = |slide: &DeckSlide| {
+        let text = match kind {
+            PlaceholderKind::Title => slide.title.as_ref(),
+            PlaceholderKind::Body => slide.body.as_ref(),
+            _ => area(slide).map(|n| &slide.areas[n].body),
+        };
+        text.map(|text| (text.anchor, text.grows))
+    };
+    let top = |anchor| matches!(anchor, None | Some(folio_ooxml::deck::Anchor::Top));
+    let placed = |slide: &DeckSlide| match kind {
+        PlaceholderKind::Title => slide.title_frame,
+        PlaceholderKind::Body => slide.body_frame,
+        _ => (area(slide).map(|n| &slide.areas[n]))
+            .filter(|area| area.moved)
+            .map(|area| area.frame),
+    };
     let foot = |f: Frame| f.y + f.height;
     let laid = |layout: usize| match layouts.get(layout) {
-        Some(layout) => layout.frame(&PlaceholderKind::Title),
+        Some(layout) => layout.frame(kind),
         None => own,
     };
     let raise = |slide: &DeckSlide| {
-        let (set, laid) = (slide.title_frame?, laid(slide.layout)?);
-        // Not a title in another place, such as another area.
+        let (set, laid) = (placed(slide)?, laid(slide.layout)?);
+        // Nor body text in a box as tall as its columns (D-1902-1) or one
+        // that the slide aligns.
+        let (anchor, grows) = text(slide)?;
+        if !title && (grows || !top(anchor)) {
+            return None;
+        }
+        // Not a text in another place, such as another area.
         let alike = (set.x, set.width, foot(set)) == (laid.x, laid.width, foot(laid));
         alike.then_some(laid.y - set.y)
+    };
+    let below_others = |slide: &DeckSlide| {
+        let pictures = slide.pictures.iter().map(|(_, frame)| *frame);
+        let mut others = slide.shapes.iter().map(native::frame_of).chain(pictures);
+        !title
+            && placed(slide).is_some_and(|set| {
+                others.any(|f| f.y < set.y && f.x < set.x + set.width && set.x < f.x + f.width)
+            })
     };
     // The least of those as common.
     let most = |raises: &mut dyn Iterator<Item = i64>| {
@@ -7893,44 +7968,73 @@ fn title_raises(
             .max_by_key(|(raise, count)| (*count, std::cmp::Reverse(raise.abs())));
         common.map(|(raise, _)| raise)
     };
-    let of_master = |slide: &&DeckSlide| slide.master == master && slide.title.is_some();
+    let of_master = |slide: &&DeckSlide| slide.master == master && text(slide).is_some();
+    // Text on a slide without the title its layout has a place for starts
+    // where the title would be.
+    let untitled = |slide: &DeckSlide| {
+        let layout = layouts.get(slide.layout);
+        !title
+            && slide.title.is_none()
+            && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    };
+    let says = |slide: &&DeckSlide| of_master(slide) && !below_others(slide) && !untitled(slide);
     let near = most(
-        &mut (slides.iter().filter(of_master))
+        &mut (slides.iter().filter(says))
             .filter_map(raise)
             .filter(|raise| raise.abs() <= OPENS),
     );
     let raises: Vec<i64> = (0..layouts.len().max(1))
         .map(|n| {
-            // One whose rule aligns titles sets them in its own area.
-            let title = |p: &&LayoutPlaceholder| p.kind == PlaceholderKind::Title;
-            let title = layouts
-                .get(n)
-                .and_then(|l| l.placeholders.iter().find(title));
-            if title.is_some_and(|p| p.anchor.is_some()) {
+            // One whose rule aligns its text sets it in its own area.
+            let placeholders = layouts.get(n).map(|l| l.placeholders.iter());
+            let mut aligned = placeholders
+                .into_iter()
+                .flatten()
+                .filter(|p| p.kind == *kind);
+            if aligned.any(|p| p.anchor.is_some()) {
                 return 0;
             }
-            let on = || slides.iter().filter(of_master).filter(|s| s.layout == n);
-            match on().next() {
-                Some(_) => most(&mut on().filter_map(raise)),
-                None => near,
+            let on = || slides.iter().filter(says).filter(|s| s.layout == n);
+            match slides.iter().filter(of_master).any(|s| s.layout == n) {
+                true => most(&mut on().filter_map(raise)),
+                false => near,
             }
             .unwrap_or(0)
         })
         .collect();
     for slide in slides.iter_mut().filter(|s| s.master == master) {
         let common = raises.get(slide.layout).copied().unwrap_or(0);
-        if raise(slide).is_some_and(|own| (own - common).abs() <= TEXT_SLACK) {
-            slide.title_frame = None;
+        let frame = if raise(slide).is_some_and(|own| (own - common).abs() <= TEXT_SLACK) {
+            None
         } else if common != 0
-            && slide.title_frame.is_none()
-            && let Some(title) = &slide.title
-            && !matches!(title.anchor, None | Some(folio_ooxml::deck::Anchor::Top))
+            && placed(slide).is_none()
+            && let Some((anchor, _)) = text(slide)
+            && (!title || !top(anchor))
         {
-            // One that PowerPoint aligns stands so in its layout's own area.
-            slide.title_frame = laid(slide.layout);
+            // A title that PowerPoint aligns, and body text in its layout's
+            // place, stand so in the layout's own area.
+            laid(slide.layout)
+        } else {
+            continue;
+        };
+        match kind {
+            PlaceholderKind::Title => slide.title_frame = frame,
+            PlaceholderKind::Body => slide.body_frame = frame,
+            _ => {
+                if let Some(n) = area(slide) {
+                    slide.areas[n].moved = frame.is_some();
+                }
+            }
         }
     }
-    raises
+    (raises.into_iter().enumerate())
+        .filter(|(_, by)| *by != 0)
+        .map(|(layout, by)| folio_ooxml::deck::Raise {
+            layout,
+            kind: kind.clone(),
+            by,
+        })
+        .collect()
 }
 
 /// The body text on the slides of the `master`th master that takes its style

@@ -151,6 +151,7 @@ mod pptx;
 mod pptx_areas;
 mod pptx_flipbook;
 mod pptx_grid;
+mod pptx_layouts;
 mod pptx_placement;
 mod pptx_refit;
 mod pptx_ruled;

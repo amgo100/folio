@@ -6,6 +6,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, Name, ReportItem, Target, World};
 
 const ELEMENTS: &str = "#element pill() {\n  kind: inline\n  body: inline\n}\n\
@@ -52,6 +53,9 @@ fn parts(world: &World, target: Target, prefix: &str) -> String {
         if name.starts_with(prefix) && name.ends_with(".xml") {
             file.read_to_string(&mut out).unwrap();
         }
+    }
+    if prefix == "ppt/slides/slide1.xml" {
+        out = with_layout_frames(&mut archive, &out, 1);
     }
     out
 }

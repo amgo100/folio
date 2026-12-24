@@ -109,20 +109,35 @@ pub struct Master {
     /// percent of PowerPoint's single spacing, where it is another
     /// ([`Paragraph::line_percent`]).
     pub line_percent: Option<u32>,
-    /// For each layout, how much higher than it says its copy of the title's
-    /// box starts, in EMU, the box's foot staying where it is: what sets the
-    /// first line of a title, at the top of its box, where the caller wants
-    /// it (D-1969-1). None where it is short.
-    pub title_raises: Vec<i64>,
+    /// Which placeholders its copies of the layouts have higher than the
+    /// layouts say.
+    pub raises: Vec<Raise>,
+}
+
+/// How much higher than a layout says a master's copy of it has the top of a
+/// placeholder's box, whose foot stays where it is: what sets the first line
+/// of a text at the top of its box where the caller wants it (D-1969-1).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Raise {
+    /// The layout, as an index into [`Deck::layouts`]; 0 in a deck without
+    /// any.
+    pub layout: usize,
+    /// What the placeholder holds.
+    pub kind: PlaceholderKind,
+    /// How much, in EMU; lower where negative.
+    pub by: i64,
 }
 
 impl Master {
-    /// The box of a title that the `layout`th layout puts at `frame`.
-    pub fn title_box(&self, layout: usize, frame: Frame) -> Frame {
-        let raise = self.title_raises.get(layout).copied().unwrap_or(0);
+    /// The box of the `layout`th layout's placeholder of `kind`, which the
+    /// layout puts at `frame`.
+    pub fn text_box(&self, kind: &PlaceholderKind, layout: usize, frame: Frame) -> Frame {
+        let mut raises = self.raises.iter();
+        let raise = raises.find(|r| r.layout == layout && r.kind == *kind);
+        let by = raise.map_or(0, |r| r.by);
         Frame {
-            y: frame.y - raise,
-            height: frame.height + raise,
+            y: frame.y - by,
+            height: frame.height + by,
             ..frame
         }
     }
@@ -147,7 +162,7 @@ impl Default for Master {
                 ..TextStyle::default()
             },
             space_before: None,
-            title_raises: Vec::new(),
+            raises: Vec::new(),
             line_percent: None,
         }
     }
@@ -2568,12 +2583,12 @@ impl Deck {
             // After the ids of the placeholders below.
             self.write_backdrops(&mut w, &backdrops.master, 6, log);
         }
-        // As on the first layout that has one.
-        let kind = PlaceholderKind::Title;
-        let titled = layouts.iter().position(|l| l.frame(&kind).is_some());
-        let title = self.master_frame(layouts, &kind);
-        let title = titled.map_or(title, |layout| master.title_box(layout, title));
-        let body = self.master_frame(layouts, &PlaceholderKind::Body);
+        // Each as on the first layout that has one.
+        let [title, body] = [PlaceholderKind::Title, PlaceholderKind::Body].map(|kind| {
+            let on = layouts.iter().position(|l| l.frame(&kind).is_some());
+            let frame = self.master_frame(layouts, &kind);
+            on.map_or(frame, |layout| master.text_box(&kind, layout, frame))
+        });
         write_placeholder_shape(
             &mut w,
             2,
@@ -2683,10 +2698,7 @@ impl Deck {
                 id,
                 &name,
                 &attrs,
-                Some(match placeholder.kind {
-                    PlaceholderKind::Title => master.title_box(index, placeholder.frame),
-                    _ => placeholder.frame,
-                }),
+                Some(master.text_box(&placeholder.kind, index, placeholder.frame)),
                 PlaceholderText::Empty(&self.language, placeholder.anchor),
             );
         }

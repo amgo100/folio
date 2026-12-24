@@ -6,6 +6,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{Name, Target, World};
 
 const MASTER: &str = r#"
@@ -78,7 +79,7 @@ fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let parts = (0..archive.len())
+    let mut parts: Vec<(String, String)> = (0..archive.len())
         .map(|i| {
             let mut file = archive.by_index(i).unwrap();
             let name = file.name().unwrap().into_owned();
@@ -87,6 +88,13 @@ fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
             (name, String::from_utf8_lossy(&data).into_owned())
         })
         .collect();
+    for (name, xml) in &mut parts {
+        let n = name.strip_prefix("ppt/slides/slide");
+        let n = n.and_then(|n| n.strip_suffix(".xml")?.parse().ok());
+        if let Some(n) = n {
+            *xml = with_layout_frames(&mut archive, xml, n);
+        }
+    }
     (parts, messages)
 }
 

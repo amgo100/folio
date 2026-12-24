@@ -255,7 +255,7 @@ fn deck() -> Deck {
                 ..TextStyle::default()
             },
             space_before: None,
-            title_raises: Vec::new(),
+            raises: Vec::new(),
             line_percent: None,
         },
         layouts,
@@ -592,7 +592,11 @@ fn slides_on_several_masters() {
         },
         body: TextStyle::default(),
         space_before: None,
-        title_raises: vec![12_700],
+        raises: vec![folio_ooxml::deck::Raise {
+            layout: 0,
+            kind: PlaceholderKind::Title,
+            by: 12_700,
+        }],
         line_percent: None,
     });
     deck.slides[1].master = 1;
@@ -729,7 +733,7 @@ fn each_masters_footer_reads_on_its_background() {
             ..TextStyle::default()
         },
         space_before: None,
-        title_raises: Vec::new(),
+        raises: Vec::new(),
         line_percent: None,
     });
     deck.slides[1].master = 1;
