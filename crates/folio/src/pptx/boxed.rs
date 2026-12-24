@@ -87,7 +87,7 @@ impl Laid {
         lines: &mut Vec<folio_ooxml::deck::Line>,
     ) -> Vec<Panel> {
         let mut out = Vec::new();
-        for piece in pieces {
+        for mut piece in pieces {
             if piece.text.paragraphs.is_empty() {
                 continue;
             }
@@ -95,13 +95,26 @@ impl Laid {
                 Some((inner, at)) => (*at, inner.look.bare()),
                 None => (own.0, own.1.bare()),
             };
+            // The marker of an item that the box starts hangs out of the box,
+            // so its text starts that much before it.
+            let past = |p: &Paragraph| p.hang.map(|(start, gutter)| gutter - start);
+            let hangs = piece.text.paragraphs.iter().filter_map(past).max();
+            let hangs = hangs.filter(|by| *by > 0 && piece.inside.is_some());
+            if let Some(by) = hangs {
+                (at.x, at.width) = (at.x - by, at.width + by);
+                for paragraph in &mut piece.text.paragraphs {
+                    paragraph.inset.0 += by;
+                }
+            }
             let below = piece.below.and_then(|i| self.0.get(i));
             // Where nothing says where its first line is, it starts as layout
             // starts a text: at the box's foot, or inside the padding. What
-            // says it is above the box means a text before it.
+            // says it is higher than its box allows means a text before it,
+            // of the same element.
             let start = below.map_or(at.y + look.padding[1], |(_, at)| at.y + at.height);
-            let start = start + piece.lift;
-            let known = (piece.top).filter(|top| below.is_none() || *top >= start - EMU_ROUNDING);
+            let start = start + piece.lift.1;
+            let least = below.map_or(at.y + piece.lift.0, |_| start);
+            let known = (piece.top).filter(|top| *top >= least - EMU_ROUNDING);
             let top = known.unwrap_or(start);
             let top = Some(top).filter(|top| *top < at.y + at.height);
             // A line that just fits its box takes the room it lacks in
@@ -146,7 +159,7 @@ impl Laid {
         let number = |block| self.number(block);
         let mut pieces = text.pieces(number);
         if let Some(first) = pieces.first_mut().filter(|p| p.inside.is_none()) {
-            first.top = first.top.or(foot.map(|foot| foot + first.lift));
+            first.top = first.top.or(foot.map(|foot| foot + first.lift.1));
         }
         panels.extend(self.texts(pieces, &own, lines));
         // Each cell's text in the cell; where layout has no box for the
@@ -182,8 +195,9 @@ pub(super) struct BoxedText {
     pub(super) tops: Vec<Option<i64>>,
     pub(super) lacks: Vec<i64>,
     /// How far below where layout starts its line each paragraph starts in
-    /// PowerPoint for that, where the line's own place is not known.
-    pub(super) lifts: Vec<i64>,
+    /// PowerPoint for that, where the line's own place is not known: at the
+    /// top of a page, and elsewhere ([`Measured::lift`]).
+    pub(super) lifts: Vec<(i64, i64)>,
 }
 
 /// A piece of a [`BoxedText`].
@@ -196,7 +210,7 @@ pub(super) struct TextPiece {
     /// Where it starts down the slide, and the room its lines lack.
     pub(super) top: Option<i64>,
     pub(super) lacks: i64,
-    pub(super) lift: i64,
+    pub(super) lift: (i64, i64),
 }
 
 /// A cell of a row in a text, which is a text of its own.
@@ -240,8 +254,9 @@ impl BoxedText {
             let line = line.filter(|(at, ..)| page.is_none_or(|page| *at == page));
             let top = line.map(|(_, top, _)| (top as f64 * scale.1).round() as i64);
             self.tops.push(top.filter(|_| seen.insert(owner)));
-            let lift = measured.lift(owner).unwrap_or(0);
-            self.lifts.push((lift as f64 * scale.1).round() as i64);
+            let lift = measured.lift(owner).unwrap_or((0, 0));
+            let scaled = |lift: i64| (lift as f64 * scale.1).round() as i64;
+            self.lifts.push((scaled(lift.0), scaled(lift.1)));
             let whole = measured.whole(&[owner]);
             // PowerPoint does not scale text with its slide.
             let lacks = whole.map(|w| emu(w.text + w.wants) - emu(w.slot * scale.0));
@@ -300,7 +315,7 @@ impl BoxedText {
                 below,
                 top: tops.get(from).copied().flatten(),
                 lacks: most.copied().max().unwrap_or(0),
-                lift: lifts.get(from).copied().unwrap_or(0),
+                lift: lifts.get(from).copied().unwrap_or((0, 0)),
                 text,
             }
         };

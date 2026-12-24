@@ -256,6 +256,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         grouping: false,
         row_cells: None,
         marks_in: None,
+        unders: HashMap::new(),
         inner_drawn: HashSet::new(),
         in_cell: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
@@ -706,6 +707,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             Some(Color::Rgb(rgb)) => rgb,
             _ => master_under,
         };
+        cx.unders.insert(index, cx.under);
         // Speaker notes: plain text of the selected tree, which keeps them,
         // the same on every slide a slide's steps split into.
         let notes_of: Vec<Location> = carried
@@ -3411,6 +3413,15 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
             .chain(&mut slide.notes)
             .chain(slide.areas.iter_mut().map(|a| &mut a.body))
             .for_each(body);
+        for furniture in &mut slide.furniture {
+            body(&mut furniture.body);
+            if let Some(boxed) = &mut furniture.boxed {
+                scheme(&mut boxed.fill);
+                if let Some(outline) = &mut boxed.outline {
+                    outline_scheme(&mut outline.color);
+                }
+            }
+        }
         for shape in &mut slide.shapes {
             match shape {
                 Shape::Text { body: text, .. } => body(text),
@@ -5153,12 +5164,15 @@ impl Measured<'_> {
     }
 
     /// How far below where layout starts the first line of a block's text
-    /// PowerPoint's text starts for [`Self::on_first_line`], in EMU.
-    fn lift(&self, owner: Location) -> Option<i64> {
+    /// PowerPoint's text starts for [`Self::on_first_line`], in EMU: where
+    /// the line opens its page, and below the half leading over it
+    /// elsewhere.
+    fn lift(&self, owner: Location) -> Option<(i64, i64)> {
         let (_, top, _) = self.on_first_line(owner)?;
         let ascent = self.line_sets.get(&owner)?.first.ascent;
         let line = self.extents.first_lines.get(&owner)?.baseline - emu(Abs::pt(ascent));
-        Some(top - line)
+        let half = emu(Abs::pt(self.line_sets.get(&owner)?.leading / 2.0));
+        Some((top - line, top - line + half))
     }
 
     /// Where the line of a block that is a formula alone starts and ends down
@@ -7711,6 +7725,8 @@ struct Cx<'a> {
     in_cell: bool,
     /// The colour of the slides, which translucent fills show over.
     under: Rgb,
+    /// Those of each slide written, by its index in the build's.
+    unders: HashMap<usize, Rgb>,
     /// The slots of the theme that `@export theme` maps, with their colours.
     slots: Rc<[(ColorSlot, Rgb)]>,
     /// While the slide's body is written, the block each of its paragraphs
@@ -9185,9 +9201,13 @@ struct GroupHeader {
 impl GroupHeader {
     /// The block of its first paragraph.
     fn owner(&self) -> Option<Location> {
-        let cell = self.cells.first().filter(|cell| cell.before == 0);
-        let cell = cell.and_then(|cell| cell.text.owners.first());
-        cell.or(self.text.owners.first()).copied()
+        let first = |cell: &&RowCell| cell.before == 0;
+        let mut above = self.cells.iter().take_while(first);
+        above
+            .find_map(|cell| cell.text.owners.first())
+            .or(self.text.owners.first())
+            .or_else(|| self.cells.iter().find_map(|c| c.text.owners.first()))
+            .copied()
     }
 }
 
@@ -10451,6 +10471,24 @@ impl<'a> Cx<'a> {
                         // at the item's level.
                         None => (Bullet::None, depth.saturating_sub(1), None),
                     };
+                    // In a box with a text of its own (#2061), only what is
+                    // in there with it moves it in. The marker of an item
+                    // around the box hangs from the box, and one in the line
+                    // stays in the text.
+                    let enclosing = &self.enclosing_blocks;
+                    let boxed = |b: &&TextBlock| self.inner_drawn.contains(&block_id(b));
+                    let inside = enclosing.iter().rposition(boxed).map_or(0, |at| at + 1);
+                    let listed = |b: &&TextBlock| {
+                        let element = b.element.name.as_str();
+                        b.part.is_none()
+                            && matches!(element, "list-item" | "enum-item" | "term-item")
+                    };
+                    let outside = inside > 0 && !enclosing[inside..].iter().any(listed);
+                    let (bullet, level, strip) = match outside && bullet != Bullet::None {
+                        true if paragraph.hang.is_none() => (Bullet::None, 0, None),
+                        true => (bullet, 0, strip),
+                        false => (bullet, level, strip),
+                    };
                     self.first_paragraphs
                         .entry(block.location)
                         .or_insert((*index, block));
@@ -10471,9 +10509,11 @@ impl<'a> Cx<'a> {
                     // own.
                     self.margin_notes(paragraph, base, fonts, body, free);
                     let hang = paragraph.hang.map(|h| {
-                        let blocks = self.enclosing_blocks.iter().copied();
+                        let blocks = self.enclosing_blocks[inside..].iter().copied();
                         let start = crate::docx::hanging_start(self.props, blocks);
-                        (emu(start.max(h.gutter)), emu(h.gutter))
+                        // Out of its box, which takes it in (`Laid::texts`).
+                        let least = if outside { Abs::zero() } else { h.gutter };
+                        (emu(start.max(least)), emu(h.gutter))
                     });
                     if hang.is_some() {
                         let inset = self.list_inset(block.location);
@@ -11207,6 +11247,7 @@ impl<'a> Cx<'a> {
                     || block.backdrop.is_some()
                     || self.boxed_ever(block)
                     || self.grouped_header(block).is_some()
+                    || self.grouped_as(block).is_some()
                     || self.shaped.contains(&here)
                     || self.exports.is_some_and(|e| e.get(&here).is_some())
                     || matches!(

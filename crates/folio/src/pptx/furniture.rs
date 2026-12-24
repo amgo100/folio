@@ -44,6 +44,7 @@ pub(super) fn apply(
         else {
             continue;
         };
+        let under = cx.unders.get(group).copied().unwrap_or(cx.under);
         let mut boxes = Vec::new();
         for part in &page.furniture {
             // What names the text: the first glyph's node and instance.
@@ -137,7 +138,7 @@ pub(super) fn apply(
                     continue;
                 };
                 from = (run + 1, piece.at.x + piece.size.width);
-                let look = Look::styled(cx.props, style, span, cx.under);
+                let look = Look::styled(cx.props, style, span, under);
                 let mut lines = Vec::new();
                 let panel = look.panel(
                     frame(piece.at, piece.size),

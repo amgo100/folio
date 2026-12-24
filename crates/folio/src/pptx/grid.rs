@@ -807,14 +807,17 @@ pub(super) fn settle(
         if boxes(&cells.grid).windows(2).any(|w| w[0].0 != w[1].0) {
             broken.push(cells.span);
         }
+        // The parts of a template in several cells are one block's.
+        let mut seen = HashSet::new();
         for cell in &mut cells.cells {
             let Some(text) = &mut cell.text else {
                 continue;
             };
             if let Some((_, text)) = &mut text.boxed {
                 let page = boxes(&cell.at).first().map(|(page, _)| *page);
-                text.settle(&mut [], measured, page, scale, &mut HashSet::new());
+                text.settle(&mut [], measured, page, scale, &mut seen);
             } else {
+                seen.extend(text.owners.iter().copied());
                 settle_text(text, cell.at, measured, scale, pad);
             }
         }

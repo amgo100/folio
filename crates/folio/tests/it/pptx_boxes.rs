@@ -262,3 +262,124 @@ fn a_piece_in_a_slides_header_has_its_box() {
     let named = ("border".to_owned(), "page header piece".to_owned());
     assert_eq!(left_out(&world), [named]);
 }
+
+/// How far down the slide a text's first line starts.
+fn starts(shapes: &[Shape], text: &str) -> f64 {
+    let found = shapes.iter().find(|s| s.text == text);
+    let shape = found.unwrap_or_else(|| panic!("no text {text}: {shapes:#?}"));
+    shape.at[1] + shape.insets[1]
+}
+
+/// The parts of a template share their element's place, which is the first
+/// text's alone: the text of a later cell starts in its own box.
+#[test]
+fn boxes_in_rows_of_a_grid_keep_their_own_text() {
+    let decls = "#element pair(title: content, note: content) {\n  kind: block\n}\n\n";
+    for (header, first) in [
+        ("", "field(title)"),
+        ("header: field(title); ", "\"First\""),
+    ] {
+        let style = format!(
+            "render pair {{ {header}body: grid(box({first}), box(field(note))); }}\n\
+             pair grid {{ column-tracks: 1fr; }}\n\
+             pair box {{ background: #a02020; padding: 4pt 8pt; }}\n"
+        );
+        let mut world = world(&style, "");
+        let text = format!("{decls}#slide[\n#pair(title: [First], note: [Second])\n]\n");
+        world.set_source("main.fol", &text).unwrap();
+        let shapes = shapes(&slide(&world));
+        let boxes: Vec<_> = (shapes.iter())
+            .filter(|s| s.fill.as_deref() == Some("A02020"))
+            .collect();
+        assert_eq!(boxes.len(), 2, "{shapes:#?}");
+        let last = shapes.iter().rfind(|s| s.text == "First").unwrap();
+        for (drawn, at) in [
+            (boxes[0], last.at[1] + last.insets[1]),
+            (boxes[1], starts(&shapes, "Second")),
+        ] {
+            let [_, y, _, height] = drawn.at;
+            assert!(at > y - 0.1 && at < y + height, "{header}{shapes:#?}");
+        }
+    }
+}
+
+/// The body starts below a header whose first cell holds no text.
+#[test]
+fn a_body_starts_below_a_header_that_starts_with_a_shape() {
+    let decls = "#element pair(title: content, note: content) {\n  kind: block\n}\n\n";
+    let style = "render pair { header: row(box(\"\"), box(field(title))); body: field(note); }\n\
+                 pair { background: #eeeeee; }\n\
+                 pair header box { background: #a02020; padding: 4pt 8pt; }\n";
+    let mut world = world(style, "");
+    let text = format!("{decls}#slide[\n#pair(title: [First], note: [Second])\n]\n");
+    world.set_source("main.fol", &text).unwrap();
+    let shapes = shapes(&slide(&world));
+    let below = starts(&shapes, "Second") - starts(&shapes, "First");
+    assert!(below > 12.0, "{shapes:#?}");
+}
+
+/// The marker of an item that starts with a box hangs from the box, whose
+/// paragraphs all start inside its padding; one set in the line is text.
+#[test]
+fn a_box_that_starts_a_list_item_indents_its_text_once() {
+    let style = "render card { body: box(slot()); }\n\
+                 card box { background: #d0e8d8; padding: 6pt 12pt; }\n\
+                 note { background: #a02020; padding: 4pt; }\n";
+    let text = "#card(title: [T])[\n- #note[First.\n\n  Later.]\n- Next\n]\n";
+    let decls = format!("{DECLS}#element note() {{\n  kind: block\n  body: blocks\n}}\n\n");
+    let deck = |style: &str| {
+        let mut world = world(style, "");
+        world
+            .set_source("main.fol", &format!("{decls}#slide[\n{text}\n]\n"))
+            .unwrap();
+        slide(&world)
+    };
+    // The start of a paragraph's text, in points.
+    let start = |slide: &str, word: &str| -> f64 {
+        let paragraph = slide.split("<a:p>").find(|p| p.contains(word)).unwrap();
+        let properties = paragraph.split('>').next().unwrap();
+        let margin = properties.split("marL=\"").nth(1).unwrap_or("0\"");
+        let margin = margin.split('"').next().unwrap().parse::<f64>().unwrap();
+        margin / EMU_PER_PT as f64
+    };
+    let hanging = deck(style);
+    let found = shapes(&hanging);
+    let at = |shapes: &[Shape], fill: bool| {
+        let one = |s: &&Shape| match fill {
+            true => s.fill.as_deref() == Some("A02020"),
+            false => s.text.contains("First."),
+        };
+        shapes.iter().find(one).unwrap().clone()
+    };
+    let (note, words) = (at(&found, true), at(&found, false));
+    assert_eq!(words.text, "First.|Later.");
+    for word in ["First.", "Later."] {
+        let from = words.at[0] + words.insets[0] + start(&hanging, word);
+        assert!((from - note.at[0] - 4.0).abs() < 0.1, "{word}: {found:#?}");
+    }
+    let inside = deck(&format!(
+        "{style}list-item {{ marker-position: inside; }}\n"
+    ));
+    let found = shapes(&inside);
+    assert!(at(&found, false).text.starts_with('\u{2022}'), "{found:#?}");
+    assert_eq!(start(&inside, "First."), start(&inside, "Later."));
+}
+
+/// A piece's colour is mixed with its own slide's background, and is the
+/// theme's where the theme has it.
+#[test]
+fn a_piece_is_over_its_own_slide_and_in_the_themes_colours() {
+    let style = "@export theme { accent1: #205030; }\n\
+                 page { margin-top: 20mm; }\n\
+                 page header { content: piece(\"SOLO\", class: \"chip\") piece(\"DUO\", class: \"mark\"); }\n\
+                 page header piece.chip { background: #ffffff80; }\n\
+                 page header piece.mark { background: #205030; }\n\
+                 slide.dark { slide-background: #000000; }\n";
+    let mut world = world(style, "");
+    let text = "#slide[One.]\n\n#slide(class: \"dark\")[Two.]\n";
+    world.set_source("main.fol", text).unwrap();
+    let shapes = shapes(&slide(&world));
+    let fill = |text: &str| shapes.iter().find(|s| s.text == text).unwrap().fill.clone();
+    assert_eq!(fill("SOLO").as_deref(), Some("FFFFFF"), "{shapes:#?}");
+    assert_eq!(fill("DUO").as_deref(), Some("accent1"), "{shapes:#?}");
+}
