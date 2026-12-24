@@ -10,8 +10,8 @@
 //!   family and its faces as `w:embedRegular`, `w:embedBold`,
 //!   `w:embedItalic` and `w:embedBoldItalic`, each an obfuscated font part
 //!   in `word/fonts/` with the `w:fontKey` it is obfuscated with
-//!   (§17.8.1), and `w:embedTrueTypeFonts`, with `w:saveSubsetFonts` where
-//!   a face is a subset, in the settings ([`docx_settings`]).
+//!   (§17.8.1), and `w:embedTrueTypeFonts` in the settings
+//!   ([`docx_settings`]).
 //! - **PPTX** (§19.2.1.9): `p:embeddedFontLst` in `presentation.xml`, a
 //!   `p:embeddedFont` per family with its faces as `p:regular`, `p:bold`,
 //!   `p:italic` and `p:boldItalic`, each a font part in `ppt/fonts/` in the
@@ -79,8 +79,6 @@ pub struct EmbeddedFace {
     pub slot: FaceSlot,
     /// The font file.
     pub data: Vec<u8>,
-    /// Whether it holds only the glyphs the file uses.
-    pub subset: bool,
 }
 
 /// A family a file uses, with the faces embedded for it: none where the
@@ -207,11 +205,10 @@ pub fn add_docx(pkg: &mut Package, document: PartId, fonts: &[OfficeFont]) -> Re
                 obfuscate(&face.data, &key),
             )?;
             let rel = pkg.relate(table, FONT_REL, part);
-            let mut attrs = vec![("r:id", rel.as_str()), ("w:fontKey", key.as_str())];
-            if face.subset {
-                attrs.push(("w:subsetted", "1"));
-            }
-            w.empty(face.slot.docx(), &attrs);
+            w.empty(
+                face.slot.docx(),
+                &[("r:id", rel.as_str()), ("w:fontKey", key.as_str())],
+            );
         }
         w.end("w:font");
     }
@@ -220,15 +217,12 @@ pub fn add_docx(pkg: &mut Package, document: PartId, fonts: &[OfficeFont]) -> Re
     Ok(())
 }
 
-/// Writes the settings that make Word keep a document's embedded fonts
-/// (`w:embedTrueTypeFonts`, `w:saveSubsetFonts`): the first children of
-/// `w:settings` that a Folio document writes.
+/// Writes the setting that makes Word keep a document's embedded fonts
+/// (`w:embedTrueTypeFonts`): the first child of `w:settings` that a Folio
+/// document writes.
 pub fn docx_settings(w: &mut XmlWriter, fonts: &[OfficeFont]) {
     if any_embedded(fonts) {
         w.empty("w:embedTrueTypeFonts", &[]);
-        if fonts.iter().flat_map(|f| &f.faces).any(|f| f.subset) {
-            w.empty("w:saveSubsetFonts", &[]);
-        }
     }
 }
 
@@ -250,7 +244,7 @@ pub fn add_pptx(
             let part = pkg.add_part(
                 &format!("/ppt/fonts/font{n}.fntdata"),
                 FONT_DATA,
-                eot(&face.data, &font.family, face.slot, face.subset),
+                eot(&face.data, &font.family, face.slot),
             )?;
             rels.push((face.slot, pkg.relate(presentation, FONT_REL, part)));
         }
@@ -323,9 +317,8 @@ fn name_string(font: &[u8], id: u16) -> Option<String> {
 /// A font in the Embedded OpenType form, version 2.1 without compression
 /// or root strings (W3C Member Submission, EOT), as PowerPoint stores
 /// embedded fonts: a header of the font's names and classification, in
-/// little-endian order, then the font. A subset carries the
-/// `TTEMBED_SUBSET` flag.
-pub fn eot(font: &[u8], family: &str, slot: FaceSlot, subset: bool) -> Vec<u8> {
+/// little-endian order, then the font.
+pub fn eot(font: &[u8], family: &str, slot: FaceSlot) -> Vec<u8> {
     let os2 = table(font, b"OS/2").unwrap_or_default();
     let head = table(font, b"head").unwrap_or_default();
     let be16 = |data: &[u8], at: usize| {
@@ -353,8 +346,7 @@ pub fn eot(font: &[u8], family: &str, slot: FaceSlot, subset: bool) -> Vec<u8> {
     h.extend_from_slice(&[0; 4]); // EOTSize, set below.
     h.extend_from_slice(&u32::try_from(font.len()).unwrap_or(0).to_le_bytes());
     h.extend_from_slice(&0x0002_0001u32.to_le_bytes());
-    // Flags: `TTEMBED_SUBSET` for a subset, and no compression.
-    h.extend_from_slice(&u32::from(subset).to_le_bytes());
+    h.extend_from_slice(&[0; 4]); // Flags: a whole font, not compressed.
     let mut panose = [0u8; 10];
     if let Some(p) = os2.get(32..42) {
         panose.copy_from_slice(p);
@@ -419,7 +411,6 @@ mod tests {
         let face = EmbeddedFace {
             slot: FaceSlot::Regular,
             data: b"font".to_vec(),
-            subset: true,
         };
         let font = |family: &str, faces: Vec<EmbeddedFace>, incomplete| OfficeFont {
             family: family.to_owned(),
@@ -453,8 +444,8 @@ mod tests {
     #[test]
     fn wraps_eot() {
         let font = b"\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00".to_vec();
-        let out = eot(&font, "Fam", FaceSlot::Bold, true);
-        assert_eq!(&out[12..16], &1u32.to_le_bytes());
+        let out = eot(&font, "Fam", FaceSlot::Bold);
+        assert_eq!(&out[12..16], &[0; 4]);
         assert_eq!(
             u32::from_le_bytes(out[..4].try_into().unwrap()) as usize,
             out.len()

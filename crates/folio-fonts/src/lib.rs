@@ -20,10 +20,9 @@
 //!   itself are written once and never changed, so they are the only files
 //!   that are memory-mapped (SPEC §2.5, §14.2); a file copied into the
 //!   cache by hand is read into memory.
-//! - **Embedding in Office files** ([`office_face`]): TrueType
-//!   faces, whole or as subsets made with `subsetter`, as fonts Word and
-//!   PowerPoint install for a document, where the licence allows; CFF faces
-//!   are refused.
+//! - **Embedding in Office files** ([`office_face`]): TrueType faces,
+//!   whole, as fonts Word and PowerPoint install for a document, where the
+//!   licence allows; CFF faces are refused.
 //! - **Lookup** ([`FontBook`]): faces by family name and the variant
 //!   closest to a requested weight, style and stretch.
 //!
@@ -54,5 +53,5 @@ pub use self::font::{
     Coverage, Embedding, Font, FontInfo, FontStyle, FontVariant, Metrics, OutlineItem, Permission,
 };
 pub use self::hash::FontHash;
-pub use self::office::{EmbedError, OfficeFace, OfficeStyle, office_face};
+pub use self::office::{EmbedError, OfficeStyle, office_face};
 pub use self::settings::FontSettings;

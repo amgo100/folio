@@ -6,9 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use folio_ooxml::deck::{
-    Bullet, Deck, DeckSlide, FontRef, Master, Shape, TableCell, TextBody, TextStyle,
-};
+use folio_ooxml::deck::{Deck, DeckSlide, FontRef, Master, Shape, TableCell, TextBody, TextStyle};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::Span;
 
@@ -131,23 +129,17 @@ impl Written<'_> {
 
     fn body(&mut self, text: &TextBody, base: &TextStyle) {
         for paragraph in &text.paragraphs {
-            for (at, run) in paragraph.runs.iter().enumerate() {
+            for run in &paragraph.runs {
                 let style = merge(&run.style, base);
                 let Some(family) = self.fonts.family(style.font.as_ref()) else {
                     continue;
                 };
-                let mut own = extra(
+                let own = extra(
                     &family,
                     style.bold == Some(true),
                     style.italic == Some(true),
-                    style.caps == Some(true),
                     &run.text,
                 );
-                // PowerPoint numbers the paragraph itself, in the look of
-                // its first run; every face has the digits.
-                if at == 0 && matches!(paragraph.bullet, Bullet::Number(_)) {
-                    own.text.push('.');
-                }
                 self.add(own, run.provenance);
             }
         }
@@ -167,10 +159,8 @@ impl Written<'_> {
             .looks
             .entry((text.family, text.bold, text.italic))
             .or_default();
-        // PowerPoint exports a paragraph's end as a space in its last look.
-        chars.insert(' ');
-        // Line breaks and tabs are not characters of the font.
-        chars.extend(text.text.chars().filter(|c| !c.is_control()));
+        // Spaces, line breaks and tabs need no face.
+        chars.extend(text.text.chars().filter(|c| !c.is_whitespace()));
         if first.is_none() {
             *first = span.filter(|span| !span.is_detached());
         }
