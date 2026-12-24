@@ -966,6 +966,8 @@ fn unpaint(look: &mut Paragraph, mask: Mask) {
             Mask::Bold => run.style.bold = None,
         }
     }
+    // PowerPoint's effect bolds text and leaves equations light (measured,
+    // #2056), so one that turns bold is a change of the look.
     if mask == Mask::Colour {
         for math in &mut look.math {
             math.style.color = None;

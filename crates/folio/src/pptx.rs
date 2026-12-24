@@ -9715,6 +9715,16 @@ impl<'a> Cx<'a> {
             .unwrap_or(style)
     }
 
+    /// Whether a formula is bold on the step being written (SPEC §8.2,
+    /// D-2056-1): by its style there, in which a bold alert has its weight.
+    fn math_bold(&self, math: &folio_core::text::TextMath) -> bool {
+        let restyled = (self.step.as_ref()).and_then(|step| step.restyled.get(&math.location));
+        restyled.map_or(math.settings.bold, |style| {
+            folio_core::text::math_weight(&math.formula, style, self.props)
+                .unwrap_or_else(|| run_style(self.props, style).bold == Some(true))
+        })
+    }
+
     /// The marker or trailer of the element at `location` whose text is in
     /// `style`, by its place below the element: `None` for its other text,
     /// and where they have the look of its element.
@@ -10732,9 +10742,6 @@ impl<'a> Cx<'a> {
             let style = fonts.refer(&run_style(self.props, style));
             let body = folio_ooxml::omml::fits(&math.formula)
                 .then(|| self.display_math(math, &style, provenance));
-            if body.is_some() {
-                self.report_weight(math, provenance);
-            }
             if body.is_none() {
                 self.warn_once(
                     "math-too-large-display",
@@ -10750,16 +10757,6 @@ impl<'a> Cx<'a> {
                     math: body.map(Box::new),
                 },
             });
-        }
-    }
-
-    /// Reports a bold formula, which Office Math does not show in bold
-    /// yet (D-2056-1), once however many steps' slides hold it.
-    fn report_weight(&mut self, math: &folio_core::text::TextMath, at: ProvenanceId) {
-        let met = (math.span, math.location);
-        if math.settings.bold && self.render.reported_boxes.insert(met) {
-            let what = ("math-weight", "math".into(), at);
-            self.render.unsupported.push(what);
         }
     }
 
@@ -10784,6 +10781,7 @@ impl<'a> Cx<'a> {
             color: style.color,
             ..TextStyle::default()
         };
+        let bold = self.math_bold(math);
         let number = |line: Option<u32>| {
             let target = folio_core::resolve::Target {
                 location: math.location,
@@ -10795,6 +10793,7 @@ impl<'a> Cx<'a> {
             at: 0,
             math: folio_ooxml::omml::Math {
                 paragraph,
+                bold,
                 ..omml(math, line, true, provenance)
             },
             style: style.clone(),
@@ -12698,7 +12697,7 @@ impl<'a> Cx<'a> {
                             // value) is text, as it reads, upright and
                             // without a warning (D-969-1).
                             if let Some(quantity) = lone_quantity(&math.formula) {
-                                let plain = fonts.refer(&run_style(self.props, &style.style));
+                                let mut plain = fonts.refer(&run_style(self.props, &style.style));
                                 let computed = self.step_style(math.location, &style.style);
                                 let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
@@ -12706,12 +12705,15 @@ impl<'a> Cx<'a> {
                                 // Set as written (D-1339-1): `mm` in
                                 // capitals would be another unit.
                                 style.caps = style.caps.and(Some(false));
-                                let set = merge(&style, base);
-                                // It has the weight of its text, not its
-                                // `math-weight`.
-                                if set.bold != Some(true) {
-                                    self.report_weight(math, id);
+                                // Bold by its `math-weight` in light text
+                                // too (D-2056-1).
+                                if math.settings.bold {
+                                    plain.bold = Some(true);
                                 }
+                                if self.math_bold(math) {
+                                    style.bold = Some(true);
+                                }
+                                let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
                                     quantity,
@@ -12752,15 +12754,20 @@ impl<'a> Cx<'a> {
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
                             if folio_ooxml::omml::fits(&math.formula) {
-                                self.report_weight(math, id);
                                 // As Office Math, in the text's size and
                                 // colour (SPEC §8.3).
                                 let set = merge(&style, base);
+                                let bold = self.math_bold(math);
                                 self.inline_math.push(InlineMath {
                                     at: runs.len(),
-                                    math: omml(math, None, false, id),
+                                    math: folio_ooxml::omml::Math {
+                                        bold,
+                                        ..omml(math, None, false, id)
+                                    },
                                     style: TextStyle {
                                         size: set.size,
+                                        // Light in a bold placeholder.
+                                        bold: (!bold && base.bold == Some(true)).then_some(false),
                                         color: style.color,
                                         hidden: style.hidden,
                                         ..TextStyle::default()
@@ -13508,6 +13515,7 @@ fn omml(
         formula: math.formula.clone(),
         number: math.settings.number,
         vector: math.settings.vector,
+        bold: math.settings.bold,
         line,
         display,
         // An inline formula in display style (SPEC §8.3, D-1333-3).

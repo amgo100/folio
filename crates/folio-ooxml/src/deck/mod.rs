@@ -1843,6 +1843,10 @@ fn write_math(
             text: math.fallback.clone(),
             style: TextStyle {
                 italic: Some(true),
+                bold: match math.math.bold {
+                    true => Some(true),
+                    false => math.style.bold,
+                },
                 ..math.style.clone()
             },
             provenance: math.math.provenance,
@@ -1859,7 +1863,7 @@ fn write_math(
         let style = TextStyle {
             size: Some(look.size.of(size)),
             italic: Some(look.italic),
-            // Bold text around it makes no symbol bold.
+            // Bold text around it makes no symbol bold: its own weight does.
             bold: match look.bold {
                 true => Some(true),
                 false => math.style.bold.filter(|bold| !bold),

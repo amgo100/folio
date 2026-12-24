@@ -13,6 +13,7 @@ fn math(latex: &str) -> Math {
         formula: tex::parse(latex, Span::detached(), 256).unwrap(),
         number: NumberFormat::POINT,
         vector: VectorStyle::BoldUpright,
+        bold: false,
         line: None,
         display: false,
         enlarge: None,
@@ -514,4 +515,57 @@ fn small_quoted_text_is_upright_letters_for_powerpoint() {
     assert!(xml.contains(">approx.\u{2004}max</m:t>"), "{xml}");
     let xml = runs("x_{i,\\text{ odd}}", true, false);
     assert!(xml.contains("\u{2004}odd</m:t>"), "{xml}");
+}
+
+/// A bold formula's runs take the bold form of their style, but for the
+/// alphabets without one and an equation's number (D-2056-1, #2056).
+#[test]
+fn bold_formulas_take_bold_styles() {
+    let bold = |latex: &str| {
+        let math = Math {
+            bold: true,
+            ..math(latex)
+        };
+        let mut w = XmlWriter::new();
+        let number = omml::LineNumber::new("(1)");
+        let mark = |w: &mut XmlWriter, look: RunLook| {
+            w.empty("look", &[("b", if look.bold { "1" } else { "0" })]);
+        };
+        omml::write_display_numbered(&mut w, &math, &number, &mark).expect("it fits");
+        String::from_utf8(w.finish()).unwrap()
+    };
+    let run = |props: &str, b: u8, text: &str| {
+        format!("<m:r>{props}<look b=\"{b}\"/><m:t xml:space=\"preserve\">{text}</m:t></m:r>")
+    };
+    let sty = |sty: &str| format!("<m:rPr><m:sty m:val=\"{sty}\"/></m:rPr>");
+    let nor = "<m:rPr><m:nor/></m:rPr>";
+    for (latex, expected) in [
+        ("x", run(&sty("bi"), 1, "x")),
+        ("2", run(&sty("b"), 1, "2")),
+        // Its point as normal text, as the math's sets a space after it.
+        (
+            "2.5",
+            [
+                run(&sty("b"), 1, "2"),
+                run(nor, 1, "."),
+                run(&sty("b"), 1, "5"),
+            ]
+            .concat(),
+        ),
+        ("\\mathrm{d}", run(&sty("b"), 1, "d")),
+        ("\\mathit{d}", run(&sty("bi"), 1, "d")),
+        ("\\text{if}", run(nor, 1, "if")),
+        (
+            "\\mathbb{R}",
+            run(
+                "<m:rPr><m:scr m:val=\"double-struck\"/><m:sty m:val=\"p\"/></m:rPr>",
+                0,
+                "R",
+            ),
+        ),
+        ("x", run(nor, 0, "(1)")),
+    ] {
+        let xml = bold(latex);
+        assert!(xml.contains(&expected), "{latex}: {expected} in {xml}");
+    }
 }

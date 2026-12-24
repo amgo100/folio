@@ -292,7 +292,7 @@ Applies to formulas and the elements around them, by inheritance.
 | --- | --- | --- | --- | --- |
 | `math-font` | A family with an OpenType MATH table, or a list of them | `"New Computer Modern Math"` | yes | yes |
 | `math-display` | How inline formulas are set: `inline`, with small fractions and operators that keep the line low, or `display`, as large as in a display formula, in a line as tall as they need. In Word and PowerPoint the limits of a sum stand beside its sign, with a warning | `inline` | yes | yes |
-| `math-weight` | How heavy formulas are: `auto` (bold in bold text), `regular` (light in bold text too, except a quantity, unit or number alone) or `bold`. Signs the maths font has no bold form of, such as `=`, stay as they are. In Word and PowerPoint only a quantity alone is bold; the export report names the others | `auto` | yes | in part |
+| `math-weight` | How heavy formulas are: `auto` (bold in bold text), `regular` (light in bold text too, except a quantity, unit or number alone) or `bold`. Signs the maths font has no bold form of, such as `=`, stay as they are. | `auto` | yes | yes |
 | `math-style` | How vectors are set (`math.vector { .. }`): `auto` (bold upright), `bold-upright`, `bold-italic`, `arrow` | `auto` | yes | yes |
 | `decimal-marker` | `auto` (from the language), `point`, `comma` | `auto` | yes | yes |
 

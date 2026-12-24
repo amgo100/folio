@@ -529,6 +529,7 @@ fn the_larger_parts_of_a_formula_go_by_the_templates_size() {
                 formula: formula.unwrap(),
                 number: folio_math::NumberFormat::POINT,
                 vector: folio_math::layout::VectorStyle::BoldUpright,
+                bold: false,
                 line: None,
                 display: false,
                 enlarge: Some(Enlarge::Word(28)),

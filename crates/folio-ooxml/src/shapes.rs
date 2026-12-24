@@ -2238,6 +2238,7 @@ mod tests {
                         formula: folio_math::Formula::default(),
                         number: folio_math::NumberFormat::POINT,
                         vector: folio_math::layout::VectorStyle::BoldUpright,
+                        bold: false,
                         line: None,
                         display: false,
                         enlarge: None,
