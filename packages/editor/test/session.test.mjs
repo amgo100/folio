@@ -298,7 +298,7 @@ test("a click in the space of content left out takes the caret away", async () =
 });
 
 test("Backspace takes back a space or a break typed first in an empty body", async () => {
-  for (const [before, after] of [["[ ]", "[]"], ["[\n\n]", "[]"], ["[\n\n\n\n]", "[\n\n]"], ["[\n  ]", "[]"], ["[]", "[]"]]) {
+  for (const [before, after] of [["[ ]", "[]"], ["[\n\n]", "[]"], ["[\n\n\n\n]", "[\n\n]"], ["[\n  ]", "[]"], ["[\u00a0]", "[]"], ["[\u2003]", "[]"], ["[]", "[]"]]) {
     const source = (body) => `ab #c${body}\n`;
     const core = toyCore({ "main.fol": source(before) });
     // The pages show "ab" and the empty body's box, with one stop.
@@ -311,12 +311,12 @@ test("Backspace takes back a space or a break typed first in an empty body", asy
         caret: {
           paths: ["main.fol"],
           lines: [line(10, 22), line(30, 15, [10, 28, 200, 44])],
-          stops: [stop(0, 10, 0), stop(0, 16, 1), stop(0, 22, 2), stop(1, 15, text.indexOf("]"))],
+          stops: [stop(0, 10, 0), stop(0, 16, 1), stop(0, 22, 2), stop(1, 15, Buffer.byteLength(text.slice(0, text.indexOf("]"))))],
           segments: [
             { line: 0, file: 0, start: 0, end: 1, left: 10, right: 16 },
             { line: 0, file: 0, start: 1, end: 2, left: 16, right: 22 },
             // The number of the element around both stands for its call.
-            { line: 0, file: 0, start: 0, end: text.length, left: 4, right: 10 },
+            { line: 0, file: 0, start: 0, end: Buffer.byteLength(text), left: 4, right: 10 },
           ],
         },
       };
@@ -329,6 +329,30 @@ test("Backspace takes back a space or a break typed first in an empty body", asy
     assert.equal(core.files.get("main.fol"), source(after), JSON.stringify(before));
     assert.equal(session.focus.offset, source(after).indexOf("]"));
   }
+});
+
+test("the glyph at a point is one of the line that holds it", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  const line = (top) => ({ page: 0, top, bottom: top + 12, left: 10, right: 40, size: 10 });
+  core.layout = () => ({
+    lists: [blankList(PAGE.width, PAGE.height)],
+    caret: {
+      paths: ["main.fol"],
+      lines: [line(10), line(21)],
+      stops: [{ page: 0, line: 0, x: 10, file: 0, offset: 0, rtl: false }],
+      segments: [
+        { line: 0, file: 0, start: 0, end: 3, left: 10, right: 40 },
+        { line: 1, file: 0, start: 3, end: 6, left: 12, right: 40 },
+      ],
+    },
+  });
+  const session = new EditorSession(core);
+  await session.open("main.fol");
+  // Just below the first line, inside the second, though beside its glyph.
+  assert.equal((await session.glyphAt(0, 11, 23)()).offset, 3);
+  assert.equal((await session.glyphAt(0, 20, 15)()).offset, 0);
+  assert.equal(await session.glyphAt(0, 60, 15)(), null);
+  assert.equal(await session.glyphAt(0, 20, 60)(), null);
 });
 
 test("in a table cell with an empty body, a click anywhere is the body's", () => {
@@ -808,4 +832,40 @@ test("the caret after a space that ends a line stays on that line (#2040)", asyn
   assert.ok(caret.x > end.x);
   await session.move("left");
   assert.equal(session.focus.offset, 2);
+});
+
+test("text an input method commits with no caret is refused, and told", async () => {
+  const { session, text } = await opened("abc\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  session.focus = null;
+  session.anchor = null;
+  await session.compositionStart();
+  await session.compositionUpdate("ni");
+  assert.equal(await session.compositionCommit("你"), false);
+  assert.equal(text(), "abc\n");
+  assert.deepEqual(said, [REFUSALS.type]);
+});
+
+test("an input method's lines refused after the first are told as such", async () => {
+  const { core, session, text } = await opened("abc\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    if (ops[0].op === "splitBlock") throw new Error("the edit would break the file's syntax");
+    return transact(path, label, ops, group);
+  };
+  await session.select("main.fol", 1, 1);
+  await session.compositionStart();
+  await session.compositionUpdate("x");
+  assert.equal(await session.compositionCommit("x\ny"), false);
+  assert.equal(text(), "axbc\n");
+  assert.deepEqual(said.splice(0), [REFUSALS.part]);
+  // Where the first line is empty, nothing went in.
+  await session.compositionStart();
+  await session.compositionUpdate("z");
+  assert.equal(await session.compositionCommit("\nz"), false);
+  assert.equal(text(), "axbc\n");
+  assert.deepEqual(said, [REFUSALS.type]);
 });

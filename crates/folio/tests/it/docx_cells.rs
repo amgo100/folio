@@ -16,7 +16,8 @@ const HALF: u32 = 100;
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.notes]\ntargets = [\"docx\"]\n";
+                    [variants.notes]\ntargets = [\"docx\"]\n\n\
+                    [components]\nmulticol = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{TEXT}{styles}"))
@@ -261,13 +262,55 @@ fn the_cells_of_a_row_share_the_smallest_top_margin() {
     assert!((116..150).contains(&bottom), "{bottom}");
     // Of the rest of its own margin, less what Word's line reaches further
     // above it (2.5 pt), half is its space before, which Word counts twice for
-    // it, and half its space after (#1993).
+    // it, and half its space after (#1993), with the 8.4 pt its baseline is
+    // lower to be the text's (D-2057-1).
+    const DOWN: u32 = 168;
     let before = twips(&document, &styles, "<m:oMathPara", "before");
     let after = twips(&document, &styles, "<m:oMathPara", "after");
     assert!(before.abs_diff(after) <= 1, "{before}, {after}");
-    let lowered = 160 - text - before - after;
+    let lowered = 160 + DOWN - text - before - after;
     assert!(before == 0 || lowered.abs_diff(50) < 6, "{lowered}");
     assert_eq!(twips(&document, &styles, "Text", "before"), 0);
+}
+
+/// Text beside a taller first line stands on its baseline (D-2057-1).
+#[test]
+fn a_rows_first_lines_share_a_baseline() {
+    let styles = "cell { padding: 8pt; }\ncell.large { font-size: 20pt; leading: 10pt; }\n";
+    let row = |first: &str| format!("#grid(column-tracks: 2)[\n{first}\n#cell[Beside]\n]\n");
+    let top = |text: &str| {
+        let (document, styles) = compile(styles, text);
+        margins(&document, "Beside").map_or(160, |(top, _)| top)
+            + twips(&document, &styles, "Beside", "before")
+    };
+    let plain = top(&row("#cell[Text]"));
+    // Text twice as large reaches 10.36 pt further above its baseline.
+    near(top(&row("#cell(class: \"large\")[Text]")), plain + 207);
+    // A fraction of a display reaches further up than text does.
+    assert!(top(&row("#cell[$ ((a/b)/(c/d))/e $]")) > plain + 60);
+    // A formula as low as text moves nothing.
+    assert_eq!(top(&row("#cell[$a = b$]")), plain);
+    // Nor does one beside a cell that is placed at its foot.
+    let foot = format!("{styles}cell.foot {{ align-content: end; }}\n");
+    let (document, sheet) = compile(
+        &foot,
+        "#grid(column-tracks: 2)[\n#cell(class: \"large\")[Text]\n\
+         #cell(class: \"foot\")[Beside]\n]\n",
+    );
+    assert_eq!(twips(&document, &sheet, "Beside", "before"), 0);
+    // Nor does a column set, whose lines are its regions'.
+    let columns = format!("{styles}cell.large {{ columns: 2; }}\n");
+    let (document, sheet) = compile(
+        &columns,
+        &row(&format!("#cell(class: \"large\")[{}]", "Text ".repeat(60))),
+    );
+    assert_eq!(twips(&document, &sheet, "Beside", "before"), 0);
+    // Hidden content holds the text beside it where it is when shown.
+    let hidden = format!("{styles}cell.large {{ display: hidden; }}\n");
+    let (document, sheet) = compile(&hidden, &row("#cell(class: \"large\")[Text]"));
+    let beside = margins(&document, "Beside").map_or(160, |(top, _)| top)
+        + twips(&document, &sheet, "Beside", "before");
+    near(beside, plain + 207);
 }
 
 /// Of 10 pt text, a formula stands 3 pt lower in Word's line than in

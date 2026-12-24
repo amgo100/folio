@@ -143,13 +143,13 @@ page 1 481.89 × 680.31, 14 line(s)
         text (0.00, 12.11) SourceSerif4-Regular 8.40 w 107.72 27 glyph(s) "Figure\u{a0}1: A wave beside the"
         text (0.00, 30.46) SourceSerif4-Regular 8.40 w 16.68 5 glyph(s) "text."
 page 2 481.89 × 680.31, 16 line(s)
-  box (51.02, 51.02) 277.80 × 578.27 main.fol:1:2 baselines 17.72..457.57
-    box (0.00, 0.00) 277.80 × 461.09 main.fol:1:2 baselines 17.72..457.57
-      box (0.00, 0.00) 277.80 × 73.22 main.fol:6:1 baselines 17.72..64.28
-        box (0.00, 0.00) 277.80 × 73.22 main.fol:16:1 baselines 17.72..64.28
-          box (0.00, 0.00) 277.80 × 73.22 main.fol:25:2 baselines 17.72..64.28
+  box (51.02, 51.02) 277.80 × 578.27 main.fol:1:2 baselines 17.72..465.36
+    box (0.00, 0.00) 277.80 × 468.88 main.fol:1:2 baselines 17.72..465.36
+      box (0.00, 0.00) 277.80 × 81.01 main.fol:6:1 baselines 17.72..70.66
+        box (0.00, 0.00) 277.80 × 81.01 main.fol:16:1 baselines 17.72..70.66
+          box (0.00, 0.00) 277.80 × 81.01 main.fol:25:2 baselines 17.72..70.66
             shape (0.00, 0.00) M(0.00, 0.40) L(277.80, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:25:2
-            shape (0.00, 0.00) M(0.00, 72.82) L(277.80, 72.82) stroke #000000ff 0.80 Butt Miter main.fol:25:2
+            shape (0.00, 0.00) M(0.00, 80.61) L(277.80, 80.61) stroke #000000ff 0.80 Butt Miter main.fol:25:2
             box (0.00, 0.80) 138.90 × 26.47 main.fol:26:5 baselines 16.92..16.92
               box (5.25, 2.62) 128.40 × 21.22 main.fol:26:5 baselines 14.29..14.29
                 text (0.00, 14.29) SourceSerif4-Regular 10.50 w 47.64 8 glyph(s) "Harmonic"
@@ -157,30 +157,30 @@ page 2 481.89 × 680.31, 16 line(s)
               box (5.25, 2.62) 128.40 × 21.22 main.fol:26:16 baselines 14.29..14.29
                 text (0.00, 14.29) SourceSerif4-Regular 10.50 w 54.85 10 glyph(s) "Wavelength"
             shape (0.00, 27.07) M(0.00, 0.00) L(277.80, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:25:2
-            box (0.00, 27.27) 138.90 × 22.57 main.fol:28:5 baselines 14.44..14.44
-              box (5.25, 2.62) 128.40 × 17.32 main.fol:28:5 baselines 11.81..11.81
-                box (0.00, 7.17) 20.30 × 4.76 main.fol:28:5
+            box (0.00, 27.27) 138.90 × 26.47 main.fol:28:5 baselines 16.92..16.92
+              box (5.25, 2.62) 128.40 × 21.22 main.fol:28:5 baselines 14.29..14.29
+                box (0.00, 9.65) 20.30 × 4.76 main.fol:28:5
                   text (0.00, 4.64) NewCMMath-Regular 10.50 w 6.30 1 glyph(s) "𝑛"
                   text (9.22, 4.64) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
-                box (20.30, 4.82) 5.25 × 6.99 main.fol:28:5
+                box (20.30, 7.30) 5.25 × 6.99 main.fol:28:5
                   text (0.00, 6.99) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "1"
-            box (138.90, 27.27) 138.90 × 22.57 main.fol:28:15 baselines 14.44..14.44
-              box (5.25, 2.62) 128.40 × 17.32 main.fol:28:15 baselines 11.81..11.81
-                box (0.00, 4.64) 12.40 × 7.17 main.fol:28:15
+            box (138.90, 27.27) 138.90 × 26.47 main.fol:28:15 baselines 16.92..16.92
+              box (5.25, 2.62) 128.40 × 21.22 main.fol:28:15 baselines 14.29..14.29
+                box (0.00, 7.12) 12.40 × 7.17 main.fol:28:15
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "2"
                   text (5.25, 7.17) NewCMMath-Regular 10.50 w 7.15 1 glyph(s) "𝐿"
-            box (0.00, 49.85) 138.90 × 22.58 main.fol:29:5 baselines 14.44..14.44
-              box (5.25, 2.62) 128.40 × 17.33 main.fol:29:5 baselines 11.81..11.81
-                box (0.00, 7.17) 20.30 × 4.76 main.fol:29:5
+            box (0.00, 53.74) 138.90 × 26.47 main.fol:29:5 baselines 16.92..16.92
+              box (5.25, 2.62) 128.40 × 21.22 main.fol:29:5 baselines 14.29..14.29
+                box (0.00, 9.65) 20.30 × 4.76 main.fol:29:5
                   text (0.00, 4.64) NewCMMath-Regular 10.50 w 6.30 1 glyph(s) "𝑛"
                   text (9.22, 4.64) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
-                box (20.30, 4.82) 5.25 × 6.99 main.fol:29:5
+                box (20.30, 7.30) 5.25 × 6.99 main.fol:29:5
                   text (0.00, 6.99) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "2"
-            box (138.90, 49.85) 138.90 × 22.58 main.fol:29:15 baselines 14.44..14.44
-              box (5.25, 2.62) 128.40 × 17.33 main.fol:29:15 baselines 11.81..11.81
-                box (0.00, 4.64) 7.15 × 7.17 main.fol:29:15
+            box (138.90, 53.74) 138.90 × 26.47 main.fol:29:15 baselines 16.92..16.92
+              box (5.25, 2.62) 128.40 × 21.22 main.fol:29:15 baselines 14.29..14.29
+                box (0.00, 7.12) 7.15 × 7.17 main.fol:29:15
                   text (0.00, 7.17) NewCMMath-Regular 10.50 w 7.15 1 glyph(s) "𝐿"
-      box (0.00, 83.72) 277.80 × 377.37 main.fol:32:1 baselines 18.41..373.85
+      box (0.00, 91.51) 277.80 × 377.37 main.fol:32:1 baselines 18.41..373.85
         box (0.00, 0.00) 277.80 × 26.72 main.fol:32:1 baselines 18.41..18.41 keep penalty 10000
           text (0.00, 18.41) SourceSans3-Bold 15.00 w 91.05 12 glyph(s) "Adding waves"
         box (0.00, 31.97) 277.80 × 42.44 main.fol:34:1 baselines 14.29..35.51

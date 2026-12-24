@@ -1436,7 +1436,7 @@ fn family_in(db: &dyn Db, build: Build<'_>, declaration: Span, family: &str) -> 
         node.children().find_map(|child| within(child, span))
     }
     let id = declaration.id()?;
-    crate::db::build_files(db, build)
+    crate::db::styling_files(db, build)
         .iter()
         .filter(|file| file.source(db).id() == id)
         .find_map(|file| {
@@ -1478,7 +1478,7 @@ fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Spa
     let wanted: HashSet<Span> = spans.iter().copied().collect();
     let ids: HashSet<_> = spans.iter().filter_map(|span| span.id()).collect();
     let mut nodes = HashMap::new();
-    for file in crate::db::build_files(db, build) {
+    for file in crate::db::styling_files(db, build) {
         let source = file.source(db);
         if ids.contains(&source.id()) {
             collect(source.root(), &wanted, &mut nodes);

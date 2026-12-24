@@ -1048,6 +1048,11 @@ impl<'a> Select<'a> {
             let Value::Content(content) = value else {
                 continue;
             };
+            // What the document says of itself is for its furniture,
+            // whatever its template places (D-2053-1).
+            if crate::model::is_doc_own_field(&element.name, key) {
+                continue;
+            }
             // An inline element's template sets only content with something
             // inline in its line (blocks among it are anchored after the
             // line, as the text stage anchors them); content of blocks

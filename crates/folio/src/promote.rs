@@ -420,18 +420,17 @@ fn promote_found(
             if !folio_component::is_ident(name) {
                 return Err(PromoteError::BadClass(name.clone()));
             }
-            let styles = &manifest.project.styles;
+            let mut styles = folio_core::package::own_styles(manifest, &manifest.project.styles);
             let sheet: EcoString = match sheet {
                 Some(path) => {
-                    if !styles.iter().any(|s| s.v.as_str() == path.as_str()) {
+                    if !styles.any(|s| s.as_str() == path.as_str()) {
                         return Err(PromoteError::NoSheet(Some(path.clone())));
                     }
                     path.clone()
                 }
                 None => styles
-                    .first()
+                    .next()
                     .ok_or(PromoteError::NoSheet(None))?
-                    .v
                     .as_str()
                     .into(),
             };

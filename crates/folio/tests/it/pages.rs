@@ -1221,11 +1221,11 @@ fn a_closing_line_does_not_move_breaks_far_above_it_or_part_a_number() {
     }
     let table = "task grid { row-tracks: 40pt; row-breakable: true; }";
     let body = "One.\n\n#grid[\n| Row. |\n]\n\nTwo.\n\nThree.";
-    let with = tasks(table, body, 60..130);
+    let with = tasks(table, body, 50..130);
     let without = tasks(
         &format!("{table} task > box {{ background: #ffffff; }}"),
         body,
-        60..130,
+        50..130,
     );
     for (with, without) in with.iter().zip(&without) {
         // Where the page ends in or right after the table, the total has

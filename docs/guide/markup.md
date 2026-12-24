@@ -29,6 +29,10 @@ rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 subject. The title is set at the top of the first page, and both go into
 the PDF's metadata. Everything after it is the document's body.
 
+It also takes fields of your own that say what the document is, such as
+`kind: "Worksheet"` or `course: "Physics"`, which [headers, footers and
+templates](stylesheets.md) print.
+
 ## Paragraphs
 
 Text separated by a blank line is a paragraph. A single line break inside a
@@ -549,6 +553,9 @@ The question paper leaves the row out, and the rows below it move up
 without a gap. `#cell`s work there as rows do, and `#except-variant` gives
 a row to every variant but one. [SPEC §7.4](../SPEC.md#74-tables) has the
 details.
+
+The first lines of a row's cells stand on one baseline, so a number, a
+formula or a tall fraction lines up with the text beside it.
 
 Scripts cannot read the clock, the network or files outside the project,
 so a project builds the same way on every computer. The date scripts see

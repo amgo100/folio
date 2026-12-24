@@ -505,6 +505,7 @@ fn part_rules(
         )
     };
     let snapshot = world.snapshot();
+    let packaged = crate::style_edit::package_sheets(world);
     // Each rule once, with the properties it sets that apply.
     let mut rules: Vec<(
         Origin,
@@ -542,6 +543,13 @@ fn part_rules(
             }
             let place = crate::diag::locate(&snapshot, selector.into())
                 .map(|l| (EcoString::from(l.path.as_str()), l.bytes));
+            // An optional stylesheet of a package, which the project
+            // cannot change.
+            if let Some((path, _)) = &place
+                && packaged.iter().any(|(sheet, _)| sheet == path)
+            {
+                continue;
+            }
             let text = place.as_ref().and_then(|(path, bytes)| {
                 world
                     .source(path)

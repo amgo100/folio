@@ -133,6 +133,14 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     if let Some(sheet) = &world.manifest().formatting.overrides_sheet {
         read.insert(sheet.v.as_str().to_owned());
     }
+    // A package outside the project is not the project's to rewrite.
+    let outside = |path: &str| {
+        loader.package_dirs().any(|(root, _)| {
+            path.strip_prefix(root)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    };
+    read.retain(|path| !outside(path));
     // A source that does not parse may hide what it names.
     incomplete |= read.iter().any(|path| {
         world
@@ -143,6 +151,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     let unread: HashSet<_> = world
         .source_paths()
         .filter(|p| !read.contains(p.as_str()) && !world.is_bundled(p.as_str()))
+        .filter(|p| !outside(p.as_str()))
         .map(|p| {
             root.join(p.as_str())
                 .canonicalize()

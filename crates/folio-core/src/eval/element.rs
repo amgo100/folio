@@ -221,11 +221,13 @@ impl Vm<'_> {
                 } else {
                     fields.insert(key, value);
                 }
-            } else if is_builtin(name, "slide") {
-                // What a slide says of itself (D-1638-1): any named field
-                // of plain data or content, which its header, footer and
-                // packages' furniture read (`field(slide.eyebrow)`), but
-                // one a letter or two from a field a slide has is a typo.
+            } else if is_builtin(name, "slide") || is_builtin(name, "doc") {
+                // What a slide says of itself (D-1638-1), or a document
+                // (D-2053-1): any named field of plain data or content,
+                // which headers, footers and packages' furniture read
+                // (`field(slide.eyebrow)`, `field(doc.kind)`), but one a
+                // letter or two from a field it has is a typo.
+                let owner = owner(name);
                 let known: Vec<&str> = schema
                     .fields
                     .iter()
@@ -238,12 +240,12 @@ impl Vm<'_> {
                         eco_format!("`{name}` has no field `{field}`"),
                     )
                     .with_hint(eco_format!(
-                        "did you mean `{close}`? A slide's own fields, which its furniture \
+                        "did you mean `{close}`? A {owner}'s own fields, which its furniture \
                          prints, are named apart from those it has"
                     ))
                     .into());
                 }
-                fields.insert(key, slide_field(name, &field, value, arg_span)?);
+                fields.insert(key, own_field(name, &field, value, arg_span)?);
             } else if is_builtin(name, STYLED) {
                 // The fields of `styled` are style properties (SPEC §4.2,
                 // §5.4, D-341-3): stored as given, and checked against
@@ -1269,7 +1271,8 @@ fn check_steps(steps: &str) -> StrResult<()> {
 
 /// The name among `known` that `word` is a typo of: one letter wrong,
 /// missing, added or two swapped in a word of five letters or more, so
-/// that a slide's own short fields (`mode`) are not taken for others.
+/// that short fields of a slide's or a document's own (`mode`) are not
+/// taken for others.
 fn typo_of<'k>(word: &str, known: &[&'k str]) -> Option<&'k str> {
     let a: Vec<char> = word.chars().collect();
     if a.len() < 5 {
@@ -1308,9 +1311,19 @@ fn typo_of<'k>(word: &str, known: &[&'k str]) -> Option<&'k str> {
     })
 }
 
-/// A named field of a `#slide` (D-1638-1): content, text, a number, a
-/// boolean, or an array of them; anything else is an error.
-fn slide_field(
+/// What `#slide` and `#doc` make, as messages about the named fields each
+/// says of itself call it.
+fn owner(element: &QualifiedName) -> &'static str {
+    match element.name.as_str() {
+        "doc" => "document",
+        _ => "slide",
+    }
+}
+
+/// A named field that a `#slide` (D-1638-1) or the `#doc` call (D-2053-1)
+/// says of itself: content, text, a number, a boolean, or an array of
+/// them; anything else is an error.
+fn own_field(
     element: &QualifiedName,
     field: &str,
     value: Value,
@@ -1347,8 +1360,9 @@ fn slide_field(
                 element,
                 field,
                 eco_format!(
-                    "a slide's field holds text, not {name}: furniture prints it in every \
-                     variant, so it cannot hide a part of it"
+                    "a {}'s field holds text, not {name}: furniture prints it in every \
+                     variant, so it cannot hide a part of it",
+                    owner(element)
                 ),
                 span,
             ));
@@ -1361,8 +1375,9 @@ fn slide_field(
             element,
             field,
             eco_format!(
-                "a slide's field holds content, text, a number, a boolean or an array of \
+                "a {}'s field holds content, text, a number, a boolean or an array of \
                  them, not {}",
+                owner(element),
                 a_type(value.type_name())
             ),
             span,

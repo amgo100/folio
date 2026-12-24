@@ -1,27 +1,27 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 595.28 × 841.89, 1 page(s)
 page 1 595.28 × 841.89, 13 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:11:2 baselines 23.52..287.61
-    box (0.00, 0.00) 481.89 × 290.85 main.fol:11:2 baselines 23.52..287.61
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:11:2 baselines 23.52..287.67
+    box (0.00, 0.00) 481.89 × 290.92 main.fol:11:2 baselines 23.52..287.67
       box (0.00, 0.00) 481.89 × 32.28 main.fol:11:2 baselines 23.52..23.52 keep penalty 10000
         text (0.00, 23.52) NewCM10-Bold 17.60 w 229.19 23 glyph(s) "Moments and equilibrium"
-      box (0.00, 50.76) 481.89 × 240.09 main.fol:13:1 baselines 21.02..236.84
+      box (0.00, 50.76) 481.89 × 240.15 main.fol:13:1 baselines 21.02..236.91
         box (0.00, 0.00) 481.89 × 29.14 main.fol:13:1 baselines 21.02..21.02 keep penalty 10000
           text (0.00, 21.02) NewCM10-Bold 15.40 w 75.60 9 glyph(s) "Section A"
-        box (0.00, 45.64) 481.89 × 130.31 main.fol:15:2 baselines 16.04..123.49
-          box (0.00, 0.00) 481.89 × 101.95 main.fol:15:2 baselines 16.04..95.18
-            box (0.00, 0.00) 481.89 × 101.95 main.fol:15:2 baselines 16.04..95.18
-              box (0.00, 0.00) 481.89 × 101.95 main.fol:15:2 baselines 16.04..95.18
-                box (0.00, 0.00) 22.68 × 101.95 main.fol:15:2 baselines 16.04..16.04
+        box (0.00, 45.64) 481.89 × 130.37 main.fol:15:2 baselines 16.04..123.55
+          box (0.00, 0.00) 481.89 × 102.01 main.fol:15:2 baselines 16.04..95.25
+            box (0.00, 0.00) 481.89 × 102.01 main.fol:15:2 baselines 16.04..95.25
+              box (0.00, 0.00) 481.89 × 102.01 main.fol:15:2 baselines 16.04..95.25
+                box (0.00, 0.00) 22.68 × 102.01 main.fol:15:2 baselines 16.04..16.04
                   text (0.00, 16.04) NewCM10-Bold 11.00 w 6.32 1 glyph(s) "1"
-                box (22.68, 0.00) 459.21 × 101.95 main.fol:15:2 baselines 15.97..95.18
-                  box (0.00, 0.00) 459.21 × 22.74 main.fol:16:3 baselines 15.97..15.97
+                box (22.68, 0.00) 459.21 × 102.01 main.fol:15:2 baselines 16.04..95.25
+                  box (0.00, 0.07) 459.21 × 22.74 main.fol:16:3 baselines 15.97..15.97
                     text (0.00, 15.97) NewCM10-Regular 11.00 w 125.96 25 glyph(s) "A uniform door of weight "
                     box (125.96, 8.46) 26.58 × 7.76 main.fol:16:28
                       text (0.00, 7.51) NewCMMath-Regular 11.00 w 16.50 3 glyph(s) "120"
                       text (18.33, 7.51) NewCMMath-Regular 11.00 w 8.25 1 glyph(s) "N"
                     text (152.54, 15.97) NewCM10-Regular 11.00 w 104.01 21 glyph(s) " hangs on two hinges."
-                  box (0.00, 28.24) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
+                  box (0.00, 28.30) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
                     box (0.00, 0.00) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
                       box (0.00, 0.00) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
                         box (0.00, 0.00) 459.21 × 22.74 main.fol:17:4 baselines 15.97..15.97
@@ -32,7 +32,7 @@ page 1 595.28 × 841.89, 13 line(s)
                               text (0.00, 15.97) NewCM10-Regular 11.00 w 174.93 37 glyph(s) "State the conditions for equilibrium."
                               text (174.93, 15.97) NewCM10-Regular 11.00 w 11.00 1 glyph(s) "\u{2003}"
                               text (422.08, 15.97) NewCM10-Regular 11.00 w 11.62 3 glyph(s) "[2]"
-                  box (0.00, 56.47) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
+                  box (0.00, 56.54) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
                     box (0.00, 0.00) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
                       box (0.00, 0.00) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
                         box (0.00, 0.00) 459.21 × 45.47 main.fol:25:4 baselines 15.97..38.71
@@ -52,16 +52,16 @@ page 1 595.28 × 841.89, 13 line(s)
                               text (0.00, 38.71) NewCM10-Regular 11.00 w 48.29 10 glyph(s) "top hinge."
                               text (48.29, 38.71) NewCM10-Regular 11.00 w 11.00 1 glyph(s) "\u{2003}"
                               text (422.08, 38.71) NewCM10-Regular 11.00 w 11.62 3 glyph(s) "[3]"
-          box (0.00, 107.45) 481.89 × 22.86 main.fol:15:2 baselines 16.04..16.04
+          box (0.00, 107.51) 481.89 × 22.86 main.fol:15:2 baselines 16.04..16.04
             text (308.11, 16.04) NewCM10-Bold 11.00 w 173.78 31 glyph(s) "(Total for Question 1: 5 marks)"
-        box (0.00, 192.45) 481.89 × 47.64 main.fol:36:2 baselines 16.04..44.40
-          box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..15.97
-            box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..15.97
-              box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..15.97
+        box (0.00, 192.51) 481.89 × 47.64 main.fol:36:2 baselines 16.04..44.40
+          box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..16.04
+            box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..16.04
+              box (0.00, 0.00) 481.89 × 22.86 main.fol:36:2 baselines 16.04..16.04
                 box (0.00, 0.00) 22.68 × 22.86 main.fol:36:2 baselines 16.04..16.04
                   text (0.00, 16.04) NewCM10-Bold 11.00 w 6.32 1 glyph(s) "2"
-                box (22.68, 0.00) 459.21 × 22.86 main.fol:36:2 baselines 15.97..15.97
-                  box (0.00, 0.00) 459.21 × 22.74 main.fol:37:3 baselines 15.97..15.97
+                box (22.68, 0.00) 459.21 × 22.86 main.fol:36:2 baselines 16.04..16.04
+                  box (0.00, 0.07) 459.21 × 22.74 main.fol:37:3 baselines 15.97..15.97
                     text (0.00, 15.97) NewCM10-Regular 11.00 w 231.18 45 glyph(s) "Which way does the lower hinge push the door?"
           box (0.00, 28.36) 481.89 × 19.28 main.fol:36:2 baselines 16.04..16.04
             text (313.11, 16.04) NewCM10-Bold 11.00 w 168.78 30 glyph(s) "(Total for Question 2: 1 mark)"

@@ -47,6 +47,15 @@ pub fn schema<'a>(
     }
 }
 
+/// Whether `field` of the built-in `#doc` call is one the document says of
+/// itself (D-2053-1): not one every element has, a target's copy of one
+/// (`override@pptx`), nor one of its schema's.
+pub fn is_doc_own_field(element: &QualifiedName, field: &str) -> bool {
+    element.namespace.is_none()
+        && element.name.as_str() == "doc"
+        && crate::pipeline::slides::is_own_field(builtin("doc").map(|b| &b.schema), field)
+}
+
 /// The schema of an element as an editor offers its fields: [`schema`],
 /// with the project's switches as fields of `#in-variant` and
 /// `#except-variant`, each a choice of its values, as a call writes them
