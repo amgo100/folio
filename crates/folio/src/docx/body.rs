@@ -1417,17 +1417,9 @@ impl<'a> Cx<'a> {
         // spacing (D-1763-1). Lines over ruled ones and on a baseline grid
         // are exact.
         let free = self.over.is_empty() && !super::grid::gridded(self);
-        if free && format.shading.flatten().is_some() {
+        if free && height.exact() && format.shading.flatten().is_some() {
             let tails = styles::tails(props, style, self.faces);
-            match height.exact() {
-                true => (height, run.position) = height.shaded(tails),
-                // Lines that grow have room for them, in a variant of a
-                // style that raises its text too.
-                false => {
-                    let own = styles::line_height(props, style, self.faces);
-                    run.position = own.shaded(tails).1.map(|_| 0);
-                }
-            }
+            (height, run.position) = height.shaded(tails);
         }
         let (lines, extra) = match holds {
             Holds::Text { .. } if free => (styles::Lines::Text(height.multiple()), height.extra()),

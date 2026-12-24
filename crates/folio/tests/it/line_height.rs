@@ -476,6 +476,26 @@ fn a_fill_leaves_the_tails_of_tight_lines() {
     assert_eq!(raised("auto", fill), None);
 }
 
+/// Text on lines that grow is not raised by a variant of a style whose text
+/// is.
+#[test]
+fn a_variant_of_a_raised_style_is_level() {
+    let style =
+        "card { padding: 8pt; line-height: 1; background: #eeeeee; export-name: \"Card\"; }\n";
+    let text = "#card[One]\n\n#card[Two]\n\n#card[Three $x$]\n";
+    let [document, styles] = word(style, text);
+    let position = |text: &str| {
+        let at = document.find(text).unwrap();
+        let (_, id) = document[..at].rsplit_once("<w:pStyle w:val=\"").unwrap();
+        let id = &id[..id.find('"').unwrap()];
+        let (_, rest) = styles.split_once(&format!("w:styleId=\"{id}\"")).unwrap();
+        let rest = &rest[..rest.find("</w:style>").unwrap()];
+        let (_, value) = rest.split_once("<w:position w:val=\"").unwrap();
+        value[..value.find('"').unwrap()].to_owned()
+    };
+    assert_eq!(["One", "Three"].map(position), ["2", "0"]);
+}
+
 /// A fill whose own padding is too small for a side keeps the space of the
 /// paragraphs in it.
 #[test]
