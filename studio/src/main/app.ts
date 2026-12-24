@@ -278,14 +278,15 @@ export class Studio {
 
   private async leaveNow(windows: BrowserWindow[], how: "Close" | "Quit" | "Open"): Promise<"saved" | "lost" | null> {
     if (!this.root) return "saved";
-    let over = false;
+    // The files the user said to save over what is on disk now.
+    let over: string[] = [];
     for (;;) {
       const open = windows.filter((w) => !w.isDestroyed());
       const unsaved: Unsaved[] | null = await within(this.saveAll(open, over), ANSWER_LIMIT);
       if (unsaved?.length === 0) return "saved";
-      const changed: boolean = unsaved?.some((u) => u.reason === "changed") ?? false;
+      const changed = (unsaved ?? []).filter((u) => u.reason === "changed").map((u) => u.path);
       const go = `${how} Without Saving`;
-      const again = changed ? "Save Anyway" : "Try Again";
+      const again = changed.length > 0 ? "Save Anyway" : "Try Again";
       const question = {
         type: "warning" as const,
         title: "Folio Studio",
@@ -314,7 +315,7 @@ export class Studio {
    * the core saves its buffers. While another window stays open, the core
    * keeps the buffers and saves them as before.
    */
-  private async saveAll(windows: BrowserWindow[], over: boolean): Promise<Unsaved[]> {
+  private async saveAll(windows: BrowserWindow[], over: string[]): Promise<Unsaved[]> {
     const typed = await Promise.all(windows.map((w) => this.flush(w)));
     if (this.core) {
       if (windows.length > 0 && !this.quitting && [...this.windows].some((w) => !windows.includes(w))) return [];
@@ -391,7 +392,7 @@ export class Studio {
         // folder, which may be the same one, read again.
         // `leave` asks about what that could not save.
         if (left === "lost" || !this.root) break;
-        const unsaved = await within(this.saveAll([...this.windows], false), ANSWER_LIMIT);
+        const unsaved = await within(this.saveAll([...this.windows], []), ANSWER_LIMIT);
         if (unsaved?.length === 0 && this.saved === saved) break;
       }
       // The old project's changes stop before the new one goes to the core.

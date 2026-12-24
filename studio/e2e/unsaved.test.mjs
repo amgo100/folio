@@ -133,6 +133,45 @@ test("a field being typed in is written before the window closes", { skip }, asy
   assert.match(read(), /KeptField/u);
 });
 
+test("a formula's source being typed is written before the window closes", { skip }, async () => {
+  studio = await launch("maths", { autosave: false });
+  const { app, window, root, until } = studio;
+  const file = join(root, "main.fol");
+  const disk = readFileSync(file, "utf8");
+  const { at, formula } = (() => {
+    const found = /\$([^$\n]+)\$/u.exec(disk);
+    return { at: Buffer.byteLength(disk.slice(0, found.index + 1)), formula: found[1] };
+  })();
+  const exited = new Promise((r) => app.process().once("exit", () => r(true)));
+  await answering(app, "Cancel");
+  await until("the pages are laid out", (s) => s.laidOut, 30_000);
+  assert.ok(await window.evaluate((at) => window.folioStudio.math.openElement("main.fol", at), at));
+  await window.evaluate(() => document.getElementById("editor").focus());
+  await window.keyboard.press("F2");
+  await window.waitForSelector("#math-source:not([hidden])");
+  // Many changes at once: most still wait when the window closes.
+  await window.evaluate((formula) => {
+    const input = document.getElementById("math-source-input");
+    for (let i = 1; i <= 12; i++) {
+      input.value = `${formula} + ${"1".repeat(i)}`;
+      input.dispatchEvent(new Event("input"));
+    }
+  }, formula);
+  await closeWindow(app);
+  assert.ok(await soon(exited), "Studio closes without a question");
+  assert.equal(readFileSync(file, "utf8"), disk.replace(`$${formula}$`, `$${formula} + 111111111111$`));
+});
+
+test("text being composed is written before the window closes", { skip }, async () => {
+  const { app, window, read, disk, word, exited } = await typed();
+  await answering(app, "Cancel");
+  const cdp = await window.context().newCDPSession(window);
+  await cdp.send("Input.imeSetComposition", { text: "ż", selectionStart: 1, selectionEnd: 1 });
+  await closeWindow(app);
+  assert.ok(await soon(exited), "Studio closes without a question");
+  assert.equal(read(), disk.replace(word, `Keptż${word}`));
+});
+
 test("another project opens once the one before is saved; the same one opens as it was saved", { skip }, async () => {
   const { app, window, until, state, root, read, want } = await typed();
   await answering(app, "Cancel");

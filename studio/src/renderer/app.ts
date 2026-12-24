@@ -119,6 +119,16 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   save(path: string): Promise<EditEvent["state"]> { return this.call("save", path); }
   /** Tells the core whether an input method's composition is open: nothing is saved by itself meanwhile (#2033). */
   composing(open: boolean): Promise<void> { return this.call("composing", open); }
+  /** What composes in this window: a session, or the document's own fields. */
+  private readonly composers = new Set<object>();
+  /** `who` opened a composition, or ended it; the core hears of the first and of the last. */
+  composes(who: object, open: boolean): void {
+    const before = this.composers.size > 0;
+    if (open) this.composers.add(who);
+    else this.composers.delete(who);
+    const now = this.composers.size > 0;
+    if (now !== before) void this.composing(now).catch(() => {});
+  }
 
   // @folio/editor's core.
   /** The project's revision when a buffer was last opened: its text holds every change before. */
@@ -369,6 +379,8 @@ export class StudioWindow {
   zoom = 1;
   /** The paths with buffers open in the session. */
   private readonly paths = new Set<string>();
+  /** The paths the core said are not on disk after a save, or in conflict: a session may take them for saved, or not have them open. */
+  private readonly unwritten = new Set<string>();
   /** Each path's buffer revision when it was last saved. */
   private readonly saved = new Map<string, number>();
   private revision = 0;
@@ -414,6 +426,12 @@ export class StudioWindow {
       status: (text) => this.status(text),
       storage: window.localStorage,
     }, this.frame);
+    // An input method composing in the source pane, as `followComposition`
+    // tells of the pages. A field taken away while it composes may not say
+    // that it ended: the next plain key does.
+    document.addEventListener("compositionstart", () => this.client.composes(this, true), true);
+    document.addEventListener("compositionend", () => this.client.composes(this, false), true);
+    document.addEventListener("keydown", (e) => { if (!e.isComposing) this.client.composes(this, false); }, true);
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
     this.views = new Views({
@@ -571,6 +589,7 @@ export class StudioWindow {
     if (info.epoch !== this.loaded) {
       // Another project: what this window edited was the last one's.
       this.paths.clear();
+      this.unwritten.clear();
       this.saved.clear();
       this.touches.clear();
       this.exporter.reset();
@@ -635,7 +654,11 @@ export class StudioWindow {
     this.panels = panels;
     this.stops.push(followComposition(session, this.client));
     this.stops.push(session.subscribe((change) => {
-      if (change.event) this.paths.add(change.event.path);
+      if (change.event) {
+        this.paths.add(change.event.path);
+        // The state an edit answers with says whether the text is on disk.
+        if (change.kind === "text") this.unwritten.delete(change.event.path);
+      }
       if (change.kind === "text" || change.kind === "layout") this.showState();
       if (change.kind === "layout") {
         this.fit();
@@ -1033,7 +1056,12 @@ export class StudioWindow {
     if (!session) return;
     let news: string | null = null;
     // A save that did not reach the disk, or a file changed there meanwhile.
-    if (change.kind === "unsaved" || change.kind === "conflict") this.saved.delete(change.path);
+    if (change.kind === "unsaved" || change.kind === "conflict") {
+      this.saved.delete(change.path);
+      this.unwritten.add(change.path);
+    } else if (change.kind === "saved" || change.kind === "reload" || change.kind === "removed") {
+      this.unwritten.delete(change.path);
+    }
     if (change.kind === "saved" && change.event) {
       this.saved.set(change.path, change.event.state.revision);
     } else if (change.event && (change.kind === "edit" || change.kind === "reload")) {
@@ -1087,7 +1115,8 @@ export class StudioWindow {
   modified(): string[] {
     const session = this.session;
     if (!session) return [];
-    return [...this.paths].filter((path) => {
+    return [...new Set([...this.paths, ...this.unwritten])].filter((path) => {
+      if (this.unwritten.has(path)) return true;
       const state = session.state(path);
       return state !== null && state.modified && this.saved.get(path) !== state.revision;
     });
@@ -1104,6 +1133,7 @@ export class StudioWindow {
       try {
         const state = await this.client.save(path);
         this.saved.set(path, state.revision);
+        this.unwritten.delete(path);
       } catch (e) {
         failed.push(`${path} (${e instanceof Error ? e.message : String(e)})`);
       }
@@ -1116,7 +1146,8 @@ export class StudioWindow {
   /** Whether the window holds edits the core has not taken: calls waiting, a composition, a field being typed in. */
   get holding(): boolean {
     const sessions = [this.session, this.compare?.session];
-    return sessions.some((s) => s && (s.busy || s.composition !== null)) || typedField() !== null;
+    return sessions.some((s) => s && (s.busy || s.composition !== null)) || typedField() !== null
+      || (this.math?.busy ?? false) || (this.drawing?.writing ?? false);
   }
 
   /**
@@ -1135,12 +1166,17 @@ export class StudioWindow {
     typedField()?.blur();
     const sessions = [this.session, this.compare?.session].filter((s) => !!s);
     for (const session of sessions) {
+      // Its keys that still wait may open it, change it or end it.
+      await session.drained();
       const comp = session.composition;
       if (comp) await session.compositionCommit(sliceBytes(session.text(comp.path) ?? "", comp.start, comp.end));
     }
     // A field's change may ask the core for its edit before it makes it:
     // what the core was asked before is answered before `info`.
     for (let turn = 0; turn < 3; turn++) {
+      // A formula's and a drawing's edits wait in queues of their own.
+      await this.math?.drained();
+      await this.drawing?.drained();
       await this.client.info();
       for (const session of sessions) await session.drained();
     }

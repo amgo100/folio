@@ -69,10 +69,10 @@ export type MainMessage =
   | { type: "wrote"; path: string; id: number; error: string | null; changed: boolean }
   /**
    * The session is about to end (#2033): saves every buffer with unsaved
-   * changes, over files changed on disk too where `over`, and answers with
-   * `saved-all` once each is on disk or could not be saved.
+   * changes, those named in `over` even where their file changed on disk, and
+   * answers with `saved-all` once each is on disk or could not be saved.
    */
-  | { type: "save-all"; id: number; over: boolean }
+  | { type: "save-all"; id: number; over: string[] }
   /**
    * The files of template `name` for a new project in the folder
    * `project`, declaring the first-party `components` too (D-1602-1):

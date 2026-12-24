@@ -89,17 +89,10 @@ export class ComparePane {
  * stops it.
  */
 export function followComposition(session: EditorSession, client: StudioClient): () => void {
-  let open = false;
-  const tell = () => {
-    const now = session.composition !== null;
-    if (now === open) return;
-    open = now;
-    void client.composing(now).catch(() => {});
-  };
-  const stop = session.subscribe(tell);
+  const stop = session.subscribe(() => client.composes(session, session.composition !== null));
   return () => {
     stop();
-    if (open) void client.composing(false).catch(() => {});
+    client.composes(session, false);
   };
 }
 

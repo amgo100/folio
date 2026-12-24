@@ -71,6 +71,7 @@ export class MathSourceBar {
   private target: MathSourceTarget | null = null;
   /** Changes are written one after another. */
   private queue: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
   private readonly onError: (e: unknown) => void;
 
   constructor(parent: HTMLElement = document.body, onError: (e: unknown) => void = () => {}) {
@@ -105,11 +106,11 @@ export class MathSourceBar {
     input.addEventListener("input", () => {
       const target = this.target;
       const source = input.value;
-      this.queue = this.queue.then(async () => {
+      this.run(async () => {
         if (this.target !== target || !target) return;
         const taken = await target.edit(source);
         if (this.target === target) input.setAttribute("aria-invalid", taken ? "false" : "true");
-      }).catch(this.onError);
+      });
     });
     input.addEventListener("keydown", (e) => {
       const target = this.target;
@@ -119,9 +120,24 @@ export class MathSourceBar {
         target.close();
       } else if (e.key === "Enter") {
         e.preventDefault();
-        this.queue = this.queue.then(() => target.structure()).catch(this.onError);
+        this.run(() => target.structure());
       }
     });
+  }
+
+  private run(task: () => Promise<unknown>): void {
+    this.waiting += 1;
+    this.queue = this.queue.then(task).catch(this.onError).finally(() => { this.waiting -= 1; });
+  }
+
+  /** Whether changes typed in the field still wait to be written. */
+  get busy(): boolean {
+    return this.waiting > 0;
+  }
+
+  /** Resolves once every change typed so far is written. */
+  async drained(): Promise<void> {
+    while (this.waiting > 0) await this.queue;
   }
 
   /** Whether the bar is shown. */

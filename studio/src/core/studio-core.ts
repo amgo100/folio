@@ -589,7 +589,8 @@ export class StudioCore {
     this.unwritten.set(path, error);
     if (changed) this.conflict(path);
     else this.unsaved("unsaved", path);
-    this.saveLater(AUTOSAVE_RETRY);
+    // A conflict waits for its user; the rest is tried again.
+    if (!changed && !this.timer) this.saveLater(AUTOSAVE_RETRY);
   }
 
   /** A file changed on disk under unsaved edits, which its buffer keeps. */
@@ -668,22 +669,22 @@ export class StudioCore {
   left(window: number): void { this.setComposing(window, false); }
 
   /**
-   * Saves every buffer with unsaved changes before the session ends, over
-   * files that changed on disk too where `over`: what is still not saved,
-   * once every write is on disk or failed.
+   * Saves every buffer with unsaved changes before the session ends, those
+   * named in `over` even where their file changed on disk: what is still
+   * not saved, once every write is on disk or failed.
    */
-  async saveAll(over: boolean): Promise<Unsaved[]> {
+  async saveAll(over: string[]): Promise<Unsaved[]> {
     // An autosave on its way first, so that this one knows what is on disk.
     await this.store.idle();
     const refused = new Map<string, Unsaved>();
     // Again for a buffer edited while it was saved.
     for (let tries = 0; tries < 3; tries++) {
       const paths = this.dirty().filter((path) => !refused.has(path) && (tries === 0 || !this.unwritten.has(path))
-        && (over || !this.conflicts.has(path)));
+        && (over.includes(path) || !this.conflicts.has(path)));
       if (paths.length === 0) break;
       for (const path of paths) {
         try {
-          this.save(path, over);
+          this.save(path, over.includes(path));
         } catch (e) {
           refused.set(path, { path, reason: "failed", message: e instanceof Error ? e.message : String(e) });
         }
@@ -713,7 +714,10 @@ export class StudioCore {
       // A buffer that took the disk's text, or closed, has nothing unsaved.
       if (buffer.change === "reloaded" || buffer.change === "removed") this.modified.delete(buffer.path);
       if (buffer.change === "conflict") this.conflicts.add(buffer.path);
-      else this.conflicts.delete(buffer.path);
+      else if (this.conflicts.delete(buffer.path) && this.modified.get(buffer.path)) {
+        // The disk holds what it held before the edits again.
+        this.saveLater();
+      }
     }
   }
 
