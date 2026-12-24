@@ -1049,7 +1049,7 @@ pub(super) struct Flow {
 #[derive(Debug, Clone)]
 pub(super) enum Within {
     /// The body's flow.
-    Body(Flow),
+    Body(Box<Flow>),
     /// A footnote, which is out of it.
     Note(Option<InNote>),
 }
@@ -2466,7 +2466,7 @@ fn above_formulas(
 }
 
 /// Sets the display formulas that nothing stands above, at the start of a
-/// table's cell or of a page that a break starts, as high as Folio does
+/// table's cell or of a page that a break starts, or below a table, as high as Folio does
 /// (#1993). Word's line of one reaches further above it than Folio's, which
 /// the space above others makes up for: here its own space before does, and
 /// past that a multiple of single spacing, whose line is lower. What either
@@ -2482,7 +2482,7 @@ fn first_formulas(
     neighbours: &[(usize, usize)],
     starts: &[bool],
 ) {
-    let above: HashSet<usize> = neighbours.iter().map(|&(_, i)| i).collect();
+    let above: HashMap<usize, usize> = neighbours.iter().map(|&(at, i)| (i, at)).collect();
     let below: HashMap<usize, usize> = neighbours.iter().copied().collect();
     let first = paragraphs.iter().position(|used| used.flow.is_some());
     for (i, used) in paragraphs.iter().enumerate() {
@@ -2495,7 +2495,17 @@ fn first_formulas(
         if used.table || flow.frame.is_some() || flow.boxed || flow.story.1.is_some() {
             continue;
         }
-        let own = signatures[i].paragraph.space_before.unwrap_or(0) as i32;
+        let mut own = signatures[i].paragraph.space_before.unwrap_or(0) as i32;
+        // The space below what stands above it, but a table, is part of its
+        // own in Word, and all there is where that is no larger.
+        let over = above.get(&i).filter(|&&at| !paragraphs[at].table);
+        let held = over.map(|&at| signatures[at].paragraph.space_after.unwrap_or(0));
+        if let Some(held) = held {
+            own -= held as i32;
+            if own <= 0 {
+                continue;
+            }
+        }
         // Folio drops the space at the top of a page, but the first.
         let own = if starts[i] && Some(i) != first {
             0
@@ -2503,7 +2513,12 @@ fn first_formulas(
             own
         };
         // One below a box in a cell of its own is not first either.
-        let leads = starts[i] || flow.cell != 0 && !above.contains(&i) && !follows(paragraphs, i);
+        // Nothing below a table makes up for Word's line either.
+        let leads = match above.get(&i) {
+            _ if starts[i] => true,
+            Some(_) => held.is_none(),
+            None => flow.cell != 0 && !follows(paragraphs, i),
+        };
         let wanted = own - if leads { line.past() } else { 0 };
         let wanted = match wanted.unsigned_abs() < LEAST_CHANGE {
             true => 0,
@@ -2523,7 +2538,8 @@ fn first_formulas(
                 0
             }
         };
-        signatures[i].paragraph.space_before = Some(before.unsigned_abs());
+        let before = before.unsigned_abs() + held.unwrap_or(0);
+        signatures[i].paragraph.space_before = Some(before);
         if more > 0 {
             let next = below.get(&i).filter(|&&at| !paragraphs[at].table);
             let next = next.and_then(|&at| signatures[at].paragraph.space_before);
@@ -3373,7 +3389,7 @@ impl Styles {
         within: Within,
     ) -> String {
         match within {
-            Within::Body(flow) => self.body_paragraph(source, signature, mask, ancestor, flow),
+            Within::Body(flow) => self.body_paragraph(source, signature, mask, ancestor, *flow),
             Within::Note(noted) => {
                 let id = self.paragraph(source, signature, mask, ancestor);
                 if let Some(last) = self.paragraphs.last_mut() {

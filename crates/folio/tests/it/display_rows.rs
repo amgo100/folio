@@ -360,6 +360,31 @@ fn word_sets_a_formula_that_starts_a_cell_as_high() {
 }
 
 #[test]
+fn word_sets_a_formula_below_a_table_as_high() {
+    let text = "#grid(column-tracks: (1fr,))[\n#cell[Text]\n]\n\n$ 1 $\n\nAfter.\n";
+    let style = "cell { padding: 8pt; } math { space-before: 15pt; }";
+    let laid = pages(style, text);
+    let (document, styles) = word(style, text);
+    // The row reaches as far below its text in both, with a rule of 0.8pt.
+    let line = f64::from(twips(&document, &styles, "Text", "line")) / 20.0;
+    let below = 10.0 * 0.335 + (line - 10.0 * 1.371) / 2.0 + 8.0 + 0.8;
+    let wanted = baseline(&laid, 0, "1") - baseline(&laid, 0, "Text") - below;
+    let stands = first(&document, &styles, 10.0);
+    assert!((stands - wanted).abs() < 0.6, "{stands}, not {wanted}");
+}
+
+#[test]
+fn word_adds_nothing_below_a_formula_whose_space_the_one_above_holds() {
+    let text = "$ 2 $\n\n$ 1 $\n\nAfter.\n";
+    let after = |space: &str| {
+        let style = format!("math {{ space-before: {space}; space-after: 20pt; }}");
+        let (document, styles) = word(&style, text);
+        twips(&document, &styles, ">1</m:t>", "after")
+    };
+    assert_eq!(after("10pt"), after("0pt"));
+}
+
+#[test]
 fn word_sets_a_formula_in_a_footnote_as_high() {
     // One that Folio sets lower than Word's least line would, and one that it
     // sets higher.

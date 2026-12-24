@@ -401,7 +401,7 @@
     <w:pPr>
       <w:pageBreakBefore/>
       <w:suppressAutoHyphens w:val="0"/>
-      <w:spacing w:before="120" w:line="240" w:lineRule="auto"/>
+      <w:spacing w:after="14" w:line="170" w:lineRule="auto"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">

@@ -1378,7 +1378,7 @@ impl<'a> Cx<'a> {
                 .with_least(line);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
-            let within = styles::Within::Body(flow);
+            let within = styles::Within::Body(Box::new(flow));
             return (Some((normal, signature, None, within)), mask);
         };
         let ancestor = around[..above].iter().rev().find_map(|outer| {
@@ -1407,7 +1407,7 @@ impl<'a> Cx<'a> {
             .flow(at, frame)
             .with_lines(lines, holds == Holds::Text, extra)
             .with_least(line);
-        let within = styles::Within::Body(flow);
+        let within = styles::Within::Body(Box::new(flow));
         (Some((source, signature, ancestor, within)), mask)
     }
 
@@ -2649,7 +2649,7 @@ impl<'a> Cx<'a> {
             if super::grid::gridded(self) {
                 (over.lead, under.lead) = (Abs::zero(), Abs::zero());
             }
-            *flow = flow.clone().with_display((over, under));
+            **flow = flow.clone().with_display((over, under));
         }
         // Further in than its frame, it starts at the frame's edge as text
         // does (D-1759-1), but without a tab, which would make it inline.
