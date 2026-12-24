@@ -1405,6 +1405,9 @@
               <a:lstStyle/>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -1493,6 +1496,9 @@
               <a:lstStyle/>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:lnSpc>
+                    <a:spcPct val="100000"/>
+                  </a:lnSpc>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
