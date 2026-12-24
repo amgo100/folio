@@ -314,7 +314,11 @@ impl PageMaster {
         let covered = self
             .margin_column
             .is_some_and(|column| extend.covers(column.outer));
-        let Some(column) = self.margin_column().filter(|_| covered) else {
+        // A margin narrower than the gap leaves a column of no width.
+        let column = self
+            .margin_column()
+            .filter(|column| covered && column.size.width > Abs::zero());
+        let Some(column) = column else {
             return rect;
         };
         let left = rect.origin.x.min(column.origin.x);

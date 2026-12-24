@@ -1107,6 +1107,21 @@ fn furniture_s_drawings_are_checked() {
     assert!(x(&shown) > x(&hidden) + Abs::pt(10.0));
 }
 
+/// A field of `#doc` prints on one line, however its text is written, and
+/// keeps the space that joins the parts of a number (D-2053-1).
+#[test]
+fn a_document_s_field_prints_on_one_line() {
+    let world = world(
+        "page header { content: field(doc.kind) \", \" field(doc.sample); }\n",
+        "#doc(kind: \"Paper\\n  1\", sample: [Sample of 12\u{202F}345])\n\nText.\n",
+    );
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let header = &pages.pages[0].furniture[0].runs[0].0;
+    assert_eq!(header, "Paper 1, Sample of 12\u{202F}345");
+}
+
 /// A header or footer with `extend` is as wide as the body with the margin
 /// column on that side, mirrored on left-hand pages, and one without, or on
 /// a page without a column, is as wide as the body (D-2051-1).
@@ -1175,6 +1190,9 @@ fn a_header_extends_over_the_margin_column() {
         &edges("page header { extend: inner; }\n"),
         [[20.0, 85.0, 150.0, 150.0], [60.0, 125.0, 190.0, 190.0]],
     );
+    // A margin too narrow for the column's gap leaves no column to take in.
+    let found = edges("page { margin-outer: 3mm; }\npage header { extend: outer; }\n");
+    assert!((found[0][2] - 207.0).abs() < 0.6, "{found:?}");
     // An item shares its header's line.
     let found = faults(&world(
         &format!("{column}{items}page header end {{ extend: outer; }}\n"),

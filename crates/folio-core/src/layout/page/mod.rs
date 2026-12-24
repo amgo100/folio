@@ -3329,8 +3329,19 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
     ))
 }
 
-/// A slide's field as furniture and packages read it (D-1638-1): content
-/// as its text on one line.
+/// `text` on one line: its words joined by single spaces, without the
+/// places of inline objects. A narrow no-break space joins the parts of a
+/// number (SPEC §4.4) and stays, as in the file's metadata.
+fn one_line(text: &str) -> EcoString {
+    let words: Vec<&str> = text
+        .split(|c: char| (c.is_whitespace() && c != '\u{202F}') || c == '\u{FFFC}')
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.join(" ").into()
+}
+
+/// A field of a slide or of the document as furniture and packages read
+/// it (D-1638-1, D-2053-1): text and content as text on one line.
 fn slide_value(
     db: &dyn Db,
     build: Build<'_>,
@@ -3339,15 +3350,8 @@ fn slide_value(
 ) -> Option<Value> {
     use crate::eval::Value as V;
     Some(match value {
-        V::Content(content) => {
-            let text = crate::model::reading(db, build, at, content);
-            let words: Vec<&str> = text
-                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
-                .filter(|w| !w.is_empty())
-                .collect();
-            Value::Str(EcoString::from(words.join(" ")))
-        }
-        V::Str(text) => Value::Str(text.clone()),
+        V::Content(content) => Value::Str(one_line(&crate::model::reading(db, build, at, content))),
+        V::Str(text) => Value::Str(one_line(text)),
         V::Int(n) => Value::Int(*n),
         V::Float(n) => Value::Number(*n),
         V::Bool(b) => Value::Bool(*b),
