@@ -20,7 +20,7 @@ import {
 } from "./text.ts";
 
 /**
- * How much of the blank before byte `offset` of `text` one Backspace takes
+ * How many bytes of the blank before byte `offset` of `text` one Backspace takes
  * where nothing but blanks stand in the brackets around it (an element's
  * empty body): the space or the break last typed. Null anywhere else.
  */
@@ -28,7 +28,7 @@ function blankBefore(text: string, offset: number): number | null {
   const at = utf16At(text, offset);
   const blanks = /\[(\s+)$/u.exec(text.slice(0, at))?.[1];
   if (blanks === undefined || text[at] !== "]") return null;
-  return /(?:(?:\n[ \t]*){1,2}|\s)$/u.exec(blanks)![0].length;
+  return byteLength(/(?:(?:\n[ \t]*){1,2}|\s)$/u.exec(blanks)![0]);
 }
 
 /** A place in a source: a file's project path and a byte offset in its text. */
@@ -117,9 +117,9 @@ class Partly extends Error {}
 
 /** What a session says of an edit it was asked for and did not make (`EditorSession.onRefused`). */
 export const REFUSALS = {
-  type: "Nothing was typed: text cannot go where the caret is.",
+  type: "Nothing was typed: text cannot go there.",
   replace: "Nothing was typed: that text cannot be replaced here.",
-  paste: "Nothing was pasted: text cannot go where the caret is.",
+  paste: "Nothing was pasted: text cannot go there.",
   split: "No new paragraph can start here.",
   part: "Only the first lines went in: no new paragraph can start there.",
   delete: "Nothing was deleted: only text within one block is deleted on the page. Use Edit Source for the rest.",
@@ -938,6 +938,33 @@ export class EditorSession {
    */
   click(page: number, x: number, y: number, extend = false): Promise<void> {
     return this.pressed(page, x, y, extend)();
+  }
+
+  /**
+   * The source of the glyph at a point of the pages shown now, or beside
+   * it by at most 4pt, a formula's among them: where it stands when the
+   * answer is called, through the edits made since. Null where none is.
+   */
+  glyphAt(page: number, x: number, y: number): (() => Position) | null {
+    const map = this.map;
+    const seq = this.mapSeq;
+    let best: { path: string; start: number } | null = null;
+    // A line that holds the point goes before one just above or below it.
+    let near = [Infinity, Infinity];
+    for (const s of map.segments) {
+      const line = map.lines[s.line]!;
+      if (line.page !== page) continue;
+      const off = Math.max(line.top - y, y - line.bottom, 0);
+      const away = Math.max(s.left - x, x - s.right, 0);
+      const path = map.paths[s.file];
+      if (path === undefined || off > 2 || away > 4) continue;
+      if (off > near[0]! || (off === near[0] && away >= near[1]!)) continue;
+      near = [off, away];
+      best = { path, start: s.start };
+    }
+    if (best === null) return null;
+    const { path, start } = best;
+    return () => ({ path, offset: this.through(path, start, seq) });
   }
 
   /** A click made now, on the pages shown now, whose caret is placed when the answer is called. */
@@ -2035,7 +2062,12 @@ export class EditorSession {
 
   /** Ends the composition with `text`: written as typed text, one undo step with the composition. */
   compositionCommit(text: string): Promise<boolean> {
-    return this.told("type", () => this.taken(() => this.commit(text)));
+    return this.told("type", async () => {
+      // With no caret, as after a click in a paper's answer space, no
+      // composition was begun.
+      if (!this.composition && !this.focus && text !== "") return false;
+      return await this.taken(() => this.commit(text));
+    });
   }
 
   /** Commits a composition left open with its provisional text, before another edit. */
@@ -2087,10 +2119,16 @@ export class EditorSession {
       this.anchor = { ...this.focus };
       if (first !== "") this.afterTyped(event);
     }
+    let written = first !== "";
     for (const [i, line] of rest.entries()) {
-      event = await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], comp.group);
-      const part = i + 1 < rest.length ? this.lineBefore(line, comp.path, this.focus!.offset) : line;
-      if (part !== "") event = await this.write(LABELS.type, part, comp.group);
+      try {
+        event = await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], comp.group);
+        written = true;
+        const part = i + 1 < rest.length ? this.lineBefore(line, comp.path, this.focus!.offset) : line;
+        if (part !== "") event = await this.write(LABELS.type, part, comp.group);
+      } catch (error) {
+        throw written && refusesText(error) ? new Partly(REFUSALS.part) : error;
+      }
     }
     this.emit({ kind: "selection" });
     return event;

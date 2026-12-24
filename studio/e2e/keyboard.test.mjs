@@ -499,3 +499,37 @@ test("Tab pressed at once after a formula in a list item nests the item, and the
   await window.keyboard.type(" now");
   await has("all of it is written, in order", "\n  - The first sum $a + b + c + d$ now stands here.");
 });
+
+test("a display formula opened at once after typing in another is the one opened", { skip }, async () => {
+  const { window } = studio;
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    const line = "A plain paragraph of words.";
+    const at = session.text("main.fol").indexOf(line);
+    await session.edit("main.fol", "Display", [{ op: "editSource", range: { start: at, end: at + line.length },
+      text: "So $p q$\n\n$ u v $" }]);
+    await session.settled();
+  });
+  await openFormula();
+  const at = await pointOf("u v");
+  await window.keyboard.type("+c+d");
+  await window.mouse.dblclick(at.x, at.y);
+  await has("the first formula has it all", "$a + b + c + d$");
+  await window.waitForFunction(() => window.folioStudio.math.formulaText === "$ u v $");
+});
+
+test("a formula double clicked at once is the one pressed, though what is typed moves it", { skip }, async () => {
+  const { window } = studio;
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    const at = session.text("main.fol").indexOf("stands here.");
+    await session.edit("main.fol", "Three", [{ op: "editSource", range: { start: at, end: at + 12 }, text: "$p q$ $r s$ $t v$ stand here." }]);
+    await session.settled();
+  });
+  await openFormula();
+  const at = await pointOf("r s");
+  await window.keyboard.type("+c+d");
+  await window.mouse.dblclick(at.x, at.y);
+  await has("the first formula has it all", "$a + b + c + d$");
+  await window.waitForFunction(() => window.folioStudio.math.formulaText === "$r s$");
+});
