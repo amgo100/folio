@@ -911,7 +911,8 @@ fn emphasis_of(
             // change makes it.
             let one = match mask {
                 Mask::Colour => colour_of(look, controls.text).is_some(),
-                Mask::Bold => true,
+                // The effect bolds the whole paragraph, its formulas too.
+                Mask::Bold => look.math.iter().all(|m| m.math.bold),
             };
             match one {
                 true => (Some(Emph::Effect { effect, since: 0 }), Some(mask)),

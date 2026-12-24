@@ -1963,6 +1963,46 @@ fn formulas_take_the_weight_of_their_text_on_each_step() {
     assert_eq!(bold_on(&kept, body), [[false; 2], [false, true]]);
 }
 
+/// An alert that bolds a paragraph is one effect on it where its formulas
+/// turn bold with it, and not where they stay light (D-2056-1).
+#[test]
+fn a_bold_effect_covers_only_formulas_that_turn_bold() {
+    let slides = |rules: &str| {
+        let world = world(
+            &format!("{MASTER}\nalert {{ emphasis-effect: bold; }}\n{rules}\n"),
+            "#slide[\n  == Mass\n\n  #alert(on: \"2\")[At $x = 2$ it stops.]\n]\n",
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        let slides = parts
+            .iter()
+            .filter(|(name, _)| name.starts_with("ppt/slides/slide"));
+        let bold = |xml: &str| {
+            xml.contains(r#"presetClass="emph" presetID="15""#)
+                || xml.contains(r#"presetID="15" presetClass="emph""#)
+        };
+        let effects = parts
+            .iter()
+            .filter(|(name, xml)| name.starts_with("ppt/slides/slide") && bold(xml));
+        (slides.count(), effects.count())
+    };
+    assert_eq!(slides(""), (1, 1));
+    assert_eq!(slides("math { math-weight: regular; }").1, 0);
+}
+
+/// A light formula in a bold body says that it is light (D-2056-1).
+#[test]
+fn a_light_formula_in_a_bold_placeholder_is_light() {
+    let rules =
+        "slide-master \"M\" { body { font-weight: bold; } }\nmath { math-weight: regular; }\n";
+    let world = world(rules, "#slide[\n  == Mass\n\n  At $x = 2$ it stops.\n]\n");
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find(">x</m:t>").expect("the formula");
+    let run = &slide[slide[..at].rfind("<m:r>").unwrap()..at];
+    assert!(run.contains(" b=\"0\""), "{run}");
+}
+
 #[test]
 fn a_slide_body_in_one_column_set_takes_powerpoints_columns() {
     // A column set on a slide (SPEC §13.2, #120): `numCol` on the body's

@@ -2702,10 +2702,14 @@ impl<'a> Cx<'a> {
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
             return;
         }
+        let bold = styles::run_format(self.props, &block.style, &self.refs).bold == Some(true);
         let numbered = |line: Option<usize>, text: &ecow::EcoString, this: &mut Self| {
             let mut items = vec![
                 Item::Inline(Inline::PositionTab(PositionTab::Center)),
-                Item::Inline(Inline::Math(omml(math, line, true, provenance).into())),
+                Item::Inline(Inline::Math(math_run(
+                    omml(math, line, true, provenance),
+                    bold,
+                ))),
                 Item::Inline(Inline::PositionTab(PositionTab::End)),
             ];
             let target = folio_core::resolve::Target {
@@ -2724,7 +2728,7 @@ impl<'a> Cx<'a> {
             // value.
             let mut whole = omml(math, None, true, provenance);
             whole.paragraph = true;
-            let mut run = folio_ooxml::docx::body::MathRun::new(whole);
+            let mut run = math_run(whole, bold);
             run.numbers = lines
                 .iter()
                 .map(|n| {
@@ -2740,7 +2744,7 @@ impl<'a> Cx<'a> {
                     None => {
                         let mut line = omml(math, Some(i), true, provenance);
                         line.paragraph = true;
-                        vec![Item::Inline(Inline::Math(line.into()))]
+                        vec![Item::Inline(Inline::Math(math_run(line, bold)))]
                     }
                 });
             }
@@ -2749,7 +2753,7 @@ impl<'a> Cx<'a> {
         } else {
             let mut whole = omml(math, None, true, provenance);
             whole.paragraph = true;
-            paragraphs.push(vec![Item::Inline(Inline::Math(whole.into()))]);
+            paragraphs.push(vec![Item::Inline(Inline::Math(math_run(whole, bold)))]);
         }
         // The comments on the formula or inside it (SPEC §12.5): around
         // all its paragraphs.
@@ -3217,6 +3221,19 @@ fn omml(
         paragraph: false,
         provenance,
     }
+}
+
+/// A formula in a paragraph whose style is `bold` or not: a light one in a
+/// bold paragraph says so, as its runs would take the weight of the style
+/// (D-2056-1).
+pub(super) fn math_run(
+    math: folio_ooxml::omml::Math,
+    bold: bool,
+) -> folio_ooxml::docx::body::MathRun {
+    let light = bold && !math.bold;
+    let mut run = folio_ooxml::docx::body::MathRun::new(math);
+    run.format.bold = light.then_some(false);
+    run
 }
 
 /// How an inline formula in display style is enlarged in Word (SPEC §8.3,

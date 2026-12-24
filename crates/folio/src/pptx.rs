@@ -12515,14 +12515,17 @@ impl<'a> Cx<'a> {
                                 // As Office Math, in the text's size and
                                 // colour (SPEC §8.3).
                                 let set = merge(&style, base);
+                                let bold = self.math_bold(math, &shown);
                                 self.inline_math.push(InlineMath {
                                     at: runs.len(),
                                     math: folio_ooxml::omml::Math {
-                                        bold: self.math_bold(math, &shown),
+                                        bold,
                                         ..omml(math, None, false, id)
                                     },
                                     style: TextStyle {
                                         size: set.size,
+                                        // Light in a bold placeholder.
+                                        bold: (!bold && base.bold == Some(true)).then_some(false),
                                         color: style.color,
                                         hidden: style.hidden,
                                         ..TextStyle::default()

@@ -503,6 +503,14 @@ fn light_formulas_in_word_headings_are_not_bold() {
     let style = "math { math-weight: regular; }\n";
     let xml = office_text(style, "= Motion with $x$\n", Target::Docx);
     assert_eq!(math_run(&xml, "x"), (None, Some(false)));
+    // So do one of a contents entry and a display in bold text.
+    let style = "doc { math-weight: regular; }\n";
+    let style = format!("{style}outline {{ font-weight: bold; }}\n.b {{ font-weight: bold; }}\n");
+    let text =
+        "#outline(target: heading)\n\n= With $x$\n\n#section(class: \"b\")[\n== B\n\n$ y $\n]\n";
+    let xml = office_text(&style, text, Target::Docx);
+    assert_eq!(math_run(&xml, "x"), (None, Some(false)));
+    assert_eq!(math_run(&xml, "y"), (None, Some(false)));
 }
 
 /// Word and PowerPoint get a bold formula in the bold styles of Office
