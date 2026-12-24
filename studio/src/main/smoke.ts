@@ -795,13 +795,13 @@ async function run(): Promise<void> {
       return /^Slide 1 of \d+/u.test(report.presenting as string);
     }, 60_000), "the presenter view shows the deck's first slide");
     check(await until("the audience shows the first slide", async () =>
-      (await placeOf(audience)) === JSON.stringify({ slide: 0, step: 1 }), 30_000), "the audience window shows the first slide");
+      (await placeOf(audience)) === JSON.stringify({ slide: 0, step: 1, part: 0 }), 30_000), "the audience window shows the first slide");
     presenter.focus();
     press(presenter, "Right");
     check(await until("a key moves both windows", async () => {
       const [a, p] = [await placeOf(audience), await placeOf(presenter)];
       report.presentedPlace = a;
-      return a !== JSON.stringify({ slide: 0, step: 1 }) && a === p;
+      return a !== JSON.stringify({ slide: 0, step: 1, part: 0 }) && a === p;
     }, 30_000), "a key in the presenter view moves both windows on");
     check(await until("the next step is drawn", async () =>
       page<boolean>(presenter, "!!document.getElementById('next').list || !document.getElementById('last').hidden"), 30_000),
@@ -810,14 +810,14 @@ async function run(): Promise<void> {
     studio.presenting.start("markscheme");
     const again = studio.presenting.window("audience");
     check(again !== null && again !== audience && await until("a new presentation starts at the start", async () =>
-      (await placeOf(again!)) === JSON.stringify({ slide: 0, step: 1 }), 60_000),
+      (await placeOf(again!)) === JSON.stringify({ slide: 0, step: 1, part: 0 }), 60_000),
     "presenting again starts a new session at the first step");
     check(audience.isDestroyed() && presenter.isDestroyed(), "presenting again closes the windows before");
     // Present from the window's slide (#1571): the session starts there.
     studio.presenting.start("markscheme", { slide: 1, step: 1 });
     const from = studio.presenting.window("audience");
     check(from !== null && await until("a presentation starts at the slide asked", async () =>
-      (await placeOf(from!)) === JSON.stringify({ slide: 1, step: 1 }), 60_000),
+      (await placeOf(from!)) === JSON.stringify({ slide: 1, step: 1, part: 0 }), 60_000),
     "a presentation started from a slide shows that slide first");
     if (from) press(from, "Escape");
     check(await until("Escape ends the presentation", async () => !studio.presenting.running, 10_000),
