@@ -14,6 +14,10 @@ use super::linebreak::{self, Breakable, Candidate, Deadline, Measure, Params, To
 pub struct ParagraphStyle {
     /// The space between one line's descent and the next line's ascent.
     pub leading: Abs,
+    /// What every line reaches above and below its baseline where
+    /// `line-height` sets the lines' distance; without it, a line reaches
+    /// as far as the fonts and objects on it do.
+    pub strut: Option<LineStrut>,
     /// The indent of the first line, at its start.
     pub indent: Abs,
     /// Where lines that are not stretched to their full width sit.
@@ -44,6 +48,90 @@ pub struct ParagraphStyle {
     /// ended the page before (SPEC §7.8, D-1967-1). Asked for by the page
     /// builder, never by a style.
     pub from: Option<usize>,
+}
+
+/// What a line of a paragraph with a `line-height` reaches from its
+/// baseline, whatever fonts its text falls back to (SPEC §7.2, D-2052-1):
+/// with the paragraph's `leading`, its lines are `line-height` apart.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct LineStrut {
+    /// How far above: the ascent of the paragraph's font, less its share of
+    /// what lines closer than the font's height lack.
+    pub ascent: Abs,
+    /// How far below, as a positive length.
+    pub descent: Abs,
+    /// The ascent and descent of the font itself, which an object on the
+    /// line may reach without making it taller.
+    pub font: (Abs, Abs),
+}
+
+/// The least space between an object that makes its line taller and the
+/// line beside it, in ems, where the lines have a `line-height`.
+const OBJECT_CLEARANCE: f64 = 0.1;
+
+impl LineStrut {
+    /// The strut and the leading that set lines of a font reaching `font`
+    /// above and below the baseline `height` apart. A greater height than
+    /// the font's is leading, half of it on each side; a smaller one takes
+    /// from the ascent and the descent in proportion, which leaves the
+    /// letters inside down to about a line height of the font size.
+    pub(super) fn of(height: Abs, font: (Abs, Abs)) -> (Self, Abs) {
+        let own = font.0 + font.1;
+        let share = if own > height {
+            height.to_pt() / own.to_pt()
+        } else {
+            1.0
+        };
+        let strut = Self {
+            ascent: font.0 * share,
+            descent: font.1 * share,
+            font,
+        };
+        (strut, (height - own).max(Abs::zero()))
+    }
+
+    /// How far a line reaches above and below its baseline, whose text is
+    /// that of `segments` in `range` and which holds objects reaching as
+    /// far as `objects` say.
+    fn extent(
+        &self,
+        style: &ParagraphStyle,
+        segments: &[Segment],
+        metrics: &[SegmentMetrics],
+        range: Range<usize>,
+        objects: impl Iterator<Item = (Abs, Abs)>,
+    ) -> (Abs, Abs) {
+        let (mut ascent, mut descent) = (self.ascent, self.descent);
+        for (segment, m) in segments.iter().zip(metrics) {
+            let overlaps = segment.range.start < range.end && range.start < segment.range.end;
+            if !overlaps || matches!(segment.kind, SegmentKind::Object) {
+                continue;
+            }
+            if m.size > style.font_size {
+                // Larger text takes a line as much taller.
+                let scale = m.size.to_pt() / style.font_size.to_pt();
+                // What its lines have of leading beyond the paragraph's.
+                let more = style.leading * ((scale - 1.0) / 2.0);
+                ascent = ascent.max(self.ascent * scale + more + m.shift);
+                descent = descent.max(self.descent * scale + more - m.shift);
+            } else if m.shift != Abs::zero() {
+                // Raised and lowered text counts by its capitals, so that
+                // a note's marker does not move the lines apart.
+                ascent = ascent.max(m.cap_height + m.shift);
+                descent = descent.max(-m.shift);
+            }
+        }
+        let gap = (style.font_size * OBJECT_CLEARANCE - style.leading / 2.0).max(Abs::zero());
+        for (up, down) in objects {
+            if up > self.font.0 {
+                ascent = ascent.max(up + gap);
+            }
+            if down > self.font.1 {
+                descent = descent.max(down + gap);
+            }
+        }
+        (ascent, descent)
+    }
 }
 
 /// Markers that hang in a gutter before a paragraph's first line (SPEC
@@ -841,8 +929,6 @@ impl Prepared {
             let range = start.offset..end.offset;
             let content_end = end.content_end.max(start.offset);
 
-            let (mut ascent, mut descent) =
-                extent(segments, &input.segments, start.offset..content_end);
             // Objects reach as far as they do from the line's baseline.
             let first = offsets.partition_point(|&at| at < start.offset);
             let past = offsets.partition_point(|&at| at < content_end);
@@ -857,11 +943,19 @@ impl Prepared {
                     on(false).or_else(|| on(true))
                 })
                 .flatten();
-            for m in objects {
-                let (up, down) = m.beside(heights).extent();
-                ascent = ascent.max(up);
-                descent = descent.max(down);
-            }
+            let reaches = objects.iter().map(|m| m.beside(heights).extent());
+            let on_line = start.offset..content_end;
+            let (ascent, descent) = match &input.style.strut {
+                Some(strut) => {
+                    strut.extent(&input.style, segments, &input.segments, on_line, reaches)
+                }
+                None => {
+                    let text = extent(segments, &input.segments, on_line);
+                    reaches.fold(text, |(ascent, descent), (up, down)| {
+                        (ascent.max(up), descent.max(down))
+                    })
+                }
+            };
             y = match prev_descent {
                 Some(d) => y + d + input.style.leading + ascent,
                 None => ascent,

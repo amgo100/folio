@@ -1808,6 +1808,52 @@ pub(crate) fn unsupported(db: &dyn Db, build: Build<'_>, message: impl Into<EcoS
     diag::report(db, Diagnostic::warning(span, message));
 }
 
+/// The export report's entries of the text of an Office build that has a
+/// `line-height`, which the file does not take yet (#2052): one for each
+/// kind of element.
+pub(crate) fn line_heights(db: &dyn Db, build: Build<'_>) -> Vec<crate::ExportItem> {
+    fn walk<'t>(block: &'t TextBlock, out: &mut Vec<&'t TextBlock>) {
+        out.push(block);
+        for child in &block.children {
+            if let TextFlow::Block(child) = child {
+                walk(child, out);
+            }
+        }
+    }
+    let (Some(text), Some(styled)) = (text(db, build), step_styled(db, build)) else {
+        return vec![];
+    };
+    let props = &styled.properties;
+    let mut blocks = vec![];
+    for block in std::iter::once(&text.root).chain(&text.notes) {
+        walk(block, &mut blocks);
+    }
+    let mut found: Vec<(&QualifiedName, u32, Span)> = vec![];
+    for block in blocks {
+        let holds = (block.children.iter()).any(|c| matches!(c, TextFlow::Paragraph(_)));
+        let height = block.style.value(props, props.builtin("line-height"));
+        if !holds || matches!(height, None | Some(folio_component::Value::Auto)) {
+            continue;
+        }
+        match found.iter_mut().find(|(name, ..)| *name == &block.element) {
+            Some((_, count, _)) => *count += 1,
+            None => found.push((&block.element, 1, block.span)),
+        }
+    }
+    found
+        .into_iter()
+        .map(|(element, count, span)| crate::ExportItem {
+            item: folio_ooxml::report::ReportItem::Unsupported {
+                property: "line-height".into(),
+                element: element.to_string(),
+                count,
+                first: None,
+            },
+            span: (!span.is_detached()).then_some(span),
+        })
+        .collect()
+}
+
 /// The fonts of a build for a writer: its faces, by the index that glyph
 /// runs name them by.
 pub(crate) struct FontTable<'a>(pub(crate) &'a Fonts);
