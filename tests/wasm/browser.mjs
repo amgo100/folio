@@ -119,7 +119,8 @@ try {
   let moves = 0;
   await deck.goTo(0, 1);
   while (await deck.forward()) moves++;
-  if (moves !== steps - 1) fail('forward moved ' + moves + ' times through ' + steps + ' steps');
+  // Every page of every step: the lesson's slide 16 is longer than its page.
+  if (moves !== items - 1) fail('forward moved ' + moves + ' times through ' + items + ' pages');
   if (!(await deck.goToLabel('eq:flight'))) fail('goToLabel did not move');
   const png = await deck.thumbnail(0, 1, 320);
   if (png[0] !== 0x89 || png[1] !== 0x50) fail('the thumbnail is not a PNG');

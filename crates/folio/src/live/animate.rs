@@ -103,13 +103,10 @@ impl Animations {
                 }
             };
             let Some(live) = live else { continue };
-            let Some(rect) = (1..=live.step_count())
-                .filter_map(|step| {
-                    let page = live.at(step).pages.first()?;
-                    folio_core::runtime::frame_area(&page.fragment, &animation)
-                })
-                .next()
-            else {
+            let areas = super::dynamic::areas(&live, |page| {
+                folio_core::runtime::frame_area(page, &animation)
+            });
+            let Some((rect, standing)) = super::dynamic::standing(areas) else {
                 continue;
             };
             let id = super::dynamic::node_number(
@@ -135,7 +132,8 @@ impl Animations {
                 animation.to,
                 animation.duration,
                 start,
-            );
+            )
+            .standing(standing);
             if animation.ignore_retrigger {
                 timeline = timeline.retrigger(Retrigger::Ignore);
             }

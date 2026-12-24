@@ -68,14 +68,14 @@ export class Presentation {
   onEnd: (() => void) | null = null;
 
   constructor(host: PresentHost, make: (project: unknown, variant: string | null) => AddonPresentSession,
-    variant: string | null, start: { slide: number; step: number } | null = null) {
+    variant: string | null, start: { slide: number; step: number; part?: number } | null = null) {
     this.host = host;
     this.variant = variant;
     this.epoch = host.epoch;
     this.session = make(host.project, variant);
     // Where the window was when Present was chosen (#1571): its slide, at
-    // the step it showed; a place the deck no longer has starts at the first.
-    if (start) this.session.goTo(start.slide, start.step);
+    // the step and page it showed; a place the deck no longer has starts at the first.
+    if (start) this.session.goTo(start.slide, start.step, start.part);
     this.controller = new SessionController(this.session);
     this.seen = host.sourcesRevision;
     this.timer = setInterval(() => this.tick(), 1000 / 60);

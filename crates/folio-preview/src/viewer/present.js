@@ -27,13 +27,13 @@ figureGeneration = 0;
 
 // How many steps each slide has.
 let steps = [];
-// The slides received: { steps: [layout], pages: [count], lists: [[list]] }
-// by index.
+// The slides received: { steps: [layout], pages: [count], places: [[step,
+// part]], lists: [[list]] } by index.
 const slides = new Map();
 // The slide whose lists are arriving, by index.
 let incoming = null;
 // Where the deck is, the blank screen and the pointer.
-let at = { slide: 0, step: 1 };
+let at = { slide: 0, step: 1, part: 0 };
 let blank = false;
 let pointer = null;
 let pointing = false;
@@ -81,7 +81,7 @@ function show() {
 function report(exact, ms) {
   if (typeof window.folioPresented !== "function") return;
   window.folioPresented({
-    slide: at.slide, step: at.step, holes: shownPage.holes, exact, ms,
+    slide: at.slide, step: at.step, part: at.part, holes: shownPage.holes, exact, ms,
   });
 }
 
@@ -109,14 +109,13 @@ function onScreen(list) {
 // Moving.
 
 function go(place) {
-  const slide = Math.max(0, Math.min(steps.length - 1, place.slide));
-  const step = Math.max(1, Math.min(stepsOf(slide), place.step));
-  if (slide === at.slide && step === at.step) return;
-  const moved = slide !== at.slide;
-  at = { slide, step };
+  const to = settled(place);
+  if (samePlace(to, at)) return;
+  const moved = to.slide !== at.slide;
+  at = to;
   if (moved) pointer = null;
   show();
-  send({ type: "go", slide, step });
+  send({ type: "go", ...to });
   if (moved) warm();
 }
 
@@ -168,7 +167,7 @@ window.addEventListener("keydown", (event) => {
   movedAt = event.timeStamp || performance.now();
   const move = keyMove(key, at);
   if (key === "Enter" && typed) {
-    go({ slide: Number(typed) - 1, step: 1 });
+    go({ slide: Number(typed) - 1, step: 1, part: 0 });
     typed = "";
   } else if (move) {
     go(move);
@@ -239,7 +238,7 @@ function connect() {
       steps = message.steps || [];
     } else if (message.type === "slide") {
       incoming = {
-        steps: message.steps, pages: message.pages,
+        steps: message.steps, pages: message.pages, places: message.places,
         lists: message.pages.map((n) => new Array(n).fill(null)),
         left: message.pages.reduce((a, b) => a + b, 0), complete: false,
         // What `effects.js` plays on its step changes and as it is entered.
@@ -248,6 +247,7 @@ function connect() {
       slides.set(message.slide, incoming);
       warmed.delete(message.slide);
       if (incoming.left === 0) incoming.complete = true;
+      if (message.slide === at.slide) at = settled(at);
     } else if (message.type === "state") {
       if ((message.ack || 0) < placeSeq) return;
       const was = failure ? failure.text : "";
@@ -257,8 +257,9 @@ function connect() {
           text: `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`,
         }
         : null;
-      const moved = message.slide !== at.slide || message.step !== at.step;
-      at = { slide: message.slide, step: message.step };
+      const to = settled(message);
+      const moved = !samePlace(to, at);
+      at = to;
       blank = message.blank;
       // The pointer this window moved since leads the state's.
       if ((message.ack || 0) >= pointerSeq) pointer = message.pointer;

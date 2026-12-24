@@ -8,11 +8,21 @@
 // sequence number that only goes up, so a window draws the latest state
 // and drops older ones.
 
-/** A step of a slide: slides counted from 0, steps from 1. */
+/**
+ * A place in a deck: a page of a step of a slide, slides counted from 0,
+ * steps from 1 and the pages of a step from 0. Only a slide longer than
+ * its page has more than one (SPEC §11.4, D-2044-1): a window shows
+ * `lists[part]` of the step's lists.
+ */
 export interface Place {
   slide: number;
   step: number;
+  /** The page of the step; absent from a core before host API 0.2.58, which shows the first. */
+  part?: number;
 }
+
+/** A page past any a step has: `goTo` with it goes to the step's last place. */
+export const LAST_PART = 0xffffffff;
 
 /** The box a window draws the slide in, in the window's own units. */
 export interface Viewport {
@@ -57,6 +67,7 @@ export interface PresenterElement {
 /** What a presenter window is sent. */
 export interface PresenterState {
   place: Place;
+  /** What the next press shows: the next step, or the next page of a long slide. */
   next: Place | null;
   now: number;
   elements: PresenterElement[];
@@ -97,7 +108,8 @@ export interface StepLists {
 
 /** What a window sends the controller. */
 export type Command =
-  | { type: "goTo"; slide: number; step: number }
+  /** Moves to a page of a step: its first where `part` is left out, its last with `LAST_PART`. */
+  | { type: "goTo"; slide: number; step: number; part?: number }
   /** Moves to the slide a label names: a `#slide`, an element on one, or a deck section's heading. */
   | { type: "goToLabel"; label: string }
   | { type: "next" }
@@ -130,9 +142,9 @@ export type AudienceMessage =
       seq: number;
       state: AudienceState;
       screen: Screen;
-      /** The step's lists, sent when the step shown changes. */
+      /** The lists of the step's pages, sent when the place shown changes; `state.place.part` is the one shown. */
       step?: StepLists;
-      /** The slide painted for its elements' views, where they change it. */
+      /** The page shown painted for its elements' views, where they change it. */
       painted?: Uint8Array | null;
     }
   | { type: "error"; message: string };
@@ -146,7 +158,7 @@ export type PresenterMessage =
       screen: Screen;
       clock: Clock;
       step?: StepLists;
-      /** The lists of the next step, sent with the step shown's. */
+      /** The lists of the next place's step, sent with the step shown's; `state.next.part` is the page. */
       nextStep?: StepLists | null;
       painted?: Uint8Array | null;
     }

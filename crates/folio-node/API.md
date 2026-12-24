@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.57
+## 0.2.59
 
 A build's caret map gives the empty body of an element that has a box on the
 page, such as a mark scheme's empty answer, a stop in that box, on a line
@@ -32,6 +32,26 @@ with its box as `cell`, as an empty table cell's. It gives `spaces` too, the
 boxes that keep the space of content the variant leaves out, each `{ page,
 box }`: a click in one finds no stop (SPEC §12.4, D-2041-1, #2041). Breaks
 nothing.
+
+## 0.2.58
+
+Shows every page of a slide longer than its page (SPEC §11.4, D-2044-1,
+#2044). A place in a deck is a slide, a step and `part`, the page of the
+step counted from 0, as the deck manifest's pages name it: `place` and
+`next` of `PresentSession.audience()` and `presenter()`, and
+`Deck.views()`, carry it. `next()` and `previous()`, and `Deck.forward()`
+and `back()`, go through the pages as well as the steps, so a host that
+counted presses to know its step reads `place` instead. `goTo(slide, step,
+part?)` moves to a page of a step, or to the step's first place where
+`part` is left out; a page the deck does not stop at on that step gives the
+last place before that shows it.
+`painted()` and `animationFrames()` give the page shown, and
+`Deck.thumbnail(slide, step, width, part?)` that of any page. A window
+draws `step(slide, step).lists[part]`. An element on another page of the
+step than the one shown is `hidden` in both states, though its values
+still reach what binds them. Breaks nothing in a deck whose slides fit
+their pages; a host that draws `lists[0]` shows a longer slide's first page
+at each of its places until it reads `part`.
 
 ## 0.2.56
 

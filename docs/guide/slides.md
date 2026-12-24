@@ -772,7 +772,9 @@ Page Up and Page Down (which most clickers send), Space or a click. B
 or `.` blanks the screen, L shows a pointer that follows the mouse, and
 a slide number followed by Enter goes to that slide. Every window opened
 on the address shows the same place, so a second screen follows the
-first. The project is read when the presentation starts: restart it to
+first. A slide whose text does not fit its page is shown page by page: the
+next press shows the rest of it, after the steps of its first page, before
+the deck goes on to the next slide. The project is read when the presentation starts: restart it to
 show your edits.
 
 Timers count down and controls work there. Click or drag a control, or

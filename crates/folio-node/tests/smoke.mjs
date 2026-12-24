@@ -55,18 +55,19 @@ const deck = project.deck("slides");
 assert.ok(deck);
 const outline = deck.outline();
 assert.equal(outline.slides.length, deck.slideCount);
-let steps = 0;
+// Every page of every step: the lesson's slide 16 is longer than its page.
+let places = 0;
 outline.slides.forEach((slide, i) => {
   for (let step = 1; step <= slide.steps; step++) {
     const { width, height, lists } = deck.step(i, step);
     assert.ok(width > 0 && height > 0 && lists.length > 0);
     assert.ok(lists.every((l) => Buffer.isBuffer(l) && l.length > 0));
-    steps++;
+    places += lists.length;
   }
 });
 let walked = 1;
 while (deck.forward()) walked++;
-assert.equal(walked, steps);
+assert.equal(walked, places);
 
 const png = deck.thumbnail(0, 1, 240);
 assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
@@ -141,4 +142,4 @@ assert.throws(() => live.glyphs(0, 24, ["3.9"]));
 const manifest = project.deckManifest("pdf", "slides");
 assert.equal(manifest.slides.length, live.slideCount);
 
-console.log(`ok: ${built.length} builds, ${deck.slideCount} slides, ${steps} steps`);
+console.log(`ok: ${built.length} builds, ${deck.slideCount} slides, ${places} pages`);

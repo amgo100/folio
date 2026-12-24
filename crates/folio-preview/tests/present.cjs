@@ -40,6 +40,14 @@
 // first window shows must reach the second, and when it is let go both
 // must show the same value and the same canvas.
 //
+//     node present.cjs pages <the audience view's URL> <the presenter view's URL>
+//
+// goes through `tests/corpus/longslides` by the right arrow key and back by
+// the left (#2044): each page of its long slides must be shown, the presenter
+// view must follow and name the page and what comes next, the slider on a
+// second page must move by the mouse there, and the animation on another
+// play once its page is shown.
+//
 //     node present.cjs animation <the audience view's URL> <slide> <steps>
 //
 // runs the animations of a slide in the audience view and checks that they
@@ -88,7 +96,7 @@ async function open(browser, url, problems, report = 'folioPresented', options =
   return page;
 }
 
-const same = (a, b) => a && b && a.slide === b.slide && a.step === b.step;
+const same = (a, b) => a && b && a.slide === b.slide && a.step === b.step && a.part === b.part;
 
 async function presenterView() {
   const [, audienceUrl, presenterUrl] = process.argv.slice(2);
@@ -228,6 +236,87 @@ async function effects() {
       }
     }
     problems.push(...late);
+    if (problems.length) throw new Error(problems.join('\n'));
+  } finally {
+    await browser.close();
+  }
+}
+
+async function longSlides() {
+  const [, url, presenterUrl] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const problems = [];
+  const places = [
+    [0, 1, 0], [1, 1, 0], [1, 2, 0], [1, 2, 1], [2, 1, 0], [2, 1, 1], [2, 2, 1],
+    [3, 1, 0], [3, 1, 1], [4, 1, 0],
+  ].map(([slide, step, part]) => ({ slide, step, part }));
+  try {
+    const a = await open(browser, url, problems);
+    const p = await open(browser, presenterUrl, problems, 'folioPresenter');
+    const animated = [];
+    await a.exposeFunction('folioAnimated', (r) => animated.push(r));
+    const canvas = () => a.evaluate(() => document.querySelector('#slide canvas').toDataURL());
+    // Presses a key and waits until both views show the place.
+    const press = async (key, place) => {
+      a.reports.length = 0;
+      p.reports.length = 0;
+      await a.keyboard.press(key);
+      await a.until((r) => same(r, place) && !r.holes, `${JSON.stringify(place)} after ${key}`);
+      return p.until((r) => same(r, place), `${JSON.stringify(place)} in the presenter view`);
+    };
+    await a.until((r) => same(r, places[0]) && !r.holes, 'the first slide');
+    await p.until((r) => same(r, places[0]) && r.outline, 'the first slide in the presenter view');
+    for (let i = 1; i < places.length; i++) {
+      const before = await canvas();
+      const shown = await press('ArrowRight', places[i]);
+      if (i + 1 < places.length ? !same(shown.next, places[i + 1]) : shown.next !== null) {
+        throw new Error(`what comes after ${JSON.stringify(places[i])} is ${JSON.stringify(shown.next)}`);
+      }
+      if (i === 3) {
+        // The second page of the second slide, told apart from its steps.
+        if (await canvas() === before) throw new Error('the second page looks like the first');
+        const text = await p.textContent('#place');
+        if (!text.includes('step 2 of 2') || !text.includes('page 2 of 2')) throw new Error(`the place reads ${text}`);
+      }
+      if (i === 2) {
+        const label = await p.textContent('#next-label');
+        if (label !== 'Next: page 2 of 2') throw new Error(`what comes next reads ${label}`);
+      }
+      if (i === 4 && await a.evaluate(() => document.querySelectorAll('#runtime .dynamic').length)) {
+        throw new Error('the slider is on the page before its own');
+      }
+      if (i === 5) {
+        const value = () => a.evaluate(() => document.querySelector('#mirror [role="slider"]')?.getAttribute('aria-valuenow'));
+        await a.waitForFunction(() => document.querySelector('#runtime .dynamic'), null, { timeout: TIMEOUT });
+        if (await value() !== '30') throw new Error(`the slider starts at ${await value()}`);
+        const box = await a.locator('#runtime .dynamic').boundingBox();
+        await a.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await a.mouse.down();
+        await a.mouse.move(box.x + box.width + 5, box.y + box.height / 2, { steps: 4 });
+        await a.mouse.up();
+        await a.waitForFunction(() => document.querySelector('#mirror [role="slider"]')?.getAttribute('aria-valuenow') === '60', null, { timeout: TIMEOUT });
+        // Escape gives the arrow keys back to the deck.
+        await a.keyboard.press('Escape');
+      }
+      if (i === 7) {
+        await a.waitForTimeout(300);
+        if (animated.some((r) => r.slide === 3)) throw new Error('the animation runs before its page is shown');
+      }
+      if (i === 8) {
+        for (const end = Date.now() + TIMEOUT; !animated.some((r) => r.slide === 3 && r.part === 1);) {
+          if (Date.now() > end) throw new Error('the animation on the second page does not play');
+          await a.waitForTimeout(50);
+        }
+      }
+    }
+    for (let i = places.length - 2; i >= 0; i--) await press('ArrowLeft', places[i]);
+    // End is the deck's last place and Home its first; back from a slide
+    // jumped to by its number is the last page of the slide before.
+    await press('End', places[places.length - 1]);
+    await press('Home', places[0]);
+    await a.keyboard.press('3');
+    await press('Enter', places[4]);
+    await press('ArrowLeft', places[3]);
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {
     await browser.close();
@@ -397,6 +486,7 @@ async function main() {
   if (process.argv[2] === 'animation') return animation();
   if (process.argv[2] === 'presenter') return presenterView();
   if (process.argv[2] === 'sync') return sync();
+  if (process.argv[2] === 'pages') return longSlides();
   if (process.argv[2] === 'effects') return effects();
   const [url, count] = process.argv.slice(2);
   if (!url || !count) throw new Error('usage: node present.cjs <URL> <steps>');
@@ -417,7 +507,7 @@ async function main() {
       const r = await a.until((r) => r.ms !== null, `step ${i + 2}`);
       console.log(`step ${r.slide} ${r.step} ${r.ms.toFixed(2)}${r.holes ? ' holes' : ''}`);
       if (r.holes || r.ms > FRAME) late.push(`slide ${r.slide + 1} step ${r.step}: ${r.ms.toFixed(1)} ms${r.holes ? ', with holes' : ''}`);
-      await b.until((s) => s.slide === r.slide && s.step === r.step, `slide ${r.slide + 1} step ${r.step} in the second window`);
+      await b.until((s) => same(s, r), `slide ${r.slide + 1} step ${r.step} in the second window`);
     }
     if (late.length) throw new Error(`steps not drawn within a frame: ${late.join('; ')}`);
     // Back one step.
@@ -425,7 +515,7 @@ async function main() {
     a.reports.length = 0;
     await a.keyboard.press('ArrowLeft');
     const back = await a.until((r) => r.ms !== null, 'the step back');
-    if (back.slide === before.slide && back.step === before.step) throw new Error('the left arrow did not go back');
+    if (same(back, before)) throw new Error('the left arrow did not go back');
     // The blank key blanks every window.
     await a.keyboard.press('b');
     await b.waitForFunction(() => !document.getElementById('blank').hidden, null, { timeout: TIMEOUT });

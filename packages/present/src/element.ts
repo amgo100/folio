@@ -32,8 +32,9 @@ folio-page.empty { visibility: hidden; }
 `;
 
 /**
- * Shows the step a `PresentWindow` is at (`show="current"`, the default) or,
- * in a presenter window, the next step (`show="next"`), sized by its host.
+ * Shows the page of the step a `PresentWindow` is at (`show="current"`, the
+ * default) or, in a presenter window, what the next press shows
+ * (`show="next"`), sized by its host.
  * With `interactive`, pointer input on it goes to the slide's elements;
  * with `laser`, it moves the presenter's pointer instead. A current view
  * reports its paint times to the session's frame budget unless
@@ -49,9 +50,12 @@ export class FolioSlideElement extends HTMLElement {
   #unsubscribe: (() => void) | null = null;
   #step: StepLists | null = null;
   #nextStep: StepLists | null = null;
+  // The page of each that is on screen, or is next (`Place.part`).
+  #part = 0;
+  #nextPart = 0;
   #painted: Uint8Array | null = null;
   #paintedKey: string | null = null;
-  #shown: { from: object; list: DisplayList } | null = null;
+  #shown: { from: object; part: number; list: DisplayList } | null = null;
   #screen: Screen = { blank: false, laser: null };
   #seq = -1;
   #receivedAt = 0;
@@ -137,6 +141,8 @@ export class FolioSlideElement extends HTMLElement {
     this.#seq = message.seq;
     if (message.step) this.#step = message.step;
     if ("nextStep" in message && message.nextStep !== undefined) this.#nextStep = message.nextStep;
+    this.#part = message.state.place.part ?? 0;
+    this.#nextPart = "next" in message.state ? message.state.next?.part ?? 0 : 0;
     // A painted slide comes with every state, copied: it is the one shown
     // while its bytes are the same.
     const painted = message.painted ?? null;
@@ -155,11 +161,12 @@ export class FolioSlideElement extends HTMLElement {
     // The slide painted for its elements' views stands for the step's own
     // list; neither is decoded again while it is the same.
     const from: Uint8Array | StepLists | null = !next && this.#painted ? this.#painted : step;
-    if (this.#shown?.from !== from) {
-      const bytes = !from ? null : from instanceof Uint8Array ? from : from.lists[0] ?? null;
+    const part = next ? this.#nextPart : this.#part;
+    if (this.#shown?.from !== from || this.#shown?.part !== part) {
+      const bytes = !from ? null : from instanceof Uint8Array ? from : from.lists[part] ?? null;
       const message = bytes ? decode(bytes) : null;
       if (message?.kind === "list" && from) {
-        this.#shown = { from, list: message.list };
+        this.#shown = { from, part, list: message.list };
         // Its paint is timed from the state that brought it.
         this.#shownSeq = this.#seq;
         this.#receivedAt = performance.now();
