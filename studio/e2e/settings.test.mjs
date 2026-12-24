@@ -89,6 +89,29 @@ test("settings change folio.toml through a form", { skip }, async () => {
   await language.press("Enter");
   await until("the language is as it was", (s) => s.settings?.lang === "en-GB");
 
+  // The form drawn again between a selection and the typing over it: the
+  // selection stands, in a field not typed in and in one that was (#2028).
+  // Selected and redrawn in one step, as the form may be drawn again on its
+  // own meanwhile.
+  const redrawn = (from, to) => window.evaluate(async ([from, to]) => {
+    const field = document.querySelector('#settings [data-key="counters:paper"]');
+    field.focus();
+    field.setSelectionRange(from, to ?? field.value.length);
+    await window.folioStudio.settings.reload();
+    return !field.isConnected;
+  }, [from, to]);
+  assert.ok(await redrawn(0), "the field is made again");
+  await window.keyboard.type("part");
+  assert.equal(await counters.inputValue(), "part", "typed over the old text");
+  assert.ok(await redrawn(0));
+  await window.keyboard.type("question, part, figure");
+  assert.equal(await counters.inputValue(), "question, part, figure");
+  // A caret within the text, too.
+  assert.ok(await redrawn(8, 8));
+  await window.keyboard.type("s");
+  assert.equal(await counters.inputValue(), "questions, part, figure");
+  await counters.fill("question, part, figure");
+
   // A refusal that came while the box was down stays with the box's own
   // change, and goes with the next one.
   const joined = "paper: exam markscheme notes / question part figure";
@@ -110,14 +133,8 @@ test("settings change folio.toml through a form", { skip }, async () => {
   await until("the group is as it was", (s) => s.settings?.groups.includes("paper: exam markscheme / question part"));
 
   // The language.
-  // The target's change redraws the form, which may land while "pl" is
-  // typed and leave it after the old value: type it again until it stands.
   const lang = dialog.getByLabel("Language");
-  const typed = Date.now() + 10_000;
-  do {
-    await lang.fill("pl");
-    await sleep(100);
-  } while ((await lang.inputValue()) !== "pl" && Date.now() < typed);
+  await lang.fill("pl");
   await lang.press("Enter");
   await until("the language is set", (s) => s.settings?.lang === "pl");
   text = await manifest(root, (t) => t.includes('lang = "pl"'));
