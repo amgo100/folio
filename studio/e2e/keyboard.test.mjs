@@ -67,6 +67,12 @@ async function pointOf(part, at = 0.5) {
     const pages = document.getElementById("pages");
     const box = () => editor.pageRect(line.page, { x, y: line.top, width: 1, height: line.bottom - line.top });
     pages.scrollTop += box().top - pages.getBoundingClientRect().top - 200;
+    // A narrow window shows only the left of the page.
+    const right = pages.getBoundingClientRect().left + pages.clientWidth;
+    pages.scrollLeft = 0;
+    pages.scrollLeft += Math.max(0, box().right - right + 60);
+    // The floating toolbar follows a scroll a frame later, and is not over the point then.
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
     const r = box();
     return { x: r.left, y: r.top + r.height / 2 };
   }, [start, start + bytes(part), at]);
@@ -498,4 +504,53 @@ test("Tab pressed at once after a formula in a list item nests the item, and the
   await window.keyboard.press("Tab");
   await window.keyboard.type(" now");
   await has("all of it is written, in order", "\n  - The first sum $a + b + c + d$ now stands here.");
+});
+
+test("a display formula opened at once after typing in another is the one opened", { skip }, async () => {
+  const { window } = studio;
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    const line = "A plain paragraph of words.";
+    const at = session.text("main.fol").indexOf(line);
+    await session.edit("main.fol", "Display", [{ op: "editSource", range: { start: at, end: at + line.length },
+      text: "So $p q$\n\n$ u v $" }]);
+    await session.settled();
+  });
+  await openFormula();
+  const at = await pointOf("u v");
+  await window.keyboard.type("+c+d");
+  await window.mouse.dblclick(at.x, at.y);
+  await has("the first formula has it all", "$a + b + c + d$");
+  await window.waitForFunction(() => window.folioStudio.math.formulaText === "$ u v $");
+});
+
+test("a formula double clicked at once is the one pressed, though what is typed moves it", { skip }, async () => {
+  const { window } = studio;
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    const at = session.text("main.fol").indexOf("stands here.");
+    await session.edit("main.fol", "Three", [{ op: "editSource", range: { start: at, end: at + 12 }, text: "$p q$ $r s$ $t v$ stand here." }]);
+    await session.settled();
+  });
+  await openFormula();
+  const at = await pointOf("r s");
+  await window.keyboard.type("+c+d");
+  await window.mouse.dblclick(at.x, at.y);
+  await has("the first formula has it all", "$a + b + c + d$");
+  await window.waitForFunction(() => window.folioStudio.math.formulaText === "$r s$");
+});
+
+test("a click on the plus of a formula whose handles are shown is a click, not a drag", { skip }, async () => {
+  const { window } = studio;
+  await window.evaluate(async () => {
+    await window.folioStudio.session.select("main.fol", 2, 2);
+    await window.folioStudio.session.settled();
+  });
+  const at = await pointOf("a + b");
+  await window.mouse.move(at.x, at.y);
+  await window.waitForFunction(() => window.folioStudio.editor.handles.marks(0).some((m) => m.handle === "drag" && m.element === "math"));
+  // A formula has a box for each piece a line may break at, whose grip
+  // would stand on the piece before.
+  await window.mouse.click(at.x, at.y);
+  await window.waitForFunction(() => window.folioStudio.session.focus?.offset > 2, null, { timeout: 5_000 });
 });
