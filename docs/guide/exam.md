@@ -24,7 +24,8 @@ page are in [`examples/exam`](examples/exam/):
 [`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
 table), [`grid`](examples/exam/grid/) (a class test with a marks grid,
-and marks in the margin) and [`collected`](examples/exam/collected/) (mark
+and marks in the margin), [`totals`](examples/exam/totals/) (numbers in a
+gutter, with each question's total below it) and [`collected`](examples/exam/collected/) (mark
 schemes printed after the paper). The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
@@ -156,7 +157,7 @@ with its number in a gutter, and set the total below it as its trailer:
 question {
   template: none;
   marker-position: hanging 10mm;
-  trailer: "(Total for Question " counter() " = " field(total) " marks)" if field(total);
+  trailer: "(Total for Question " counter() " = " field(total) " marks)";
   trailer-position: below;
 }
 question > marker { font-size: 12pt; font-weight: bold; }
