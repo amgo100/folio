@@ -463,6 +463,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .unwrap_or_else(|| "Folio".to_owned()),
         background: slide_background,
         title: title_master.clone(),
+        title_align: None,
+        layout_titles: Vec::new(),
         body: body_master.clone(),
         // Read from its slides once they are made.
         space_before: None,
@@ -518,6 +520,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     name: other.name.to_string(),
                     background: background(other),
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
+                    title_align: None,
+                    layout_titles: Vec::new(),
                     body: fonts.refer(&slide_base),
                     space_before: None,
                     raises: Vec::new(),
@@ -3091,6 +3095,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     master.raises.extend(raised);
                 }
                 master.line_percent = common_lines(&mut deck_slides, &layouts, n);
+                title_looks(master, &mut deck_slides, &layouts, &groups, n);
             }
         }
     }
@@ -3317,6 +3322,9 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
     for master in std::iter::once(&mut deck.master).chain(&mut deck.others) {
         scheme(&mut master.background);
         scheme(&mut master.title.color);
+        for own in &mut master.layout_titles {
+            scheme(&mut own.style.color);
+        }
         scheme(&mut master.body.color);
     }
     for slide in &mut deck.slides {
@@ -8452,6 +8460,156 @@ fn common_space(slides: &mut [DeckSlide], layouts: &[Layout], master: usize) -> 
         }
     }
     (common > 0).then_some(common)
+}
+
+/// A title's look, the properties its master and layout may hold for it: the
+/// font, size, colour, weight, italics and capitals, all said, and the
+/// alignment.
+type TitleLook = (TextStyle, folio_ooxml::deck::Align);
+
+/// Gives the title style of the `master`th master what most of its slides'
+/// titles have, and a layout's title what most of its own have beyond that,
+/// and takes both off the titles, which say only what differs (D-1996-1): a
+/// slide added in PowerPoint then has a title as the deck's own, and a change
+/// of the master reaches them. Each slide of the document counts once, by the
+/// first of the slides it makes (`groups`).
+fn title_looks(
+    master: &mut Master,
+    slides: &mut [DeckSlide],
+    layouts: &[Layout],
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+    n: usize,
+) {
+    use folio_ooxml::deck::{Align, LayoutTitle};
+    // A title in a text box of its own takes the master's style, which the
+    // writer repeats on it, but no alignment and nothing of a layout.
+    let follows = |slide: &DeckSlide| {
+        let layout = layouts.get(slide.layout);
+        layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    };
+    let declared: TitleLook = (all_said(&master.title_on(0)), Align::Start);
+    let counted: Vec<(usize, Vec<TitleLook>)> = groups
+        .iter()
+        .filter_map(|(_, range, _)| {
+            slides
+                .get(range.clone())?
+                .iter()
+                .find(|s| s.title.is_some())
+        })
+        .filter(|slide| slide.master == n && follows(slide))
+        .map(|slide| {
+            let paragraphs = slide.title.iter().flat_map(|title| &title.paragraphs);
+            let runs = paragraphs.flat_map(|p| {
+                let align = p.align.unwrap_or(Align::Start);
+                // Not a space that keeps room for something.
+                let text = p.runs.iter().filter(|run| !run.text.trim().is_empty());
+                text.map(move |run| (run, align))
+            });
+            let look =
+                |(run, align): (&DeckRun, _)| (all_said(&merge(&run.style, &declared.0)), align);
+            (slide.layout, runs.map(look).collect())
+        })
+        .collect();
+    let all: Vec<&[TitleLook]> = counted.iter().map(|(_, title)| &**title).collect();
+    let common = common_look(&all, &declared);
+    // Only what the master's style does not say already.
+    master.title = merge(&diff(&common.0, &declared.0), &master.title);
+    master.title_align = (common.1 != Align::Start).then_some(common.1);
+    let looks: Vec<TitleLook> = (0..layouts.len().max(1))
+        .map(|layout| {
+            let own = counted.iter().filter(|(on, _)| *on == layout);
+            let own: Vec<&[TitleLook]> = own.map(|(_, title)| &**title).collect();
+            common_look(&own, &common)
+        })
+        .collect();
+    master.layout_titles = looks
+        .iter()
+        .enumerate()
+        .filter(|(_, look)| **look != common)
+        .map(|(layout, look)| LayoutTitle {
+            layout,
+            style: diff(&look.0, &common.0),
+            align: (look.1 != common.1).then_some(look.1),
+        })
+        .collect();
+    for slide in slides.iter_mut().filter(|s| s.master == n) {
+        let follows = follows(slide);
+        let look = looks.get(slide.layout).filter(|_| follows);
+        let (style, align) = look.unwrap_or(&common);
+        for paragraph in slide.title.iter_mut().flat_map(|t| &mut t.paragraphs) {
+            for run in &mut paragraph.runs {
+                run.style = diff(&all_said(&merge(&run.style, &declared.0)), style);
+            }
+            for math in &mut paragraph.math {
+                // A formula in bold text or in capitals stays as it is.
+                let off = |on: Option<bool>| (on == Some(true)).then_some(false);
+                math.style.bold = math.style.bold.or(off(style.bold));
+                math.style.caps = math.style.caps.or(off(style.caps));
+            }
+            if !follows {
+                continue;
+            }
+            let own = paragraph.align.unwrap_or(Align::Start);
+            paragraph.align = (own != *align).then_some(own);
+            // The master's title style has no marker and no indent.
+            if paragraph.bullet == Bullet::None
+                && paragraph.level == 0
+                && paragraph.hang.is_none()
+                && paragraph.inset.0 <= 0
+                && !paragraph.hidden
+            {
+                paragraph.bullet = Bullet::Inherit;
+            }
+        }
+    }
+}
+
+/// `style` with what it leaves out said: not bold, not italic, no capitals.
+fn all_said(style: &TextStyle) -> TextStyle {
+    TextStyle {
+        bold: Some(style.bold == Some(true)),
+        italic: Some(style.italic == Some(true)),
+        caps: Some(style.caps == Some(true)),
+        ..style.clone()
+    }
+}
+
+/// For each property of a look, what most of `titles` have, each the looks of
+/// its runs, those with one value in all of them: `base`'s where as many have
+/// it, else the first of those as common.
+fn common_look(titles: &[&[TitleLook]], base: &TitleLook) -> TitleLook {
+    fn most<T: PartialEq + Clone>(
+        titles: &[&[TitleLook]],
+        base: &TitleLook,
+        of: impl Fn(&TitleLook) -> &T,
+    ) -> T {
+        let mut counts: Vec<(&T, usize)> = vec![(of(base), 0)];
+        for title in titles {
+            let Some(value) = title.first().map(&of) else {
+                continue;
+            };
+            if title.iter().any(|look| of(look) != value) {
+                continue;
+            }
+            match counts.iter_mut().find(|(other, _)| *other == value) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((value, 1)),
+            }
+        }
+        let most = counts.iter().map(|(_, count)| *count).max();
+        let found = counts.iter().find(|(_, count)| Some(*count) == most);
+        found.map_or_else(|| of(base).clone(), |(value, _)| (*value).clone())
+    }
+    let style = TextStyle {
+        font: most(titles, base, |(style, _)| &style.font),
+        size: most(titles, base, |(style, _)| &style.size),
+        color: most(titles, base, |(style, _)| &style.color),
+        bold: most(titles, base, |(style, _)| &style.bold),
+        italic: most(titles, base, |(style, _)| &style.italic),
+        caps: most(titles, base, |(style, _)| &style.caps),
+        ..base.0.clone()
+    };
+    (style, most(titles, base, |(_, align)| align))
 }
 
 /// The box around a path's points, in points; `None` for an empty path.

@@ -121,7 +121,7 @@ fn placeholders_restyle_from_the_master() {
     assert!(master.contains(r#"<p:cSld name="Lesson">"#), "{master}");
     assert!(master.contains(r#"<a:srgbClr val="F4F1EA"/>"#), "{master}");
     assert!(
-        master.contains(r#"<a:defRPr sz="3200"><a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:latin typeface="+mj-lt"/>"#),
+        master.contains(r#"<a:defRPr sz="3200" b="1"><a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:latin typeface="+mj-lt"/>"#),
         "{master}"
     );
     let theme = part(&parts, "ppt/theme/theme1.xml");
@@ -141,11 +141,11 @@ fn placeholders_restyle_from_the_master() {
     );
 
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    // The title's run carries no size, colour or font of its own: the
-    // master's title style gives them.
+    // The title carries nothing of its own: the master's title style gives
+    // its size, colour, font and weight.
     assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
     assert!(
-        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Velocity</a:t>"#),
+        slide.contains(r#"<a:p><a:r><a:rPr lang="en-GB"/><a:t>Velocity</a:t>"#),
         "{slide}"
     );
     // Body text in the body placeholder, emphasis as its own formatting.
@@ -2131,7 +2131,7 @@ fn a_paragraph_that_starts_a_column_has_the_space_of_the_others() {
     // paragraph down one.
     let slides = slides_in_columns(
         "paragraph { space-before: 6pt; }",
-        "== Four\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n",
+        "== Columns\n\n#cols[\nOne\n\nTwo\n\nThree\n\nFour\n]\n",
     );
     let above = |text: &str| properties_of(&slides[0], text);
     assert_eq!(above("Three"), above("Four"));
