@@ -250,6 +250,8 @@ figure.clock {
 - The rule of an area, `clock { align-content: center; }`, says where its
   content stands in it. Without one, the slide's `align-content` applies to
   every area but the title's.
+- `align-areas: center;` in the layout itself places areas side by side as
+  one row (below).
 - A section with a background, padding or columns goes into an area as one
   block. `columns` on the slide itself sets the text of `body` in columns.
 - Folio warns of a name the layout has no area of, and of content taller
@@ -259,6 +261,23 @@ figure.clock {
   `pptx-template`, name the template's placeholders after your areas in
   PowerPoint's selection pane; an area without one is a text box, which
   `--report export` lists.
+
+Centred one by one, two columns of different heights start at different
+heights. `align-areas` places the areas whose tops are the same as one row:
+the tallest is centred and the others start where it starts.
+
+```fsty
+slide-layout "Two Columns" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 25%, 55%, 65%);
+  aside: area(65%, 25%, 30%, 65%);
+  align-areas: center;
+}
+```
+
+`start` and `end` work the same way, and win over the slide's
+`align-content` for the areas of the row. The title is never part of a row,
+and an area with a rule of its own stands by that rule.
 
 `slide-role` says what an element is on its slide:
 

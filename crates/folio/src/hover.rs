@@ -10,6 +10,7 @@
 //! - A property in a stylesheet: its type, initial value, inheritance,
 //!   whether it affects layout or only paint, and the component it comes
 //!   from.
+//! - `align-areas` in a slide layout: its values and what it does.
 //! - A token (`$accent`, `tok.accent`): its definitions, with their values.
 //! - A label (where it is written, a reference or an id selector): what it
 //!   names in each variant, the element and its number, and how a
@@ -18,6 +19,7 @@
 use std::ops::Range;
 
 use folio_component::{Effect, QualifiedName};
+use folio_core::pipeline::slides::{ALIGN_AREAS, ALIGN_AREAS_VALUES};
 use folio_syntax::{LinkedNode, Side, SyntaxKind, ast};
 
 use crate::World;
@@ -111,7 +113,14 @@ fn at_leaf(world: &World, leaf: &LinkedNode<'_>, path: &str) -> Option<Hover> {
             if !(start <= range.start && range.end <= end) {
                 return None;
             }
-            let text = property_text(world, name)?;
+            let in_layout =
+                std::iter::successors(declaration.parent().cloned(), |n| n.parent().cloned())
+                    .take(2)
+                    .any(|n| n.kind() == SyntaxKind::SlideLayout);
+            let text = match name == ALIGN_AREAS && in_layout {
+                true => align_areas_text(),
+                false => property_text(world, name)?,
+            };
             Some(Hover {
                 range: start..end,
                 text,
@@ -187,6 +196,18 @@ fn property_text(world: &World, name: &str) -> Option<String> {
         },
         effect,
     ))
+}
+
+/// The declaration `align-areas` of a slide layout (SPEC §11.3, D-2059-1).
+fn align_areas_text() -> String {
+    let values = ALIGN_AREAS_VALUES.map(|value| format!("`{value}`"));
+    format!(
+        "`{ALIGN_AREAS}`: {}, initially `auto`\n\nIn a slide layout: where the areas that share a \
+         top stand. The tallest content stands at the start, centre or end of its area, and the \
+         others start where it starts. `title`, and an area with a rule of its own, stand by \
+         themselves.",
+        values.join(", ")
+    )
 }
 
 /// A token's definitions, as a use in the source at `from` sees them,

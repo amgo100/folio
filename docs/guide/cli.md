@@ -321,7 +321,8 @@ folio fonts lock "Libertinus Serif"
 - It records each face in `folio.lock` by the hash of its file, and copies the file into Folio's font cache. It never copies fonts into the project.
 - It skips a font whose licence forbids embedding it in a PDF.
 - It never changes an existing lock without `--update`. A locked face whose installed file has changed is an error.
-- Bundled fonts and fonts in the project's `fonts/` folder need no lock. See [fonts](#fonts).
+- Run it again when the document needs another face of a locked family, such as its italic: it adds the face and keeps the locks there are. A build warns until then.
+- Bundled fonts, fonts in the project's `fonts/` folder and fonts that a package carries need no lock. See [fonts](#fonts).
 
 ## `folio components`
 
@@ -458,7 +459,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 | Key | Meaning |
 | --- | --- |
 | `<name> = {}` | A first-party component the project uses: `exam`, `multicol`, `plot`, `timer`, `inputs`, `physics`, `citations` or `units`. It comes with Folio, so it has no path or version. A project uses only the components it declares: `#question` in a project that does not declare `exam` is an error that names the line to add |
-| `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
+| `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style, with the [fonts](#fonts) it uses in its `fonts/` folder. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
 | `"<name>" = { version = ".." }` | A component from a registry. Accepted, but there is no registry yet: the build fails with "component `<name>` cannot be loaded" |
 
 ### `[formatting]`
@@ -510,12 +511,17 @@ hash = "sha256:…"
 
 A build looks for a font family in this order:
 
-1. **Bundled fonts**, which every copy of Folio has: New Computer Modern and New Computer Modern Math, STIX Two Text and STIX Two Math, Source Serif 4, Source Sans 3 and Source Code Pro.
-2. **Project fonts**: font files in the project's `fonts/` folder.
-3. **Locked fonts** from `folio.lock`, read from the font cache.
-4. **System fonts** installed on the computer.
+1. **Project fonts**: font files in the project's `fonts/` folder.
+2. **Package fonts**: font files in the `fonts/` folder of a package the project declares, beside its `folio-package.toml`. The package's lock covers them.
+3. **Bundled fonts**, which every copy of Folio has: New Computer Modern and New Computer Modern Math, STIX Two Text and STIX Two Math, Source Serif 4, Source Sans 3 and Source Code Pro.
+4. **Locked fonts** from `folio.lock`, read from the font cache.
+5. **System fonts** installed on the computer, for a family that none of the others has.
+
+Among the first four, the face closest to the style and weight the text asks for is used, and the order decides between equally close ones.
 
 - A system font that `folio.lock` does not lock gives a warning in a build, because another computer may not have it, and an error in strict mode. `folio watch` allows it.
+- Italic or bold text whose family has no such face is set in the closest one, with a warning, and an error with `--ci` and in strict mode. If the computer has the face, `folio fonts lock` adds it to `folio.lock`; otherwise put its file in `fonts/`, or set `font`, `font-style` or `font-weight` to what the family has.
+- Two packages that carry different files of one font give a warning, and the package declared first is used. A copy in the project's `fonts/` folder settles it.
 - A family that no font has is a warning. A character that no font of the `font` chain has is an error, never an empty box: add a font that has it to `font`.
 - A font whose licence forbids embedding is an error in a PDF build.
 - Folio's cache folder holds the font cache and the installed compiler versions. It is `$FOLIO_CACHE_DIR` when that is set, and otherwise `folio` in your user cache folder: `~/.cache` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows.

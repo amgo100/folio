@@ -47,7 +47,8 @@ fn world(style: &str, text: &str) -> World {
     world
 }
 
-/// A world without bundled fonts, for a project that brings its own.
+/// A world without bundled fonts, for a project that brings its own: one
+/// regular face, so its heading is not bold.
 fn bare(manifest: &str, lockfile: Option<&str>, mode: BuildMode) -> World {
     let mut world = World::builder()
         .bundled_fonts([])
@@ -55,7 +56,10 @@ fn bare(manifest: &str, lockfile: Option<&str>, mode: BuildMode) -> World {
         .build(manifest, lockfile)
         .unwrap();
     world
-        .set_source("styles/main.fsty", "doc { font: \"Source Serif 4\"; }\n")
+        .set_source(
+            "styles/main.fsty",
+            "doc { font: \"Source Serif 4\"; }\nheading { font-weight: 400; }\n",
+        )
         .unwrap();
     world
         .set_source("main.fol", "= Forces\n\nA ball is thrown upwards.\n")
@@ -879,7 +883,7 @@ fn a_host_chooses_the_font_cache_and_turns_system_fonts_off() {
     fs::create_dir(root.path().join("styles")).unwrap();
     fs::write(
         root.path().join("styles/main.fsty"),
-        "doc { font: \"Source Serif 4\"; }\n",
+        "doc { font: \"Source Serif 4\"; }\nheading { font-weight: 400; }\n",
     )
     .unwrap();
     fs::write(
@@ -925,4 +929,377 @@ fn a_host_chooses_the_font_cache_and_turns_system_fonts_off() {
         .unwrap();
     loader.load(&mut world, &mut Vec::new()).unwrap();
     assert!(compile(&world).has_errors());
+}
+
+/// A file of the bundled Source Sans 3 under another family name of the same
+/// length, `Sample Sans 3`, which no bundled font has.
+fn sample(name: &str) -> Vec<u8> {
+    let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let mut data = bundled(name);
+    let (from, to) = (utf16("Source"), utf16("Sample"));
+    for at in 0..data.len() - from.len() {
+        if data[at..].starts_with(&from) {
+            data[at..at + to.len()].copy_from_slice(&to);
+        }
+    }
+    data
+}
+
+/// A family's faces installed on the machine.
+fn installed(dir: &Path, names: &[&str]) -> Vec<SystemFont> {
+    names
+        .iter()
+        .map(|name| {
+            let path = dir.join(name);
+            fs::write(&path, sample(name)).unwrap();
+            let file = folio::FontFile::new(FontOrigin::Cache, sample(name));
+            let info = file.faces().unwrap()[0].info().clone();
+            SystemFont {
+                path: path.to_str().unwrap().into(),
+                index: 0,
+                postscript_name: info.postscript_name.clone(),
+                key: FaceKey::from(&info),
+            }
+        })
+        .collect()
+}
+
+const SANS: &str = "SourceSans3-Regular.otf";
+const SANS_BOLD: &str = "SourceSans3-Bold.otf";
+const SANS_ITALIC: &str = "SourceSans3-It.otf";
+const SAMPLE: &str = "doc { font: \"Sample Sans 3\", \"STIX Two Math\"; }\n";
+
+/// A world whose `folio.lock` locks the regular face of a system family
+/// (#2055).
+fn half_locked(dir: &Path, mode: BuildMode, extra: &str, text: &str, names: &[&str]) -> World {
+    let lockfile = lock("SampleSans3-Regular", FontHash::of(&sample(SANS)));
+    let mut world = World::builder()
+        .mode(mode)
+        .build(&format!("{MANIFEST}{extra}"), Some(&lockfile))
+        .unwrap();
+    world.set_source("styles/main.fsty", SAMPLE).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world.set_system_fonts(installed(dir, names));
+    world
+}
+
+#[test]
+fn italic_text_in_a_locked_upright_face_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let all = [SANS, SANS_BOLD, SANS_ITALIC];
+    let cases = [
+        (BuildMode::Watch, "", Severity::Warning),
+        (BuildMode::Build, "", Severity::Warning),
+        (BuildMode::Ci, "", Severity::Error),
+        (BuildMode::Build, STRICT, Severity::Error),
+        (BuildMode::Watch, STRICT, Severity::Warning),
+    ];
+    for (mode, extra, severity) in cases {
+        let world = half_locked(
+            dir.path(),
+            mode,
+            extra,
+            "Plain _italic_ and _more_ text.\n",
+            &all,
+        );
+        let compiled = compile(&world);
+        let found = only(&compiled);
+        assert_eq!(found.severity, severity, "{mode:?} {extra}");
+        assert_eq!(found.code.as_deref(), Some("font-look"));
+        assert_eq!(
+            found.message,
+            "this text is italic, but `SampleSans3-Regular`, the closest face of `Sample Sans \
+             3`, is not, so it is not set italic"
+        );
+        assert_eq!(
+            found.hints[..],
+            ["this machine has `SampleSans3-It`: `folio fonts lock` locks it in `folio.lock`"]
+        );
+    }
+    // Text that asks for the locked face says nothing.
+    let world = half_locked(dir.path(), BuildMode::Ci, "", "Plain text.\n", &all);
+    assert!(compile(&world).diagnostics.is_empty());
+}
+
+#[test]
+fn a_family_without_the_face_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "Plain *bold* and *_both_*, with *`code`*.\n";
+    let world = half_locked(dir.path(), BuildMode::Build, "", text, &[SANS]);
+    let compiled = compile(&world);
+    let looks: Vec<&str> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.split(',').next().unwrap())
+        .collect();
+    assert_eq!(looks, ["this text is bold", "this text is bold italic"]);
+    let hint = &compiled.diagnostics[0].hints[0];
+    assert!(
+        hint.starts_with("Folio finds no bold face of `Sample Sans 3`: put its file"),
+        "{hint}"
+    );
+}
+
+#[test]
+fn an_installed_face_that_cannot_be_locked_is_not_offered() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = half_locked(
+        dir.path(),
+        BuildMode::Build,
+        "",
+        "Plain _italic_ text.\n",
+        &[SANS, SANS_ITALIC],
+    );
+    // `folio fonts lock` skips a face whose licence forbids embedding.
+    fs::write(
+        dir.path().join(SANS_ITALIC),
+        restricted(sample(SANS_ITALIC)),
+    )
+    .unwrap();
+    let hint = only(&compile(&world)).hints[0].clone();
+    assert!(hint.starts_with("Folio finds no italic face"), "{hint}");
+}
+
+#[test]
+fn a_family_is_all_the_faces_that_have_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut world = world("", "Text.\n");
+    world.set_fonts([folio::FontFile::new(
+        FontOrigin::Project("fonts/Mine.otf".into()),
+        sample(SANS),
+    )]);
+    let mut system = installed(dir.path(), &[SANS_ITALIC]);
+    // A second name, as a light face of a family has.
+    system[0].key.families.insert(0, "Another".into());
+    world.set_system_fonts(system);
+    let fonts = folio::fonts(&world).unwrap();
+    let names: Vec<&str> = fonts
+        .family("sample sans 3")
+        .into_iter()
+        .map(|i| fonts.faces()[i].postscript_name.as_str())
+        .collect();
+    assert_eq!(names, ["SampleSans3-Regular", "SampleSans3-It"]);
+}
+
+#[test]
+fn symbols_from_the_symbol_font_are_not_reported() {
+    // STIX Two Math has one face; what it stands in for is no fault, but
+    // text set in it by choice is.
+    let world = world("", "= The set ℝ ≤ ℤ\n\nIn _ℝ_.\n");
+    assert_eq!(messages(&compile(&world)), []);
+    let world = self::world("doc { font: \"STIX Two Math\"; }\n", "In _words_.\n");
+    let found = compile(&world);
+    assert!(
+        only(&found)
+            .message
+            .contains("the closest face of `STIX Two Math`, is not"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_faces_to_lock_are_those_an_unlocked_family_would_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let all = [SANS, SANS_BOLD, SANS_ITALIC];
+    let to_lock = |text: &str, names: &[&str]| {
+        let world = half_locked(dir.path(), BuildMode::Build, "", text, names);
+        let faces = folio::fonts(&world).unwrap();
+        folio::faces_to_lock(&world, Target::Pdf, None, None)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|i| {
+                let face = &faces.faces()[i];
+                (face.postscript_name.to_string(), face.pin)
+            })
+            .collect::<Vec<_>>()
+    };
+    let regular = ("SampleSans3-Regular".to_owned(), Pin::Locked);
+    let italic = ("SampleSans3-It".to_owned(), Pin::Unpinned);
+    assert_eq!(
+        to_lock("Plain text.\n", &all),
+        std::slice::from_ref(&regular)
+    );
+    assert_eq!(
+        to_lock("Plain _italic_ text.\n", &all),
+        [regular.clone(), italic]
+    );
+    // A family that has no such face keeps the one it has.
+    assert_eq!(to_lock("Plain _italic_ text.\n", &[SANS]), [regular]);
+}
+
+/// A manifest that declares packages in the directories of these names.
+fn with_packages(names: &[&str]) -> String {
+    let mut out = format!("{MANIFEST}\n[components]\n");
+    for name in names {
+        out.push_str(&format!("\"@school/{name}\" = {{ path = \"{name}\" }}\n"));
+    }
+    out
+}
+
+/// A package's name and the font files it carries, by name.
+type Carried<'a> = (&'a str, &'a [(&'a str, Vec<u8>)]);
+
+/// A world with packages that carry font files, and text in the family they
+/// carry.
+fn package_world(packages: &[Carried<'_>]) -> World {
+    let names: Vec<&str> = packages.iter().map(|(name, _)| *name).collect();
+    let mut world = World::builder()
+        .mode(BuildMode::Watch)
+        .build(&with_packages(&names), None)
+        .unwrap();
+    world.set_source("styles/main.fsty", SAMPLE).unwrap();
+    world
+        .set_source("main.fol", "Plain _italic_ text.\n")
+        .unwrap();
+    for (name, fonts) in packages {
+        let manifest = format!(
+            "[package]\nname = \"@school/{name}\"\nversion = \"1.0.0\"\n\
+             folio-component = \"1\"\nedition = \"2027\"\n"
+        );
+        world
+            .set_file(&format!("{name}/folio-package.toml"), manifest.into_bytes())
+            .unwrap();
+        world.set_source(&format!("{name}/lib.fol"), "").unwrap();
+        for (file, data) in *fonts {
+            world
+                .set_file(&format!("{name}/fonts/{file}"), data.clone())
+                .unwrap();
+        }
+    }
+    world
+}
+
+/// The origin and pin of the face a family's regular text is set in.
+fn regular(world: &World) -> (String, Pin) {
+    let fonts = folio::fonts(world).unwrap();
+    let face = &fonts.faces()[fonts.select("Sample Sans 3", FontVariant::NORMAL).unwrap()];
+    (face.origin.to_string(), face.pin)
+}
+
+#[test]
+fn a_package_carries_its_fonts() {
+    let mut world = package_world(&[(
+        "theme",
+        &[
+            ("sans/Regular.otf", sample(SANS)),
+            ("sans/Italic.otf", sample(SANS_ITALIC)),
+            ("sans/OFL.txt", b"licence".to_vec()),
+        ],
+    )]);
+    let compiled = compile(&world);
+    assert_eq!(messages(&compiled), []);
+    assert!(compiled.output.is_some());
+    // They are among the files the build read, and the licence is not.
+    let read = |path: &str| compiled.files.iter().any(|f| f.path.as_str() == path);
+    assert!(read("theme/fonts/sans/Italic.otf"));
+    assert!(!read("theme/fonts/sans/OFL.txt"));
+    assert_eq!(
+        regular(&world),
+        (
+            "the package font `theme/fonts/sans/Regular.otf`".into(),
+            Pin::Package
+        )
+    );
+
+    // The package's hash covers them.
+    let hash = |world: &World| folio::loader::package_pins(world).0[0].hash;
+    let before = hash(&world);
+    world
+        .set_file("theme/fonts/sans/Italic.otf", sample(SANS_BOLD))
+        .unwrap();
+    assert_ne!(hash(&world), before);
+    // An edit of a font file reaches the build: its italic is gone.
+    assert!(only(&compile(&world)).message.contains("is italic, but"));
+
+    // The project's own font wins.
+    world.set_fonts([folio::FontFile::new(
+        FontOrigin::Project("fonts/Mine.otf".into()),
+        sample(SANS),
+    )]);
+    assert_eq!(
+        regular(&world),
+        ("the project font `fonts/Mine.otf`".into(), Pin::Project)
+    );
+
+    // A package the project no longer declares gives no fonts.
+    world.set_manifest(MANIFEST).unwrap();
+    world.set_fonts([]);
+    assert!(
+        !folio::fonts(&world)
+            .unwrap()
+            .contains_family("Sample Sans 3")
+    );
+}
+
+#[test]
+fn packages_that_carry_one_family_in_different_files_are_reported() {
+    // Another file of the same face: a byte after its last table.
+    let mut other = sample(SANS);
+    other.push(0);
+    let mut world = package_world(&[
+        (
+            "theme",
+            &[("A.otf", sample(SANS)), ("I.otf", sample(SANS_ITALIC))],
+        ),
+        ("sheets", &[("A.otf", other)]),
+    ]);
+    let compiled = compile(&world);
+    let found = only(&compiled);
+    assert_eq!(found.severity, Severity::Warning);
+    assert_eq!(found.code.as_deref(), Some("font-clash"));
+    assert_eq!(
+        found.message,
+        "packages `@school/theme` and `@school/sheets` carry different files of the font family \
+         `Sample Sans 3`"
+    );
+    assert_eq!(
+        regular(&world).0,
+        "the package font `theme/fonts/A.otf`",
+        "the first declared"
+    );
+    // The project's own font settles it.
+    world.set_fonts([folio::FontFile::new(
+        FontOrigin::Project("fonts/Mine.otf".into()),
+        sample(SANS),
+    )]);
+    assert_eq!(messages(&compile(&world)), []);
+
+    // The same file in both is no difference.
+    let world = package_world(&[
+        (
+            "theme",
+            &[("A.otf", sample(SANS)), ("I.otf", sample(SANS_ITALIC))],
+        ),
+        ("sheets", &[("A.otf", sample(SANS))]),
+    ]);
+    assert_eq!(messages(&compile(&world)), []);
+}
+
+#[test]
+fn a_package_font_that_cannot_be_used_is_reported() {
+    let world = package_world(&[(
+        "theme",
+        &[
+            ("A.otf", restricted(sample(SANS))),
+            ("I.otf", sample(SANS_ITALIC)),
+            ("Broken.ttf", b"not a font".to_vec()),
+        ],
+    )]);
+    let found = messages(&compile(&world));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(
+        found[0],
+        (
+            Severity::Error,
+            "the licence of `SampleSans3-Regular` forbids embedding it, so a PDF cannot use it"
+                .into()
+        )
+    );
+    assert!(
+        found[1]
+            .1
+            .starts_with("the package font `theme/fonts/Broken.ttf` is not used: "),
+        "{found:?}"
+    );
 }
