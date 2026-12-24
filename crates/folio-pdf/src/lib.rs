@@ -576,7 +576,8 @@ pub struct Tag {
     /// floats. Its box is found by its location wherever it is drawn, and
     /// its place in the structure, in document order, does not change. So is
     /// a run-in heading (SPEC §7.2), drawn in the first lines of the
-    /// paragraph it stands before.
+    /// paragraph it stands before, and a block in an area of its slide's
+    /// layout (SPEC §11.3), drawn with the rest of its area.
     pub float: bool,
     /// Whether the node has no box of its own, as a row of a table and the
     /// cell around a block that stands for one (SPEC §7.4): the boxes of

@@ -1,0 +1,1721 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml" PartName="/ppt/presentation.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml" PartName="/ppt/slideMasters/slideMaster1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml" PartName="/ppt/slideLayouts/slideLayout1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/ppt/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide2.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml" PartName="/ppt/tableStyles.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="ppt/presentation.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== ppt/presentation.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" saveSubsetFonts="1">
+  <p:sldMasterIdLst>
+    <p:sldMasterId id="2147483648" r:id="rId1"/>
+  </p:sldMasterIdLst>
+  <p:sldIdLst>
+    <p:sldId id="256" r:id="rId2"/>
+    <p:sldId id="257" r:id="rId3"/>
+  </p:sldIdLst>
+  <p:sldSz cx="12192000" cy="6858000"/>
+  <p:notesSz cx="6858000" cy="9144000"/>
+</p:presentation>
+== ppt/_rels/presentation.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
+  <Relationship Id="rId2" Target="slides/slide1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId3" Target="slides/slide2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId4" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId5" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Formulas in a row</dc:title>
+</cp:coreProperties>
+== ppt/slideMasters/slideMaster1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld name="Folio">
+    <p:bg>
+      <p:bgRef idx="1001">
+        <a:schemeClr val="bg1"/>
+      </p:bgRef>
+    </p:bg>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title Placeholder 1"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1387602"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr anchor="t" vert="horz">
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Click to edit Master title style</a:t>
+            </a:r>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Text Placeholder 2"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1" type="body"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="1778508"/>
+            <a:ext cx="11155680" cy="4782312"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr anchor="t" vert="horz">
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Click to edit Master text styles</a:t>
+            </a:r>
+          </a:p>
+          <a:p>
+            <a:pPr lvl="1"/>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Second level</a:t>
+            </a:r>
+          </a:p>
+          <a:p>
+            <a:pPr lvl="2"/>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Third level</a:t>
+            </a:r>
+          </a:p>
+          <a:p>
+            <a:pPr lvl="3"/>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Fourth level</a:t>
+            </a:r>
+          </a:p>
+          <a:p>
+            <a:pPr lvl="4"/>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Fifth level</a:t>
+            </a:r>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMap accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" bg1="lt1" bg2="lt2" folHlink="folHlink" hlink="hlink" tx1="dk1" tx2="dk2"/>
+  <p:sldLayoutIdLst>
+    <p:sldLayoutId id="2147483649" r:id="rId1"/>
+  </p:sldLayoutIdLst>
+  <p:txStyles>
+    <p:titleStyle>
+      <a:lvl1pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl1pPr>
+      <a:lvl2pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl2pPr>
+      <a:lvl3pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl3pPr>
+      <a:lvl4pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl4pPr>
+      <a:lvl5pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl5pPr>
+      <a:lvl6pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl6pPr>
+      <a:lvl7pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl7pPr>
+      <a:lvl8pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl8pPr>
+      <a:lvl9pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl9pPr>
+    </p:titleStyle>
+    <p:bodyStyle>
+      <a:lvl1pPr algn="l" indent="-190500" marL="381000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl1pPr>
+      <a:lvl2pPr algn="l" indent="-190500" marL="762000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl2pPr>
+      <a:lvl3pPr algn="l" indent="-190500" marL="1143000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl3pPr>
+      <a:lvl4pPr algn="l" indent="-190500" marL="1524000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl4pPr>
+      <a:lvl5pPr algn="l" indent="-190500" marL="1905000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl5pPr>
+      <a:lvl6pPr algn="l" indent="-190500" marL="2286000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl6pPr>
+      <a:lvl7pPr algn="l" indent="-190500" marL="2667000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl7pPr>
+      <a:lvl8pPr algn="l" indent="-190500" marL="3048000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl8pPr>
+      <a:lvl9pPr algn="l" indent="-190500" marL="3429000">
+        <a:lnSpc>
+          <a:spcPct val="152900"/>
+        </a:lnSpc>
+        <a:buFont typeface="Arial"/>
+        <a:buChar char="•"/>
+        <a:defRPr b="0" i="0" sz="1000">
+          <a:solidFill>
+            <a:srgbClr val="000000"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl9pPr>
+    </p:bodyStyle>
+    <p:otherStyle>
+      <a:lvl1pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl1pPr>
+      <a:lvl2pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl2pPr>
+      <a:lvl3pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl3pPr>
+      <a:lvl4pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl4pPr>
+      <a:lvl5pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl5pPr>
+      <a:lvl6pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl6pPr>
+      <a:lvl7pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl7pPr>
+      <a:lvl8pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl8pPr>
+      <a:lvl9pPr algn="l" indent="0" marL="0">
+        <a:buNone/>
+        <a:defRPr sz="1800">
+          <a:solidFill>
+            <a:schemeClr val="tx1"/>
+          </a:solidFill>
+          <a:latin typeface="+mn-lt"/>
+          <a:ea typeface="+mn-ea"/>
+          <a:cs typeface="+mn-cs"/>
+        </a:defRPr>
+      </a:lvl9pPr>
+    </p:otherStyle>
+  </p:txStyles>
+</p:sldMaster>
+== ppt/slideMasters/_rels/slideMaster1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+</Relationships>
+== ppt/slideLayouts/slideLayout1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="obj">
+  <p:cSld name="Title and Content">
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title 1"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="297180"/>
+            <a:ext cx="11155680" cy="1387602"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="3" name="Content Placeholder 2"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="1778508"/>
+            <a:ext cx="11155680" cy="4782312"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sldLayout>
+== ppt/slideLayouts/_rels/slideLayout1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
+</Relationships>
+== ppt/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== ppt/slides/slide1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="236710"/>
+            <a:ext cx="11155680" cy="6324110"/>
+          </a:xfrm>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="1400"/>
+              <a:t>Formulas in a row</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="1400"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="3" name="TextBox 2"/>
+              <p:cNvSpPr txBox="1"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="716839"/>
+                <a:ext cx="10972800" cy="89535"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+              <a:noFill/>
+            </p:spPr>
+            <p:txBody>
+              <a:bodyPr anchor="ctr" rtlCol="0" wrap="square">
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:oMathParaPr>
+                      <m:jc m:val="centerGroup"/>
+                    </m:oMathParaPr>
+                    <m:oMath>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">a</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">b</m:t>
+                      </m:r>
+                    </m:oMath>
+                  </m:oMathPara>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:pic>
+            <p:nvPicPr>
+              <p:cNvPr descr="a = b" id="3" name="Picture 2"/>
+              <p:cNvPicPr>
+                <a:picLocks noChangeAspect="1" noGrp="1"/>
+              </p:cNvPicPr>
+              <p:nvPr/>
+            </p:nvPicPr>
+            <p:blipFill>
+              <a:blip r:embed="rId2">
+                <a:extLst>
+                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/>
+                  </a:ext>
+                </a:extLst>
+              </a:blip>
+              <a:stretch>
+                <a:fillRect/>
+              </a:stretch>
+            </p:blipFill>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="716839"/>
+                <a:ext cx="10972800" cy="89535"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+            </p:spPr>
+          </p:pic>
+        </mc:Fallback>
+      </mc:AlternateContent>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="4" name="TextBox 3"/>
+              <p:cNvSpPr txBox="1"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1069010"/>
+                <a:ext cx="10972800" cy="57531"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+              <a:noFill/>
+            </p:spPr>
+            <p:txBody>
+              <a:bodyPr anchor="ctr" rtlCol="0" wrap="square">
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:oMathParaPr>
+                      <m:jc m:val="centerGroup"/>
+                    </m:oMathParaPr>
+                    <m:oMath>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">x</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">c</m:t>
+                      </m:r>
+                    </m:oMath>
+                  </m:oMathPara>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:pic>
+            <p:nvPicPr>
+              <p:cNvPr descr="x = c" id="4" name="Picture 3"/>
+              <p:cNvPicPr>
+                <a:picLocks noChangeAspect="1" noGrp="1"/>
+              </p:cNvPicPr>
+              <p:nvPr/>
+            </p:nvPicPr>
+            <p:blipFill>
+              <a:blip r:embed="rId4">
+                <a:extLst>
+                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                  </a:ext>
+                </a:extLst>
+              </a:blip>
+              <a:stretch>
+                <a:fillRect/>
+              </a:stretch>
+            </p:blipFill>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1069010"/>
+                <a:ext cx="10972800" cy="57531"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+            </p:spPr>
+          </p:pic>
+        </mc:Fallback>
+      </mc:AlternateContent>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="5" name="TextBox 4"/>
+              <p:cNvSpPr txBox="1"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1357173"/>
+                <a:ext cx="10972800" cy="114173"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+              <a:noFill/>
+            </p:spPr>
+            <p:txBody>
+              <a:bodyPr anchor="ctr" rtlCol="0" wrap="square">
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:oMathParaPr>
+                      <m:jc m:val="centerGroup"/>
+                    </m:oMathParaPr>
+                    <m:oMath>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">y</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">d</m:t>
+                      </m:r>
+                    </m:oMath>
+                  </m:oMathPara>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:pic>
+            <p:nvPicPr>
+              <p:cNvPr descr="y = d" id="5" name="Picture 4"/>
+              <p:cNvPicPr>
+                <a:picLocks noChangeAspect="1" noGrp="1"/>
+              </p:cNvPicPr>
+              <p:nvPr/>
+            </p:nvPicPr>
+            <p:blipFill>
+              <a:blip r:embed="rId6">
+                <a:extLst>
+                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                  </a:ext>
+                </a:extLst>
+              </a:blip>
+              <a:stretch>
+                <a:fillRect/>
+              </a:stretch>
+            </p:blipFill>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1357173"/>
+                <a:ext cx="10972800" cy="114173"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+            </p:spPr>
+          </p:pic>
+        </mc:Fallback>
+      </mc:AlternateContent>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sld>
+== ppt/slides/_rels/slide1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="../media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="../media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="../media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+791 bytes, sha256 565ae7dde9b1ca0dc6566b06634dfe7ca2a136b353f98e820a3fa1609d6c591c
+== ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+1652 bytes, sha256 8a0cf603d2f54914124e4beea3ee2127fa7e8818926169c861bb0df8ab5f2459
+== ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+675 bytes, sha256 331c749abe540bc343a56ad4ec49dfe184aa8727fcf0ae0593719c5b5964df80
+== ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+1656 bytes, sha256 5c277d90aed103cbe3661ffa4dd6b3a8b1a75291ef9e793be836b1a5500e465d
+== ppt/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+899 bytes, sha256 2a38b20369435b8052f0c80fbba4cd5aa32fbec0dae35b9e02c9dc8365e4a48e
+== ppt/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+1911 bytes, sha256 18f38da1f2cc19f3302eaf2e29ad7b73b321faec8fea044c5195a40100360cec
+== ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Content"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="1"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="518160" y="236710"/>
+            <a:ext cx="11155680" cy="6324110"/>
+          </a:xfrm>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr>
+            <a:normAutofit/>
+          </a:bodyPr>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="1400"/>
+              <a:t>Step by step</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="1400"/>
+          </a:p>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPct val="168400"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="9500"/>
+              </a:spcBef>
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>And text.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="3" name="TextBox 2"/>
+              <p:cNvSpPr txBox="1"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="716839"/>
+                <a:ext cx="10972800" cy="230632"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+              <a:noFill/>
+            </p:spPr>
+            <p:txBody>
+              <a:bodyPr anchor="ctr" rtlCol="0" wrap="square">
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:oMathParaPr>
+                      <m:jc m:val="centerGroup"/>
+                    </m:oMathParaPr>
+                    <m:oMath>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">s</m:t>
+                          </m:r>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">t</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </m:oMathPara>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:pic>
+            <p:nvPicPr>
+              <p:cNvPr descr="v = s/t" id="3" name="Picture 2"/>
+              <p:cNvPicPr>
+                <a:picLocks noChangeAspect="1" noGrp="1"/>
+              </p:cNvPicPr>
+              <p:nvPr/>
+            </p:nvPicPr>
+            <p:blipFill>
+              <a:blip r:embed="rId2">
+                <a:extLst>
+                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/>
+                  </a:ext>
+                </a:extLst>
+              </a:blip>
+              <a:stretch>
+                <a:fillRect/>
+              </a:stretch>
+            </p:blipFill>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="716839"/>
+                <a:ext cx="10972800" cy="230632"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+            </p:spPr>
+          </p:pic>
+        </mc:Fallback>
+      </mc:AlternateContent>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="4" name="TextBox 3"/>
+              <p:cNvSpPr txBox="1"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1209091"/>
+                <a:ext cx="10972800" cy="80899"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+              <a:noFill/>
+            </p:spPr>
+            <p:txBody>
+              <a:bodyPr anchor="ctr" rtlCol="0" wrap="square">
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:oMathParaPr>
+                      <m:jc m:val="centerGroup"/>
+                    </m:oMathParaPr>
+                    <m:oMath>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">s</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">vt</m:t>
+                      </m:r>
+                    </m:oMath>
+                  </m:oMathPara>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:pic>
+            <p:nvPicPr>
+              <p:cNvPr descr="s = v t" id="4" name="Picture 3"/>
+              <p:cNvPicPr>
+                <a:picLocks noChangeAspect="1" noGrp="1"/>
+              </p:cNvPicPr>
+              <p:nvPr/>
+            </p:nvPicPr>
+            <p:blipFill>
+              <a:blip r:embed="rId4">
+                <a:extLst>
+                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                  </a:ext>
+                </a:extLst>
+              </a:blip>
+              <a:stretch>
+                <a:fillRect/>
+              </a:stretch>
+            </p:blipFill>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1209091"/>
+                <a:ext cx="10972800" cy="80899"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+            </p:spPr>
+          </p:pic>
+        </mc:Fallback>
+      </mc:AlternateContent>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="5" name="TextBox 4"/>
+              <p:cNvSpPr txBox="1"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1540688"/>
+                <a:ext cx="10972800" cy="230632"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+              <a:noFill/>
+            </p:spPr>
+            <p:txBody>
+              <a:bodyPr anchor="ctr" rtlCol="0" wrap="square">
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:oMathParaPr>
+                      <m:jc m:val="centerGroup"/>
+                    </m:oMathParaPr>
+                    <m:oMath>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">t</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">s</m:t>
+                          </m:r>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">v</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </m:oMathPara>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:pic>
+            <p:nvPicPr>
+              <p:cNvPr descr="t = s/v" id="5" name="Picture 4"/>
+              <p:cNvPicPr>
+                <a:picLocks noChangeAspect="1" noGrp="1"/>
+              </p:cNvPicPr>
+              <p:nvPr/>
+            </p:nvPicPr>
+            <p:blipFill>
+              <a:blip r:embed="rId6">
+                <a:extLst>
+                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                  </a:ext>
+                </a:extLst>
+              </a:blip>
+              <a:stretch>
+                <a:fillRect/>
+              </a:stretch>
+            </p:blipFill>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1540688"/>
+                <a:ext cx="10972800" cy="230632"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+            </p:spPr>
+          </p:pic>
+        </mc:Fallback>
+      </mc:AlternateContent>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+  <p:timing>
+    <p:tnLst>
+      <p:par>
+        <p:cTn dur="indefinite" id="1" nodeType="tmRoot" restart="never">
+          <p:childTnLst>
+            <p:seq concurrent="1" nextAc="seek">
+              <p:cTn dur="indefinite" id="2" nodeType="mainSeq">
+                <p:childTnLst>
+                  <p:par>
+                    <p:cTn fill="hold" id="3">
+                      <p:stCondLst>
+                        <p:cond delay="indefinite"/>
+                      </p:stCondLst>
+                      <p:childTnLst>
+                        <p:par>
+                          <p:cTn fill="hold" id="4">
+                            <p:stCondLst>
+                              <p:cond delay="0"/>
+                            </p:stCondLst>
+                            <p:childTnLst>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="5" nodeType="clickEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="0"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="6">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="4"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="visible"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                            </p:childTnLst>
+                          </p:cTn>
+                        </p:par>
+                      </p:childTnLst>
+                    </p:cTn>
+                  </p:par>
+                  <p:par>
+                    <p:cTn fill="hold" id="7">
+                      <p:stCondLst>
+                        <p:cond delay="indefinite"/>
+                      </p:stCondLst>
+                      <p:childTnLst>
+                        <p:par>
+                          <p:cTn fill="hold" id="8">
+                            <p:stCondLst>
+                              <p:cond delay="0"/>
+                            </p:stCondLst>
+                            <p:childTnLst>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="9" nodeType="clickEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="0"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="10">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="2">
+                                            <p:txEl>
+                                              <p:pRg end="1" st="1"/>
+                                            </p:txEl>
+                                          </p:spTgt>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="visible"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="11" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="0"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="12">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="5"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="visible"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                            </p:childTnLst>
+                          </p:cTn>
+                        </p:par>
+                      </p:childTnLst>
+                    </p:cTn>
+                  </p:par>
+                </p:childTnLst>
+              </p:cTn>
+              <p:prevCondLst>
+                <p:cond delay="0" evt="onPrev">
+                  <p:tgtEl>
+                    <p:sldTgt/>
+                  </p:tgtEl>
+                </p:cond>
+              </p:prevCondLst>
+              <p:nextCondLst>
+                <p:cond delay="0" evt="onNext">
+                  <p:tgtEl>
+                    <p:sldTgt/>
+                  </p:tgtEl>
+                </p:cond>
+              </p:nextCondLst>
+            </p:seq>
+          </p:childTnLst>
+        </p:cTn>
+      </p:par>
+    </p:tnLst>
+    <p:bldLst>
+      <p:bldP animBg="1" grpId="0" spid="4"/>
+      <p:bldP build="p" grpId="0" spid="2"/>
+      <p:bldP animBg="1" grpId="0" spid="5"/>
+    </p:bldLst>
+  </p:timing>
+</p:sld>
+== ppt/slides/_rels/slide2.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="../media/image5.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="../media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="../media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="../media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== ppt/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+1021 bytes, sha256 762e0cf573ba543289e7d927b64de6db0d4a18bc143c72dee9ef17803d7d1f8d
+== ppt/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+2089 bytes, sha256 aaf03b2fd70e6a550fe1c82f981f965c834135e0673eb17f8b552917622c6c70
+== ppt/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+845 bytes, sha256 3d7b9ecf2ebc51b0e2aa6a1e8b80ff048c837cbc8507848c00e72e49205e9ba7
+== ppt/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+2003 bytes, sha256 f3f11981fe76de09f1b3f5588481c43756cd568385f7e6f353c47d0dc9f4ce14
+== ppt/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+1012 bytes, sha256 00de8c1c0e46967f03864fc6e16a19828cf997764354c4cd74e4b2522c6cd0a6
+== ppt/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+2089 bytes, sha256 efdb7a7d071c8baf7d737e368b83139c930c71bdad16c00847eb53fdb70243a1
+== ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

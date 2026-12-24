@@ -43,11 +43,12 @@ use super::length;
 use super::paragraph::{ObjectBreak, ObjectMetrics, PicturePlace, PicturePoint, TextLevel};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
-use crate::fonts::{Fonts, MATH_FONT, chosen_family, fonts};
+use crate::fonts::{Fonts, MATH_FONT, Request, chosen_family, fonts};
 use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
+use crate::style::{ComputedStyle, Properties};
 use crate::text::{
     Collected, PictureAlign, PicturePoints, TextImage, TextMath, TextObject, TextSlide,
     collect_text, text,
@@ -230,10 +231,75 @@ impl Display {
     /// that of its last, with its numbers, in a block whose content is
     /// `width` wide and whose text is of `size`, as layout sets it there.
     pub fn reach(&self, width: Abs, size: Abs) -> (Abs, Abs) {
-        let content = display_content(self, width, size, None);
-        let (first, last) = content.baselines;
-        (first, content.size.height - last)
+        display_content(self, width, size, None).reach()
     }
+}
+
+/// What a display takes on a side where another one is next to it, so that
+/// two in a row stand apart as two paragraphs would (SPEC §8.2, D-1981-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct InRow {
+    /// Half its leading, and what it lacks to reach as far from its
+    /// baseline as its text would: dropped at a page break, as leading is.
+    pub lead: Abs,
+    /// The space `space-before` or `space-after` gives it where it is
+    /// `auto`, which collapses as other spaces do.
+    pub space: Abs,
+}
+
+impl InRow {
+    /// The space that `auto` gives a display beside another, in ems: that
+    /// between paragraphs in the base stylesheet.
+    const SPACE: f64 = 0.5;
+
+    /// What stands between two displays, this one below the first and
+    /// `other` above the second, but for spaces with a length.
+    pub fn beside(self, other: Self) -> Self {
+        Self {
+            lead: self.lead + other.lead,
+            space: self.space.max(other.space),
+        }
+    }
+}
+
+/// What a display whose block is styled by `style` takes above and below it
+/// beside another, where it reaches as far above its first baseline and
+/// below its last as `reach` says.
+pub fn in_row(
+    fonts: &Fonts,
+    style: &ComputedStyle,
+    props: &Properties,
+    reach: (Abs, Abs),
+) -> (InRow, InRow) {
+    in_row_with(&mut super::FaceMetrics::new(fonts), style, props, reach)
+}
+
+/// [`in_row`], with the metrics of `faces` read once.
+pub(super) fn in_row_with(
+    faces: &mut super::FaceMetrics<'_>,
+    style: &ComputedStyle,
+    props: &Properties,
+    reach: (Abs, Abs),
+) -> (InRow, InRow) {
+    let request = Request::of(style, props);
+    let select = |family: &EcoString| faces.fonts.select(family, request.variant);
+    let face = request.families.iter().find_map(select);
+    let heights = face
+        .and_then(|face| faces.get(face))
+        .unwrap_or(super::FALLBACK_HEIGHTS);
+    let size = length(style, props, "font-size");
+    let leading = length(style, props, "leading").max(Abs::zero()) / 2.0;
+    let side = |text: f64, reach: Abs, space: &str| InRow {
+        lead: leading + (size * text - reach).max(Abs::zero()),
+        space: match style.value(props, super::builtin(props, space)) {
+            Some(Value::Auto) => size * InRow::SPACE,
+            _ => Abs::zero(),
+        },
+    };
+    (
+        side(heights.ascent, reach.0, "space-before"),
+        side(heights.descent, reach.1, "space-after"),
+    )
 }
 
 /// An equation's number, set.
@@ -1310,6 +1376,13 @@ pub(super) struct DisplayContent {
     pub items: EcoVec<(Point, FragmentItem)>,
     /// The baselines of its first and last lines, from its top.
     pub baselines: (Abs, Abs),
+}
+
+impl DisplayContent {
+    /// How far it reaches above its first baseline and below its last.
+    pub(super) fn reach(&self) -> (Abs, Abs) {
+        (self.baselines.0, self.size.height - self.baselines.1)
+    }
 }
 
 /// How far a display, with the lead beside it `lead` wide, is wider than

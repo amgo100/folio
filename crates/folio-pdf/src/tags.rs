@@ -68,7 +68,7 @@ pub(crate) struct Tagger<'a> {
     /// the current one, so that a box may continue one from the page
     /// before.
     leading: bool,
-    /// The headings, in order.
+    /// The headings, as they are drawn.
     headings: Vec<Heading>,
     /// The sources of headings with content but no text, which cannot
     /// have a title.
@@ -1375,6 +1375,7 @@ impl<'a> Tagger<'a> {
     ) -> Finished {
         let mut tree = TagTree::new().with_lang(lang.map(String::from));
         let ua2 = self.named.is_some();
+        self.order_headings();
         let (destinations, pages) = self.name(page_of);
         let mut taken: Vec<Option<Out<'a>>> = self.nodes.into_iter().map(Some).collect();
         let mut misplaced = Vec::new();
@@ -1429,6 +1430,28 @@ impl<'a> Tagger<'a> {
 }
 
 impl<'a> Tagger<'a> {
+    /// Puts the headings in the order of the tree, which their bookmarks
+    /// follow: a slide's areas, and floats, are drawn in another (SPEC
+    /// §7.5, §11.3).
+    fn order_headings(&mut self) {
+        if self.headings.len() < 2 {
+            return;
+        }
+        let mut order = vec![usize::MAX; self.nodes.len()];
+        let mut next = 0;
+        let mut waiting = vec![Self::TOP];
+        while let Some(node) = waiting.pop() {
+            order[node] = next;
+            next += 1;
+            let kids = self.nodes[node].kids.iter().rev();
+            waiting.extend(kids.filter_map(|kid| match kid {
+                Kid::Node(node) => Some(*node),
+                _ => None,
+            }));
+        }
+        self.headings.sort_by_key(|heading| order[heading.node]);
+    }
+
     /// For PDF/UA-2, gives ids to the elements that destinations and
     /// headings lead to, makes footnotes and their references name each
     /// other, and hands the formulas the content of their tokens. Returns
