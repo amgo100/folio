@@ -318,11 +318,12 @@ test("text typed after the core stopped is asked about, and quitting without it 
 
 test("a window that fails to hand over its edits is asked about", { skip }, async () => {
   const { app, window, exited } = await typed();
-  await answering(app, "Close Without Saving");
+  await answering(app, "Cancel", "Close Without Saving");
   await window.evaluate(() => { window.folioStudio.flush = () => Promise.reject(new Error("refused")); });
   await closeWindow(app);
   const [first] = await questions(app, 1);
   assert.match(first.detail, /typed last may be lost/u);
+  await closeWindow(app);
   assert.ok(await soon(exited));
 });
 
