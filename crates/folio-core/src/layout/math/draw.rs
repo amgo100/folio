@@ -251,6 +251,22 @@ fn set_labels(
         .collect()
 }
 
+/// The drawing that `text` holds, set apart from the build's flow, laid out
+/// (D-2058-1): a drawing of page furniture, with the warnings about it.
+pub(in crate::layout) fn drawn_alone(
+    text: &Text,
+    props: &Properties,
+    fonts: &crate::fonts::Fonts,
+    cache: &Cache,
+) -> Option<(LaidImage, Vec<Diagnostic>)> {
+    let drawing = (text.paragraphs.iter())
+        .flat_map(|p| &p.objects)
+        .find_map(|object| object.drawing.as_ref())?;
+    let mut metrics = FaceMetrics::new(fonts);
+    let labels = set_labels(drawing, text, props, &mut metrics, &Maths::default(), cache);
+    Some(lay_cached(drawing, &labels, cache))
+}
+
 /// A drawing laid out with its labels set, from the world's cache where it
 /// was before.
 fn lay_cached(

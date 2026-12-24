@@ -3672,3 +3672,27 @@ fn the_master_s_footer_reads_its_slide() {
     assert!(all.contains("Worked 1/2"), "{all}");
     assert!(all.contains("Practice 2/2"), "{all}");
 }
+
+/// A drawing in a slide's header is left out of its text box, which the
+/// export report says (D-2058-1).
+#[test]
+fn a_header_s_drawing_is_left_out_and_reported() {
+    let world = world(
+        "page header { content: shape(circle((0, 0), 1)) \" Physics\"; }\n",
+        "#slide[Alpha.]\n",
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("Physics<"), "{slide}");
+    let key = folio::BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let left_out = reports[0].items.iter().filter(|item| {
+        matches!(&item.item, folio::ReportItem::Unsupported { property, element, .. }
+            if property == "drawing" && element == "page header")
+    });
+    assert_eq!(left_out.count(), 1);
+}

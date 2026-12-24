@@ -60,6 +60,13 @@ pub(super) fn apply(
                     .unsupported
                     .push(("piece", format!("page {}", part.part), provenance));
             }
+            // Nor are its drawings (D-2058-1).
+            if part.drawings && !reported.contains(&("drawing", part.part.clone())) {
+                reported.push(("drawing", part.part.clone()));
+                cx.render
+                    .unsupported
+                    .push(("drawing", format!("page {}", part.part), provenance));
+            }
             // A page's number or count among other text is Folio's, as its
             // pages number the slide, not PowerPoint's own.
             if part.numbered && !reported.contains(&("page-number", part.part.clone())) {

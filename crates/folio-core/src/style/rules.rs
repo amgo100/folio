@@ -109,6 +109,20 @@ pub enum DeclValue {
     /// A render template (SPEC §5.3): the declaration, which the template
     /// stage expands per element.
     Template(SyntaxNode),
+    /// The `content` of page furniture that holds graphic primitives
+    /// (D-2058-1): its value, each primitive a call that names its place,
+    /// and the declaration, which the primitives are compiled from.
+    Drawn(Declared, SyntaxNode),
+}
+
+impl DeclValue {
+    /// The value, unless it is a template.
+    pub fn declared(&self) -> Option<&Declared> {
+        match self {
+            Self::Value(value) | Self::Drawn(value, _) => Some(value),
+            Self::Template(_) => None,
+        }
+    }
 }
 
 /// A rule with a `:step(..)` pseudo-class: collected by the style stage and
@@ -2017,10 +2031,7 @@ impl<'a> Compiler<'a> {
             .collect();
         for decl in &rule.declarations {
             let property = self.properties.get(decl.prop);
-            let value = match &decl.value {
-                DeclValue::Value(value) => Some(value),
-                DeclValue::Template(_) => None,
-            };
+            let value = decl.value.declared();
             // A declaration that cannot apply has no effect whether or not
             // a stage reads its property: one warning says so.
             if !self.lint_inapplicable(property, value, &selectors, decl.span) {
@@ -2291,10 +2302,18 @@ impl<'a> Compiler<'a> {
             let value = if property.ty == PropertyType::Template && !is_keyword_value(decl) {
                 DeclValue::Template(decl.to_untyped().clone())
             } else {
+                let mut drawn = false;
                 let value = if property.name.namespace.is_none()
                     && property.name.name.as_str() == "docx-template"
                 {
                     self.docx_template(values, decl)
+                } else if property.name.namespace.is_none()
+                    && property.name.name.as_str() == "content"
+                {
+                    values.content(decl).map(|(value, holds)| {
+                        drawn = holds;
+                        value
+                    })
                 } else {
                     values.declaration(decl)
                 };
@@ -2371,7 +2390,10 @@ impl<'a> Compiler<'a> {
                         },
                     );
                 }
-                DeclValue::Value(value)
+                match drawn {
+                    true => DeclValue::Drawn(value, decl.to_untyped().clone()),
+                    false => DeclValue::Value(value),
+                }
             };
             out.push(Decl { prop, value, span });
         }
@@ -2954,6 +2976,7 @@ impl<'a> Compiler<'a> {
         if steps.len() > 1
             && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page))
             && !is_furniture(&steps)
+            && !is_furniture_graphic(&steps)
             && !super::page_backdrop::is_page_backdrop(&steps)
         {
             let message = "a page is not inside the document or around its elements, \
@@ -3807,6 +3830,34 @@ pub(super) fn is_furniture(steps: &[(Option<ast::Combinator>, Compound)]) -> boo
     }
 }
 
+/// Whether a selector names a graphic primitive drawn in a page's header or
+/// footer, or in an item or a piece of one, or a primitive's label
+/// (D-2058-1): `page header shape.icon`, `page footer end path`,
+/// `page header piece.chip shape`, `page header shape label`.
+pub(super) fn is_furniture_graphic(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+    // The furniture the primitives stand in, then the primitives.
+    let Some(split) = steps.iter().position(|(_, compound)| {
+        matches!(&compound.name, Some(NodeName::Element(name))
+            if name.namespace.is_none() && super::template::is_graphic(name.name.as_str()))
+    }) else {
+        return false;
+    };
+    let (place, graphics) = steps.split_at(split);
+    is_furniture(place)
+        && graphics.iter().all(|(combinator, compound)| {
+            matches!(
+                combinator,
+                Some(ast::Combinator::Descendant | ast::Combinator::Child)
+            ) && match &compound.name {
+                None => true,
+                Some(NodeName::Element(name)) => {
+                    name.namespace.is_none() && super::template::is_graphic(name.name.as_str())
+                }
+                Some(_) => false,
+            }
+        })
+}
+
 /// The parts of a page (SPEC §7.1).
 pub(crate) const FURNITURE: [&str; 2] = ["header", "footer"];
 
@@ -3887,7 +3938,7 @@ pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>>
         }
         for decl in &rule.declarations {
             if decl.prop == content
-                && let DeclValue::Value(value) = &decl.value
+                && let Some(value) = decl.value.declared()
                 && !visit(value, &mut out)
             {
                 return None;

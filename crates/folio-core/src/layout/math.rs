@@ -28,13 +28,13 @@ pub(super) use self::draw::{
     from_bez, lower_drawing, placed_kind, resolve_placed, shown_spans, state_items,
 };
 
-pub(super) use self::draw::label_paragraphs;
 pub use self::draw::resolved;
 pub(crate) use self::draw::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::draw::{
     MAX_BACKDROP_STACK, Refit, backdrop, backdrop_slice, background_grid, clip_below,
     drawing_items, grid_slice, refitted, resolve_backdrop, trim_grid,
 };
+pub(super) use self::draw::{drawn_alone, label_paragraphs};
 
 use super::Cache;
 use super::cache::CachedMath;

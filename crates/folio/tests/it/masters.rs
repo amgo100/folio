@@ -989,3 +989,120 @@ fn a_document_s_own_fields_are_checked() {
     let runs = page_runs(&pages(&world(sheet, "Text.\n")).pages[0]);
     assert_eq!(runs.len(), 1, "{runs:?}");
 }
+
+/// The shapes and strokes drawn in a page's furniture, with their boxes on
+/// the page: those that are no text, below the page's furniture groups.
+fn furniture_marks(page: &Page) -> Vec<Point> {
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<Point>) {
+        for (pos, item) in &fragment.items {
+            let at = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => walk(group, at, out),
+                FragmentItem::Shape { .. } => out.push(at),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (pos, item) in &page.fragment.items {
+        if let FragmentItem::Group(group) = item
+            && group.artifact
+        {
+            walk(group, *pos, &mut out);
+        }
+    }
+    out
+}
+
+/// A header's and a footer's graphic primitives are drawn in their line, on
+/// its baseline, beside the text and in pieces, each by rules that name the
+/// furniture it is in (D-2058-1).
+#[test]
+fn furniture_draws_graphic_primitives() {
+    let style = "page header start { content: shape(circle((0.5, 0.3), 0.3), class: \"mark\") \
+                 path((1, 0), (1, 0.5)) \" Physics\"; }\n\
+                 page header end { content: piece(shape(rect((0, 0), (0.6, 0.6))) \" CODE \" \
+                 field(doc.kind), class: \"chip\"); }\n\
+                 page header shape { stroke: none; }\n\
+                 page header shape.mark { fill: #1f5fa8; }\n\
+                 page header piece.chip { border: 0.5pt solid #000000; padding: 2pt; }\n\
+                 page header piece.chip shape { fill: #c03020; }\n\
+                 shape { fill: #00ff00; }\n\
+                 page footer { content: \"Foot \" arrow((0, 0), (2, 0)); }\n";
+    let world = world(style, "#doc(kind: \"Quiz\")\n\nSome text.\n");
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let dump = format!("{:?}", page.fragment);
+    assert!(!dump.contains("g: 255"), "a rule of the document's shapes");
+    let runs = page_runs(page);
+    let at = |text: &str| {
+        runs.iter()
+            .find(|(_, t)| t.contains(text))
+            .map(|(p, _)| *p)
+            .unwrap_or_else(|| panic!("{text}: {runs:?}"))
+    };
+    let (physics, code) = (at("Physics"), at("CODE"));
+    assert!(runs.iter().any(|(_, t)| t.contains("Quiz")), "{runs:?}");
+    assert!(close(physics.y, code.y), "{runs:?}");
+    // The circle and the line stand before the text, the square in the
+    // piece before its own.
+    let marks = furniture_marks(page);
+    let body = page.master.region(Region::Body);
+    assert!(physics.x > body.origin.x + Abs::pt(5.0), "{physics:?}");
+    let head: Vec<_> = marks.iter().filter(|p| p.y < body.origin.y).collect();
+    assert!(head.iter().any(|p| p.x < physics.x), "{marks:?}");
+    assert!(
+        head.iter().any(|p| p.x > physics.x && p.x < code.x),
+        "{marks:?}"
+    );
+    assert!(marks.iter().any(|p| p.y > body.origin.y), "{marks:?}");
+}
+
+/// What a header cannot draw is said where it is written (D-2058-1).
+#[test]
+fn furniture_s_drawings_are_checked() {
+    for (style, message) in [
+        (
+            "page header { content: shape(square((0, 0), 1)); }\n",
+            "not a geometry function",
+        ),
+        (
+            "page header { content: label((0, 0), counter()); }\n",
+            "text in quotes",
+        ),
+        (
+            "page.blank { content: \"Blank\" path((0, 0), (1, 0)); }\n",
+            "prints text only",
+        ),
+        (
+            "page header { content: furniture-drawing(0); }\n",
+            "is not a value a stylesheet writes",
+        ),
+    ] {
+        let found = faults(&world(style, "Text.\n"));
+        assert!(
+            found.iter().any(|m| m.contains(message)),
+            "{style}: {found:?}"
+        );
+    }
+    // One that a rule hides takes no room, nor does the space after it.
+    let style = "page header { content: shape(circle((0, 0), 1)) \" Text\"; }\n";
+    let shown = pages(&world(style, "Words.\n"));
+    let hidden = pages(&world(
+        &format!("{style}page header shape {{ display: none; }}\n"),
+        "Words.\n",
+    ));
+    let x = |pages: &Pages| {
+        page_runs(&pages.pages[0])
+            .iter()
+            .find(|(_, t)| t.contains("Text"))
+            .expect("the header")
+            .0
+            .x
+    };
+    let body = hidden.pages[0].master.region(Region::Body);
+    assert!(close(x(&hidden), body.origin.x));
+    assert!(x(&shown) > x(&hidden) + Abs::pt(10.0));
+}

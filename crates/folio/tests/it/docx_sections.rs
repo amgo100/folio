@@ -703,3 +703,32 @@ fn a_header_prints_the_document_s_own_fields() {
     assert!(header.contains("Physics A"), "{header}");
     assert!(header.contains("Worksheet"), "{header}");
 }
+
+/// A header's drawings are left out of Word's, and its text kept, the text
+/// of a piece among them, which the export report says (D-2058-1).
+#[test]
+fn a_header_s_drawings_are_left_out_and_reported() {
+    let world = world(
+        "page header start { content: shape(circle((0, 0), 1)) \" Physics\"; }\n\
+         page header end { content: piece(path((0, 0), (1, 1)) \" Quiz\", class: \"chip\"); }\n",
+        BODY,
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("components")),
+        "{messages:?}"
+    );
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert!(header.contains(">Physics<"), "{header}");
+    assert!(header.contains(">Quiz<"), "{header}");
+    let report = report(&world);
+    for element in ["page header start", "page header end"] {
+        assert!(
+            report
+                .iter()
+                .any(|(kind, p, e)| *kind == "omitted" && p == "drawing" && e.contains(element)),
+            "{report:?}"
+        );
+    }
+}

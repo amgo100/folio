@@ -909,6 +909,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         );
         furniture_text(db, key).as_ref()
     };
+    let draw = |drawing: &crate::style::TemplateDrawing| draw_furniture(db, build, drawing);
     let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
         crate::text::text_page_backdrop(
             db,
@@ -935,6 +936,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         master,
         styled,
         furnish: Some(&furnish),
+        draw: Some(&draw),
         backdrop: Some(&backdrop),
         containers: &containers,
         host: host.as_ref(),
@@ -1458,6 +1460,7 @@ pub fn page_backdrop_pieces(
     let furnish = |_: &ComputedStyle, _: Option<&Name>, _: &str| None;
     Furnisher {
         furnish: &furnish,
+        draw: None,
         props,
         fonts: fonts(db, project),
         caches: Caches {
@@ -3039,6 +3042,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         );
         furniture_text(db, key).as_ref()
     };
+    let draw = |drawing: &crate::style::TemplateDrawing| draw_furniture(db, build, drawing);
     let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
         crate::text::text_page_backdrop(
             db,
@@ -3062,6 +3066,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
+        draw: Some(&draw),
         backdrop: Some(&backdrop),
         containers: &Containers::new(host.as_ref(), styled, build.target(db)),
         host: host.as_ref(),
@@ -3112,6 +3117,7 @@ pub fn paginate(
         styled,
         // Test hooks lay out the flow; furniture is drawn by the queries.
         furnish: None,
+        draw: None,
         backdrop: None,
         containers: &Containers::default(),
         host: None,
@@ -3182,6 +3188,8 @@ struct Input<'a> {
     styled: &'a Styled,
     /// The text of the furniture of pages, where they print any.
     furnish: Option<&'a Furnish<'a>>,
+    /// The drawings of furniture laid out, where it prints any (D-2058-1).
+    draw: Option<&'a super::furniture::Draw<'a>>,
     /// The backdrops of the masters, where the pages draw any.
     backdrop: Option<&'a PageBackdropText<'a>>,
     /// The layout containers of the components in use (SPEC §3.3).
@@ -3357,6 +3365,16 @@ fn slide_value(
 /// build's text, whose lines it broke.
 type Notes<'a> = dyn FnMut(&PageOut, &[(usize, &ParagraphLayout)]) + 'a;
 
+/// A drawing of a build's page furniture laid out (D-2058-1).
+fn draw_furniture<'a>(
+    db: &'a dyn Db,
+    build: Build<'a>,
+    drawing: &crate::style::TemplateDrawing,
+) -> Option<&'a LaidImage> {
+    let key = crate::text::FurnitureDrawingKey::new(db, build, Arc::new(drawing.clone()));
+    super::furniture::furniture_drawing(db, key).as_ref()
+}
+
 /// Builds the pages, through the page with index `last` when it is given,
 /// calling `check` before each page, before each block of the flows it
 /// builds and between the paragraphs it breaks, which may unwind, and
@@ -3380,6 +3398,7 @@ fn build_pages(
         master,
         styled,
         furnish,
+        draw,
         containers,
         host,
         call_furniture,
@@ -3419,6 +3438,7 @@ fn build_pages(
     let mut carried: Vec<Mark> = Vec::new();
     let furnisher = furnish.map(|furnish| Furnisher {
         furnish,
+        draw,
         props,
         fonts,
         caches,
