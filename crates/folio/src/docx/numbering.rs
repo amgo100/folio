@@ -750,12 +750,11 @@ fn beside_formula(cx: &Cx<'_>, waiting: &[(Location, bool)], joined: &str) -> Op
     if joined.is_empty() {
         return None;
     }
-    cx.collected.maths.iter().find_map(|math| {
-        math.lead.filter(|&lead| {
-            let text = &cx.collected.paragraphs[lead].paragraph.text;
-            text.starts_with(joined) && holds(block, math.location)
-        })
-    })
+    let beside = cx.formulas.led().iter().find(|(lead, math)| {
+        let text = &cx.collected.paragraphs[*lead].paragraph.text;
+        text.starts_with(joined) && holds(block, math.location)
+    });
+    beside.map(|&(lead, _)| lead)
 }
 
 /// The element's own block among the blocks being written.

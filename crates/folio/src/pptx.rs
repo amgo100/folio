@@ -63,6 +63,7 @@ use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
 
 use crate::dynamic::{self, Drawn, Dynamic};
+use crate::formulas::Formulas;
 
 /// EMU per point.
 const EMU_PER_PT: f64 = 12_700.0;
@@ -224,6 +225,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         build,
         props,
         collected,
+        formulas: Formulas::new(&collected.maths),
         resolution,
         provenance: Vec::new(),
         warned: Default::default(),
@@ -6301,6 +6303,8 @@ struct Cx<'a> {
     build: Build<'a>,
     props: &'a Properties,
     collected: &'a Collected,
+    /// Its formulas by element instance.
+    formulas: Formulas<'a>,
     resolution: &'a Resolution,
     provenance: Vec<(Span, Location)>,
     warned: HashSet<&'static str>,
@@ -8775,11 +8779,8 @@ impl<'a> Cx<'a> {
             self.pending = None;
         }
         // A display formula of the block: a picture of its box.
-        if let Some(math) = self
-            .collected
-            .maths
-            .iter()
-            .find(|m| m.display && m.location == block.location && block.part.is_none())
+        if block.part.is_none()
+            && let Some(math) = self.formulas.display(block.location)
             && self.hiding == 0
         {
             let provenance = self.id(math.span, math.location);
@@ -9533,8 +9534,7 @@ impl<'a> Cx<'a> {
                             TextFlow::Paragraph(_) => false,
                         })
                         || self.holds_more(child)
-                        || (self.collected.maths.iter())
-                            .any(|m| m.display && m.location == child.location))
+                        || self.formulas.display(child.location).is_some())
             }
         })
     }

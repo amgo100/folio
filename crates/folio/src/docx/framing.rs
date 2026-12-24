@@ -179,8 +179,7 @@ fn templated(cx: &Cx<'_>, block: &TextBlock) -> bool {
 }
 
 fn is_display(cx: &Cx<'_>, block: &TextBlock) -> bool {
-    let formula = |m: &folio_core::text::TextMath| m.display && m.location == block.location;
-    block.part.is_none() && cx.collected.maths.iter().any(formula)
+    block.part.is_none() && cx.formulas.display(block.location).is_some()
 }
 
 /// Whether a block is no part of the text around it: a float, a footnote or
@@ -279,9 +278,8 @@ fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
         let format = super::styles::paragraph_format(cx.props, &child.style);
         space = space.max(format.space_before.unwrap_or(0));
         if is_display(cx, child) {
-            let written = (cx.collected.maths.iter())
-                .filter(|m| m.display && m.location == child.location)
-                .all(|m| folio_ooxml::omml::fits(&m.formula));
+            let written = (cx.formulas.displays(child.location))
+                .all(|(_, m)| folio_ooxml::omml::fits(&m.formula));
             // The row of an item says what it leaves itself.
             return match super::grid::gridded(cx) || !written || is_item(cx, child) {
                 true => 0,
@@ -296,14 +294,12 @@ fn above_formula(cx: &Cx<'_>, block: &TextBlock) -> u32 {
 /// Whether `block` is a display formula that is a list's item, which Word
 /// shows in a row of a table ([`super::tables::formula_item`]).
 fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
-    let item = |m: &folio_core::text::TextMath| {
-        let marked = |lead: usize| {
-            let text = &cx.collected.paragraphs[lead].paragraph.text;
-            cx.marker_width(lead, text.len()).is_some()
-        };
-        m.display && m.location == block.location && m.lead.is_some_and(marked)
+    let marked = |lead: usize| {
+        let text = &cx.collected.paragraphs[lead].paragraph.text;
+        cx.marker_width(lead, text.len()).is_some()
     };
-    block.part.is_none() && cx.collected.maths.iter().any(item)
+    block.part.is_none()
+        && (cx.formulas.displays(block.location)).any(|(_, math)| math.lead.is_some_and(marked))
 }
 
 /// The border and padding at the top of `block`, or at its `last` at the

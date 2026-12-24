@@ -276,14 +276,20 @@ impl Properties {
             .map(|i| self.by_name[i].1)
     }
 
-    /// A built-in property by its name. Panics if there is none: for
-    /// names the code knows.
+    /// A built-in property by its name, through the table every registry
+    /// shares ([`super::builtin::builtin`]): the Office writers ask for
+    /// properties by name for every block and paragraph, as layout does.
+    /// Panics if there is none: for names the code knows.
     pub fn builtin(&self, name: &str) -> PropId {
+        super::builtin::builtin(self, name)
+    }
+
+    /// The built-in property of a name, searched for in this registry.
+    /// Panics if there is none.
+    pub(super) fn search_builtin(&self, name: &str) -> PropId {
         // Unqualified names sort first (`None` before `Some`), by their
         // text, so this finds the property without making a `Name` of
-        // `name`: layout asks for built-in properties by name for every
-        // block and paragraph it lays out, and the check that a `Name` is
-        // an identifier cost a quarter of a typing edit's work (#409).
+        // `name`, whose check that it is an identifier costs more (#409).
         self.by_name
             .binary_search_by(|(n, _)| match n.namespace {
                 Some(_) => std::cmp::Ordering::Greater,

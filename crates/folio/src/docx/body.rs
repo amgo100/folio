@@ -667,11 +667,7 @@ impl<'a> Cx<'a> {
         // A picture of the element shows it already.
         if own
             && exported != Some(super::templates::Exported::Picture)
-            && let Some(math) = self
-                .collected
-                .maths
-                .iter()
-                .find(|m| m.display && m.location == block.location)
+            && let Some(math) = self.formulas.display(block.location)
             && !super::tables::formula_item(self, math, block)
         {
             super::numbering::unmarked(self, math);
@@ -2516,7 +2512,7 @@ impl<'a> Cx<'a> {
         block: &TextBlock,
         split: bool,
     ) -> Option<styles::Reach> {
-        let at = (self.collected.maths.iter()).position(|m| std::ptr::eq(m, math))?;
+        let (at, _) = (self.formulas.at(math.location)).find(|(_, m)| std::ptr::eq(*m, math))?;
         // The width of its block's content, in which its numbers stand.
         let inset = |b: &TextBlock| {
             let inset = block_box(self.props, b).inset();

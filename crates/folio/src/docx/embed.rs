@@ -444,6 +444,14 @@ impl<'a> Gathered<'a> {
                     |c, _| chars.push(c),
                 );
             }
+            // Each ASCII character once, as nearly all of a text's repeat.
+            let mut met = 0u128;
+            chars.retain(|c| {
+                let bit = 1u128.checked_shl(u32::from(*c)).unwrap_or(0);
+                let new = bit == 0 || met & bit == 0;
+                met |= bit;
+                new
+            });
             match family.faces.iter_mut().find(|(f, ..)| *f == face) {
                 Some((_, set, _)) => set.extend(chars),
                 None => family.faces.push((

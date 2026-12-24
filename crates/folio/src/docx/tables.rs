@@ -1026,9 +1026,8 @@ fn cell_room(
             true => width,
             false => width - boxed.padding.left - boxed.padding.right,
         };
-        let shown = |m: &folio_core::text::TextMath| m.display && m.location == block.location;
         if block.part.is_none()
-            && let Some(index) = cx.collected.maths.iter().position(shown)
+            && let Some((index, _)) = cx.formulas.displays(block.location).next()
         {
             // Word centres it in the cell, beside its number.
             let display = lines.maths.display(index)?;
