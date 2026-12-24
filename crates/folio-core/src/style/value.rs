@@ -1318,8 +1318,8 @@ impl Tokens {
     }
 
     /// The namespace of the component whose stylesheet, or templates, are
-    /// at `file` ([`ComponentHost::sheet_component`]
-    /// (crate::component::ComponentHost::sheet_component)).
+    /// at `file`
+    /// ([`sheet_component`](crate::component::ComponentHost::sheet_component)).
     fn component_of(&self, cx: &Values<'_>, file: &ProjectPath) -> Option<Name> {
         if let Some(found) = self.components.borrow().get(file) {
             return found.clone();

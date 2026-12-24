@@ -391,6 +391,16 @@ fn the_master_editor_leaves_a_packages_masters_alone() {
         format!("{masters:?}").contains("package: Some(\"@school/theme\")"),
         "{masters:#?}"
     );
+    // One that only a variant defines again is still the others'.
+    let overlay = [
+        ("main.fol", SLIDES),
+        (
+            "over.fsty",
+            "slide-master \"Theme\" { background: white; }\n",
+        ),
+    ];
+    let over = world("\"main.fsty\"", "\"over.fsty\"", &overlay);
+    assert_eq!(style_edit::masters(&over).slides[0].rules.len(), 2);
     let refused =
         style_edit::set_master_property(&w, None, &slide, "background", Some("white")).unwrap_err();
     assert!(

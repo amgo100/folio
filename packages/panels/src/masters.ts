@@ -20,8 +20,8 @@ export interface MasterEntry {
   /** Its rules, those of packages first ({@link SheetRule.package}). */
   rules: SheetRule[];
   /**
-   * Whether it cannot be changed: a slide master or layout that only a
-   * package defines. A page master is not, as the project's rules for it
+   * Whether it cannot be changed: a slide master or layout that a package
+   * defines and the project's own sheets do not. A page master is not, as the project's rules for it
    * come after a package's.
    */
   readOnly: boolean;
@@ -79,7 +79,7 @@ export class MasterEditor extends Model {
   entries(): MasterEntry[] {
     const found: Omit<MasterEntry, "readOnly">[] = [];
     this.collect(found);
-    return found.map((e) => ({ ...e, readOnly: e.target.kind !== "page" && e.rules.length > 0 && e.rules.every((r) => !!r.package) }));
+    return found.map((e) => ({ ...e, readOnly: e.target.kind !== "page" && e.rules.some((r) => !!r.package) }));
   }
 
   private collect(out: Omit<MasterEntry, "readOnly">[]): void {

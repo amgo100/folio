@@ -1715,8 +1715,16 @@ pub fn masters(world: &World) -> Masters {
             RuleKind::Placeholder { master } => (&RuleKind::SlideMaster, master),
             kind => (kind, &rule.selector),
         };
-        own.iter()
-            .any(|r| r.scopes.is_empty() && r.kind == *kind && r.selector == *name)
+        // In the project's own sheets, as [`set_master_property`] looks: one
+        // that only a variant's overlay defines leaves the package's to the
+        // other variants.
+        own.iter().any(|r| {
+            r.scopes.is_empty()
+                && r.kind == *kind
+                && r.selector == *name
+                && own_styles(world.manifest(), &world.manifest().project.styles)
+                    .any(|s| s.as_str() == r.path)
+        })
     };
     let mut sheets: Vec<Vec<SheetRule>> = package_sheets(world)
         .iter()

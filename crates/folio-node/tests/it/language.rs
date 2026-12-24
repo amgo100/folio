@@ -103,3 +103,29 @@ fn the_insert_menu_and_a_check() {
         "{diagnostics}"
     );
 }
+
+/// A declaration of a bundled package's sheet is shown as written, with no
+/// place to open: its file is the compiler's (D-1588-4).
+#[test]
+fn a_bundled_packages_declarations_have_no_place() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.1.0-alpha.3\"\nlang = \"en\"\n\n[components]\nexam = {}\n";
+    let mut host = Host::new(manifest, None).unwrap();
+    host.set_source("main.fol", "#question[Text]\n").unwrap();
+    let styles = host
+        .styles("pdf", None, "main.fol", 2, None)
+        .unwrap()
+        .unwrap();
+    let declared: Vec<_> = styles["properties"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| &p["declaration"])
+        .filter(|d| d["origin"] == "component")
+        .collect();
+    assert!(!declared.is_empty());
+    for declaration in declared {
+        assert!(declaration["path"].is_null(), "{declaration:#}");
+        assert!(declaration["text"].is_string(), "{declaration:#}");
+    }
+}
