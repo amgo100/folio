@@ -709,6 +709,15 @@ fn marked(
     match plan(cx, block, kind, &joined, look, provenance) {
         Some(reference) => {
             format.numbering = Some(reference);
+            // Word's label is written in the look of its paragraph (#2050).
+            let set = marks.map_or(paragraph, |lead| &cx.collected.paragraphs[lead]);
+            if marker_styled(cx.props, set, block) {
+                cx.omitted.push(folio_ooxml::docx::Omitted {
+                    property: "marker".into(),
+                    element: block.element.to_string(),
+                    at: Some(provenance),
+                });
+            }
             // A component's item hangs its number in its level's indent; a
             // list's stands where layout sets it, with its lines after the
             // first below it (SPEC §4.5).
@@ -732,6 +741,33 @@ fn marked(
             Start::default()
         }
     }
+}
+
+/// Whether the marker that starts `paragraph` is set in another look than
+/// the text of its element, `block`: a rule for its part `marker` gives it
+/// one (SPEC §4.5, D-2050-1), which an Office label does not take.
+pub(crate) fn marker_styled(
+    props: &Properties,
+    paragraph: &CollectedParagraph,
+    block: &TextBlock,
+) -> bool {
+    const LOOK: [&str; 9] = [
+        "font",
+        "font-size",
+        "font-weight",
+        "font-style",
+        "color",
+        "tracking",
+        "features",
+        "text-transform",
+        "baseline-shift",
+    ];
+    paragraph.segments.first().is_some_and(|segment| {
+        LOOK.iter().any(|name| {
+            let property = props.builtin(name);
+            segment.style.value(props, property) != block.style.value(props, property)
+        })
+    })
 }
 
 /// The paragraph of the markers `waiting`, whose text is `joined`, where

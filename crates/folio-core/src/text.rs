@@ -1065,6 +1065,29 @@ struct Collector<'a> {
     run_ins: Vec<(Element, StyledNode)>,
 }
 
+/// The block of a trailer set below its element's content
+/// (`trailer-position: below`, SPEC §5.1).
+fn trailer_below(trailer: &Expansion) -> Option<&TemplateBlock> {
+    match trailer.body.as_deref() {
+        Some([TemplatePiece::Block(block)]) if block.kind == BlockKind::Trailer => Some(block),
+        _ => None,
+    }
+}
+
+/// What a trailer shows of its pieces: text and numbers, with the blocks
+/// that hold them. Content, slots and images are not set in a trailer.
+fn trailer_shown(pieces: &[TemplatePiece]) -> EcoVec<TemplatePiece> {
+    let shown = pieces.iter().filter_map(|piece| match piece {
+        TemplatePiece::Text { .. } | TemplatePiece::Counter { .. } => Some(piece.clone()),
+        TemplatePiece::Block(block) => Some(TemplatePiece::Block(TemplateBlock {
+            children: trailer_shown(&block.children),
+            ..block.clone()
+        })),
+        _ => None,
+    });
+    shown.collect()
+}
+
 /// An element anchored in a paragraph whose content is blocks, and for a
 /// footnote, its index in [`Text::notes`].
 type Anchored<'a> = (&'a Element, &'a StyledNode, Option<usize>);
@@ -1072,7 +1095,10 @@ type Anchored<'a> = (&'a Element, &'a StyledNode, Option<usize>);
 /// A marker waiting for the paragraph it starts.
 struct Pending {
     text: EcoString,
+    /// The style of the element or part it starts, which places it.
     style: ComputedStyle,
+    /// The style its text is set in ([`StyledNode::marker_style`]).
+    look: ComputedStyle,
     span: Span,
     /// The instance of the element whose marker it is.
     location: Location,
@@ -1364,12 +1390,21 @@ impl Collector<'_> {
             self.markers.push(Pending {
                 text: marker.text.clone(),
                 style: node.style.clone(),
+                look: node.marker_style().clone(),
                 span: element.span,
                 location: element.location,
             });
         }
         self.element_content(element, node);
-        self.trailer_unplaced(element, node);
+        // The block of a table or a display holds nothing beside it, so a
+        // trailer below one follows its block.
+        let table = (self.blocks.last())
+            .is_some_and(|block| matches!(block.table, Some(TableRole::Grid { .. })));
+        let after = (table || is_builtin(&element.name, "math"))
+            && (node.trailer.as_deref()).is_some_and(|trailer| trailer_below(trailer).is_some());
+        if !after {
+            self.trailer_unplaced(element, node);
+        }
         if self.markers.len() > markers {
             // No paragraph or display of the element took its marker.
             self.report_once(
@@ -1385,6 +1420,9 @@ impl Collector<'_> {
         self.markers.truncate(markers);
         self.owner = owner;
         self.close();
+        if after {
+            self.trailer_unplaced(element, node);
+        }
         if let Some(space) = space {
             self.space(space, element);
         }
@@ -1579,6 +1617,7 @@ impl Collector<'_> {
                         self.markers.push(Pending {
                             text: marker.text.clone(),
                             style: node.style.clone(),
+                            look: node.marker_style().clone(),
                             span: element.span,
                             location: element.location,
                         });
@@ -2266,6 +2305,7 @@ impl Collector<'_> {
                     self.markers.push(Pending {
                         text: marker.text.clone(),
                         style: part_node.style.clone(),
+                        look: part_node.marker_style().clone(),
                         span: element.span,
                         location: element.location,
                     });
@@ -2298,7 +2338,9 @@ impl Collector<'_> {
             self.content(content, style, element, kids);
             return;
         };
-        if self.trailers_set.contains(&element.location) {
+        // One below the content is set once the element's block holds all
+        // the rest ([`Self::trailer_unplaced`]).
+        if self.trailers_set.contains(&element.location) || trailer_below(&trailer).is_some() {
             self.content(content, style, element, kids);
             return;
         }
@@ -2376,9 +2418,10 @@ impl Collector<'_> {
         self.set_trailer(host, element, node, &trailer);
     }
 
-    /// Sets the trailer of an element that no body placed: a bodiless
-    /// element's, or one whose template places no body, in a paragraph of
-    /// its own at the end of its block.
+    /// Sets the trailer of an element that no body placed, at the end of
+    /// its block: one below its content (`trailer-position: below`,
+    /// D-2054-1), as a block; and a bodiless element's, or that of one whose
+    /// template places no body, in a paragraph of its own.
     fn trailer_unplaced(&mut self, element: &Element, node: &StyledNode) {
         let Some(trailer) = node.trailer.clone() else {
             return;
@@ -2387,7 +2430,30 @@ impl Collector<'_> {
             return;
         }
         self.trailers_set.push(element.location);
+        if let Some(block) = trailer_below(&trailer) {
+            let block = TemplateBlock {
+                children: trailer_shown(&block.children),
+                ..block.clone()
+            };
+            if self.shows_text(element, &block.children) {
+                // A marker no text took starts the content, not its end.
+                let markers = std::mem::take(&mut self.markers);
+                self.template_block(element, node, &block);
+                self.markers = markers;
+            }
+            return;
+        }
         self.set_trailer(None, element, node, &trailer);
+    }
+
+    /// Whether pieces of a trailer of `element` show text.
+    fn shows_text(&self, element: &Element, pieces: &[TemplatePiece]) -> bool {
+        pieces.iter().any(|piece| match piece {
+            TemplatePiece::Text { text, .. } => !text.trim().is_empty(),
+            TemplatePiece::Counter { .. } => self.counter_text(element).is_some(),
+            TemplatePiece::Block(block) => self.shows_text(element, &block.children),
+            _ => false,
+        })
     }
 
     /// Sets an expanded trailer at the end of paragraph `host`, after a gap
@@ -2796,7 +2862,8 @@ impl Collector<'_> {
             && let Some(marker) = self.resolution.marker(element.location)
             && marker.part.is_none()
         {
-            out.push_part(&marker.text, style, element.span, TextSource::WHOLE, false);
+            let look = node.marker_style();
+            out.push_part(&marker.text, look, element.span, TextSource::WHOLE, false);
         }
         let mut shown = false;
         if let Some(expansion) = &node.template {
@@ -2883,8 +2950,12 @@ impl Collector<'_> {
         let restyled;
         let node = match node.note_style() {
             Some(note) => {
+                // The note's own marker, last, stands for the anchor's.
+                let mut children = node.children.clone();
+                children.extend(note.children.iter().cloned());
                 restyled = StyledNode {
                     style: note.style.clone(),
+                    children,
                     ..node.clone()
                 };
                 &restyled
@@ -3139,7 +3210,7 @@ impl Collector<'_> {
                 ));
                 let start = out.text.len();
                 match marker {
-                    Some(text) => out.marker(text, style, element.span),
+                    Some(text) => out.marker(text, node.marker_style(), element.span),
                     None => out.anchor(style, element, node.location),
                 }
                 out.anchors.push(TextAnchor {
@@ -4044,7 +4115,7 @@ impl Collector<'_> {
         for marker in self.markers.drain(..) {
             builder.push_part(
                 &marker.text,
-                &marker.style,
+                &marker.look,
                 marker.span,
                 TextSource::WHOLE,
                 false,

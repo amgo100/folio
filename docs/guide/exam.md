@@ -149,6 +149,25 @@ render question {
   in any words there. `term()` is *Question*, `counter()` its number and
   `field(total)` its marks.
 
+If a question needs no template of its own, you can keep it as plain text
+with its number in a gutter, and set the total below it as its trailer:
+
+```fsty
+question {
+  template: none;
+  marker-position: hanging 10mm;
+  trailer: "(Total for Question " counter() " = " field(total) " marks)" if field(total);
+  trailer-position: below;
+}
+question > marker { font-size: 12pt; font-weight: bold; }
+question > trailer { align: end; font-weight: bold; space-before: 6pt; }
+```
+
+- `trailer-position: below` sets the trailer on a line of its own after
+  everything the question holds, and keeps it on the page of the last line.
+- `question > marker` styles the question's number, and
+  `question > trailer` the total.
+
 ## The paper's total
 
 `#exam.total-marks()` prints the marks of the whole paper. Each mark is

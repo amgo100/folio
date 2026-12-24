@@ -1,0 +1,237 @@
+//! Trailers below their element's content (`trailer-position: below`, SPEC
+//! §5.1, D-2054-1, #2054): a paragraph of its own after all the element
+//! holds, styled by the part `trailer`, never alone on a page.
+
+use folio::{BuildKey, Fragment, FragmentItem, GlyphRun, Pages, ReportItem, Target, World};
+use folio_component::Point;
+
+const MANIFEST: &str = r#"
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en"
+styles = ["styles/main.fsty"]
+
+[components]
+exam = {}
+multicol = {}
+"#;
+
+const PAGE: &str = "page { page-size: (300pt, 200pt); margin-inner: 40pt; margin-outer: 40pt; \
+    margin-top: 20pt; margin-bottom: 20pt; }\n\
+    doc { font: \"Source Serif 4\"; font-size: 10pt; }\n";
+
+/// A question that hangs its number and sets its total below its parts.
+const QUESTION: &str = "exam.question { template: none; numbering: \"1\"; \
+    marker-position: hanging 24pt; \
+    trailer: \"(Total for Question \" counter() \" = \" field(total) \" marks)\"; \
+    trailer-position: below; }\n\
+    exam.part { template: none; trailer: none; }\n\
+    exam.question > trailer { space-before: 6pt; align: end; font-weight: bold; }\n";
+
+fn world(main: &str, sheet: &str) -> World {
+    let mut world = World::builder()
+        .bundled_packages(folio::bundled::PACKAGES.iter().copied())
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))
+        .unwrap();
+    world
+}
+
+fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(GlyphRun, Point)>) {
+    for (pos, item) in &fragment.items {
+        let origin = at + *pos;
+        match item {
+            FragmentItem::Group(group) => walk(group, origin, out),
+            FragmentItem::Text(run) => out.push((run.clone(), origin)),
+            _ => {}
+        }
+    }
+}
+
+/// The lines of each page: the texts of the runs on one baseline, joined,
+/// with where the first starts.
+fn lines(world: &World) -> Vec<Vec<(String, f64, f64)>> {
+    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
+    let pages: Pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let on = |page: &folio::Page| {
+        let mut runs = Vec::new();
+        walk(&page.fragment, Point::zero(), &mut runs);
+        let mut lines: Vec<(String, f64, f64)> = Vec::new();
+        for (run, at) in runs {
+            let (x, y) = (at.x.to_pt(), at.y.to_pt());
+            match lines.last_mut() {
+                Some(last) if (last.2 - y).abs() < 0.01 => last.0.push_str(&run.text),
+                _ => lines.push((run.text.to_string(), x, y)),
+            }
+        }
+        lines
+    };
+    pages.pages.iter().map(on).collect()
+}
+
+fn texts(world: &World) -> Vec<Vec<String>> {
+    let pages = lines(world).into_iter();
+    pages
+        .map(|page| {
+            page.into_iter()
+                .map(|(text, ..)| text.replace('\u{a0}', " "))
+                .collect()
+        })
+        .collect()
+}
+
+const TOTAL: &str = "(Total for Question 1 = 3 marks)";
+
+#[test]
+fn a_question_with_a_hanging_number_ends_with_its_total() {
+    let main = "#exam.question[\nA ball falls.\n\n#exam.part(marks: 1)[Find its speed.]\n\n\
+                #exam.part(marks: 2)[Find its height.]\n]\n\nAfter.\n";
+    let w = world(main, QUESTION);
+    let pages = texts(&w);
+    assert_eq!(pages.len(), 1);
+    assert_eq!(
+        pages[0],
+        [
+            "1 A ball falls.",
+            "(a) Find its speed.",
+            "(b) Find its height.",
+            TOTAL,
+            "After."
+        ]
+    );
+    let lines = &lines(&w)[0];
+    assert_eq!(lines[0].1, 40.0);
+    // Flush with the end of the question.
+    assert!(lines[3].1 > 90.0, "{lines:?}");
+}
+
+#[test]
+fn a_total_keeps_with_the_last_line_before_it() {
+    for before in 4..12 {
+        let mut main = "Line.\n\n".repeat(before);
+        main.push_str("#exam.question[\nA ball falls.\n\n#exam.part(marks: 3)[Find it.]\n]\n");
+        let pages = texts(&world(&main, QUESTION));
+        for page in &pages {
+            assert_ne!(
+                page.first().map(String::as_str),
+                Some(TOTAL),
+                "{before}: {pages:?}"
+            );
+        }
+        assert_eq!(pages.concat().last().unwrap(), TOTAL);
+    }
+}
+
+#[test]
+fn a_total_keeps_with_a_table_and_with_columns() {
+    for body in [
+        "#grid[\n| One | Two |\n]",
+        "#section(class: \"two\")[One.\n\nTwo.]",
+        "$ x = 1 $",
+        "```\ncode\n```",
+    ] {
+        for before in 3..12 {
+            let mut main = "Line.\n\n".repeat(before);
+            main.push_str(&format!("#exam.question[\nA ball.\n\n{body}\n]\n"));
+            let sheet = format!(
+                "{}\n.two {{ columns: 2; }}\n",
+                QUESTION.replace("field(total) \" marks", "\"3 marks")
+            );
+            let pages = texts(&world(&main, &sheet));
+            for page in &pages {
+                assert_ne!(
+                    page.first().map(String::as_str),
+                    Some(TOTAL),
+                    "{before}: {pages:?}"
+                );
+            }
+            assert_eq!(pages.concat().last().unwrap(), TOTAL, "{body}");
+        }
+    }
+}
+
+#[test]
+fn a_trailer_that_holds_nothing_or_is_hidden_is_no_line() {
+    let main = "= Forces\n\nText.\n";
+    let below = "heading { trailer-position: below; trailer:";
+    let plain = lines(&world(main, ""));
+    let empty = lines(&world(
+        main,
+        &format!("{below} \"x\" if field(level) == 2; }}"),
+    ));
+    assert_eq!(plain, empty);
+    let hidden = lines(&world(
+        main,
+        &format!("{below} \"x\"; }}\nheading > trailer {{ display: none; }}"),
+    ));
+    assert_eq!(plain, hidden);
+    let shown = texts(&world(main, &format!("{below} \"x\"; }}")));
+    assert_eq!(shown[0], ["Forces", "x", "Text."]);
+}
+
+#[test]
+fn every_block_takes_a_trailer_below_it() {
+    let sheet = "list, math, raw, grid, figure { trailer: \"END\"; trailer-position: below; }";
+    for (main, last) in [
+        ("- One\n- Two\n", "Two"),
+        ("$ x = 1 $\n", "1"),
+        ("```\ncode\n```\n", "code"),
+        ("#grid[\n| One | Two |\n]\n", "Two"),
+        ("#figure[Body][Caption]\n", "Caption"),
+    ] {
+        let pages = texts(&world(main, sheet));
+        let page = &pages[0];
+        assert_eq!(page.last().map(String::as_str), Some("END"), "{page:?}");
+        assert!(page[page.len() - 2].ends_with(last), "{page:?}");
+    }
+}
+
+#[test]
+fn the_part_trailer_styles_a_trailer_in_a_line_too() {
+    let main = "#exam.question[\n#exam.part(marks: 1)[Find its speed.]\n]\n";
+    let sizes = |sheet: &str| {
+        let w = world(main, sheet);
+        lines(&w);
+        let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+        let mut runs = Vec::new();
+        walk(&pages.pages[0].fragment, Point::zero(), &mut runs);
+        let marks = runs.iter().find(|(r, _)| r.text.contains("[1]")).unwrap();
+        marks.0.size.to_pt()
+    };
+    assert_eq!(sizes(""), 10.0);
+    assert_eq!(sizes("exam.part > trailer { font-size: 7pt; }"), 7.0);
+}
+
+/// Word has the total as a paragraph. A question's own PowerPoint slide has
+/// none yet, and the export report says so.
+#[test]
+fn an_exams_slide_reports_the_trailer_it_leaves_out() {
+    let main = "#exam.question[\n#exam.part(marks: 3)[Find its speed.]\n]\n";
+    let w = world(main, QUESTION);
+    let left_out = |target| {
+        let key = BuildKey {
+            variant: None,
+            version: None,
+            target,
+        };
+        let reports = folio::export_report(&w, [key]).unwrap();
+        let items = reports.iter().flat_map(|report| &report.items);
+        items
+            .filter(|item| {
+                matches!(&item.item, ReportItem::Unsupported { property, .. } if property == "trailer")
+            })
+            .count()
+    };
+    assert_eq!(left_out(Target::Pptx), 1);
+    assert_eq!(left_out(Target::Docx), 0);
+}

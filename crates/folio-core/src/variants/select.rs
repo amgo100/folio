@@ -58,8 +58,9 @@ use crate::locate::StyledChildren;
 use crate::model::collected::{POINT, is_collected, row};
 use crate::project::Manifest;
 use crate::style::{
-    ComputedStyle, Expansion, HEADER_PART, MINOR_TICK_PART, NOTE_PART, NodeName, Placement, PropId,
-    Properties, StyledNode, TICK_PART, TemplateBlock, VECTOR_PART, placements, spaces_in,
+    ComputedStyle, Expansion, HEADER_PART, MARKER_PART, MINOR_TICK_PART, NOTE_PART, NodeName,
+    Placement, PropId, Properties, StyledNode, TICK_PART, TemplateBlock, VECTOR_PART, placements,
+    spaces_in,
 };
 use crate::variants::condition;
 
@@ -2117,7 +2118,7 @@ fn replaced(element: &Element, body: Content) -> Element {
 /// The styled node of an element or part whose content a placeholder
 /// replaced: its own style, and none of the nodes of the content it held.
 /// The parts that hold the style of a formula's vectors, of a footnote's
-/// note and of an axis's ticks stay, as they are not content. Its render
+/// note, of a marker and of an axis's ticks stay, as they are not content. Its render
 /// template and trailer go too: they show nothing of a space or a
 /// placeholder, and only the content measured for a space keeps them.
 fn placeholder_node(node: &StyledNode) -> StyledNode {
@@ -2126,7 +2127,7 @@ fn placeholder_node(node: &StyledNode) -> StyledNode {
         .iter()
         .filter(|child| {
             matches!(&child.name, NodeName::Part(name)
-                if [NOTE_PART, VECTOR_PART, TICK_PART, MINOR_TICK_PART].contains(&name.as_str()))
+                if [NOTE_PART, VECTOR_PART, MARKER_PART, TICK_PART, MINOR_TICK_PART].contains(&name.as_str()))
         })
         .cloned()
         .collect();

@@ -104,8 +104,8 @@ use crate::model::collected;
 use crate::model::listed::{self, LIST_VALUE};
 use crate::model::{document, schema};
 use crate::style::{
-    Child, ComputedStyle, Languages, PropId, Properties, Styled, StyledNode, TextPlace,
-    content_elements, languages, styled_children,
+    Child, ComputedStyle, Languages, NodeName, PropId, Properties, Styled, StyledNode, TextPlace,
+    content_elements, displays_none, languages, styled_children,
 };
 use crate::variants::collect::{Link, Numbered};
 use crate::variants::select::{Measure, Space, WithheldTitle};
@@ -1128,7 +1128,7 @@ fn page_reset_span(db: &dyn Db, build: Build<'_>) -> Span {
     let reset = cascade.properties.builtin("counter-reset");
     let page = crate::style::NodeView {
         subject: crate::style::Subject {
-            name: crate::style::NodeName::Page,
+            name: NodeName::Page,
             classes: EcoVec::new(),
             label: None,
             fields: EcoVec::new(),
@@ -2754,6 +2754,20 @@ impl Walk<'_> {
         if figure && !matches!(element.field("caption"), Some(Value::Content(_))) {
             return;
         }
+        // A marker its part leaves out (D-2050-1).
+        let owner = match &part {
+            None => Some(node),
+            Some(part) => node
+                .children
+                .iter()
+                .find(|child| matches!(&child.name, NodeName::Part(name) if name == part)),
+        };
+        if owner.is_some_and(|owner| {
+            let marker = owner.marker_style();
+            *marker != owner.style && displays_none(marker, self.props)
+        }) {
+            return;
+        }
         self.out.markers.push(Marker {
             location: element.location,
             text,
@@ -3284,9 +3298,10 @@ pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool 
         _ => false,
     };
     // Its parts, and theirs: a part is the element's however deep.
-    own || node.children.iter().any(|child| {
-        matches!(child.name, crate::style::NodeName::Part(_)) && replaces(child, props, display)
-    })
+    own || node
+        .children
+        .iter()
+        .any(|child| matches!(child.name, NodeName::Part(_)) && replaces(child, props, display))
 }
 
 /// The text of a reference's supplement (SPEC §4.5), as an outline's

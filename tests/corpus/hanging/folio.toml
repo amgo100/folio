@@ -8,8 +8,9 @@ styles = ["styles/hanging.fsty"]
 # Hanging markers (SPEC §4.5, #1332): numbers and bullets hung in a
 # gutter at the start of their element's box, its text and wrapped lines
 # after it; nested lists, a marker beside a display, a marker wider than
-# its gutter, a numbered heading and a project element numbered as
-# worked steps. In Word, list levels with a hanging indent and a tab
+# its gutter, a numbered heading, a project element numbered as worked
+# steps, and exercises whose number has a look of its own (#2050) and
+# whose total stands below them (#2054). In Word, list levels with a hanging indent and a tab
 # after the label (D-1332-4).
 [variants.notes]
 targets = ["pdf", "docx"]

@@ -378,6 +378,12 @@ impl Cascade {
         out
     }
 
+    /// Whether a rule styles the part `name`.
+    pub(super) fn names_part(&self, name: &str) -> bool {
+        let part = Name::new(name).map(|name| IndexKey::Name(NodeName::Part(name)));
+        part.is_some_and(|key| self.index.contains_key(&key))
+    }
+
     /// The token table, for rules compiled later: scoped rules in content.
     pub(super) fn tokens(&self) -> Tokens {
         Tokens::new(self.tokens.iter().cloned())
@@ -1513,10 +1519,12 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
     // A page's backdrop (SPEC §7.1).
     out.extend(Name::new(super::BACKDROP_PART));
-    // An axis's ticks (SPEC §9.1), and what stands for a missing image
-    // (§7.2).
+    // An axis's ticks (SPEC §9.1), what stands for a missing image (§7.2),
+    // an element's marker (§4.5) and its trailer (§5.1).
     out.extend(
         [
+            super::MARKER_PART,
+            super::TRAILER_PART,
             super::TICK_PART,
             super::MINOR_TICK_PART,
             super::PLACEHOLDER_PART,
@@ -2172,6 +2180,17 @@ impl<'a> Compiler<'a> {
         {
             return Some(Inapplicable::Furniture);
         }
+        // A marker is text at the start of its element's first line (SPEC
+        // §4.5), unless an element has a part of its own so named.
+        if matches!(&subject.name, Some(NodeName::Part(name)) if name.as_str() == super::MARKER_PART)
+            && matches!(
+                applies,
+                Applies::Blocks | Applies::Width | Applies::ImageFit | Applies::Boxes
+            )
+            && !self.has_field(super::MARKER_PART)
+        {
+            return Some(Inapplicable::Marker);
+        }
         match applies {
             Applies::Furniture if is_furniture(&selector.steps) => None,
             Applies::Furniture => Some(Inapplicable::OffFurniture(vec![describe(subject)])),
@@ -2219,6 +2238,23 @@ impl<'a> Compiler<'a> {
             },
             Applies::Elements | Applies::Boxes | Applies::Anywhere | Applies::Unjudged => None,
         }
+    }
+
+    /// Whether an element of a component has a field or slot `name`.
+    fn has_field(&self, name: &str) -> bool {
+        self.host.is_some_and(|host| {
+            let mut schemas = host
+                .components()
+                .flat_map(|component| &component.declarations.elements);
+            schemas.any(|schema| {
+                schema
+                    .fields
+                    .iter()
+                    .any(|field| field.name.as_str() == name)
+                    || matches!(&schema.body, Body::Slots(slots)
+                        if slots.iter().any(|slot| slot.name.as_str() == name))
+            })
+        })
     }
 
     /// Whether a component generates a drawing for an element, as the plot
@@ -3928,6 +3964,8 @@ enum Inapplicable {
     OffFurniture(Vec<EcoString>),
     /// A block property on a page's header or footer.
     Furniture,
+    /// A property of a box on a marker.
+    Marker,
     /// A property of the document's pages as a whole in a rule for some
     /// pages.
     SomePages,
@@ -4033,6 +4071,14 @@ impl Inapplicable {
             .with_hint(
                 "a header or footer takes `content` and the text properties, such as \
                  `font-size` and `align`",
+            ),
+            Self::Marker => Diagnostic::warning(
+                span,
+                eco_format!("`{name}` does not apply to a marker, {}", effect("markers")),
+            )
+            .with_hint(
+                "a marker takes the text properties, such as `font`, `font-weight` and \
+                 `color`; its place is set on its element with `marker-position`",
             ),
             Self::OnPage => Diagnostic::warning(
                 span,

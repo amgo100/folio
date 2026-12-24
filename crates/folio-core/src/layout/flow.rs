@@ -2000,7 +2000,8 @@ pub(super) enum Constraint {
     /// It falls inside a grid's header rows or directly after them.
     HeaderRows(Span),
     /// It separates the line that closes a template from the last line of
-    /// the grid above it (SPEC §5.3, D-1939-1).
+    /// the grid above it (SPEC §5.3, D-1939-1), or a trailer below its
+    /// element's content from the content's last line (§5.1, D-2054-1).
     ClosingLine(Span),
 }
 
@@ -5257,6 +5258,9 @@ impl Builder<'_> {
                     if closes {
                         self.close_grid(start, b.span);
                     }
+                    if is_trailer(b, block.location, &block.children[..n]) && start > before {
+                        self.keep_trailer(start, b.span);
+                    }
                     if let Some((of, name, found)) = &self.part
                         && b.part.as_ref() == Some(name)
                         && b.location == *of
@@ -5511,6 +5515,22 @@ impl Builder<'_> {
             .and_then(|&index| self.text.spaces[index].measure.as_ref());
         let shown = space.unwrap_or(line);
         matches!(shown.children.as_slice(), [TextFlow::Paragraph(_)])
+    }
+
+    /// Keeps a trailer set below its element's content, from leaf `start`,
+    /// with the last line of the content (SPEC §5.1, D-2054-1), as the line
+    /// that closes a template is kept with the grid above it.
+    fn keep_trailer(&mut self, start: usize, span: Span) {
+        let Some((above, [line, ..])) = self.items.split_at_mut_checked(start) else {
+            return;
+        };
+        if let Some(item) = above.last_mut()
+            && matches!(item.leaf, Leaf::Band(_))
+        {
+            item.closed = true;
+        }
+        line.before.penalty += KEEP;
+        line.before.constraints.push(Constraint::ClosingLine(span));
     }
 
     /// Keeps the line that closes a template, leaf `start`, with the last
@@ -6293,6 +6313,9 @@ impl Builder<'_> {
                     builder.block(b, child);
                     if closes {
                         builder.close_grid(start, b.span);
+                    }
+                    if is_trailer(b, block.location, &block.children[..n]) && start > 0 {
+                        builder.keep_trailer(start, b.span);
                     }
                 }
             }
@@ -8007,6 +8030,16 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
         }
     }
     out.extend(std::mem::take(&mut flow.beside).into_iter().map(|b| b.note));
+}
+
+/// Whether `block`, in the block of the element at `location` after its
+/// children `above`, is the trailer that this element, or a table or
+/// display it follows, sets below its content (`trailer-position: below`,
+/// SPEC §5.1).
+fn is_trailer(block: &TextBlock, location: Location, above: &[TextFlow]) -> bool {
+    (block.part.as_ref()).is_some_and(|part| part.as_str() == crate::style::TRAILER_PART)
+        && (block.location == location
+            || matches!(above.last(), Some(TextFlow::Block(b)) if b.location == block.location))
 }
 
 /// Whether `block` ends with a grid that the template of the element at
