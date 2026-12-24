@@ -120,6 +120,9 @@ pub enum EditError {
     NoBody(EcoString),
     /// The offset is not in the text of markup.
     NotInMarkup(usize),
+    /// The offset is in a cell of a table's pipe row, one line of the
+    /// source, where no block can start.
+    InPipeRow(usize),
     /// Typed text holds a line break.
     LineBreakInText,
     /// No call of a graphic primitive is at or around the offset.
@@ -190,6 +193,12 @@ impl Display for EditError {
             }
             Self::NoBody(e) => write!(f, "the element `{e}` has no body"),
             Self::NotInMarkup(at) => write!(f, "byte {at} is not in the text of markup"),
+            Self::InPipeRow(at) => {
+                write!(
+                    f,
+                    "byte {at} is in a pipe row of a table, which is one line"
+                )
+            }
             Self::LineBreakInText => f.write_str("typed text cannot hold a line break"),
             Self::Unbalanced => f.write_str("the edit would break the file's syntax"),
             Self::MoveInsideItself => f.write_str("a node cannot move inside itself"),

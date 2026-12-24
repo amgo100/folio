@@ -108,7 +108,7 @@ export function toyCore(files) {
       case "editSource":
         return { start: check(op.range.start), end: check(op.range.end), text: op.text };
       case "insertText":
-        if (core.refuse) throw new Error("not in markup");
+        if (core.refuse) throw new Error(`byte ${op.at} is not in the text of markup`);
         if (/[\r\n]/u.test(op.text)) throw new Error("insertText takes no line breaks");
         return { start: check(op.at), end: op.at, text: op.text.replaceAll("*", "\\*") };
       case "splitBlock":

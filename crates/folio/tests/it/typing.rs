@@ -477,7 +477,10 @@ fn the_acceptance_exams_paragraphs_take_the_fast_path() {
             panic!("after {place:?}, the fast page differs from the full compile's: {d}");
         }
         let fonts = folio::fonts(&world).unwrap();
-        let full_caret = folio::caret::CaretMap::with_fonts(&world, &[full_page], &fonts).to_json();
+        let bodies =
+            folio::caret::Bodies::new(&world, Target::Pdf, Some(&exam), None, false).unwrap();
+        let full_caret =
+            folio::caret::CaretMap::with_bodies(&world, &[full_page], &fonts, &bodies).to_json();
         assert_eq!(caret, full_caret, "after {place:?}, the caret stops differ");
         assert!(typist.settle(&world).unwrap());
     }

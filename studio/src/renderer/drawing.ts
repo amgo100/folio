@@ -80,6 +80,27 @@ export class OverlayLayers {
   }
 }
 
+/**
+ * Keeps from the page the copies, cuts and pastes that `take` answers true
+ * to, as while a formula or a drawing is edited on it: the page's caret and
+ * selection, which they would act on (`EditorInput`), are not what is
+ * edited. Answers a call that stops.
+ */
+export function keepClipboard(editor: HTMLElement, take: (e: ClipboardEvent) => boolean): () => void {
+  const keep = (e: ClipboardEvent) => {
+    // Chromium sends them to the body while the pages have the focus.
+    const pages = e.target === document.body ? document.activeElement === editor : e.composedPath().includes(editor);
+    if (!pages || !take(e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const types = ["copy", "cut", "paste"] as const;
+  for (const type of types) document.addEventListener(type, keep, { capture: true });
+  return () => {
+    for (const type of types) document.removeEventListener(type, keep, { capture: true });
+  };
+}
+
 /** The drawing tools, with their keys and names. */
 export const TOOLS: { tool: Tool; key: string; name: string }[] = [
   { tool: "select", key: "v", name: "Select" },
@@ -156,6 +177,7 @@ export class DrawingEditing {
     on("pointermove", (e) => this.move(e));
     on("pointerup", (e) => this.up(e));
     on("keydown", (e) => this.key(e));
+    this.stops.push(keepClipboard(editor, () => this.open));
     this.stops.push(session.subscribe((change) => {
       const graphic = this.graphic;
       if (!graphic) return;

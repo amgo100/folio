@@ -332,5 +332,377 @@ assert.equal(session.text(source), original);
   await tabs(false, "#cell[u", "Line 59.", "#cell[v", "#cell[z", "#cell[z");
 }
 
+// Enter in a pipe row goes to the cell below and never breaks the row, text
+// of several lines comes in on one, and Backspace and Delete at a cell's
+// ends leave its pipes (#2066); letters typed beside bold or italic text
+// are kept (#2067).
+{
+  const doc = [
+    "Start",
+    "",
+    "#grid(column-tracks: (1fr, 1fr, 1fr))[",
+    "  | ab | cd |  |",
+    "  |---|",
+    "  | $x$ | ef |  |",
+    "  | gh | #cell(colspan: 2)[ij] |",
+    "  | kl#footnote[note] | m | n |",
+    "]",
+    "",
+    "#grid(column-tracks: 2)[",
+    "  #for i in range(3) [",
+    "    | o | p |",
+    "  ]",
+    "  | q | r |",
+    "]",
+    "",
+    "#grid(column-tracks: 2)[",
+    "  | s | t |",
+    "  | $[0, 1)$ u | v |",
+    "]",
+    "",
+    "A *strong* b _em_ c",
+    "",
+    "*all*",
+    "",
+  ].join("\n");
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()), { reflowPause: 0 });
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text, within = doc) => Buffer.byteLength(within.slice(0, within.indexOf(text) + text.length));
+  const put = async (text) => {
+    await session.select(source, after(text), after(text));
+    await session.settled();
+  };
+  const restore = async () => {
+    while (session.text(source) !== doc) await session.undo();
+    await session.settled();
+  };
+
+  for (const [from, to] of [
+    ["| a", "| gh"], // Past the formula, whose cell takes no caret.
+    ["| ab", "| gh"],
+    ["| c", "| ef"],
+    ["| cd | ", "| ef | "],
+    ["| ef", "(colspan: 2)[ij"],
+    ["| ef | ", "(colspan: 2)[ij"],
+    ["| gh", "| kl"],
+    ["| k", "| k"], // The last row.
+    ["| n", "| n"],
+    ["| r", "| r"],
+    ["| o", "| o"], // The next row the loop makes.
+    ["| s", "$ u"],
+    ["$ u", "$ u"],
+  ]) {
+    await put(from);
+    await session.splitBlock();
+    await session.settled();
+    assert.equal(session.text(source), doc, `Enter after ${from}`);
+    assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
+  // Down the rows a loop makes, one by one, and on to the row after them.
+  await put("| o | p");
+  const tops = [session.view().caret.y];
+  for (let i = 0; i < 3; i++) {
+    await session.splitBlock();
+    assert.equal(session.focus.offset, after(i < 2 ? "| o | p" : "| q | r"), `row ${i}`);
+    tops.push(session.view().caret.y);
+  }
+  assert.deepEqual(tops, tops.toSorted((a, b) => a - b));
+  assert.equal(new Set(tops).size, 4);
+
+  // Typed and entered without a pause, and over a selection.
+  await put("| ab");
+  void session.insertText("1");
+  void session.splitBlock();
+  void session.insertText("2");
+  await session.settled();
+  assert.equal(session.text(source), doc.replace("| ab", "| ab1").replace("| gh", "| gh2"));
+  await restore();
+  await session.select(source, after("| "), after("| ab"));
+  await session.splitBlock();
+  assert.equal(session.text(source), doc);
+  assert.deepEqual(session.focus, session.anchor);
+
+  // In brackets, a paragraph as ever.
+  for (const [from, made] of [["[i", "[i\n\n  j]"], ["[no", "[no\n\n  te]"]]) {
+    await put(from);
+    await session.splitBlock();
+    await session.settled();
+    assert.ok(session.text(source).includes(made), session.text(source));
+    await restore();
+  }
+
+  // Pasted and composed.
+  for (const [from, text, made] of [
+    ["| a", "1\n2 \r\n\n 3\n", "| a1 2 3b |"],
+    ["| cd | ", "x | y\nz\n", "| cd | x \\| y z |"],
+    ["| t", "\n", "| t |"],
+    ["$ u", "1\n2", "$ u1 2 | v |"],
+  ]) {
+    await put(from);
+    await session.paste(text);
+    await session.settled();
+    assert.ok(session.text(source).includes(made), session.text(source));
+    assert.equal(session.text(source).split("\n").length, doc.split("\n").length);
+    await restore();
+  }
+  await put("| a");
+  await session.compositionStart();
+  await session.compositionUpdate("1\n2");
+  await session.settled();
+  assert.ok(session.text(source).includes("| a1 2b |"), session.text(source));
+  await session.compositionCommit("1\n3");
+  await session.settled();
+  assert.ok(session.text(source).includes("| a1 3b |"), session.text(source));
+  await restore();
+
+  // At a cell's ends.
+  for (const [from, back] of [
+    ["| ", true], ["| ab", false], ["| ab | ", true], ["| cd", false], ["| cd | ", true], ["| cd | ", false],
+    ["| ef", false], ["| ef | ", true], ["| ef | ", false], ["| $x$ | ", true], ["| gh", false], ["| m | n", false],
+    ["  | o | ", true], ["    | o | p", false], ["| s", false], ["| s | t", false],
+  ]) {
+    await put(from);
+    for (let i = 0; i < 4; i++) {
+      await (back ? session.deleteBackward() : session.deleteForward());
+      await session.settled();
+    }
+    assert.equal(session.text(source), doc, `${back ? "Backspace" : "Delete"} after ${from}`);
+  }
+
+  // Beside bold and italic text, typed at once and with a layout between.
+  for (const settle of [false, true]) {
+    for (const [from, text, was, made] of [
+      ["*strong*", "xy z", "*strong* b", "*strongxy* z b"],
+      ["A ", "xy z", "*strong*", "*xy zstrong*"],
+      ["_em_", "xy", "_em_", "_emxy_"],
+      ["* b ", "xy", "_em_", "_xyem_"],
+      ["*all*", "xy", "*all*", "*allxy*"],
+    ]) {
+      await put(from);
+      for (const c of text) {
+        await session.insertText(c);
+        if (settle) await session.settled();
+      }
+      await session.settled();
+      assert.equal(session.text(source), doc.replace(was, made), `${text} after ${from}`);
+      assert.ok(session.view().caret);
+      await restore();
+    }
+  }
+
+  // Lines pasted beside bold text, each a paragraph.
+  for (const [from, was, made] of [
+    ["A ", "A *strong*", "A one\n\n*twostrong*"],
+    ["*strong*", "*strong* b", "*strongone*\n\ntwob"],
+  ]) {
+    await put(from);
+    await session.paste("one\ntwo");
+    await session.settled();
+    assert.equal(session.text(source), doc.replace(was, made));
+    await restore();
+  }
+  // Composed after bold text, the caret stays outside it, as after a key.
+  await put("*strong*");
+  await session.compositionStart();
+  await session.compositionUpdate("´");
+  await session.compositionCommit("é");
+  for (const c of " x") await session.insertText(c);
+  await session.settled();
+  assert.equal(session.text(source), doc.replace("*strong*", "*strongé* x"));
+  await restore();
+
+  // While the pages cannot be laid out, a row's pipes stay too.
+  await put("| c");
+  const failed = [];
+  session.onError = (e) => failed.push(e);
+  session.core.layout = () => Promise.reject(new Error("no pages"));
+  for (let i = 0; i < 6; i++) await session.deleteBackward();
+  assert.ok(session.text(source).includes("| ab |d |"), session.text(source));
+  for (let i = 0; i < 6; i++) await session.deleteForward();
+  assert.ok(session.text(source).includes("| ab ||  |"), session.text(source));
+  // In a row the pages have never shown as well.
+  const end = after("| gh | #cell(colspan: 2)[ij] |", session.text(source));
+  await session.edit(source, "Insert row", [{ op: "editSource", range: { start: end, end }, text: "\n  | y | z | w |" }]);
+  await session.select(source, end + 6, end + 6);
+  await session.paste("1\n2");
+  for (let i = 0; i < 3; i++) await session.deleteForward();
+  assert.ok(session.text(source).includes("\n  | y1 2| z | w |"), session.text(source));
+  await session.compositionStart();
+  await session.compositionCommit("3");
+  assert.ok(session.text(source).includes("\n  | y1 23| z | w |"), session.text(source));
+  assert.ok(failed.length > 0);
+}
+
+// Enter goes down its own column where cells share their edges.
+{
+  const doc = "#grid(column-tracks: (10pt, 60pt, 1fr))[\n  | a | bc | d |\n  | e | fg | h |\n]\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nstyles = ["tight.fsty"]\n', null);
+  project.setSource("tight.fsty", "cell { padding: 0pt; }\n");
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  for (const [from, to] of [["a", "e"], ["| b", "fg"], ["| ", "e"], ["a | ", "fg"], ["bc", "fg"], ["bc | ", "h"]]) {
+    const after = (text) => doc.indexOf(text, 40) + text.length;
+    await session.select(source, after(from), after(from));
+    await session.splitBlock();
+    assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
+}
+
+// Enter goes on over the page, in a table inside another's cell too.
+{
+  const rows = Array.from({ length: 70 }, (_, i) => `    | l${i}. | r${i}. |`).join("\n");
+  const doc = `#grid(column-tracks: (60pt, 1fr))[\n  #cell[side]\n  #cell[#grid(column-tracks: 2)[\n${rows}\n  ]]\n  | last | x |\n]\n`;
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nstyles = ["long.fsty"]\n', null);
+  project.setSource("long.fsty", "grid { row-breakable: true; }\n");
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => doc.indexOf(text) + text.length;
+  await session.select(source, after("r0."), after("r0."));
+  for (let i = 1; i < 70; i++) {
+    await session.splitBlock();
+    assert.equal(session.focus.offset, after(`r${i}.`), `row ${i}`);
+  }
+  assert.ok(session.view().caret.page > 0, "the table is on several pages");
+  await session.splitBlock();
+  assert.equal(session.focus.offset, after("r69."));
+}
+
+// A table shown twice: Enter in its last row stays, and does not go on to
+// the next copy's first; the rows of a loop go on below each other. A cell
+// that holds only a formula has a row below it as any other.
+{
+  const doc = "#for i in (1, 2) [\n#grid(column-tracks: 2)[\n  | a | $x$ |\n  | c | d |\n]\n\nBetween\n]\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => doc.indexOf(text) + text.length;
+  for (const [from, to] of [["| a", "| c"], ["| c", "| c"], ["$x$", "| d"], ["| d", "| d"]]) {
+    await session.select(source, after(from), after(from));
+    await session.splitBlock();
+    assert.equal(session.text(source), doc);
+    assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
+  // Many empty lines in what is pasted take no time to join.
+  await session.select(source, after("| c"), after("| c"));
+  const started = performance.now();
+  await session.paste(`1${"\n".repeat(20_000)}2`);
+  assert.ok(session.text(source).includes("| c1 2 |"), session.text(source).slice(0, 200));
+  assert.ok(performance.now() - started < 5_000);
+}
+
+// Enter goes into an empty answer below, past a note from a cell of only a
+// formula, and not to a copy of the table on a later page.
+for (const [doc, moves] of [
+  ["#grid(column-tracks: 2)[\n  | a | b |\n  | #answer(lines: 2)[] | c |\n  | d | e |\n]\n",
+    [["| a", "(lines: 2)["], ["(lines: 2)[] | c", "| e"]]],
+  ["#grid(column-tracks: 2)[\n  | $x$#footnote[note] | b |\n  | c | d |\n]\n", [["$x$", "| c"], ["| b", "| d"]]],
+  [`#for i in (1, 2) [\n#grid(column-tracks: 2)[\n  | a | b |\n  | c | d |\n]\n\n${"Between.\n\n".repeat(45)}]\n`,
+    [["| a", "| c"], ["| c", "| c"]]],
+  [`#grid(column-tracks: 2)[\n${Array.from({ length: 60 }, (_, i) => `  | ${i === 0 ? "$x$" : `l${i}.`} | r${i}. |\n`).join("")}]\n`,
+    [["$x$", "| l1."]]],
+]) {
+  const project = new Project([
+    "[project]", 'entry = "main.fol"', 'edition = "2027"', 'compiler = "0.0.0"', "",
+    "[components]", "exam = {}", "", "[variants.markscheme]", 'targets = ["pdf"]', "",
+  ].join("\n"), null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor(), { target: "pdf", variant: "markscheme", version: null }));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => doc.indexOf(text) + text.length;
+  for (const [from, to] of moves) {
+    await session.select(source, after(from), after(from));
+    await session.splitBlock();
+    assert.equal(session.text(source), doc);
+    assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
+}
+
+// While the pages cannot be laid out, a row's outer pipes stay too.
+{
+  const doc = "#grid(column-tracks: 2)[\n  | a | b |\n]\n";
+  const project = new Project('[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\n', null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor()));
+  session.onError = () => {};
+  session.onRefused = () => {};
+  await session.open(source);
+  await session.settled();
+  session.core.layout = () => Promise.reject(new Error("no pages"));
+  await session.edit(source, "Edit", [{ op: "editSource", range: { start: doc.length, end: doc.length }, text: "\nx" }]);
+  const [first, last] = [doc.indexOf("| a"), doc.indexOf("b |") + 3];
+  await session.select(source, last, last);
+  await session.deleteBackward();
+  await session.select(source, first, first);
+  await session.deleteForward();
+  assert.equal(session.text(source), `${doc}\nx`);
+  // A letter typed over bold text there takes its place, delimiters and all.
+  const text = `${doc}\n*strong*`;
+  await session.edit(source, "Edit", [{ op: "editSource", range: { start: text.length - 8, end: text.length - 7 }, text: "*strong*" }]);
+  await session.select(source, text.length - 8, text.length);
+  await session.insertText("y");
+  assert.equal(session.text(source), `${doc}\ny`);
+}
+
 assert.deepEqual(failures, []);
 console.log("tables on the page view: ok");
+
+// A cell that holds an empty answer: Tab goes into the answer and out of it
+// again, and an empty `#cell[]` keeps its one stop (#2041).
+{
+  const doc = [
+    "#grid(column-tracks: (1fr, 1fr, 1fr))[",
+    "  | a | #answer(lines: 2)[] | c |",
+    "  #cell[d] #cell[#answer(lines: 2)[]] #cell[]",
+    "]",
+    "",
+  ].join("\n");
+  const paper = new Project([
+    "[project]", 'entry = "main.fol"', 'edition = "2027"', 'compiler = "0.0.0"', 'lang = "en"', "",
+    "[components]", "exam = {}", "", "[variants.markscheme]", 'targets = ["pdf"]', "",
+  ].join("\n"), null);
+  paper.setSource("main.fol", doc);
+  const session = new EditorSession(addonCore(paper, new Editor(), { target: "pdf", variant: "markscheme", version: null }));
+  const failures = [];
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.settled();
+  const at = (before) => doc.indexOf(before) + before.length;
+  const cells = [at("| a"), at("| #answer(lines: 2)["), at("| c"), at("#cell[d"), at("#cell[#answer(lines: 2)["), at("#cell[#answer(lines: 2)[]] #cell[")];
+  for (const offset of cells) {
+    assert.equal(session.caretMap.stops.filter((s) => s.offset === offset).length, 1, `one stop at ${offset}`);
+  }
+  await session.select("main.fol", cells[0], cells[0]);
+  for (const offset of cells.slice(1)) {
+    assert.ok(session.inCell());
+    await session.moveCell();
+    assert.equal(session.focus.offset, offset, "Tab");
+  }
+  for (const offset of cells.slice(0, -1).reverse()) {
+    await session.moveCell(true);
+    assert.equal(session.focus.offset, offset, "Shift+Tab");
+  }
+  // Typed in the answer, spaces and all, and on to the next cell.
+  await session.moveCell();
+  for (const letter of "It falls") await session.insertText(letter);
+  await session.settled();
+  await session.moveCell();
+  await session.insertText("!");
+  await session.settled();
+  assert.equal(session.text("main.fol").split("\n")[1].replace(/ +/gu, " "), " | a | #answer(lines: 2)[It falls] | c! |");
+  assert.deepEqual(failures, []);
+}

@@ -362,9 +362,9 @@ impl Index {
     }
 
     /// Where the pages may show text of the file at `path`: each page with
-    /// the bytes of a node whose text it shows, or of an empty table cell.
-    /// A node may come several times, and boxes that are no cell may be
-    /// among them.
+    /// the bytes of a node whose text it shows, or of an empty table cell
+    /// or body. A node may come several times, and boxes that are neither
+    /// may be among them.
     pub(crate) fn shown<'a>(
         &'a self,
         path: &str,
@@ -378,14 +378,20 @@ impl Index {
             .iter()
             .filter(move |g| Some(g.file) == file)
             .map(|g| (g.page, g.whole.clone()));
-        // An empty cell is a pipe row's blank or the call `cell`.
+        // An empty cell is a pipe row's blank or the call `cell`, and an
+        // empty body blank brackets that end a call, or stand before others.
+        let blank = |t: &str| t.trim_end().ends_with('[');
+        let empty = move |t: &str| {
+            t.strip_suffix(']').is_some_and(blank)
+                || t.ends_with(']') && t.match_indices("][").any(|(at, _)| blank(&t[..at]))
+        };
         let cells = self
             .boxes
             .iter()
             .filter(move |b| Some(b.file) == file)
             .filter(move |b| {
                 text.get(b.whole.clone())
-                    .is_some_and(|t| t.starts_with("cell") || t.trim().is_empty())
+                    .is_some_and(|t| t.starts_with("cell") || t.trim().is_empty() || empty(t))
             })
             .map(|b| (b.page, b.whole.clone()));
         glyphs.chain(cells)

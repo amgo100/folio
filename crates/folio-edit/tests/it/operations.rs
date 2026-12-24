@@ -77,12 +77,35 @@ fn insert_text_escapes_markers_at_line_start() {
 }
 
 #[test]
-fn insert_text_does_not_join_an_emphasis() {
-    // `z` before `_b_` would put the underscore inside a word and undo the
-    // emphasis; the underscore after the insertion is not escaped, so the
-    // inserted text's own characters cannot help, and it is refused.
-    let error = refused("a _b_ c", |tx, _| tx.insert_text(2, "z"));
-    assert_eq!(error, EditError::NotInMarkup(2));
+fn insert_text_beside_an_emphasis_goes_inside_it() {
+    // A letter beside the delimiter would put it inside a word and undo
+    // the emphasis: it goes in on the other side of the delimiter (#2067).
+    // Beside two delimiters neither is inside a word.
+    for (text, at, made) in [
+        ("a *strong* b", 10, "a *strongx* b"),
+        ("a *strong* b", 2, "a *xstrong* b"),
+        ("a _em_ b", 6, "a _emx_ b"),
+        ("a _em_ b", 2, "a _xem_ b"),
+        ("*_both_*", 8, "*_both_*x"),
+        ("*_both_*", 7, "*_bothx_*"),
+        ("*_both_*", 0, "x*_both_*"),
+        ("*a* _b_", 3, "*ax* _b_"),
+        ("*a*", 3, "*ax*"),
+        ("= *a*\n", 5, "= *ax*\n"),
+        ("#grid[\n  | *a* | b |\n]", 14, "#grid[\n  | *ax* | b |\n]"),
+    ] {
+        check(text, made, |tx, _| tx.insert_text(at, "x"));
+    }
+    check("*a*", "*a1 b*", |tx, _| tx.insert_text(3, "1 b"));
+    // What leaves the delimiter one stays where it was typed.
+    for (typed, made) in [
+        (" ", "*a*  b"),
+        (",", "*a*, b"),
+        (" x", "*a* x b"),
+        ("*", "*a*\\* b"),
+    ] {
+        check("*a* b", made, |tx, _| tx.insert_text(3, typed));
+    }
 }
 
 #[test]
@@ -126,6 +149,48 @@ fn split_block_list_items() {
     check("  + one\n", "  + one\n  + \n", |tx, _| tx.split_block(7));
     check("3. three four\n", "3. three\n4. four\n", |tx, _| {
         tx.split_block(8)
+    });
+}
+
+#[test]
+fn split_block_keeps_a_pipe_row_whole() {
+    let refuses = |marked: &str| {
+        let at = marked.find('^').unwrap();
+        let error = refused(&marked.replace('^', ""), |tx, _| tx.split_block(at));
+        assert_eq!(error, EditError::InPipeRow(at), "{marked}");
+    };
+    for marked in [
+        "#grid(columns: 2)[\n  | a^b | cd |\n  | e | f |\n]",
+        "#grid[\n  | ^ab | cd |\n]",
+        "#grid[\n  | ab^ | cd |\n]",
+        "#grid[\n  | ab  ^  | cd |\n]",
+        "#grid[\n  | ^ | cd |\n]",
+        "#grid[\n  |^| cd |\n]",
+        "#grid[\n  | ab | c^d\n]",
+        "#grid[\n  | ab | cd^\n]",
+        "#grid[\n  | ab | cd ^\n  | e | f\n]",
+        "#grid[\n  | ab | cd^]",
+        "#grid[\n  | #cell[a]^ | b |\n]",
+        "#grid[\n  | *a^b* | cd |\n]",
+        "#grid[\n  #for i in range(3) [\n    | a^b | cd |\n  ]\n]",
+        "- #grid[\n    | a^b | cd |\n  ]",
+    ] {
+        refuses(marked);
+    }
+    // In brackets inside a row, and in a `#cell[..]`, a paragraph starts.
+    check(
+        "#grid[\n  | #cell[ab] | c |\n]",
+        "#grid[\n  | #cell[a\n\n  b] | c |\n]",
+        |tx, _| tx.split_block(18),
+    );
+    // After a row's last pipe the row stays whole.
+    check(
+        "#grid[\n  | a |\n  | b |\n]",
+        "#grid[\n  | a |\n\n  \n  | b |\n]",
+        |tx, _| tx.split_block(14),
+    );
+    check("#grid[#cell[ab]]", "#grid[#cell[a\n\nb]]", |tx, _| {
+        tx.split_block(13)
     });
 }
 

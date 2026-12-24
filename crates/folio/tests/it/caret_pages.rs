@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use folio::caret::{CaretMap, CaretPages, CaretPlace, CaretRange, CaretRequest};
+use folio::caret::{Bodies, CaretMap, CaretPages, CaretPlace, CaretRange, CaretRequest};
 use folio::loader::Loader;
 use folio::{Fragment, Target, World, span_map};
 
@@ -32,11 +32,17 @@ fn maps(project: &str) -> Vec<(CaretMap, CaretPages, usize)> {
             .expect("laid out");
         let fonts = folio::fonts(&world).expect("not cancelled");
         let fragments: Vec<&Fragment> = pages.pages.iter().map(|p| &p.fragment).collect();
-        let whole = CaretMap::with_fonts(&world, &fragments, &fonts);
+        let bodies =
+            Bodies::new(&world, Target::Pdf, Some(&variant), None, false).expect("not cancelled");
+        let whole = CaretMap::with_bodies(&world, &fragments, &fonts, &bodies);
         let index = Arc::new(span_map::Index::new(&world, &fragments));
         let kept: Arc<Vec<Fragment>> =
             Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect());
-        all.push((whole, CaretPages::new(kept, index, fonts), fragments.len()));
+        all.push((
+            whole,
+            CaretPages::new(kept, index, fonts, bodies),
+            fragments.len(),
+        ));
     }
     assert!(!all.is_empty());
     all

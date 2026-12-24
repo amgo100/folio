@@ -87,7 +87,7 @@ are parsed strictly, at most eight, the token is still required, and
 ### Folio Studio (SPEC §12.4)
 
 Read: context isolation, the sandbox, the Content-Security-Policy, denied
-permissions and network requests, guarded navigation, Electron's fuses and
+permissions (all but writing text to the clipboard) and network requests, guarded navigation, Electron's fuses and
 the check of an update's signature are as §14.3 says, and the smoke test
 checks them in a running window. The findings above came from trying its
 reads and writes with links. An export that is refused now says so in the

@@ -63,6 +63,84 @@ test("a deletion and a newline undo one at a time, in order", { skip }, async ()
   await until("undo takes the deletion back", shows(start));
 });
 
+test("letters typed right beside bold text are kept (#2067)", { skip }, async () => {
+  const { window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  const bold = start.replace(MARK, "Answer *allx* yz");
+  // From outside the word: a space typed after it and deleted again.
+  await caretBefore(start.slice(start.indexOf(MARK) + MARK.length, start.indexOf(MARK) + MARK.length + 12));
+  await window.keyboard.type(" ", { delay: 30 });
+  await window.keyboard.press("Backspace");
+  await until("the space goes again", shows(start));
+  await window.keyboard.type("x yz", { delay: 30 });
+  await until("the letter joins the bold word, what follows the space does not", shows(bold));
+  for (let i = 0; i < 6 && (await state()).text !== start; i++) await window.keyboard.press("ControlOrMeta+KeyZ").then(() =>
+    window.evaluate(() => window.folioStudio.session.settled()));
+  await until("undo takes them back", shows(start));
+
+  await caretBefore("*all*");
+  await window.keyboard.type("xy", { delay: 30 });
+  await until("letters before it join it in order", shows(start.replace("*all*", "*xyall*")));
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await until("undo takes the word back", shows(start));
+});
+
+test("cut, copy and paste work on the page from the keyboard", { skip }, async () => {
+  const { app, window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  const settle = () => window.evaluate(() => window.folioStudio.session.settled());
+  const clipboard = async (want) => {
+    let got;
+    for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+      got = await app.evaluate(({ clipboard }) => clipboard.readText());
+      if (got === want) return;
+    }
+    assert.equal(got, want);
+  };
+  await app.evaluate(({ clipboard }) => clipboard.writeText("one"));
+  await caretBefore(MARK);
+  await window.keyboard.press("ControlOrMeta+KeyV");
+  await until("the text is pasted", shows(typedAt(start, "one")));
+  for (let i = 0; i < 2; i++) await window.keyboard.press("Shift+ArrowLeft");
+  await settle();
+  await window.keyboard.press("ControlOrMeta+KeyC");
+  await clipboard("ne");
+  await window.keyboard.press("Shift+ArrowLeft");
+  await settle();
+  await window.keyboard.press("ControlOrMeta+KeyX");
+  await until("the selection is cut", shows(start));
+  await clipboard("one");
+  for (let i = 0; i < 2; i++) {
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await settle();
+  }
+  await until("undo takes both steps back", shows(start));
+
+  // Copied before the pages show what was typed.
+  await caretBefore(MARK);
+  await window.keyboard.type("word");
+  for (let i = 0; i < 4; i++) await window.keyboard.press("Shift+ArrowLeft");
+  await window.keyboard.press("ControlOrMeta+KeyC");
+  await clipboard("word");
+  await settle();
+  await window.keyboard.press("ControlOrMeta+KeyZ");
+  await until("undo takes the word back", shows(start));
+
+  // A formula open for editing takes no clipboard, nor does the page then.
+  await window.evaluate(() => window.folioStudio.command("formula"));
+  const opened = await until("a formula is open", (s) => s.text !== start && s.laidOut);
+  await window.keyboard.press("ControlOrMeta+KeyV");
+  await new Promise((r) => setTimeout(r, 300));
+  await settle();
+  assert.equal((await state()).text, opened.text);
+  await window.keyboard.press("Escape");
+  for (let i = 0; i < 4 && (await state()).text !== start; i++) {
+    await window.keyboard.press("ControlOrMeta+KeyZ");
+    await settle();
+  }
+  await until("undo takes the formula away", shows(start));
+});
+
 test("the semantic toolbar makes the caret's paragraph a heading, as one undo step", { skip }, async () => {
   const { window, until, caretBefore, state } = studio;
   const start = (await state()).text;

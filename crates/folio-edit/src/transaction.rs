@@ -70,6 +70,10 @@ impl<'a> Transaction<'a> {
     /// `#` becomes `\#`). The text may not hold a line break; split the
     /// block with [`split_block`](Self::split_block) instead.
     ///
+    /// Right beside strong or emphasised text a letter would stop the
+    /// delimiter being one (`*strong*x`): such text goes inside it, at the
+    /// side of the offset (`*strongx*`), so that it is not lost.
+    ///
     /// Fails with [`EditError::NotInMarkup`] where the offset is not in the
     /// text of markup (inside code, a string, raw text or math).
     pub fn insert_text(&mut self, at: usize, text: &str) -> Result<(), EditError> {
@@ -81,17 +85,20 @@ impl<'a> Transaction<'a> {
             return Ok(());
         }
         let before = signature(self.text(), self.buffer.source.root(), 0..0);
-        for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
-            let escaped = level.escape(text);
-            let mut edits = Edits::new();
-            edits.insert(at, escaped.as_str());
-            self.edit(edits)?;
-            let gap = at..at + escaped.len();
-            let root = self.buffer.source.root();
-            if signature(self.text(), root, gap.clone()) == before && typed_text(root, gap) {
-                return Ok(());
+        let inside = inside_emphasis(self.buffer.source.root(), at);
+        for place in std::iter::once(at).chain(inside) {
+            for level in [Escape::Backslash, Escape::Syntax, Escape::Punctuation] {
+                let escaped = level.escape(text);
+                let mut edits = Edits::new();
+                edits.insert(place, escaped.as_str());
+                self.edit(edits)?;
+                let gap = place..place + escaped.len();
+                let root = self.buffer.source.root();
+                if signature(self.text(), root, gap.clone()) == before && typed_text(root, gap) {
+                    return Ok(());
+                }
+                self.revert();
             }
-            self.revert();
         }
         Err(EditError::NotInMarkup(at))
     }
@@ -99,8 +106,15 @@ impl<'a> Transaction<'a> {
     /// Splits the block at a byte offset in markup: a list or enum item
     /// gets a new item with the same marker after it, anything else a new
     /// paragraph at the same indentation. Spaces around the offset go.
+    ///
+    /// Fails with [`EditError::InPipeRow`] in a cell of a table's pipe
+    /// row, which is one line of the source, unless the offset is in
+    /// brackets inside it (`| #cell[..] |`).
     pub fn split_block(&mut self, at: usize) -> Result<(), EditError> {
         check_range(self.text(), &(at..at))?;
+        if in_pipe_row(&self.buffer.source, at) {
+            return Err(EditError::InPipeRow(at));
+        }
         let text = self.text();
         let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
         let line = &text[line_start..];
@@ -1032,6 +1046,50 @@ fn typed_text(root: &SyntaxNode, range: Range<usize>) -> bool {
         }
     }
     walk(&LinkedNode::new(root), &range)
+}
+
+/// Where text typed right beside strong or emphasised text at `at` goes in
+/// it: past the closing delimiter that ends there, then past the opening
+/// one that starts there.
+fn inside_emphasis(root: &SyntaxNode, at: usize) -> Vec<usize> {
+    let root = LinkedNode::new(root);
+    let delimiter = |side| {
+        root.leaf_at(at, side).filter(|leaf| {
+            matches!(leaf.kind(), SyntaxKind::Star | SyntaxKind::Underscore)
+                && matches!(
+                    leaf.parent_kind(),
+                    Some(SyntaxKind::Strong | SyntaxKind::Emph)
+                )
+        })
+    };
+    let ends = delimiter(Side::Before).filter(|leaf| leaf.next_sibling_kind().is_none());
+    let starts = delimiter(Side::After).filter(|leaf| leaf.prev_sibling_kind().is_none());
+    let places = [ends.map(|l| l.range().start), starts.map(|l| l.range().end)];
+    places.into_iter().flatten().collect()
+}
+
+/// Whether `at` stands in a cell of a table's pipe row, not in brackets
+/// inside it: also at the end of a row written without a closing pipe, whose
+/// last cell the blanks after it belong to.
+fn in_pipe_row(source: &Source, at: usize) -> bool {
+    let before = source.text()[..at].trim_end_matches([' ', '\t']).len();
+    let root = LinkedNode::new(source.root());
+    let Some(leaf) = root.leaf_at(before, Side::Before) else {
+        return false;
+    };
+    for node in ancestors(leaf) {
+        let end = node.range().end;
+        match node.kind() {
+            // Between its brackets, content is on its own.
+            SyntaxKind::ContentBlock if at < end => return false,
+            SyntaxKind::TableRow => {
+                let last = node.children().rfind(|c| c.kind() != SyntaxKind::Space);
+                return at < end || last.is_some_and(|c| c.kind() == SyntaxKind::Markup);
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Whether every leaf that overlaps `range` is text in markup.

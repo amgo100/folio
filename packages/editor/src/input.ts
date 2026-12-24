@@ -10,9 +10,13 @@
 // the text as the core holds it (where an insertion was escaped, say) and
 // the session's selection. While a composition is under way, the context's
 // text is the input method's, and the session shows it as provisional text.
+//
+// The calls made here are not waited for: a session tells `onError` of a
+// call that failed and `onRefused` of an edit it did not make, so that a
+// host can say what became of a key.
 
 import type { BlockKind } from "./core.ts";
-import type { EditorSession } from "./session.ts";
+import { type EditorSession, REFUSALS } from "./session.ts";
 import { utf16At } from "./text.ts";
 
 /** The parts of EditContext the editor uses (Chromium 121+). */
@@ -88,6 +92,8 @@ export class EditorInput {
   private composing: { start: number; length: number } | null = null;
   /** The context's text as it stood after the last update, to read the next one against. */
   private shadow = "";
+  /** The selection the context has from the session, which typing replaces, or null once it typed. */
+  private selected: { start: number; end: number } | null = null;
   /** Escape was the last key: a Tab now leaves the editor. */
   private tabLeaves = false;
   private readonly cleanup: (() => void)[] = [];
@@ -103,14 +109,28 @@ export class EditorInput {
     if (element.tabIndex < 0) element.tabIndex = 0;
     if (hasEditContext()) this.attachContext();
     this.on(element, "keydown", (e) => this.keydown(e as KeyboardEvent));
-    this.on(element, "copy", (e) => this.clipboard(e as ClipboardEvent, false));
-    this.on(element, "cut", (e) => this.clipboard(e as ClipboardEvent, true));
-    this.on(element, "paste", (e) => {
-      const ev = e as ClipboardEvent;
-      const text = ev.clipboardData?.getData("text/plain") ?? "";
-      ev.preventDefault();
-      if (text !== "") void this.session.paste(text);
-    });
+    const clipboard: Record<string, (e: Event) => void> = {
+      copy: (e) => this.clipboard(e as ClipboardEvent, false),
+      cut: (e) => this.clipboard(e as ClipboardEvent, true),
+      paste: (e) => {
+        const ev = e as ClipboardEvent;
+        const text = ev.clipboardData?.getData("text/plain") ?? "";
+        ev.preventDefault();
+        if (text !== "") void this.session.paste(text);
+      },
+    };
+    const { ownerDocument: page } = element;
+    for (const [type, listener] of Object.entries(clipboard)) {
+      this.on(element, type, listener);
+      // Chromium sends these to the body while an element with an
+      // EditContext has the focus, as the page itself selects nothing.
+      if (page) {
+        this.on(page, type, (e) => {
+          const root = element.getRootNode() as Document | ShadowRoot;
+          if (e.target === page.body && root.activeElement === element) listener(e);
+        });
+      }
+    }
     const unsubscribe = session.subscribe((change) => {
       if (change.kind === "idle") this.sync();
       // The session committed the composition itself (a click, a move):
@@ -186,13 +206,21 @@ export class EditorInput {
     }
     const path = this.path;
     const old = this.shadow;
+    const selected = this.selected;
     this.shadow = this.context!.text;
+    this.selected = null;
     if (path === null) {
       // Before the first sync, as the file opens: typed at the caret.
       if (e.text !== "") void this.session.insertText(e.text);
       return;
     }
-    if (e.updateRangeStart !== e.updateRangeEnd) {
+    if (e.updateRangeStart !== e.updateRangeEnd && e.text !== ""
+      && selected?.start === e.updateRangeStart && selected.end === e.updateRangeEnd) {
+      // Typed over the selection: over the session's, once the calls before
+      // are made, since they may have changed the text or the selection (a
+      // toolbar's Strong, an arrow key) and the context not know yet.
+      void this.session.typeOverSelection(e.text);
+    } else if (e.updateRangeStart !== e.updateRangeEnd) {
       // The caret moved to another file since the context took this one's
       // text: the range names nothing there, and the next sync puts the
       // context right.
@@ -202,7 +230,8 @@ export class EditorInput {
       // waiting are made; else the next sync puts the context right.
       void this.session.replaceAgainst(path, old, e.updateRangeStart, e.updateRangeEnd, e.text);
     } else if (e.text !== "") {
-      void this.session.insertText(e.text);
+      // Over a selection that was refused a letter ago, refused as well.
+      void this.session.typeOverSelection(e.text);
     }
   }
 
@@ -226,8 +255,13 @@ export class EditorInput {
     }
     this.shadow = text;
     const anchor = this.session.anchor && this.session.anchor.path === focus.path ? this.session.anchor : focus;
-    context.updateSelection(utf16At(text, anchor.offset), utf16At(text, focus.offset));
+    this.giveSelection(context, utf16At(text, anchor.offset), utf16At(text, focus.offset));
     this.bounds();
+  }
+
+  private giveSelection(context: EditContextLike, anchor: number, focus: number): void {
+    context.updateSelection(anchor, focus);
+    this.selected = { start: Math.min(anchor, focus), end: Math.max(anchor, focus) };
   }
 
   /**
@@ -245,7 +279,7 @@ export class EditorInput {
     const text = this.session.text(focus.path);
     if (text !== null && text === context.text) {
       const anchor = this.session.anchor && this.session.anchor.path === focus.path ? this.session.anchor : focus;
-      context.updateSelection(utf16At(text, anchor.offset), utf16At(text, focus.offset));
+      this.giveSelection(context, utf16At(text, anchor.offset), utf16At(text, focus.offset));
     }
     this.bounds();
   }
@@ -264,8 +298,10 @@ export class EditorInput {
       const text = this.session.shownText();
       if (text === "" || !e.clipboardData) return;
       if (cut && !this.session.selectionDeletable()) {
-        // A selection that holds markup is not cut: nothing is taken.
+        // A selection that holds markup is not cut: nothing is taken, and
+        // the session says so.
         e.preventDefault();
+        this.session.onRefused(REFUSALS.cut);
         return;
       }
       e.clipboardData.setData("text/plain", text);
@@ -333,7 +369,7 @@ export class EditorInput {
           && !(e.altKey && !altGraph && !isMac())) {
           // No EditContext: the key's character is the text typed, with
           // AltGr and macOS's Option, not Alt elsewhere (menus' keys).
-          void s.insertText(e.key);
+          void s.typeOverSelection(e.key);
         } else handled = false;
       }
     }

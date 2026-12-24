@@ -650,6 +650,7 @@ export class StudioWindow {
 
     const session = new EditorSession(this.client);
     session.onError = (e) => this.status(e instanceof Error ? e.message : String(e));
+    session.onRefused = (why) => this.refused(why);
     // Components' words (form labels, help, menu entries) in the window's language.
     const panels = new Panels(session, this.client, this.client.build, { lang: navigator.language || "en" });
     this.session = session;
@@ -659,7 +660,11 @@ export class StudioWindow {
       if (change.event) {
         this.paths.add(change.event.path);
         // The state an edit answers with says whether the text is on disk.
-        if (change.kind === "text") this.unwritten.delete(change.event.path);
+        if (change.kind === "text") {
+          this.unwritten.delete(change.event.path);
+          if (this.refusal !== null && this.conflict !== null) element("status").textContent = this.conflictNews;
+          this.refusal = null;
+        }
       }
       if (change.kind === "text" || change.kind === "layout") this.showState();
       if (change.kind === "layout") {
@@ -977,6 +982,7 @@ export class StudioWindow {
       (e) => this.status(e instanceof Error ? e.message : String(e)),
       // Changes it missed: the variant is opened again, as of now.
       () => { if (this.compare === pane) void this.compareWith(variant); });
+    pane.session.onRefused = (why) => this.refused(why);
     this.compare = pane;
     document.body.classList.add("comparing");
     this.fit();
@@ -1089,7 +1095,10 @@ export class StudioWindow {
     // as one that failed leaves the main process's reason.
     this.showState(change.kind === "saved" || change.kind === "unsaved");
     if (news !== null) this.status(news);
-    if (change.kind === "conflict") this.conflict = change.path;
+    if (change.kind === "conflict") {
+      this.conflict = change.path;
+      this.conflictNews = news ?? "";
+    }
   }
 
   /**
@@ -1278,6 +1287,11 @@ export class StudioWindow {
       return;
     }
     if (!session) return;
+    // In a formula open on the pages, in turn with the keys typed in it.
+    if (session === this.session && this.math?.open && document.activeElement === this.editor) {
+      await this.math.history(which);
+      return;
+    }
     const pane = this.source.editor;
     const path = this.source.path;
     if (pane?.hasFocus && path && session.focus?.path !== path) {
@@ -1898,6 +1912,8 @@ export class StudioWindow {
     const ended = this.conflict !== null && !modified.includes(this.conflict);
     if (ended) this.conflict = null;
     if (!this.session?.laidOut || this.conflict !== null) return;
+    // So does why an edit was not made, until the next edit or message.
+    if (this.refusal !== null && element("status").textContent === this.refusal) return;
     if (keep && !ended && element("status").textContent !== this.shownState) return;
     // The document's state, not a message: `statusLater` does not count it.
     element("status").textContent = this.shownState = `${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`;
@@ -1911,6 +1927,22 @@ export class StudioWindow {
 
   /** The file whose conflict with the disk the status bar shows, until another message. */
   private conflict: string | null = null;
+  private conflictNews = "";
+
+  /** Why the last edit asked for was refused, until one is made. */
+  private refusal: string | null = null;
+
+  /**
+   * Says why an edit asked for on the pages was not made: the pages being
+   * laid out again, as after an undo, do not write over it (#2042). A
+   * conflict with the disk is said again after it.
+   */
+  refused(why: string): void {
+    const conflict = this.conflict;
+    this.status(why);
+    this.conflict = conflict;
+    this.refusal = why;
+  }
 
   status(text: string): void {
     this.messages += 1;
@@ -2044,7 +2076,10 @@ async function main(): Promise<void> {
   defineDefinitionsPanel();
   // A toolbar button used gives the page the keyboard back, for typing on,
   // as Escape does; Alt+F10 moves the keyboard into the toolbar (#1569).
-  element("semantic").addEventListener("click", () => element("editor").focus());
+  // Before the button acts: a list or dialog it opens gives the keyboard
+  // back to what had it, and the toolbar draws its buttons anew, so that a
+  // button would be gone by then (#2043).
+  element("semantic").addEventListener("click", () => element("editor").focus(), { capture: true });
   element("semantic").addEventListener("folio-toolbar-escape", () => element("editor").focus());
   const show = (text: string) => { element("status").textContent = text; };
   // Opening and problems work before the core answers, and without one:

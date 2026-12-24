@@ -8,8 +8,8 @@
 
 /**
  * A line of a page: runs of glyphs that share a baseline band, in points.
- * An empty table cell's line has `cell`, the cell's box as `[left, top,
- * right, bottom]`, where a click finds it.
+ * The line of an empty table cell or element body has `cell`, its box as
+ * `[left, top, right, bottom]`, where a click finds it.
  */
 export interface CaretLine {
   page: number;
@@ -47,6 +47,9 @@ export interface CaretSegment { line: number; file: number; start: number; end: 
  */
 export interface CellPlace { page: number; file: number; start: number; end: number; grid: number }
 
+/** A rectangle of a page: its left, top, right and bottom. */
+type Box = readonly [number, number, number, number];
+
 /** The caret map as JSON gives it. */
 export interface CaretData {
   paths: string[];
@@ -59,6 +62,11 @@ export interface CaretData {
    * bottom]`: a click in one stays out of the empty cells beside it.
    */
   cells?: { page: number; box: [number, number, number, number] }[];
+  /**
+   * The boxes that keep the space of content the variant leaves out, as a
+   * paper's answer space: a click in one finds no stop.
+   */
+  spaces?: { page: number; box: [number, number, number, number] }[];
   /** Where the table cells are written, those that hold text and empty ones. */
   places?: CellPlace[];
 }
@@ -109,6 +117,8 @@ export class CaretMap {
   readonly pages: readonly number[] | null;
   /** The boxes of table cells that hold text, by page. */
   readonly cells: readonly { page: number; box: [number, number, number, number] }[];
+  /** The boxes that keep the space of content the variant leaves out, by page. */
+  readonly spaces: readonly { page: number; box: [number, number, number, number] }[];
   /** Where the table cells are written, by page. */
   readonly places: readonly CellPlace[];
   /** Each line's stops in reading order. */
@@ -122,6 +132,7 @@ export class CaretMap {
     this.stops = data.stops;
     this.segments = data.segments;
     this.cells = data.cells ?? [];
+    this.spaces = data.spaces ?? [];
     this.places = data.places ?? [];
     this.lineStops = data.lines.map(() => []);
     data.stops.forEach((stop, i) => this.lineStops[stop.line]?.push(i));
@@ -178,9 +189,11 @@ export class CaretMap {
     );
     const cells = this.cells.filter((c) => !taken.has(c.page))
       .concat((fresh.cells ?? []).filter((c) => taken.has(c.page)));
+    const spaces = this.spaces.filter((c) => !taken.has(c.page))
+      .concat((fresh.spaces ?? []).filter((c) => taken.has(c.page)));
     const places = this.places.filter((c) => !taken.has(c.page))
       .concat((fresh.places ?? []).filter((c) => taken.has(c.page)).map((c) => ({ ...c, file: files[c.file]! })));
-    return new CaretMap({ paths, lines, stops, segments, cells, places, pages });
+    return new CaretMap({ paths, lines, stops, segments, cells, spaces, places, pages });
   }
 
   /** Whether it holds page `page`. */
@@ -280,20 +293,9 @@ export class CaretMap {
    */
   lastIn(cell: CellPlace, here: number): number | null {
     const from = this.stops[here];
-    const within = this.stops.filter((s) => s.file === cell.file && s.offset >= cell.start && s.offset <= cell.end);
-    // Not the text of a note in the cell, which stands outside the table.
-    const inTable = within.filter((s) => {
-      const line = this.lines[s.line]!;
-      const y = (line.top + line.bottom) / 2;
-      return line.cell !== undefined
-        || this.cells.some(({ page, box }) => page === s.page && box[0] <= s.x && s.x <= box[2] && box[1] <= y && y <= box[3]);
-    });
-    const last = Math.max(-1, ...(inTable.length > 0 ? inTable : within).map((s) => s.offset));
-    if (!from || last < 0) return null;
-    const copies = (file: number, offset: number) => this.stops.flatMap((s, i) =>
-      (s.file === file && s.offset === offset ? [i] : []));
-    const of = copies(from.file, from.offset);
-    const to = copies(cell.file, last);
+    const to = this.lastStops(cell);
+    if (!from || to.length === 0) return null;
+    const of = this.copies(from.file, from.offset);
     // A line's end and the next one's start are two stops at one offset.
     if (of.length % to.length === 0) return to[Math.floor(of.indexOf(here) * to.length / of.length)]!;
     const away = (i: number) => {
@@ -301,6 +303,102 @@ export class CaretMap {
       return Math.abs(s.page - from.page) * 1e6 + Math.abs(this.lines[s.line]!.top - this.lines[from.line]!.top);
     };
     return to.reduce((a, b) => (away(b) < away(a) ? b : a));
+  }
+
+  /** Whether the pages it holds show a stop in `cell`: none in one of only a formula, a note in it aside. */
+  takesCaret(cell: CellPlace): boolean {
+    return this.lastStops(cell).some((i) => this.boxesAround(i, cell).length > 0);
+  }
+
+  /** The stops at one offset, one for each copy of its text. */
+  private copies(file: number, offset: number): number[] {
+    return this.stops.flatMap((s, i) => (s.file === file && s.offset === offset ? [i] : []));
+  }
+
+  /** The last stop written in `cell`, in each of its copies. */
+  private lastStops(cell: CellPlace): number[] {
+    const within = this.stops.filter((s) => s.file === cell.file && s.offset >= cell.start && s.offset <= cell.end);
+    // Not the text of a note in the cell, which stands outside the table.
+    const inTable = within.filter((s) => {
+      const line = this.lines[s.line]!;
+      const y = (line.top + line.bottom) / 2;
+      return this.cells.some(({ page, box }) => page === s.page && box[0] <= s.x && s.x <= box[2] && box[1] <= y && y <= box[3]);
+    });
+    const last = Math.max(-1, ...(inTable.length > 0 ? inTable : within).map((s) => s.offset));
+    return last < 0 ? [] : this.copies(cell.file, last);
+  }
+
+  /**
+   * The last stop of the table cell on page `page` that stands under the
+   * left edge of `cell`, in which stop `from` stands, the nearest on that
+   * page: any row's of the table, those a loop makes from one line too. Null
+   * where the page has none that takes a caret.
+   */
+  under(from: number, cell: CellPlace, page: number): number | null {
+    const own = this.boxesAround(from, cell)[0];
+    if (!own) return null;
+    const edge = own[0] + Math.min(1, (own[2] - own[0]) / 2);
+    const later = page - this.stops[from]!.page;
+    let best: { stop: number; top: number } | null = null;
+    const table = this.table(cell);
+    for (const c of table) {
+      // A pipe row's cell that holds a `#cell[..]` is that one.
+      if (c.page !== page || table.some((d) => holds(c, d))) continue;
+      const stops = this.lastStops(c);
+      // The cell itself going on over the page, not another copy of it.
+      if (c.start === cell.start && stops.length < 2) continue;
+      for (const stop of stops) {
+        // Past the boxes of tables in the cell.
+        const { page: on, offset } = this.stops[stop]!;
+        const inner = new Set(this.places
+          .filter((p) => p.file === c.file && p.grid !== c.grid && holds(c, p) && p.start <= offset && offset <= p.end)
+          .map((p) => p.grid)).size;
+        const box = on === page ? this.boxesAround(stop, c)[inner] : undefined;
+        if (!box || box[0] > edge || box[2] < edge || (later === 0 && box[1] < own[3] - 1)) continue;
+        // A row written before this one is below it as a loop makes it, or
+        // in the whole table shown again, which stands apart.
+        if (c.start <= cell.start
+          && !(later === 0 ? this.joined(page, edge, own[3], box[1]) : this.goesOn(from, stop, cell))) continue;
+        if (!best || box[1] < best.top) best = { stop, top: box[1] };
+      }
+    }
+    return best?.stop ?? null;
+  }
+
+  /** Whether table cells stand one on the other at `x` of page `page`, from `top` down to `bottom`. */
+  private joined(page: number, x: number, top: number, bottom: number): boolean {
+    const boxes = this.cells.filter((c) => c.page === page).map((c): Box => c.box)
+      .concat(this.lines.flatMap((l) => (l.page === page && l.cell ? [l.cell] : [])))
+      .filter((b) => b[0] <= x && x <= b[2]).sort((a, b) => a[1] - b[1]);
+    let reached = top;
+    for (const b of boxes) if (b[1] <= reached + 1) reached = Math.max(reached, b[3]);
+    return reached >= bottom - 1;
+  }
+
+  /** Whether no text written after `cell`'s table is shown from stop `from` to stop `to`, on a later page. */
+  private goesOn(from: number, to: number, cell: CellPlace): boolean {
+    const end = Math.max(...this.table(cell).map((c) => c.end));
+    return !this.stops.slice(from, to).some((s) => s.file === cell.file && s.offset > end);
+  }
+
+  /** The boxes of table cells around stop `stop`, which stands in `cell`, the smallest first. */
+  private boxesAround(stop: number, cell: CellPlace): Box[] {
+    const { page, line, file, offset } = this.stops[stop]!;
+    const { top, bottom, cell: empty } = this.lines[line]!;
+    // Just after the start of the cell's text on the line, as its ends may
+    // stand on an edge that two cells share.
+    const xs = this.lineStops[line]!.map((i) => this.stops[i]!)
+      .filter((s) => s.file === file && s.offset >= cell.start && s.offset <= cell.end).map((s) => s.x);
+    const left = Math.min(...xs);
+    const x = left + Math.min(1, (Math.max(...xs) - left) / 2);
+    const y = (top + bottom) / 2;
+    const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
+    const around = this.cells.filter((c) => c.page === page).map((c) => c.box)
+      .filter((b) => b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3]);
+    // The text of an empty cell goes at its start, or after its first space;
+    // the box of an empty body in a cell (`#answer[]`) is not a cell's.
+    const own = empty && this.places.some((p) => p.file === file && p.start <= offset && offset <= Math.min(p.end, p.start + 1));
+    return (own ? [empty, ...around] : around).sort((a, b) => area(a) - area(b));
   }
 
   /** The stop after `index` in reading order. */
@@ -409,19 +507,40 @@ export class CaretMap {
 
   /**
    * The stop nearest a point of page `page`, as a click places a caret: on
-   * the line whose band holds the point (an empty table cell's line, a
-   * point anywhere in its box, and none in the box of a cell that holds
-   * text), or else the nearest line, by how far down
-   * and then across, the nearest of its stops across.
+   * the line whose band holds the point (an empty table cell's or body's
+   * line, a point anywhere in its box, and none in the box of a cell that
+   * holds text), or else the nearest line, by how far down
+   * and then across, the nearest of its stops across. Null in a box that
+   * keeps the space of content the variant leaves out, off any line in it
+   * (`inSpace`): text typed there is not of the text beside it.
    */
   hit(page: number, x: number, y: number): number | null {
     const distance = (low: number, high: number, at: number) => Math.max(low - at, at - high, 0);
     const inside = (c: [number, number, number, number]) => c[0] <= x && x <= c[2] && c[1] <= y && y <= c[3];
     const inFilled = this.cells.some((c) => c.page === page && inside(c.box));
+    // Where the innermost cell that holds the point holds an empty body
+    // too, only the lines in it take the click.
+    type Box = [number, number, number, number];
+    const within = (b: Box, c: Box) =>
+      c[0] - 0.01 <= b[0] && b[2] <= c[2] + 0.01 && c[1] - 0.01 <= b[1] && b[3] <= c[3] + 0.01;
+    let own: Box | null = null;
+    for (const { page: p, box } of this.cells) {
+      if (p !== page || !inside(box)) continue;
+      const [h, w] = [box[3] - box[1], box[2] - box[0]];
+      if (own === null || h < own[3] - own[1] || (h === own[3] - own[1] && w < own[2] - own[0])) own = box;
+    }
+    if (own !== null && !this.lines.some((l) => l.page === page && l.cell !== undefined && within(l.cell, own!))) own = null;
     let best = -1;
     let key: [number, number] = [Infinity, Infinity];
     this.lines.forEach((l, i) => {
       if (l.page !== page || (this.lineStops[i]?.length ?? 0) === 0) return;
+      if (own !== null) {
+        const middle = (l.top + l.bottom) / 2;
+        // A long word's line may reach past the cell.
+        const there = l.cell ? within(l.cell, own)
+          : l.left <= own[2] && own[0] <= l.right && own[1] <= middle && middle <= own[3];
+        if (!there) return;
+      }
       // An empty cell's line takes a click anywhere in its box; a click in
       // the blank of a cell that holds text stays in that cell; elsewhere
       // it goes by how far the box is.
@@ -431,7 +550,7 @@ export class CaretMap {
           ? [distance(l.top, l.bottom, y), distance(l.left, l.right, x)]
           : inside(c)
             ? [0, 0]
-            : inFilled
+            : inFilled && own === null
               ? [Infinity, 0]
               : [distance(c[1], c[3], y), distance(c[0], c[2], x)];
       if (k[0] < key[0] || (k[0] === key[0] && k[1] < key[1])) {
@@ -439,8 +558,14 @@ export class CaretMap {
         key = k;
       }
     });
-    if (best < 0) return null;
+    if (best < 0 || ((key[0] > 0 || key[1] > 0) && this.inSpace(page, x, y))) return null;
     return this.nearest(best, x);
+  }
+
+  /** Whether a point of page `page` is in a box that keeps the space of content the variant leaves out. */
+  inSpace(page: number, x: number, y: number): boolean {
+    return this.spaces.some(({ page: p, box: [left, top, right, bottom] }) =>
+      p === page && left <= x && x <= right && top <= y && y <= bottom);
   }
 
   /**
@@ -493,8 +618,11 @@ export class CaretMap {
   shows(path: string, text: string, start: number, end: number): boolean {
     const file = this.fileOf.get(path);
     if (file === undefined || start >= end) return false;
+    // Only glyphs whose whole text is among them: a number or a word that
+    // a template writes stands for its element's whole call, from which a
+    // part cut out would leave broken markup.
     const covered = this.segments
-      .filter((s) => s.file === file && s.end > start && s.start < end)
+      .filter((s) => s.file === file && s.start >= start && s.end <= end && s.end > start)
       .map((s) => [s.start, s.end] as const)
       .sort((a, b) => a[0] - b[0]);
     const bytes = new TextEncoder().encode(text);
@@ -577,7 +705,7 @@ function holds(a: CellPlace, b: CellPlace): boolean {
 }
 
 /** A caret map's data with the offsets in each file moved by `move`. */
-export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" | "segments" | "cells" | "places" | "pages"> | CaretPages>(
+export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" | "segments" | "cells" | "spaces" | "places" | "pages"> | CaretPages>(
   map: T,
   move: (path: string, offset: number, bias?: "after" | "before") => number,
 ): CaretData & Pick<T, "pages"> {
@@ -587,6 +715,7 @@ export function moveCaret<T extends Pick<CaretMap, "paths" | "lines" | "stops" |
     paths: map.paths.slice(),
     lines: map.lines.slice(),
     cells: (map.cells ?? []).slice(),
+    spaces: (map.spaces ?? []).slice(),
     places: (map.places ?? []).map((c) => ({
       ...c,
       start: move(map.paths[c.file]!, c.start, "before"),
