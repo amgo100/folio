@@ -460,3 +460,34 @@ fn a_title_on_a_template_ends_above_what_layout_sets_below_it() {
     assert_eq!(number(" y=\""), 274_638);
     assert!(number(" cy=\"") < 1_143_000, "{above}");
 }
+
+#[test]
+fn text_below_a_tall_shape_stands_below_it_on_a_template() {
+    // The template's body ends 482pt down, Folio's 497pt (#2082).
+    for height in [320, 340, 350, 360] {
+        let mut world = world(Some(template()));
+        let sheet = format!(
+            "{STYLES}\nrender card {{ header: \"Card\"; body: slot(); }}\n\
+             card {{ background: #cfe3f5; min-height: {height}pt; }}\n\
+             doc {{ font-size: 11pt; }}\n"
+        );
+        world.set_source("styles/main.fsty", &sheet).unwrap();
+        let text = "#element card() {\n  kind: block\n  body: blocks\n}\n\n\
+                    #slide[\n== Waves\n\n#card[Inside]\n\nBelow\n]\n";
+        world.set_source("main.fol", text).unwrap();
+        let (parts, _) = compile(&world);
+        let slide = part(&parts, "ppt/slides/slide1.xml");
+        let stretch = |xml: &str| {
+            let xml = xml.split("<a:xfrm>").nth(1).expect("a frame of its own");
+            let number = |tag: &str| -> i64 {
+                let rest = xml.split(tag).nth(1).unwrap();
+                rest.split('"').next().unwrap().parse().unwrap()
+            };
+            (number(" y=\""), number(" cy=\""))
+        };
+        let (top, tall) = stretch(slide.split("<p:grpSp>").nth(1).expect("the card"));
+        let below = slide.split("<p:sp>").find(|s| s.contains("Below")).unwrap();
+        let (own, _) = stretch(below);
+        assert!(own + 45_720 >= top + tall, "{height}: {own} {top} {tall}");
+    }
+}
