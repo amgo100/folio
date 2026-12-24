@@ -193,7 +193,9 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
       again.dataset.pending = "";
     }
     if (focusKey !== undefined) {
-      this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
+      const again = this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`);
+      if (again) again.focus();
+      else this.focusGone();
       return;
     }
     if (!kept || key === undefined) return;
@@ -222,6 +224,9 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
       // Not every kind of input has a selection.
     }
   }
+
+  /** The control that had the focus is not drawn any more: the panel may give the focus on. */
+  protected focusGone(): void {}
 
   protected abstract render(model: M, body: HTMLElement): void;
 }

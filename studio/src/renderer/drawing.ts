@@ -81,17 +81,20 @@ export class OverlayLayers {
 }
 
 /**
- * Keeps copy, cut and paste from the page while a formula or a drawing is
- * edited on it (`open`): the page's caret and selection, which they would
- * act on (`EditorInput`), are not what is edited. Answers a call that stops.
+ * Keeps from the page the copies, cuts and pastes that `take` answers true
+ * to, as while a formula or a drawing is edited on it: the page's caret and
+ * selection, which they would act on (`EditorInput`), are not what is
+ * edited. Answers a call that stops.
  */
-export function keepClipboard(editor: HTMLElement, open: () => boolean): () => void {
-  const keep = (e: Event) => {
-    if (!open() || e.target !== document.body || document.activeElement !== editor) return;
+export function keepClipboard(editor: HTMLElement, take: (e: ClipboardEvent) => boolean): () => void {
+  const keep = (e: ClipboardEvent) => {
+    // Chromium sends them to the body while the pages have the focus.
+    const pages = e.target === document.body ? document.activeElement === editor : e.composedPath().includes(editor);
+    if (!pages || !take(e)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
   };
-  const types = ["copy", "cut", "paste"];
+  const types = ["copy", "cut", "paste"] as const;
   for (const type of types) document.addEventListener(type, keep, { capture: true });
   return () => {
     for (const type of types) document.removeEventListener(type, keep, { capture: true });

@@ -149,6 +149,11 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
     for (const b of buttons) b.tabIndex = b === kept ? 0 : -1;
   }
 
+  /** Its buttons changed under the keyboard, as the selection did: on to the tab stop, or back to the page (#2043). */
+  protected override focusGone(): void {
+    if (!this.focusToolbar()) this.dispatchEvent(new CustomEvent("folio-toolbar-escape", { bubbles: true, composed: true }));
+  }
+
   /** Moves the focus into the toolbar, to its tab stop; whether it has a button. */
   focusToolbar(): boolean {
     const stop = this.body.querySelector<HTMLButtonElement>("button[tabindex='0']")
