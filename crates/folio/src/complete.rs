@@ -19,6 +19,7 @@
 //!   switches and their values;
 //! - inside a rule's block, before a `:`, the properties the build knows,
 //!   a component's qualified and, as the lockfile binds it, unqualified;
+//! - in a slide layout, `align-areas` and, after its `:`, its keywords;
 //! - after a property's `:`, the keywords its type takes and the tokens
 //!   the project's stylesheets define (`$accent`).
 //!
@@ -30,6 +31,7 @@ use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Body, FieldType, PropertyType, QualifiedName, UNIVERSAL_FIELDS};
+use folio_core::pipeline::slides::{ALIGN_AREAS, ALIGN_AREAS_VALUES};
 use folio_syntax::{LinkedNode, Side, SyntaxKind, ast};
 
 use crate::World;
@@ -370,6 +372,21 @@ fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
             }
             Some(properties(world, typed))
         }
+        Block::Layout => {
+            if lead.ends_with(['$', '#', '@']) {
+                return None;
+            }
+            let item = Item {
+                label: ALIGN_AREAS.into(),
+                kind: ItemKind::Property,
+                detail: "where the areas that share a top stand, initially auto".into(),
+                insert: eco_format!("{ALIGN_AREAS}: "),
+            };
+            Some(match ALIGN_AREAS.starts_with(typed) {
+                true => vec![item],
+                false => Vec::new(),
+            })
+        }
         Block::Slot => {
             if lead.ends_with(['$', '#', '@']) {
                 return None;
@@ -403,6 +420,8 @@ enum Block {
     Property,
     /// After the `:` of the property named.
     Value(EcoString),
+    /// In a slide layout, where an area or `align-areas` is declared.
+    Layout,
     /// In `@export theme { .. }`, where a theme slot is mapped.
     Slot,
     /// After a theme slot's `:`.
@@ -416,6 +435,8 @@ enum Block {
 enum Open {
     /// A rule's block of declarations.
     Rule,
+    /// A slide layout: declarations of areas, and their rules.
+    Layout,
     /// An at-rule's block of rules: `@variant`, `@target`.
     At,
     /// `@export theme`: declarations that map theme slots.
@@ -478,6 +499,11 @@ fn block(lead: &str) -> Block {
                         Open::Render
                     } else if head.starts_with("@export") {
                         Open::Export
+                    } else if head
+                        .strip_prefix("slide-layout")
+                        .is_some_and(|rest| rest.starts_with([' ', '\t', '\n', '"']))
+                    {
+                        Open::Layout
                     } else if head.starts_with('@') {
                         Open::At
                     } else {
@@ -501,7 +527,10 @@ fn block(lead: &str) -> Block {
         (Some(Open::Render), _) => Block::None,
         (Some(Open::Export), Some(_)) => Block::SlotValue,
         (Some(Open::Export), None) => Block::Slot,
-        (Some(Open::Rule), Some((property, _))) => Block::Value(property.trim().into()),
+        (Some(Open::Layout), None) => Block::Layout,
+        (Some(Open::Rule | Open::Layout), Some((property, _))) => {
+            Block::Value(property.trim().into())
+        }
         (Some(Open::Rule), None) => Block::Property,
     }
 }
@@ -711,6 +740,18 @@ pub(crate) fn property_detail(prop: &folio_core::style::Property) -> EcoString {
 
 /// The keywords a property's type takes, that start with `typed`.
 fn keywords(world: &World, property: &str, typed: &str) -> Vec<Item> {
+    if property == ALIGN_AREAS {
+        return ALIGN_AREAS_VALUES
+            .into_iter()
+            .filter(|word| word.starts_with(typed))
+            .map(|word| Item {
+                insert: word.into(),
+                label: word.into(),
+                kind: ItemKind::Keyword,
+                detail: eco_format!("a value of `{property}`"),
+            })
+            .collect();
+    }
     let Some(props) = registry(world) else {
         return Vec::new();
     };
