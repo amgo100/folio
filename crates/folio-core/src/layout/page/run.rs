@@ -25,7 +25,11 @@ use super::super::paragraph::{LineSlot, ParagraphLayout};
 use super::assemble::assemble;
 use super::container::{Laid, lay_alone, lay_container, whole};
 use super::floats::{Area, DEFER, Exclusion, FloatSet, Limits, LineAt, Waiting};
-use super::{Aligned, Aligning, BesideLine, CellAt, EPSILON, FILL, PageOut, State, content_hash};
+use super::margin::note_lines;
+use super::{
+    Aligned, Aligning, BesideLine, CellAt, EPSILON, FILL, Overfull, PageOut, State, TableReports,
+    content_hash,
+};
 
 /// A page to build: where it starts in a flow, and its region.
 pub(in crate::layout) struct PageRequest<'a> {
@@ -585,9 +589,9 @@ pub(in crate::layout) struct Piece {
     /// The lines of the cells that the part places, so that their
     /// footnotes are placed at the page's foot (SPEC §7.4, §7.8).
     pub(in crate::layout) lines: EcoVec<CellLine>,
-    /// The tables that layout containers in its cells start in the part
-    /// whose columns are wider than they are there, by how much.
-    pub(super) overfull: EcoVec<(Span, Abs)>,
+    /// What the tables in the regions of layout containers in its cells
+    /// report in the part.
+    pub(super) tables: TableReports,
 }
 
 /// What a break inside a band does to its lines, which the line that closes
@@ -645,6 +649,13 @@ impl Tear {
 pub(in crate::layout) struct CellLine {
     pub(in crate::layout) path: EcoVec<(usize, usize)>,
     pub(in crate::layout) line: Option<usize>,
+}
+
+impl Piece {
+    /// Whether it starts its band, other than as a header set again.
+    fn starts_band(&self) -> bool {
+        self.fresh && self.from == Abs::zero() && !self.repeat
+    }
 }
 
 impl Placed {
@@ -1250,12 +1261,12 @@ impl<'a> Run<'a> {
                 })
                 .collect();
             let mut lines = EcoVec::new();
-            let mut overfull = EcoVec::new();
+            let mut tables = TableReports::default();
             if !repeat {
                 for (c, run) in runs.iter().enumerate() {
                     for leaf in &run.leaves[kept_before[c]..kept[c]] {
                         if let Some(laid) = &leaf.container {
-                            overfull.extend(laid.overfull.iter().copied());
+                            tables.add(&laid.tables);
                         }
                         if let Some((_, line)) = &leaf.line {
                             lines.push(CellLine {
@@ -1268,7 +1279,7 @@ impl<'a> Run<'a> {
                                 line: None,
                             });
                         } else if let Some(inner) = leaf.piece.as_ref().filter(|p| !p.repeat) {
-                            overfull.extend(inner.overfull.iter().copied());
+                            tables.add(&inner.tables);
                             for nested in &inner.lines {
                                 let mut path = EcoVec::from([(c, leaf.item)]);
                                 path.extend(nested.path.iter().copied());
@@ -1305,7 +1316,7 @@ impl<'a> Run<'a> {
                     tear,
                     repeat,
                     lines,
-                    overfull,
+                    tables,
                 }),
             });
             if last {
@@ -3086,25 +3097,54 @@ fn hand_floats<'a>(
     })
 }
 
-/// Gives `out` the tables that start in `leaves` whose columns are wider
-/// than they are: those in layout containers, and where `all` the others.
-fn overfull_leaves(leaves: &[Placed], all: bool, out: &mut EcoVec<(Span, Abs)>) {
+/// Gives `out` the tables in `leaves` whose columns are wider than they
+/// are: those in layout containers, and where `all` the others. A table the
+/// page before started may be so at the width of this one alone
+/// (D-1988-1).
+fn overfull_leaves(leaves: &[Placed], all: bool, out: &mut TableReports) {
+    // Whether the leaves read so far hold the start of their table, or a
+    // row of it that is reported already.
+    let mut known = false;
     for leaf in leaves {
         if let Some(laid) = &leaf.container {
-            out.extend(laid.overfull.iter().copied());
+            out.add(&laid.tables);
         }
         if let Some(piece) = &leaf.piece {
-            out.extend(piece.overfull.iter().copied());
-            if all && piece.fresh && piece.from == Abs::zero() && !piece.repeat {
-                super::overfull_grids(&piece.band, out);
+            out.add(&piece.tables);
+            if all && piece.starts_band() {
+                let band = &piece.band;
+                known |= band.starts;
+                if !known && band.overflow > Abs::zero() {
+                    known = true;
+                    out.overfull.push(Overfull {
+                        span: band.span,
+                        by: band.overflow,
+                        continues: true,
+                    });
+                }
+                super::overfull_grids(band, out);
             }
         }
     }
 }
 
+/// Gives `out` the lines of the tables in `leaves` of `note`, a footnote,
+/// each at the width of the page or region that starts its row.
+fn note_cells(leaves: &[Placed], note: &Note, caches: Caches<'_>, out: &mut TableReports) {
+    let mut lines = Vec::new();
+    for piece in leaves.iter().filter_map(|leaf| leaf.piece.as_ref()) {
+        if piece.starts_band() {
+            for cell in &piece.band.cells {
+                note_lines(&cell.flow, note.body, note.body, caches, &mut lines);
+            }
+        }
+    }
+    (out.lines).extend(lines.into_iter().map(|lines| (note.location, lines)));
+}
+
 /// Gives `out` the tables of `float` whose columns are wider than they are
 /// where it is placed in a region `width` wide.
-fn float_grids(float: &Float, width: Abs, out: &mut EcoVec<(Span, Abs)>) {
+fn float_grids(float: &Float, width: Abs, out: &mut TableReports) {
     for item in &float.flow.items {
         let Leaf::Band(band) = &item.leaf else {
             continue;
@@ -3768,7 +3808,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         .iter()
         .filter_map(|leaf| {
             let piece = leaf.piece.as_ref()?;
-            let first = piece.fresh && piece.from == Abs::zero() && !piece.repeat;
+            let first = piece.starts_band();
             let stack = &page.flow.items[leaf.item].stack;
             let extends = stack.iter().any(|(b, _)| b.extend != Extend::None);
             (first && extends).then(|| (leaf.item - start, piece.band.clone()))
@@ -3776,21 +3816,23 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         .collect();
     // Their columns that need more than that width, and those of all tables
     // in the region of a layout container and in notes.
-    let mut overfull = EcoVec::new();
-    overfull_leaves(placed, page.in_container || page.note, &mut overfull);
+    let mut tables = TableReports::default();
+    overfull_leaves(placed, page.in_container || page.note, &mut tables);
     for (run, &count) in notes.runs.iter().zip(&found.notes.leaves) {
         // The note of hidden content is not shown.
         if !run.note.blank {
-            overfull_leaves(&run.run.leaves[..count], true, &mut overfull);
+            let leaves = &run.run.leaves[..count];
+            overfull_leaves(leaves, true, &mut tables);
+            note_cells(leaves, run.note, page.caches, &mut tables);
         }
     }
     if page.in_container {
         for e in floats.entries.iter().filter(|e| e.area.is_some()) {
-            float_grids(e.float, page.width, &mut overfull);
+            float_grids(e.float, page.width, &mut tables);
         }
     } else if !page.note {
         for (_, band) in &extended {
-            super::overfull_grids(band, &mut overfull);
+            super::overfull_grids(band, &mut tables);
         }
     }
     let rebroken = placed
@@ -3883,7 +3925,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         lines,
         rebroken,
         extended,
-        overfull,
+        tables,
         beside: (floats.entries.iter())
             .filter(|e| matches!(e.area, Some(Area::Wrap { .. })))
             .filter_map(|e| e.level.clone())

@@ -616,6 +616,76 @@ fn lines_of_a_table_in_a_margin_note_are_reported_in_its_column() {
     assert_eq!(overfull(&world(style, &text)), 1);
 }
 
+/// A table that fits the page a footnote starts on is reported where it
+/// goes on to pages too narrow for it, once for each width.
+#[test]
+fn a_table_that_goes_on_is_reported_overfull_where_the_page_is_narrower() {
+    let table = |rows: usize| {
+        let rows = "| x |\n".repeat(rows);
+        format!("Text#footnote[Note.\n\n#grid(column-tracks: (105mm,))[\n{rows}]\n\n] here.")
+    };
+    let count = |text: &str| overfull(&world(MASTERS, text));
+    let landing = |class| on(class, "Landing.");
+    assert_eq!(count(&(on("broad", &table(60)) + &landing("slim"))), 1);
+    assert_eq!(count(&(on("broad", &table(30)) + &landing("broad"))), 0);
+    assert_eq!(count(&(on("slim", &table(60)) + &landing("broad"))), 1);
+    // On two pages as narrow, once.
+    assert_eq!(count(&(on("broad", &table(100)) + &landing("slim"))), 1);
+}
+
+/// The lines of the cells of a footnote's table are reported at the width
+/// of the page or column that sets them.
+#[test]
+fn lines_of_a_table_in_a_footnote_are_reported_where_they_are_set() {
+    let word = "Pneumonoultramicroscopicsilicovolcanoconiosis";
+    let note = format!(
+        "Text#footnote[Note.\n\n#grid(column-tracks: (100%,))[\n| {word}{word} |\n]\n\n] here.\n"
+    );
+    let style = format!("{MASTERS}cell {{ hyphenate: false; }}\n");
+    let count = |style: &str, text: &str| overfull(&world(style, text));
+    // Wider than the slim page's body, narrower than the others'.
+    assert_eq!(count(&style, &on("slim", &note)), 1);
+    assert_eq!(count(&style, &on("plain", &note)), 0);
+    let longer = note.replace(word, &format!("{word}pneumo"));
+    assert_eq!(count(&style, &on("plain", &longer)), 1);
+    assert_eq!(count(&style, &on("broad", &longer)), 0);
+    let note = note.replace(&format!("{word}{word}"), word);
+    assert_eq!(count(&style, &on("slim", &note)), 0);
+    let text = format!("#section(class: \"two\")[\n{note}]\n");
+    let per_column = "section.two { footnote-columns: per-column; }\n";
+    assert_eq!(count(&style, &text), 0);
+    assert_eq!(count(&format!("{style}{per_column}"), &text), 1);
+}
+
+/// The lines of a table in a column set inside a margin note are reported.
+#[test]
+fn lines_of_a_table_in_a_set_in_a_margin_note_are_reported() {
+    let word = "Pneumonoultramicroscopicsilicovolcanoconiosis".repeat(3);
+    let text = format!(
+        "Text#sidenote[Note.\n\n#section(class: \"two\")[\n\n#grid(column-tracks: (100%,))[\n\
+         | {word} |\n]\n\n]\n\n] here.\n"
+    );
+    let style = "cell { hyphenate: false; }\n";
+    assert_eq!(overfull(&world(style, &text)), 1);
+}
+
+/// A column set in a cell gives the footnotes it keeps in its columns the
+/// room they take there, tables and text.
+#[test]
+fn footnotes_of_a_set_in_a_cell_are_set_whole() {
+    let words = "words of a long cell ".repeat(12);
+    let table = format!("#grid(column-tracks: (1fr, 1fr))[\n| {words} | {words} zx |\n]");
+    for note in [table, format!("{} zx", words.repeat(3))] {
+        let text = format!(
+            "#grid(column-tracks: (100%,))[\n#cell[\n#section(class: \"two\")[\n\
+             Text#footnote[Note.\n\n{note}\n\n] here.\n]\n]\n]\n"
+        );
+        let world = world("section.two { footnote-columns: per-column; }\n", &text);
+        find(&pages(&world), "zx");
+        assert_eq!(overfull(&world), 0);
+    }
+}
+
 /// A table in a footnote that a column set keeps in its columns is as wide
 /// as the column.
 #[test]

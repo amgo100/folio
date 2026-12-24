@@ -38,10 +38,10 @@ use folio_text::Shaped;
 use super::super::flow::{AlignPoint, Caches, Flow, Leaf, Level, Note, Part};
 use super::super::furniture::Furnisher;
 use super::super::paragraph::ParagraphLayout;
-use super::State;
 use super::assemble::Keepout;
 use super::floats::Limits;
 use super::run::{PageRequest, layout_page, placed_band};
+use super::{State, TableReports};
 use crate::locate::Location;
 
 use crate::style::ComputedStyle;
@@ -72,9 +72,8 @@ pub(super) struct Laid {
     /// Its paragraphs broken at the column's width, those of its tables
     /// among them.
     lines: Vec<NoteLines>,
-    /// Its tables whose columns are wider than they are there, and by how
-    /// much.
-    overfull: EcoVec<(Span, Abs)>,
+    /// What its tables report there.
+    tables: TableReports,
     /// The margin notes anchored inside it, which no margin column sets.
     nested: Vec<Span>,
 }
@@ -103,10 +102,10 @@ impl Laid {
     }
 }
 
-/// A paragraph of a margin note as its column breaks it, with what names
+/// A paragraph of a note as its page or column breaks it, with what names
 /// it in the build's text: its element's source and its own text.
-#[derive(Clone)]
-pub(super) struct NoteLines {
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct NoteLines {
     span: Span,
     shaped: Arc<Shaped>,
     pub layout: Arc<ParagraphLayout>,
@@ -121,7 +120,13 @@ impl NoteLines {
 
 /// Adds the paragraphs of `flow`, built for a body `body` wide and set in a
 /// region `width` wide, to `out`, but for those in layout containers.
-fn note_lines(flow: &Flow, body: Abs, width: Abs, caches: Caches<'_>, out: &mut Vec<NoteLines>) {
+pub(super) fn note_lines(
+    flow: &Flow,
+    body: Abs,
+    width: Abs,
+    caches: Caches<'_>,
+    out: &mut Vec<NoteLines>,
+) {
     for item in &flow.items {
         match &item.leaf {
             Leaf::Paragraph(info) => out.push(NoteLines {
@@ -157,9 +162,8 @@ pub(super) struct MarginPage {
     /// The paragraphs of the notes it sets, broken at the column's width,
     /// for their line reports (SPEC §7.9).
     pub lines: Vec<(Location, Vec<NoteLines>)>,
-    /// The tables in those notes whose columns are wider than they are, and
-    /// by how much.
-    pub overfull: Vec<(Span, Abs)>,
+    /// What the tables in those notes report.
+    pub tables: TableReports,
     /// The margin notes anchored inside the notes it sets, which no margin
     /// column sets (SPEC §7.6, D-81-1).
     pub nested: Vec<Span>,
@@ -230,7 +234,7 @@ pub(super) fn place(
         overflow: Vec::new(),
         too_tall: Vec::new(),
         lines: Vec::new(),
-        overfull: Vec::new(),
+        tables: TableReports::default(),
         nested: Vec::new(),
         occupied: Vec::new(),
         displaced: Vec::new(),
@@ -374,7 +378,7 @@ pub(super) fn place(
             // on the right starts that far before the column.
             let shift = if right { -laid.bleed } else { Abs::zero() };
             out.lines.push((laid.note.location, laid.lines.clone()));
-            out.overfull.extend(laid.overfull.iter().copied());
+            out.tables.add(&laid.tables);
             out.nested.extend(laid.nested.iter().copied());
             if let Some(part) = &laid.note.no_part {
                 out.no_part.push((laid.note.span, part.clone()));
@@ -533,7 +537,7 @@ pub(super) fn lay(
         edges: boxed.unwrap_or((Abs::zero(), out.used)),
         bleed: Abs::zero(),
         lines,
-        overfull: out.overfull.clone(),
+        tables: out.tables.clone(),
         nested,
         note: note.clone(),
         first: out.fragment.first_baseline,

@@ -216,9 +216,9 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // bodies differ in width, the page builder reports each paragraph,
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
-        let margin = margin_note_paragraphs(text);
         let host = component_host(db, build.project(db));
         let containers = Containers::new(host.as_ref(), styled, build.target(db));
+        let margin = placed_note_paragraphs(text, props, &containers);
         let extended = Extended::of(text, props, &containers);
         report_broken(
             db,
@@ -317,28 +317,62 @@ fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
     }
 }
 
-/// The paragraphs of the margin notes of `text` (sidenotes, margin
-/// figures and declared notes), by index (SPEC §7.6): the page builder reports their lines at
-/// the width of the margin column they are set in. A margin note no
-/// column sets is an error, and its lines are not reported (D-81-1).
-pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
-    fn walk(block: &TextBlock, out: &mut HashSet<usize>) {
-        let mut paragraphs = Vec::new();
-        flow_paragraphs(block, &mut paragraphs);
-        out.extend(paragraphs);
+/// The paragraphs whose lines the page builder reports at the width it
+/// sets them at, by index: those of the margin notes of `text` (sidenotes,
+/// margin figures and declared notes; SPEC §7.6), and those of the tables
+/// in its footnotes, which are as wide as their page has them (D-1988-1). A
+/// margin note no column sets is an error, and its lines are not reported
+/// (D-81-1). The tables in the flow of a layout container in a note are
+/// reported as the body's are.
+pub(super) fn placed_note_paragraphs(
+    text: &Text,
+    props: &Properties,
+    containers: &Containers,
+) -> HashSet<usize> {
+    struct Walk<'a> {
+        props: &'a Properties,
+        containers: &'a Containers,
+        margin: bool,
+        out: HashSet<usize>,
     }
-    let mut out = HashSet::new();
-    for note in &text.notes {
-        if note.margin {
-            walk(note, &mut out);
+    impl Walk<'_> {
+        fn walk(&mut self, block: &TextBlock, mut cells: bool, mut contained: bool) {
+            cells |= block.table.is_some();
+            contained |= self.containers.opened_by(&block.style, self.props);
+            for child in &block.children {
+                match child {
+                    TextFlow::Paragraph(i) => {
+                        let placed = match contained {
+                            true => self.margin && !cells,
+                            false => self.margin || cells,
+                        };
+                        if placed {
+                            self.out.insert(*i);
+                        }
+                    }
+                    TextFlow::Block(b) if !b.margin => self.walk(b, cells, contained),
+                    TextFlow::Block(_) => {}
+                }
+            }
         }
+    }
+    let mut walk = Walk {
+        props,
+        containers,
+        margin: false,
+        out: HashSet::new(),
+    };
+    for note in &text.notes {
+        walk.margin = note.margin;
+        walk.walk(note, false, false);
     }
     let mut blocks = Vec::new();
     margin_blocks(&text.root, &mut blocks);
+    walk.margin = true;
     for block in blocks {
-        walk(block, &mut out);
+        walk.walk(block, false, false);
     }
-    out
+    walk.out
 }
 
 /// What the body's blocks that ask for an extent (`extend`, SPEC §7.1)

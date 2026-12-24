@@ -1609,20 +1609,29 @@ fn notes_in_nested_layouts_count_for_what_they_are() {
         assert!(reported.is_empty(), "{reported:?}");
         page_runs(&pages(&world).pages[0])
     };
-    // The note stands under the second column: the first is all text.
+    // Its text ends in a column below which the whole
+    // note finds room.
+    let left = |t: &str| !t.contains(" it.");
     let plain = lay(&cell, &format!(".bal {{ {per} }}\n"));
-    let mut lines: Vec<i64> = plain
-        .iter()
-        .filter(|(at, t)| at.x < half && !t.contains(" it."))
+    let above = |(at, t): &&(Point, String)| at.x < half && left(t);
+    let noted = plain.iter().find(|(_, t)| t.contains("Noted.")).unwrap().0;
+    let mut lines: Vec<i64> = (plain.iter().filter(above))
+        .filter(|(at, _)| at.y <= noted.y)
         .map(|(at, _)| at.y.to_pt().round() as i64)
         .collect();
+    lines.sort_unstable();
     lines.dedup();
+    let words = |runs: &[(Point, String)]| {
+        let text: String = runs.iter().map(|(_, t)| t.replace('-', "")).collect();
+        text.matches("energy").count()
+    };
     let rules = format!(".bal {{ {per} column-min-lines: {}; }}\n", lines.len() + 1);
     let runs = lay(&cell, &rules);
-    assert!(plain.iter().any(|(at, t)| at.x > half && t.len() > 12));
     // In one column, no line starts past the middle.
     let right = runs.iter().filter(|(at, t)| at.x > half && t.len() > 12);
     assert_eq!(right.count(), 0, "{} lines: {runs:?}", lines.len());
+    // Neither leaves any of the note out.
+    assert_eq!(words(&plain), words(&runs));
     // A set in a set, with a note of several lines.
     let inner = format!(
         "{}\n\n#set(class: \"in\")[{} Noted.#footnote[{} Its end.]]\n\n{}",

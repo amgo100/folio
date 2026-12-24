@@ -1707,9 +1707,10 @@ pub(super) struct Band {
     /// wide it is: the width its cells are laid out at.
     pub x: Abs,
     pub width: Abs,
-    /// For the first band of a grid, how much wider its columns are than
-    /// that width.
+    /// How much wider its grid's columns are than that width.
     pub overflow: Abs,
+    /// Whether it is its grid's first band.
+    pub starts: bool,
     /// The band at the other widths that the pages give its grid's block,
     /// which takes in a margin column on some (`extend`, SPEC §7.1,
     /// D-851-1): each with the header bands of its grid at that width.
@@ -3647,6 +3648,7 @@ fn blank_band(
         x: band.x,
         width: band.width,
         overflow: Abs::zero(),
+        starts: true,
         others: EcoVec::new(),
         hash: 0,
     };
@@ -5761,10 +5763,8 @@ impl Builder<'_> {
                 areas: None,
                 x,
                 width,
-                overflow: match out.is_empty() {
-                    true => layout.overflow,
-                    false => Abs::zero(),
-                },
+                overflow: layout.overflow,
+                starts: out.is_empty(),
                 others: (others.iter())
                     .filter_map(|bands| Some(bands.get(out.len())?.band.clone()))
                     .collect(),
@@ -6050,6 +6050,7 @@ impl Builder<'_> {
             x: Abs::zero(),
             width: self.width,
             overflow: Abs::zero(),
+            starts: true,
             others: EcoVec::new(),
             hash: 0,
         };
