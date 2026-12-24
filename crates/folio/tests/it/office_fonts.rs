@@ -1,9 +1,9 @@
 //! Fonts in DOCX and PPTX builds (SPEC §2.5, D-113-1, #113): by default
 //! the file names its fonts and the export report lists them as needed;
 //! with `[output] embed-fonts = true` it embeds the faces its text is set
-//! in, TrueType ones, whole and obfuscated in DOCX (D-1885-1), and as
-//! subsets in PowerPoint's form in PPTX, the same bytes every time; a face whose licence forbids
-//! embedding is refused with an error that names it and what to do, and
+//! in, TrueType ones, whole, obfuscated in DOCX (D-1885-1) and in
+//! PowerPoint's form in PPTX (D-2006-1), the same bytes every time; a face
+//! whose licence forbids embedding is refused with an error that names it and what to do, and
 //! a face with CFF outlines, which Word and PowerPoint ignore, is not
 //! embedded, with a warning (D-1069-1, #1069).
 
@@ -244,7 +244,8 @@ fn pptx_embeds_the_faces_its_text_uses() {
     assert_cff_warnings(&messages);
     let presentation = text(&pptx, "ppt/presentation.xml");
     assert!(
-        presentation.contains("embedTrueTypeFonts=\"1\""),
+        presentation.contains("embedTrueTypeFonts=\"1\"")
+            && !presentation.contains("saveSubsetFonts"),
         "{presentation}"
     );
     let list = &presentation[presentation.find("<p:embeddedFontLst>").unwrap()..];
@@ -267,9 +268,12 @@ fn pptx_embeds_the_faces_its_text_uses() {
     let data = u32::from_le_bytes(eot[4..8].try_into().unwrap()) as usize;
     assert_eq!(size, eot.len());
     assert_eq!(&eot[34..36], &[0x4C, 0x50]);
+    // Its flags: not a subset.
+    assert_eq!(&eot[12..16], &[0; 4]);
     let bold = face(eot[eot.len() - data..].to_vec());
     assert_eq!(bold.info().family, "STIX Two Text");
-    assert!(bold.has_char('R'));
+    // Every letter, not only the headings'.
+    assert!(bold.has_char('R') && bold.has_char('Z'));
     assert_eq!(compile(&world, Target::Pptx).0, pptx);
 }
 
@@ -485,9 +489,10 @@ fn embedded_faces(bytes: &[u8], target: Target) -> Vec<Font> {
 
 /// #1885: Word sets every open file in the first embedded face of a name
 /// it meets, so files with different letters embed the same whole faces,
-/// with the characters of quantities; decks embed subsets of their own.
+/// with the characters of quantities; decks embed them too, for the letters
+/// typed later in PowerPoint (#2006).
 #[test]
-fn docx_files_embed_the_same_whole_faces() {
+fn files_embed_the_same_whole_faces() {
     let faces = |body: &str, target| {
         let mut world = answers_world("");
         world.set_source("main.fol", body).unwrap();
@@ -509,9 +514,8 @@ fn docx_files_embed_the_same_whole_faces() {
     for c in "MB1\u{202f}\u{2212}×Ω°±".chars() {
         assert!(regular.has_char(c), "{c:?}");
     }
-    let deck = faces(paper, Target::Pptx);
-    assert_ne!(deck, faces(scheme, Target::Pptx));
-    assert!(deck[0].len() < word[0].len() / 4);
+    assert_eq!(word, faces(paper, Target::Pptx));
+    assert_eq!(word, faces(scheme, Target::Pptx));
 }
 
 /// The messages of a build about its fonts (the slides of the papers
@@ -524,8 +528,8 @@ fn font_messages(messages: Vec<String>) -> Vec<String> {
 }
 
 /// A paper whose text is set in STIX Two Text, with answers that `css`
-/// shows or keeps as answer space: one with a letter nothing else uses
-/// (`Z`, `Ω`), one set in a family nothing else uses (STIX Two Math).
+/// shows or keeps as answer space, one of them set in a family nothing else
+/// uses (STIX Two Math).
 fn answers_world(css: &str) -> World {
     let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
@@ -553,9 +557,8 @@ fn answers_world(css: &str) -> World {
     world
 }
 
-/// #1034: the faces of a Word or PowerPoint file, the letters of a deck's
-/// and the families its report lists cover only the text the file holds,
-/// not the content that `hidden` or `space` keeps the space of.
+/// #1034: the faces of a Word or PowerPoint file and the families its
+/// report lists cover only the text the file holds, not the content that `hidden` or `space` keeps the space of.
 #[test]
 fn hidden_and_answer_space_content_reaches_no_font() {
     for target in [Target::Docx, Target::Pptx] {
@@ -569,21 +572,11 @@ fn hidden_and_answer_space_content_reaches_no_font() {
             let messages = font_messages(messages);
             assert!(messages.is_empty(), "{target:?} {css}: {messages:?}");
             let faces = embedded_faces(&bytes, target);
-            let stix: Vec<&Font> = faces
-                .iter()
-                .filter(|f| f.info().family == "STIX Two Text")
-                .collect();
-            assert!(!stix.is_empty(), "{target:?} {css}");
-            // The question's letters, always.
-            assert!(stix.iter().any(|f| f.has_char('b')), "{target:?} {css}");
-            for c in ['Z', 'Ω'] {
-                assert_eq!(
-                    stix.iter().any(|f| f.has_char(c)),
-                    // Word's faces are whole (D-1885-1).
-                    shown || target == Target::Docx,
-                    "{target:?} {css}: {c}"
-                );
-            }
+            // The question's, always.
+            assert!(
+                faces.iter().any(|f| f.info().family == "STIX Two Text"),
+                "{target:?} {css}"
+            );
             assert_eq!(
                 faces.iter().any(|f| f.info().family == "STIX Two Math"),
                 shown,
@@ -646,10 +639,10 @@ fn restricted_fonts_of_answer_space_are_not_refused() {
     }
 }
 
-/// #1034: a deck's subsets hold the letters of the slides it writes for
-/// the samples of its live regions (SPEC §10.6), which their builds set.
+/// #1034: a deck embeds the faces of the slides it writes for the samples
+/// of its live regions (SPEC §10.6), which their builds set.
 #[test]
-fn pptx_embeds_the_letters_of_live_samples() {
+fn pptx_embeds_the_faces_of_live_samples() {
     let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
@@ -662,7 +655,7 @@ fn pptx_embeds_the_letters_of_live_samples() {
         .set_source(
             "main.fol",
             "#slide[\n  #toggle(\"t\")\n\n  \
-             #live(samples: ((t: true),), (t) => [#if t [Zap] else [Off].])\n]\n",
+             #live(samples: ((t: true),), (t) => [#if t [*Zap*] else [Off].])\n]\n",
         )
         .unwrap();
     let (pptx, messages) = compile(&world, Target::Pptx);
@@ -673,7 +666,7 @@ fn pptx_embeds_the_letters_of_live_samples() {
     assert!(
         faces
             .iter()
-            .any(|f| f.info().family == "STIX Two Text" && f.has_char('Z')),
+            .any(|f| f.info().family == "STIX Two Text" && f.info().variant.weight == 700),
         "{:?}",
         faces
             .iter()
@@ -713,7 +706,7 @@ fn restricted_fonts_of_footnotes_are_refused_only_where_written() {
     );
 }
 
-/// #1038: a deck's subsets and font list hold what its steps set: a
+/// #1038: a deck's faces and font list hold what its steps set: a
 /// family a `:step` rule gives text on its step, and the bold face an
 /// alert's `bold` emphasis sets text and a quantity in.
 #[test]
@@ -766,11 +759,10 @@ fn pptx_embeds_the_fonts_its_steps_set() {
     );
 }
 
-/// #1075: a deck's subsets hold the letters of the master's footer, its
-/// literal words and fields, and the master's slide-number prompt `‹#›`,
-/// which no slide's text has, with or without a slide number.
+/// #1075: a deck embeds the face of the master's footer, which no slide's
+/// text is set in, with or without a slide number.
 #[test]
-fn pptx_embeds_the_letters_of_the_footer() {
+fn pptx_embeds_the_face_of_the_footer() {
     let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
@@ -789,7 +781,7 @@ fn pptx_embeds_the_letters_of_the_footer() {
     world
         .set_source(
             "main.fol",
-            "#doc(title: [Quokka])\n\n#slide[\n  A ball.\n]\n",
+            "#doc(title: [Quokka])\n\n#slide[\n  *A ball.*\n]\n",
         )
         .unwrap();
     let (pptx, messages) = compile(&world, Target::Pptx);
@@ -805,8 +797,6 @@ fn pptx_embeds_the_letters_of_the_footer() {
     for c in "QkVx·‹#›".chars() {
         assert!(regular.has_char(c), "{c:?}");
     }
-    // A letter neither the slides nor the footer have.
-    assert!(!regular.has_char('Z'));
 
     // The master shows `‹#›` in its slide-number placeholder whenever
     // there is a footer.
@@ -828,7 +818,7 @@ fn pptx_embeds_the_letters_of_the_footer() {
     assert!(
         faces
             .iter()
-            .any(|f| f.info().family == "STIX Two Text" && "Q‹#›".chars().all(|c| f.has_char(c)))
+            .any(|f| f.info().family == "STIX Two Text" && f.info().variant.weight == 400)
     );
 }
 
@@ -875,7 +865,7 @@ fn stix_deck(css: &str, source: &str) -> (Vec<u8>, Vec<String>) {
     compile(&world, Target::Pptx)
 }
 
-/// #1897: a deck's subsets hold the characters of quantities, which the
+/// #1897: a deck's faces hold the characters of quantities, which the
 /// slides write as text, in the look each has.
 #[test]
 fn pptx_embeds_the_characters_of_quantities() {
@@ -908,8 +898,8 @@ fn pptx_embeds_the_characters_of_quantities() {
 }
 
 /// #1890, #1897: a header row is in the weight its text has, not the bold of
-/// PowerPoint's table style, so the bold face holds the letters of a bold one
-/// alone. It holds a space too, which PowerPoint writes at a paragraph's end.
+/// PowerPoint's table style, so the bold face is embedded for a bold one
+/// alone.
 #[test]
 fn pptx_embeds_the_weight_of_header_rows() {
     let deck = |header: &str| {
@@ -926,8 +916,6 @@ fn pptx_embeds_the_weight_of_header_rows() {
     assert_covers(&faces, "STIX Two Text", true, false, "Quantity");
     let regular = "Value mass\u{2212}2\u{202f}kg";
     assert_covers(&faces, "STIX Two Text", false, false, regular);
-    let bold = faces.iter().find(|f| f.info().variant.weight == 700);
-    assert!(!bold.unwrap().has_char('V'));
     let faces = deck("| Quantity | Value |");
     assert_covers(&faces, "STIX Two Text", false, false, "Quantity Value");
     assert!(faces.iter().all(|f| f.info().variant.weight != 700));
@@ -1025,4 +1013,20 @@ fn text_set_by_fallback_needs_no_face_of_the_first_family() {
     let (_, messages) = compile(&world, Target::Pptx);
     let messages = font_messages(messages);
     assert!(messages.is_empty(), "{messages:?}");
+}
+
+/// PowerPoint draws an item's number itself, in the look of the item's
+/// first run, so the face of that look is embedded even where the run's
+/// own characters are set by fallback.
+#[test]
+fn pptx_embeds_the_face_of_a_number_before_fallback_text() {
+    // A sign STIX Two Text lacks.
+    let (pptx, messages) = stix_deck(
+        "strong { font: \"STIX Two Text\", \"STIX Two Math\"; }\n",
+        "#slide[\n  Text.\n\n  + *\u{2a0c}*\n]\n",
+    );
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(text(&pptx, "ppt/slides/slide1.xml").contains("buAutoNum"));
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert_covers(&faces, "STIX Two Text", true, false, "1.");
 }
