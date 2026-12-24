@@ -468,6 +468,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         space_before: None,
         raises: Vec::new(),
         line_percent: None,
+        title_line_percent: None,
     };
     // The other slide masters the slides are on (SPEC §11.3, #1321), in
     // the order the stylesheets define them, each with the styles the
@@ -522,6 +523,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     space_before: None,
                     raises: Vec::new(),
                     line_percent: None,
+                    title_line_percent: None,
                 },
             ));
         }
@@ -2092,12 +2094,13 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         list_insets: &list_insets,
         fitted: &cx.fitted,
     };
-    // The paragraphs of a title as far apart as layout sets them (#2014).
+    // The lines and the paragraphs of a title as far apart as layout sets
+    // them (#2014).
+    let title_sizes: Vec<Option<u32>> = std::iter::once(master.title.size)
+        .chain(others.iter().map(|(_, m)| m.title.size))
+        .collect();
     if !on_template {
-        let sizes: Vec<Option<u32>> = std::iter::once(master.title.size)
-            .chain(others.iter().map(|(_, m)| m.title.size))
-            .collect();
-        let above = title_spaces(&deck_slides, &extents, &line_sets, &sizes, |owner| {
+        let above = title_spaces(&deck_slides, &extents, &line_sets, &title_sizes, |owner| {
             let block = cx.blocks.get(&owner)?;
             let leading = leading_of(props, block).unwrap_or(0);
             let size = match block.style.value(props, props.builtin("font-size")) {
@@ -2108,9 +2111,13 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             Some((Inside::of(props, block, false, pitch), leading))
         });
         for (made, spaces) in deck_slides.iter_mut().zip(above) {
+            let size = made.title_size(&title_sizes);
             let paragraphs = made.out.title.iter_mut().flat_map(|t| &mut t.paragraphs);
-            for (paragraph, space) in paragraphs.zip(spaces) {
+            for ((paragraph, owner), space) in paragraphs.zip(&made.title_owners).zip(spaces) {
                 paragraph.own_space = space.map(|space| rounded_space(space, scale));
+                let set = line_sets.get(owner).map(|set| set.resized(size));
+                let percent = set.map(|set| set.percent);
+                paragraph.line_percent = percent.filter(|percent| *percent != SINGLE);
             }
         }
     }
@@ -2171,13 +2178,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let titled = titled.unwrap_or(first);
         let (moved_title, shared_title) = titled.title_in.unwrap_or_default();
         let title_at = titled.own_title;
-        // The part of an element that a template makes the title takes the
-        // master's title size.
-        let title_size = match (title_at, titled.out.master) {
-            (Some(_), _) => None,
-            (None, 0) => master.title.size,
-            (None, n) => others.get(n - 1).and_then(|(_, m)| m.title.size),
-        };
+        let title_size = titled.title_size(&title_sizes);
         // Text stands where layout sets it, but in its placeholder on a
         // template and beside the placeholder of a picture, which layout set
         // in the text.
@@ -3090,7 +3091,9 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     let raised = raises(&kind, &mut deck_slides, &layouts, own, n);
                     master.raises.extend(raised);
                 }
-                master.line_percent = common_lines(&mut deck_slides, &layouts, n);
+                master.line_percent = common_lines(body_texts(&mut deck_slides, &layouts, n));
+                let titles = title_texts(&mut deck_slides, &layouts, n);
+                master.title_line_percent = common_lines(titles);
             }
         }
     }
@@ -3642,6 +3645,16 @@ struct Draft {
 }
 
 impl Draft {
+    /// The font size of its title, in hundredths of a point, where that is not
+    /// layout's: the part of an element that a template makes the title takes
+    /// that of its slide's master, of which `sizes` has each one's.
+    fn title_size(&self, sizes: &[Option<u32>]) -> Option<u32> {
+        match self.own_title {
+            Some(_) => None,
+            None => sizes.get(self.out.master).copied().flatten(),
+        }
+    }
+
     /// The blocks of all its text's paragraphs, the body's first.
     fn blocks(&self) -> impl Iterator<Item = &Location> {
         self.owners
@@ -4011,9 +4024,9 @@ fn natural_spaces(
 
 /// The space PowerPoint keeps above each paragraph of each slide's title, in
 /// EMU, as [`natural_spaces`] has it for body text, on every step of a slide
-/// alike. Titles have PowerPoint's single spacing (D-1960-1), and a template's
-/// part the title size of its slide's master (`sizes`). `inside` says how a
-/// block's text stands in its box, and its leading.
+/// alike. A template's part has the title size of its slide's master
+/// (`sizes`). `inside` says how a block's text stands in its box, and its
+/// leading.
 fn title_spaces(
     slides: &[Draft],
     extents: &Extents,
@@ -4037,10 +4050,7 @@ fn title_spaces(
         let Some(owners) = whole.remove(&made.group).filter(|of| of.len() > 1) else {
             continue;
         };
-        let size = match made.own_title {
-            Some(_) => None,
-            None => sizes.get(made.out.master).copied().flatten(),
-        };
+        let size = made.title_size(sizes);
         let mut own = Extents::default();
         let (mut insides, mut leadings) = (HashMap::new(), HashMap::new());
         let mut sets = HashMap::new();
@@ -4059,13 +4069,7 @@ fn title_spaces(
                 leadings.insert(*owner, leading);
             }
             if let Some(set) = line_sets.get(owner) {
-                let mut set = set.clone();
-                set.percent = SINGLE;
-                if let Some(size) = size {
-                    set.first.size = f64::from(size) / 100.0;
-                    set.rest.size = set.first.size;
-                }
-                sets.insert(*owner, set);
+                sets.insert(*owner, set.resized(size));
             }
         }
         let inner = inner_extents(&own, &insides);
@@ -4372,6 +4376,14 @@ fn percent_share(percent: u32) -> f64 {
     f64::from(percent) / f64::from(SINGLE)
 }
 
+/// The percentage that makes lines whose single spacing is `single` stand
+/// `pitch` apart, to a tenth of a percent, a font's metrics halfway between two
+/// alike at every size.
+fn percent_for(pitch: f64, single: f64) -> u32 {
+    let percent = (pitch.max(0.0) / single * 1000.0 + 0.01).round() as u32 * 100;
+    if percent > 0 { percent } else { SINGLE }
+}
+
 /// The widest of the spacings of a text's lines, of which shrinking takes
 /// the smallest share: single spacing without any.
 fn most_percent(percents: impl Iterator<Item = u32>) -> u32 {
@@ -4408,10 +4420,7 @@ impl LineSet {
             .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent, None));
         let ending = on(last).or(own).filter(plain).unwrap_or(first);
         let rest = own.filter(plain).unwrap_or(first);
-        // To a tenth of a percent, a font's metrics halfway between two alike
-        // at every size.
-        let spaced = (rest.height() + leading.to_pt()).max(0.0) / rest.single(scale.1).0;
-        let percent = (spaced * 1000.0 + 0.01).round() as u32 * 100;
+        let percent = percent_for(rest.height() + leading.to_pt(), rest.single(scale.1).0);
         (pitch > 0.0 && tall > 0.0).then(|| Self {
             baselines: lines
                 .iter()
@@ -4424,7 +4433,7 @@ impl LineSet {
             scale: scale.1,
             first,
             rest,
-            percent: if percent > 0 { percent } else { SINGLE },
+            percent,
             heights: Vec::new(),
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
@@ -4437,6 +4446,26 @@ impl LineSet {
             more: 0,
             whole: None,
         })
+    }
+
+    /// The same lines where PowerPoint sets their text at `size`, in
+    /// hundredths of a point, with the same leading, if it is not layout's.
+    fn resized(&self, size: Option<u32>) -> Self {
+        let mut set = self.clone();
+        let Some(size) = size.map(|size| f64::from(size) / 100.0) else {
+            return set;
+        };
+        (set.first.size, set.rest.size) = (size, size);
+        if self.percent != SINGLE && self.first.size > 0.0 && self.rest.size > 0.0 {
+            let height = self.rest.height() * size / self.rest.size;
+            set.percent = percent_for(height + self.leading, set.rest.single(set.scale).0);
+            let wider = percent_share(set.percent) / percent_share(self.percent);
+            for (i, height) in set.heights.iter_mut().enumerate() {
+                let own = if i == 0 { self.first } else { self.rest };
+                *height *= wider * size / own.size;
+            }
+        }
+        set
     }
 
     /// Finds how tall PowerPoint sets each of the lines, of which `on` gives
@@ -4974,14 +5003,9 @@ impl Measured<'_> {
 
     /// Where PowerPoint's text of a title starts and ends down layout's page,
     /// as [`Self::on_first_line`], in the font size `size`, in hundredths of
-    /// a point, where that is not layout's. Titles have PowerPoint's single
-    /// spacing (D-1960-1).
+    /// a point, where that is not layout's.
     fn title_lines(&self, title: Location, size: Option<u32>) -> Option<(usize, i64, i64)> {
-        let single = Measured {
-            natural: true,
-            ..*self
-        };
-        let (page, top, foot) = single.on_first_line(title)?;
+        let (page, top, foot) = self.on_first_line(title)?;
         let Some(size) = size else {
             return Some((page, top, foot));
         };
@@ -5001,6 +5025,12 @@ impl Measured<'_> {
         let below = (own - own_drop) - (line - drop)
             + (count - 1) as f64 * (own - line)
             + (lines - count) as f64 * own;
+        let resized = set.resized(Some(size));
+        if let Some((drop, tall)) = resized.of_lines(count).filter(|_| !self.natural) {
+            let more = (lines - count) as f64 * resized.rest.spaced(set.scale, resized.percent);
+            let top = self.extents.first_lines.get(&title)?.baseline - points(drop);
+            return Some((page, top, top + points(tall + more)));
+        }
         Some((page, top - points(own_drop - drop), foot + points(below)))
     }
 
@@ -8405,13 +8435,28 @@ fn body_texts<'a>(
         .collect()
 }
 
-/// The spacing of the lines of most paragraphs of the body text on the slides
-/// of the `master`th master that are not in single spacing, in thousandths of
-/// a percent of it, taken off those that have it; `None` where all are.
-/// The others say theirs, single spacing too.
-fn common_lines(slides: &mut [DeckSlide], layouts: &[Layout], master: usize) -> Option<u32> {
+/// The titles on the slides of the `master`th master that take their style
+/// from it.
+fn title_texts<'a>(
+    slides: &'a mut [DeckSlide],
+    layouts: &[Layout],
+    master: usize,
+) -> Vec<&'a mut TextBody> {
+    let follows = |slide: &&mut DeckSlide| {
+        // A title in a box of its own does not follow the master.
+        let layout = layouts.get(slide.layout);
+        slide.master == master && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    };
+    let slides = slides.iter_mut().filter(follows);
+    slides.filter_map(|slide| slide.title.as_mut()).collect()
+}
+
+/// The spacing of the lines of most paragraphs of the `texts` of a master, its
+/// slides' body text or their titles, that are not in single spacing, in
+/// thousandths of a percent of it, taken off those that have it; `None` where
+/// all are. The others say theirs, single spacing too.
+fn common_lines(mut texts: Vec<&mut TextBody>) -> Option<u32> {
     let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
-    let mut texts = body_texts(slides, layouts, master);
     let paragraphs = texts.iter().flat_map(|text| &text.paragraphs);
     for paragraph in paragraphs.filter(|p| p.line_spacing.is_none()) {
         let percent = paragraph.line_percent.unwrap_or(SINGLE);

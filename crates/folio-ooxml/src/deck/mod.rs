@@ -109,6 +109,8 @@ pub struct Master {
     /// percent of PowerPoint's single spacing, where it is another
     /// ([`Paragraph::line_percent`]).
     pub line_percent: Option<u32>,
+    /// The distance between the lines of its titles, likewise.
+    pub title_line_percent: Option<u32>,
     /// Which placeholders its copies of the layouts have higher than the
     /// layouts say.
     pub raises: Vec<Raise>,
@@ -164,6 +166,7 @@ impl Default for Master {
             space_before: None,
             raises: Vec::new(),
             line_percent: None,
+            title_line_percent: None,
         }
     }
 }
@@ -311,7 +314,7 @@ pub struct Paragraph {
     /// PowerPoint's single spacing (`a:lnSpc` with `a:spcPct`), which
     /// follows the size of its text: written where [`Self::line_spacing`]
     /// sets none. Its placeholder's master may hold it instead
-    /// ([`Master::line_percent`]).
+    /// ([`Master::line_percent`], [`Master::title_line_percent`]).
     pub line_percent: Option<u32>,
     /// Where its lines start and how far its first line hangs back from
     /// there, in EMU, as `marL` and a negative `indent`, where its marker
@@ -2642,7 +2645,7 @@ impl Deck {
         write_levels(
             &mut w,
             &base_style(&master.title, FontRef::Major),
-            (None, None),
+            (master.title_line_percent, None),
             false,
         );
         w.end("p:titleStyle");

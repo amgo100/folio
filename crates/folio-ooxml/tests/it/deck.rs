@@ -257,6 +257,7 @@ fn deck() -> Deck {
             space_before: None,
             raises: Vec::new(),
             line_percent: None,
+            title_line_percent: None,
         },
         layouts,
         frames: Vec::new(),
@@ -598,6 +599,7 @@ fn slides_on_several_masters() {
             by: 12_700,
         }],
         line_percent: None,
+        title_line_percent: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -735,6 +737,7 @@ fn each_masters_footer_reads_on_its_background() {
         space_before: None,
         raises: Vec::new(),
         line_percent: None,
+        title_line_percent: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
