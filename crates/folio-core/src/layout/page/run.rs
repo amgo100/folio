@@ -948,7 +948,12 @@ impl<'a> Run<'a> {
                 };
                 grid.below(self.at + space)
             });
-            let laid = lay_alone(leaf, page.caches, width, false, top, grid);
+            // Over the lines of a space, as tall as those are counted by.
+            let most = match leaf.over {
+                Some(_) => Abs::inf(),
+                None => page.region.height,
+            };
+            let laid = lay_alone(leaf, page.caches, width, false, top, grid, most);
             self.leaves.push(Placed {
                 before,
                 item: k,
@@ -1934,7 +1939,8 @@ impl<'a> Run<'a> {
                     };
                     parts.unwrap_or_else(|| {
                         let width = (leaf.width + placing.dw()).max(Abs::zero());
-                        let laid = lay_alone(leaf, page.caches, width, self.main, false, None);
+                        let laid =
+                            lay_alone(leaf, page.caches, width, self.main, false, None, Abs::inf());
                         laid.fragment.size.height
                     })
                 }
@@ -2695,8 +2701,8 @@ pub(super) fn break_page<'a>(
         // The flow's last line, but not a whole container, leaves for the
         // next region with its note where a region as tall holds both,
         // unless that parts what is kept together (D-2003-1): in a region of
-        // a layout container that holds its own notes, as what of them finds
-        // no room there is left out (D-2012-1).
+        // a layout container that holds its own notes (D-2012-1), so that a
+        // note is split only where no region holds it whole.
         let moves_on = run.page.in_container
             && run.page.places_notes
             && placed.split

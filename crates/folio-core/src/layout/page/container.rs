@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use super::super::container::{ContainerLeaf, ContainerRead, Containers};
 use super::super::flow::{Caches, Float, Flow, Item, Leaf, Level, Note};
+use super::super::footnote::{Carried, NOTE_SPLIT, item_notes};
 use super::super::master::BaselineGrid;
 use super::super::overlay::SetOver;
 use super::PageLine;
@@ -186,11 +187,10 @@ fn lay_from(
         pieces: Vec::new(),
         read: ContainerRead::NONE,
     };
-    // Where the container stood, with the floats waiting there, which a
-    // position names by their anchors.
+    // Where the container stood, with the floats and the rests of notes
+    // waiting there, which a position names by their anchors.
     for position in resume.iter().flat_map(|s| s.positions.iter()) {
-        let (state, waiting) = decode_with(position, &leaf.flow);
-        cx.touch_state(&state, &waiting);
+        cx.touch_place(&decode_with(position, &leaf.flow));
     }
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
     let room = room.max(Abs::zero());
@@ -262,7 +262,9 @@ fn lay_from(
 /// `page_notes` where its notes go to the foot of the page, not into it,
 /// and `top` where its start drops the spaces before its first leaf, and
 /// `grid`, the baseline grid from its top, as in [`lay_container`]; one
-/// over the lines of a space keeps to theirs.
+/// over the lines of a space keeps to theirs. The notes in it stand whole
+/// under their columns where that makes it no taller than `most`, the
+/// page's body; else they go on from column to column (D-2017-1).
 pub(in crate::layout) fn lay_alone(
     leaf: &ContainerLeaf,
     caches: Caches<'_>,
@@ -270,6 +272,7 @@ pub(in crate::layout) fn lay_alone(
     page_notes: bool,
     top: bool,
     grid: Option<BaselineGrid>,
+    most: Abs,
 ) -> Laid {
     let grid = leaf.over.map_or(grid, |over| over.grid);
     // On a slide's grid, as tall as it is there; over the lines of a space,
@@ -327,17 +330,17 @@ pub(in crate::layout) fn lay_alone(
     if step > Abs::zero() && !whole_in(&laid) {
         let lines = on_grid.map_or(0, |_| 2 * line_count(&leaf.flow) + 1);
         let taller = (notes.to_pt() * NARROWEST / step.to_pt()).ceil() as usize;
-        let most = lines.max(taller);
+        let last = lines.max(taller);
         let (mut short, mut steps) = (0, 1);
         loop {
             let more = lay(room + step * steps as f64);
             let fits = whole_in(&more);
             laid = more.or(laid);
-            if fits || steps == most {
+            if fits || steps == last {
                 break;
             }
             short = steps;
-            steps = (steps * 2).min(most);
+            steps = (steps * 2).min(last);
         }
         // The least of the steps between that holds it.
         while whole_in(&laid) && steps - short > 1 {
@@ -348,6 +351,26 @@ pub(in crate::layout) fn lay_alone(
             } else {
                 short = middle;
             }
+        }
+    }
+    // Taller than the page with its notes whole: split, in the least of ever
+    // taller regions that holds it so.
+    let height = |laid: &Option<Laid>| {
+        let height = laid.as_ref().map(|laid| laid.fragment.size.height);
+        height.unwrap_or(Abs::inf())
+    };
+    if notes > Abs::zero() && most > Abs::zero() && height(&laid) > most {
+        let mut room = most;
+        for _ in 0..MAX_TALLER {
+            if room >= height(&laid) {
+                break;
+            }
+            let split = lay(room);
+            if split.is_some() {
+                laid = split;
+                break;
+            }
+            room = room * 1.25;
         }
     }
     let laid = laid
@@ -410,7 +433,15 @@ pub(in crate::layout) fn alone_height(
     caches: Caches<'_>,
     page_notes: bool,
 ) -> Abs {
-    let laid = lay_alone(leaf, caches, leaf.width, page_notes, false, None);
+    let laid = lay_alone(
+        leaf,
+        caches,
+        leaf.width,
+        page_notes,
+        false,
+        None,
+        Abs::inf(),
+    );
     let over = leaf.over.filter(|over| over.grid.is_some());
     whole(laid, over).fragment.size.height
 }
@@ -493,39 +524,53 @@ fn lay_column(
 }
 
 /// The earliest place in the child flow that a container's state holds,
-/// of the positions the core gave it, with the floats that wait in any of
-/// them; `None` for the start where it holds none the core can read.
+/// of the positions the core gave it, with the floats and the rests of notes
+/// that wait in any of them; `None` for the start where it holds none the
+/// core can read.
 fn earliest(state: &ContainerState, flow: &Flow) -> Option<FlowPosition> {
     let len = flow.items.len();
-    let read: Vec<_> = state
-        .positions
-        .iter()
-        .filter_map(|p| decode_from(&mut p.code.iter().copied()).map(|s| (p, s)))
+    let mut read: Vec<Place> = (state.positions.iter())
+        .filter(|p| decode_from(&mut p.code.iter().copied()).is_some())
+        .map(|p| decode_with(p, flow))
         .collect();
+    read.sort_by_key(|p| (p.state.item, p.state.line));
     let mut waiting: Vec<Waiting> = Vec::new();
-    for (p, _) in &read {
-        for w in decode_with(p, flow).1 {
+    let mut notes: Vec<Carried> = Vec::new();
+    for place in &read {
+        for w in &place.waiting {
             if !waiting.iter().any(|v| Arc::ptr_eq(&v.float, &w.float)) {
-                waiting.push(w);
+                waiting.push(w.clone());
+            }
+        }
+        for n in &place.notes {
+            if !notes.iter().any(|m| Arc::ptr_eq(&m.note, &n.note)) {
+                notes.push(n.clone());
             }
         }
     }
-    let (_, first) = read
-        .into_iter()
-        // The end of the flow, where floats still wait for a region.
-        .filter(|(_, s)| s.item < len || s.item == len && !waiting.is_empty())
-        .min_by_key(|(_, s)| (s.item, s.line))?;
-    // Only the floats anchored before it, or at its leaf where it stands
-    // inside that leaf, wait there: the flow meets the others again from
-    // it, and they would be placed twice (#1185). At the flow's end, all
-    // still wait.
+    let waits = !waiting.is_empty() || !notes.is_empty();
+    // The end of the flow counts where floats or notes still wait for a
+    // region.
+    let first = (read.into_iter())
+        .map(|place| place.state)
+        .find(|s| s.item < len || s.item == len && waits)?;
+    // Only the floats and notes anchored before it, or at its leaf where it
+    // stands inside that leaf, wait there: the flow meets the others again
+    // from it, and they would be placed twice (#1185). At the flow's end,
+    // all still wait.
     let inside = first.line > 0 || !first.band.is_empty() || first.container.is_some();
-    waiting.retain(|w| {
+    let met = |at: Option<(usize, usize)>| {
         first.item >= len
-            || float_index(flow, &w.float)
-                .is_some_and(|(item, _)| item < first.item || item == first.item && inside)
-    });
-    Some(encode_with(&first, &waiting, flow))
+            || at.is_some_and(|(item, _)| item < first.item || item == first.item && inside)
+    };
+    waiting.retain(|w| met(float_index(flow, &w.float)));
+    notes.retain(|n| met(note_index(flow, &n.note, first.item)));
+    let place = Place {
+        state: first,
+        waiting,
+        notes,
+    };
+    Some(encode_with(&place, flow))
 }
 
 /// The core's layout of a container's flow from `from` as one column in a
@@ -589,9 +634,12 @@ struct PieceMarks {
     reports: EcoVec<(Span, EcoString)>,
     /// As [`Laid::reported`].
     reported: Reports,
-    /// Whether notes were carried past it.
-    lost: bool,
-    /// Whether any did not fit in it: carried past it, or taller than it.
+    /// The rests of notes it starts with, and those it leaves for the
+    /// region after it (D-2017-1).
+    started: EcoVec<Carried>,
+    carried: EcoVec<Carried>,
+    /// Whether any notes did not fit in it: carried past it, or taller than
+    /// it.
     notes_left: bool,
     baselines: EcoVec<Abs>,
     floats: EcoVec<(Arc<Float>, Abs)>,
@@ -605,14 +653,21 @@ impl Cx<'_> {
         let mut marks = PieceMarks::default();
         piece_marks(&fragment, Abs::zero(), &self.pieces, &mut marks);
         self.reports.extend(marks.reports);
-        if marks.lost {
+        // The rest of a note that no part it places goes on with, and that
+        // does not wait where it continues.
+        let waiting: Vec<Carried> = (resume.iter())
+            .flat_map(|s| s.positions.iter())
+            .flat_map(|p| decode_with(p, &self.leaf.flow).notes)
+            .collect();
+        let goes_on = |n: &Carried| waiting.contains(n) || marks.started.contains(n);
+        if !marks.carried.iter().all(goes_on) {
             let name = self.containers.name(self.leaf.index);
             self.reports.push((
                 self.leaf.span,
                 eco_format!(
                     "a footnote inside the layout container `{name}` does not fit in its \
-                     region, and what does not fit is left out: notes continued from a \
-                     container's region are not implemented yet"
+                     region, and what does not fit is left out: the container does not go on \
+                     with it in another region"
                 ),
             ));
         }
@@ -644,13 +699,17 @@ impl Cx<'_> {
 }
 
 impl Cx<'_> {
-    /// Reads where `state` stands and the anchors of the floats `waiting`
-    /// there.
-    fn touch_state(&mut self, state: &State, waiting: &[Waiting]) {
-        let len = self.leaf.flow.items.len();
+    /// Reads where `place` stands and the anchors of the floats and notes
+    /// that wait there.
+    fn touch_place(&mut self, place: &Place) {
+        let flow = &self.leaf.flow;
+        let len = flow.items.len();
+        let state = &place.state;
         self.touch_item(state.item);
-        for w in waiting {
-            match float_index(&self.leaf.flow, &w.float) {
+        let floats = (place.waiting.iter()).map(|w| float_index(flow, &w.float));
+        let notes = (place.notes.iter()).map(|n| note_index(flow, &n.note, state.item));
+        for at in floats.chain(notes) {
+            match at {
                 Some((item, _)) => self.touch_item(item),
                 None => self.read.end = true,
             }
@@ -717,27 +776,25 @@ impl Cx<'_> {
     ) -> FlowPiece {
         let leaf = self.leaf;
         let flow = &leaf.flow;
-        let (state, waiting) = from.map_or((State::START, Vec::new()), |p| decode_with(p, flow));
-        self.touch_state(&state, &waiting);
-        if state.item >= flow.items.len() && waiting.is_empty() {
-            return FlowPiece::new(
-                Fragment::new(Size::new(size.width, Abs::zero())),
-                None,
-                true,
-            );
+        let place = from.map_or_else(Place::default, |p| decode_with(p, flow));
+        self.touch_place(&place);
+        let waits = !place.waiting.is_empty() || !place.notes.is_empty();
+        let state = &place.state;
+        let nothing = |next| {
+            let empty = Fragment::new(Size::new(size.width, Abs::zero()));
+            FlowPiece::new(empty, next, true)
+        };
+        if state.item >= flow.items.len() && !waits {
+            return nothing(None);
         }
         // A region that starts where it must end places nothing, or only
-        // the floats that wait, in a region of their own, before what
-        // follows (SPEC §7.5).
-        let floats_only = until.is_some_and(|until| until <= state.item);
-        if floats_only && waiting.is_empty() {
-            return FlowPiece::new(
-                Fragment::new(Size::new(size.width, Abs::zero())),
-                Some(encode_with(&state, &waiting, flow)),
-                true,
-            );
+        // the floats and the rests of notes that wait, in a region of their
+        // own, before what follows (SPEC §7.5, §13.2).
+        let waiting_only = until.is_some_and(|until| until <= state.item);
+        if waiting_only && !waits {
+            return nothing(Some(encode_with(&place, flow)));
         }
-        let laid_state = if floats_only {
+        let laid_state = if waiting_only {
             State::end(flow.items.len())
         } else {
             state.clone()
@@ -752,11 +809,11 @@ impl Cx<'_> {
             caches: self.caches,
             region: Size::new(width, size.height),
             state: laid_state,
-            queue: &[],
+            queue: &place.notes,
             width,
             body: leaf.body,
             reserve: None,
-            floats: &waiting,
+            floats: &place.waiting,
             limits: self.limits,
             margin: None,
             margin_right: false,
@@ -790,13 +847,10 @@ impl Cx<'_> {
                 self.read.end = true;
             }
         }
-        if out.overflow.is_some() && !force {
-            // Nothing fits: the flow continues where it stood.
-            return FlowPiece::new(
-                Fragment::new(Size::new(size.width, Abs::zero())),
-                Some(encode_with(&state, &waiting, flow)),
-                true,
-            );
+        if (out.overflow.is_some() || out.note_overflow.is_some()) && !force {
+            // Nothing fits, or not even the start of a note does: the flow
+            // continues where it stood.
+            return nothing(Some(encode_with(&place, flow)));
         }
         let mut reports: EcoVec<(Span, EcoString)> = EcoVec::new();
         if let Some((span, by)) = out.overflow {
@@ -832,8 +886,8 @@ impl Cx<'_> {
         }
         let mut next = out.next;
         next.item += state.item;
-        // A region of floats alone continues where it started.
-        if floats_only {
+        // A region of what waited alone continues where it started.
+        if waiting_only {
             next = state.clone();
         }
         let end = if next.line > 0 || !next.band.is_empty() || next.container.is_some() {
@@ -842,10 +896,17 @@ impl Cx<'_> {
             next.item
         };
         let items = (state.item..end.min(flow.items.len())).collect();
-        // The flow continues while leaves are left, or floats wait for a
-        // region of their own (SPEC §7.5).
-        let more = next.item < flow.items.len() || !out.floats.is_empty();
-        let next = more.then(|| encode_with(&next, &out.floats, flow));
+        // The flow continues while leaves are left, or floats or the rests of
+        // notes wait for a region of their own (SPEC §7.5, §13.2).
+        let more = next.item < flow.items.len() || !out.floats.is_empty() || !out.queue.is_empty();
+        let next = more.then(|| {
+            let next = Place {
+                state: next,
+                waiting: out.floats.iter().cloned().collect(),
+                notes: out.queue.iter().cloned().collect(),
+            };
+            encode_with(&next, flow)
+        });
         // The column's content, from the left of the content box, as tall
         // as the part it holds rather than the region; the region where the
         // part overflows it, so the group still holds what it draws.
@@ -859,6 +920,12 @@ impl Cx<'_> {
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;
         fragment.push_fragment(Point::new(-leaf.x, Abs::zero()), inner);
+        // A break that splits a note costs what it does on a page.
+        let split = if out.queue.is_empty() {
+            0.0
+        } else {
+            NOTE_SPLIT
+        };
         let notes_left = !out.queue.is_empty() || out.note_overflow.is_some() || out.notes_left;
         self.pieces.push((
             fragment.clone(),
@@ -867,7 +934,8 @@ impl Cx<'_> {
                 nested,
                 reports,
                 reported: out.reported.clone(),
-                lost: !out.queue.is_empty(),
+                started: place.notes.iter().cloned().collect(),
+                carried: out.queue.clone(),
                 notes_left,
                 baselines: out.baselines.clone(),
                 floats: out.handed.clone(),
@@ -880,7 +948,7 @@ impl Cx<'_> {
             },
         ));
         FlowPiece::new(fragment, next, false)
-            .with_break(f64::from_bits(out.cost), out.last_line)
+            .with_break(f64::from_bits(out.cost) + split, out.last_line)
             .with_leading(out.last_leading)
             .with_notes(out.notes_height, notes_left)
     }
@@ -994,7 +1062,29 @@ impl LayoutCx for Cx<'_> {
 
     fn peek(&mut self, _flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
         let leaf = self.leaf;
-        let state = from.map_or(State::START, |p| decode(p, leaf.flow.items.len()));
+        let place = from.map_or_else(Place::default, |p| decode_with(p, &leaf.flow));
+        let state = &place.state;
+        // The rests of notes that wait before the next block, or after the
+        // last, are a block of their own, so that a container goes on with
+        // them in its regions before a block it sets apart (SPEC §13.2).
+        if !place.notes.is_empty() {
+            self.touch_place(&place);
+            let len = leaf.flow.items.len();
+            if state.item < len {
+                self.touch_block(state.item);
+            }
+            let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
+            let here = leaf.blocks.iter().any(|b| b.0 == state.item) && starts;
+            if here || state.item >= len {
+                let start = encode_with(&place, &leaf.flow);
+                let after = Place {
+                    notes: Vec::new(),
+                    ..place
+                };
+                let end = encode_with(&after, &leaf.flow);
+                return Some(BlockPeek::new(start, end, EcoVec::new(), true).with_here(true));
+            }
+        }
         // The block `from` stands at the start of or inside.
         if state.item >= leaf.flow.items.len() {
             self.read.len = true;
@@ -1103,7 +1193,8 @@ fn piece_marks(
         }
         out.reports.extend(marks.reports.iter().cloned());
         out.reported.add(&marks.reported);
-        out.lost |= marks.lost;
+        out.started.extend(marks.started.iter().cloned());
+        out.carried.extend(marks.carried.iter().cloned());
         out.notes_left |= marks.notes_left;
         return;
     }
@@ -1115,7 +1206,7 @@ fn piece_marks(
 }
 
 /// A state of the child flow as a position a container keeps: its leaf,
-/// line and width, then each cell of a band it starts inside, then the
+/// line and width, with the byte its lines start at, then each cell of a band it starts inside, then the
 /// state of a container nested in it.
 fn encode(state: &State) -> FlowPosition {
     let mut code = EcoVec::new();
@@ -1127,6 +1218,7 @@ fn encode_into(state: &State, code: &mut EcoVec<u64>) {
     code.push(state.item as u64);
     code.push(state.line as u64);
     code.push(state.width.to_pt().to_bits());
+    code.push(state.start as u64);
     code.push(state.band.len() as u64);
     for cell in &state.band {
         code.push(cell.wait.to_pt().to_bits());
@@ -1152,54 +1244,118 @@ fn encode_into(state: &State, code: &mut EcoVec<u64>) {
     }
 }
 
-/// A state of `flow` with the floats that wait for its next region, as a
-/// position a container keeps: the state, then each float by the leaf it
-/// is anchored before and its index there, and how many regions it has
-/// waited (SPEC §7.5).
-fn encode_with(state: &State, waiting: &[Waiting], flow: &Flow) -> FlowPosition {
-    let mut code = encode(state).code;
-    let found: Vec<_> = waiting
-        .iter()
+/// Where a container stands in its child flow: the place, and what waits
+/// there for its next region.
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct Place {
+    state: State,
+    /// The floats that wait (SPEC §7.5).
+    waiting: Vec<Waiting>,
+    /// The rests of the notes that the region before split at its foot, in
+    /// order (SPEC §13.2, D-2017-1).
+    notes: Vec<Carried>,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self::at(State::START)
+    }
+}
+
+impl Place {
+    /// `state`, where nothing waits.
+    fn at(state: State) -> Self {
+        Self {
+            state,
+            waiting: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+}
+
+/// A place in `flow` as a position a container keeps: the state; then,
+/// where anything waits, each float by the leaf it is anchored before and
+/// its index there, and how many regions it has waited (SPEC §7.5); then,
+/// where any do, each note by the leaf that anchors it and its index among
+/// that leaf's, and where in its own flow it goes on.
+fn encode_with(place: &Place, flow: &Flow) -> FlowPosition {
+    let mut code = encode(&place.state).code;
+    let floats: Vec<_> = (place.waiting.iter())
         .filter_map(|w| float_index(flow, &w.float).map(|at| (at, w.waited)))
         .collect();
-    if !found.is_empty() {
-        code.push(found.len() as u64);
-        for ((item, index), waited) in found {
+    let notes: Vec<_> = (place.notes.iter())
+        .filter_map(|n| note_index(flow, &n.note, place.state.item).map(|at| (at, &n.from)))
+        .collect();
+    if !floats.is_empty() || !notes.is_empty() {
+        code.push(floats.len() as u64);
+        for ((item, index), waited) in floats {
             code.push(item as u64);
             code.push(index as u64);
             code.push(waited as u64);
         }
     }
+    if !notes.is_empty() {
+        code.push(notes.len() as u64);
+        for ((item, index), from) in notes {
+            code.push(item as u64);
+            code.push(index as u64);
+            encode_into(from, &mut code);
+        }
+    }
     FlowPosition::new(code)
 }
 
-/// The state and the waiting floats of `flow` that a position encodes
-/// ([`encode_with`]).
-fn decode_with(position: &FlowPosition, flow: &Flow) -> (State, Vec<Waiting>) {
-    let len = flow.items.len();
+/// The place in `flow` that a position encodes ([`encode_with`]).
+fn decode_with(position: &FlowPosition, flow: &Flow) -> Place {
     let mut code = position.code.iter().copied();
     let Some(state) = decode_from(&mut code) else {
-        return (State::end(len), Vec::new());
+        return Place::at(State::end(flow.items.len()));
     };
-    let mut waiting = Vec::new();
-    let count = code.next().unwrap_or(0).min(1 << 16);
-    for _ in 0..count {
-        let (Some(item), Some(index), Some(waited)) = (code.next(), code.next(), code.next())
-        else {
+    let mut place = Place::at(state);
+    let index = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+    for _ in 0..code.next().unwrap_or(0).min(1 << 16) {
+        let (Some(item), Some(at), Some(waited)) = (code.next(), code.next(), code.next()) else {
             break;
         };
-        let floats = match usize::try_from(item).ok().and_then(|i| flow.items.get(i)) {
+        let floats = match flow.items.get(index(item)) {
             Some(item) => &item.floats,
             None => &flow.floats,
         };
-        if let Some(float) = usize::try_from(index).ok().and_then(|i| floats.get(i)) {
-            waiting.push(Waiting {
+        if let Some(float) = floats.get(index(at)) {
+            place.waiting.push(Waiting {
                 float: float.clone(),
-                waited: usize::try_from(waited).unwrap_or(usize::MAX),
+                waited: index(waited),
             });
         }
     }
-    (state, waiting)
+    for _ in 0..code.next().unwrap_or(0).min(1 << 16) {
+        let (Some(item), Some(at)) = (code.next(), code.next()) else {
+            break;
+        };
+        let Some(from) = decode_from(&mut code) else {
+            break;
+        };
+        if let Some(note) = item_notes(flow, index(item)).get(index(at)) {
+            place.notes.push(Carried {
+                note: (*note).clone(),
+                from,
+            });
+        }
+    }
+    place
+}
+
+/// Where `note` is anchored in `flow`: the leaf (the flow's length for one
+/// in a float after its last leaf) and its index among the notes there
+/// ([`item_notes`]), sought from leaf `near` back, then after it.
+fn note_index(flow: &Flow, note: &Arc<Note>, near: usize) -> Option<(usize, usize)> {
+    let len = flow.items.len();
+    let near = near.min(len);
+    (0..=near).rev().chain(near + 1..=len).find_map(|item| {
+        let notes = item_notes(flow, item);
+        let at = notes.iter().position(|n| Arc::ptr_eq(n, note))?;
+        Some((item, at))
+    })
 }
 
 /// Where `float` left `flow`: the leaf it is anchored before (the flow's
@@ -1224,6 +1380,7 @@ fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
     let item = usize::try_from(code.next()?).ok()?;
     let line = usize::try_from(code.next()?).ok()?;
     let width = Abs::pt(f64::from_bits(code.next()?));
+    let start = usize::try_from(code.next()?).ok()?;
     let cells = code.next()?;
     let mut band = EcoVec::new();
     for _ in 0..cells.min(1 << 16) {
@@ -1259,7 +1416,7 @@ fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
         item,
         line,
         width,
-        start: 0,
+        start,
         band,
         container,
         slots: EcoVec::new(),
@@ -1277,7 +1434,7 @@ mod tests {
             item: 2,
             line: 1,
             width: Abs::pt(120.5),
-            start: 0,
+            start: 17,
             band: EcoVec::new(),
             container: Some(ContainerState::new(
                 EcoVec::from([FlowPosition::new(EcoVec::from([4, 5]))]),
@@ -1390,13 +1547,23 @@ mod tests {
         // floats wait.
         let state = ContainerState::new(
             EcoVec::from([
-                encode_with(&at(3), &[], &flow),
-                encode_with(&at(6), &waiting(&[&before, &after]), &flow),
+                encode_with(&Place::at(at(3)), &flow),
+                encode_with(
+                    &Place {
+                        waiting: waiting(&[&before, &after]),
+                        ..Place::at(at(6))
+                    },
+                    &flow,
+                ),
             ]),
             EcoVec::new(),
         );
         let earliest = earliest(&state, &flow).expect("a position");
-        let (state, kept) = decode_with(&earliest, &flow);
+        let Place {
+            state,
+            waiting: kept,
+            ..
+        } = decode_with(&earliest, &flow);
         assert_eq!(state.item, 3);
         let kept: Vec<&str> = kept.iter().map(|w| w.float.class.as_str()).collect();
         assert_eq!(kept, ["before"]);

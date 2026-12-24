@@ -578,8 +578,9 @@ pub struct FlowPiece {
     /// them; zero without any. Added under interface version 1.
     pub notes: Abs,
     /// Whether notes at the region's foot ([`LayoutCx::notes_in_regions`])
-    /// did not fit there, so that some are left out or overflow it: a taller
-    /// region holds more of them. Added under interface version 1.
+    /// did not fit there, so that the rest of one waits at [`Self::next`]
+    /// for the region after it, or one overflows it: a taller region holds
+    /// more of them. Added under interface version 1.
     pub notes_left: bool,
 }
 
@@ -708,8 +709,12 @@ pub trait LayoutCx {
     /// fills from now on at the foot of each region, below a separator,
     /// rather than at the foot of the page: a column's notes under the
     /// column, as `footnote-columns: per-column` asks (SPEC §13.2). What
-    /// does not fit in a region is left out with a warning. A context that
-    /// sets notes only at the page's foot ignores it.
+    /// does not fit in a region goes on in the one that continues where it
+    /// ended ([`FlowPiece::next`]), which is `Some` while the rest of a note
+    /// waits, even at the flow's end; [`LayoutCx::peek`] gives what waits
+    /// before a block, or after the last, as a block of its own, with no
+    /// values (D-2017-1). A context that sets notes only at the page's foot
+    /// ignores it.
     fn notes_in_regions(&mut self) {}
 
     /// As [`LayoutCx::flow_into`], but the region ends before `before`, a
