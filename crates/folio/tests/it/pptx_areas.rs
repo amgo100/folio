@@ -10,6 +10,8 @@ use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{Deck, DeckSlide, Frame, Layout, LayoutPlaceholder, PlaceholderKind};
 
+const WAVE: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/wave.png");
+
 const ELEMENTS: &str = "#element clock() {\n  kind: block\n  body: blocks\n}\n\n\
                         #element aside() {\n  kind: block\n  body: blocks\n}\n\n";
 
@@ -268,6 +270,11 @@ fn text_that_names_the_title_area_is_the_title_of_a_slide_without_one() {
 /// A template with the layout "Task": a title, a body and the text
 /// placeholders `names`.
 fn template(names: &[&str]) -> Vec<u8> {
+    anchored(names, None)
+}
+
+/// [`template`] whose text placeholders set their text by `anchor`.
+fn anchored(names: &[&str], anchor: Option<folio_ooxml::deck::Anchor>) -> Vec<u8> {
     let frame = |x, y, width, height| Frame {
         x,
         y,
@@ -281,13 +288,13 @@ fn template(names: &[&str]) -> Vec<u8> {
             frame: frame(254_000, 190_500, 3_048_000, 571_500),
         },
         LayoutPlaceholder {
-            anchor: None,
+            anchor,
             kind: PlaceholderKind::Body,
             frame: frame(254_000, 952_500, 2_794_000, 2_476_500),
         },
     ];
     placeholders.extend(names.iter().enumerate().map(|(n, name)| LayoutPlaceholder {
-        anchor: None,
+        anchor,
         kind: PlaceholderKind::Other((*name).to_owned()),
         frame: frame(
             3_302_000,
@@ -542,4 +549,70 @@ fn a_grid_of_shapes_in_an_area_stands_there_beside_the_text() {
     assert!(aside.contains("Below"), "{aside}");
     assert!(aside.contains("idx=\"10\""), "{aside}");
     assert!(shape(&slide, "Text").contains("idx=\"1\""), "{slide}");
+}
+
+#[test]
+fn the_texts_of_a_row_stand_level_where_layout_sets_them() {
+    let styles = STYLES.replace(
+        "slide-layout \"Task\" {",
+        "slide-layout \"Task\" {\n  align-areas: center;",
+    );
+    let place = |text: &str| {
+        let world = world(&styles, &format!("#slide[\n  = Title\n\n{text}]\n"));
+        slides(&world).remove(0)
+    };
+    let slide = place("  Text\n\n  More\n\n  Last\n\n  #aside[Beside]\n");
+    let (text, beside) = (shape(&slide, "Text"), shape(&slide, "Beside"));
+    assert!(
+        (frame(text)[1] - frame(beside)[1]).abs() <= 1,
+        "{text}\n{beside}"
+    );
+    assert!(frame(text)[1] > 120, "{text}");
+    // PowerPoint's own anchor would centre each by itself.
+    for shape in [text, beside] {
+        assert!(shape.contains("anchor=\"t\""), "{shape}");
+    }
+    // One with nothing beside it keeps that anchor.
+    let slide = place("  Text\n");
+    assert!(shape(&slide, "Text").contains("anchor=\"ctr\""), "{slide}");
+}
+
+#[test]
+fn a_picture_in_a_row_stands_level_with_its_text() {
+    let styles = STYLES.replace("aside: area(", "align-areas: center;\n  picture: area(")
+        + "figure { slide-role: picture; space-before: 0pt; }\nimage { width: 60pt; }\n";
+    let text =
+        "#slide[\n  = Title\n\n  Text\n\n  #figure[#image(\"wave.png\", alt: \"A wave.\")]\n]\n";
+    let mut world = world(&styles, text);
+    world.set_file("wave.png", WAVE.to_vec()).unwrap();
+    let slide = slides(&world).remove(0);
+    let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+    assert!(!picture.contains("<p:ph"), "{picture}");
+    // In the middle of the area's 195pt from 75pt down.
+    let [_, y, _, height] = frame(picture);
+    assert!((y - (75 + (195 - height) / 2)).abs() <= 1, "{picture}");
+    // The text's first line starts there too, the inset below its box.
+    let top = frame(shape(&slide, "Text"))[1];
+    assert!((y - 11..y).contains(&top), "{top} {y}");
+}
+
+#[test]
+fn a_row_is_level_on_a_template_that_centres_its_text() {
+    for align in ["start", "center"] {
+        let rule = format!(
+            "pptx-template: \"../school.potx\"; }}\nslide-layout \"Task\" {{ align-areas: {align};"
+        );
+        let styles = STYLES.replace(" }\nslide-layout \"Task\" {", &format!(" {rule}"));
+        let text = "#slide[\n  = Title\n\n  Text\n\n  More\n\n  Last\n\n  #aside[Beside]\n]\n";
+        let mut world = world(&styles, text);
+        let template = anchored(&["Clock", "Aside"], Some(folio_ooxml::deck::Anchor::Middle));
+        world.set_file("school.potx", template).unwrap();
+        let slide = slides(&world).remove(0);
+        let (text, beside) = (shape(&slide, "Text"), shape(&slide, "Beside"));
+        for shape in [text, beside] {
+            assert!(shape.contains("anchor=\"t\""), "{align}: {shape}");
+        }
+        let apart = frame(text)[1] - frame(beside)[1];
+        assert!(apart.abs() <= 1, "{align}: {text}\n{beside}");
+    }
 }

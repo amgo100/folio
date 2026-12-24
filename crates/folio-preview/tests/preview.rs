@@ -1078,6 +1078,41 @@ fn a_font_change_sends_every_page_again() {
     );
 }
 
+/// So does one in a package's fonts (#2045), also where the file keeps its
+/// names and its length, which leaves the pages' hashes as they were.
+#[test]
+fn a_package_font_change_sends_every_page_again() {
+    let dir = project("exam");
+    let manifest = dir.path().join("folio.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let declared = format!("{text}\n[components]\n\"@school/theme\" = {{ path = \"theme\" }}\n");
+    std::fs::write(&manifest, declared).unwrap();
+    let theme = dir.path().join("theme");
+    std::fs::create_dir_all(theme.join("fonts")).unwrap();
+    std::fs::write(
+        theme.join("folio-package.toml"),
+        "[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\nfolio-component = \"1\"\n\
+         edition = \"2027\"\n",
+    )
+    .unwrap();
+    std::fs::write(theme.join("lib.fol"), "").unwrap();
+    let mut font = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../folio-fonts/bundled/NewCM10-Regular.otf"),
+    )
+    .unwrap();
+    font.push(0);
+    let file = theme.join("fonts/Regular.otf");
+    std::fs::write(&file, &font).unwrap();
+
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    *font.last_mut().unwrap() = 1;
+    std::fs::write(&file, &font).unwrap();
+    preview.changed([&file]);
+    let next = updated(&events, |u| u.revision > first.revision);
+    assert_eq!(next.lists, (0..next.pages).collect::<Vec<_>>());
+}
+
 /// Reads text messages until one of `kind`, skipping revisions.
 fn message_of(ws: &mut WebSocket<TcpStream>, kind: &str) -> Value {
     loop {

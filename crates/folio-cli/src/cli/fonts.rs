@@ -4,22 +4,23 @@
 //! text in the same faces.
 //!
 //! Without families, it locks every system face that a build of the
-//! project, in any of its versions, sets text or formulas in; with
-//! families, every system face of them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
+//! project, in any of its versions, sets text or formulas in, and, of a
+//! family that is locked, every one it would set them in if the family were
+//! not (#2055); with families, every system face of them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
 //! writes (D-396-2 = A). It stores files in the font cache only, never in
 //! the project, and skips a face whose licence forbids embedding (D-396-3 =
 //! C). It never changes an existing lock unless `--update` asks: a face
 //! whose installed file no longer has its locked hash is an error, and a
 //! locked face found nowhere is kept and reported (D-396-4 = A).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use folio::diag::TextFiles;
-use folio::{Diagnostic, FontCache, FontHash, FontOrigin, FontStyle, FontVariant, Pin, World};
+use folio::{Diagnostic, FontCache, FontHash, FontOrigin, Pin, World};
 
 use super::build::{error, print, replace};
 use super::project::{self, LOCKFILE, MANIFEST};
@@ -165,13 +166,13 @@ fn lock(args: &LockArgs) -> ExitCode {
                 Some(variant) => format!("{variant} ({target})"),
                 None => format!("the document ({target})"),
             };
-            let text = match folio::text_versioned(
+            let used = match folio::faces_to_lock(
                 &world,
                 target,
                 variant.as_ref(),
                 build.version.as_ref(),
             ) {
-                Ok(Some(text)) => text,
+                Ok(Some(used)) => used,
                 // Its text is unknown, so are its fonts.
                 Ok(None) => {
                     let index = match unstyled.iter().position(|(n, _)| *n == name) {
@@ -187,32 +188,6 @@ fn lock(args: &LockArgs) -> ExitCode {
                 }
                 Err(e) => return fail(e.to_string()),
             };
-            let mut used = BTreeSet::new();
-            for paragraph in &text.paragraphs {
-                used.extend(paragraph.segments.iter().filter_map(|s| s.face));
-            }
-            // The labels of page backdrops (SPEC §7.1).
-            match folio::page_backdrop_faces(
-                &world,
-                target,
-                variant.as_ref(),
-                build.version.as_ref(),
-            ) {
-                Ok(faces) => used.extend(faces),
-                Err(e) => return fail(e.to_string()),
-            }
-            // Formulas are set in the first available family of their
-            // `math-font` chain (SPEC §8.2).
-            for math in &text.maths {
-                if let Some(face) = math
-                    .settings
-                    .families
-                    .iter()
-                    .find_map(|family| fonts.select(family, FontVariant::default()))
-                {
-                    used.insert(face);
-                }
-            }
             for face in used {
                 want(face);
             }
@@ -232,7 +207,7 @@ fn lock(args: &LockArgs) -> ExitCode {
         }
     } else {
         for family in &args.families {
-            let of_family = family_faces(&fonts, family);
+            let of_family = fonts.family(family);
             if of_family.is_empty() {
                 problems.push(error(format!(
                     "there is no font family `{family}` on this machine or in the project"
@@ -370,33 +345,6 @@ fn lock(args: &LockArgs) -> ExitCode {
         errln!("the project's builds use no system font, so there is nothing to lock");
     }
     ExitCode::SUCCESS
-}
-
-/// The faces of a family, found as builds find them ([`folio::Fonts::select`],
-/// which knows every name a face has, not only the first): the face it
-/// gives for each weight and style, and every face whose first family
-/// name it is.
-fn family_faces(fonts: &folio::Fonts, family: &str) -> Vec<usize> {
-    let mut out = BTreeSet::new();
-    for weight in (100..=900).step_by(100) {
-        for style in [FontStyle::Normal, FontStyle::Italic, FontStyle::Oblique] {
-            let variant = FontVariant {
-                weight,
-                style,
-                stretch: 1000,
-            };
-            out.extend(fonts.select(family, variant));
-        }
-    }
-    out.extend(
-        fonts
-            .faces()
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.family.eq_ignore_ascii_case(family))
-            .map(|(i, _)| i),
-    );
-    out.into_iter().collect()
 }
 
 /// Whether the font cache holds a file with this hash: one that a lock of

@@ -947,6 +947,7 @@ mod tests {
             shaped,
             style: ParagraphStyle {
                 leading: Abs::pt(2.0),
+                strut: None,
                 indent: Abs::zero(),
                 align: super::super::Align::Start,
                 justify: false,
@@ -1113,6 +1114,7 @@ mod tests {
             shaped: &shaped,
             style: ParagraphStyle {
                 leading: Abs::pt(2.0),
+                strut: None,
                 indent: Abs::zero(),
                 align: super::super::Align::Start,
                 justify: false,
