@@ -71,7 +71,8 @@ choice each time.
    runtime, that `folio.exe` builds a new exam and that `folio present`
    presents a deck in Microsoft Edge, and writes them to
    `target\windows-dist\<version>-<commit>\` with `SHA256SUMS`. It needs
-   Git, Node.js 22 and Rust with the Visual Studio C++ build tools.
+   Git, Node.js 22 and Rust with the Visual Studio C++ build tools, or what
+   `docs/addon.md` sets up in their place (*Without Visual Studio*).
 3. The recipient installs both as `docs/guide/getting-started.md` says.
 
 The workflow *Studio installers*, started by hand for `windows`, runs the
