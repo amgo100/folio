@@ -299,7 +299,7 @@ impl RegionFrames {
                 folio_runtime::region_seed(self.region.region.seed, []),
             )
             .expect("a rendering");
-        let page = live::compose(&self.page, &[(&self.region, &rendering)])
+        let page = live::compose(&self.page, 0, &[(&self.region, &rendering)])
             .expect("a value other than the defaults changes the box");
         encoded(&page)
     }
@@ -387,7 +387,7 @@ fn painted(
             .iter()
             .filter_map(|(id, _, rendering)| Some((regions.get(*id)?, &**rendering.as_ref()?)))
             .collect();
-        live::compose(viewed.as_ref().unwrap_or(page), &placed)
+        live::compose(viewed.as_ref().unwrap_or(page), 0, &placed)
     });
     composed.or(viewed).map_or(0, |page| encoded(&page))
 }

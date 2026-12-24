@@ -33,8 +33,9 @@ step counted from 0, as the deck manifest's pages name it: `place` and
 `Deck.views()`, carry it. `next()` and `previous()`, and `Deck.forward()`
 and `back()`, go through the pages as well as the steps, so a host that
 counted presses to know its step reads `place` instead. `goTo(slide, step,
-part?)` moves to a page of a step, its first where `part` is left out, and
-settles on the nearest place before a page the deck does not stop at.
+part?)` moves to a page of a step, or to the step's first place where
+`part` is left out; a page the deck does not stop at on that step gives the
+last place before that shows it.
 `painted()` and `animationFrames()` give the page shown, and
 `Deck.thumbnail(slide, step, width, part?)` that of any page. A window
 draws `step(slide, step).lists[part]`. An element on another page of the

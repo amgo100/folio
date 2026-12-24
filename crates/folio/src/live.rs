@@ -26,7 +26,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use folio_component::{Fragment, FragmentItem, Location, Name, Target};
+use folio_component::{Fragment, FragmentItem, Location, Name, Point, Target};
 use folio_core::style::TextPlace;
 use folio_render::{Command, DisplayList};
 
@@ -136,6 +136,27 @@ impl LiveSlide {
         }
     }
 
+    /// The place of the slide that shows page `part` at step `step`, for a
+    /// jump to a page that is on screen elsewhere, as an editor's: that
+    /// page on the step where the slide stops there, else the last place
+    /// before that shows the page, since the step left it as it was; for a
+    /// page the slide shows on no step so far, as [`LiveSlide::settled`].
+    pub fn showing(&self, step: u32, part: usize) -> Position {
+        let at = self
+            .places
+            .iter()
+            .rev()
+            .find(|&&(s, p)| s <= step && p == part);
+        match at {
+            Some(&(step, part)) => Position {
+                slide: self.index,
+                step,
+                part,
+            },
+            None => self.settled(step, part),
+        }
+    }
+
     /// The place after `at` on the slide, or `None` after its last.
     fn after(&self, at: Position) -> Option<Position> {
         self.beside(at, 1)
@@ -166,6 +187,30 @@ fn slide_places(
     if layouts.iter().all(|layout| layout.lists.len() <= 1) {
         return (0..steps.len()).map(|s| (number(s), 0)).collect();
     }
+    let sites: Vec<_> = folio_core::runtime::sites(db, build)
+        .into_iter()
+        .filter(|site| site.slide == index)
+        .collect();
+    let animations: Vec<_> = folio_core::runtime::animations(db, build)
+        .into_iter()
+        .filter(|animation| animation.slide == index && !animation.still)
+        .collect();
+    let regions: Vec<_> = folio_core::live::runtime_regions(db, build)
+        .into_iter()
+        .filter(|region| region.slide == index)
+        .collect();
+    // What may draw something later, even where it draws nothing yet.
+    let live = |page: &Fragment| {
+        regions
+            .iter()
+            .any(|region| region::find_box(page, region.location, Point::default()).is_some())
+            || sites
+                .iter()
+                .any(|site| folio_core::runtime::area(page, site).is_some())
+            || animations
+                .iter()
+                .any(|animation| folio_core::runtime::frame_area(page, animation).is_some())
+    };
     // What each page shows of the slide, as it is drawn and as a state of
     // its elements may draw it.
     let looks = |page: &Page| {
@@ -178,7 +223,10 @@ fn slide_places(
                 .collect()
         };
         let look = (drawn(&page.fragment), page.whole.as_ref().map(drawn));
-        (!look.0.is_empty() || look.1.as_ref().is_some_and(|w| !w.is_empty())).then_some(look)
+        let shows = !look.0.is_empty()
+            || look.1.as_ref().is_some_and(|w| !w.is_empty())
+            || live(&page.fragment);
+        shows.then_some(look)
     };
     let looks: Vec<places::StepPages<_>> = layouts
         .iter()
@@ -198,19 +246,15 @@ fn slide_places(
             started.insert((n, part));
         }
     };
-    for site in folio_core::runtime::sites(db, build) {
-        if site.slide == index {
-            start(site.start.as_ref(), &|page| {
-                folio_core::runtime::area(&page.fragment, &site).is_some()
-            });
-        }
+    for site in &sites {
+        start(site.start.as_ref(), &|page| {
+            folio_core::runtime::area(&page.fragment, site).is_some()
+        });
     }
-    for animation in folio_core::runtime::animations(db, build) {
-        if animation.slide == index && !animation.still {
-            start(Some(&animation.start), &|page| {
-                folio_core::runtime::frame_area(&page.fragment, &animation).is_some()
-            });
-        }
+    for animation in &animations {
+        start(Some(&animation.start), &|page| {
+            folio_core::runtime::frame_area(&page.fragment, animation).is_some()
+        });
     }
     let shown: Vec<places::StepPages<&_>> = steps
         .iter()

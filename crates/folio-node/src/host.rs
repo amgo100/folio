@@ -1019,15 +1019,22 @@ impl Deck {
 
     /// Moves the session to a page of a step of a slide, the pages of a step
     /// counted from 0; whether it moved. A page that the presentation does
-    /// not stop at on that step ([`LiveSlide::settled`]) gives the nearest
-    /// place of the step before it, or its first.
-    pub fn go_to(&mut self, slide: usize, step: u32, part: usize) -> bool {
+    /// not stop at on that step gives the last place before that shows it
+    /// ([`LiveSlide::showing`]); without a page, the step's first place.
+    pub fn go_to(&mut self, slide: usize, step: u32, part: impl Into<Option<usize>>) -> bool {
         let slides = self.presentation.slides();
         let steps = slides.slides.get(slide).map(|s| s.steps.max(1));
         if !steps.is_some_and(|steps| (1..=steps).contains(&step)) {
             return false;
         }
-        self.move_to(Position { slide, step, part })
+        self.lay_out_around(slide);
+        let part = part.into();
+        let at = part.and_then(|part| Some(self.presentation.slide(slide)?.showing(step, part)));
+        self.move_to(at.unwrap_or(Position {
+            slide,
+            step,
+            part: part.unwrap_or(0),
+        }))
     }
 
     /// The next place (SPEC §11.4, D-2044-1): the next step, or the next page
@@ -1116,8 +1123,12 @@ impl Deck {
             .on_slide(slide)
             .map(|d| {
                 let view = runtime.view(d.id);
-                let on = d.placement.on_step(step);
-                let rect = on.map_or(d.placement.rect, |(_, rect)| rect);
+                let on = d.placement.on_page(step, part);
+                let rect = on.unwrap_or_else(|| {
+                    d.placement
+                        .on_step(step)
+                        .map_or(d.placement.rect, |(_, rect)| rect)
+                });
                 ElementView {
                     id: d.id.0.to_string(),
                     label: d.label().map(ToString::to_string),
@@ -1127,7 +1138,7 @@ impl Deck {
                         rect.size.width.to_pt(),
                         rect.size.height.to_pt(),
                     ],
-                    hidden: on.is_none_or(|(on, _)| on != part),
+                    hidden: on.is_none(),
                     focused: self.session.focus() == Some(d.id),
                     states: view
                         .as_ref()
@@ -1162,18 +1173,18 @@ impl Deck {
     /// [`Deck::regions_due`] says when a change it holds back is due, and
     /// the host paints again then.
     pub fn painted(&mut self) -> HostResult<Option<Vec<u8>>> {
-        let Some(Position { slide, step, part }) = self.position() else {
+        let Some(at) = self.position() else {
             return Ok(None);
         };
-        let laid = self.laid(slide)?;
-        let Some(page) = laid.at(step).pages.get(part) else {
+        let laid = self.laid(at.slide)?;
+        let Some(page) = laid.at(at.step).pages.get(at.part) else {
             return Ok(None);
         };
         let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
         let world = slot.world.as_ref().ok_or_else(stale)?;
         let painted = self
             .paint
-            .paint(world, &self.dynamics, &self.session, page, slide, step)?;
+            .paint(world, &self.dynamics, &self.session, page, at)?;
         Ok(painted
             .map(|page| folio_render::wire::encode(&DisplayList::from_fragment(&page.fragment))))
     }

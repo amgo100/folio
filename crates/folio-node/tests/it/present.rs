@@ -351,6 +351,12 @@ fn a_slide_longer_than_its_page_is_presented_whole() {
     // A jump past a step's pages is its last place.
     assert!(present.go_to(1, 2, usize::MAX));
     assert_eq!(place(&present), (1, 2, 1));
+    // A page the step left as it was is shown where the deck shows it, as
+    // from the last step page an editor shows; the step alone is the step.
+    assert!(present.go_to(2, 2, 0));
+    assert_eq!(place(&present), (2, 1, 0));
+    assert!(present.go_to(2, 2, None));
+    assert_eq!(place(&present), (2, 2, 1));
 
     // The slider on the second page takes no input until it is shown, then
     // moves, and the live region beside it is painted at its value.

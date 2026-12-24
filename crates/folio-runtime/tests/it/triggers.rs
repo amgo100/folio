@@ -808,7 +808,12 @@ fn a_jump_forward_enters_the_steps_it_passes() {
 /// §11.4, D-2044-1).
 fn two_pages() -> Session {
     let mut session = Session::new([Slide::new(2), Slide::new(1)]);
-    let second = || Standing::new([(1, 1, Point::default()), (2, 1, Point::default())]);
+    let second = || {
+        Standing::new([
+            (1, [(1, rect(0., 0., 50., 20.))]),
+            (2, [(1, rect(0., 0., 50., 20.))]),
+        ])
+    };
     for (id, start) in [(1, Start::Step(1)), (2, Start::Manual)] {
         add(&mut session, id, "run", at(0, 0.0).start(start.clone()));
         add(
@@ -872,7 +877,7 @@ fn only_the_page_shown_takes_input() {
         &mut session,
         2,
         "button",
-        at(0, 0.0).standing(Standing::new([(1, 1, Point::default())])),
+        at(0, 0.0).standing(Standing::new([(1, [(1, rect(0., 0., 50., 20.))])])),
     );
     session.start();
     let presses = |session: &Session, id| {
@@ -890,4 +895,74 @@ fn only_the_page_shown_takes_input() {
     assert_eq!(presses(&session, 2), Some(Value::Int(2)));
     let seen: Vec<_> = session.mirror().iter().map(|item| item.element).collect();
     assert_eq!(seen, [ElementId(2)]);
+}
+
+#[test]
+fn an_edit_that_brings_an_element_onto_the_page_shown_starts_it() {
+    let second = || Standing::new([(1, [(1, rect(0., 0., 50., 20.))])]);
+    for (after, started) in [
+        // The slide fits its page after the edit.
+        (at(0, 0.0).start(Start::Step(1)), 1),
+        (at(0, 0.0).start(Start::Step(1)).standing(second()), 0),
+        // The edit gave it another start.
+        (at(0, 0.0).start(Start::Manual), 0),
+    ] {
+        let mut session = Session::new([Slide::new(1)]);
+        let before = at(0, 0.0).start(Start::Step(1)).standing(second());
+        session.recompile([Slide::new(1)], [entry(1, "run", before)], None);
+        session.start();
+        assert_eq!(triggers(&mut session), []);
+        session.recompile([Slide::new(1)], [entry(1, "run", after)], Some(0));
+        session.go_to_part(0, 1, 0);
+        assert_eq!(triggers(&mut session).len(), started);
+        assert_eq!(session.log().replay().part(), session.part());
+    }
+}
+
+#[test]
+fn what_its_step_hides_waits_for_no_page() {
+    let mut session = Session::new([Slide::new(2)]);
+    let hidden = |start| at(0, 0.0).start(start).hidden_on([2]);
+    add(&mut session, 1, "run", hidden(Start::Step(2)));
+    add(&mut session, 2, "run", hidden(Start::Manual));
+    session.start();
+    session.go_to_part(0, 2, 1);
+    assert_eq!(triggers(&mut session).len(), 1);
+    assert_eq!(session.waiting(), [ElementId(2)]);
+}
+
+#[test]
+fn what_breaks_across_pages_takes_input_on_each() {
+    let here = |x| rect(x, 0., 50., 20.);
+    let mut session = Session::new([Slide::new(1)]);
+    let both = Standing::new([(1, [(0, here(0.)), (1, here(100.))])]);
+    add(&mut session, 1, "button", at(0, 0.0).standing(both.clone()));
+    let duration = Duration::from_secs(2);
+    let moving = Timeline::new(
+        0,
+        here(0.),
+        Duration::ZERO,
+        duration,
+        duration,
+        Start::Click,
+    );
+    let below = Standing::new([(1, [(0, here(200.)), (1, here(300.))])]);
+    session.set_timelines([(ElementId(9), moving.standing(below))]);
+    session.start();
+    session.go_to_part(0, 1, 1);
+    assert_eq!(session.mirror().len(), 1);
+    click(&mut session, 0.0);
+    assert_eq!(session.focus(), None, "it is not there on this page");
+    click(&mut session, 100.0);
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    click(&mut session, 200.0);
+    assert_eq!(
+        session.timeline_run(ElementId(9)),
+        Some(TimelineRun::Waiting)
+    );
+    click(&mut session, 300.0);
+    assert_ne!(
+        session.timeline_run(ElementId(9)),
+        Some(TimelineRun::Waiting)
+    );
 }

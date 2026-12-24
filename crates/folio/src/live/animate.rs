@@ -106,7 +106,7 @@ impl Animations {
             let areas = super::dynamic::areas(&live, |page| {
                 folio_core::runtime::frame_area(page, &animation)
             });
-            let Some((rect, standing)) = super::dynamic::standing(&areas) else {
+            let Some((rect, standing)) = super::dynamic::standing(areas) else {
                 continue;
             };
             let id = super::dynamic::node_number(

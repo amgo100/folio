@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use folio::live::{self, Animations, Dynamics, RegionRenderer, Regions};
+use folio::live::{self, Animations, Dynamics, Position, RegionRenderer, Regions};
 use folio::{Page, World};
 use folio_component::SessionTime;
 use folio_render::DisplayList;
@@ -100,8 +100,7 @@ impl Painter {
         dynamics: &Dynamics,
         session: &Session,
         page: &Page,
-        slide: usize,
-        step: u32,
+        Position { slide, step, part }: Position,
     ) -> HostResult<Option<Page>> {
         let runtime = session.runtime();
         let viewed = dynamics
@@ -125,7 +124,7 @@ impl Painter {
                         Some((regions.get(*id)?, &**rendering.as_ref()?))
                     })
                     .collect();
-                live::compose(base.as_ref().unwrap_or(page), &placed)
+                live::compose(base.as_ref().unwrap_or(page), part, &placed)
             }
             None => None,
         };

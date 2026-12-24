@@ -660,6 +660,8 @@ impl Presenter {
             &folio::fonts(&world).map_err(fail)?,
             folio::svg_fonts(&world, Target::Live, variant.as_ref()).map_err(fail)?,
         ));
+        // A first slide whose first page draws nothing starts on a later one.
+        let first = presentation.settled(Position::START);
         let laid = encode_laid(&presentation, &HashMap::new());
         let outline = presentation.outline(&world).map_err(fail)?;
 
@@ -685,7 +687,7 @@ impl Presenter {
             outline,
             fonts,
             state: Mutex::new(State {
-                at: Position::START,
+                at: first,
                 blank: false,
                 pointer: None,
                 acks: HashMap::new(),

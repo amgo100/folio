@@ -55,9 +55,10 @@ pub struct LiveRegion {
     /// as `reserve` gives it where it gives a height, else as its block at
     /// the defaults ([`LiveRegion::rect_on`] for another step).
     pub rect: Rect,
-    /// The page of each step it stands on, from the first step, and its box
-    /// there; `None` on a step that hides it.
-    boxes: Vec<Option<(usize, Rect)>>,
+    /// The pages of each step it stands on, from the first step, and its box
+    /// on each, more than one where it breaks across pages; none on a step
+    /// that hides it.
+    boxes: Vec<Vec<(usize, Rect)>>,
     /// The height `reserve` gives it, where it gives one.
     pub reserved: Option<Abs>,
     /// Whether its `overflow` accepts a rendering taller than its box.
@@ -76,13 +77,27 @@ impl LiveRegion {
 
     /// Where it stands on a step of its slide, counted from 1: the page of
     /// the step, counted from 0, and its box there, as for
-    /// [`LiveRegion::rect`]; `None` on a step that hides it.
+    /// [`LiveRegion::rect`]; `None` on a step that hides it. One that breaks
+    /// across pages stands on more ([`LiveRegion::rects_on`]), and this is
+    /// the first.
     pub fn rect_on(&self, step: u32) -> Option<(usize, Rect)> {
-        let i = usize::try_from(step.max(1) - 1).ok()?;
-        let (part, laid) = (*self.boxes.get(i)?)?;
-        let height = self.reserved.unwrap_or(laid.size.height);
-        let size = Size::new(laid.size.width, height);
-        Some((part, Rect::new(laid.origin, size)))
+        self.rects_on(step).next()
+    }
+
+    /// Every page of a step it stands on, in order, with its box there, as
+    /// for [`LiveRegion::rect_on`]; none on a step that hides it.
+    pub fn rects_on(&self, step: u32) -> impl Iterator<Item = (usize, Rect)> + '_ {
+        let boxes = usize::try_from(step.max(1) - 1)
+            .ok()
+            .and_then(|i| self.boxes.get(i))
+            .map_or(&[][..], Vec::as_slice);
+        // One broken across pages is as tall on each as it is laid out.
+        let reserved = self.reserved.filter(|_| boxes.len() == 1);
+        boxes.iter().map(move |&(part, laid)| {
+            let height = reserved.unwrap_or(laid.size.height);
+            let size = Size::new(laid.size.width, height);
+            (part, Rect::new(laid.origin, size))
+        })
     }
 }
 
@@ -172,17 +187,18 @@ impl Regions {
             };
             let Some(live) = live else { continue };
             // A step that hides the region leaves its box out.
-            let boxes: Vec<Option<(usize, Rect)>> = (1..=live.step_count())
+            let boxes: Vec<Vec<(usize, Rect)>> = (1..=live.step_count())
                 .map(|step| {
                     live.at(step)
                         .pages
                         .iter()
                         .enumerate()
-                        .find_map(|(part, page)| {
+                        .filter_map(|(part, page)| {
                             let (at, group) =
                                 find_box(&page.fragment, site.location, Point::default())?;
                             Some((part, Rect::new(at, group.size)))
                         })
+                        .collect()
                 })
                 .collect();
             let Some((_, laid_box)) = boxes.iter().flatten().next().copied() else {
@@ -191,7 +207,7 @@ impl Regions {
             let hidden = boxes
                 .iter()
                 .enumerate()
-                .filter(|(_, b)| b.is_none())
+                .filter(|(_, b)| b.is_empty())
                 .map(|(i, _)| u32::try_from(i + 1).unwrap_or(u32::MAX));
             let id = region_number(world, &site, &taken);
             taken.insert(id);
@@ -302,7 +318,9 @@ impl Regions {
                         heights: (1..=r.boxes.len())
                             .map(|step| {
                                 let step = u32::try_from(step).unwrap_or(u32::MAX);
-                                Some(r.rect_on(step)?.1.size.height)
+                                r.rects_on(step)
+                                    .map(|(part, rect)| (part, rect.size.height))
+                                    .collect()
                             })
                             .collect(),
                         accepts_overflow: r.accepts_overflow,
@@ -329,8 +347,13 @@ impl Regions {
 /// gives it, else that of its static rendering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rendering {
-    /// The region's box.
+    /// The region's box, on the first page of the step it stands on.
     pub fragment: Fragment,
+    /// The page of the step that box is on, counted from 0.
+    pub part: usize,
+    /// The boxes a region broken across pages has on further pages of the
+    /// step, each with its page.
+    pub rest: Vec<(usize, Fragment)>,
     /// Where the rendering was taller than the region's box, and was
     /// clipped to it, how tall it was. The overflow check of the static
     /// build looks for this where `reserve` gives a height (SPEC §10.6);
@@ -349,6 +372,15 @@ impl Rendering {
     pub fn warns(&self) -> bool {
         self.overflow.is_some() && !self.accepted
     }
+
+    /// The region's box on a page of the step, counted from 0.
+    fn on(&self, part: usize) -> Option<&Fragment> {
+        if part == self.part {
+            return Some(&self.fragment);
+        }
+        let mut rest = self.rest.iter();
+        rest.find(|(on, _)| *on == part).map(|(_, f)| f)
+    }
 }
 
 /// Where a region stands, as its sub-pipeline renders it.
@@ -361,9 +393,10 @@ struct Placed {
     /// many slides of the deck written there come before it.
     slide_start: (Location, Span, usize),
     location: Location,
-    /// The height of its box on each step of its slide, from the first
-    /// ([`LiveRegion::rect_on`]); `None` on a step that hides it.
-    heights: Vec<Option<Abs>>,
+    /// The pages it stands on at each step of its slide, from the first,
+    /// and the height of its box on each ([`LiveRegion::rects_on`]); none
+    /// on a step that hides it.
+    heights: Vec<Vec<(usize, Abs)>>,
     accepts_overflow: bool,
 }
 
@@ -536,10 +569,14 @@ impl RegionRenderer {
         );
         // A step past those its static layout has is as its last step; a
         // step that hides the region has no box to render.
-        let height = usize::try_from(step.max(1) - 1)
+        let heights = usize::try_from(step.max(1) - 1)
             .ok()
-            .and_then(|i| placed.heights.get(i).copied())
-            .unwrap_or_else(|| placed.heights.last().copied().flatten())?;
+            .and_then(|i| placed.heights.get(i))
+            .or(placed.heights.last())?
+            .clone();
+        if heights.is_empty() {
+            return None;
+        }
         // The other regions keep the values they rendered at last, so that
         // rendering one evaluates nothing of the others again.
         self.values.set(
@@ -550,10 +587,12 @@ impl RegionRenderer {
             seed,
         );
         let found = |pages: Option<Vec<Page>>| {
-            pages?.iter().find_map(|page| {
+            let pages = pages?;
+            let boxes = pages.iter().filter_map(|page| {
                 let (_, group) = find_box(&page.fragment, location, Point::default())?;
                 Some(group.clone())
-            })
+            });
+            Some(boxes.collect::<Vec<_>>()).filter(|boxes| !boxes.is_empty())
         };
         let mut group = None;
         let mut whole = true;
@@ -590,9 +629,38 @@ impl RegionRenderer {
                 self.unscoped.remove(&start.0);
             }
         }
-        let group = group?;
-        // Overflow that the static check missed is clipped to the box.
-        let (fragment, overflow) = if group.size.height > height + Abs::pt(0.01) {
+        let groups = group?;
+        let tall = groups
+            .iter()
+            .fold(Abs::zero(), |sum, group| sum + group.size.height);
+        // Each page the region stands on shows the rendering's box there:
+        // nothing, where the rendering ends on an earlier page, and what
+        // goes on past the last page is lost, as what a box clips is.
+        let mut empty = groups[0].clone();
+        empty.items = ecow::EcoVec::new();
+        let mut lost = groups.len() > heights.len();
+        let mut groups = groups.into_iter();
+        let mut boxes = heights.into_iter().map(|(part, height)| {
+            let group = groups.next().unwrap_or_else(|| empty.clone());
+            let (fragment, clipped) = self.clipped(group, height);
+            lost |= clipped;
+            (part, fragment)
+        });
+        let (part, fragment) = boxes.next()?;
+        let rest = boxes.collect();
+        Some(Rendering {
+            fragment,
+            part,
+            rest,
+            overflow: lost.then_some(tall),
+            accepted: accepts_overflow,
+        })
+    }
+
+    /// A box of a rendering clipped to a height, and whether it was taller:
+    /// overflow that the static check missed.
+    fn clipped(&mut self, group: Fragment, height: Abs) -> (Fragment, bool) {
+        if group.size.height > height + Abs::pt(0.01) {
             if self.fonts.is_none() {
                 self.fonts = crate::fonts(&self.world).ok();
             }
@@ -602,15 +670,10 @@ impl RegionRenderer {
                 run_depth(fonts, &mut depths.borrow_mut(), run)
             });
             self.depths = depths.into_inner();
-            (clipped, Some(group.size.height))
+            (clipped, true)
         } else {
-            (group, None)
-        };
-        Some(Rendering {
-            fragment,
-            overflow,
-            accepted: accepts_overflow,
-        })
+            (group, false)
+        }
     }
 }
 
@@ -675,15 +738,17 @@ fn run_depth(
     run.size * em
 }
 
-/// A page with the box of each region in `renderings` replaced by its
-/// rendering, set where the box stands: nothing else on the page moves
+/// Page `part` of a step, counted from 0, with the box of each region in
+/// `renderings` replaced by its rendering there, set where the box stands: nothing else on the page moves
 /// (SPEC §10.6). `None` where that changes nothing: the page shows none of
 /// the regions, or shows each as its rendering does.
-pub fn compose(page: &Page, renderings: &[(&LiveRegion, &Rendering)]) -> Option<Page> {
+pub fn compose(page: &Page, part: usize, renderings: &[(&LiveRegion, &Rendering)]) -> Option<Page> {
     let mut fragment = page.fragment.clone();
     let mut changed = false;
     for (region, rendering) in renderings {
-        changed |= replace_box(&mut fragment, region.location, &rendering.fragment);
+        if let Some(with) = rendering.on(part) {
+            changed |= replace_box(&mut fragment, region.location, with);
+        }
     }
     changed.then(|| Page {
         fragment,
@@ -714,7 +779,11 @@ fn replace_box(fragment: &mut Fragment, location: Location, with: &Fragment) -> 
 
 /// The first box of an element in a fragment, with where it stands from
 /// the fragment's top-left corner offset by `offset`.
-fn find_box(fragment: &Fragment, location: Location, offset: Point) -> Option<(Point, &Fragment)> {
+pub(super) fn find_box(
+    fragment: &Fragment,
+    location: Location,
+    offset: Point,
+) -> Option<(Point, &Fragment)> {
     fragment.items.iter().find_map(|(pos, item)| {
         let FragmentItem::Group(inner) = item else {
             return None;

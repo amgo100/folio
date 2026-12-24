@@ -232,7 +232,7 @@ impl Present {
 
     /// Moves to a page of a step of a slide ([`Deck::go_to`]); whether it
     /// moved.
-    pub fn go_to(&mut self, slide: usize, step: u32, part: usize) -> bool {
+    pub fn go_to(&mut self, slide: usize, step: u32, part: impl Into<Option<usize>>) -> bool {
         self.deck.go_to(slide, step, part)
     }
 

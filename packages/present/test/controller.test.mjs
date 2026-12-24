@@ -324,7 +324,7 @@ test("a page of a step is a place of its own", async () => {
   let part = 0;
   const { audience, step } = core;
   core.step = (slide, at) => ({ ...step(slide, at), lists: [new Uint8Array([0]), new Uint8Array([1])] });
-  core.goTo = (_slide, _step, to) => (part === to ? false : ((part = to), true));
+  core.goTo = (_slide, _step, to = 0) => (part === to ? false : ((part = to), true));
   core.audience = () => ({ ...audience(), place: { slide: 0, step: 1, part } });
   const controller = new SessionController(core);
   const a = new MessageChannel();

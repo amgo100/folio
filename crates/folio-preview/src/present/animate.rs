@@ -214,17 +214,14 @@ pub(crate) fn table(
             let part = pages
                 .iter()
                 .position(|page| page.iter().any(Option::is_some))?;
-            Some((step, part))
+            Some((step, part..pages.len()))
         };
         let starts = match animated.timeline.start {
             Start::Step(n) => shown_on(n),
             _ => None,
         };
-        let Some((step, part)) = starts.or_else(|| (1..=laid.step_count()).find_map(shown_on))
+        let Some((step, parts)) = starts.or_else(|| (1..=laid.step_count()).find_map(shown_on))
         else {
-            continue;
-        };
-        let Some(page) = laid.at(step).pages.get(part) else {
             continue;
         };
         let timeline = &animated.timeline;
@@ -234,14 +231,34 @@ pub(crate) fn table(
             .collect();
         // In chunks, so that the presentation stops without waiting for
         // a long animation's every frame.
-        let mut samples = Vec::with_capacity(times.len());
-        for chunk in times.chunks(CHUNK) {
-            if halt.load(Ordering::Relaxed) {
-                return None;
+        // Each drawing is sampled on the page it stands on: an animation of
+        // several drawings may be broken across pages.
+        let mut samples: Vec<Vec<Option<Fragment>>> = Vec::with_capacity(times.len());
+        for (part, page) in laid.at(step).pages.iter().enumerate() {
+            let shown = |step: &[Vec<Option<Place>>]| step[part].iter().any(Option::is_some);
+            if !parts.contains(&part) || !shown(&steps[step.saturating_sub(1) as usize]) {
+                continue;
             }
-            match animations.sample(world, page, step, animated.id, chunk) {
-                Ok(drawn) => samples.extend(drawn),
-                Err(_) => break,
+            let mut drawn = Vec::with_capacity(times.len());
+            for chunk in times.chunks(CHUNK) {
+                if halt.load(Ordering::Relaxed) {
+                    return None;
+                }
+                match animations.sample(world, page, step, animated.id, chunk) {
+                    Ok(chunk) => drawn.extend(chunk),
+                    Err(_) => break,
+                }
+            }
+            if samples.is_empty() {
+                samples = drawn;
+                continue;
+            }
+            for (all, here) in samples.iter_mut().zip(drawn) {
+                for (all, here) in all.iter_mut().zip(here) {
+                    if all.is_none() {
+                        *all = here;
+                    }
+                }
             }
         }
         // An animation that could not be sampled shows its final state.
@@ -428,5 +445,32 @@ mod tests {
         assert_eq!(frame_time(from, to, 0, 240), from);
         assert_eq!(frame_time(from, to, 120, 240), Duration::from_millis(1200));
         assert_eq!(frame_time(from, to, 240, 240), to);
+    }
+
+    #[test]
+    fn an_animation_over_two_pages_moves_on_both() {
+        // Two drawings, the second on the slide's second page (#2044).
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+        let ball = "#draw(unit: 2cm, alt: \"A ball.\")[\n      #path((0, 0), (0, 4))\n      \
+                    #shape(circle((1, t / 1s), 0.2))\n    ]";
+        let text = format!(
+            "#slide[\n  #animate(from: 0s, to: 1s, duration: 1s, start: on-step(1), t => [\n    \
+             {ball}\n\n    {ball}\n\n    {ball}\n  ])\n]\n"
+        );
+        let mut world = World::new(manifest).unwrap();
+        world.set_source("main.fsty", "").unwrap();
+        world.set_source("main.fol", &text).unwrap();
+        let laid = folio::live::slide(&world, None, 0).unwrap().unwrap();
+        let slide = |_| Ok(Some(Arc::new(laid.clone())));
+        let dynamics = folio::live::Dynamics::new(&world, None, slide).unwrap();
+        let animations = Animations::new(&world, None, &dynamics, slide).unwrap();
+        let table = table(&world, &animations, 0, &laid, &AtomicBool::new(false)).unwrap();
+        let mut drawn = std::collections::BTreeSet::new();
+        for frame in &table.frames {
+            drawn.insert(u32::from_le_bytes(frame[12..16].try_into().unwrap()));
+        }
+        assert!(laid.at(1).pages.len() > 1);
+        assert_eq!(drawn, [0, 1, 2].into());
     }
 }

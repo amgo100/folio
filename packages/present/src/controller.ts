@@ -271,7 +271,7 @@ export class SessionController {
     const core = this.#core;
     switch (command?.type) {
       case "goTo":
-        return navigate && this.#move(() => core.goTo(command.slide, command.step, command.part ?? 0));
+        return navigate && this.#move(() => core.goTo(command.slide, command.step, command.part));
       case "goToLabel":
         return navigate && this.#move(() => core.goToLabel(String(command.label)));
       case "next":

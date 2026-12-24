@@ -75,7 +75,7 @@ export class Presentation {
     this.session = make(host.project, variant);
     // Where the window was when Present was chosen (#1571): its slide, at
     // the step and page it showed; a place the deck no longer has starts at the first.
-    if (start) this.session.goTo(start.slide, start.step, start.part ?? 0);
+    if (start) this.session.goTo(start.slide, start.step, start.part);
     this.controller = new SessionController(this.session);
     this.seen = host.sourcesRevision;
     this.timer = setInterval(() => this.tick(), 1000 / 60);

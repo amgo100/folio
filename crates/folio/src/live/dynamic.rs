@@ -181,13 +181,14 @@ impl Dynamics {
             // on and where on each; the steps that do not hide it.
             let location = site.element.location;
             let areas = areas(&live, |page| folio_core::runtime::area(page, &site));
-            let Some((rect, standing)) = standing(&areas) else {
+            let hidden: Vec<u32> = areas
+                .iter()
+                .filter(|(_, pages)| pages.is_empty())
+                .map(|&(step, _)| step)
+                .collect();
+            let Some((rect, standing)) = standing(areas) else {
                 continue;
             };
-            let hidden = areas
-                .iter()
-                .filter(|(_, area)| area.is_none())
-                .map(|&(step, _)| step);
             let id = match inputs.get(&location) {
                 Some(&key) => key,
                 None => node_number(world, site.element.span, location, &taken),
@@ -353,36 +354,30 @@ impl Dynamics {
     }
 }
 
-/// Where each step of a slide, counted from 1, shows something: the first of
-/// its pages where `area` finds its box, and the box; `None` for a step
-/// that shows it nowhere.
+/// Where each step of a slide, counted from 1, shows something: each of its
+/// pages where `area` finds its box, and the box; none for a step that shows
+/// it nowhere.
 pub(super) fn areas(
     live: &LiveSlide,
     area: impl Fn(&Fragment) -> Option<Rect>,
-) -> Vec<(u32, Option<(usize, Rect)>)> {
+) -> Vec<(u32, Vec<(usize, Rect)>)> {
     (1..=live.step_count())
         .map(|step| {
             let pages = live.at(step).pages.iter().enumerate();
-            let found = pages
-                .filter_map(|(part, page)| Some((part, area(&page.fragment)?)))
-                .next();
-            (step, found)
+            let found = pages.filter_map(|(part, page)| Some((part, area(&page.fragment)?)));
+            (step, found.collect())
         })
         .collect()
 }
 
 /// The box of what [`areas`] found, on the first step that shows it, and
 /// where it stands on each; `None` where no step shows it.
-pub(super) fn standing(areas: &[(u32, Option<(usize, Rect)>)]) -> Option<(Rect, Standing)> {
-    let shown = || {
-        areas
-            .iter()
-            .filter_map(|&(step, area)| area.map(|(part, rect)| (step, part, rect)))
-    };
-    let (_, _, first) = shown().next()?;
-    let moved = shown().filter(|(_, part, rect)| *part != 0 || rect.origin != first.origin);
-    let standing = Standing::new(moved.map(|(step, part, rect)| (step, part, rect.origin)));
-    Some((first, standing))
+pub(super) fn standing(areas: Vec<(u32, Vec<(usize, Rect)>)>) -> Option<(Rect, Standing)> {
+    let &(_, first) = areas.iter().find_map(|(_, pages)| pages.first())?;
+    let elsewhere = areas
+        .into_iter()
+        .filter(|(_, pages)| *pages != [(0, first)]);
+    Some((first, Standing::new(elsewhere)))
 }
 
 /// The number of a dynamic element that is not an input: its node's

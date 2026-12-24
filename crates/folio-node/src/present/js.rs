@@ -132,8 +132,7 @@ impl JsPresent {
     /// it counted from 0; whether it moved.
     #[napi]
     pub fn go_to(&mut self, slide: u32, step: u32, part: Option<u32>) -> bool {
-        self.present
-            .go_to(index(slide), step, index(part.unwrap_or(0)))
+        self.present.go_to(index(slide), step, part.map(index))
     }
 
     /// Moves to the first place of the slide a label names (a `#slide`, an

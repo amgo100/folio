@@ -359,6 +359,10 @@ impl Runner {
         notes: &broadcast::Sender<Note>,
     ) {
         self.session.start();
+        // Where the windows start too ([`LiveSlide::first`]).
+        if let Some(first) = self.laid(0).map(|laid| laid.first()) {
+            self.session.go_to_part(first.slide, first.step, first.part);
+        }
         self.publish(shown, notes);
         // The regions' world laid out once, before the first input.
         if let Some((_, set)) = &mut self.regions {
@@ -621,7 +625,7 @@ impl Runner {
                 .iter()
                 .filter_map(|(id, rendering)| Some((regions.get(*id)?, &**rendering)))
                 .collect();
-            live::compose(viewed.as_ref().unwrap_or(page), &placed)
+            live::compose(viewed.as_ref().unwrap_or(page), part, &placed)
         });
         let Some(painted) = composed.or(viewed) else {
             return Some((None, page.fragment.clone()));
@@ -730,8 +734,12 @@ fn views_message(
     let elements = dynamics
         .on_slide(slide)
         .map(|d| {
-            let on = d.placement.on_step(step);
-            let rect = on.map_or(d.placement.rect, |(_, rect)| rect);
+            let on = d.placement.on_page(step, part);
+            let rect = on.unwrap_or_else(|| {
+                d.placement
+                    .on_step(step)
+                    .map_or(d.placement.rect, |(_, rect)| rect)
+            });
             ElementMessage {
                 id: d.id.0.to_string(),
                 rect: [
@@ -740,7 +748,7 @@ fn views_message(
                     rect.size.width.to_pt(),
                     rect.size.height.to_pt(),
                 ],
-                hidden: on.is_none_or(|(on, _)| on != part),
+                hidden: on.is_none(),
                 focused: session.focus() == Some(d.id),
                 states: runtime
                     .view(d.id)
@@ -755,9 +763,11 @@ fn views_message(
     let regions = regions
         .into_iter()
         .flat_map(|(regions, clipped)| regions.on_slide(slide).map(move |r| (r, clipped)))
-        .filter_map(|(r, clipped)| Some((r, clipped, r.rect_on(step)?)))
-        .filter(|(_, _, (on, _))| *on == part)
-        .map(|(r, clipped, (_, rect))| RegionMessage {
+        .filter_map(|(r, clipped)| {
+            let (_, rect) = r.rects_on(step).find(|(on, _)| *on == part)?;
+            Some((r, clipped, rect))
+        })
+        .map(|(r, clipped, rect)| RegionMessage {
             overflow: clipped
                 .iter()
                 .find(|(id, _)| *id == r.id())

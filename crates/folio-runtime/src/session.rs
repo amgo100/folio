@@ -52,27 +52,48 @@ impl Slide {
 /// The default stands on the first page, where its box says, on every step.
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct Standing {
-    /// The page of the step it stands on, counted from 0, and the origin of
-    /// its box there, on the steps, counted from 1, listed; on any other
-    /// step it stands on the first page at its box's own origin.
-    steps: EcoVec<(u32, usize, Point)>,
+    /// Each step, counted from 1, that it stands elsewhere on than on the
+    /// first page at its own box, with the pages of the step, counted from
+    /// 0, and its box on each: more than one where it breaks across pages,
+    /// none on a step that does not show it.
+    steps: EcoVec<(u32, EcoVec<(usize, Rect)>)>,
 }
 
 impl Standing {
-    /// Where a box is, step by step: each step with the page of the step,
-    /// counted from 0, and the origin of the box on it.
-    pub fn new(steps: impl IntoIterator<Item = (u32, usize, Point)>) -> Self {
+    /// Where it stands on the steps listed, counted from 1: its box on each
+    /// page of the step it is on, the pages counted from 0; no page on a
+    /// step that does not show it. On any other step it stands on the first
+    /// page at its own box.
+    pub fn new(
+        steps: impl IntoIterator<Item = (u32, impl IntoIterator<Item = (usize, Rect)>)>,
+    ) -> Self {
         Self {
-            steps: steps.into_iter().collect(),
+            steps: steps
+                .into_iter()
+                .map(|(step, pages)| (step, pages.into_iter().collect()))
+                .collect(),
         }
     }
 
-    /// The page it stands on at a step, counted from 0, and its box there,
-    /// for a box that is `rect` where nothing says otherwise.
-    pub fn at(&self, step: u32, rect: Rect) -> (usize, Rect) {
-        match self.steps.iter().find(|(s, ..)| *s == step) {
-            Some(&(_, part, origin)) => (part, Rect::new(origin, rect.size)),
-            None => (0, rect),
+    /// The first page it stands on at a step, counted from 0, and its box
+    /// there, for a box that is `rect` where nothing says otherwise; `None`
+    /// on a step that does not show it.
+    pub fn at(&self, step: u32, rect: Rect) -> Option<(usize, Rect)> {
+        match self.steps.iter().find(|(s, _)| *s == step) {
+            Some((_, pages)) => pages.first().copied(),
+            None => Some((0, rect)),
+        }
+    }
+
+    /// Its box on page `part` of a step, as [`Standing::at`]; `None` where
+    /// it does not stand on that page.
+    pub fn on(&self, step: u32, part: usize, rect: Rect) -> Option<Rect> {
+        match self.steps.iter().find(|(s, _)| *s == step) {
+            Some((_, pages)) => {
+                let mut pages = pages.iter();
+                pages.find(|(on, _)| *on == part).map(|(_, rect)| *rect)
+            }
+            None => (part == 0).then_some(rect),
         }
     }
 }
@@ -149,10 +170,18 @@ impl Placement {
         self
     }
 
-    /// The page of its slide it stands on at a step, counted from 0, and
-    /// its box there; `None` on a step that hides it.
+    /// The first page of its slide it stands on at a step, counted from 0,
+    /// and its box there; `None` on a step that hides it.
     pub fn on_step(&self, step: u32) -> Option<(usize, Rect)> {
-        (!self.is_hidden_on(step)).then(|| self.standing.at(step, self.rect))
+        let at = self.standing.at(step, self.rect)?;
+        (!self.is_hidden_on(step)).then_some(at)
+    }
+
+    /// Its box on page `part` of a step, counted from 0; `None` where it
+    /// does not stand on that page, or the step hides it.
+    pub fn on_page(&self, step: u32, part: usize) -> Option<Rect> {
+        let rect = self.standing.on(step, part, self.rect)?;
+        (!self.is_hidden_on(step)).then_some(rect)
     }
 
     /// Whether it is hidden on a step of its slide.
@@ -727,10 +756,16 @@ impl Session {
 
     /// Shows another page of the step shown: no element leaves the step.
     fn turn_to(&mut self, step: u32, part: usize) -> bool {
-        if self.part == part {
+        let turns = self.part != part;
+        self.part = part;
+        // What waits for this page starts, also where a recompile brought
+        // it onto the page already shown.
+        if !turns {
+            let mut events = VecDeque::new();
+            self.late_triggers(Some(part), &mut events);
+            self.cascade(events);
             return false;
         }
-        self.part = part;
         self.capture = None;
         let mut events = VecDeque::new();
         if self.focus.is_some_and(|id| !self.is_on_page(id, step)) {
@@ -861,7 +896,8 @@ impl Session {
         if let Some(id) = target {
             let placement = &self.placements[&id];
             let step = self.current.map_or(1, |(_, step)| step);
-            let origin = placement.standing.at(step, placement.rect).1.origin;
+            let shown = placement.on_page(step, self.part);
+            let origin = shown.unwrap_or(placement.rect).origin;
             let local = Point::new(pos.x - origin.x, pos.y - origin.y);
             events.push_back((id, Event::Pointer { kind, pos: local }));
         }
@@ -1002,9 +1038,7 @@ impl Session {
     /// Whether an element of the slide shown stands on the page shown, were
     /// the step shown `step`.
     fn is_on_page(&self, id: ElementId, step: u32) -> bool {
-        self.placements[&id]
-            .on_step(step)
-            .is_some_and(|(part, _)| part == self.part)
+        self.placements[&id].on_page(step, self.part).is_some()
     }
 
     /// The element under a point of the current slide: the last added
@@ -1013,11 +1047,10 @@ impl Session {
         let (slide, step) = self.current?;
         self.order.iter().rev().copied().find(|id| {
             let placement = &self.placements[id];
-            let Some((part, rect)) = placement.on_step(step) else {
+            let Some(rect) = placement.on_page(step, self.part) else {
                 return false;
             };
             placement.slide == slide
-                && part == self.part
                 && pos.x >= rect.origin.x
                 && pos.y >= rect.origin.y
                 && pos.x < rect.origin.x + rect.size.width

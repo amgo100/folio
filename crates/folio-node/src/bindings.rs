@@ -479,8 +479,7 @@ impl JsDeck {
     /// it counted from 0; whether it moved.
     #[napi]
     pub fn go_to(&mut self, slide: u32, step: u32, part: Option<u32>) -> bool {
-        self.deck
-            .go_to(index(slide), step, index(part.unwrap_or(0)))
+        self.deck.go_to(index(slide), step, part.map(index))
     }
 
     /// The next place: the next step, or the next page of a slide longer
