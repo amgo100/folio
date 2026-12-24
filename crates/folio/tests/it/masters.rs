@@ -524,6 +524,14 @@ fn page_selectors_and_values_that_cannot_apply_are_reported() {
             "page:last { margin-top: 30mm; }\n",
             "`page:last` cannot match",
         ),
+        (
+            "page:header { font-size: 9pt; }\n",
+            "`page:header` cannot match",
+        ),
+        (
+            "page:nth-row(2) { font-size: 9pt; }\n",
+            "`page:nth-row(2)` cannot match",
+        ),
         ("page.a.b { margin-top: 30mm; }\n", "one master's name"),
         (
             "figure:left { space-before: 1mm; }\n",

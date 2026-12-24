@@ -111,6 +111,11 @@ pub struct MathOptions {
     /// Whether the limits of a sum stand beside its sign in display style
     /// too, as Word and PowerPoint set them in a line (D-1333-3).
     pub limits_beside: bool,
+    /// Whether the formula is set in bold (SPEC §8.2, D-2056-1): its
+    /// letters and digits in the font's bold alphabets, and what the font
+    /// has no bold form of as it is. A formula in a bold face of its math
+    /// font needs none of it.
+    pub bold: bool,
 }
 
 /// How a vector is set (SPEC §8.1, the `math-style` of a `math` element's
@@ -451,6 +456,8 @@ pub(crate) struct Ctx {
     pub leading: f64,
     /// Whether a sum's limits stand beside it ([`MathOptions`]).
     pub limits_beside: bool,
+    /// Whether letters and digits are set in bold ([`MathOptions`]).
+    bold: bool,
     id: FontId,
     fill: Paint,
     vector: VectorStyle,
@@ -464,6 +471,7 @@ impl Ctx {
             font: options.font.clone(),
             base: options.size.to_pt(),
             limits_beside: options.limits_beside,
+            bold: options.bold,
             leading: options.leading.to_pt(),
             id: options.font.id(),
             fill: options.fill.clone(),
@@ -503,15 +511,17 @@ impl Ctx {
             return None;
         }
         let size = self.font_size(style);
-        let glyph = GlyphFragment::new(
-            &self.font,
-            text,
-            span,
-            class,
-            style.size,
-            size,
-            style.features(),
-        );
+        let glyph = self.weighted(text, |text| {
+            GlyphFragment::new(
+                &self.font,
+                text,
+                span,
+                class,
+                style.size,
+                size,
+                style.features(),
+            )
+        });
         if glyph.is_none() {
             self.missing(text, span);
         }
@@ -528,20 +538,52 @@ impl Ctx {
         stretch: Stretch,
     ) -> Option<GlyphFragment> {
         let size = self.font_size(style);
-        let glyph = GlyphFragment::stretched(
-            &self.font,
-            text,
-            span,
-            class,
-            style.size,
-            size,
-            style.features(),
-            stretch,
-        );
+        let glyph = self.weighted(text, |text| {
+            GlyphFragment::stretched(
+                &self.font,
+                text,
+                span,
+                class,
+                style.size,
+                size,
+                style.features(),
+                stretch,
+            )
+        });
         if glyph.is_none() {
             self.missing(text, span);
         }
         glyph
+    }
+
+    /// Text set by `set`, in a bold formula from the font's bold forms of
+    /// its characters, those it lacks as they are. The fragment stands for
+    /// the text as written, `2` and not `𝟐`: its weight is how it looks,
+    /// and a reader copies, searches and hears the same formula.
+    fn weighted(
+        &self,
+        text: &str,
+        set: impl Fn(&str) -> Option<GlyphFragment>,
+    ) -> Option<GlyphFragment> {
+        if !self.bold {
+            return set(text);
+        }
+        let bold: String = text
+            .chars()
+            .map(|c| {
+                let bold = alphabet::bolder(c);
+                match bold != c && self.font.covers(bold.encode_utf8(&mut [0; 4])) {
+                    true => bold,
+                    false => c,
+                }
+            })
+            .collect();
+        if bold == text {
+            return set(text);
+        }
+        let mut glyph = set(&bold)?;
+        glyph.stand_for(text);
+        Some(glyph)
     }
 
     fn missing(&mut self, text: &str, span: Span) {

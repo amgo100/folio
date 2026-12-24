@@ -1128,6 +1128,27 @@ fn the_faces_to_lock_are_those_an_unlocked_family_would_set() {
     assert_eq!(to_lock("Plain _italic_ text.\n", &[SANS]), [regular]);
 }
 
+/// The bold face that bold formulas are set in is locked beside the regular
+/// one (SPEC §8.2, D-2056-1), of a family locked with that alone too.
+#[test]
+fn the_bold_face_of_bold_formulas_is_locked() {
+    let dir = tempfile::tempdir().unwrap();
+    let to_lock = |weight: &str| {
+        let text = "At $1 + 1 = 2$.\n";
+        let names = [SANS, SANS_BOLD, SANS_ITALIC];
+        let mut world = half_locked(dir.path(), BuildMode::Build, "", text, &names);
+        let math = format!("math {{ math-font: \"Sample Sans 3\"; math-weight: {weight}; }}\n");
+        (world.set_source("styles/main.fsty", &format!("{SAMPLE}{math}"))).unwrap();
+        let faces = folio::fonts(&world).unwrap();
+        let found = folio::faces_to_lock(&world, Target::Pdf, None, None);
+        let found = found.unwrap().unwrap().into_iter();
+        let names = found.map(|i| faces.faces()[i].postscript_name.to_string());
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(to_lock("auto"), ["SampleSans3-Regular"]);
+    assert_eq!(to_lock("bold"), ["SampleSans3-Regular", "SampleSans3-Bold"]);
+}
+
 /// A manifest that declares packages in the directories of these names.
 fn with_packages(names: &[&str]) -> String {
     let mut out = format!("{MANIFEST}\n[components]\n");

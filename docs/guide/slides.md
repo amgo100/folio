@@ -434,8 +434,8 @@ own:
 
 A grid whose cells hold only text becomes a PowerPoint table, in
 PowerPoint's table style. A grid that lays a slide out, with a picture, a
-drawing, a display formula or another grid in a cell, becomes shapes
-instead: a text box for each cell, with its background, borders and
+drawing, a display formula, another grid or a box of a template in a cell,
+becomes shapes instead: a text box for each cell, with its background, borders and
 rounded corners, where the PDF slide has it. `pptx-grid` on a grid
 chooses:
 
@@ -446,6 +446,9 @@ chooses:
   warning.
 
 `folio build --report export` lists the grids written as shapes.
+
+The boxes a template draws, such as a title on a coloured `box(..)` or a
+`piece(..)` in a slide's footer, are shapes behind their text.
 
 Text too long for a slide's body is fitted in PowerPoint by
 `slide-overflow`. It is read on the `#slide`, and both

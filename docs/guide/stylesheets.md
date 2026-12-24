@@ -109,11 +109,13 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 | `paragraph:first`, `paragraph:last` | The first or last paragraph among its siblings |
 | `enum-item:nth(2)` | The second item among its siblings (counting from 1) |
 | `cell:nth-col(1)` | The cells of a table's first column |
+| `cell:header` | The cells of a table's header rows, also where the next page repeats them |
+| `cell:nth-row(2)` | The cells of a table's second row, header rows counted |
 | `question:has(figure)` | A question with a figure directly inside it |
 | `question:not(:has(part))` | A question with no part directly inside it. `:not(..)` takes one compound selector and counts as specific as it |
 
 - Several selectors can share one block: `list, enum, terms { .. }`.
-- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`, except the cells of a render template's grid: those are siblings for `+` and have columns for `:nth-col(n)`, but no `:first`, `:last` or `:nth`.
+- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`, except the cells of a render template's grid: those are siblings for `+` and have columns for `:nth-col(n)` and rows for `:nth-row(n)`, but no `:first`, `:last` or `:nth`.
 - An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
@@ -291,7 +293,7 @@ page header end { content: piece("TEACHER COPY", class: "stamp"); }
 page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; color: #c00; }
 ```
 
-`field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists.
+`field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists. On a PowerPoint slide a piece is a text box with its background and border.
 
 On pages with a margin column, `page header { extend: outer; }` sets the header across the text and the column, so its end stands over the notes' far edge; `page footer` takes it too. On two-sided pages it mirrors with the column. In Word the header stays as wide as the text for now, which the export report lists.
 
@@ -383,6 +385,7 @@ figure { ref-format: number; }
 
 - `numbering` takes a pattern string: `"1."`, `"(a)"`, `"i"`, `"A"`, `"1.1"`, or `none`.
 - `marker` replaces the number shown before an element: `list-item { marker: "–"; }`.
+- The part `marker` styles a number or bullet by itself: `heading > marker { color: #1f5fa8; }` colours the numbers of headings and leaves their text as it is. It takes the text properties (`font`, `font-size`, `font-weight`, `color` …). With `>` the rule reaches the element's own marker only; `question marker` reaches those of the lists inside it too. For a figure write `figure marker`.
 - `counter-reset` restarts counters on an element: `heading[level=1] { counter-reset: figure; }` numbers figures from 1 in each chapter. A component's counter is written as a string: `counter-reset: "exam.question";`.
 - `ref-format: number` makes a reference such as `@fig:plates` show *2* rather than *Figure 2*.
 

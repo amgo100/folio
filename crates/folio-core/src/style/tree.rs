@@ -21,15 +21,15 @@ use folio_text::Lang;
 
 use super::computed::{Computed, ComputedStyle, Styler, Used};
 use super::explain::Recorded;
-use super::grid::{parse_tracks, place};
+use super::grid::{headers, parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
 use super::rules::{
     Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StateRule, StepRule, TemplateKey,
     UseKey, cascade, has_token, template_key, use_key,
 };
-use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
-use super::template::{self, Expansion, Restyle, Template};
+use super::selector::{Attr, CellPlace, Needs, NodeName, NodeView, Position, Role, Subject};
+use super::template::{self, Expands, Expansion, Restyle, Template};
 use super::value::{Declared, TokenScope, Values, check_property};
 use crate::db::{Build, Db, SourceFile};
 use crate::diag::{self, Diagnostic};
@@ -396,6 +396,13 @@ pub const PLACEHOLDER_PART: &str = "placeholder";
 /// its note (see [`StyledNode`]).
 pub const NOTE_PART: &str = "note";
 
+/// The name of the part that holds the style of an element's marker (SPEC
+/// §4.5, D-2050-1), matched as a part of the element and inheriting from
+/// it; for a figure, whose marker starts its caption, a part of the
+/// caption. Only a build with a rule for markers has it
+/// ([`StyledNode::marker_style`]).
+pub const MARKER_PART: &str = "marker";
+
 impl StyledNode {
     /// The style of the vectors of a `math` element's formula: its part
     /// [`VECTOR_PART`], present when the formula holds a vector. `None` for
@@ -411,6 +418,17 @@ impl StyledNode {
         self.children
             .iter()
             .find(|child| matches!(&child.name, NodeName::Part(n) if n.as_str() == name))
+    }
+
+    /// The style of the marker that starts this node, an element or a
+    /// figure's caption: that of its part [`MARKER_PART`] where a rule
+    /// styles markers, else its own (SPEC §4.5, D-2050-1).
+    pub fn marker_style(&self) -> &ComputedStyle {
+        // Last, after a content field of the same name.
+        let marker = self.children.iter().rev().find(
+            |child| matches!(&child.name, NodeName::Part(name) if name.as_str() == MARKER_PART),
+        );
+        marker.map_or(&self.style, |marker| &marker.style)
     }
 
     /// The style of a `footnote` element's note: its part [`NOTE_PART`].
@@ -557,20 +575,20 @@ pub fn pre_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Locati
     style_build(db, build, false, true).map(|(styled, _, fonts)| (styled, fonts))
 }
 
-/// The column each block of a grid starts in, counted from 1, by its
-/// location, in the order the blocks are placed, as the style stage places
-/// them for `:nth-col(n)` (SPEC §5.1, §7.4): for `folio query`, whose
-/// selectors may test columns that no rule of the build's stylesheets
+/// Where each block of a grid starts, by its location, in the order the
+/// blocks are placed, as the style stage places them for `:nth-col(n)`,
+/// `:nth-row(n)` and `:header` (SPEC §5.1, §7.4): for `folio query`, whose
+/// selectors may test places that no rule of the build's stylesheets
 /// does (#644). The build is styled again with every grid's blocks placed,
-/// so that builds whose rules test no columns do not place them. Empty
+/// so that builds whose rules test no places do not work them out. Empty
 /// when the document could not be built.
 #[salsa::tracked(returns(ref))]
-pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
+pub fn cell_places(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, CellPlace)> {
     if styles(db, build).is_none() {
         return EcoVec::new();
     }
     style_build(db, build, true, false)
-        .map(|(_, columns, _)| columns)
+        .map(|(_, places, _)| places)
         .unwrap_or_default()
 }
 
@@ -637,9 +655,13 @@ pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Op
         .map(|(_, span)| span)
 }
 
-/// What [`style_build`] gives: the styles, the columns of grids' blocks
+/// What [`style_build`] gives: the styles, the places of grids' blocks
 /// and the `font` declarations recorded.
-type StyleBuild = (Styled, EcoVec<(Location, u32)>, EcoVec<(Location, Span)>);
+type StyleBuild = (
+    Styled,
+    EcoVec<(Location, CellPlace)>,
+    EcoVec<(Location, Span)>,
+);
 
 /// The `doc` element of a build styled with the declarations of a step's
 /// `:step` rules added to the elements they match (SPEC §10.2): what each
@@ -704,7 +726,7 @@ pub(crate) fn styled_with_steps<'a>(
 
 /// Styles a build's document ([`styles`]), placing the blocks of every
 /// grid in columns when `columns`, as well as where a rule tests them,
-/// with the columns of the blocks placed ([`cell_columns`]).
+/// with the columns of the blocks placed ([`cell_places`]).
 /// When `fonts`, it records the `font` declarations that set elements'
 /// fonts ([`font_declarations`]).
 fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Option<StyleBuild> {
@@ -851,15 +873,12 @@ fn style_walk(
         document: None,
         frames: EcoVec::new(),
     };
-    let columns = walker
-        .columns_in_order
+    let places = walker
+        .placed_in_order
         .iter()
-        .map(|location| (*location, walker.cell_columns[location]))
+        .map(|location| (*location, walker.cell_places[location]))
         .collect();
-    Some((
-        (styled, columns, walker.font_declarations),
-        walker.explained,
-    ))
+    Some(((styled, places, walker.font_declarations), walker.explained))
 }
 
 impl<'a> Walker<'a> {
@@ -1310,6 +1329,7 @@ impl<'a> Walker<'a> {
             scoped_needs: Needs::default(),
             scoped_chain: Vec::new(),
             has_scoped: false,
+            marks: cascade.names_part(MARKER_PART),
             order: 0,
             root_style: None,
             default_lang: {
@@ -1327,8 +1347,8 @@ impl<'a> Walker<'a> {
             in_furniture: false,
             backdrop_deck: (None, EcoVec::new()),
             unknown_templates: HashSet::new(),
-            cell_columns: HashMap::new(),
-            columns_in_order: Vec::new(),
+            cell_places: HashMap::new(),
+            placed_in_order: Vec::new(),
             place_all: columns,
             probe_hidden: HashSet::new(),
             ranks: Default::default(),
@@ -1576,6 +1596,9 @@ struct Walker<'a> {
     scoped_chain: Vec<NodeView>,
     /// Whether the document has scoped rules.
     has_scoped: bool,
+    /// Whether a rule of the build or a scoped rule styles markers
+    /// ([`MARKER_PART`]): elements have the part only then.
+    marks: bool,
     /// The document order of scoped rules.
     order: u32,
     /// The computed style of the `doc` element, which the notes of
@@ -1609,14 +1632,14 @@ struct Walker<'a> {
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
-    /// The column each block of a grid starts in, counted from 1, by its
-    /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
-    cell_columns: HashMap<Location, u32>,
-    /// The blocks of [`Self::cell_columns`], in the order they were first
-    /// placed ([`cell_columns`]).
-    columns_in_order: Vec<Location>,
-    /// Whether every grid's blocks are placed in columns, whether or not a
-    /// rule tests them ([`cell_columns`]).
+    /// Where each block of a grid starts, by its location: what
+    /// `:nth-col(n)`, `:nth-row(n)` and `:header` test (SPEC §5.1, §7.4).
+    cell_places: HashMap<Location, CellPlace>,
+    /// The blocks of [`Self::cell_places`], in the order they were first
+    /// placed ([`cell_places`]).
+    placed_in_order: Vec<Location>,
+    /// Whether every grid's blocks are placed, whether or not a
+    /// rule tests them ([`cell_places`]).
     place_all: bool,
     /// The blocks of grids that the probe of `place_cells` hides, by
     /// location: they take no column, and they are matched as the probe
@@ -1907,9 +1930,13 @@ impl<'a> Walker<'a> {
         // (#787).
         if let Child::Element(element) = child
             && is_grid(element)
-            && (self.place_all || self.cascade.needs.any_column() || self.scoped_needs.any_column())
+            && (self.place_all || self.cascade.needs.any_cell() || self.scoped_needs.any_cell())
         {
-            self.place_cells(&grandchildren, inherited, child_context);
+            let header_rows = match element.field("header-rows") {
+                Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0),
+                _ => 0,
+            };
+            self.place_cells(&grandchildren, header_rows, inherited, child_context);
         }
         let blocks = self.blocks
             && self.scoped.is_empty()
@@ -1941,8 +1968,8 @@ impl<'a> Walker<'a> {
             let owner = (span, location);
             children.push(self.vector_node(siblings, i, context, &style, &own, owner));
         }
-        // An axis's ticks (SPEC §9.1) and what stands for a missing image
-        // (§7.2), as their parts.
+        // An axis's ticks (SPEC §9.1), what stands for a missing image
+        // (§7.2) and an element's marker (§4.5), as their parts.
         let parts: &[&str] = match child {
             Child::Element(element) if element.name.namespace.is_none() => {
                 match element.name.name.as_str() {
@@ -1953,6 +1980,11 @@ impl<'a> Walker<'a> {
             }
             _ => &[],
         };
+        let marked = self.marks && self.marked(child, &style);
+        let parts = parts.iter().chain(marked.then_some(&MARKER_PART));
+        let parts: Vec<&str> = parts.copied().collect();
+        // The marker before a footnote's note, in the note's style.
+        let mut note_marker = EcoVec::new();
         if !parts.is_empty() {
             let owner = (span, location);
             let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
@@ -1964,8 +1996,13 @@ impl<'a> Walker<'a> {
                 let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
                 self.scoped_chain.push(view);
             }
-            for &part in parts {
+            for part in parts {
                 children.push(self.virtual_part(part, context, &style, owner));
+                if part == MARKER_PART
+                    && let Some(note) = &note
+                {
+                    note_marker.push(self.virtual_part(part, context, note, owner));
+                }
             }
             if scoped {
                 self.scoped_chain.pop();
@@ -1977,7 +2014,7 @@ impl<'a> Walker<'a> {
                 span,
                 location,
                 style: note,
-                children: EcoVec::new(),
+                children: note_marker,
                 template: None,
                 trailer: None,
             });
@@ -2048,6 +2085,34 @@ impl<'a> Walker<'a> {
                 .extend(block.held.iter().cloned());
         }
         block.node.clone()
+    }
+
+    /// Whether `child`, whose style is `style`, may start with a marker
+    /// that Resolve sets (SPEC §4.5): an element with a number or a marker
+    /// of its own, and a caption, where a figure's stands. A display's
+    /// numbers are not markers.
+    fn marked(&self, child: Child<'_>, style: &ComputedStyle) -> bool {
+        use folio_component::Value as V;
+        let props = &self.cascade.properties;
+        match child {
+            Child::Part(name, _) => name == "caption",
+            Child::Element(element) => {
+                let builtin = |names: &[&str]| {
+                    element.name.namespace.is_none() && names.contains(&element.name.name.as_str())
+                };
+                match style.value(props, builtin_id!("marker")) {
+                    Some(V::None) => false,
+                    Some(V::Str(_)) => !builtin(&["figure", "marginfigure"]),
+                    _ if builtin(&["figure", "marginfigure", "math"]) => false,
+                    // An item takes its enum's pattern.
+                    _ if builtin(&["enum-item"]) => true,
+                    _ => matches!(
+                        style.value(props, builtin_id!("numbering")),
+                        Some(V::Str(_))
+                    ),
+                }
+            }
+        }
     }
 
     /// Whether the gutter that `style` hangs an element's marker in holds
@@ -2186,7 +2251,14 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &chosen, &fields, style, cx, false));
+        let expansion = Arc::new(template::expand(
+            self,
+            &chosen,
+            &fields,
+            style,
+            cx,
+            Expands::Template,
+        ));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }
@@ -2299,7 +2371,13 @@ impl<'a> Walker<'a> {
         if let Some(expansion) = self.expansions.get(&key) {
             return Some(expansion.clone());
         }
-        let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx, true));
+        let trailer = match style.value(props, builtin_id!("trailer-position")) {
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "below" => Expands::Below,
+            _ => Expands::Trailer,
+        };
+        let expansion = Arc::new(template::expand(
+            self, &compiled, &fields, style, cx, trailer,
+        ));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
     }
@@ -2832,6 +2910,11 @@ impl<'a> Walker<'a> {
             rule.span(),
         );
         self.compiler.applies.set(true);
+        self.marks |= compiled.rules.iter().any(|rule| {
+            let subject = rule.selector.steps.last();
+            matches!(subject.and_then(|(_, c)| c.name.as_ref()),
+                Some(NodeName::Part(name)) if name.as_str() == MARKER_PART)
+        });
         // A token is set for a subtree by a stylesheet's rule (D-1636-1).
         for token in rule.tokens() {
             diag::report(
@@ -2941,14 +3024,15 @@ impl<'a> Walker<'a> {
         tag.unwrap_or_else(|| self.default_lang.clone())
     }
 
-    /// Places the blocks of a grid whose computed style is `style`, as
-    /// layout places them (SPEC §7.4), and records the column each starts
-    /// in: as many columns as the grid's `column-tracks` give, or as its
+    /// Places the blocks of a grid with `header_rows` header rows, whose
+    /// computed style is `style`, as layout places them (SPEC §7.4), and
+    /// records where each starts: as many columns as the grid's `column-tracks` give, or as its
     /// cells ask for. A `cell` takes its `colspan`, `rowspan`, `column` and
     /// `row`; any other block one column and row.
     fn place_cells(
         &mut self,
         children: &[Child<'_>],
+        header_rows: usize,
         style: &ComputedStyle,
         context: Option<ContextKey<'a>>,
     ) {
@@ -2959,7 +3043,7 @@ impl<'a> Walker<'a> {
         };
         // The blocks layout places: those Select keeps, as far as it can be
         // told before they are styled, by the variant conditions and by a
-        // `display: none` that does not depend on the column.
+        // `display: none` that does not depend on their places.
         let cells: Vec<&Element> = children
             .iter()
             .enumerate()
@@ -3007,10 +3091,16 @@ impl<'a> Walker<'a> {
             .unwrap_or(1);
         let count = given.max(asked).clamp(1, MAX_TRACKS);
         let (places, _) = place(&specs, count);
+        let headers = headers(&places, header_rows);
+        let from_one = |n: usize| u32::try_from(n + 1).unwrap_or(u32::MAX);
         for (element, place) in cells.iter().zip(places) {
-            let column = u32::try_from(place.column + 1).unwrap_or(u32::MAX);
-            if self.cell_columns.insert(element.location, column).is_none() {
-                self.columns_in_order.push(element.location);
+            let cell = CellPlace {
+                column: from_one(place.column),
+                row: from_one(place.row),
+                header: Some(place.row < headers),
+            };
+            if self.cell_places.insert(element.location, cell).is_none() {
+                self.placed_in_order.push(element.location);
             }
         }
     }
@@ -3029,7 +3119,7 @@ impl<'a> Walker<'a> {
     }
 
     /// Whether child `i` of a grid, whose style is `parent`, computes
-    /// `display: none` by the rules that do not test its column.
+    /// `display: none` by the rules that do not test its place.
     fn hidden(
         &mut self,
         children: &[Child<'_>],
@@ -3377,7 +3467,7 @@ impl<'a> Walker<'a> {
 
     /// [`view`](Self::view), with previous siblings only if `prev`: those
     /// of a previous sibling are not seen. With `blind`, the node is seen
-    /// without its column, as the probe of `place_cells` saw it.
+    /// without its place, as the probe of `place_cells` saw it.
     fn view_with(
         &self,
         siblings: &[Child<'_>],
@@ -3392,14 +3482,14 @@ impl<'a> Walker<'a> {
         let need = own.need(role);
         let body = body_range(siblings);
         let (full, prev) = if body.contains(&i) {
-            let column = match siblings[i] {
+            let cell = match siblings[i] {
                 Child::Element(element) if !blind => {
-                    self.cell_columns.get(&element.location).copied()
+                    self.cell_places.get(&element.location).copied()
                 }
                 _ => None,
             };
             // A block the probe hid sees its previous siblings as the
-            // probe did, without their columns.
+            // probe did, without their places.
             let blind = matches!(siblings[i], Child::Element(element)
                 if self.probe_hidden.contains(&element.location));
             // Positions and previous siblings skip the numbers a script
@@ -3417,7 +3507,7 @@ impl<'a> Walker<'a> {
                 } else {
                     0
                 },
-                column: column.unwrap_or(0),
+                cell: cell.map(|cell| need.place(cell)).unwrap_or_default(),
                 ..Position::default()
             };
             let count = if prev { need.prev } else { 0 };
@@ -3508,20 +3598,20 @@ impl<'a> Restyle for Walker<'a> {
         &mut self,
         cx: Self::Cx,
         parent: &ComputedStyle,
-        column: u32,
-        prev: &[u32],
+        place: CellPlace,
+        prev: &[CellPlace],
     ) -> (ComputedStyle, Self::Cx) {
         let name = NodeName::Element(QualifiedName::unqualified(
             Name::new("cell").expect("an identifier"),
         ));
-        // The column is in the view of each role whose rules need it, as
+        // The place is in the view of each role whose rules need it, as
         // the subject (`cell:nth-col(2)`) or as the context of what the cell
         // holds (`cell:nth-col(2) > strong`), so the memoised matches are
         // keyed by it only there (#429, #537). The cells before it are
         // its previous siblings, as many as `+` chains look at, each seen
-        // as a context with its column (`cell:nth-col(1) + cell`, #539).
+        // as a context with its place (`cell:nth-col(1) + cell`, #539).
         let needs = self.cascade.needs.of(&name);
-        let cell = |role: Role, column: u32, prev: EcoVec<NodeView>| NodeView {
+        let cell = |role: Role, place: CellPlace, prev: EcoVec<NodeView>| NodeView {
             subject: Subject {
                 name: name.clone(),
                 classes: EcoVec::new(),
@@ -3529,7 +3619,7 @@ impl<'a> Restyle for Walker<'a> {
                 fields: EcoVec::new(),
             },
             pos: Position {
-                column: if needs.need(role).column { column } else { 0 },
+                cell: needs.need(role).place(place),
                 ..Position::default()
             },
             prev,
@@ -3540,9 +3630,9 @@ impl<'a> Restyle for Walker<'a> {
                 .iter()
                 .rev()
                 .take(needs.need(role).prev)
-                .map(|&column| cell(Role::Context, column, EcoVec::new()))
+                .map(|&place| cell(Role::Context, place, EcoVec::new()))
                 .collect();
-            cell(role, column, before)
+            cell(role, place, before)
         };
         let key = MatchKey::new(self.db, self.build, view(Role::Subject), cx);
         let matched = match_node(self.db, key).clone();
@@ -3938,7 +4028,7 @@ fn is_builtin(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
 }
 
-/// Whether an element is a grid, whose blocks have columns.
+/// Whether an element is a grid, whose blocks have places.
 fn is_grid(element: &Element) -> bool {
     is_builtin(element, "grid")
 }
@@ -4397,16 +4487,16 @@ impl<'a> Restyler<'a> {
 
 /// What selectors see of child `i` of `siblings`, as the style walk sees
 /// it: for matching selectors outside the walk, those of `:step` rules
-/// (SPEC §10.2) and of rules on component states (§3.2). `columns` gives
-/// the columns of a grid's blocks ([`cell_columns`]).
+/// (SPEC §10.2) and of rules on component states (§3.2). `cells` gives
+/// the places of a grid's blocks ([`cell_places`]).
 pub(crate) fn plain_view(
     siblings: &[Child<'_>],
     i: usize,
     role: Role,
     needs: &Needs,
-    columns: &HashMap<Location, u32>,
+    cells: &HashMap<Location, CellPlace>,
 ) -> NodeView {
-    plain_view_with(siblings, i, role, needs, columns, true)
+    plain_view_with(siblings, i, role, needs, cells, true)
 }
 
 /// [`plain_view`], with previous siblings only if `prev`: those of a
@@ -4416,7 +4506,7 @@ fn plain_view_with(
     i: usize,
     role: Role,
     needs: &Needs,
-    columns: &HashMap<Location, u32>,
+    cells: &HashMap<Location, CellPlace>,
     prev: bool,
 ) -> NodeView {
     let name = name_of(siblings[i]);
@@ -4431,8 +4521,8 @@ fn plain_view_with(
                 .filter(|j| counted(j) && matches!(siblings[*j], Child::Element(_)))
                 .count()
         };
-        let column = match siblings[i] {
-            Child::Element(element) => columns.get(&element.location).copied(),
+        let cell = match siblings[i] {
+            Child::Element(element) => cells.get(&element.location).copied(),
             Child::Part(..) => None,
         };
         Position {
@@ -4443,14 +4533,14 @@ fn plain_view_with(
             } else {
                 0
             },
-            column: column.unwrap_or(0),
+            cell: cell.map(|cell| need.place(cell)).unwrap_or_default(),
             ..Position::default()
         }
     } else {
         Position::default()
     };
     let prev = plain_previous(siblings, i, if prev { need.prev } else { 0 })
-        .map(|j| plain_view_with(siblings, j, Role::Context, needs, columns, false))
+        .map(|j| plain_view_with(siblings, j, Role::Context, needs, cells, false))
         .collect();
     let children = if need.children {
         plain_children(siblings[i])

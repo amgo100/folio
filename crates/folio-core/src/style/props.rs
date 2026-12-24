@@ -46,7 +46,7 @@ impl GroupId {
     pub const SLIDES: Self = Self(10);
     /// `export-name`, `export-as`, `docx-*`, `pptx-*`.
     pub const EXPORT: Self = Self(11);
-    /// `math-font`, `math-display`, `math-style`, `decimal-marker`.
+    /// `math-font`, `math-display`, `math-weight`, `math-style`, `decimal-marker`.
     pub const MATH: Self = Self(12);
     /// `extend` (SPEC §7.1).
     pub const EXTENT: Self = Self(13);
@@ -784,10 +784,11 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
     // `margin`: the trailer hangs past the end of its line, outside the
-    // width the text is set in (D-1343-1).
+    // width the text is set in (D-1343-1). `below`: it is a block of its
+    // own after the element's content (D-2054-1).
     prop(
         "trailer-position",
-        kw(&["inside", "margin"]),
+        kw(&["inside", "margin", "below"]),
         word("inside"),
         Layout,
     );
@@ -1597,6 +1598,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "math-display",
         kw(&["inline", "display"]),
         Value::Keyword(n("inline")),
+        Layout,
+    );
+    // The weight formulas are set in (SPEC §8.2, D-2056-1): `auto` is that
+    // of the text around them; `regular` leaves formulas in bold text
+    // light, but for a quantity alone, which is text.
+    prop(
+        "math-weight",
+        any_of([Auto, kw(&["regular", "bold"])]),
+        Value::Auto,
         Layout,
     );
     // How a vector is set: `math.vector { math-style: bold-upright; }`.

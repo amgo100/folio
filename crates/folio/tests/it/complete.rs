@@ -199,3 +199,20 @@ fn conditions_complete() {
     assert!(sheet("// rules for @variant\nfig").contains(&"figure".to_owned()));
     assert!(sheet("@variant[audience=teacher] { fig").contains(&"figure".to_owned()));
 }
+
+/// The parts that hold a marker and a trailer (D-2050-1, D-2054-1).
+#[test]
+fn the_parts_of_markers_and_trailers_complete_in_stylesheets() {
+    let mut world = World::new(MANIFEST).unwrap();
+    for (text, expected) in [
+        ("enum-item > mark", "marker"),
+        ("heading > trail", "trailer"),
+        ("heading { trailer-position: be", "below"),
+    ] {
+        world.set_source("main.fsty", text).unwrap();
+        let found: Vec<String> = complete::complete(&world, "main.fsty", text.len())
+            .map(|c| c.items.into_iter().map(|i| i.label.to_string()).collect())
+            .unwrap_or_default();
+        assert!(found.contains(&expected.to_owned()), "{text:?}: {found:?}");
+    }
+}

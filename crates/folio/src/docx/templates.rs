@@ -47,7 +47,6 @@ use folio_component::{
 };
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
-use folio_core::style::OfficeClass;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
 use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
@@ -968,76 +967,4 @@ fn collect_value(value: &folio_core::eval::Value, out: &mut HashMap<Location, Ec
         }
         _ => {}
     }
-}
-
-/// The mappings by which the instances a component maps to DOCX itself
-/// without output of its own ([`Component::export`] gave none) are
-/// written: their declared fallback (SPEC §3.5), as
-/// [`folio_component::resolve_mapping`] works it out for an instance that
-/// holds content (an empty one writes nothing as its text), by the class
-/// of the template it is shown with, as `folio_core::mapping` classes
-/// templates. The
-/// component sets such an instance through its styles; no fallback is
-/// reported, as it is the component's own mapping.
-///
-/// [`Component::export`]: folio_component::Component::export
-pub(super) fn fallbacks(
-    db: &dyn folio_core::db::Db,
-    build: folio_core::db::Build<'_>,
-    mappings: Option<&folio_core::mapping::TargetMappings>,
-    exports: Option<&folio_core::mapping::ComponentExports>,
-) -> HashMap<Location, Mapping> {
-    let mut out = HashMap::new();
-    let Some(mappings) = mappings else {
-        return out;
-    };
-    let own: HashSet<Location> = mappings
-        .instances()
-        .iter()
-        .filter(|(location, mapping)| {
-            *mapping == Mapping::Component && exports.is_none_or(|e| e.get(location).is_none())
-        })
-        .map(|(location, _)| *location)
-        .collect();
-    if own.is_empty() {
-        return out;
-    }
-    let (Some(styled), Some(host)) = (
-        folio_core::pipeline::step_styled(db, build),
-        folio_core::db::component_host(db, build.project(db)).as_ref(),
-    ) else {
-        return out;
-    };
-    let mut stack = vec![&styled.root];
-    while let Some(node) = stack.pop() {
-        stack.extend(node.children.iter());
-        if !own.contains(&node.location) {
-            continue;
-        }
-        let folio_core::style::NodeName::Element(name) = &node.name else {
-            continue;
-        };
-        let Some(component) = name
-            .namespace
-            .as_ref()
-            .and_then(|ns| host.components().find(|c| c.manifest.namespace() == *ns))
-        else {
-            continue;
-        };
-        let (_, fallback) = component.mapping(name.name.as_str());
-        let class = node.template.as_ref().map(|t| match t.office {
-            OfficeClass::Block => ExportClass::Block,
-            OfficeClass::HeaderBody => ExportClass::HeaderBody,
-            OfficeClass::Grid => ExportClass::Grid,
-            OfficeClass::Graphic => ExportClass::Graphic,
-        });
-        let mapping = folio_component::resolve_mapping(
-            folio_component::Target::Docx,
-            &[],
-            fallback,
-            folio_component::MappingFacts::new(class, true),
-        );
-        out.insert(node.location, mapping);
-    }
-    out
 }
