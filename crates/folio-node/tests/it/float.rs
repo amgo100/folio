@@ -6,7 +6,7 @@ use folio_node::host::Host;
 
 fn host(text: &str) -> Host {
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n",
         None,
     )
     .expect("a manifest");
@@ -92,7 +92,7 @@ fn apply(text: &str, change: &serde_json::Value) -> String {
 
 #[test]
 fn in_strict_mode_a_drop_writes_the_floats_id_rule() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n\
                     styles = [\"main.fsty\"]\n\n[formatting]\nmode = \"strict\"\n\
                     overrides-sheet = \"overrides.fsty\"\n";
     let mut host = Host::new(manifest, None).unwrap();
@@ -172,7 +172,7 @@ fn an_image_beside_text_is_resized_by_a_share_of_the_body() {
         ("figure { padding: 0pt 40pt; }", 1.0, 80.0),
     ] {
         let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.1.0-alpha.1\"\nstyles = [\"main.fsty\"]\n\n\
+                        compiler = \"0.1.0-alpha.3\"\nstyles = [\"main.fsty\"]\n\n\
                         [components]\nmulticol = {}\n";
         let mut host = Host::new(manifest, None).unwrap();
         host.set_source("main.fol", main).unwrap();
@@ -193,7 +193,7 @@ fn an_image_beside_text_is_resized_by_a_share_of_the_body() {
 fn in_strict_mode_a_resize_writes_the_calls_own_width() {
     // A sizing hint stays the call's own in strict mode (§5.5).
     let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'><rect width='100' height='50'/></svg>";
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.3\"\n\
                     styles = [\"main.fsty\"]\n\n[formatting]\nmode = \"strict\"\n\
                     overrides-sheet = \"overrides.fsty\"\n";
     let main = "#figure(caption: [A shape])[#image(\"a.svg\", width: 50%)]\n";

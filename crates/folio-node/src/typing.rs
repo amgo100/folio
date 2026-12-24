@@ -188,7 +188,7 @@ mod tests {
     use folio::layout::SystemClock;
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                            compiler = \"0.1.0-alpha.1\"\nlang = \"en\"\n";
+                            compiler = \"0.1.0-alpha.3\"\nlang = \"en\"\n";
 
     #[test]
     fn a_keystroke_answers_its_page_and_commits() {

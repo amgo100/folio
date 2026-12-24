@@ -8,7 +8,7 @@ use folio_node::host::Host;
 use serde_json::{Value, json};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.1.0-alpha.1\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                        compiler = \"0.1.0-alpha.3\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                         [formatting]\noverrides-sheet = \"overrides.fsty\"\n";
 
 const MAIN: &str = "= Forces\n\n#figure(override: (space-after: 20pt))[A] <fig:a>\n";
