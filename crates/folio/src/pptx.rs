@@ -3122,7 +3122,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     &groups,
                     n,
                 );
-                title_lines(master, &mut deck_slides, &layouts, n);
+                title_lines(master, &mut deck_slides, &layouts, &groups, n);
             }
         }
     }
@@ -8551,10 +8551,17 @@ fn common_lines(mut texts: Vec<&mut TextBody>) -> Option<u32> {
 
 /// Gives the title style of the `n`th master the spacing most of its slides'
 /// titles have, and a layout's title what most of its own have where that is
-/// another, and takes both off the titles, as [`common_lines`] does for body
-/// text (D-2014-1). Of two as common, the one of titles in the size the style
-/// has, which [`title_looks`] gave it.
-fn title_lines(master: &mut Master, slides: &mut [DeckSlide], layouts: &[Layout], n: usize) {
+/// another, and takes both off the titles (D-2014-1). As in [`title_looks`],
+/// which gave the styles their sizes, each slide of the document counts once
+/// (`groups`), and a title that mixes two spacings does not count; of two as
+/// common, it is the one of titles in the style's size.
+fn title_lines(
+    master: &mut Master,
+    slides: &mut [DeckSlide],
+    layouts: &[Layout],
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+    n: usize,
+) {
     use folio_ooxml::deck::LayoutTitle;
     let count = layouts.len().max(1);
     let own_size = |layout| {
@@ -8562,31 +8569,36 @@ fn title_lines(master: &mut Master, slides: &mut [DeckSlide], layouts: &[Layout]
         own.and_then(|own| own.style.size).or(master.title.size)
     };
     let sizes: Vec<Option<u32>> = (0..count).map(own_size).collect();
-    // Each paragraph with its slide's layout and its size.
-    let mut paragraphs: Vec<(usize, Option<u32>, &mut Paragraph)> = slides
-        .iter_mut()
-        .filter(|slide| {
-            // A title in a box of its own does not follow the master.
-            let layout = layouts.get(slide.layout);
-            slide.master == n && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    // A title in a box of its own does not follow the master.
+    let follows = |slide: &DeckSlide| {
+        let layout = layouts.get(slide.layout);
+        slide.master == n && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    };
+    // Each title's layout, spacing and size.
+    let counted: Vec<(usize, u32, Option<u32>)> = groups
+        .iter()
+        .filter_map(|(_, range, _)| {
+            let mut slides = slides.get(range.clone())?.iter();
+            let slide = slides.find(|s| s.title.is_some())?;
+            let title = slide.title.as_ref().filter(|_| follows(slide))?;
+            let paragraphs = title.paragraphs.iter();
+            // Not the single spacing of titles with formulas.
+            let mut spaced = paragraphs.filter_map(|p| {
+                let percent = p.line_percent.filter(|percent| *percent != SINGLE)?;
+                p.line_spacing.is_none().then_some((p, percent))
+            });
+            let (first, percent) = spaced.next()?;
+            let size = first.runs.first().and_then(|run| run.style.size);
+            let size = size.or(sizes.get(slide.layout).copied().flatten());
+            let alike = spaced.all(|(_, other)| other == percent);
+            alike.then_some((slide.layout, percent, size))
         })
-        .flat_map(|slide| {
-            let (layout, size) = (slide.layout, sizes.get(slide.layout).copied().flatten());
-            let paragraphs = slide.title.iter_mut().flat_map(|t| &mut t.paragraphs);
-            paragraphs.map(move |p| {
-                let own = p.runs.first().and_then(|run| run.style.size);
-                (layout, own.or(size), p)
-            })
-        })
-        .filter(|(_, _, p)| p.line_spacing.is_none())
         .collect();
     let most = |on: Option<usize>, size: Option<u32>| {
         let mut counts: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
-        for (layout, own, paragraph) in &paragraphs {
-            // Not the single spacing of titles with formulas.
-            let percent = paragraph.line_percent.filter(|p| *p != SINGLE);
-            if let Some(percent) = percent.filter(|_| on.is_none_or(|on| on == *layout)) {
-                let (all, sized) = counts.entry(percent).or_default();
+        for (layout, percent, own) in &counted {
+            if on.is_none_or(|on| on == *layout) {
+                let (all, sized) = counts.entry(*percent).or_default();
                 *all += 1;
                 *sized += usize::from(*own == size);
             }
@@ -8600,10 +8612,13 @@ fn title_lines(master: &mut Master, slides: &mut [DeckSlide], layouts: &[Layout]
     let looks: Vec<Option<u32>> = (0..count)
         .map(|layout| most(Some(layout), sizes[layout]).or(common))
         .collect();
-    for (layout, _, paragraph) in &mut paragraphs {
-        let percent = paragraph.line_percent.unwrap_or(SINGLE);
-        let style = looks.get(*layout).copied().flatten().or(common);
-        paragraph.line_percent = (percent != style.unwrap_or(SINGLE)).then_some(percent);
+    for slide in slides.iter_mut().filter(|s| follows(s)) {
+        let style = looks.get(slide.layout).copied().flatten().or(common);
+        let paragraphs = slide.title.iter_mut().flat_map(|t| &mut t.paragraphs);
+        for paragraph in paragraphs.filter(|p| p.line_spacing.is_none()) {
+            let percent = paragraph.line_percent.unwrap_or(SINGLE);
+            paragraph.line_percent = (percent != style.unwrap_or(SINGLE)).then_some(percent);
+        }
     }
     master.title_line_percent = common;
     for (layout, percent) in looks.into_iter().enumerate() {

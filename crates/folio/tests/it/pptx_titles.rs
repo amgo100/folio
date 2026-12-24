@@ -213,6 +213,8 @@ fn a_tie_keeps_the_declared_value_and_a_slide_counts_once() {
             .any(|(name, _)| name == "ppt/slides/slide5.xml")
     );
     assert!(master_title(&parts, 1).contains(r#"sz="3200""#));
+    assert!(master_title(&parts, 1).contains(r#"<a:spcPct val="117200"/>"#));
+    assert_eq!(title(&parts, 4), plain("Two"));
 }
 
 #[test]
