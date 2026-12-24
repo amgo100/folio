@@ -1283,7 +1283,8 @@ fn furniture(
     }
     let run = styles::run_format(props, style, &cx.refs);
     let mut paragraph = styles::paragraph_format(props, style);
-    paragraph.line = Some(styles::line_height(props, style, cx.faces).at_least());
+    let line = styles::line_height(props, style, cx.faces);
+    paragraph.line = Some(line.lines());
     let shown = match has_items {
         true => Value::Array(
             item_values
@@ -1373,6 +1374,14 @@ fn furniture(
                 function,
                 element: element.clone(),
             });
+        }
+        // An exact line would cut off a drawing or an item of larger text.
+        let size = |run: &RunFormat| styles::complete_run(run, &cx.defaults).size;
+        let larger = |item: &Item| {
+            matches!(item, Item::Styled { run: item, .. } if item.format.size > size(&run))
+        };
+        if super::body::grows_lines(&content) || content.iter().any(larger) {
+            paragraph.line = Some(line.at_least());
         }
         let signature = Signature::new(&run, &paragraph, &cx.defaults);
         let base = match part {

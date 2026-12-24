@@ -140,7 +140,7 @@ impl Lines {
     /// twentieths of a point: four fifths down an exact one, in every font.
     fn baseline(self, text: TextLine) -> f64 {
         match self {
-            Self::Exact(height) => f64::from(height) * 0.8,
+            Self::Exact(height) => f64::from(height) * super::styles::EXACT_BASELINE,
             Self::Loose(line) => text.word_baseline(line),
         }
     }
@@ -1051,7 +1051,8 @@ pub(super) fn level(cx: &Cx<'_>, docx: &mut Docx) {
             Some(tall) => {
                 let tall = tall as f64 / EMU_PER_TWIP;
                 let height = match line {
-                    Lines::Exact(height) | Lines::Loose(LineHeight::AtLeast(height)) => {
+                    Lines::Exact(height)
+                    | Lines::Loose(LineHeight::AtLeast(height) | LineHeight::Exact(height)) => {
                         f64::from(height)
                     }
                     Lines::Loose(LineHeight::Multiple(_)) => 0.0,
@@ -1453,7 +1454,9 @@ fn places(
         let paragraph = n
             .paragraph
             .and_then(|(p, _)| cx.collected.paragraphs.get(p));
-        paragraph.map_or(Abs::zero(), |p| super::styles::leading(cx.props, &p.style))
+        paragraph.map_or(Abs::zero(), |p| {
+            super::styles::leading(cx.props, &p.style, cx.faces)
+        })
     };
     let notes = boxes
         .iter()

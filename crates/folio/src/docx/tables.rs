@@ -1818,7 +1818,10 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 let (top, bottom) = (margins.top, margins.bottom);
                 // What the row above gives.
                 let mut given = 0;
-                let keeps = (high.iter()).any(|p| Some(p.story) == story && p.half > 0);
+                // Exact lines stay so too.
+                let exact = placed.iter().filter_map(|(_, p)| p.filter(|p| !p.multiple));
+                let mut keep = high.iter().copied().chain(exact);
+                let keeps = keep.any(|p| Some(p.story) == story && p.half > 0);
                 if keeps && let Some(over) = &mut over {
                     let mut foot = over.unwrap_or(common);
                     given = above.saturating_sub(top).min(foot.bottom);

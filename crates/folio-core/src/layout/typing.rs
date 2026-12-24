@@ -437,7 +437,6 @@ pub fn splice(
     Some(TextParagraph {
         shaped,
         style: paragraph.style.clone(),
-        line_height: paragraph.line_height,
         span: paragraph.span,
         location: paragraph.location,
         segments: paragraph.segments.clone(),

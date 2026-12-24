@@ -255,8 +255,11 @@ pub(super) fn first_line(props: &Properties, style: &ComputedStyle) -> Option<i3
 pub(super) struct TextLine {
     /// As Folio's layout sets it.
     height: u32,
-    /// The `leading` in it.
-    leading: u32,
+    /// As high as its font reaches, without what its lines have beyond that.
+    solid: u32,
+    /// Whether its lines are that high whatever their font reaches, as a
+    /// `line-height` sets them (#2052).
+    exact: bool,
     /// As Word sets it at the single spacing of its face, where the
     /// project has the face.
     single: Option<f64>,
@@ -277,7 +280,30 @@ impl TextLine {
     /// As high as Folio's without its `leading`, as a formula of one line
     /// on a line of its own is.
     pub(super) fn solid(self) -> u32 {
-        self.height.saturating_sub(self.leading)
+        self.solid
+    }
+
+    /// The lines of a paragraph of text alone: exactly as high as a
+    /// `line-height` says, else at least as high as Folio's.
+    pub(super) fn lines(self) -> LineHeight {
+        match self.exact {
+            true => LineHeight::Exact(self.height),
+            false => self.at_least(),
+        }
+    }
+
+    /// Whether its lines are of an exact height.
+    pub(super) fn exact(self) -> bool {
+        self.exact
+    }
+
+    /// The same line where a paragraph holds what an exact one would cut
+    /// off: a formula, a picture or larger text.
+    pub(super) fn growing(self) -> Self {
+        Self {
+            exact: false,
+            ..self
+        }
     }
 
     /// Lines at least as high as Folio's.
@@ -288,6 +314,9 @@ impl TextLine {
     /// Lines as high as Folio's as a multiple of single spacing, where they
     /// are higher than that: Word would cut off the top of lower ones.
     pub(super) fn multiple(self) -> Option<LineHeight> {
+        if self.exact {
+            return None;
+        }
         let lines = (f64::from(self.height) / self.single? * 240.0).round();
         (lines > 240.0).then(|| LineHeight::Multiple(lines.min(f64::from(MAX_MULTIPLE)) as u32))
     }
@@ -295,7 +324,7 @@ impl TextLine {
     /// How far below its top Word sets the baseline of a paragraph's first
     /// line, in lines of `line`, in twentieths of a point (#1819): what a
     /// line has beyond its text is above it, or below it in a multiple of
-    /// single spacing.
+    /// single spacing. That of an exact one is four fifths down it.
     pub(super) fn word_baseline(self, line: LineHeight) -> f64 {
         let single = self.single.unwrap_or(0.0);
         let descent = self.descent.max(self.held.1).max(self.larger.1);
@@ -305,6 +334,7 @@ impl TextLine {
         let height = match line {
             LineHeight::AtLeast(height) => needs.max(f64::from(height)),
             LineHeight::Multiple(_) => needs,
+            LineHeight::Exact(height) => return f64::from(height) * EXACT_BASELINE,
         };
         height - descent
     }
@@ -346,14 +376,24 @@ impl TextLine {
     }
 
     /// How much higher Folio's line is than Word's at single spacing, where
-    /// it is a multiple of that.
+    /// it is a multiple of that; or for exact lines, twice as much as Word
+    /// sets their text lower than Folio, which is half of it as above the
+    /// lines of others.
     pub(super) fn extra(self) -> u32 {
+        if self.exact {
+            let lower = f64::from(self.height) * EXACT_BASELINE - self.baseline();
+            return (2.0 * lower).round().max(0.0) as u32;
+        }
         match (self.multiple(), self.single) {
             (Some(_), Some(single)) => (f64::from(self.height) - single).round() as u32,
             _ => 0,
         }
     }
 }
+
+/// How far down an exact line Word sets its baseline, as a share of it, in
+/// every font (measured, #1728).
+pub(super) const EXACT_BASELINE: f64 = 0.8;
 
 /// The greatest multiple of single spacing Word takes, 132 lines, in 240ths
 /// of a line.
@@ -371,7 +411,9 @@ const MAX_MULTIPLE: u32 = 31_680;
 /// (SPEC §7.2). Word's lines are at least this high (`atLeast`) or, in a
 /// frame, a multiple of single spacing as high as this, not exactly, so
 /// that a formula or an image taller than the text makes its line taller, as
-/// in Folio, instead of being clipped (SPEC §11.2).
+/// in Folio, instead of being clipped (SPEC §11.2). Those a `line-height`
+/// sets are exactly that high in a paragraph of its own text
+/// ([`TextLine::lines`]).
 pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fonts) -> TextLine {
     let value = |name: &str| style.value(props, props.builtin(name));
     let length = |name: &str| match value(name) {
@@ -393,9 +435,26 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
     let descent = (size * descent - shift).max(Abs::zero());
     let leading = length("leading").max(Abs::zero());
     let half = leading.to_pt() / 2.0 * 20.0;
+    let solid = twips(ascent + descent);
+    let line = folio_core::layout::text_line_box(fonts, style, props);
+    if line.set.is_some() {
+        let twentieths = |length: Abs| length.to_pt() * 20.0;
+        return TextLine {
+            height: twips(line.height()).max(20),
+            solid,
+            exact: true,
+            single: (single.map(|s| twentieths(size) * s)).filter(|s| *s > 0.0),
+            ascent: twentieths(line.ascent),
+            half: twentieths(line.leading) / 2.0,
+            descent: twentieths((size * below - shift).max(Abs::zero())),
+            held: (0.0, 0.0),
+            larger: (0.0, 0.0),
+        };
+    }
     TextLine {
         height: twips(ascent + descent + leading).max(20),
-        leading: twips(leading),
+        solid,
+        exact: false,
         single: (single.map(|s| size.to_pt() * s * 20.0)).filter(|s| *s > 0.0),
         ascent: ascent.to_pt() * 20.0,
         half,
@@ -414,11 +473,9 @@ pub(super) fn font_size(props: &Properties, style: &ComputedStyle) -> Abs {
 }
 
 /// The space layout keeps between the lines of text in a style.
-pub(super) fn leading(props: &Properties, style: &ComputedStyle) -> Abs {
-    match style.value(props, props.builtin("leading")) {
-        Some(Value::Length(leading)) => (*leading).max(Abs::zero()),
-        _ => Abs::zero(),
-    }
+pub(super) fn leading(props: &Properties, style: &ComputedStyle, fonts: &Fonts) -> Abs {
+    let line = folio_core::layout::text_line_box(fonts, style, props);
+    line.leading.max(Abs::zero())
 }
 
 /// Whether text in a style hyphenates, as layout decides: as `hyphenate`
@@ -521,7 +578,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "color" => COLOR,
         "font-weight" => BOLD | LEADING,
         "font-style" => ITALIC | LEADING,
-        "leading" => LEADING,
+        "leading" | "line-height" => LEADING,
         "space-before" => SPACE_BEFORE,
         "space-after" => SPACE_AFTER,
         "align" => ALIGN,
@@ -1001,6 +1058,9 @@ pub(super) struct Flow {
     /// Its lines at least as high as Folio's, which one of text with a high
     /// line in a frame takes instead of a multiple ([`Styles::high`]).
     least: Option<LineHeight>,
+    /// The lines its style gives text alone, where it holds something that
+    /// an exact line would cut off (#2052).
+    alone: Option<LineHeight>,
     /// What it holds, as far as Word and Folio space lines of it apart.
     lines: Lines,
     /// Whether it holds lines of text, exact ones too, not a formula or a
@@ -1281,6 +1341,9 @@ pub(super) struct Placed {
     /// How much more room Word leaves below it than Folio, where it is a
     /// formula and no frame of its own holds it.
     pub(super) past: u32,
+    /// Whether its lines can be a multiple of single spacing
+    /// ([`Styles::multiply`]).
+    pub(super) multiple: bool,
     /// How much more room Word leaves above it than Folio that it cannot go
     /// up by in its line at a cell's top, where it is one.
     pub(super) over: u32,
@@ -1315,9 +1378,10 @@ pub(super) struct FrameEdges {
     above: u32,
     below: u32,
     /// How much more stands at its top and how much less at its foot, in
-    /// twentieths of a point and whole points: Word sets what a line has
-    /// beyond its text below it, Folio half of it above (D-1763-1).
-    raised: u32,
+    /// twentieths of a point: Word sets what a line has beyond its text
+    /// below it, Folio half of it above (D-1763-1). Negative where Word
+    /// sets the text of exact lines lower (#2052).
+    raised: i32,
     lowered: i32,
     /// Whether it stands [`SHIFT`] further in from the end than the frame
     /// before it, which looks the same: Word would join the two.
@@ -1413,7 +1477,8 @@ impl FrameEdges {
     /// The borders of a frame, `borders` around `fill`, with these edges.
     pub(super) fn around(&self, borders: ParagraphBorders, fill: Option<Rgb>) -> ParagraphBorders {
         let most = borders.most_space();
-        let bottom = widened(borders.bottom, fill, self.below, most).0;
+        let below = self.below.saturating_add_signed((-self.lowered).max(0));
+        let bottom = widened(borders.bottom, fill, below, most).0;
         // Word shades a formula as far past the text as it draws a frame's
         // sides, so a fill in pieces keeps them there (#1941).
         let borders = match self.in_cell && self.piece.is_none() {
@@ -1421,9 +1486,29 @@ impl FrameEdges {
             false => borders,
         };
         let whole = ParagraphBorders {
-            top: widened(borders.top, fill, self.above + self.raised, most).0,
+            top: match self.raised < 0 {
+                true => borders.top.map(|side| {
+                    let space = side.space * 20 + self.above;
+                    let space = space.saturating_add_signed(self.raised);
+                    FrameSide {
+                        space: ((space + 10) / 20).min(most),
+                        ..side
+                    }
+                }),
+                false => {
+                    widened(
+                        borders.top,
+                        fill,
+                        self.above + self.raised.unsigned_abs(),
+                        most,
+                    )
+                    .0
+                }
+            },
             bottom: bottom.map(|side| FrameSide {
-                space: side.space.saturating_add_signed(-self.lowered / 20),
+                space: side
+                    .space
+                    .saturating_sub(self.lowered.max(0).unsigned_abs() / 20),
                 ..side
             }),
             ..borders
@@ -1445,7 +1530,9 @@ impl FrameEdges {
     /// of `frame` take it. Where a formula or a picture, which has none,
     /// stands at one of them, that side stays as it is; where Word sets that
     /// of the last above it, `half` of it is negative and stands below it.
-    fn raise(&mut self, frame: &Framed, half: (u32, i32)) {
+    /// That of the first is negative where its line is an exact one, whose
+    /// text Word sets that much lower in the frame.
+    fn raise(&mut self, frame: &Framed, half: (i32, i32)) {
         let plain = Self {
             raised: 0,
             lowered: 0,
@@ -1462,19 +1549,33 @@ impl FrameEdges {
         // A side that a fill alone makes stands as far as its padding.
         let most = frame.borders.most_space();
         let room = most.saturating_sub(around.top.map_or(0, |side| side.space));
-        let top = points(half.0).min(room);
+        let top = points(half.0.max(0).unsigned_abs()).min(room);
+        let raised = match half.0 < 0 {
+            true => half.0,
+            false => top as i32 * 20,
+        };
         if half.1 < 0 {
-            let foot = points(half.1.unsigned_abs()).min(most.saturating_sub(bottom.space));
-            (self.raised, self.lowered) = (top * 20, -(foot as i32) * 20);
+            let room = most.saturating_sub(bottom.space) * 20;
+            // As far down as the first of exact lines, so that the two
+            // round to a frame as high as Folio's.
+            let foot = match half.0 < 0 {
+                true => half.1.unsigned_abs(),
+                false => points(half.1.unsigned_abs()) * 20,
+            };
+            (self.raised, self.lowered) = (raised, -(foot.min(room) as i32));
             return;
         }
         let foot = points(half.1.unsigned_abs()).min(bottom.space);
+        if half.0 < 0 {
+            (self.raised, self.lowered) = (raised, foot as i32 * 20);
+            return;
+        }
         let (raised, lowered) = match (half.0, half.1) {
             (0, _) => (0, foot),
             (_, 0) => (top, 0),
             _ => (top.min(foot), top.min(foot)),
         };
-        (self.raised, self.lowered) = (raised * 20, lowered as i32 * 20);
+        (self.raised, self.lowered) = (raised as i32 * 20, lowered as i32 * 20);
     }
 
     /// Gives a paragraph whose frame is formatted directly, as an exactly
@@ -1614,6 +1715,7 @@ pub(super) fn flow(
         starts_frame: None,
         extra: 0,
         least: None,
+        alone: None,
         lines: Lines::Other,
         text: false,
         display: (None, None),
@@ -1653,6 +1755,12 @@ impl Flow {
     /// The same with `least` as its lines at least as high as Folio's.
     pub(super) fn with_least(mut self, least: Option<LineHeight>) -> Self {
         self.least = least;
+        self
+    }
+
+    /// The same with `alone` as the exact lines of text alone in its style.
+    pub(super) fn with_alone(mut self, alone: Option<LineHeight>) -> Self {
+        self.alone = alone;
         self
     }
 
@@ -2143,7 +2251,7 @@ fn frame_edges(
         let mut lines = (run.paragraphs.iter().copied()).filter(|&i| !paragraphs[i].exact);
         let first = lines.next();
         let last = lines.next_back().or(first);
-        let above = first.map_or(0, |i| leading[i].above.max(0).unsigned_abs());
+        let above = first.map_or(0, |i| leading[i].at_top());
         let below = last.map_or(0, |i| (-leading[i].below).min(half(i)));
         run.edges.raise(run.frame, (above, below));
     }
@@ -2674,7 +2782,7 @@ fn part_formulas(
         // How much higher Word's box is than Folio's down to here.
         let raised = match formula(first) {
             Some(_) => 0,
-            None => leading[first].above.max(0),
+            None => leading[first].at_top(),
         };
         let lowered = match formula(last) {
             Some(_) => 0,
@@ -2837,6 +2945,19 @@ fn part_formulas(
 struct Leading {
     above: i32,
     below: i32,
+    /// Whether its lines are exact ones: Word sets what others have above
+    /// their text out of a frame they start, and exact lines whole in it.
+    exact: bool,
+}
+
+impl Leading {
+    /// How much more Folio sets above it than Word at the top of a frame.
+    fn at_top(self) -> i32 {
+        match self.exact {
+            true => self.above,
+            false => self.above.max(0),
+        }
+    }
 }
 
 /// The [`Leading`] of each paragraph, with the lines of those in a frame that
@@ -2888,16 +3009,19 @@ fn share_leading(
             return Leading {
                 above: if first { lower } else { -half },
                 below: if last { -lower } else { half },
+                exact: false,
             };
         }
         match spaced_below(&signatures[i]) {
             true => Leading {
                 above: half,
                 below: if last { -2 * half - lower } else { -half },
+                exact: false,
             },
             false => Leading {
                 above: -half,
                 below: half,
+                exact: matches!(signatures[i].paragraph.line, Some(LineHeight::Exact(_))),
             },
         }
     };
@@ -2991,7 +3115,7 @@ fn below_struts(paragraphs: &[ParagraphUse], signatures: &mut [Signature], leadi
             space = 0;
         }
         signatures[i].paragraph.space_before = Some(match flow.lines {
-            Lines::Text(_) => space + leading[i].above.max(0).unsigned_abs(),
+            Lines::Text(_) => space.saturating_add_signed(leading[i].at_top()),
             // Less what Word leaves above a formula itself (D-1780-1).
             Lines::Formula(line) => space.saturating_sub(line.above),
             Lines::Other => space,
@@ -3119,8 +3243,8 @@ fn beside_shapes(
             true => (first..i)
                 .find(written)
                 .filter(text)
-                .map_or(0, |at| leading[at].above.max(0)),
-            false => edges[above].raised as i32,
+                .map_or(0, |at| leading[at].at_top()),
+            false => edges[above].raised,
         };
         // Lines higher than their text moved what follows them too.
         let between: i32 = (first + 1..i).filter(written).map(|at| moved[at]).sum();
@@ -3461,6 +3585,7 @@ impl Styles {
             story: flow.story,
             half: if plain { flow.extra / 2 } else { 0 },
             spaced: !used.table,
+            multiple: matches!(flow.lines, Lines::Text(Some(_))),
             past: match flow.lines {
                 Lines::Formula(line) if plain && line.more.1 >= LEAST_CHANGE as i32 => {
                     line.more.1.unsigned_abs()
@@ -3688,34 +3813,48 @@ impl Styles {
                     _ => None,
                 }
             };
+            // One whose lines are not exact for what it holds votes as text
+            // alone does, so that it is a variant of that (#2052).
+            let alone: Vec<Signature> = (signatures_ref.iter().zip(&self.paragraphs))
+                .map(|(signature, used)| {
+                    let mut signature = signature.clone();
+                    if let Some(line) = used.flow.as_ref().and_then(|flow| flow.alone) {
+                        signature.paragraph.line = Some(line);
+                    }
+                    signature
+                })
+                .collect();
             let voting =
                 |breaks: bool, framed: bool, (shifted, behind): (bool, bool), formulas: bool| {
-                    uses.iter()
-                        .filter(move |&&i| {
-                            let used = &self.paragraphs[i];
-                            let paragraph = &signatures_ref[i].paragraph;
-                            let starts = paragraph.page_break_before == Some(true);
-                            let frame = paragraph
-                                .borders
-                                .is_some_and(|b| b != ParagraphBorders::default())
-                                || paragraph.shading.flatten().is_some();
-                            used.mask == 0
-                                && !used.exact
-                                && formula(i).is_some() == formulas
-                                && item(i).is_none()
-                                && starts == breaks
-                                && frame == framed
-                                && paragraph.indent_end.is_some() == shifted
-                                && paragraph.borders.is_some_and(|b| b.behind) == behind
-                        })
-                        .map(move |&i| &signatures_ref[i])
+                    uses.iter().filter(move |&&i| {
+                        let used = &self.paragraphs[i];
+                        let paragraph = &signatures_ref[i].paragraph;
+                        let starts = paragraph.page_break_before == Some(true);
+                        let frame = paragraph
+                            .borders
+                            .is_some_and(|b| b != ParagraphBorders::default())
+                            || paragraph.shading.flatten().is_some();
+                        used.mask == 0
+                            && !used.exact
+                            && formula(i).is_some() == formulas
+                            && item(i).is_none()
+                            && starts == breaks
+                            && frame == framed
+                            && paragraph.indent_end.is_some() == shifted
+                            && paragraph.borders.is_some_and(|b| b.behind) == behind
+                    })
                 };
             // Nor is one shifted from the frame before it, where another
             // is not ([`FrameEdges`]), nor one whose frame shapes draw.
             let voted = |breaks: bool, framed: bool, formulas: bool| {
                 [(false, false), (true, false), (false, true)]
                     .into_iter()
-                    .find_map(|kind| most_common(voting(breaks, framed, kind, formulas)))
+                    .find_map(|kind| {
+                        let of = || voting(breaks, framed, kind, formulas);
+                        most_common(of().map(|&i| &alone[i]))
+                            .filter(|main| uses.iter().any(|&i| signatures_ref[i] == **main))
+                            .or_else(|| most_common(of().map(|&i| &signatures_ref[i])))
+                    })
             };
             // Where overrides change all the text, it is that of the text as
             // the formula beside it has what they change, but for the lines.

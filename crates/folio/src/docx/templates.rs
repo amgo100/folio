@@ -98,7 +98,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                 if items.is_empty() {
                     continue;
                 }
-                let style = cx.text_style(&owner.style);
+                let style = cx.text_style(&owner.style, &items);
                 cx.drafts.push(Draft {
                     style,
                     format: ParagraphFormat::default(),
@@ -124,7 +124,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     let provenance = cx.id(owner.span, owner.location);
                     // An item that shows nothing keeps its marker.
                     if cx.drafts.len() == first {
-                        let style = cx.text_style(&owner.style);
+                        let style = cx.text_style(&owner.style, &[]);
                         cx.drafts.push(Draft {
                             style,
                             format: ParagraphFormat {

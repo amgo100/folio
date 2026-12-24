@@ -1,6 +1,8 @@
 //! `line-height` (SPEC §7.2, D-2052-1): lines a set distance apart, closer
 //! than the font's own height too.
 
+use std::io::{Cursor, Read};
+
 use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
 
 const STYLE: &str = "page { page-size: (100mm, 200mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
@@ -234,28 +236,209 @@ fn a_line_height_is_positive() {
     }
 }
 
-/// Word and PowerPoint files are as without it, and say so.
-#[test]
-fn office_files_report_it() {
-    for (name, target) in [("docx", Target::Docx), ("pptx", Target::Pptx)] {
-        let text = format!("#slide[\n= One\n\n{LINES}]\n");
-        let world = world(name, "doc { line-height: 1.1; }\n", &text);
-        let compiled = folio::compile(&world, target, Some(&notes())).unwrap();
-        assert!(compiled.output.is_some(), "{:?}", compiled.diagnostics);
-        let build = folio::BuildKey {
-            target,
-            variant: Some(notes()),
-            version: None,
+/// The parts `names` of the Office file of `target`.
+#[track_caller]
+fn parts<const N: usize>(target: Target, style: &str, text: &str, names: [&str; N]) -> [String; N] {
+    let name = if target == Target::Docx {
+        "docx"
+    } else {
+        "pptx"
+    };
+    let world = world(name, style, text);
+    let compiled = folio::compile(&world, target, Some(&notes())).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let build = folio::BuildKey {
+        target,
+        variant: Some(notes()),
+        version: None,
+    };
+    // The file takes it, so nothing says it is left out.
+    let reports = folio::export_report(&world, [build]).unwrap();
+    assert!(!format!("{:?}", reports[0].items).contains("line-height"));
+    let bytes = compiled.output.unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    names.map(|name| {
+        let mut text = String::new();
+        let mut part = archive.by_name(name).unwrap();
+        part.read_to_string(&mut text).unwrap();
+        text
+    })
+}
+
+/// The document and the styles of a Word file.
+#[track_caller]
+fn word(style: &str, text: &str) -> [String; 2] {
+    let names = ["word/document.xml", "word/styles.xml"];
+    parts(Target::Docx, style, text, names)
+}
+
+/// The height of the lines of the paragraph with `text` and its rule, by its
+/// own formatting or that of the nearest of its styles that says one.
+#[track_caller]
+fn word_line([document, styles]: &[String; 2], text: &str) -> (u32, String) {
+    fn line(xml: &str) -> Option<(u32, String)> {
+        let value = |name: &str| {
+            let rest = xml.split_once(name)?.1;
+            Some(rest[..rest.find('"')?].to_owned())
         };
-        let reports = folio::export_report(&world, [build]).unwrap();
-        let of = |name: &str| {
-            reports[0].items.iter().any(|item| {
-                item.span.is_some()
-                    && matches!(&item.item,
-                        folio::ReportItem::Unsupported { property, element, .. }
-                            if property == "line-height" && element == name)
-            })
-        };
-        assert!(of("paragraph") && of("heading"), "{:?}", reports[0].items);
+        Some((value("w:line=\"")?.parse().ok()?, value("w:lineRule=\"")?))
     }
+    let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
+    let start = document[..at].rfind("<w:p>").unwrap();
+    let paragraph = document[start..].strip_prefix("<w:p><w:pPr>");
+    let paragraph = paragraph.map_or("", |own| own.split_once("</w:pPr>").unwrap().0);
+    let named = |xml: &str, name: &str| {
+        let rest = xml.split_once(&format!("<w:{name} w:val=\""))?.1;
+        Some(rest[..rest.find('"')?].to_owned())
+    };
+    let mut found = line(paragraph);
+    let mut id = Some(named(paragraph, "pStyle").unwrap_or("Normal".into()));
+    while let (None, Some(name)) = (&found, id) {
+        let at = styles.find(&format!("w:styleId=\"{name}\"")).unwrap();
+        let end = at + styles[at..].find("</w:style>").unwrap();
+        found = line(&styles[at..end]);
+        id = named(&styles[at..end], "basedOn");
+    }
+    let defaults = styles.split_once("</w:docDefaults>").unwrap().0;
+    (found.or_else(|| line(defaults))).unwrap_or_else(|| panic!("no line height: {text}"))
+}
+
+#[test]
+fn word_sets_exact_lines() {
+    let exact = |pt: u32| (pt * 20, "exact".to_owned());
+    for (value, pt) in [("1.1", 22), ("18pt", 18), ("2", 40)] {
+        let file = word(&format!("doc {{ line-height: {value}; }}\n"), LINES);
+        assert_eq!(word_line(&file, "One"), exact(pt), "{value}");
+    }
+    // A number is of each element's own size.
+    let style = "doc { line-height: 1.1; }\nheading { font-size: 30pt; }\n";
+    let file = word(style, "= Title\n\nText.\n");
+    assert_eq!(word_line(&file, "Title"), exact(33));
+    assert_eq!(word_line(&file, "Text."), exact(22));
+    // One element alone.
+    let style = "heading { font-size: 30pt; line-height: 1; }\n";
+    let file = word(style, "= Title\n\nText.\n");
+    assert_eq!(word_line(&file, "Title"), exact(30));
+    assert_eq!(word_line(&file, "Text.").1, "atLeast");
+}
+
+/// An exact line would cut off a formula, a picture or larger text.
+#[test]
+fn word_lines_grow_with_what_they_hold() {
+    let style =
+        "doc { line-height: 1.1; }\n.big { font-size: 40pt; }\n.small { font-size: 9pt; }\n";
+    for (text, rule) in [
+        ("Start $x^2$ end.", "atLeast"),
+        ("Start $frac(1, 2)$ end.", "atLeast"),
+        ("Start #image(\"none.png\", alt: \"A box\") end.", "atLeast"),
+        ("Start #styled(class: \"big\")[big] end.", "atLeast"),
+        ("Start #styled(class: \"small\")[small] end.", "exact"),
+        ("Start *bold* and a note.#footnote[Under it.]", "exact"),
+    ] {
+        let file = word(style, &format!("{text}\n\nOther.\n"));
+        assert_eq!(word_line(&file, "Start"), (440, rule.to_owned()), "{text}");
+        assert_eq!(word_line(&file, "Other."), (440, "exact".to_owned()));
+        // Nothing that says no height of its own is cut off.
+        let defaults = file[1].split_once("</w:docDefaults>").unwrap().0;
+        assert!(defaults.contains("w:lineRule=\"atLeast\""), "{defaults}");
+    }
+}
+
+/// The main style is that of text alone, also where most paragraphs hold
+/// more, whose style is a variant of it.
+#[test]
+fn a_paragraph_with_a_formula_takes_a_variant() {
+    let text = "Plain.\n\nOne $x$.\n\nTwo $x$.\n\nThree $x$.\n";
+    let file = word("doc { line-height: 1.1; }\n", text);
+    assert_eq!(word_line(&file, "Plain."), (440, "exact".to_owned()));
+    assert_eq!(word_line(&file, "Three"), (440, "atLeast".to_owned()));
+    let normal = file[1].split_once("w:styleId=\"Normal\"").unwrap().1;
+    let normal = normal.split_once("</w:style>").unwrap().0;
+    assert!(normal.contains("w:lineRule=\"exact\""), "{normal}");
+}
+
+/// In a frame and in a cell too, where lines without it are a multiple of
+/// single spacing or share what they have beyond their text.
+#[test]
+fn word_sets_exact_lines_in_boxes() {
+    let style = "doc { leading: 8pt; }\ncard { line-height: 1.1; padding: 6pt; \
+                 border: 1pt solid #000000; background: #eeeeee; }\ngrid { line-height: 1.1; }\n";
+    let grid = "#grid[\n| Cell | Other |\n]\n";
+    let file = word(style, &format!("#card[Framed]\n\n{grid}\nAfter.\n"));
+    for text in ["Framed", "Cell"] {
+        assert_eq!(word_line(&file, text), (440, "exact".to_owned()), "{text}");
+    }
+    assert_eq!(word_line(&file, "After.").1, "atLeast");
+}
+
+/// Word sets the text of an exact line four fifths down it, which is lower
+/// than Folio does: a frame has that much less above its text and more below
+/// it, and is as high as the PDF's.
+#[test]
+fn exact_lines_leave_a_frame_as_high() {
+    let spaces = |value: &str| -> [u32; 2] {
+        let style = format!(
+            "doc {{ leading: 8pt; line-height: {value}; }}\ncard {{ padding: 8pt; \
+             border: 1pt solid #000000; background: #eeeeee; }}\n"
+        );
+        let file = word(&style, "#card[Framed]\n");
+        let styles = &file[1];
+        ["top", "bottom"].map(|side| {
+            let (_, rest) = styles.split_once(&format!("<w:{side} ")).unwrap();
+            let (_, space) = rest.split_once("w:space=\"").unwrap();
+            space[..space.find('"').unwrap()].parse().unwrap()
+        })
+    };
+    // 8 pt of padding on each side.
+    for value in ["1", "1.2", "1.5", "2"] {
+        let [top, bottom] = spaces(value);
+        assert_eq!(top + bottom, 16, "{value}: {top}, {bottom}");
+        assert!(top <= bottom, "{value}: {top}, {bottom}");
+    }
+    let [top, bottom] = spaces("2");
+    assert!(bottom - top >= 6, "{top}, {bottom}");
+}
+
+/// The lines of the paragraph with `text` on the first slide, as a share of
+/// PowerPoint's single spacing in thousandths of a percent: its own, or its
+/// master's.
+#[track_caller]
+fn slide_lines(style: &str, text: &str, of: &str, master_style: &str) -> u32 {
+    let layout = "slide-layout \"Text\" { title: area(5%, 5%, 90%, 15%); \
+                  body: area(5%, 24%, 90%, 68%); }\nslide { slide-layout: \"Text\"; }\n\
+                  heading { slide-role: title; }\n";
+    let style = &format!("{layout}{style}");
+    let names = ["ppt/slides/slide1.xml", "ppt/slideMasters/slideMaster1.xml"];
+    let [slide, master] = parts(Target::Pptx, style, text, names);
+    let percent = |xml: &str| -> Option<u32> {
+        let rest = xml.split_once("<a:spcPct val=\"")?.1;
+        rest[..rest.find('"')?].parse().ok()
+    };
+    let at = (slide.find(of)).unwrap_or_else(|| panic!("{of}: {slide}"));
+    let paragraph = &slide[slide[..at].rfind("<a:p>").unwrap()..at];
+    let (_, own) = master.split_once(&format!("<p:{master_style}>")).unwrap();
+    let own = own.split_once(&format!("</p:{master_style}>")).unwrap().0;
+    let spacing = |xml: &str| percent(xml.split_once("<a:lnSpc>")?.1);
+    spacing(paragraph)
+        .or_else(|| spacing(own))
+        .unwrap_or(100_000)
+}
+
+/// PowerPoint's single spacing is 1.2 times the font size.
+#[test]
+fn powerpoint_sets_a_percentage() {
+    let text = "#slide[\n= A title\n\nOne\\\nTwo\\\nThree]\n";
+    for (value, percent) in [("1.08", 90_000), ("1.2", 100_000), ("1.5", 125_000)] {
+        let style = format!("doc {{ line-height: {value}; }}\n");
+        assert_eq!(slide_lines(&style, text, "One", "bodyStyle"), percent);
+        assert_eq!(slide_lines(&style, text, "A title", "titleStyle"), percent);
+    }
+    // 21 pt of the 24 pt that 20 pt text has.
+    let style = "paragraph { line-height: 21pt; }\n";
+    assert_eq!(slide_lines(style, text, "One", "bodyStyle"), 87_500);
+    // A title alone, the body as it was.
+    let style = "heading { line-height: 0.96; }\n";
+    assert_eq!(slide_lines(style, text, "A title", "titleStyle"), 80_000);
+    let plain = slide_lines("", text, "One", "bodyStyle");
+    assert_eq!(slide_lines(style, text, "One", "bodyStyle"), plain);
 }

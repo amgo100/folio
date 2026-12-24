@@ -2340,7 +2340,6 @@ pub fn export_report(
                     },
                 ));
             }
-            items.extend(pipeline::line_heights(db, build));
             out.push(ExportReport {
                 build: key.clone(),
                 items,
