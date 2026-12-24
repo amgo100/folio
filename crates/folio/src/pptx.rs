@@ -11496,7 +11496,7 @@ impl<'a> Cx<'a> {
             grouped.push(owner);
             if self.title_insets.is_some() {
                 let inset = self.block_insets();
-                let mut insets = self.title_insets.iter_mut();
+                let insets = self.title_insets.iter_mut();
                 insets.for_each(|insets| {
                     insets.entry(owner).or_insert(inset);
                 });
