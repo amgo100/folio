@@ -705,6 +705,32 @@ fn lines_of_a_set_in_a_note_are_reported_in_its_columns() {
     }
 }
 
+/// The displays in the tables and column sets of a note are reported at the
+/// width they are set at.
+#[test]
+fn displays_of_a_table_or_set_in_a_note_are_reported_where_they_are_set() {
+    let table =
+        |math: &str| format!("#grid(column-tracks: (1fr, 1fr))[\n#cell[{math}]\n#cell[x]\n]");
+    let set = |math: &str| format!("#section(class: \"two\")[\n\n{math}\n\n]");
+    let count = |class: &str, note: &str, wrap: &dyn Fn(&str) -> String, terms: usize| {
+        let math = wrap(&format!("$ {} $", vec!["a"; terms].join(" + ")));
+        let text = on(class, &format!("Text#{note}[Note.\n\n{math}\n\n] here."));
+        overfull(&world(MASTERS, &text))
+    };
+    for wrap in [&table as &dyn Fn(&str) -> String, &set] {
+        // As wide as a cell or column of 50mm.
+        assert_eq!(count("broad", "footnote", wrap, 12), 0);
+        assert_eq!(count("slim", "footnote", wrap, 12), 1);
+        assert_eq!(count("broad", "footnote", wrap, 25), 1);
+        assert_eq!(count("broad", "sidenote", wrap, 2), 0);
+        assert_eq!(count("slim", "sidenote", wrap, 5), 1);
+        assert_eq!(count("broad", "sidenote", wrap, 9), 1);
+    }
+    let plain = |math: &str| math.to_owned();
+    assert_eq!(count("broad", "sidenote", &plain, 8), 0);
+    assert_eq!(count("slim", "sidenote", &plain, 8), 1);
+}
+
 /// A column set in a cell gives the footnotes it keeps in its columns the
 /// room they take there, tables and text.
 #[test]

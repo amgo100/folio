@@ -19,7 +19,7 @@ use super::super::overlay::SetOver;
 use super::PageLine;
 use super::floats::{Edges, Limits, Waiting};
 use super::run::{PageRequest, Taller, layout_page};
-use super::{CellAt, State, TableReports};
+use super::{CellAt, Reports, State};
 
 /// The data of a [`ContainerState`] that the core gives a container that
 /// failed to place anything in a fresh region: the core lays the rest of
@@ -43,8 +43,8 @@ pub(in crate::layout) struct Laid {
     pub(in crate::layout) nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// What to report: the source of each problem and what it is.
     pub(in crate::layout) reports: EcoVec<(Span, EcoString)>,
-    /// What the tables in its regions report.
-    pub(in crate::layout) tables: TableReports,
+    /// What its regions report of what they set.
+    pub(in crate::layout) reported: Reports,
     /// Where in the child flow its part starts and where it ends: the
     /// footnotes anchored between them are its (SPEC §7.8).
     pub(in crate::layout) from: State,
@@ -484,8 +484,8 @@ struct PieceMarks {
     nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// What to report.
     reports: EcoVec<(Span, EcoString)>,
-    /// As [`Laid::tables`].
-    tables: TableReports,
+    /// As [`Laid::reported`].
+    reported: Reports,
     /// Whether notes were carried past it.
     lost: bool,
     /// Whether any did not fit in it: carried past it, or taller than it.
@@ -530,7 +530,7 @@ impl Cx<'_> {
             items: items.into_iter().collect(),
             nested: marks.nested,
             reports: self.reports,
-            tables: marks.tables,
+            reported: marks.reported,
             from: State::START,
             to: State::end(len),
             page_notes: !self.in_regions,
@@ -763,7 +763,7 @@ impl Cx<'_> {
                 items,
                 nested,
                 reports,
-                tables: out.tables.clone(),
+                reported: out.reported.clone(),
                 lost: !out.queue.is_empty(),
                 notes_left,
                 baselines: out.baselines.clone(),
@@ -999,7 +999,7 @@ fn piece_marks(
             add_nested(&mut out.nested, path, set);
         }
         out.reports.extend(marks.reports.iter().cloned());
-        out.tables.add(&marks.tables);
+        out.reported.add(&marks.reported);
         out.lost |= marks.lost;
         out.notes_left |= marks.notes_left;
         return;
