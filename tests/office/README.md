@@ -453,6 +453,9 @@ Word 16.0 build 20625 on Windows 11, 24 December 2026, on hand-made documents of
 | Sum with limits | -0.09 | - |
 
 - **Only a table's cell cuts a formula off**, at the top of its content; a page's top does not at any multiple. A sum that ends its cell loses its lower limit at a multiple of 28/240.
+- **Below, a cell cuts off what a multiple has no room for** (#2057, at 11pt): Word makes the line of a formula no lower than its lowest letter, so at 181/240 the tails of `q` and `y` in a denominator go, and more of a fraction or root in one; at 240/240 every formula was whole. A fraction whose denominator holds another goes down, not up, at that multiple.
+- **A third fraction in a numerator's numerator**, or a root of a fraction in a numerator, reaches 0.3 of the font size further up than Folio's, besides the 0.24 of a fraction (#2057).
+- **A formula in a line of text** makes the line as high as it needs, a fraction 0.24 and a sum 0.455 of the font size more above the baseline than Folio's, and an `atLeast` line higher than that leaves the rest above it (#2057).
 - **A formula's own space before** moves it down twice and what follows it once, after text, after a table and first in a cell; at a page's top both move once.
 - **In a footnote** a formula with single spacing stands where one in the body does.
 
