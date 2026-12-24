@@ -151,8 +151,8 @@ pub use self::page_backdrop::{
 };
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
-    ParagraphLayout, ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph,
-    object_offsets,
+    ParagraphLayout, ParagraphStyle, Piece, SegmentMetrics, layout_paragraph, measure_paragraph,
+    object_offsets, pieces,
 };
 
 /// The objects the [`Regions::object`] hook sizes, here so that the test

@@ -5,6 +5,7 @@
 
 use std::io::{Cursor, Read};
 
+use crate::pptx_layouts::with_layout_frames;
 use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{Deck, DeckSlide, Frame, Layout, LayoutPlaceholder, PlaceholderKind};
@@ -51,7 +52,8 @@ fn slides(world: &World) -> Vec<String> {
             let mut out = String::new();
             let mut file = archive.by_name(&format!("ppt/slides/slide{n}.xml")).ok()?;
             file.read_to_string(&mut out).unwrap();
-            Some(out)
+            drop(file);
+            Some(with_layout_frames(&mut archive, &out, n))
         })
         .collect()
 }
@@ -116,14 +118,29 @@ const FULL: &str = "  Text\n\n  #clock[5 min]\n\n  #aside[Beside]\n";
 fn each_areas_text_fills_its_placeholder() {
     let slide = slide("", FULL);
     // The layout's other placeholders are numbered from 10 in its order.
-    for (text, ph) in [
-        ("Text", "<p:ph idx=\"1\"/>"),
-        ("Beside", "<p:ph type=\"body\" idx=\"10\"/>"),
-        ("5 min", "<p:ph type=\"body\" idx=\"11\"/>"),
+    for (text, ph, area) in [
+        ("Text", "<p:ph idx=\"1\"/>", [20, 75, 220, 195]),
+        (
+            "Beside",
+            "<p:ph type=\"body\" idx=\"10\"/>",
+            [260, 75, 120, 195],
+        ),
+        (
+            "5 min",
+            "<p:ph type=\"body\" idx=\"11\"/>",
+            [280, 15, 100, 45],
+        ),
     ] {
         let shape = shape(&slide, text);
         assert!(shape.contains(ph), "{shape}");
-        assert!(shape.contains("<p:spPr/>"), "{shape}");
+        // Where that puts its first line, which has room above its text
+        // (D-1960-1), on layout's baseline, down to the area's foot
+        // (D-1969-1).
+        let [left, top, across, height] = frame(shape);
+        let [x, y, width, tall] = area;
+        assert_eq!([left, across], [x - 8, width + 14], "{shape}");
+        assert!((y - 11..y).contains(&top), "{shape}");
+        assert!((top + height - (y + tall + 3)).abs() <= 1, "{shape}");
     }
     assert!(!slide.contains("txBox"), "{slide}");
     let world = world(STYLES, &format!("#slide[\n  = Title\n\n{FULL}]\n"));
@@ -183,7 +200,7 @@ fn a_drawing_in_an_area_stands_at_its_box_beside_the_text_there() {
     assert!(offset(under).1 > picture.1 + 12_700 * 20, "{under}");
     // The body does not make room for what stands in another area.
     let text = shape(&slide, "Text");
-    assert!(text.contains("<p:spPr/>"), "{text}");
+    assert!((64..75).contains(&frame(text)[1]), "{text}");
 }
 
 #[test]
@@ -231,7 +248,7 @@ fn a_title_in_another_area_stays_the_title_placeholder() {
     let title = shape(&slide, "Title");
     assert!(title.contains("<p:ph type=\"title\"/>"), "{title}");
     assert!(
-        title.contains("<a:off x=\"3210560\" y=\"906780\"/>"),
+        title.contains("<a:off x=\"3210560\" y=\"932052\"/>"),
         "{title}"
     );
 }
@@ -259,15 +276,18 @@ fn template(names: &[&str]) -> Vec<u8> {
     };
     let mut placeholders = vec![
         LayoutPlaceholder {
+            anchor: None,
             kind: PlaceholderKind::Title,
             frame: frame(254_000, 190_500, 3_048_000, 571_500),
         },
         LayoutPlaceholder {
+            anchor: None,
             kind: PlaceholderKind::Body,
             frame: frame(254_000, 952_500, 2_794_000, 2_476_500),
         },
     ];
     placeholders.extend(names.iter().enumerate().map(|(n, name)| LayoutPlaceholder {
+        anchor: None,
         kind: PlaceholderKind::Other((*name).to_owned()),
         frame: frame(
             3_302_000,
@@ -469,7 +489,7 @@ fn a_title_in_another_area_stays_there_on_split_slides() {
     let slides = slides(&world);
     assert!(slides.len() > 1);
     let places: Vec<_> = slides.iter().map(|s| frame(shape(s, "Title"))).collect();
-    assert_eq!(places[0], [252, 71, 134, 202]);
+    assert_eq!(places[0], [252, 73, 134, 200]);
     assert!(places.iter().all(|p| *p == places[0]), "{places:?}");
 }
 
