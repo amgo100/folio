@@ -706,7 +706,13 @@ fn marked(
     // stands beside a formula is a paragraph of its own.
     let set = marks.map_or(paragraph, |lead| &cx.collected.paragraphs[lead]);
     let look = Look {
-        run: marker_run(cx, set, &set.style, block, provenance),
+        run: match set.segments.first() {
+            // Without a rule for it, it follows its paragraph.
+            Some(segment) if segment.style != block.style => {
+                marker_run(cx, set, &set.style, block, provenance)
+            }
+            _ => RunFormat::default(),
+        },
         tabbed,
     };
     match plan(cx, block, kind, &joined, look, provenance) {
