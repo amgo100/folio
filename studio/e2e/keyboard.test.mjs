@@ -67,6 +67,12 @@ async function pointOf(part, at = 0.5) {
     const pages = document.getElementById("pages");
     const box = () => editor.pageRect(line.page, { x, y: line.top, width: 1, height: line.bottom - line.top });
     pages.scrollTop += box().top - pages.getBoundingClientRect().top - 200;
+    // A narrow window shows only the left of the page.
+    const right = pages.getBoundingClientRect().left + pages.clientWidth;
+    pages.scrollLeft = 0;
+    pages.scrollLeft += Math.max(0, box().right - right + 60);
+    // The floating toolbar follows a scroll a frame later, and is not over the point then.
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
     const r = box();
     return { x: r.left, y: r.top + r.height / 2 };
   }, [start, start + bytes(part), at]);
