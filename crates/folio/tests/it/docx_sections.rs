@@ -755,15 +755,12 @@ fn a_widened_header_reaches_past_the_text() {
         let (parts, _) = compile(&world);
         let found = sections(part(&parts, "word/document.xml"));
         let header = referenced(&parts, found[0], "headerReference", kind).to_owned();
-        let id = header.split("<w:pStyle w:val=\"").nth(1).unwrap();
-        let id = &id[..id.find('"').unwrap()];
-        let styles = part(&parts, "word/styles.xml");
-        let style = styles
-            .split("<w:style ")
-            .find(|s| s.contains(&format!("w:styleId=\"{id}\"")))
-            .unwrap()
-            .to_owned();
-        (header, style)
+        let ind = header
+            .split("<w:ind ")
+            .nth(1)
+            .map_or("", |own| &own[..own.find("/>").unwrap()]);
+        let ind = ind.to_owned();
+        (header, ind)
     };
     // 45 mm in twentieths of a point.
     let one = format!("page {{ {column} }}\n{widened}");
@@ -808,7 +805,16 @@ fn a_widened_header_reaches_past_the_text() {
     // So has one whose page has no column to reach over.
     let bare = format!("{one}page:first {{ margin-column: none; }}\n");
     let (_, style) = header(&bare, "first");
-    assert!(!style.contains("w:right=\"-2"), "{style}");
+    assert!(style.is_empty(), "{style}");
+
+    // Word sets a first page with the margins of the others, so its header
+    // ends where Folio's does, measured from them: 40 mm less 5 mm.
+    let other = format!("page {{ margin-outer: 20mm; }}\npage:first {{ {column} }}\n{widened}");
+    let (text, ind) = header(&other, "first");
+    let end = 1_134 - (60 - 45) * 567 / 10;
+    let own = ind.split("w:right=\"-").nth(1).unwrap();
+    let own: i32 = own[..own.find('"').unwrap()].parse().unwrap();
+    assert!((own - end).abs() <= 1, "{ind}: {text}");
 }
 
 /// A header with a drawing taller than its text starts higher, so that it

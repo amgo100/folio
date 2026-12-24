@@ -826,9 +826,10 @@ pub(super) fn make(
     // Whether two masters' headers or footers reach differently far past
     // their text, as one with a margin column and one without do.
     let reaches = |a: &MasterStyle, b: &MasterStyle| {
+        let written = PageMaster::of(&b.page, props);
         let of = |m: &MasterStyle| {
             let master = PageMaster::of(&m.page, props);
-            [&m.header, &m.footer].map(|style| past_text(style, &master, props))
+            [&m.header, &m.footer].map(|style| Reach::of(style, &master, &written, props))
         };
         of(a) != of(b)
     };
@@ -902,8 +903,7 @@ pub(super) fn make(
         let numbers = [1, 1, 2];
         let mut drafts = [None; 6];
         // Word has one distance for the headers of a section, so the
-        // tallest line's: a header that does not fit above the text moves
-        // it down.
+        // tallest line's.
         for footer in [false, true] {
             let line = [(true, right), (title_page, first), (even_and_odd, left)]
                 .into_iter()
@@ -913,13 +913,7 @@ pub(super) fn make(
                     drawn_line(cx, style, &m.parts, footer)
                 })
                 .max();
-            let Some(line) = line else { continue };
-            let page = &mut section.page;
-            let (margin, at) = match footer {
-                false => (page.top, &mut page.header),
-                true => (page.bottom, &mut page.footer),
-            };
-            *at = (*at).min(margin.saturating_sub(line) / 2);
+            section.furniture_lines[usize::from(footer)] = line;
         }
         // Whether the page is Folio's, not the size or margins a template
         // gives it.
@@ -929,9 +923,14 @@ pub(super) fn make(
             page == section.page
         });
         let left_master = PageMaster::of(&left.page, props);
-        let left_master = match mirrored {
-            true => left_master.mirrored(),
-            false => left_master,
+        // Word sets the first page and the left-hand ones with the margins
+        // of the right-hand ones, mirrored where the document is.
+        let (left_master, left_written) = match mirrored {
+            true => (left_master.mirrored(), master.mirrored()),
+            false => (left_master, master),
+        };
+        let reach = |style: &ComputedStyle, of: &PageMaster, written: &PageMaster| {
+            Reach::of(style, of, written, props).filter(|_| own_page)
         };
         for (at, part) in [(0, "header"), (3, "footer")] {
             let of = |m: &MasterStyle| match part {
@@ -944,7 +943,7 @@ pub(super) fn make(
                 &of(right),
                 &right.parts,
                 numbers[0],
-                own_page.then_some(&master),
+                reach(&of(right), &master, &master),
                 &mut pending,
             );
             if title_page {
@@ -954,7 +953,7 @@ pub(super) fn make(
                     &of(first),
                     &first.parts,
                     numbers[1],
-                    own_page.then_some(&PageMaster::of(&first.page, props)),
+                    reach(&of(first), &PageMaster::of(&first.page, props), &master),
                     &mut pending,
                 );
             }
@@ -965,14 +964,14 @@ pub(super) fn make(
                     &of(left),
                     &left.parts,
                     numbers[2],
-                    own_page.then_some(&left_master),
+                    reach(&of(left), &left_master, &left_written),
                     &mut pending,
                 );
             }
             // Its reach is Folio's page's, which the template's may not hold.
             let reaching = [right, first, left].iter().any(|m| {
                 let master = PageMaster::of(&m.page, props);
-                past_text(&of(m), &master, props) != (Abs::zero(), Abs::zero())
+                Reach::of(&of(m), &master, &master, props).is_some()
             });
             if !own_page && reaching && drafts[at..at + 3].iter().any(Option::is_some) {
                 omit(cx, "extend", &format!("page {part}"));
@@ -1292,17 +1291,40 @@ fn omit_page(
     }
 }
 
-/// How far a header or footer reaches past the text of its pages, on the
-/// left and on the right (D-2051-2).
-fn past_text(
-    style: &ComputedStyle,
-    master: &PageMaster,
-    props: &folio_core::style::Properties,
-) -> (Abs, Abs) {
-    let body = master.region(Region::Body);
-    let wide = master.furniture_region(Region::Header, Extend::of(style, props));
-    let before = body.origin.x - wide.origin.x;
-    (before, wide.size.width - body.size.width - before)
+/// How far a header or footer widened over the margin column reaches past
+/// the text of Word's page (D-2051-2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Reach {
+    /// On the left; negative where it starts inside the text.
+    before: Abs,
+    /// On the right.
+    after: Abs,
+    /// The width of the text.
+    text: Abs,
+}
+
+impl Reach {
+    /// That of a header or footer of `master` on a page Word sets with the
+    /// margins of `written`, on the paper; `None` for one as wide as its
+    /// own page's text.
+    fn of(
+        style: &ComputedStyle,
+        master: &PageMaster,
+        written: &PageMaster,
+        props: &folio_core::style::Properties,
+    ) -> Option<Self> {
+        let wide = master.furniture_region(Region::Header, Extend::of(style, props));
+        if wide.size.width <= master.region(Region::Body).size.width {
+            return None;
+        }
+        let text = written.region(Region::Body);
+        let end = (wide.origin.x + wide.size.width).min(written.size.width);
+        Some(Self {
+            before: text.origin.x - wide.origin.x.max(Abs::zero()),
+            after: end - text.origin.x - text.size.width,
+            text: text.size.width,
+        })
+    }
 }
 
 /// The height of the line of a header or footer whose drawings make it
@@ -1376,7 +1398,7 @@ fn furniture(
     style: &ComputedStyle,
     parts: &FurnitureParts,
     page: u32,
-    master: Option<&PageMaster>,
+    reach: Option<Reach>,
     pending: &mut Vec<Pending>,
 ) -> Option<usize> {
     let props = cx.props;
@@ -1396,36 +1418,28 @@ fn furniture(
     let run = styles::run_format(props, style, &cx.refs);
     let mut paragraph = styles::paragraph_format(props, style);
     paragraph.line = Some(styles::line_height(props, style, cx.faces).at_least());
-    // Out over the margin column by indents past the text (D-2051-1), with
-    // the tabs of its items between them.
-    let (before, after) = master.map_or((Abs::zero(), Abs::zero()), |master| {
-        past_text(style, master, props)
-    });
-    let widened = before > Abs::zero() || after > Abs::zero();
-    if widened {
-        let out = |by: Abs| (by > Abs::zero()).then(|| -(twips(by) as i32));
-        paragraph.indent_start = out(before);
-        paragraph.indent_end = out(after);
-    }
-    let (center, end) = match widened {
-        true => (PositionTab::Stop, PositionTab::Stop),
-        false => (PositionTab::Center, PositionTab::End),
-    };
-    // The middle and the end of a wider line, where they are used: Word's
-    // alignment tabs end at the margin.
+    // Out over the margin column by indents past the text, with tab stops
+    // at the middle and the end of the wider line where they are used:
+    // Word's alignment tabs end at the margin (D-2051-2).
     let centred = item_values.get(1).is_some_and(Option::is_some);
-    if let Some(master) = master.filter(|_| widened && has_items) {
-        let body = master.region(Region::Body).size.width;
-        let stop = |at: Abs| (at.to_pt() * 20.0).round() as i32;
-        paragraph.center_tab = centred.then(|| stop((body + after - before) / 2.0));
-        paragraph.end_tab = Some(twips(body + after));
+    let mut own = ParagraphFormat::default();
+    let (mut center, mut end) = (PositionTab::Center, PositionTab::End);
+    if let Some(Reach {
+        before,
+        after,
+        text,
+    }) = reach
+    {
+        let signed = |at: Abs| (at.to_pt() * 20.0).round() as i32;
+        let out = |by: Abs| Some(-signed(by)).filter(|by| *by != 0);
+        own.indent_start = out(before);
+        own.indent_end = out(after);
+        if has_items {
+            own.center_tab = centred.then(|| signed((text + after - before) / 2.0));
+            own.end_tab = Some(twips(text + after));
+        }
+        (center, end) = (PositionTab::Stop, PositionTab::Stop);
     }
-    // Styles hold no tab stops: the paragraph's own.
-    let tabs = ParagraphFormat {
-        center_tab: paragraph.center_tab,
-        end_tab: paragraph.end_tab,
-        ..ParagraphFormat::default()
-    };
     let shown = match has_items {
         true => Value::Array(
             item_values
@@ -1442,6 +1456,7 @@ fn furniture(
         shown,
         run.clone(),
         paragraph.clone(),
+        own.clone(),
         page,
         parts.clone(),
     );
@@ -1456,7 +1471,7 @@ fn furniture(
     if has_items {
         for (i, (item_style, value)) in items.iter().zip(&item_values).enumerate() {
             match i {
-                1 if centred || !widened => {
+                1 if centred || reach.is_none() => {
                     content.push(Item::Inline(Inline::PositionTab(center)));
                 }
                 2 => content.push(Item::Inline(Inline::PositionTab(end))),
@@ -1528,7 +1543,7 @@ fn furniture(
             .paragraph(StyleSource::Named(base.into()), signature, 0, None);
         cx.drafts.push(Draft {
             style: id,
-            format: tabs,
+            format: own,
             items: content,
         });
         draft
@@ -2116,6 +2131,7 @@ pub(super) type Looks = Vec<(
         &'static str,
         Value,
         RunFormat,
+        ParagraphFormat,
         ParagraphFormat,
         u32,
         FurnitureParts,

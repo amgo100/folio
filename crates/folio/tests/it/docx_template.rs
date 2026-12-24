@@ -518,7 +518,9 @@ fn a_widened_header_keeps_to_the_template_s_margins() {
     let look = |styles: &str| {
         let world = world(styles, Some(school()));
         let (parts, _) = compile(&world, "sheet", Target::Docx);
-        let reaches = part(&parts, "word/styles.xml").contains("w:right=\"-");
+        let reaches = parts
+            .iter()
+            .any(|(name, xml)| name.starts_with("word/header") && xml.contains("w:right=\"-"));
         let key = folio::BuildKey {
             variant: Some(Name::new("sheet").unwrap()),
             version: None,
@@ -532,5 +534,9 @@ fn a_widened_header_keeps_to_the_template_s_margins() {
         (reaches, said)
     };
     assert_eq!(look(&format!("{STYLES}{widened}")), (false, true));
-    assert_eq!(look(widened), (true, false));
+    // Not on a page the document sets, whatever the template's `header`
+    // style says.
+    let own = "page { page-size: A4; margin-top: 20mm; margin-bottom: 20mm; \
+               margin-inner: 20mm; margin-outer: 40mm; }\n";
+    assert_eq!(look(&format!("{STYLES}{own}{widened}")), (true, false));
 }
