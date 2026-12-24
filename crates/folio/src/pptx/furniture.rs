@@ -16,7 +16,7 @@ use folio_ooxml::deck::{
 };
 use folio_ooxml::provenance::ProvenanceId;
 
-use super::{Cx, Look, ThemeFonts, emu, run_style};
+use super::{Cx, Look, TextLine, ThemeFonts, emu, run_style};
 use crate::docx::embed::Extra;
 
 /// Gives each slide of `fitted` the furniture of its source slide's first
@@ -106,7 +106,8 @@ pub(super) fn apply(
                 continue;
             }
             let scaled = |abs: Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
-            // Centred down its box by the box's own body properties.
+            // Centred down its box by the box's own body properties, on
+            // layout's baseline by `lower`.
             let body = |runs: &[DeckRun], align: PartAlign| {
                 let runs = runs.iter().filter(|run| !run.text.is_empty());
                 let mut paragraph = Paragraph::new(runs.cloned().collect());
@@ -128,6 +129,28 @@ pub(super) fn apply(
                 width: scaled(size.width, scale.0).max(1),
                 height: scaled(size.height, scale.1).max(1),
             };
+            // How far below layout's baseline PowerPoint sets the line of some
+            // of the part's runs, centred in the part of a box from `top`,
+            // `tall`: the metrics of the largest font share its single
+            // spacing. Text that is raised itself stays centred.
+            let lower = |of: Range<usize>, (top, tall): (i64, i64)| -> Option<i64> {
+                let baseline = scaled(part.at.y + part.baseline?, scale.1);
+                let runs = part.runs.get(of)?.iter();
+                let runs = runs.filter(|(text, _)| !text.is_empty());
+                let styles = runs.map(|(_, style)| (run_style(cx.props, style), style));
+                let styles: Vec<_> = styles.collect();
+                if styles.iter().any(|(own, _)| own.baseline.is_some()) {
+                    return None;
+                }
+                let (own, style) = styles.into_iter().max_by_key(|(own, _)| own.size)?;
+                let font = crate::office_shapes::text_font(cx.props, style, cx.render.fonts)?;
+                let spacing = Some(font.office_spacing()).filter(|s| *s > 0.0)?;
+                let drop = 1.0 - font.office_descent() / spacing;
+                let size = Abs::pt(f64::from(own.size?) / 100.0);
+                let line = TextLine::of(size, size, Abs::zero(), Some(drop));
+                let (single, drop) = line.single(1.0);
+                Some(top + (tall - emu(Abs::pt(single))) / 2 + emu(Abs::pt(drop)) - baseline)
+            };
             let name = format!("Folio: {}", part.part);
             // Each piece in a box of its own (D-2061-2), the text between
             // them in others.
@@ -143,9 +166,12 @@ pub(super) fn apply(
                         false => PartAlign::Start,
                     };
                     let size = Size::new(to - from.1, height);
+                    let mut frame = frame(Point::new(from.1, Abs::zero()), size);
+                    let lower = lower(from.0.min(run)..run, (frame.y, frame.height));
+                    frame.y -= lower.unwrap_or(0);
                     boxes.push(FurnitureBox {
                         name: name.clone(),
-                        frame: frame(Point::new(from.1, Abs::zero()), size),
+                        frame,
                         body: body(between, align),
                         number: part.number,
                         boxed: None,
@@ -157,7 +183,7 @@ pub(super) fn apply(
                 from = (run + 1, piece.at.x + piece.size.width);
                 let look = Look::styled(cx.props, style, span, under);
                 let mut lines = Vec::new();
-                let panel = look.panel(
+                let mut panel = look.panel(
                     frame(piece.at, piece.size),
                     None,
                     TextBody::default(),
@@ -168,6 +194,14 @@ pub(super) fn apply(
                     reported.push(("border", part.part.clone()));
                     let piece = format!("page {} piece", part.part);
                     cx.render.unsupported.push(("border", piece, provenance));
+                }
+                // The room above and below its text sets where it is centred.
+                let [_, above, _, below] = &mut panel.insets;
+                let inside = panel.frame.height - *above - *below;
+                let by = lower(run..run + 1, (panel.frame.y + *above, inside)).unwrap_or(0);
+                match by > 0 {
+                    true => *below += 2 * by,
+                    false => *above -= 2 * by,
                 }
                 boxes.push(FurnitureBox {
                     name: name.clone(),
