@@ -226,6 +226,27 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
   }
 }
 
+/** Why an autosave did not write a file: it changed on disk since it was last read. */
+export class ChangedOnDisk extends Error {}
+
+/**
+ * Writes a file an autosave made (#2033), as `writeProjectFile` does, but
+ * only over what the file was last known to hold (`over`, null for no
+ * file): the watcher may not have told of a change yet.
+ */
+export async function autosaveProjectFile(root: string, path: string, bytes: Uint8Array, over: Uint8Array | null): Promise<void> {
+  const file = diskPath(root, path);
+  if (!file) throw new Error(`not a path in the project: ${path}`);
+  const held = await readFile(file).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (held === null ? over !== null : !held.equals(bytes) && !(over !== null && held.equals(over))) {
+    throw new ChangedOnDisk(`${path} changed on disk`);
+  }
+  await writeProjectFile(root, path, bytes);
+}
+
 /** What a build reads a file as, by folio-node's kinds, in the command line's words. */
 const READ_AS: Record<string, string> = {
   content: "a content file", stylesheet: "a stylesheet", data: "a data file", image: "an image", template: "an Office template",

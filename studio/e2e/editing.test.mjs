@@ -15,7 +15,7 @@ const skip = missing() ?? false;
 if (skip) console.log(`# skipped: ${skip}`);
 
 let studio;
-before(async () => { if (!skip) studio = await launch("acceptance"); });
+before(async () => { if (!skip) studio = await launch("acceptance", { autosave: false }); });
 after(async () => { await studio?.close(); });
 
 const MARK = "Answer *all*";

@@ -18,6 +18,12 @@ ipcRenderer.on("studio:present-ports", (event, role: string) => {
   window.postMessage({ type: "studio:present-ports", role: String(role) }, window.location.origin, event.ports);
 });
 
+let flushed: ((core: boolean) => Promise<string[]>) | null = null;
+ipcRenderer.on("studio:flush", (_event, id: number, core: boolean) => {
+  // A page still starting holds nothing.
+  void Promise.resolve(flushed?.(core) ?? []).catch(() => []).then((unsaved) => ipcRenderer.send("studio:flushed", id, unsaved));
+});
+
 const listen = (channel: string) => (listener: Listener) => {
   ipcRenderer.on(channel, (_event, value: string) => listener(String(value)));
 };
@@ -49,6 +55,14 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
     ipcRenderer.send("studio:present", variant, start ?? null),
   /** Ends the presentation, from one of its windows. */
   endPresentation: () => ipcRenderer.send("studio:present-end"),
+  /**
+   * The window is about to close or another project to open (#2033): the
+   * listener hands the core what the window still holds and resolves with
+   * the files it shows as unsaved. `core`: whether the core still runs.
+   */
+  onFlush: (listener: (core: boolean) => Promise<string[]>) => {
+    flushed = listener;
+  },
   /** Menu commands: zoom, save, undo and redo, and the Format menu's. */
   onCommand: listen("studio:command"),
   /** Problems outside the window: a file that could not be written, the core stopping. */

@@ -9,7 +9,7 @@
 import type { Build } from "@folio/panels";
 
 import type {
-  BufferChange, Changes, CoreMessage, EditEvent, ProjectFile, ProjectInfo,
+  BufferChange, Changes, CoreMessage, EditEvent, ProjectFile, ProjectInfo, Unsaved,
 } from "../shared/messages.ts";
 
 /** A store of the project's files, as folio-node's `Project.open` reads one. */
@@ -348,8 +348,15 @@ const KEPT = 512;
  */
 export class FileStore implements Store {
   readonly files = new Map<string, Uint8Array>();
+  /** What each file holds on disk, as last read there or written. */
+  readonly disk = new Map<string, Uint8Array>();
+  /** Whether writes replace only what `disk` says, as an autosave's do. */
+  guarded = false;
   /** The last write of each file that is not on disk yet, by its id. */
   private readonly writing = new Map<string, number>();
+  /** What each write not answered yet writes. */
+  private readonly sent = new Map<number, Uint8Array>();
+  private idlers: (() => void)[] = [];
   private lastWrite = 0;
   private readonly send: (message: CoreMessage) => void;
 
@@ -364,19 +371,45 @@ export class FileStore implements Store {
     this.files.set(path, copy);
     const id = ++this.lastWrite;
     this.writing.set(path, id);
-    this.send({ type: "write", path, bytes: new Uint8Array(copy), id });
+    this.sent.set(id, copy);
+    this.send({ type: "write", path, bytes: new Uint8Array(copy), id,
+      ...(this.guarded ? { over: this.disk.get(path) ?? null } : {}) });
   }
   remove(path: string): boolean {
     const had = this.files.delete(path);
+    this.disk.delete(path);
     this.writing.delete(path);
+    this.settle();
     if (had) this.send({ type: "remove", path });
     return had;
   }
 
-  /** Write `id` of a file is on disk, or failed. */
-  wrote(path: string, id: number): void {
-    if (this.writing.get(path) === id) this.writing.delete(path);
+  /** Write `id` of a file is on disk, or failed. Whether it was the file's last write. */
+  wrote(path: string, id: number, written = true): boolean {
+    const bytes = this.sent.get(id);
+    this.sent.delete(id);
+    // One forgotten: another project's, or of a file removed since.
+    if (!this.writing.has(path) || !bytes) return false;
+    if (written) this.disk.set(path, bytes);
+    if (this.writing.get(path) !== id) return false;
+    this.writing.delete(path);
+    this.settle();
+    return true;
   }
+
+  /** Settles once every write so far is on disk, or failed. */
+  idle(): Promise<void> {
+    if (this.writing.size === 0) return Promise.resolve();
+    return new Promise((resolve) => this.idlers.push(resolve));
+  }
+
+  private settle(): void {
+    if (this.writing.size > 0) return;
+    for (const resolve of this.idlers.splice(0)) resolve();
+  }
+
+  /** The write of a file that is not on disk yet, by its id. */
+  writeOf(path: string): number | null { return this.writing.get(path) ?? null; }
 
   /** Whether a write of a file is not on disk yet. */
   isWriting(path: string): boolean { return this.writing.has(path); }
@@ -384,9 +417,17 @@ export class FileStore implements Store {
   /** Forgets every file, as when another project opens. */
   clear(): void {
     this.files.clear();
+    this.disk.clear();
     this.writing.clear();
+    this.sent.clear();
+    this.settle();
   }
 }
+
+/** How long after the last edit an autosave writes the files (SPEC §12.4), in ms. */
+export const AUTOSAVE_IDLE = 1000;
+/** How long after a save that failed the next autosave tries again, in ms. */
+const AUTOSAVE_RETRY = 5000;
 
 /** A change kept for windows, with the window that made it (0 for none). */
 interface Logged { origin: number; change: BufferChange }
@@ -396,6 +437,17 @@ export class StudioCore {
   private project: AddonProject | null = null;
   /** Whether each buffer edited has changes not saved, as its last event said. */
   private readonly modified = new Map<string, boolean>();
+  /**
+   * The buffers whose last save did not reach the disk, with why (#2033):
+   * the editor takes them for saved, and they are not.
+   */
+  private readonly unwritten = new Map<string, string>();
+  /** The buffers whose file changed on disk under unsaved edits: only a save asked for writes over it. */
+  private readonly conflicts = new Set<string>();
+  /** The windows with an input method's composition open, which an autosave would write half made. */
+  private readonly composing = new Set<number>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly autosaves: number | null;
   /**
    * The files on disk the project's read left out (too large, links out of
    * the folder), case-folded: a new or renamed file must not replace one.
@@ -427,8 +479,10 @@ export class StudioCore {
   private asks = 0;
   private readonly send: (message: CoreMessage) => void;
 
-  constructor(addon: Addon, send: (message: CoreMessage) => void) {
+  /** `autosaves`: how long after the last edit files are saved, in ms, or null for never. */
+  constructor(addon: Addon, send: (message: CoreMessage) => void, autosaves: number | null = null) {
     this.addon = addon;
+    this.autosaves = autosaves;
     this.send = send;
     this.store = new FileStore(send);
   }
@@ -455,11 +509,18 @@ export class StudioCore {
     this.held = new Set(held.map((p) => p.normalize("NFC").toLowerCase()));
     this.heldPaths = held;
     this.modified.clear();
+    this.unwritten.clear();
+    this.conflicts.clear();
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
     // Steps on disk still waiting were the other project's.
     for (const answer of this.asked.values()) answer("another project opened");
     this.asked.clear();
     this.store.clear();
-    for (const file of files) this.store.files.set(file.path, file.bytes);
+    for (const file of files) {
+      this.store.files.set(file.path, file.bytes);
+      this.store.disk.set(file.path, file.bytes);
+    }
     this.listed = this.store.paths().sort();
     this.name = name;
     this.epoch += 1;
@@ -490,8 +551,20 @@ export class StudioCore {
       if (bytes === null) {
         // A path that is gone may have been a directory: its files go too.
         const gone = [...this.store.files.keys()].filter((p) => p === path || (p.startsWith(`${path}/`) && !this.store.isWriting(p)));
-        for (const p of gone) this.store.files.delete(p);
-        changed.push(...gone);
+        for (const p of gone) {
+          this.store.disk.delete(p);
+          if (!this.unwritten.has(p)) this.store.files.delete(p);
+          else if (!this.conflicts.has(p)) this.conflict(p);
+        }
+        changed.push(...gone.filter((p) => !this.unwritten.has(p)));
+        continue;
+      }
+      const held = this.store.disk.get(path);
+      this.store.disk.set(path, bytes);
+      if (this.unwritten.has(path)) {
+        // The editor takes this buffer for saved, and would give its text
+        // up for the disk's.
+        if (!(held && equal(held, bytes)) && !this.conflicts.has(path)) this.conflict(path);
         continue;
       }
       if (before && equal(before, bytes)) continue;
@@ -502,8 +575,125 @@ export class StudioCore {
     this.took(changed);
   }
 
-  /** The main process has written a file (`write`), or could not. */
-  wrote(path: string, id: number): void { this.store.wrote(path, id); }
+  /**
+   * The main process has written a file (`write`), or could not: a buffer
+   * whose save failed has unsaved changes again, and every window hears of
+   * it. `changed`: the file on disk was not the one an autosave was to
+   * replace, a conflict.
+   */
+  wrote(path: string, id: number, error: string | null = null, changed = false): void {
+    const last = this.store.wrote(path, id, error === null);
+    const saved = this.saves.delete(id);
+    if (error === null || !last || !saved || !this.project) return;
+    this.modified.set(path, true);
+    this.unwritten.set(path, error);
+    if (changed) this.conflict(path);
+    else this.unsaved("unsaved", path);
+    this.saveLater(AUTOSAVE_RETRY);
+  }
+
+  /** A file changed on disk under unsaved edits, which its buffer keeps. */
+  private conflict(path: string): void {
+    this.conflicts.add(path);
+    this.unsaved("conflict", path);
+  }
+
+  /** Tells every window that a buffer has unsaved changes, though it was saved. */
+  private unsaved(kind: "unsaved" | "conflict", path: string): void {
+    const state = { ...this.editor!.open(this.need(), path), modified: true };
+    this.bump();
+    this.record(0, { revision: this.revision, kind, path, event: { path, changes: [], state } });
+  }
+
+  // ---- Autosave, and saving before the session ends (SPEC §12.4, #2033) ----
+
+  /** The writes that saved buffers, by id. */
+  private readonly saves = new Set<number>();
+
+  /** The buffers with changes that are not on disk, or not on their way there. */
+  private dirty(): string[] {
+    return [...this.modified].filter(([, modified]) => modified).map(([path]) => path).sort();
+  }
+
+  /** Saves the buffers `ms` from now, unless an edit puts it off. */
+  private saveLater(ms = this.autosaves): void {
+    if (this.autosaves === null || ms === null) return;
+    if (this.timer) clearTimeout(this.timer);
+    const timer = setTimeout(() => {
+      // Keystrokes that came while the core was busy are taken first, and
+      // put the save off.
+      setTimeout(() => {
+        if (this.timer !== timer) return;
+        this.timer = null;
+        this.autosave();
+      });
+    }, ms);
+    this.timer = timer;
+  }
+
+  /**
+   * Saves every buffer with unsaved changes, but one whose file changed on
+   * disk: that one waits for a save asked for. Not while an input method
+   * composes: what stands in the text then is not yet the writer's.
+   */
+  private autosave(): void {
+    if (!this.project || this.composing.size > 0) return;
+    let again: number | null = null;
+    for (const path of this.dirty()) {
+      if (this.conflicts.has(path)) continue;
+      if (this.store.isWriting(path) || this.renaming.has(path)) {
+        again ??= this.autosaves;
+        continue;
+      }
+      try {
+        this.save(path, false);
+      } catch {
+        // Still modified, and shown so.
+        again = AUTOSAVE_RETRY;
+      }
+    }
+    if (again !== null) this.saveLater(again);
+  }
+
+  /** Whether a window has an input method's composition open. */
+  setComposing(window: number, open: boolean): void {
+    if (open) {
+      this.composing.add(window);
+    } else if (this.composing.delete(window) && this.dirty().length > 0) {
+      this.saveLater();
+    }
+  }
+
+  /** A window is gone, its composition with it. */
+  left(window: number): void { this.setComposing(window, false); }
+
+  /**
+   * Saves every buffer with unsaved changes before the session ends, over
+   * files that changed on disk too where `over`: what is still not saved,
+   * once every write is on disk or failed.
+   */
+  async saveAll(over: boolean): Promise<Unsaved[]> {
+    // An autosave on its way first, so that this one knows what is on disk.
+    await this.store.idle();
+    const refused = new Map<string, Unsaved>();
+    // Again for a buffer edited while it was saved.
+    for (let tries = 0; tries < 3; tries++) {
+      const paths = this.dirty().filter((path) => !refused.has(path) && (tries === 0 || !this.unwritten.has(path))
+        && (over || !this.conflicts.has(path)));
+      if (paths.length === 0) break;
+      for (const path of paths) {
+        try {
+          this.save(path, over);
+        } catch (e) {
+          refused.set(path, { path, reason: "failed", message: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      await this.store.idle();
+    }
+    return this.dirty().map((path) => refused.get(path) ?? (this.conflicts.has(path)
+      ? { path, reason: "changed", message: "it changed on disk after these edits began" }
+      : { path, reason: "failed", message: this.unwritten.get(path) ?? "it was edited while it was saved" }));
+  }
 
   /** Tells the project of files changed in the store, and every window of it. */
   private took(changed: string[]): void {
@@ -522,6 +712,8 @@ export class StudioCore {
       if (kind) this.record(0, { revision: this.revision, kind, path: buffer.path, event: buffer.event });
       // A buffer that took the disk's text, or closed, has nothing unsaved.
       if (buffer.change === "reloaded" || buffer.change === "removed") this.modified.delete(buffer.path);
+      if (buffer.change === "conflict") this.conflicts.add(buffer.path);
+      else this.conflicts.delete(buffer.path);
     }
   }
 
@@ -572,6 +764,7 @@ export class StudioCore {
     await this.onDisk({ type: "create", path: checked, bytes });
     if (this.epoch !== epoch) throw new Error("another project opened");
     this.store.files.set(checked, bytes);
+    this.store.disk.set(checked, bytes);
     this.took([checked]);
     return checked;
   }
@@ -619,8 +812,10 @@ export class StudioCore {
       this.renaming.delete(from);
       this.renaming.delete(checked);
     }
-    this.store.files.delete(from);
-    this.store.files.set(checked, bytes);
+    for (const kept of [this.store.files, this.store.disk]) {
+      kept.delete(from);
+      kept.set(checked, bytes);
+    }
     this.modified.delete(from);
     this.took([from, checked]);
     return checked;
@@ -718,7 +913,7 @@ export class StudioCore {
    */
   openBuffer(path: string): { text: string; state: BufferState; revision: number } {
     const project = this.need();
-    const state = this.editor!.open(project, path);
+    const state = this.marked(path, this.editor!.open(project, path));
     return { text: this.editor!.text(path), state, revision: this.revision };
   }
 
@@ -851,12 +1046,25 @@ export class StudioCore {
     return this.edited(origin, editor.graphicEdit(this.need(), path, label, op, group));
   }
 
-  /** Saves a buffer through the store: the main process writes the file. Its state. */
-  save(path: string): BufferState {
+  /**
+   * Saves a buffer through the store: the main process writes the file. Its
+   * state. An autosave is not `over` what changed on disk meanwhile.
+   */
+  save(path: string, over = true): BufferState {
     if (this.renaming.has(path)) throw new Error(`${path} is being renamed: save it again in a moment`);
     this.openIfClosed(path);
-    const state = this.editor!.save(this.need(), this.store, path) as BufferState;
+    let state: BufferState;
+    this.store.guarded = !over;
+    try {
+      state = this.editor!.save(this.need(), this.store, path) as BufferState;
+    } finally {
+      this.store.guarded = false;
+    }
+    const write = this.store.writeOf(path);
+    if (write !== null) this.saves.add(write);
     this.modified.set(path, state.modified);
+    this.unwritten.delete(path);
+    this.conflicts.delete(path);
     this.bump();
     // Every window hears that it was saved, the one that saved it too.
     this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
@@ -1025,8 +1233,15 @@ export class StudioCore {
     };
   }
 
+  /** A buffer's state as it is on disk: modified too where its last save did not get there. */
+  private marked(path: string, state: BufferState): BufferState {
+    return this.unwritten.has(path) ? { ...state, modified: true } : state;
+  }
+
   private edited(origin: number, event: EditEvent): EditEvent {
+    event = { ...event, state: this.marked(event.path, event.state) };
     this.modified.set(event.path, event.state.modified);
+    this.saveLater();
     this.sources += 1;
     this.bump();
     this.record(origin, { revision: this.revision, kind: "edit", path: event.path, event });
@@ -1125,6 +1340,7 @@ export function windowApi(core: StudioCore, window: number): object {
     editSettings: (change: unknown) => core.editSettings(change),
     changes: (since: number, epoch: number) => core.changes(window, since, epoch),
     save: (path: string) => core.save(path),
+    composing: (open: boolean) => core.setComposing(window, open === true),
     // @folio/editor's core.
     open: (path: string) => core.openBuffer(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>

@@ -92,9 +92,11 @@ export async function steadyBox(locator, { scroll = false } = {}) {
 
 /**
  * Studio on a copy of `tests/corpus/<corpus>`: `{ app, window, root,
- * state, until, caretBefore, close }`.
+ * state, until, caretBefore, close }`. With `autosave` false, files are
+ * written only by a save or as the session ends (#2033), for tests of what
+ * is not saved yet.
  */
-export async function launch(corpus) {
+export async function launch(corpus, { autosave = true } = {}) {
   const { playwright, electron } = tools();
   const dir = mkdtempSync(join(tmpdir(), "folio-e2e-"));
   const root = join(dir, "project");
@@ -103,6 +105,7 @@ export async function launch(corpus) {
   // Electron refuses some of Node's options, and must not run as Node.
   delete env.NODE_OPTIONS;
   delete env.ELECTRON_RUN_AS_NODE;
+  if (!autosave) env.FOLIO_STUDIO_AUTOSAVE = "off";
   // A profile of its own, so that what one run keeps (the window's layout,
   // #1567) does not reach the next.
   const args = [main, root, `--user-data-dir=${join(dir, "profile")}`];
@@ -111,6 +114,10 @@ export async function launch(corpus) {
   const app = await playwright._electron.launch({ executablePath: electron, args, env });
   const close = async () => {
     try {
+      // Nobody is there to answer whether to close without saving.
+      await app.evaluate(({ dialog }) => {
+        dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+      }).catch(() => {});
       await app.close();
     } finally {
       // Windows holds the profile's files a moment after Studio has ended.

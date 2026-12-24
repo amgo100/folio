@@ -38,6 +38,7 @@ export class ComparePane {
     this.session = new EditorSession(client);
     this.session.onError = onError;
     editor.session = this.session;
+    followComposition(this.session, client);
     void this.session.open(entry).then(() => {
       // Changes made before the entry's buffer opened are in its text.
       this.revision = Math.max(this.revision, client.openedAt);
@@ -80,6 +81,26 @@ export class ComparePane {
     if (this.editor.session === this.session) this.editor.session = null;
     this.client.close();
   }
+}
+
+/**
+ * Tells the core when an input method's composition opens and ends in a
+ * session, so that no autosave writes it half made (#2033). Answers what
+ * stops it.
+ */
+export function followComposition(session: EditorSession, client: StudioClient): () => void {
+  let open = false;
+  const tell = () => {
+    const now = session.composition !== null;
+    if (now === open) return;
+    open = now;
+    void client.composing(now).catch(() => {});
+  };
+  const stop = session.subscribe(tell);
+  return () => {
+    stop();
+    if (open) void client.composing(false).catch(() => {});
+  };
 }
 
 /**
