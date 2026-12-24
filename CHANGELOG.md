@@ -15,6 +15,11 @@ write with it, starting with [Getting started](docs/guide/getting-started.md).
 "Folio" is a working name: the project is renamed before anything is
 published (SPEC §16.1).
 
+The version is `0.1.0-alpha.1`, a pre-release: `folio --version` and
+Folio Studio's *Help > About Folio Studio…* name it with the commit it was
+built from. A project made with one pre-release builds with the next, with a
+warning that offers to move its pin.
+
 ### What you can do
 
 - **Start a project** with `folio new exam`, `folio new notes` or

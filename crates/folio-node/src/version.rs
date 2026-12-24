@@ -21,7 +21,7 @@ use folio::{Diagnostic, World};
 use serde::Serialize;
 
 /// The version of the host API, as `major.minor.patch`.
-pub const API_VERSION: &str = "0.2.54";
+pub const API_VERSION: &str = "0.2.55";
 
 /// A version as `major.minor.patch`, without pre-release or build parts.
 fn parse(text: &str) -> Option<(u64, u64, u64)> {
@@ -81,12 +81,17 @@ pub struct Pin {
     /// Whether the two are the same, so that the outputs are those the pin
     /// promises.
     pub matches: bool,
+    /// Whether the pin is an older pre-release, which the settings change
+    /// `pinCompiler` moves to the addon's compiler (D-2029-1).
+    pub movable: bool,
 }
 
 /// The compiler pin of a world's project.
 pub fn pin(world: &World) -> Pin {
-    let pinned = world.manifest().project.compiler.v.to_string();
+    let compiler = &world.manifest().project.compiler.v;
+    let pinned = compiler.to_string();
     Pin {
+        movable: folio::pin::can_move(compiler),
         matches: pinned == folio::VERSION,
         pinned,
         compiler: folio::VERSION,
@@ -97,6 +102,9 @@ pub fn pin(world: &World) -> Pin {
 /// another compiler version carries, or `None` where the pin matches.
 pub fn pin_warning(world: &World) -> Option<Diagnostic> {
     let pinned = &world.manifest().project.compiler;
+    if let Some(warning) = folio::pin::prerelease_warning(pinned) {
+        return Some(warning);
+    }
     (pinned.v.to_string() != folio::VERSION).then(|| {
         Diagnostic::warning(
             pinned.span,

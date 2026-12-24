@@ -1,8 +1,11 @@
-# Folio Studio's unsigned installers for Windows and macOS, built, installed
-# and opened as a check (#158; docs/studio-packaging.md). They are thrown
+# The Windows build of `folio.exe` and Folio Studio's installer
+# (scripts/release/build-windows.ps1), and Studio's macOS disk images, built
+# unsigned, installed and opened as a check (#158, #2029;
+# docs/studio-packaging.md). They are thrown
 # away with the runner: nothing is signed, uploaded or published (D-75-6).
-# Windows runs when what it checks changes; macOS, whose runners are few,
-# once a day on main and by hand (tests/README.md, "Hosted CI").
+# Windows runs when what it checks changes, with little optimisation, and by
+# hand, as a pre-release is built; macOS, whose runners are few, once a day
+# on main and by hand (tests/README.md, "Hosted CI").
 name: Studio installers
 
 on:
@@ -12,6 +15,8 @@ on:
       - "studio/package.json"
       - "studio/scripts/**"
       - "scripts/addon/**"
+      - "scripts/release/build-windows.ps1"
+      - "scripts/release/check-present.mjs"
       - "package-lock.json"
       - ".github/workflows/studio-installers.yml"
   push:
@@ -20,6 +25,8 @@ on:
       - "studio/**"
       - "packages/**"
       - "scripts/addon/**"
+      - "scripts/release/build-windows.ps1"
+      - "scripts/release/check-present.mjs"
       - "package.json"
       - "package-lock.json"
       - "Cargo.lock"
@@ -27,21 +34,28 @@ on:
   schedule:
     - cron: "47 3 * * *"
   workflow_dispatch:
+    inputs:
+      system:
+        description: The system to build for
+        type: choice
+        options: [windows, macos]
+        default: windows
 
 permissions:
   contents: read
 
 concurrency:
-  group: studio-installers-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && 'macos' || 'windows' }}-${{ github.event.pull_request.number || github.ref }}
+  group: studio-installers-${{ (github.event_name == 'schedule' || inputs.system == 'macos') && 'macos' || 'windows' }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # As in ci.yml.
   RUST_TOOLCHAIN: "1.97.0"
   CARGO_TERM_COLOR: always
-  # What is checked is the packaging: the addon is built with little
-  # optimisation, since a release's takes over half an hour on a runner.
-  CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+  # What is checked is the packaging: the binaries are built with little
+  # optimisation, since a release's take over half an hour on a runner. A
+  # Windows build started by hand is optimised in full.
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: ${{ inputs.system == 'windows' && '3' || '1' }}
 
 defaults:
   run:
@@ -50,9 +64,9 @@ defaults:
 jobs:
   windows:
     name: Windows installer
-    if: ${{ !contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) }}
+    if: ${{ github.event_name != 'schedule' && inputs.system != 'macos' }}
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,32 +74,30 @@ jobs:
       - run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
-          npm ci --ignore-scripts --no-audit --no-fund
-          node node_modules/electron/install.js
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with:
           workspaces: |
             . -> target
             . -> target/addon-dist/build
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Addon
+      - name: folio.exe and the installer
         shell: pwsh
-        run: scripts\addon\build.ps1 -Into target\addon-dist\package
-      - name: Installer
-        run: node studio/scripts/package.mjs --addon target/addon-dist/package
+        run: scripts\release\build-windows.ps1 -Out target\windows-dist\ci
       - name: Install it silently
         shell: pwsh
         run: |
-          $installer = @(Get-ChildItem studio\release\out\folio-studio-*.exe)
+          $installer = @(Get-ChildItem target\windows-dist\ci\folio-studio-*.exe)
           if ($installer.Count -ne 1) { throw "expected one installer, found $($installer.Count)" }
           $run = Start-Process $installer[0].FullName -ArgumentList "/S", "/D=$env:RUNNER_TEMP\folio-studio" -Wait -PassThru
           if ($run.ExitCode -ne 0) { throw "the installer ended with $($run.ExitCode)" }
       - name: Open the acceptance exam in it
         run: node studio/scripts/check-package.mjs "$RUNNER_TEMP/folio-studio/Folio Studio.exe"
+      - name: Present the acceptance lesson in it
+        run: node studio/scripts/check-package.mjs "$RUNNER_TEMP/folio-studio/Folio Studio.exe" lesson --present
 
   macos:
     name: macOS disk image
-    if: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) }}
+    if: ${{ github.event_name == 'schedule' || inputs.system == 'macos' }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:

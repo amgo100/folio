@@ -54,7 +54,7 @@ export interface CommentArea { page: number; x: number; y: number; width: number
 export interface ShownComment { start: number; end: number; resolved: boolean; areas: CommentArea[] }
 
 /** The compiler a project pins and the one that builds it. */
-export interface Pin { pinned: string; compiler: string; matches: boolean }
+export interface Pin { pinned: string; compiler: string; matches: boolean; movable?: boolean }
 
 /** A file of the project a build read, as folio-node answers it (API 0.2.52). */
 export interface ReadFile { path: string; kind: string }
@@ -304,7 +304,7 @@ export interface AddonTyping {
 
 /** What Studio needs of folio-node. */
 export interface Addon {
-  version(): { api: string; compiler: string };
+  version(): { api: string; compiler: string; commit?: string | null };
   /** Loads a language's spelling dictionary, from API 0.2.47 (D-1587-1; `dictionaries.ts`). */
   loadDictionary?(name: string, aff: Uint8Array, dic: Uint8Array): void;
   /** The project templates `folio new` writes, from API 0.2.31 (#160). */

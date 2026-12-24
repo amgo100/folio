@@ -1,7 +1,9 @@
 # Folio user guide
 
 Folio turns one source into a question paper and its mark scheme, as PDF,
-and a lesson into slides, as PDF and PowerPoint.
+and a lesson into slides that you present live and hand out as PDF. Word
+and PowerPoint files are there too, for a paper or a deck that someone
+else has to edit.
 This guide is for the teacher who writes the paper, and for the AI coding
 agent who helps them. It describes Folio today.
 
@@ -25,10 +27,14 @@ shows is what Folio does today.
    and `N_A`, and units beyond SI, such as light-years and parsecs.
 6. [Stylesheets](stylesheets.md): how a document looks: fonts, pages,
    spacing, numbering and the look of each variant.
-7. [Slides](slides.md): a lesson's slides, as PDF step pages and a
-   PowerPoint deck: masters and layouts, steps, speaker notes, timers and
+7. [Slides](slides.md): a lesson's slides, presented live, as PDF step
+   pages and as a PowerPoint deck: masters and layouts, steps, speaker notes, timers and
    controls, live regions and the handout.
 8. [The command line](cli.md): every `folio` command and its options.
+9. [Folio Studio](studio.md): the editor: open or start a project, edit it
+   on its pages, make its PDFs, present it live and export it.
+10. [Reporting a problem](reporting.md): what to send, and what to keep
+    private.
 
 ## Words this guide uses
 

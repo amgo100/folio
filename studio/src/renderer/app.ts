@@ -74,6 +74,8 @@ interface Bridge {
   templates(): Promise<{ name: string; what: string; declares: string[] }[]>;
   /** The first-party components a new project can declare (D-1602-1). */
   components(): Promise<DeclarableComponent[]>;
+  /** Studio's version, commit and system (#2029). */
+  about(): Promise<string>;
   /** Starts a project from a template, declaring `components` too: resolves with an error message, or null. */
   newProject(name: string, components?: string[]): Promise<string | null>;
   status(): Promise<{ root: string | null; problem: string | null }>;
@@ -1061,6 +1063,7 @@ export class StudioWindow {
     // A dialog open here shows the file as it is now, so that its next
     // change starts from it.
     await this.settings.reload().catch(() => {});
+    this.showPin((await this.client.info()).pin);
     await panels.builds.refresh();
     const { target, variant } = panels.build;
     const builds = panels.builds.builds;
@@ -1108,6 +1111,7 @@ export class StudioWindow {
     const session = this.session;
     const inEditor = document.activeElement === this.editor;
     if (command === "new-project") void newProject?.open();
+    else if (command === "about") void showAbout();
     else if (command === "settings") void this.openSettings();
     else if (command === "insert-image") void this.insertImage().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "insert-reference") void this.insertReference().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -1639,6 +1643,7 @@ export class StudioWindow {
       { id: "zoom-in", title: "View: Zoom In", shortcut: key("Ctrl+="), run: () => this.stepZoom(1) },
       { id: "zoom-out", title: "View: Zoom Out", shortcut: key("Ctrl+-"), run: () => this.stepZoom(-1) },
       { id: "zoom-reset", title: "View: Actual Size", shortcut: key("Ctrl+0"), run: () => this.setZoom(1) },
+      { id: "about", title: "Help: About Folio Studio…", run: () => showAbout() },
       { id: "focus-pages", title: "Go: Pages", run: () => this.editor.focus() },
       { id: "focus-source", title: "Go: Source Pane", run: () => this.source.editor?.focus() },
     ];
@@ -1709,6 +1714,15 @@ export class StudioWindow {
       notice.title = `This project pins Folio ${pin.pinned}. Studio builds and exports it with Folio ${pin.compiler}, `
         + "so its outputs may differ from those the pin promises; keep them with the version that built them.";
     }
+    // Between pre-releases the project moves on by one press (D-2029-1).
+    const move = element("pin-move");
+    move.hidden = !pin?.movable;
+    if (pin) move.textContent = `Pin Folio ${pin.compiler}`;
+  }
+
+  /** Pins Studio's compiler in `folio.toml`, in place of an older pre-release (D-2029-1). */
+  async movePin(): Promise<void> {
+    await this.client.editSettings({ op: "pinCompiler" });
   }
 
   /** *Edit source* at the page caret, as a right-click there does; whether it found a place. */
@@ -1916,6 +1930,13 @@ export class StudioWindow {
 /** The New Project dialog, which works before the core answers. */
 let newProject: NewProjectDialog | null = null;
 
+/** Shows Studio's version, commit and system (#2029). */
+async function showAbout(): Promise<void> {
+  element("about-text").textContent = await window.studio.about();
+  element("about-copy").textContent = "Copy";
+  element<HTMLDialogElement>("about").showModal();
+}
+
 async function main(): Promise<void> {
   defineFolioEditor();
   definePanels();
@@ -1939,10 +1960,25 @@ async function main(): Promise<void> {
   });
   newProject = new NewProjectDialog(element<HTMLDialogElement>("new-project"), window.studio, show);
   element("new-project-button").addEventListener("click", () => void newProject?.open());
+  element("about-close").addEventListener("click", () => element<HTMLDialogElement>("about").close());
+  element("about-copy").addEventListener("click", () => {
+    // By the selection: the window has no clipboard permission.
+    getSelection()?.selectAllChildren(element("about-text"));
+    if (document.execCommand("copy")) element("about-copy").textContent = "Copied";
+  });
+  // Until the window has a core, which About must not wait for: without one
+  // it says so.
+  let running: StudioWindow | null = null;
+  window.studio.onCommand((command) => {
+    if (running) running.command(command);
+    else if (command === "about") void showAbout();
+    else if (command === "new-project") void newProject?.open();
+  });
   window.studio.onProblem(show);
   const { problem } = await window.studio.status();
   if (problem) show(problem);
   const studio = new StudioWindow(new StudioClient(await corePort()), corePort);
+  running = studio;
   document.addEventListener("keydown", (e) => {
     if (e.key !== "F10" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
@@ -1950,6 +1986,7 @@ async function main(): Promise<void> {
   }, true);
   window.folioStudio = studio;
   element("save").addEventListener("click", () => void studio.save());
+  element("pin-move").addEventListener("click", () => void studio.movePin().catch((e) => show(e instanceof Error ? e.message : String(e))));
   element("zoom-in").addEventListener("click", () => studio.stepZoom(1));
   element("zoom-out").addEventListener("click", () => studio.stepZoom(-1));
   // The view switch: a click or an arrow key chooses a view.
@@ -1982,7 +2019,6 @@ async function main(): Promise<void> {
   });
   element<HTMLSelectElement>("compare").addEventListener("change", (e) =>
     void studio.compareWith((e.target as HTMLSelectElement).value || null));
-  window.studio.onCommand((command) => studio.command(command));
   await studio.run();
 }
 

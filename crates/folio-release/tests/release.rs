@@ -312,13 +312,24 @@ fn licences_cover_the_addon() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(!fs::read_to_string(&binary).unwrap().contains("\nnapi "));
 
-    // The binary is built only for release targets, and no other package.
+    // The binary of a pre-release for Windows is not on the channel
+    // (scripts/release/build-windows.ps1).
+    let output = tool(&[
+        "licences",
+        "--target",
+        "x86_64-pc-windows-msvc",
+        "--out",
+        path(&binary),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+
+    // Otherwise it is built only for release targets, and no other package.
     for args in [
         [
             "--package",
             "folio-cli",
             "--target",
-            "x86_64-pc-windows-msvc",
+            "aarch64-pc-windows-msvc",
         ],
         [
             "--package",
@@ -635,5 +646,18 @@ fn a_rehearsed_release_installs() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stdout(&output).trim(), format!("folio {version}"));
+    // With its commit, where the checkout was clean.
+    let said = stdout(&output);
+    let said = said.trim();
+    let commit = said
+        .strip_prefix(&format!("folio {version}"))
+        .unwrap_or_else(|| panic!("{said}"));
+    assert!(
+        commit.is_empty()
+            || commit
+                .strip_prefix(" (")
+                .and_then(|c| c.strip_suffix(')'))
+                .is_some_and(|c| c.len() == 12 && c.bytes().all(|b| b.is_ascii_hexdigit())),
+        "{said}"
+    );
 }
