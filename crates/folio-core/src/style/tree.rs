@@ -165,6 +165,24 @@ pub struct FurnitureParts {
     /// The pieces the header, the footer and their items print, by the
     /// classes `piece(..)` gives them.
     pub pieces: EcoVec<PieceStyle>,
+    /// The drawings of the graphic primitives they hold (D-2058-1).
+    pub drawings: EcoVec<FurnitureDrawing>,
+}
+
+/// The drawings of graphic primitives written one after another in one
+/// place of a master's furniture (D-2058-1).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FurnitureDrawing {
+    /// Whether they are in the footer, else in the header.
+    pub footer: bool,
+    /// The item they are in (0 for `start`, 1 `center`, 2 `end`), if any.
+    pub item: Option<usize>,
+    /// The place of the first of the primitives among those of the
+    /// place's `content`, as its value counts them.
+    pub first: usize,
+    /// The drawings, styled: one for the primitives next to each other
+    /// with one unit.
+    pub drawings: EcoVec<super::TemplateDrawing>,
 }
 
 /// The style of the pieces of one class list in one place of a master's
@@ -183,6 +201,21 @@ pub struct PieceStyle {
 }
 
 impl FurnitureParts {
+    /// The drawings that start at the `n`th graphic primitive of the
+    /// `content` of the header or footer, or of one of its items: none
+    /// for one drawn with those before it, or that shows nothing.
+    pub fn drawings(
+        &self,
+        footer: bool,
+        item: Option<usize>,
+        n: usize,
+    ) -> &[super::TemplateDrawing] {
+        self.drawings
+            .iter()
+            .find(|d| d.footer == footer && d.item == item && d.first == n)
+            .map_or(&[], |d| d.drawings.as_slice())
+    }
+
     /// The style of a piece of `classes` in the header or footer, or one
     /// of its items; `None` where none was computed.
     pub fn piece(
@@ -797,6 +830,7 @@ fn style_walk(
             }
         }
     }
+    super::rules::unread_doc_fields(db, project, &doc.root);
     walker.styler.finish();
     // What is given once per build: the first of each in the document.
     let mut once = HashSet::new();
@@ -1054,7 +1088,195 @@ impl<'a> Walker<'a> {
                 parts.header = items;
             }
         }
+        self.furniture_drawings([&header, &footer], page_context, &mut parts);
+        if let Computed::Drawn(_, declaration) = page.get(&cascade.properties, content_id)
+            && let Some(warned) = warned
+            && warned.insert(declaration.span())
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    declaration.span(),
+                    "a blank page's `content` prints text only: its drawings are left out",
+                )
+                .with_hint("draw on the page with `backdrop`, or in its header or footer"),
+            );
+        }
         (header, footer, backdrop, parts)
+    }
+
+    /// The drawings of the graphic primitives in a master's header and
+    /// footer, `furniture`, whose styles, items and pieces `parts` holds
+    /// (D-2058-1), each styled below the header or footer, the item and
+    /// the piece it stands in, by the rules that name them alone. `page`
+    /// is the page's context.
+    fn furniture_drawings(
+        &mut self,
+        furniture: [&ComputedStyle; 2],
+        page: ContextKey<'a>,
+        parts: &mut FurnitureParts,
+    ) {
+        use folio_component::Value;
+        let db = self.db;
+        let content_id = super::builtin(&self.cascade.properties, "content");
+        let part = |name: &str, classes: EcoVec<EcoString>, cx: ContextKey<'a>| {
+            let mut view = super::rules::page_view();
+            view.subject.name = NodeName::Part(Name::new(name).expect("a name"));
+            view.subject.classes = classes;
+            ContextKey::new(db, view, Some(cx))
+        };
+        // The primitives written one after another in a list of items.
+        let runs = |items: &[Value]| {
+            let mut out: Vec<Vec<usize>> = Vec::new();
+            let mut open = false;
+            for item in items {
+                let place = match item {
+                    Value::Call(name, args)
+                        if name.as_str() == folio_component::DRAWING_FURNITURE =>
+                    {
+                        match args.first() {
+                            Some(Value::Int(n)) => usize::try_from(*n).ok(),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                match (place, open.then(|| out.last_mut()).flatten()) {
+                    (Some(n), Some(last)) => last.push(n),
+                    (Some(n), None) => out.push(vec![n]),
+                    (None, _) => {}
+                }
+                open = place.is_some();
+            }
+            out
+        };
+        let mut drawn = EcoVec::new();
+        for (footer, own) in [(false, furniture[0]), (true, furniture[1])] {
+            let of = part(
+                super::rules::FURNITURE[usize::from(footer)],
+                EcoVec::new(),
+                page,
+            );
+            let items = if footer { &parts.footer } else { &parts.header };
+            let places = std::iter::once((None, own))
+                .chain(items.iter().enumerate().map(|(i, style)| (Some(i), style)));
+            for (item, style) in places {
+                let Computed::Drawn(value, declaration) =
+                    style.get(&self.cascade.properties, content_id)
+                else {
+                    continue;
+                };
+                let cx = match item {
+                    None => of,
+                    Some(i) => part(super::rules::FURNITURE_ITEMS[i], EcoVec::new(), of),
+                };
+                let shown = match value {
+                    Value::Array(items) => items.as_slice(),
+                    single => std::slice::from_ref(single),
+                };
+                // Those of the line itself, then those in its pieces.
+                let mut groups: Vec<(Vec<usize>, ComputedStyle, ContextKey<'a>)> = runs(shown)
+                    .into_iter()
+                    .map(|run| (run, style.clone(), cx))
+                    .collect();
+                for piece in shown {
+                    let Value::Call(name, args) = piece else {
+                        continue;
+                    };
+                    if name.as_str() != super::rules::FURNITURE_PIECE {
+                        continue;
+                    }
+                    let classes = match args.get(1) {
+                        Some(Value::Str(classes)) => classes.as_str(),
+                        _ => "",
+                    };
+                    let held = match args.first() {
+                        Some(Value::Array(items)) => items.as_slice(),
+                        Some(single) => std::slice::from_ref(single),
+                        None => &[],
+                    };
+                    let piece_style = parts.piece(footer, item, classes).unwrap_or(style);
+                    let names = class_set(classes)
+                        .split_whitespace()
+                        .map(EcoString::from)
+                        .collect();
+                    let piece_cx = part(super::rules::FURNITURE_PIECE, names, cx);
+                    groups.extend(
+                        runs(held)
+                            .into_iter()
+                            .map(|run| (run, piece_style.clone(), piece_cx)),
+                    );
+                }
+                if groups.is_empty() {
+                    continue;
+                }
+                let graphics = self.furniture_graphics(declaration, style);
+                for (run, style, cx) in groups {
+                    let first = run[0];
+                    let element = Element {
+                        name: QualifiedName::unqualified(Name::new("doc").expect("a name")),
+                        kind: folio_component::ElementKind::Block,
+                        fields: crate::eval::Dict::new(),
+                        label: None,
+                        span: declaration.span(),
+                        location: Location::DETACHED,
+                        origin: crate::locate::Origin::ROOT,
+                    };
+                    self.in_furniture = true;
+                    let drawings = template::furniture_expanded(
+                        self,
+                        &graphics,
+                        &run,
+                        &element,
+                        &style,
+                        Some(cx),
+                    );
+                    self.in_furniture = false;
+                    if !drawings.is_empty() {
+                        drawn.push(FurnitureDrawing {
+                            footer,
+                            item,
+                            first,
+                            drawings,
+                        });
+                    }
+                }
+            }
+        }
+        parts.drawings = drawn;
+    }
+
+    /// The graphic primitives of a `content` declaration compiled, in the
+    /// tokens a slide sets where `style` is of its furniture (D-1638-1).
+    fn furniture_graphics(
+        &mut self,
+        declaration: &SyntaxNode,
+        style: &ComputedStyle,
+    ) -> Arc<template::FurnitureGraphics> {
+        let key = (declaration.clone(), style.tokens().cloned());
+        if let Some(found) = self.furniture_graphics.get(&key) {
+            return found.clone();
+        }
+        let (file, sheet) = match self.component_sheet_of(declaration) {
+            Some((namespace, sheet)) => (
+                ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
+                    .expect("a valid project path"),
+                Some(sheet),
+            ),
+            None => (self.file_of(declaration.span()), None),
+        };
+        let values = Values::new(self.compiler.values, file)
+            .in_sheet(sheet)
+            .in_scope(key.1.clone());
+        let compile = template::Compile {
+            db: self.db,
+            values: &values,
+            schema: None,
+            applies: true,
+        };
+        let compiled = Arc::new(template::furniture_drawings(&compile, declaration));
+        self.furniture_graphics.insert(key, compiled.clone());
+        compiled
     }
 
     /// A walker of a build's document, placing every grid's blocks in
@@ -1101,6 +1323,8 @@ impl<'a> Walker<'a> {
             expansions: HashMap::new(),
             trailers: HashMap::new(),
             backdrops: HashMap::new(),
+            furniture_graphics: HashMap::new(),
+            in_furniture: false,
             backdrop_deck: (None, EcoVec::new()),
             unknown_templates: HashSet::new(),
             cell_columns: HashMap::new(),
@@ -1236,12 +1460,12 @@ pub(crate) fn styled_children<'a>(
 /// The children of an element: the elements of its body, and a part for
 /// each other content field, in the canonical order of its fields.
 fn element_children(element: &Element) -> Vec<Child<'_>> {
-    // A slide's own fields are what its furniture prints, not parts it
-    // shows (D-1638-1).
+    // A slide's own fields, and the document's, are what furniture prints,
+    // not parts they show (D-1638-1, D-2053-1).
     let slide = element.name.namespace.is_none() && element.name.name.as_str() == "slide";
     let mut out = Vec::new();
     for (key, value) in element.fields.iter() {
-        if slide && key != BODY {
+        if (slide && key != BODY) || crate::model::is_doc_own_field(&element.name, key) {
             continue;
         }
         let Value::Content(content) = value else {
@@ -1372,6 +1596,13 @@ struct Walker<'a> {
     trailers: HashMap<TrailerKey, Option<Arc<Template>>>,
     /// The `backdrop` declarations of page masters compiled.
     backdrops: super::page_backdrop::Compiled,
+    /// The graphic primitives of page furniture compiled, by the `content`
+    /// they are in and the tokens a slide sets (D-2058-1).
+    furniture_graphics:
+        HashMap<(SyntaxNode, Option<Arc<TokenScope>>), Arc<template::FurnitureGraphics>>,
+    /// Whether the nodes styled are the primitives of page furniture, which
+    /// rules that name the page's header or footer alone reach.
+    in_furniture: bool,
     /// The deck section of the slide whose backdrop is drawn, and the deck's
     /// sections' titles (D-1638-2): none and empty but for a slide's.
     backdrop_deck: (Option<usize>, EcoVec<EcoString>),
@@ -2556,7 +2787,8 @@ impl<'a> Walker<'a> {
         compiler.own.replace(own);
         compiler.rule_order.set(rule_order);
         compiler.quiet.set(quiet);
-        let value = value.filter(|value| matches!(value, DeclValue::Value(_)));
+        let value =
+            value.filter(|value| matches!(value, DeclValue::Value(_) | DeclValue::Drawn(..)));
         self.scoped_values.insert(key, value.clone());
         value
     }
@@ -3258,7 +3490,12 @@ impl<'a> Restyle for Walker<'a> {
             children: EcoVec::new(),
         };
         let key = MatchKey::new(self.db, self.build, view.clone(), cx);
-        let matched = match_node(self.db, key).clone();
+        let mut matched = match_node(self.db, key).clone();
+        if self.in_furniture {
+            matched.retain(|&mut r| {
+                super::rules::is_furniture_graphic(&self.cascade.rules[r as usize].selector.steps)
+            });
+        }
         let style = self.compute(Some(parent), &matched, &extra);
         (style, Some(ContextKey::new(self.db, view, cx)))
     }

@@ -1151,7 +1151,8 @@ impl Server<'_> {
             .map(|entry| {
                 let prop = props.get(entry.property);
                 let value = match &entry.value {
-                    folio::style::Computed::Value(value) => folio::explain::value_text(value),
+                    folio::style::Computed::Value(value)
+                    | folio::style::Computed::Drawn(value, _) => folio::explain::value_text(value),
                     folio::style::Computed::Template(_) => "render { .. }".into(),
                 };
                 serde_json::json!({

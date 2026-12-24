@@ -109,6 +109,20 @@ pub enum DeclValue {
     /// A render template (SPEC §5.3): the declaration, which the template
     /// stage expands per element.
     Template(SyntaxNode),
+    /// The `content` of page furniture that holds graphic primitives
+    /// (D-2058-1): its value, each primitive a call that names its place,
+    /// and the declaration, which the primitives are compiled from.
+    Drawn(Declared, SyntaxNode),
+}
+
+impl DeclValue {
+    /// The value, unless it is a template.
+    pub fn declared(&self) -> Option<&Declared> {
+        match self {
+            Self::Value(value) | Self::Drawn(value, _) => Some(value),
+            Self::Template(_) => None,
+        }
+    }
 }
 
 /// A rule with a `:step(..)` pseudo-class: collected by the style stage and
@@ -2017,10 +2031,7 @@ impl<'a> Compiler<'a> {
             .collect();
         for decl in &rule.declarations {
             let property = self.properties.get(decl.prop);
-            let value = match &decl.value {
-                DeclValue::Value(value) => Some(value),
-                DeclValue::Template(_) => None,
-            };
+            let value = decl.value.declared();
             // A declaration that cannot apply has no effect whether or not
             // a stage reads its property: one warning says so.
             if !self.lint_inapplicable(property, value, &selectors, decl.span) {
@@ -2159,8 +2170,8 @@ impl<'a> Compiler<'a> {
                 _ => Some(Inapplicable::OnPage),
             };
         }
-        // A page's header and footer take `content` and the text and
-        // paragraph properties; their boxes are not drawn.
+        // A page's header and footer take `content`, the text and paragraph
+        // properties and `extend` (D-2051-1); their boxes are not drawn.
         if is_furniture(&selector.steps)
             && matches!(
                 applies,
@@ -2169,6 +2180,7 @@ impl<'a> Compiler<'a> {
             && !(matches!(applies, Applies::Blocks | Applies::Boxes)
                 && is_furniture_piece(&selector.steps)
                 && PIECE_BOX.contains(&property))
+            && !(property == "extend" && selector.steps.len() == 2)
         {
             return Some(Inapplicable::Furniture);
         }
@@ -2291,10 +2303,18 @@ impl<'a> Compiler<'a> {
             let value = if property.ty == PropertyType::Template && !is_keyword_value(decl) {
                 DeclValue::Template(decl.to_untyped().clone())
             } else {
+                let mut drawn = false;
                 let value = if property.name.namespace.is_none()
                     && property.name.name.as_str() == "docx-template"
                 {
                     self.docx_template(values, decl)
+                } else if property.name.namespace.is_none()
+                    && property.name.name.as_str() == "content"
+                {
+                    values.content(decl).map(|(value, holds)| {
+                        drawn = holds;
+                        value
+                    })
                 } else {
                     values.declaration(decl)
                 };
@@ -2371,7 +2391,10 @@ impl<'a> Compiler<'a> {
                         },
                     );
                 }
-                DeclValue::Value(value)
+                match drawn {
+                    true => DeclValue::Drawn(value, decl.to_untyped().clone()),
+                    false => DeclValue::Value(value),
+                }
             };
             out.push(Decl { prop, value, span });
         }
@@ -2987,6 +3010,7 @@ impl<'a> Compiler<'a> {
         if steps.len() > 1
             && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page))
             && !is_furniture(&steps)
+            && !is_furniture_graphic(&steps)
             && !super::page_backdrop::is_page_backdrop(&steps)
         {
             let message = "a page is not inside the document or around its elements, \
@@ -3626,9 +3650,10 @@ impl<'a> Compiler<'a> {
                     .map(|&(_, f)| EcoString::from(f)),
             );
         }
-        // A slide takes any field it says of itself (D-1638-1).
+        // A slide and the document take any field they say of themselves
+        // (D-1638-1, D-2053-1).
         if known.contains(field)
-            || (element.namespace.is_none() && element.name.as_str() == "slide")
+            || (element.namespace.is_none() && matches!(element.name.as_str(), "slide" | "doc"))
         {
             return true;
         }
@@ -3839,6 +3864,34 @@ pub(super) fn is_furniture(steps: &[(Option<ast::Combinator>, Compound)]) -> boo
     }
 }
 
+/// Whether a selector names a graphic primitive drawn in a page's header or
+/// footer, or in an item or a piece of one, or a primitive's label
+/// (D-2058-1): `page header shape.icon`, `page footer end path`,
+/// `page header piece.chip shape`, `page header shape label`.
+pub(super) fn is_furniture_graphic(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+    // The furniture the primitives stand in, then the primitives.
+    let Some(split) = steps.iter().position(|(_, compound)| {
+        matches!(&compound.name, Some(NodeName::Element(name))
+            if name.namespace.is_none() && super::template::is_graphic(name.name.as_str()))
+    }) else {
+        return false;
+    };
+    let (place, graphics) = steps.split_at(split);
+    is_furniture(place)
+        && graphics.iter().all(|(combinator, compound)| {
+            matches!(
+                combinator,
+                Some(ast::Combinator::Descendant | ast::Combinator::Child)
+            ) && match &compound.name {
+                None => true,
+                Some(NodeName::Element(name)) => {
+                    name.namespace.is_none() && super::template::is_graphic(name.name.as_str())
+                }
+                Some(_) => false,
+            }
+        })
+}
+
 /// The parts of a page (SPEC §7.1).
 pub(crate) const FURNITURE: [&str; 2] = ["header", "footer"];
 
@@ -3919,7 +3972,7 @@ pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>>
         }
         for decl in &rule.declarations {
             if decl.prop == content
-                && let DeclValue::Value(value) = &decl.value
+                && let Some(value) = decl.value.declared()
                 && !visit(value, &mut out)
             {
                 return None;
@@ -3927,6 +3980,71 @@ pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>>
         }
     }
     Some(out)
+}
+
+/// The names of fields that the stylesheets of a project and of its
+/// components read anywhere (D-2053-1): those after `doc.`, in `field(..)`
+/// and in attribute tests. The document's own fields are checked against
+/// it, so a field that only another build's stylesheet prints is not
+/// warned of in this one.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn sheet_fields(db: &dyn Db, project: Project) -> BTreeSet<EcoString> {
+    fn visit(node: &SyntaxNode, out: &mut BTreeSet<EcoString>) {
+        if let Some(access) = node.cast::<ast::FieldAccess<'_>>()
+            && matches!(access.target(), ast::Expr::Ident(of) if of.get() == "doc")
+        {
+            out.insert(access.field().get().clone());
+        } else if let Some(call) = node.cast::<ast::FuncCall<'_>>()
+            && matches!(call.callee(), ast::Expr::Ident(name) if name.get() == "field")
+        {
+            for arg in call.args().items() {
+                if let ast::Arg::Pos(ast::Expr::Ident(name)) = arg {
+                    out.insert(name.get().clone());
+                }
+            }
+        } else if let Some(test) = node.cast::<ast::AttrSelector<'_>>() {
+            out.insert(test.field().get().clone());
+        }
+        for child in node.children() {
+            visit(child, out);
+        }
+    }
+    let mut out = BTreeSet::new();
+    for (path, file) in project.sources(db) {
+        if path.extension() == Some("fsty") {
+            visit(file.source(db).root(), &mut out);
+        }
+    }
+    for (_, sheet) in component_host(db, project)
+        .iter()
+        .flat_map(|host| host.stylesheets())
+    {
+        if let Some(source) = &sheet.source {
+            visit(source.root(), &mut out);
+        }
+    }
+    out
+}
+
+/// Warns of each field the document says of itself that no stylesheet of
+/// the project reads (D-2053-1).
+pub(super) fn unread_doc_fields(db: &dyn Db, project: Project, doc: &eval::Element) {
+    for (name, _) in doc.fields.iter() {
+        if crate::model::is_doc_own_field(&doc.name, name)
+            && !sheet_fields(db, project).contains::<str>(name)
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    doc.span,
+                    eco_format!("the document's field `{name}` is not printed"),
+                )
+                .with_hint(eco_format!(
+                    "a header or footer prints it with `field(doc.{name})` in its `content`"
+                )),
+            );
+        }
+    }
 }
 
 /// Whether a furniture selector's subject is a piece, which takes a box:
@@ -4064,7 +4182,7 @@ impl Inapplicable {
                 ),
             )
             .with_hint(
-                "a header or footer takes `content` and the text properties, such as \
+                "a header or footer takes `content`, `extend` and the text properties, such as \
                  `font-size` and `align`",
             ),
             Self::OnPage => Diagnostic::warning(

@@ -15,7 +15,7 @@
 //! computed for an element ([`compute`]), so `1.2em` follows the element's
 //! own font size.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -829,8 +829,15 @@ fn out_of_range(
                 Value::Call(_, args) if crate::component::furniture_namespace(args).is_some() => {
                     None
                 }
-                // A document field and a styled piece (D-1331-1).
-                Value::Call(name, _) if matches!(name.as_str(), "field" | "piece") => None,
+                // A document field and a styled piece (D-1331-1), and a
+                // graphic primitive (D-2058-1).
+                Value::Call(name, _) if matches!(
+                    name.as_str(),
+                    "field" | "piece" | folio_component::DRAWING_FURNITURE
+                ) =>
+                {
+                    None
+                }
                 Value::Call(name, args) if !args.is_empty() => {
                     Some(eco_format!("`{name}()` takes no arguments"))
                 }
@@ -1261,6 +1268,8 @@ impl Tokens {
                 applies: true,
                 sheet: cx.sheet_of(&def.file),
                 scope: Some(scope.clone()),
+                // A token holds no drawing.
+                drawings: Cell::new(None),
                 ..cx.clone()
             };
             self.active.borrow_mut().push(key);
@@ -1294,6 +1303,7 @@ impl Tokens {
             sheet: cx.sheet_of(&def.file),
             scope: None,
             quiet: false,
+            drawings: Cell::new(None),
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
@@ -1425,6 +1435,10 @@ pub(super) struct Values<'a> {
     /// whose subtree sets tokens, whose errors their evaluation for the
     /// whole build reports (D-1636-1).
     pub(super) quiet: bool,
+    /// In the `content` of page furniture, how many graphic primitives its
+    /// value holds so far (D-2058-1); `None` elsewhere, where a primitive
+    /// is no value.
+    drawings: Cell<Option<usize>>,
 }
 
 impl<'a> Values<'a> {
@@ -1438,6 +1452,7 @@ impl<'a> Values<'a> {
             sheet: None,
             scope: None,
             quiet: false,
+            drawings: Cell::new(None),
         }
     }
 
@@ -1517,6 +1532,18 @@ impl<'a> Values<'a> {
     pub(super) fn declaration(&self, decl: ast::Declaration<'_>) -> Option<Declared> {
         let groups = decl.groups();
         self.report(self.items(groups, decl.to_untyped().span()))
+    }
+
+    /// Evaluates the `content` of page furniture, reporting errors, and
+    /// whether it holds graphic primitives (D-2058-1): each is a call of
+    /// [`DRAWING_FURNITURE`](folio_component::DRAWING_FURNITURE) with its
+    /// place among those of the declaration, which
+    /// [`furniture_drawings`](super::template::furniture_drawings) gives.
+    pub(super) fn content(&self, decl: ast::Declaration<'_>) -> Option<(Declared, bool)> {
+        self.drawings.set(Some(0));
+        let value = self.declaration(decl);
+        let drawings = self.drawings.take();
+        Some((value?, drawings.is_some_and(|n| n > 0)))
     }
 
     /// Evaluates one expression, as an attribute test's value, reporting
@@ -1896,44 +1923,84 @@ impl<'a> Values<'a> {
     /// `page header piece.<class>` style (D-1331-1). The text and its
     /// classes, separated by spaces, as two strings.
     fn piece(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
-        let mut text = None;
+        let mut items = EcoVec::new();
         let mut classes = None;
-        let wrong = || {
+        let wrong = |span| {
             bail(
-                call.args().span(),
-                "`piece(..)` takes its text and its class: `piece(\"TEACHER COPY\", class: \"stamp\")`",
+                span,
+                "`piece(..)` takes text in quotes, fields and graphic primitives, and its class: \
+                 `piece(\"TEACHER COPY\", class: \"stamp\")`",
             )
         };
         for arg in call.args().items() {
             match arg {
-                // Its text, or a field it prints (D-1638-1):
-                // `piece(field(slide.mode), class: "chip")`.
-                ast::Arg::Pos(ast::Expr::FuncCall(inner))
-                    if text.is_none()
-                        && matches!(inner.callee(), ast::Expr::Ident(i) if i.get() == "field") =>
-                {
-                    text = Some(self.doc_field(inner)?);
+                ast::Arg::Pos(expr) => {
+                    let parts: Vec<_> = match expr {
+                        ast::Expr::Sequence(seq) => seq.items().collect(),
+                        single => vec![single],
+                    };
+                    for part in parts {
+                        items.push(self.piece_item(part, &wrong)?);
+                    }
                 }
-                ast::Arg::Pos(expr) if text.is_none() => match self.operand(expr)? {
-                    eval::Value::Str(t) => text = Some(Declared::Value(eval::Value::Str(t))),
-                    _ => return wrong(),
-                },
                 ast::Arg::Named(named) if named.name().get() == "class" && classes.is_none() => {
                     match self.operand(named.expr())? {
                         eval::Value::Str(c) => classes = Some(c),
-                        _ => return wrong(),
+                        _ => return wrong(named.expr().span()),
                     }
                 }
-                _ => return wrong(),
+                _ => return wrong(call.args().span()),
             }
         }
-        let Some(text) = text else {
-            return wrong();
+        // One item stands alone, several as a list.
+        let shown = match items.len() {
+            0 => return wrong(call.args().span()),
+            1 => items.into_iter().next().expect("one item"),
+            _ => Declared::List(items),
         };
         let classes = classes.unwrap_or_default();
         Ok(Declared::Call(
             Name::new("piece").expect("a name"),
-            EcoVec::from([text, Declared::Value(eval::Value::Str(classes))]),
+            EcoVec::from([shown, Declared::Value(eval::Value::Str(classes))]),
+        ))
+    }
+
+    /// What a piece shows: text, a field (D-1638-1), as in
+    /// `piece(field(slide.mode), class: "chip")`, or a graphic primitive
+    /// (D-2058-1).
+    fn piece_item(
+        &self,
+        expr: ast::Expr<'_>,
+        wrong: &dyn Fn(Span) -> VResult<Declared>,
+    ) -> VResult<Declared> {
+        if let ast::Expr::FuncCall(call) = expr
+            && let ast::Expr::Ident(callee) = call.callee()
+        {
+            if callee.get() == "field" {
+                return self.doc_field(call);
+            }
+            if let Some(drawing) = self.drawing(callee.get()) {
+                return Ok(drawing);
+            }
+        }
+        match self.operand(expr)? {
+            eval::Value::Str(text) => Ok(Declared::Value(eval::Value::Str(text))),
+            _ => wrong(expr.span()),
+        }
+    }
+
+    /// The call that stands for the graphic primitive `name` in the
+    /// `content` of page furniture (D-2058-1), counted; `None` for any
+    /// other name, and elsewhere.
+    fn drawing(&self, name: &str) -> Option<Declared> {
+        let n = self.drawings.get()?;
+        if !super::template::is_graphic(name) {
+            return None;
+        }
+        self.drawings.set(Some(n + 1));
+        Some(Declared::Call(
+            Name::new(folio_component::DRAWING_FURNITURE).expect("an identifier"),
+            EcoVec::from([Declared::Value(eval::Value::Int(n as i64))]),
         ))
     }
 
@@ -1949,7 +2016,11 @@ impl<'a> Values<'a> {
             match ident.get().as_str() {
                 "field" => return self.doc_field(call),
                 "piece" => return self.piece(call),
-                _ => {}
+                name => {
+                    if let Some(drawing) = self.drawing(name) {
+                        return Ok(drawing);
+                    }
+                }
             }
         }
         // A page-furniture function qualified with its component:
@@ -1987,6 +2058,15 @@ impl<'a> Values<'a> {
             let name = keyword(ident.get(), ident.span())?;
             // The argument by which a qualified furniture call records its
             // component is the compiler's own.
+            if name.as_str() == folio_component::DRAWING_FURNITURE {
+                return bail(
+                    ident.span(),
+                    eco_format!(
+                        "`{name}(..)` is not a value a stylesheet writes; write the graphic \
+                         primitive itself, such as `shape(circle((0, 0), 1))`"
+                    ),
+                );
+            }
             if name.as_str() == crate::component::FURNITURE_NAMESPACE {
                 return bail(
                     ident.span(),

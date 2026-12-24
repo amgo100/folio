@@ -29,6 +29,10 @@ rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 subject. The title is set at the top of the first page, and both go into
 the PDF's metadata. Everything after it is the document's body.
 
+It also takes fields of your own that say what the document is, such as
+`kind: "Worksheet"` or `course: "Physics"`, which [headers, footers and
+templates](stylesheets.md) print.
+
 ## Paragraphs
 
 Text separated by a blank line is a paragraph. A single line break inside a

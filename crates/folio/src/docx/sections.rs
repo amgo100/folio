@@ -901,6 +901,23 @@ pub(super) fn make(
                 drafts[at + 2] =
                     furniture(cx, part, &of(left), &left.parts, numbers[2], &mut pending);
             }
+            // A header or footer widened over the margin column stays as
+            // wide as the text (D-2051-1).
+            let set = |style: &ComputedStyle, name: &str| {
+                !matches!(
+                    style.value(cx.props, cx.props.builtin(name)),
+                    None | Some(Value::None)
+                )
+            };
+            let widened = [right, first, left]
+                .iter()
+                .zip(&drafts[at..at + 3])
+                .any(|(m, draft)| {
+                    draft.is_some() && set(&m.page, "margin-column") && set(&of(m), "extend")
+                });
+            if widened {
+                omit(cx, "extend", &format!("page {part}"));
+            }
         }
         furnished.push(drafts);
         // A backdrop is placed on Folio's page and written in a header of the
@@ -1522,11 +1539,6 @@ fn write_furniture(
                         omit(cx, "field", element);
                     }
                 }
-                "piece" if matches!(args.first(), Some(Value::Call(_, inner)) if is_slide_field(inner)) => {
-                    if has_slides(cx) {
-                        omit(cx, "piece", element);
-                    }
-                }
                 "field" => {
                     let Some(Value::Keyword(name)) = args.first() else {
                         continue;
@@ -1548,19 +1560,41 @@ fn write_furniture(
                     }
                 }
                 "piece" => {
-                    // Its text, or the document's field it prints.
-                    let text: EcoString = match args.first() {
-                        Some(Value::Str(text)) => text.clone(),
-                        Some(Value::Call(name, inner)) if name.as_str() == "field" => {
-                            match inner.first() {
-                                Some(Value::Keyword(name)) => {
-                                    crate::pipeline::doc_field(cx.db, cx.build, name.as_str())
-                                        .unwrap_or_default()
+                    // Its text and the document's fields it prints; its
+                    // drawings are left out, as those beside it.
+                    let held = match args.first() {
+                        Some(Value::Array(items)) => items.as_slice(),
+                        Some(single) => std::slice::from_ref(single),
+                        None => &[],
+                    };
+                    let mut text = EcoString::new();
+                    for item in held {
+                        match item {
+                            Value::Str(own) => text.push_str(own),
+                            Value::Call(name, inner) if name.as_str() == "field" => {
+                                if is_slide_field(inner) {
+                                    if has_slides(cx) {
+                                        omit(cx, "piece", element);
+                                    }
+                                } else if let Some(Value::Keyword(name)) = inner.first() {
+                                    text.push_str(
+                                        &crate::pipeline::doc_field(cx.db, cx.build, name.as_str())
+                                            .unwrap_or_default(),
+                                    );
                                 }
-                                _ => continue,
                             }
+                            Value::Call(name, _)
+                                if name.as_str() == folio_component::DRAWING_FURNITURE =>
+                            {
+                                omit(cx, "drawing", element);
+                            }
+                            _ => {}
                         }
-                        _ => continue,
+                    }
+                    // The space that parted a drawing left out from the text.
+                    let text = match held.len() {
+                        0 | 1 => text,
+                        _ => text.trim().into(),
                     };
                     if text.trim().is_empty() {
                         continue;
@@ -1606,6 +1640,8 @@ fn write_furniture(
                         None => omit(cx, function, element),
                     }
                 }
+                // A graphic primitive (D-2058-1).
+                folio_component::DRAWING_FURNITURE => omit(cx, "drawing", element),
                 function => {
                     omit(cx, function, element);
                     if cx.warned.insert("furniture") {

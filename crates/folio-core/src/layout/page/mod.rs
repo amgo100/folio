@@ -912,6 +912,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         );
         furniture_text(db, key).as_ref()
     };
+    let draw = |drawing: &crate::style::TemplateDrawing| draw_furniture(db, build, drawing);
     let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
         crate::text::text_page_backdrop(
             db,
@@ -938,6 +939,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         master,
         styled,
         furnish: Some(&furnish),
+        draw: Some(&draw),
         backdrop: Some(&backdrop),
         containers: &containers,
         host: host.as_ref(),
@@ -1461,6 +1463,7 @@ pub fn page_backdrop_pieces(
     let furnish = |_: &ComputedStyle, _: Option<&Name>, _: &str| None;
     Furnisher {
         furnish: &furnish,
+        draw: None,
         props,
         fonts: fonts(db, project),
         caches: Caches {
@@ -3042,6 +3045,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         );
         furniture_text(db, key).as_ref()
     };
+    let draw = |drawing: &crate::style::TemplateDrawing| draw_furniture(db, build, drawing);
     let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
         crate::text::text_page_backdrop(
             db,
@@ -3065,6 +3069,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
+        draw: Some(&draw),
         backdrop: Some(&backdrop),
         containers: &Containers::new(host.as_ref(), styled, build.target(db)),
         host: host.as_ref(),
@@ -3115,6 +3120,7 @@ pub fn paginate(
         styled,
         // Test hooks lay out the flow; furniture is drawn by the queries.
         furnish: None,
+        draw: None,
         backdrop: None,
         containers: &Containers::default(),
         host: None,
@@ -3185,6 +3191,8 @@ struct Input<'a> {
     styled: &'a Styled,
     /// The text of the furniture of pages, where they print any.
     furnish: Option<&'a Furnish<'a>>,
+    /// The drawings of furniture laid out, where it prints any (D-2058-1).
+    draw: Option<&'a super::furniture::Draw<'a>>,
     /// The backdrops of the masters, where the pages draw any.
     backdrop: Option<&'a PageBackdropText<'a>>,
     /// The layout containers of the components in use (SPEC §3.3).
@@ -3208,29 +3216,21 @@ struct Input<'a> {
 }
 
 /// The fields of the document's `#doc` call as the variant shows them, as
-/// plain text, by name (D-1331-1). Content reads as its text.
-fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
+/// the plain text on one line that `field(doc.<name>)` prints, by name
+/// (D-1331-1, D-2053-1): content reads as its text, without the places of
+/// inline objects, as the file's metadata reads it, and an array's items
+/// are joined by commas.
+pub fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
     let Some(root) = crate::pipeline::selected_root(db, build) else {
         return Vec::new();
     };
     root.fields
         .iter()
+        .filter(|(name, _)| name.as_str() != folio_component::BODY && !name.contains('@'))
         .filter_map(|(name, value)| {
-            let text = match value {
-                crate::eval::Value::Content(content) => {
-                    let at = crate::style::TextPlace::new(root.location, name);
-                    crate::model::reading(db, build, &at, content)
-                }
-                crate::eval::Value::Str(text) => text.clone(),
-                _ => return None,
-            };
-            // One line, its words joined by single spaces, without the
-            // places of inline objects, as the file's metadata reads it.
-            let words: Vec<&str> = text
-                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
-                .filter(|w| !w.is_empty())
-                .collect();
-            Some((name.clone(), EcoString::from(words.join(" "))))
+            let at = crate::style::TextPlace::new(root.location, name);
+            let value = slide_value(db, build, &at, value)?;
+            Some((name.clone(), super::furniture::slide_text(&value)?))
         })
         .collect()
 }
@@ -3332,8 +3332,19 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
     ))
 }
 
-/// A slide's field as furniture and packages read it (D-1638-1): content
-/// as its text on one line.
+/// `text` on one line: its words joined by single spaces, without the
+/// places of inline objects. A narrow no-break space joins the parts of a
+/// number (SPEC §4.4) and stays, as in the file's metadata.
+fn one_line(text: &str) -> EcoString {
+    let words: Vec<&str> = text
+        .split(|c: char| (c.is_whitespace() && c != '\u{202F}') || c == '\u{FFFC}')
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.join(" ").into()
+}
+
+/// A field of a slide or of the document as furniture and packages read
+/// it (D-1638-1, D-2053-1): text and content as text on one line.
 fn slide_value(
     db: &dyn Db,
     build: Build<'_>,
@@ -3342,15 +3353,8 @@ fn slide_value(
 ) -> Option<Value> {
     use crate::eval::Value as V;
     Some(match value {
-        V::Content(content) => {
-            let text = crate::model::reading(db, build, at, content);
-            let words: Vec<&str> = text
-                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
-                .filter(|w| !w.is_empty())
-                .collect();
-            Value::Str(EcoString::from(words.join(" ")))
-        }
-        V::Str(text) => Value::Str(text.clone()),
+        V::Content(content) => Value::Str(one_line(&crate::model::reading(db, build, at, content))),
+        V::Str(text) => Value::Str(one_line(text)),
         V::Int(n) => Value::Int(*n),
         V::Float(n) => Value::Number(*n),
         V::Bool(b) => Value::Bool(*b),
@@ -3367,6 +3371,16 @@ fn slide_value(
 /// What a page reports: the page, and the paragraphs, by index into the
 /// build's text, whose lines it broke.
 type Notes<'a> = dyn FnMut(&PageOut, &[(usize, &ParagraphLayout)]) + 'a;
+
+/// A drawing of a build's page furniture laid out (D-2058-1).
+fn draw_furniture<'a>(
+    db: &'a dyn Db,
+    build: Build<'a>,
+    drawing: &crate::style::TemplateDrawing,
+) -> Option<&'a LaidImage> {
+    let key = crate::text::FurnitureDrawingKey::new(db, build, Arc::new(drawing.clone()));
+    super::furniture::furniture_drawing(db, key).as_ref()
+}
 
 /// Builds the pages, through the page with index `last` when it is given,
 /// calling `check` before each page, before each block of the flows it
@@ -3391,6 +3405,7 @@ fn build_pages(
         master,
         styled,
         furnish,
+        draw,
         containers,
         host,
         call_furniture,
@@ -3430,6 +3445,7 @@ fn build_pages(
     let mut carried: Vec<Mark> = Vec::new();
     let furnisher = furnish.map(|furnish| Furnisher {
         furnish,
+        draw,
         props,
         fonts,
         caches,

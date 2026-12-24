@@ -555,6 +555,8 @@ fn content_type(functions: &[Name]) -> PropertyType {
         // A deck section's number and the deck's count of them (#1638).
         n("section-number"),
         n("section-count"),
+        // A graphic primitive (D-2058-1).
+        n(folio_component::DRAWING_FURNITURE),
     ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);

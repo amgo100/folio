@@ -921,6 +921,12 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
     builder.push_part(key.text(db), style, root.span, TextSource::WHOLE, false);
     collector.finish_as(builder, style, root.span, root.location);
     collector.close();
+    collected_alone(db, collector)
+}
+
+/// The text of a collector that collected one block apart from the flow,
+/// shaped.
+fn collected_alone(db: &dyn Db, mut collector: Collector<'_>) -> Option<Text> {
     let block = collector.root.take()?;
     let inputs: Vec<Paragraph> = collector
         .pending
@@ -928,7 +934,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         .map(|p| p.paragraph.clone())
         .collect();
     let shaped = db.text_cache().shape_all_checked(&inputs, &mut || {});
-    let line_height = lays_out(build.target(db));
+    let line_height = collector.laid_out;
     let paragraphs = collector
         .pending
         .into_iter()
@@ -960,6 +966,41 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         spaces: EcoVec::new(),
         pictures: EcoVec::new(),
     })
+}
+
+/// A drawing of page furniture (D-2058-1) in a build, with the part of the
+/// page it is in.
+#[salsa::interned(debug)]
+pub(crate) struct FurnitureDrawingKey<'db> {
+    #[returns(copy)]
+    pub(crate) build: Build<'db>,
+    #[returns(ref)]
+    drawing: Arc<crate::style::TemplateDrawing>,
+}
+
+/// The text of a drawing in a page's header or footer, `key` (D-2058-1): a
+/// paragraph that holds the drawing alone, after the paragraphs of its
+/// labels, as [`furniture_text`] gives a line of text. `None` when the
+/// document could not be styled.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn furniture_drawing_text<'db>(
+    db: &'db dyn Db,
+    key: FurnitureDrawingKey<'db>,
+) -> Option<Text> {
+    let build = key.build(db);
+    let styled = step_styled(db, build)?;
+    let resolution = resolution(db, build)?;
+    let root = crate::pipeline::selected_root(db, build)?;
+    let drawing = key.drawing(db);
+    let mut collector = collector(db, build, styled, resolution, HashMap::new());
+    collector.open(&drawing.style, root, None);
+    let mut builder = Builder::default();
+    collector.template_drawing(root, drawing, &mut builder);
+    collector.finish_as(builder, &drawing.style, root.span, root.location);
+    collector.close();
+    let text = collected_alone(db, collector)?;
+    crate::fonts::check_label(db, build, &styled.properties, &text, drawing.span);
+    Some(text)
 }
 
 /// What shaping and breaking read of a style.

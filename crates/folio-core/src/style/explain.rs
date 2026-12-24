@@ -225,7 +225,7 @@ fn described(
     let prop = props.get(decl.prop);
     let fits = match &decl.value {
         DeclValue::Template(_) => true,
-        DeclValue::Value(value) => {
+        DeclValue::Value(value) | DeclValue::Drawn(value, _) => {
             compute_sized(value, size).is_ok_and(|v| prop.ty.accepts(&coerce(v, &prop.ty, true)))
         }
     };

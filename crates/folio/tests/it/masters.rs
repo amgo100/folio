@@ -900,3 +900,306 @@ fn items_are_parts_of_headers_and_footers_alone() {
         "{found:?}"
     );
 }
+
+/// The messages of `world` but those on loose lines.
+fn faults(world: &World) -> Vec<String> {
+    messages(world)
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect()
+}
+
+/// What the document says of itself in named fields prints in headers and
+/// footers with `field(doc.<name>)`, a piece's text included, and nowhere
+/// else (D-2053-1).
+#[test]
+fn furniture_prints_the_document_s_own_fields() {
+    let style = "page header start { content: field(doc.course); }\n\
+                 page header end { content: piece(field(doc.kind), class: \"chip\"); }\n\
+                 page header piece.chip { border: 0.5pt solid #000000; }\n\
+                 page footer { content: field(doc.topics) \" / \" field(doc.year); }\n\
+                 doc[kind=\"Worksheet\"] { color: #c03020; }\n";
+    let world = world(
+        style,
+        "#doc(title: [Forces], kind: \"Worksheet\", course: [Physics A], \
+         topics: (\"momentum\", \"impulse\"), year: 12)\n\nSome text.\n",
+    );
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let shown: Vec<String> = page_runs(&pages.pages[0])
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect();
+    let all = shown.join("|");
+    for (text, times) in [
+        ("Physics A", 1),
+        ("Worksheet", 1),
+        ("momentum, impulse / 12", 1),
+    ] {
+        assert_eq!(all.matches(text).count(), times, "{text}: {all}");
+    }
+}
+
+/// `render doc` places the document's own fields, and a field it does not
+/// place stays readable in furniture (D-2053-1).
+#[test]
+fn a_document_s_template_places_its_own_fields() {
+    let style = "page footer { content: field(doc.course); }\n\
+                 render doc { header: row(field(title) field(kind)); body: slot(body); }\n";
+    let world = world(
+        style,
+        "#doc(title: [Forces], kind: [Worksheet], course: \"Physics\")\n\nSome text.\n",
+    );
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let runs = page_runs(page);
+    let body = page.master.region(Region::Body);
+    let kind = runs.iter().find(|(_, t)| t.contains("Worksheet"));
+    let course = runs.iter().find(|(_, t)| t.contains("Physics"));
+    let (kind, course) = (kind.expect("the kind").0, course.expect("the course").0);
+    assert!(kind.y < body.origin.y + body.size.height, "{runs:?}");
+    assert!(course.y > body.origin.y + body.size.height, "{runs:?}");
+}
+
+/// The rules of a document's own fields are those of a slide's: plain
+/// text, a near miss of a field `#doc` has is a typo, and one no
+/// stylesheet reads is warned of (D-2053-1).
+#[test]
+fn a_document_s_own_fields_are_checked() {
+    let sheet = "page footer { content: field(doc.kind); }\n";
+    for (text, message) in [
+        ("#doc(titel: [Forces])\n\nText.\n", "has no field `titel`"),
+        ("#doc(kind: x => x)\n\nText.\n", "a document's field holds"),
+        (
+            "#doc(kind: \"Quiz\", level: \"A\")\n\nText.\n",
+            "the document's field `level` is not printed",
+        ),
+    ] {
+        let found = faults(&world(sheet, text));
+        assert!(found.iter().any(|m| m.contains(message)), "{found:?}");
+        assert!(
+            !found.iter().any(|m| m.contains("`kind` is not printed")),
+            "{found:?}"
+        );
+    }
+    // A field the document does not say prints nothing.
+    let runs = page_runs(&pages(&world(sheet, "Text.\n")).pages[0]);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+}
+
+/// The shapes and strokes drawn in a page's furniture, with their boxes on
+/// the page: those that are no text, below the page's furniture groups.
+fn furniture_marks(page: &Page) -> Vec<Point> {
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<Point>) {
+        for (pos, item) in &fragment.items {
+            let at = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => walk(group, at, out),
+                FragmentItem::Shape { .. } => out.push(at),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (pos, item) in &page.fragment.items {
+        if let FragmentItem::Group(group) = item
+            && group.artifact
+        {
+            walk(group, *pos, &mut out);
+        }
+    }
+    out
+}
+
+/// A header's and a footer's graphic primitives are drawn in their line, on
+/// its baseline, beside the text and in pieces, each by rules that name the
+/// furniture it is in (D-2058-1).
+#[test]
+fn furniture_draws_graphic_primitives() {
+    let style = "page header start { content: shape(circle((0.5, 0.3), 0.3), class: \"mark\") \
+                 path((1, 0), (1, 0.5)) \" Physics\"; }\n\
+                 page header end { content: piece(shape(rect((0, 0), (0.6, 0.6))) \" CODE \" \
+                 field(doc.kind), class: \"chip\"); }\n\
+                 page header shape { stroke: none; }\n\
+                 page header shape.mark { fill: #1f5fa8; }\n\
+                 page header piece.chip { border: 0.5pt solid #000000; padding: 2pt; }\n\
+                 page header piece.chip shape { fill: #c03020; }\n\
+                 shape { fill: #00ff00; }\n\
+                 page footer { content: \"Foot \" arrow((0, 0), (2, 0)); }\n";
+    let world = world(style, "#doc(kind: \"Quiz\")\n\nSome text.\n");
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let dump = format!("{:?}", page.fragment);
+    assert!(!dump.contains("g: 255"), "a rule of the document's shapes");
+    let runs = page_runs(page);
+    let at = |text: &str| {
+        runs.iter()
+            .find(|(_, t)| t.contains(text))
+            .map(|(p, _)| *p)
+            .unwrap_or_else(|| panic!("{text}: {runs:?}"))
+    };
+    let (physics, code) = (at("Physics"), at("CODE"));
+    assert!(runs.iter().any(|(_, t)| t.contains("Quiz")), "{runs:?}");
+    assert!(close(physics.y, code.y), "{runs:?}");
+    // The circle and the line stand before the text, the square in the
+    // piece before its own.
+    let marks = furniture_marks(page);
+    let body = page.master.region(Region::Body);
+    assert!(physics.x > body.origin.x + Abs::pt(5.0), "{physics:?}");
+    let head: Vec<_> = marks.iter().filter(|p| p.y < body.origin.y).collect();
+    assert!(head.iter().any(|p| p.x < physics.x), "{marks:?}");
+    assert!(
+        head.iter().any(|p| p.x > physics.x && p.x < code.x),
+        "{marks:?}"
+    );
+    assert!(marks.iter().any(|p| p.y > body.origin.y), "{marks:?}");
+}
+
+/// What a header cannot draw is said where it is written (D-2058-1).
+#[test]
+fn furniture_s_drawings_are_checked() {
+    for (style, message) in [
+        (
+            "page header { content: shape(square((0, 0), 1)); }\n",
+            "not a geometry function",
+        ),
+        (
+            "page header { content: label((0, 0), counter()); }\n",
+            "text in quotes",
+        ),
+        (
+            "page.blank { content: \"Blank\" path((0, 0), (1, 0)); }\n",
+            "prints text only",
+        ),
+        (
+            "page header { content: furniture-drawing(0); }\n",
+            "is not a value a stylesheet writes",
+        ),
+    ] {
+        let found = faults(&world(style, "Text.\n"));
+        assert!(
+            found.iter().any(|m| m.contains(message)),
+            "{style}: {found:?}"
+        );
+    }
+    // One that a rule hides takes no room, nor does the space after it.
+    let style = "page header { content: shape(circle((0, 0), 1)) \" Text\"; }\n";
+    let shown = pages(&world(style, "Words.\n"));
+    let hidden = pages(&world(
+        &format!("{style}page header shape {{ display: none; }}\n"),
+        "Words.\n",
+    ));
+    let x = |pages: &Pages| {
+        page_runs(&pages.pages[0])
+            .iter()
+            .find(|(_, t)| t.contains("Text"))
+            .expect("the header")
+            .0
+            .x
+    };
+    let body = hidden.pages[0].master.region(Region::Body);
+    assert!(close(x(&hidden), body.origin.x));
+    assert!(x(&shown) > x(&hidden) + Abs::pt(10.0));
+}
+
+/// A field of `#doc` prints on one line, however its text is written, and
+/// keeps the space that joins the parts of a number (D-2053-1).
+#[test]
+fn a_document_s_field_prints_on_one_line() {
+    let world = world(
+        "page header { content: field(doc.kind) \", \" field(doc.sample); }\n",
+        "#doc(kind: \"Paper\\n  1\", sample: [Sample of 12\u{202F}345])\n\nText.\n",
+    );
+    let found = faults(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let header = &pages.pages[0].furniture[0].runs[0].0;
+    assert_eq!(header, "Paper 1, Sample of 12\u{202F}345");
+}
+
+/// A header or footer with `extend` is as wide as the body with the margin
+/// column on that side, mirrored on left-hand pages, and one without, or on
+/// a page without a column, is as wide as the body (D-2051-1).
+#[test]
+fn a_header_extends_over_the_margin_column() {
+    let column = "page { page-size: A4; margin-inner: 20mm; margin-outer: 60mm; \
+                  margin-column: outer, width 40mm, gap 6mm; sides: two; }\n";
+    let items = "page header start { content: \"Start\"; }\n\
+                 page header center { content: \"Middle\"; }\n\
+                 page header end { content: \"Ending\"; }\n\
+                 page footer { content: \"Foot\"; align: end; }\n";
+    let text = "One.\n\n= Two\n";
+    let new = "section { break-before: page; }\n";
+    // The left edge of `start` and the right edges of `end` and the footer,
+    // in millimetres, page by page.
+    let edges = |style: &str| -> Vec<[f64; 4]> {
+        let world = world(&format!("{column}{items}{new}{style}"), text);
+        let found = faults(&world);
+        assert!(found.is_empty(), "{found:?}");
+        pages(&world)
+            .pages
+            .iter()
+            .map(|page| {
+                let part = |text: &str| {
+                    let part = page
+                        .furniture
+                        .iter()
+                        .find(|p| p.runs.iter().any(|(run, _)| run == text))
+                        .unwrap_or_else(|| panic!("{text}"));
+                    let left = part.at.x;
+                    let mm = |at: Abs| at.to_pt() / Abs::mm(1.0).to_pt();
+                    (mm(left), mm(left + part.fragment.size.width))
+                };
+                let middle = part("Middle");
+                [
+                    part("Start").0,
+                    (middle.0 + middle.1) / 2.0,
+                    part("Ending").1,
+                    part("Foot").1,
+                ]
+            })
+            .collect()
+    };
+    let near = |found: &[[f64; 4]], expected: [[f64; 4]; 2]| {
+        assert_eq!(found.len(), 2);
+        for (a, b) in found.iter().flatten().zip(expected.iter().flatten()) {
+            assert!((a - b).abs() < 0.6, "{found:?} {expected:?}");
+        }
+    };
+    // The body is 130mm wide, from 20mm on a right-hand page and from 60mm
+    // on a left-hand one; the column reaches to 196mm and from 14mm.
+    near(
+        &edges(""),
+        [[20.0, 85.0, 150.0, 150.0], [60.0, 125.0, 190.0, 190.0]],
+    );
+    near(
+        &edges("page header { extend: outer; }\n"),
+        [[20.0, 108.0, 196.0, 150.0], [14.0, 102.0, 190.0, 190.0]],
+    );
+    near(
+        &edges("page footer { extend: both; }\n"),
+        [[20.0, 85.0, 150.0, 196.0], [60.0, 125.0, 190.0, 190.0]],
+    );
+    // No column stands on the inner side.
+    near(
+        &edges("page header { extend: inner; }\n"),
+        [[20.0, 85.0, 150.0, 150.0], [60.0, 125.0, 190.0, 190.0]],
+    );
+    // A margin too narrow for the column's gap leaves no column to take in.
+    let found = edges("page { margin-outer: 3mm; }\npage header { extend: outer; }\n");
+    assert!((found[0][2] - 207.0).abs() < 0.6, "{found:?}");
+    // An item shares its header's line.
+    let found = faults(&world(
+        &format!("{column}{items}page header end {{ extend: outer; }}\n"),
+        "One.\n",
+    ));
+    assert!(
+        found.iter().any(|m| m.contains("`extend` does not apply")),
+        "{found:?}"
+    );
+}

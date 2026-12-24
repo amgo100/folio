@@ -268,6 +268,26 @@ page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; color: #c00; }
 
 `field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists.
 
+On pages with a margin column, `page header { extend: outer; }` sets the header across the text and the column, so its end stands over the notes' far edge; `page footer` takes it too. On two-sided pages it mirrors with the column. In Word the header stays as wide as the text for now, which the export report lists.
+
+A header, a footer or a piece can hold small drawings beside its text, made with the primitives a template draws with:
+
+```
+page header start { content: shape(circle((0.3, 0.3), 0.3), class: "mark") " Physics"; }
+page header shape.mark { fill: #1f5fa8; stroke: none; }
+page footer end { content: "Turn over " arrow((0, 0), (0.6, 0)); }
+```
+
+Only rules that start with the header or footer style them, so a rule on `shape` for the document's own drawings leaves them alone. They are decoration: a screen reader skips them. Their labels are text in quotes. Word and PowerPoint files leave them out for now, which the export report lists.
+
+The document can say more of itself in named fields of your own, such as
+`#doc(title: "Forces", kind: "Worksheet", course: [Physics])`. A header or
+footer prints them with `field(doc.kind)`, or as a piece, and a template of the
+document places them, `render doc { header: row(field(title) " " field(kind));
+body: slot(body); }`. They hold text, a number or a list of them, printed joined
+by commas. A field no stylesheet uses is warned of, and one the document does
+not give prints nothing.
+
 A slide says what it is in fields of its own, `#slide(eyebrow: [Worked example], mode: "solo", keywords: ("momentum", "impulse"))[..]`, and a slide's header and footer print them with `field(slide.eyebrow)`, a list joined by commas, or as a piece, `piece(field(slide.mode), class: "chip")`. A field no header or footer prints is warned of. A slide's header, footer and backdrop take the tokens the slide sets, so `slide.solo { $mode: $mode-solo; }` and `page footer piece.chip { background: $mode; }` colour the chip of each solo slide. A package's page backdrop is told the slide's deck section and the deck's sections, so it can draw a mark per section with the slide's of class `current`.
 
 ### A background layer on every page
