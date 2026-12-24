@@ -358,6 +358,16 @@ fn the_room_of_a_larger_marker_is_in_the_spaces() {
     let added = slide(&large) - slide(&plain);
     assert!((added - more).abs() < 0.3, "{added} for {more}");
 
+    // Nor does a marker in another font change the lines of the text.
+    let other = world(main, "marker { font: \"Source Code Pro\"; }");
+    let lines = |w: &World| {
+        let master = part(w, Target::Pptx, "ppt/slideMasters/slideMaster1.xml");
+        let slide = part(w, Target::Pptx, "ppt/slides/slide1.xml");
+        let key = "<a:spcPct val=\"";
+        (spaces(&master, key), spaces(&slide, key))
+    };
+    assert_eq!(lines(&other), lines(&plain));
+
     let main = "- One\n- Two\n- Three\n";
     let (plain, large) = (world(main, ""), world(main, look));
     let word = |w: &World| {

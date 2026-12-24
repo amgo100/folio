@@ -1640,7 +1640,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 // have no face.
                 let ranges = paragraph.shaped.paragraph.segments.iter();
                 let segments = paragraph.segments.iter().zip(&input.segments);
-                let texts: Vec<_> = ranges
+                let mut texts: Vec<_> = ranges
                     .zip(segments)
                     .filter(|(_, (_, m))| m.shift == Abs::zero())
                     .filter_map(|(t, (s, m))| {
@@ -1661,6 +1661,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                         ))
                     })
                     .collect();
+                // A line is its text's, where its marker is no larger.
+                texts.sort_by_key(|(range, _)| led(range));
                 let texts = || texts.iter().copied();
                 // The largest text on a line is what PowerPoint spaces it by.
                 let on = |line: &folio_core::layout::Line| {
