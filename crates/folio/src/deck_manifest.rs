@@ -62,14 +62,21 @@ pub struct ManifestPage {
 }
 
 impl ManifestPage {
-    /// The live position that shows this page: its slide and step. A frame
-    /// page and a sample page are a PDF's own (SPEC §10.3, §10.6); the
+    /// The live position that shows this page: its slide, its step and which
+    /// page of the step it is. The live target stops there unless the step
+    /// left the page as it was, and else settles on a place of the step
+    /// that shows it ([`crate::live::LiveSlide::settled`]). A frame page and a sample page are a PDF's own (SPEC §10.3, §10.6); the
     /// live target plays the animation or renders the region at that
     /// position instead.
     pub fn position(&self) -> Position {
         Position {
             slide: self.slide,
             step: self.step,
+            part: match self.kind {
+                PageKind::Step | PageKind::Sample(_) => self.part,
+                // Its pages are only those with an animation.
+                PageKind::Frame(_) => 0,
+            },
         }
     }
 }
@@ -143,8 +150,8 @@ pub struct ManifestSection {
 }
 
 impl DeckManifest {
-    /// The pages that show a live position, in order: the pages of that
-    /// step of that slide, then its frame and sample pages, if any. Empty
+    /// The pages that show the step of a live position, in order: the pages
+    /// of that step of that slide, then its frame and sample pages, if any. Empty
     /// for a position the deck does not have, or a step that shows
     /// nothing.
     pub fn pages_at(&self, at: Position) -> impl Iterator<Item = &ManifestPage> {
@@ -153,10 +160,16 @@ impl DeckManifest {
             .filter(move |page| page.slide == at.slide && page.step == at.step)
     }
 
-    /// The first page that shows a step of a slide as the live target
-    /// shows it ([`PageKind::Step`]).
+    /// The page that shows a live position as the live target shows it
+    /// ([`PageKind::Step`]): the page of its step that it names, or the
+    /// step's first where the step has no such page.
     pub fn page_of(&self, at: Position) -> Option<&ManifestPage> {
-        self.pages_at(at).find(|page| page.kind == PageKind::Step)
+        let mut pages = self.pages_at(at).filter(|page| page.kind == PageKind::Step);
+        let first = pages.next()?;
+        Some(match first.part == at.part {
+            true => first,
+            false => pages.find(|page| page.part == at.part).unwrap_or(first),
+        })
     }
 }
 

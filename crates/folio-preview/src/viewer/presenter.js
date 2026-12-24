@@ -40,11 +40,11 @@ figureGeneration = 0;
 
 // How many steps each slide has.
 let steps = [];
-// The slides received: { steps: [layout], pages: [count], lists: [[list]] }
-// by index.
+// The slides received: { steps: [layout], pages: [count], places: [[step,
+// part]], lists: [[list]] } by index.
 const slides = new Map();
 // Where the deck is, and whether the audience's screen is blank.
-let at = { slide: 0, step: 1 };
+let at = { slide: 0, step: 1, part: 0 };
 let blank = false;
 let socket = null;
 // Each slide's title and speaker notes, and the deck's sections.
@@ -56,7 +56,7 @@ let clock = { elapsed: 0, since: 0, running: false };
 // Why a slide could not be laid out, and which: `{ slide, text }` or null.
 let failure = null;
 // The views of the slide shown, as the dynamic elements' session last
-// told of them: `{ slide, step, page, painted, list }` or null, `list`
+// told of them: `{ slide, step, part, page, painted, list }` or null, `list`
 // the step's page painted for them once it arrives. The current step
 // shows it as the audience view does, so that the presenter sees a
 // score's points and a slider's value (#1458); the next step keeps its
@@ -66,8 +66,7 @@ let runtime = null;
 // The painted page a place shows, which `listAt` (`nav.js`) prefers to the
 // step's layout, or null: only the current step shows one.
 function runtimeListAt(place) {
-  if (!runtime || !runtime.list || place.slide !== at.slide || place.step !== at.step) return null;
-  if (runtime.slide !== place.slide || runtime.step !== place.step) return null;
+  if (!runtime || !runtime.list || !samePlace(place, at) || !samePlace(runtime, place)) return null;
   return runtime.list;
 }
 
@@ -75,9 +74,9 @@ function runtimeListAt(place) {
 // it is the one the view has.
 function runtimeViews(message) {
   const same = runtime && runtime.list && message.page && runtime.painted === message.painted
-    && runtime.slide === message.slide && runtime.step === message.step;
+    && samePlace(runtime, message);
   runtime = {
-    slide: message.slide, step: message.step, page: !!message.page,
+    slide: message.slide, step: message.step, part: message.part, page: !!message.page,
     painted: message.painted, list: same ? runtime.list : null,
   };
   // Without a painted page, the step's layout shows the elements.
@@ -98,13 +97,13 @@ function runtimePage(data) {
   }
   if (decoded.kind !== "list") return;
   runtime.list = decoded.list;
-  if (s === at.slide && step === at.step) show();
+  if (samePlace(runtime, at)) show();
 }
 
 // The place after the current one, or null at the end of the deck.
 function nextPlace() {
   const next = forward(at);
-  return next.slide === at.slide && next.step === at.step ? null : next;
+  return samePlace(next, at) ? null : next;
 }
 
 // The scale at which a list fits a box.
@@ -170,11 +169,16 @@ function showPlace(next) {
   const title = slideTitle(at.slide);
   const total = stepsOf(at.slide);
   const step = total > 1 ? ` · step ${at.step} of ${total}` : "";
+  // A slide longer than its page: which page of it is on screen.
+  const pagesNow = (pagesAt(at) || []).length;
+  const page = pagesNow > 1 ? ` · page ${settled(at).part + 1} of ${pagesNow}` : "";
   placeEl.textContent = count
-    ? `Slide ${at.slide + 1} of ${count}${title ? `: ${title}` : ""}${step}`
+    ? `Slide ${at.slide + 1} of ${count}${title ? `: ${title}` : ""}${step}${page}`
     : "Connecting…";
   if (!next) nextLabel.textContent = "Next";
-  else if (next.slide === at.slide) nextLabel.textContent = `Next: step ${next.step} of ${total}`;
+  else if (next.slide === at.slide && next.step === at.step) {
+    nextLabel.textContent = `Next: page ${next.part + 1} of ${pagesNow}`;
+  } else if (next.slide === at.slide) nextLabel.textContent = `Next: step ${next.step} of ${total}`;
   else {
     const nextTitle = slideTitle(next.slide);
     nextLabel.textContent = `Next: slide ${next.slide + 1}${nextTitle ? `: ${nextTitle}` : ""}`;
@@ -228,7 +232,7 @@ function buildNavigator() {
       const heading = document.createElement("h3");
       heading.textContent = section.title || "Section";
       heading.style.paddingLeft = `${indent * 10}px`;
-      heading.addEventListener("click", () => go({ slide: section.first, step: 1 }));
+      heading.addEventListener("click", () => go({ slide: section.first, step: 1, part: 0 }));
       navEl.append(heading);
       list = null;
     }
@@ -243,7 +247,7 @@ function buildNavigator() {
     const title = slideTitle(i);
     button.textContent = `${i + 1}. ${title || `Slide ${i + 1}`}`;
     button.title = button.textContent;
-    button.addEventListener("click", () => go({ slide: i, step: 1 }));
+    button.addEventListener("click", () => go({ slide: i, step: 1, part: 0 }));
     item.append(button);
     list.append(item);
     navButtons.push(button);
@@ -281,6 +285,7 @@ function report(exact) {
   window.folioPresenter({
     slide: at.slide,
     step: at.step,
+    part: at.part,
     next,
     nextShown: !!nextPage.list && nextPage.current,
     // The number of the painted page the current step shows, or null
@@ -324,13 +329,12 @@ q("clock-reset").addEventListener("click", () => send({ type: "clock", action: "
 // Moving.
 
 function go(place) {
-  const slide = Math.max(0, Math.min(steps.length - 1, place.slide));
-  const step = Math.max(1, Math.min(stepsOf(slide), place.step));
-  if (slide === at.slide && step === at.step) return;
-  const moved = slide !== at.slide;
-  at = { slide, step };
+  const to = settled(place);
+  if (samePlace(to, at)) return;
+  const moved = to.slide !== at.slide;
+  at = to;
   show();
-  send({ type: "go", slide, step });
+  send({ type: "go", ...to });
   if (moved) warm();
 }
 
@@ -414,7 +418,7 @@ window.addEventListener("keydown", (event) => {
   }
   const move = keyMove(key, at);
   if (key === "Enter" && typed) {
-    go({ slide: Number(typed) - 1, step: 1 });
+    go({ slide: Number(typed) - 1, step: 1, part: 0 });
   } else if (move) {
     go(move);
   } else if (key === "b" || key === "B" || key === ".") {
@@ -470,7 +474,7 @@ function connect() {
       showClock();
     } else if (message.type === "slide") {
       const incoming = {
-        steps: message.steps, pages: message.pages,
+        steps: message.steps, pages: message.pages, places: message.places,
         lists: message.pages.map((n) => new Array(n).fill(null)),
         left: message.pages.reduce((a, b) => a + b, 0), complete: false,
         // What `effects.js` plays on its step changes and as it is entered.
@@ -479,6 +483,7 @@ function connect() {
       slides.set(message.slide, incoming);
       warmed.delete(message.slide);
       if (incoming.left === 0) incoming.complete = true;
+      if (message.slide === at.slide) at = settled(at);
     } else if (message.type === "views") {
       // The slide shown has dynamic elements: the start and pause keys
       // reach them, and the current step shows their views.
@@ -492,7 +497,7 @@ function connect() {
           text: `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`,
         }
         : null;
-      at = { slide: message.slide, step: message.step };
+      at = settled(message);
       blank = message.blank;
       show();
       warm();

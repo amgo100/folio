@@ -328,7 +328,7 @@ struct Runner {
 /// What the windows were last told of.
 #[derive(PartialEq)]
 struct Seen {
-    place: (usize, u32),
+    place: Position,
     views: Vec<(ElementId, View)>,
     /// Where the timelines of the slide's animations stand.
     runs: Vec<(ElementId, TimelineRun)>,
@@ -359,6 +359,10 @@ impl Runner {
         notes: &broadcast::Sender<Note>,
     ) {
         self.session.start();
+        // Where the windows start too ([`LiveSlide::first`]).
+        if let Some(first) = self.laid(0).map(|laid| laid.first()) {
+            self.session.go_to_part(first.slide, first.step, first.part);
+        }
         self.publish(shown, notes);
         // The regions' world laid out once, before the first input.
         if let Some((_, set)) = &mut self.regions {
@@ -434,7 +438,11 @@ impl Runner {
         *ack = (*ack).max(seq);
         match command {
             Command::Go(at) => {
-                self.session.go_to(at.slide, at.step);
+                // Where the slide stops on the step, as its layout says.
+                let at = self
+                    .laid(at.slide)
+                    .map_or(at, |laid| laid.settled(at.step, at.part));
+                self.session.go_to_part(at.slide, at.step, at.part);
             }
             Command::Pointer(kind, [x, y]) => {
                 let pos = Point::new(Abs::pt(f64::from(x)), Abs::pt(f64::from(y)));
@@ -455,6 +463,8 @@ impl Runner {
         let Some((slide, step)) = self.session.current() else {
             return;
         };
+        let part = self.session.part();
+        let place = Position { slide, step, part };
         self.shown_slide.store(slide, Ordering::Relaxed);
         let runtime = self.session.runtime();
         let views: Vec<(ElementId, View)> = self
@@ -482,7 +492,7 @@ impl Runner {
         let waiting = self.session.waiting().len();
         let paused = self.session.is_held(slide);
         if let Some(last) = &mut self.last
-            && last.place == (slide, step)
+            && last.place == place
             && last.views == views
             && last.runs == runs
             && last.regions == regions
@@ -519,11 +529,7 @@ impl Runner {
         }
         // The page is painted anew only where a view or a region changed.
         let (page, fragment) = match &self.last {
-            Some(last)
-                if last.place == (slide, step)
-                    && last.views == views
-                    && last.regions == regions =>
-            {
+            Some(last) if last.place == place && last.views == views && last.regions == regions => {
                 (last.page.clone(), last.shown.clone())
             }
             _ => {
@@ -536,7 +542,7 @@ impl Runner {
                     .filter(|(_, r)| r.warns())
                     .filter_map(|(id, r)| Some((*id, r.overflow?.to_pt())))
                     .collect();
-                let (page, fragment) = match self.paint(slide, step, &views, &renderings) {
+                let (page, fragment) = match self.paint(place, &views, &renderings) {
                     Some((page, fragment)) => (page, Some(fragment)),
                     None => (None, None),
                 };
@@ -551,8 +557,7 @@ impl Runner {
                 .as_ref()
                 .map(|(regions, _)| (regions, self.clipped.as_slice())),
             &self.session,
-            slide,
-            step,
+            place,
             self.seq,
             page.is_some().then_some(self.painted),
         );
@@ -567,7 +572,7 @@ impl Runner {
         }));
         let _ = notes.send(Note::Views);
         self.last = Some(Seen {
-            place: (slide, step),
+            place,
             views,
             runs,
             regions,
@@ -581,28 +586,30 @@ impl Runner {
         });
     }
 
-    /// The binary message of a step's page painted for views, with the
+    /// A slide laid out for the live target; `None` where it cannot be.
+    fn laid(&mut self, slide: usize) -> Option<Arc<LiveSlide>> {
+        if let Some(laid) = self.slides.get(&slide) {
+            return Some(laid.clone());
+        }
+        let laid = Arc::new(live::slide(&self.world, self.variant.as_ref(), slide).ok()??);
+        // Only the slides around the one shown stay.
+        self.slides.retain(|&i, _| i + 1 >= slide && i <= slide + 1);
+        self.slides.insert(slide, laid.clone());
+        Some(laid)
+    }
+
+    /// The binary message of a place's page painted for views, with the
     /// boxes of its live regions replaced by their renderings, where they
     /// change anything on it, and the page the step shows, painted or as
     /// laid out; `None` where the step has no page.
     fn paint(
         &mut self,
-        slide: usize,
-        step: u32,
+        Position { slide, step, part }: Position,
         views: &[(ElementId, View)],
         renderings: &[(RegionId, Arc<live::Rendering>)],
     ) -> Option<(Option<Arc<[u8]>>, Fragment)> {
-        let laid = match self.slides.get(&slide) {
-            Some(laid) => laid.clone(),
-            None => {
-                let laid = Arc::new(live::slide(&self.world, self.variant.as_ref(), slide).ok()??);
-                // Only the slides around the one shown stay.
-                self.slides.retain(|&i, _| i + 1 >= slide && i <= slide + 1);
-                self.slides.insert(slide, laid.clone());
-                laid
-            }
-        };
-        let page = laid.at(step).pages.first()?;
+        let laid = self.laid(slide)?;
+        let page = laid.at(step).pages.get(part)?;
         let viewed = self
             .dynamics
             .paint(&self.world, page, slide, step, |id| {
@@ -618,7 +625,7 @@ impl Runner {
                 .iter()
                 .filter_map(|(id, rendering)| Some((regions.get(*id)?, &**rendering)))
                 .collect();
-            live::compose(viewed.as_ref().unwrap_or(page), &placed)
+            live::compose(viewed.as_ref().unwrap_or(page), part, &placed)
         });
         let Some(painted) = composed.or(viewed) else {
             return Some((None, page.fragment.clone()));
@@ -641,7 +648,8 @@ struct ElementMessage {
     id: String,
     /// Its reserved box on the slide, in points: x, y, width, height.
     rect: [f64; 4],
-    /// Whether the step shown hides it.
+    /// Whether the step shown hides it, or it stands on another page of
+    /// the step than the one shown.
     hidden: bool,
     /// Whether it has the focus.
     focused: bool,
@@ -690,6 +698,8 @@ struct ViewsMessage {
     r#type: &'static str,
     slide: usize,
     step: u32,
+    /// The page of the step shown, from 0.
+    part: usize,
     seq: u64,
     /// Whether the step shows a painted page, which follows as a binary
     /// message unless the window has it.
@@ -716,8 +726,7 @@ fn views_message(
     // The live regions, with how tall each clipped rendering shown was.
     regions: Option<(&Regions, &[(RegionId, f64)])>,
     session: &Session,
-    slide: usize,
-    step: u32,
+    Position { slide, step, part }: Position,
     seq: u64,
     painted: Option<u64>,
 ) -> ViewsMessage {
@@ -725,7 +734,12 @@ fn views_message(
     let elements = dynamics
         .on_slide(slide)
         .map(|d| {
-            let rect = d.placement.rect;
+            let on = d.placement.on_page(step, part);
+            let rect = on.unwrap_or_else(|| {
+                d.placement
+                    .on_step(step)
+                    .map_or(d.placement.rect, |(_, rect)| rect)
+            });
             ElementMessage {
                 id: d.id.0.to_string(),
                 rect: [
@@ -734,7 +748,7 @@ fn views_message(
                     rect.size.width.to_pt(),
                     rect.size.height.to_pt(),
                 ],
-                hidden: d.placement.is_hidden_on(step),
+                hidden: on.is_none(),
                 focused: session.focus() == Some(d.id),
                 states: runtime
                     .view(d.id)
@@ -749,7 +763,10 @@ fn views_message(
     let regions = regions
         .into_iter()
         .flat_map(|(regions, clipped)| regions.on_slide(slide).map(move |r| (r, clipped)))
-        .filter_map(|(r, clipped)| Some((r, clipped, r.rect_on(step)?)))
+        .filter_map(|(r, clipped)| {
+            let (_, rect) = r.rects_on(step).find(|(on, _)| *on == part)?;
+            Some((r, clipped, rect))
+        })
         .map(|(r, clipped, rect)| RegionMessage {
             overflow: clipped
                 .iter()
@@ -812,6 +829,7 @@ fn views_message(
         r#type: "views",
         slide,
         step,
+        part,
         seq,
         page: painted.is_some(),
         painted: painted.unwrap_or(0),

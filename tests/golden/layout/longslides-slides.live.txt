@@ -1,0 +1,135 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 8 page(s)
+page 1 960.00 × 540.00, 2 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.99..100.49
+    box (0.00, 0.00) 864.00 × 107.45 main.fol:1:2 baselines 33.99..100.49
+      box (0.00, 0.00) 864.00 × 107.45 main.fol:6:2 baselines 33.99..100.49
+        box (0.00, 0.00) 864.00 × 107.45 main.fol:7:3 baselines 33.99..100.49
+          box (0.00, 0.00) 864.00 × 50.64 main.fol:7:3 baselines 33.99..33.99 keep penalty 10000
+            text (0.00, 33.99) NewCM10-Bold 30.00 w 187.08 11 glyph(s) "Measuring g"
+          box (0.00, 65.64) 864.00 × 41.81 main.fol:9:3 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 673.51 66 glyph(s) "A ball falls, and a camera takes its picture sixty times a second."
+page 2 960.00 × 540.00, 8 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.99..426.94
+    box (0.00, 0.00) 864.00 × 433.90 main.fol:1:2 baselines 33.99..426.94
+      box (0.00, 0.00) 864.00 × 433.90 main.fol:15:2 baselines 33.99..426.94
+        box (0.00, 0.00) 864.00 × 433.90 main.fol:16:3 baselines 33.99..426.94
+          box (0.00, 0.00) 864.00 × 50.64 main.fol:16:3 baselines 33.99..33.99 keep penalty 10000
+            text (0.00, 33.99) NewCM10-Bold 30.00 w 246.24 16 glyph(s) "Before you start"
+          box (0.00, 65.64) 864.00 × 368.26 main.fol:18:3 baselines 34.85..361.30
+            box (36.00, 0.00) 828.00 × 49.61 main.fol:18:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 49.61 main.fol:18:5 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 464.26 42 glyph(s) "Clamp the camera so that it does not move."
+            box (36.00, 54.41) 828.00 × 49.61 main.fol:19:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 49.61 main.fol:19:6 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 445.82 44 glyph(s) "Put the metre rule in the plane of the fall."
+            box (36.00, 108.82) 828.00 × 49.61 main.fol:20:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 49.61 main.fol:20:5 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 497.40 50 glyph(s) "Drop the ball beside the rule, not in front of it."
+            box (36.00, 163.22) 828.00 × 49.61 main.fol:21:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 49.61 main.fol:21:5 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 412.99 40 glyph(s) "Take the first picture before you let go."
+            box (36.00, 217.63) 828.00 × 49.61 main.fol:22:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 49.61 main.fol:22:5 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 476.47 45 glyph(s) "Read each position at the bottom of the ball."
+            box (36.00, 272.04) 828.00 × 49.61 main.fol:23:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 49.61 main.fol:23:5 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 481.70 45 glyph(s) "Write each reading down with its uncertainty."
+            box (36.00, 326.45) 828.00 × 41.81 main.fol:24:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 41.81 main.fol:24:5 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 271.10 26 glyph(s) "Repeat the fall five times."
+page 3 960.00 × 540.00, 2 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 27.05..81.46
+    box (0.00, 0.00) 864.00 × 88.42 main.fol:1:2 baselines 27.05..81.46
+      box (0.00, 0.00) 864.00 × 88.42 main.fol:15:2 baselines 27.05..81.46
+        box (0.00, 0.00) 864.00 × 88.42 main.fol:16:3 baselines 27.05..81.46
+          box (0.00, 0.00) 864.00 × 88.42 main.fol:18:3 baselines 27.05..81.46
+            box (36.00, 0.00) 828.00 × 41.81 main.fol:25:3 baselines 27.05..27.05
+              box (36.00, 0.00) 792.00 × 41.81 main.fol:25:5 baselines 27.05..27.05
+                text (-36.00, 27.05) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 27.05) NewCM10-Regular 24.00 w 380.64 36 glyph(s) "Look for a reading that does not fit."
+            box (36.00, 46.61) 828.00 × 41.81 main.fol:26:3 baselines 34.85..34.85
+              box (36.00, 0.00) 792.00 × 41.81 main.fol:26:5 baselines 34.85..34.85
+                text (-36.00, 34.85) NewCM10-Regular 24.00 w 30.67 2 glyph(s) "•\u{a0}"
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 472.54 45 glyph(s) "Keep the pictures until the report is marked."
+page 4 960.00 × 540.00, 8 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.99..438.29
+    box (0.00, 0.00) 864.00 × 443.09 main.fol:1:2 baselines 33.99..438.29
+      box (0.00, 0.00) 864.00 × 443.09 main.fol:33:2 baselines 33.99..438.29
+        box (0.00, 0.00) 864.00 × 443.09 main.fol:34:3 baselines 33.99..438.29
+          box (0.00, 0.00) 864.00 × 50.64 main.fol:34:3 baselines 33.99..33.99 keep penalty 10000
+            text (0.00, 33.99) NewCM10-Bold 30.00 w 334.38 20 glyph(s) "What the camera sees"
+          box (0.00, 65.64) 864.00 × 99.22 main.fol:36:3 baselines 34.85..84.46
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 864.00 85 glyph(s) "The ball starts from rest, so the distance it has fallen grows with the square of the"
+            text (0.00, 84.46) NewCM10-Regular 24.00 w 53.33 5 glyph(s) "time."
+          box (0.00, 176.86) 864.00 × 49.61 main.fol:38:3 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 790.34 75 glyph(s) "Between two pictures the time is always the same, one sixtieth of a second."
+          box (0.00, 238.46) 864.00 × 99.22 main.fol:40:3 baselines 34.85..84.46
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 864.00 82 glyph(s) "So the gaps between the pictures of the ball grow evenly, each longer than the one"
+            text (0.00, 84.46) NewCM10-Regular 24.00 w 278.86 26 glyph(s) "before by the same length."
+          box (0.00, 349.68) 864.00 × 49.61 main.fol:42:3 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 364.18 35 glyph(s) "That length gives the acceleration."
+          box (0.00, 411.29) 864.00 × 31.80 main.fol:44:4 baselines 27.00..27.00
+page 5 960.00 × 540.00, 4 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 27.05..201.86
+    box (0.00, 0.00) 864.00 × 208.82 main.fol:1:2 baselines 27.05..201.86
+      box (0.00, 0.00) 864.00 × 208.82 main.fol:33:2 baselines 27.05..201.86
+        box (0.00, 0.00) 864.00 × 208.82 main.fol:34:3 baselines 27.05..201.86
+          box (0.00, 0.00) 864.00 × 41.81 main.fol:44:4 baselines 27.05..27.05
+            box (0.00, 0.00) 864.00 × 41.81 main.fol:44:27 baselines 27.05..27.05
+              text (0.00, 27.05) NewCM10-Regular 24.00 w 69.31 6 glyph(s) "Time: "
+              box (69.31, 11.06) 57.45 × 16.51 main.fol:44:4
+                text (0.00, 15.98) NewCMMath-Regular 24.00 w 24.00 2 glyph(s) "30"
+                text (28.00, 15.98) NewCMMath-Regular 24.00 w 29.45 2 glyph(s) "ms"
+          box (0.00, 53.81) 864.00 × 101.21 main.fol:46:4 baselines 27.00..86.45
+            box (0.00, 0.00) 864.00 × 101.21 main.fol:46:4 baselines 27.00..86.45
+              box (0.00, 51.60) 864.00 × 49.61 main.fol:46:66 baselines 34.85..34.85
+                text (0.00, 34.85) NewCM10-Regular 24.00 w 134.50 13 glyph(s) "Gaps so far: "
+                text (134.50, 34.85) NewCM10-Regular 24.00 w 12.00 1 glyph(s) "3"
+          box (0.00, 167.02) 864.00 × 41.81 main.fol:48:4 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 375.60 35 glyph(s) "The gaps are even only without air."
+page 6 960.00 × 540.00, 8 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.99..446.14
+    box (0.00, 0.00) 864.00 × 453.10 main.fol:1:2 baselines 33.99..446.14
+      box (0.00, 0.00) 864.00 × 453.10 main.fol:53:2 baselines 33.99..446.14
+        box (0.00, 0.00) 864.00 × 453.10 main.fol:54:3 baselines 33.99..446.14
+          box (0.00, 0.00) 864.00 × 50.64 main.fol:54:3 baselines 33.99..33.99 keep penalty 10000
+            text (0.00, 33.99) NewCM10-Bold 30.00 w 116.91 8 glyph(s) "The fall"
+          box (0.00, 65.64) 864.00 × 49.61 main.fol:56:3 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 824.90 80 glyph(s) "At first the ball hardly moves, and its pictures lie almost on top of each other."
+          box (0.00, 127.25) 864.00 × 49.61 main.fol:58:3 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 654.91 61 glyph(s) "Later it covers more than its own width between two pictures."
+          box (0.00, 188.86) 864.00 × 99.22 main.fol:60:3 baselines 34.85..84.46
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 864.00 83 glyph(s) "The camera’s shutter is open for a thousandth of a second, so even the last picture"
+            text (0.00, 84.46) NewCM10-Regular 24.00 w 253.75 24 glyph(s) "is sharp enough to read."
+          box (0.00, 300.07) 864.00 × 99.22 main.fol:62:3 baselines 34.85..84.46
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 864.00 80 glyph(s) "The room is dark but for one lamp, which stands beside the camera and lights the"
+            text (0.00, 84.46) NewCM10-Regular 24.00 w 202.18 20 glyph(s) "ball from the front."
+          box (0.00, 411.29) 864.00 × 41.81 main.fol:64:3 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 410.23 38 glyph(s) "Watch one fall, slowed down ten times."
+page 7 960.00 × 540.00, 1 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 58.99..58.99
+    box (0.00, 0.00) 864.00 × 63.79 main.fol:1:2 baselines 58.99..58.99
+      box (0.00, 0.00) 864.00 × 63.79 main.fol:53:2 baselines 58.99..58.99
+        box (0.00, 0.00) 864.00 × 63.79 main.fol:54:3 baselines 58.99..58.99
+          box (0.00, 0.00) 864.00 × 63.79 main.fol:66:4 baselines 58.99..58.99
+            box (0.00, 0.00) 864.00 × 63.79 main.fol:67:6 baselines 58.99..58.99
+              box (0.00, 0.00) 17.61 × 58.99 main.fol:67:6
+                shape (0.00, 58.99) M(0.30, -2.00) L(0.30, -58.69) stroke #000000ff 0.60 Butt Miter main.fol:68:8
+                shape (0.00, 58.99) M(17.31, -3.13) C(17.31, -1.57)(16.04, -0.30)(14.47, -0.30) C(12.91, -0.30)(11.64, -1.57)(11.64, -3.13) C(11.64, -4.70)(12.91, -5.97)(14.47, -5.97) C(16.04, -5.97)(17.31, -4.70)(17.31, -3.13) Z stroke #000000ff 0.60 Butt Miter main.fol:69:8
+page 8 960.00 × 540.00, 2 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 33.99..100.49
+    box (0.00, 0.00) 864.00 × 107.45 main.fol:1:2 baselines 33.99..100.49
+      box (0.00, 0.00) 864.00 × 107.45 main.fol:74:2 baselines 33.99..100.49
+        box (0.00, 0.00) 864.00 × 107.45 main.fol:75:3 baselines 33.99..100.49
+          box (0.00, 0.00) 864.00 × 50.64 main.fol:75:3 baselines 33.99..33.99 keep penalty 10000
+            text (0.00, 33.99) NewCM10-Bold 30.00 w 174.96 11 glyph(s) "Next lesson"
+          box (0.00, 65.64) 864.00 × 41.81 main.fol:77:3 baselines 34.85..34.85
+            text (0.00, 34.85) NewCM10-Regular 24.00 w 258.70 24 glyph(s) "Bring your five readings."

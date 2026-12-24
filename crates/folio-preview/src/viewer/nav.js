@@ -3,7 +3,7 @@
 // drawing the slides around the current one off screen. It is loaded
 // after `render.js` and before the view's own script, which declares the
 // deck's state that these functions read: `steps`, how many steps each
-// slide has; `slides`, the slides received by index; and `at`, the place
+// slide has; `slides`, the slides received by index; `at`, the place
 // shown; and `onScreen(list)`, whether the view shows a list now.
 "use strict";
 
@@ -22,19 +22,73 @@ function stepsOf(slide) {
   return Math.max(1, steps[slide] || 1);
 }
 
-// The next step: the slide's next, or the first of the next slide; the
+// A place is a slide, a step of it and `part`, the page of the step, from
+// 0: a slide longer than its page is shown page by page (SPEC §11.4,
+// D-2044-1), at the places its `slide` message lists. This part, past
+// every page, names a step's last place on a slide not yet received.
+const LAST_PART = 0xffffffff;
+
+function samePlace(a, b) {
+  return a.slide === b.slide && a.step === b.step && a.part === b.part;
+}
+
+// The places of a slide received, each [step, part], or null.
+function placesOf(slide) {
+  const received = slides.get(slide);
+  return received && received.places && received.places.length ? received.places : null;
+}
+
+// The place of the deck that `place` gives: where its slide does not stop
+// at that page on that step, the step's last place before it, or else its
+// first, as `LiveSlide::settled` does. The page is kept as asked for while
+// the slide has not arrived.
+function settled(place) {
+  const slide = Math.max(0, Math.min(steps.length - 1, place.slide));
+  const step = Math.max(1, Math.min(stepsOf(slide), place.step));
+  const part = place.part || 0;
+  const places = placesOf(slide);
+  if (!places) return { slide, step, part };
+  const on = places.filter((p) => p[0] === step);
+  const before = on.filter((p) => p[1] <= part);
+  const exact = on.find((p) => p[1] === part);
+  const found = exact || before[before.length - 1] || on[0];
+  return { slide, step, part: found ? found[1] : 0 };
+}
+
+// The place `by` places after `place` on its slide, or null past its ends.
+function beside(place, by) {
+  const places = placesOf(place.slide);
+  if (!places) {
+    const step = place.step + by;
+    return step >= 1 && step <= stepsOf(place.slide)
+      ? { slide: place.slide, step, part: by < 0 ? LAST_PART : 0 }
+      : null;
+  }
+  const at = settled(place);
+  const found = places[places.findIndex((p) => p[0] === at.step && p[1] === at.part) + by];
+  return found ? { slide: place.slide, step: found[0], part: found[1] } : null;
+}
+
+// The next place: the slide's next, or the first of the next slide; the
 // place itself at the deck's end.
 function forward(place) {
-  if (place.step < stepsOf(place.slide)) return { slide: place.slide, step: place.step + 1 };
-  if (place.slide + 1 < steps.length) return { slide: place.slide + 1, step: 1 };
+  const next = beside(place, 1);
+  if (next) return next;
+  if (place.slide + 1 < steps.length) return settled({ slide: place.slide + 1, step: 1, part: 0 });
   return place;
 }
 
-// The step before: the slide's, or the last of the slide before.
+// The place before: the slide's, or the last of the slide before.
 function back(place) {
-  if (place.step > 1) return { slide: place.slide, step: place.step - 1 };
-  if (place.slide > 0) return { slide: place.slide - 1, step: stepsOf(place.slide - 1) };
+  const before = beside(place, -1);
+  if (before) return before;
+  if (place.slide > 0) return lastOf(place.slide - 1);
   return place;
+}
+
+// The last place of a slide.
+function lastOf(slide) {
+  return settled({ slide, step: stepsOf(slide), part: LAST_PART });
 }
 
 // The place a navigation key moves to from `place`, or null for a key
@@ -46,11 +100,8 @@ function keyMove(key, place) {
   if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"].includes(key)) {
     return back(place);
   }
-  if (key === "Home") return { slide: 0, step: 1 };
-  if (key === "End") {
-    const last = steps.length - 1;
-    return { slide: last, step: stepsOf(last) };
-  }
+  if (key === "Home") return settled({ slide: 0, step: 1, part: 0 });
+  if (key === "End") return lastOf(steps.length - 1);
   return null;
 }
 
@@ -62,17 +113,27 @@ function movesPlace(message) {
   return message.type === "go" || message.type === "blank";
 }
 
-// The list a place shows: the first page of its step's layout.
+// The pages of a step's layout, as lists, or null where the slide has not
+// arrived.
+function pagesAt(place) {
+  const slide = slides.get(place.slide);
+  if (!slide) return null;
+  return slide.lists[slide.steps[Math.min(place.step, slide.steps.length) - 1]] || null;
+}
+
+// The list of a place as the server laid it out.
+function layoutAt(place) {
+  const lists = pagesAt(place);
+  return (lists && lists[settled(place).part]) || null;
+}
+
+// The list a place shows.
 function listAt(place) {
   // A step whose dynamic elements' views change it (`runtime.js` in the
   // audience view, `presenter.js` for its current step).
   const painted = typeof runtimeListAt === "function" ? runtimeListAt(place) : null;
   if (painted) return painted;
-  const slide = slides.get(place.slide);
-  if (!slide) return null;
-  const layout = slide.steps[Math.min(place.step, slide.steps.length) - 1];
-  const lists = slide.lists[layout];
-  return lists && lists[0] ? lists[0] : null;
+  return layoutAt(place);
 }
 
 // A page of a slide's layout: the slide, layout and page as four bytes

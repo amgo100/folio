@@ -125,7 +125,7 @@ fn a_deck_job_makes_a_deck_that_edits_release() {
         .expect("a deck");
     assert!(!deck.is_stale());
     assert!(deck.step(0, 1).is_ok());
-    assert!(deck.thumbnail(0, 1, 64).is_ok());
+    assert!(deck.thumbnail(0, 1, 0, 64).is_ok());
     let main = host
         .world()
         .source("main.fol")
@@ -172,7 +172,7 @@ fn an_abort_after_a_deck_is_made_changes_nothing() {
     let last = deck.slide_count() - 1;
     assert!(!deck.is_laid_out(last));
     assert!(deck.step(last, 1).is_ok());
-    assert!(deck.thumbnail(0, 1, 64).is_ok());
+    assert!(deck.thumbnail(0, 1, 0, 64).is_ok());
 }
 
 #[test]
