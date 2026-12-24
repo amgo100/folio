@@ -887,18 +887,18 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 }
                 let grouped = cx.grouped.replace(Vec::new());
                 // A template's own title placeholder keeps its indents.
-                cx.title_insets = (part.is_none() && template.is_none()).then(Vec::new);
+                cx.title_insets = (part.is_none() && template.is_none()).then(HashMap::new);
                 cx.block(block, &title_base, &fonts, 0, &mut body, &mut free, false);
                 title_owners = std::mem::replace(&mut cx.grouped, grouped).unwrap_or_default();
                 cx.title_font = None;
                 // Its text stands inside the padding around it, as in layout
                 // (#2014).
                 let insets = cx.title_insets.take().unwrap_or_default();
-                if insets.len() == body.paragraphs.len() {
-                    let x = |v: i64| (v as f64 * scale.0).round() as i64;
-                    let past = |inset: i64| if inset > TEXT_SLACK { inset } else { 0 };
-                    for (paragraph, (left, right)) in body.paragraphs.iter_mut().zip(insets) {
-                        paragraph.inset = (past(x(left)), past(x(right)));
+                let x = |v: i64| (v as f64 * scale.0).round() as i64;
+                let past = |inset: i64| if inset > TEXT_SLACK { inset } else { 0 };
+                for (paragraph, owner) in body.paragraphs.iter_mut().zip(&title_owners) {
+                    if let Some((left, right)) = insets.get(owner) {
+                        paragraph.inset = (past(x(*left)), past(x(*right)));
                     }
                 }
                 // A template's part takes the font, size and colour of the
@@ -2100,7 +2100,12 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let above = title_spaces(&deck_slides, &extents, &line_sets, &sizes, |owner| {
             let block = cx.blocks.get(&owner)?;
             let leading = leading_of(props, block).unwrap_or(0);
-            Some((Inside::of(props, block, false, 0), leading))
+            let size = match block.style.value(props, props.builtin("font-size")) {
+                Some(Value::Length(l)) => emu(*l),
+                _ => 0,
+            };
+            let pitch = (1.2 * size as f64).round() as i64 + leading;
+            Some((Inside::of(props, block, false, pitch), leading))
         });
         for (made, spaces) in deck_slides.iter_mut().zip(above) {
             let paragraphs = made.out.title.iter_mut().flat_map(|t| &mut t.paragraphs);
@@ -2203,7 +2208,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             });
         let title_line = titled.title_owners.first().copied();
         let title_line = title_line.or(titled.title).filter(|_| title_starts);
-        let title_owners = titled.title_owners.clone();
+        let title_owners = made.iter().flat_map(|made| &made.title_owners);
+        let title_owners: Vec<Location> = title_owners.copied().collect();
         let (first_frame, title_frame, fitting, span, text) = (
             first.body_frame,
             titled.title_frame,
@@ -2487,7 +2493,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         // Its lines, the first on layout's baseline.
         let set_title = title_line.and_then(|title| {
             let (page, top, foot) = measured.title_lines(title, title_size)?;
-            // Down to the foot of its last paragraph.
+            // Down to the foot of its last paragraph on any step.
             let feet = title_owners
                 .iter()
                 .filter_map(|owner| measured.title_lines(*owner, title_size))
@@ -7591,8 +7597,9 @@ struct Cx<'a> {
     /// template's master sets one Folio does not know.
     title_font: Option<Option<String>>,
     /// While an element is written as the slide's title, how far in from the
-    /// sides of its box each paragraph so far stands, in EMU of layout's page.
-    title_insets: Option<Vec<(i64, i64)>>,
+    /// sides of its box the text of each block in it stands, in EMU of layout's
+    /// page.
+    title_insets: Option<HashMap<Location, (i64, i64)>>,
     /// Whether the deck is made on a template, whose fonts Folio does not
     /// know.
     on_template: bool,
@@ -11489,7 +11496,10 @@ impl<'a> Cx<'a> {
             grouped.push(owner);
             if self.title_insets.is_some() {
                 let inset = self.block_insets();
-                self.title_insets.iter_mut().for_each(|i| i.push(inset));
+                let mut insets = self.title_insets.iter_mut();
+                insets.for_each(|insets| {
+                    insets.entry(owner).or_insert(inset);
+                });
             }
         }
     }
@@ -11526,9 +11536,12 @@ impl<'a> Cx<'a> {
     /// How far in from the sides of the outermost block being written the text
     /// of the innermost stands, in EMU, by the padding and borders of the
     /// blocks between: at its start, but for the indents of a list, which its
-    /// items have of their own.
+    /// items have of their own. A block aligned in the body's box leaves the
+    /// blocks around it (D-1646-1).
     fn block_insets(&self) -> (i64, i64) {
-        let blocks = self.enclosing_blocks.iter().copied();
+        let body = |b: &&TextBlock| folio_core::layout::in_body(b, self.props);
+        let from = self.enclosing_blocks.iter().rposition(body).unwrap_or(0);
+        let blocks = self.enclosing_blocks[from..].iter().copied();
         let list = crate::docx::hanging_start(self.props, blocks.clone());
         let (mut start, mut end) = (Abs::zero(), 0);
         for block in blocks.filter(|b| b.run_in.is_none()) {

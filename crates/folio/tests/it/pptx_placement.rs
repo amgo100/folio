@@ -2741,10 +2741,16 @@ fn block_title(styles: &str, banner: &str) -> World {
 #[test]
 fn the_paragraphs_of_a_title_stand_as_far_apart_as_in_layout() {
     let text = "#banner[\n    First\n\n    #inner[Second]\n\n    Third\n  ]";
-    // Of one size, with padding between, and of two sizes.
+    // Of one size, with padding between, of two sizes, and at the foot of a
+    // taller box.
     let styles = "banner paragraph { space-after: 9pt; }\ninner { padding: 5pt 0pt 7pt 0pt; }\n";
     let large = "inner { font-size: 14pt; }\n";
-    for (more, sizes) in [("", [20.0; 3]), (large, [20.0, 14.0, 20.0])] {
+    let tall = "inner { min-height: 40pt; align-content: end; }\n";
+    for (more, sizes) in [
+        ("", [20.0; 3]),
+        (large, [20.0, 14.0, 20.0]),
+        (tall, [20.0; 3]),
+    ] {
         let world = block_title(&format!("{styles}{more}"), text);
         let slide = slides(&world).remove(0);
         let title = shape(&slide, "First");
@@ -2800,6 +2806,14 @@ fn a_padded_title_stands_inside_its_padding() {
     assert_eq!(margins(&padded, "Second"), [Some(18.0), Some(30.0)]);
     let [from, to] = [&plain, &padded].map(|slide| frame(shape(slide, "First")));
     assert_eq!((from[0], from[2]), (to[0], to[2]));
+    // A grid in the title leaves it, and a block aligned in the body's box
+    // leaves the padding around it.
+    let text =
+        "#banner[\n    First\n\n    #grid[\n    #cell[One]\n    ]\n\n    #inner[Second]\n  ]";
+    let styles = "banner { padding-start: 10pt; }\ninner { align-box: body; }\n";
+    let around = slides(&block_title(styles, text)).remove(0);
+    assert_eq!(margins(&around, "First"), [Some(10.0), None]);
+    assert_eq!(margins(&around, "Second"), [Some(0.0), None]);
     // A heading's padding likewise.
     let heading = slides(&world(
         "heading { padding-start: 12pt; }\n",
