@@ -539,30 +539,24 @@ fn office_boxes_with_large_corners_keep_their_padding() {
     }
 }
 
-/// The letters of a box's text alone are in the font a deck embeds.
+/// The face that a box's text alone is set in is embedded in a deck.
 #[test]
-fn a_deck_embeds_the_letters_of_the_box() {
-    let font = |alt: &str| {
+fn a_deck_embeds_the_face_of_the_box() {
+    let faces = |image: &str| {
         let manifest = format!("{MANIFEST}\n[output]\nembed-fonts = true\n");
         let mut world = World::builder().build(&manifest, None).unwrap();
         let sheet = PAGE.replace("Source Serif 4", "STIX Two Text");
         world.set_source("main.fsty", &sheet).unwrap();
-        let image = format!("#image(\"a.png\", alt: \"{alt}\", width: 200pt)");
-        let main = format!("#slide[\nabc\n\n{image}\n]\n");
+        let main = format!("#slide[\n*abc*\n\n{image}\n]\n");
         world.set_source("main.fol", &main).unwrap();
         let compiled = folio::compile(&world, Target::Pptx, Some(&exam())).unwrap();
         let bytes = compiled.output.expect("a deck").to_vec();
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let mut size = 0;
-        for i in 0..archive.len() {
-            let file = archive.by_index(i).unwrap();
-            if file.name().unwrap().starts_with("ppt/fonts/") {
-                size += file.size();
-            }
-        }
-        size
+        let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let names = archive.file_names().map(|n| n.unwrap().into_owned());
+        names.filter(|n| n.starts_with("ppt/fonts/")).count()
     };
-    assert!(font("Quartz & Jug @ §") > font("cab"));
+    assert_eq!(faces(""), 1);
+    assert_eq!(faces("#image(\"a.png\", alt: \"cab\", width: 200pt)"), 2);
 }
 
 /// On a slide too full for its pictures the box is smaller, and still a text
