@@ -62,7 +62,13 @@ pub const MAX_BYTES: u64 = 1 << 30;
 /// environment variable `FOLIO_COMMIT`, as a host's build of `folio-node`
 /// does: an agent builds the command line from the same commit while no
 /// releases are published (SPEC §2.4).
-pub const COMMIT: Option<&str> = option_env!("FOLIO_COMMIT");
+///
+/// An empty variable names none: a PowerShell from 7.5 on sets one where it
+/// is given `""`, which older ones take away.
+pub const COMMIT: Option<&str> = match option_env!("FOLIO_COMMIT") {
+    Some(commit) if !commit.is_empty() => Some(commit),
+    _ => None,
+};
 
 /// A project in portable form: its files by project path, the
 /// [`MARKER`] among them.

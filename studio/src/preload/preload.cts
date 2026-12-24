@@ -18,6 +18,13 @@ ipcRenderer.on("studio:present-ports", (event, role: string) => {
   window.postMessage({ type: "studio:present-ports", role: String(role) }, window.location.origin, event.ports);
 });
 
+let flushed: ((core: boolean) => Promise<string[]>) | null = null;
+ipcRenderer.on("studio:flush", (_event, id: number, core: boolean) => {
+  // A page still starting holds nothing; one that fails to hand over what
+  // it holds answers null, which Studio asks about.
+  void Promise.resolve(flushed?.(core) ?? []).catch(() => null).then((unsaved) => ipcRenderer.send("studio:flushed", id, unsaved));
+});
+
 const listen = (channel: string) => (listener: Listener) => {
   ipcRenderer.on(channel, (_event, value: string) => listener(String(value)));
 };
@@ -29,6 +36,8 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   openProject: (): Promise<string | null> => ipcRenderer.invoke("studio:open-project"),
   /** The project templates (#160), each its name, what it makes and the components it declares. */
   templates: (): Promise<{ name: string; what: string; declares: string[] }[]> => ipcRenderer.invoke("studio:templates"),
+  /** Studio's version, commit and system, as a report of a problem names them (#2029). */
+  about: (): Promise<string> => ipcRenderer.invoke("studio:about"),
   /** The first-party components a new project can declare (D-1602-1), with what each offers. */
   components: (): Promise<{ name: string; version: string; elements: string[]; properties: string[]; constants: number }[]> =>
     ipcRenderer.invoke("studio:components"),
@@ -49,6 +58,14 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
     ipcRenderer.send("studio:present", variant, start ?? null),
   /** Ends the presentation, from one of its windows. */
   endPresentation: () => ipcRenderer.send("studio:present-end"),
+  /**
+   * The window is about to close or another project to open (#2033): the
+   * listener hands the core what the window still holds and resolves with
+   * the files it shows as unsaved. `core`: whether the core still runs.
+   */
+  onFlush: (listener: (core: boolean) => Promise<string[]>) => {
+    flushed = listener;
+  },
   /** Menu commands: zoom, save, undo and redo, and the Format menu's. */
   onCommand: listen("studio:command"),
   /** Problems outside the window: a file that could not be written, the core stopping. */

@@ -928,6 +928,18 @@ fn watch_stops_writing_when_the_pin_changes() {
     fs::remove_dir_all(dir.path().join("out")).unwrap();
 
     let manifest = fs::read_to_string(dir.path().join("folio.toml")).unwrap();
+    // A pre-release is a warning, and the outputs are written (D-2029-1).
+    fs::write(
+        dir.path().join("folio.toml"),
+        manifest.replace(folio::VERSION, "98.0.0-alpha.1"),
+    )
+    .unwrap();
+    fs::write(dir.path().join("main.fol"), "= Forces at work\n").unwrap();
+    wait_for("the project pins the pre-release 98.0.0-alpha.1");
+    wait_for("wrote");
+    assert!(pdf.is_file());
+    fs::remove_dir_all(dir.path().join("out")).unwrap();
+
     fs::write(
         dir.path().join("folio.toml"),
         manifest.replace(folio::VERSION, "99.0.0"),

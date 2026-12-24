@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { serve } from "@folio/client";
 
 import type { CoreMessage, MainMessage, SlideStep } from "../shared/messages.ts";
-import { type Addon, StudioCore, windowApi } from "./studio-core.ts";
+import { type Addon, AUTOSAVE_IDLE, StudioCore, windowApi } from "./studio-core.ts";
 import { Presentation } from "./present.ts";
 import { dictionaryFolder, loadDictionaries } from "./dictionaries.ts";
 
@@ -52,7 +52,9 @@ const addonPath = process.env.FOLIO_NODE_ADDON;
 if (!addonPath) throw new Error("the main process names the addon in FOLIO_NODE_ADDON");
 const addon = createRequire(import.meta.url)(addonPath) as Addon;
 loadDictionaries(addon, dictionaryFolder(addonPath));
-const core = new StudioCore(addon, send);
+const core = new StudioCore(addon, send,
+  // Off for tests of what is not saved yet.
+  process.env.FOLIO_STUDIO_AUTOSAVE === "off" ? null : AUTOSAVE_IDLE);
 let windows = 0;
 let presentation: { id: number; running: Presentation } | null = null;
 
@@ -90,8 +92,13 @@ parent.on("message", ({ data, ports }) => {
       core.done(data.id, data.error);
       break;
     case "wrote":
-      core.wrote(data.path, data.id);
+      core.wrote(data.path, data.id, data.error, data.changed);
       break;
+    case "save-all": {
+      const { id } = data;
+      void core.saveAll(data.over).then((unsaved) => send({ type: "saved-all", id, unsaved }));
+      break;
+    }
     case "template-files": {
       const { id } = data;
       try {
@@ -110,8 +117,12 @@ parent.on("message", ({ data, ports }) => {
     case "renderer": {
       const port = ports[0];
       if (!port) break;
-      const stop = serve(asMessagePort(port), windowApi(core, ++windows));
-      port.on("close", stop);
+      const window = ++windows;
+      const stop = serve(asMessagePort(port), windowApi(core, window));
+      port.on("close", () => {
+        stop();
+        core.left(window);
+      });
       break;
     }
     case "present-end":
@@ -133,7 +144,7 @@ parent.on("message", ({ data, ports }) => {
   }
 });
 
-const { api, compiler } = addon.version();
+const { api, compiler, commit = null } = addon.version();
 // Templates from API 0.2.31 (#160); an older addon offers none. Components
 // a new project can declare from API 0.2.48 (D-1602-1).
-send({ type: "ready", api, compiler, templates: addon.templates?.() ?? [], components: addon.components?.() ?? [] });
+send({ type: "ready", api, compiler, commit, templates: addon.templates?.() ?? [], components: addon.components?.() ?? [] });

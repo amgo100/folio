@@ -61,8 +61,18 @@ export type MainMessage =
   | { type: "present-end"; id: number }
   /** A step on disk the core asked for (`create`, `rename`) is done: its error, or null. */
   | { type: "done"; id: number; error: string | null }
-  /** Write `id` of a file is on disk, or failed: what `changed` says of the file from now on is no older. */
-  | { type: "wrote"; path: string; id: number }
+  /**
+   * Write `id` of a file is on disk, or failed with `error`: what `changed`
+   * says of the file from now on is no older. `changed`: it was not written
+   * because the file no longer held what the write was to replace (`over`).
+   */
+  | { type: "wrote"; path: string; id: number; error: string | null; changed: boolean }
+  /**
+   * The session is about to end (#2033): saves every buffer with unsaved
+   * changes, those named in `over` even where their file changed on disk, and
+   * answers with `saved-all` once each is on disk or could not be saved.
+   */
+  | { type: "save-all"; id: number; over: string[] }
   /**
    * The files of template `name` for a new project in the folder
    * `project`, declaring the first-party `components` too (D-1602-1):
@@ -70,16 +80,25 @@ export type MainMessage =
    */
   | { type: "template-files"; id: number; name: string; project: string; components: string[] };
 
+/** A file whose unsaved changes a save left unsaved: it changed on disk under them, or could not be written. */
+export interface Unsaved { path: string; reason: "changed" | "failed"; message: string }
+
 /** What the core process tells the main process. */
 export type CoreMessage =
   /** The core loaded the addon and waits for a project. */
-  | { type: "ready"; api: string; compiler: string; templates: Template[]; components?: DeclarableComponent[] }
+  | { type: "ready"; api: string; compiler: string; commit: string | null; templates: Template[]; components?: DeclarableComponent[] }
   /** The files `template-files` asked for, or why there are none. */
   | { type: "template-files"; id: number; files: { path: string; text: string }[] | null; error: string | null }
   /** A project opened, or failed to. */
   | { type: "opened"; name: string; error: string | null }
-  /** A file to write to the project's folder, which a save made: answered by `wrote` with the same id. */
-  | { type: "write"; path: string; bytes: Uint8Array; id: number }
+  /**
+   * A file to write to the project's folder, which a save made: answered by
+   * `wrote` with the same id. With `over`, what an autosave last knew the
+   * file to hold (null for no file), written only where it still does.
+   */
+  | { type: "write"; path: string; bytes: Uint8Array; id: number; over?: Uint8Array | null }
+  /** The answer to `save-all`: what is still not saved. */
+  | { type: "saved-all"; id: number; unsaved: Unsaved[] }
   /** A file to remove from the project's folder. */
   | { type: "remove"; path: string }
   /**
@@ -113,9 +132,10 @@ export interface ProjectInfo {
   epoch: number;
   /**
    * The compiler version the project pins and the addon's, which builds
-   * it; null before a project is open.
+   * it; null before a project is open. `movable` where the pin is an
+   * older pre-release, which can move to the addon's (D-2029-1).
    */
-  pin: { pinned: string; compiler: string; matches: boolean } | null;
+  pin: { pinned: string; compiler: string; matches: boolean; movable?: boolean } | null;
 }
 
 /** The editing event of a transaction, undo, redo or reload (`folio-node`'s `Editor`). */
@@ -134,7 +154,8 @@ export interface EditEvent {
  * What happened to a buffer that a window did not do itself: another
  * window's edit, a reload of a file changed on disk, a conflict (the file
  * changed on disk under unsaved edits, which the buffer keeps), a file
- * removed from disk under its buffer, or a save (any window's). Besides
+ * removed from disk under its buffer, a save (any window's or an
+ * autosave), or a save that did not reach the disk (`unsaved`). Besides
  * buffers, a change of the manifest or of which files the project has.
  */
 export interface BufferChange {
@@ -144,7 +165,7 @@ export interface BufferChange {
    * gone. `files`: files came or went (#1859), open in a buffer or not; its
    * path is empty, and the window that did it hears of it too.
    */
-  kind: "edit" | "reload" | "conflict" | "removed" | "saved" | "settings" | "files";
+  kind: "edit" | "reload" | "conflict" | "removed" | "saved" | "unsaved" | "settings" | "files";
   path: string;
   event: EditEvent | null;
 }

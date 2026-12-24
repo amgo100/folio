@@ -55,10 +55,12 @@ line from the commit the host's addon was built from.
 3. Check that `target/release/folio --version` prints the version
    `compiler` records in `.folio-export.json`.
 
-If the versions differ, `folio build` looks for the pinned version in the
-toolchain cache, finds none and stops with an error; `--compiler current`
-builds with the one you have, but the outputs may then differ from those
-the host makes.
+If the versions differ, the outputs may differ from those the host makes.
+`folio build` warns where the copy pins a pre-release (`0.1.0-alpha.1`);
+for any other pin it looks for that version in the toolchain cache, finds
+none and stops with an error, and `--compiler current` builds with the one
+you have. Two builds of one pre-release version differ only by commit,
+which `folio --version` names after it.
 
 A host that builds `folio-node` sets `FOLIO_COMMIT` the same way, so that
 `version().commit` and every copy it exports name the commit.

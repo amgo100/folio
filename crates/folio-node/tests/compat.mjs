@@ -84,7 +84,7 @@ if (root) {
       project.setFile(path, readFileSync(disk));
     }
   }
-  assert.deepEqual(project.pin(), { pinned: other, compiler, matches: false });
+  assert.deepEqual(project.pin(), { pinned: other, compiler, matches: false, movable: false });
   const [build] = project.builds();
   const built = project.compile(build.target, build.variant, build.version);
   assert.equal(built.hasErrors, false, built.diagnostics);

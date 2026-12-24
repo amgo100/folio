@@ -16,7 +16,7 @@ fn host(text: &str) -> Host {
         folio_node::spelling::load_dictionary(name, &aff, &dic).expect("a dictionary");
     }
     let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.1.0-alpha.1\"\n\
          lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n",
         None,
     )

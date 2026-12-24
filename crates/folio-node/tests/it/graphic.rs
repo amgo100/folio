@@ -10,7 +10,7 @@ use folio_node::host::Host;
 use serde_json::{Value, json};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n";
+                        compiler = \"0.1.0-alpha.1\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n";
 
 const FBD: &str = "#draw(unit: 1cm)[\n\
                    \x20 #shape(rect((0, 0), (3, 1.5)), class: \"block\")\n\

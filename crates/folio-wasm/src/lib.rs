@@ -106,7 +106,7 @@ impl Project {
     }
 
     /// The project's compiler pin against the module's compiler:
-    /// `{ pinned, compiler, matches }`.
+    /// `{ pinned, compiler, matches, movable }`.
     pub fn pin(&self) -> Result<JsValue, JsError> {
         json(&folio_node::version::pin(self.host.world()))
     }
