@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  addonCore, applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
+  addonCore, applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, REFUSALS, utf16At,
 } from "../src/index.ts";
 import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
 
@@ -453,10 +453,98 @@ test("inline markup is skipped by deleting and left out of copied text", () => {
   assert.equal(map.shown("main.fol", text, 0, text.length), "A bold claim.\nNext");
 });
 
+test("text typed where an undo left the caret in no text goes in where the caret is drawn (#2042)", async () => {
+  const { core, session, text } = await opened("abc\n\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  // Bytes 4 to 5, between the lines, stand for a formula's: no stop of the
+  // pages is there and the core takes no text.
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    if (ops[0].op === "insertText" && ops[0].at === 4) throw new Error("byte 4 is not in the text of markup");
+    return transact(path, label, ops, group);
+  };
+  await session.select("main.fol", 4, 4);
+  assert.equal(await session.insertText("x"), true);
+  assert.equal(await session.insertText("y"), true);
+  assert.equal(text(), "abc\n\n\nxyde\n");
+  assert.deepEqual(said, []);
+  await session.undo();
+  assert.equal(text(), "abc\n\n\nde\n");
+});
+
+test("an edit that is not made is told, once", async () => {
+  const { core, session, text } = await opened("abc\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  await session.undo();
+  assert.deepEqual(said.splice(0), [REFUSALS.undo]);
+  // At the file's start there is nothing to delete, which is no refusal.
+  await session.move("documentStart");
+  await session.deleteBackward();
+  assert.deepEqual(said.splice(0), []);
+  // Across blocks nothing is deleted.
+  await session.move("documentEnd");
+  await session.move("lineStart");
+  assert.equal(await session.deleteBackward(), false);
+  assert.deepEqual(said.splice(0), [REFUSALS.delete]);
+  // Text the core refuses where the caret is drawn is told, as no failure.
+  core.refuse = true;
+  assert.equal(await session.insertText("x"), false);
+  assert.deepEqual(said.splice(0), [REFUSALS.type]);
+  assert.equal(failures.splice(0).length, 0);
+  assert.equal(text(), "abc\n\nde\n");
+  // An edit that failed is told as the failure it is, and as nothing else.
+  core.refuse = false;
+  const transact = core.transact.bind(core);
+  core.transact = async () => { throw new Error("the core is gone"); };
+  assert.equal(await session.insertText("x"), false);
+  core.transact = transact;
+  assert.deepEqual(said.splice(0), []);
+  assert.deepEqual(failures.splice(0).map((e) => e.message), ["the core is gone"]);
+});
+
+test("lines refused after the first are told as such, and a failure is not typed again elsewhere", async () => {
+  const { core, session, text } = await opened("abc\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    if (ops[0].op === "splitBlock") throw new Error("the edit would break the file's syntax");
+    return transact(path, label, ops, group);
+  };
+  await session.select("main.fol", 1, 1);
+  assert.equal(await session.insertText("x\ny"), false);
+  assert.equal(text(), "axbc\n\nde\n");
+  assert.deepEqual(said, [REFUSALS.part]);
+  let asked = 0;
+  core.transact = async () => { asked++; throw new Error("the core is gone"); };
+  await session.select("main.fol", 5, 5);
+  assert.equal(await session.insertText("z"), false);
+  assert.equal(asked, 1);
+  assert.equal(failures.splice(0).length, 1);
+});
+
+test("a selection that holds markup is neither typed over nor beside, and that is told", async () => {
+  const { session, text } = await opened("abc\n\nde\n");
+  const said = [];
+  session.onRefused = (why) => said.push(why);
+  await session.select("main.fol", 1, 6);
+  assert.equal(await session.typeOverSelection("x"), false);
+  assert.equal(text(), "abc\n\nde\n");
+  assert.equal(await session.typeOverSelection("y"), false, "the next letter is not typed beside it");
+  assert.equal(text(), "abc\n\nde\n");
+  assert.deepEqual(said.splice(0), [REFUSALS.replace, REFUSALS.replace]);
+  await session.select("main.fol", 1, 2);
+  assert.equal(await session.typeOverSelection("x"), true);
+  assert.equal(text(), "axc\n\nde\n");
+  assert.deepEqual(said, []);
+});
+
 test("text the core refuses where the caret is leaves the source as it was", async () => {
   const { core, session, text } = await opened("abcd\n");
   const errors = [];
-  session.onError = (e) => errors.push(e);
+  session.onRefused = (why) => errors.push(why);
   await session.move("right");
   await session.move("right", true);
   core.refuse = true;
@@ -469,7 +557,7 @@ test("text the core refuses where the caret is leaves the source as it was", asy
   await session.compositionCommit("你"); // The provisional "ni" goes.
   await session.settled();
   assert.equal(text(), "abcd\n");
-  assert.equal(errors.length, 2);
+  assert.deepEqual(errors, [REFUSALS.type, REFUSALS.type]);
 });
 
 test("copied text keeps the breaks between list items, and a selection spans what is between", () => {

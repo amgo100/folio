@@ -760,7 +760,8 @@ async function run(): Promise<void> {
     10_000), "Enter in the source field goes back to editing by structure");
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
-    check(await page<boolean>(window, "window.folioStudio.math?.open === false"), "Escape closes the formula");
+    check(await until("the formula closes", async () =>
+      page<boolean>(window, "window.folioStudio.math?.open === false"), 10_000), "Escape closes the formula");
     // Format > Formula puts a new formula at the page's caret.
     const text = (await state(window))!.text ?? "";
     const at = Buffer.byteLength(text.slice(0, text.lastIndexOf("here.")));

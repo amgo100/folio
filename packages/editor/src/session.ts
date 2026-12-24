@@ -90,6 +90,35 @@ export const LABELS = {
   splitCell: "Split cell",
 } as const;
 
+/** The core's refusals of text or a new block at a place that holds no text (`folio_edit`'s `EditError`). */
+const NOT_TEXT = /not in (?:the text of )?markup|would break the file's syntax/u;
+
+/** Whether the core failed with a refusal of text at a place (`NOT_TEXT`), not of itself. */
+function refusesText(error: unknown): boolean {
+  return NOT_TEXT.test(error instanceof Error ? error.message : String(error));
+}
+
+/** Text of several lines of which the core took the first and refused the rest. */
+class Partly extends Error {}
+
+/** What a session says of an edit it was asked for and did not make (`EditorSession.onRefused`). */
+export const REFUSALS = {
+  type: "Nothing was typed: text cannot go where the caret is.",
+  replace: "Nothing was typed: that text cannot be replaced here.",
+  paste: "Nothing was pasted: text cannot go where the caret is.",
+  split: "No new paragraph can start here.",
+  part: "Only the first lines went in: no new paragraph can start there.",
+  delete: "Nothing was deleted: only text within one block is deleted on the page. Use Edit Source for the rest.",
+  cut: "Nothing was cut: the selection holds more than text.",
+  emphasis: "That text cannot be emphasised here.",
+  block: "The caret's block cannot become that here.",
+  indent: "Only a list item after another can be indented.",
+  outdent: "Only a list item that is indented can be outdented.",
+  table: "This table cannot be changed here.",
+  undo: "There is nothing to undo.",
+  redo: "There is nothing to redo.",
+} as const;
+
 /** Whether a line of markup is a list or enum item's first line: its marker, then a space. */
 export function itemLine(line: string): boolean {
   return /^[ \t]*(?:[-+]|\d+\.)(?:[ \t]|$)/u.test(line);
@@ -181,6 +210,11 @@ export class EditorSession {
   private readonly listeners = new Set<(change: Change) => void>();
   /** Called with each failure of a call to the core; the session goes on. */
   onError: (error: unknown) => void = (error) => console.error(error);
+  /**
+   * Called with why an edit asked for was not made (`REFUSALS`), typed
+   * text among them, for a host to show: no edit is dropped without it.
+   */
+  onRefused: (why: string) => void = (why) => console.warn(why);
 
   readonly core: EditorCore;
 
@@ -217,6 +251,37 @@ export class EditorSession {
       this.onError(error);
     } catch {
       // A host's handler that throws does not stop the session.
+    }
+  }
+
+  /** Tells the host that an edit was not made. */
+  private refuse(why: keyof typeof REFUSALS): void {
+    try {
+      this.onRefused(REFUSALS[why]);
+    } catch (error) {
+      this.report(error);
+    }
+  }
+
+  /** Runs an edit (`run`), a refusal told to the host where it answers false; a failure goes to `onError` alone. */
+  private async told(why: keyof typeof REFUSALS, edit: () => Promise<boolean | keyof typeof REFUSALS>): Promise<boolean> {
+    const made = await this.run(edit);
+    if (made === false) this.refuse(why);
+    else if (typeof made === "string") this.refuse(made);
+    return made === true;
+  }
+
+  /**
+   * Whether `edit` wrote its text: false where the core takes none at that
+   * place, "part" where it took the first lines, any other failure thrown.
+   */
+  private async taken(edit: () => Promise<unknown>): Promise<boolean | "part"> {
+    try {
+      return await edit() !== false;
+    } catch (error) {
+      if (error instanceof Partly) return "part";
+      if (refusesText(error)) return false;
+      throw error;
     }
   }
 
@@ -722,13 +787,18 @@ export class EditorSession {
 
   /** Places the caret at the stop nearest a point of a page, in points; extends with `extend`. */
   click(page: number, x: number, y: number, extend = false): Promise<void> {
+    return this.pressed(page, x, y, extend)();
+  }
+
+  /** A click made now, on the pages shown now, whose caret is placed when the answer is called. */
+  pressed(page: number, x: number, y: number, extend = false): () => Promise<void> {
     // The point is on the pages shown now: it is hit there, and the stop's
     // offset moved through the edits made after, not hit on pages laid out
     // since, where the lines may have moved.
     let map = this.map;
     let since = this.mapSeq;
     const token = this.layoutToken;
-    return this.run(async () => {
+    return () => this.run(async () => {
       await this.endComposition();
       // The same pages, of which more caret maps may have come since.
       const same = () => since === this.mapSeq && token === this.layoutToken;
@@ -1040,10 +1110,31 @@ export class EditorSession {
   /**
    * Types text at the caret, in place of the selection: plain text,
    * escaped where markup would read it, a line break splitting the block.
-   * Letters typed one after another make one undo step per word.
+   * Letters typed one after another make one undo step per word. Resolves
+   * with whether it was made.
    */
-  insertText(text: string, label: string = LABELS.type): Promise<void> {
-    return this.run(() => this.typeText(text, label)).then(() => undefined);
+  insertText(text: string, label: string = LABELS.type): Promise<boolean> {
+    const why = label === LABELS.paste ? "paste" : label === LABELS.split ? "split" : "type";
+    return this.told(why, () => this.taken(() => this.typeText(text, label)));
+  }
+
+  /**
+   * Moves a caret that stands where the pages show no text to the stop it
+   * is drawn at: undo and redo leave it where they changed the source, in
+   * a formula or a call's fields, where no text can be typed. Whether it
+   * moved.
+   */
+  private async toDrawn(): Promise<boolean> {
+    await this.fresh();
+    const focus = this.focus;
+    const on = this.stale || this.range() ? null : this.stop();
+    const path = on === null ? null : this.map.path(on);
+    if (!focus || on === null || path === null) return false;
+    const offset = this.map.stops[on]!.offset;
+    if (path === focus.path && offset === focus.offset) return false;
+    this.focus = { path, offset };
+    this.anchor = { ...this.focus };
+    return true;
   }
 
   /**
@@ -1088,8 +1179,9 @@ export class EditorSession {
   }
 
   /** `insertText`, run in the queue. */
-  private async typeText(text: string, label: string): Promise<void> {
-    if (!this.focus || text === "") return;
+  private async typeText(text: string, label: string): Promise<boolean> {
+    if (text === "") return true;
+    if (!this.focus) return false;
     await this.endComposition();
     const space = /^\s/u.test(text);
     let group: number;
@@ -1103,11 +1195,13 @@ export class EditorSession {
     // first, then the selection is deleted: deleted first, a selection
     // that starts a line (an inserted call's placeholder text) would leave
     // the caret in the line's indentation, where the core takes no text.
+    let written = false;
     if (await this.typeOver(parts[0]!, group, label)) {
+      written = true;
       parts.shift();
       if (parts.length === 0) {
         this.typing = label === LABELS.type ? { group, lastSpace: /\s$/u.test(text) } : null;
-        return;
+        return true;
       }
       parts.unshift("");
     }
@@ -1115,13 +1209,31 @@ export class EditorSession {
     const range = this.range();
     const removed = range ? sliceBytes(this.texts.get(range.path) ?? "", range.start, range.end) : "";
     const deleted = await this.deleteSelection(group, label);
-    const at = this.focus.offset;
+    let at = this.focus.offset;
     if (deleted === "refused") this.anchor = { ...this.focus };
-    try {
+    const write = async () => {
       for (let i = 0; i < parts.length; i++) {
-        if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
+        if (i > 0) {
+          await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], group);
+          written = true;
+        }
         const part = parts[i]!;
-        if (part !== "") await this.transact(label, [{ op: "insertText", at: this.focus.offset, text: part }], group);
+        if (part === "") continue;
+        await this.transact(label, [{ op: "insertText", at: this.focus!.offset, text: part }], group);
+        written = true;
+      }
+    };
+    try {
+      const { path } = this.focus;
+      try {
+        await write();
+      } catch (error) {
+        // Refused where the caret is, though it is drawn elsewhere: the
+        // text goes in where the caret is seen.
+        const first = !written && this.focus.path === path && this.focus.offset === at;
+        if (!refusesText(error) || deleted === "deleted" || !first || !(await this.toDrawn())) throw error;
+        at = this.focus.offset;
+        await write();
       }
     } catch (error) {
       // The core refused the text where the caret is (not in markup): a
@@ -1134,9 +1246,27 @@ export class EditorSession {
         this.anchor = { path: this.focus.path, offset: at + byteLength(removed) };
       }
       this.typing = null;
-      throw error;
+      throw written && refusesText(error) ? new Partly(REFUSALS.part) : error;
     }
     this.typing = label === LABELS.type && parts.length === 1 ? { group, lastSpace: /\s$/u.test(text) } : null;
+    return true;
+  }
+
+  /**
+   * Types `text` over the selection as it stands once the calls before are
+   * made, or at the caret where there is none. A selection that holds
+   * markup is not replaced, nor typed beside: it stays, so that the rest of
+   * a word typed over it is refused too.
+   */
+  typeOverSelection(text: string): Promise<boolean> {
+    return this.told("type", async () => {
+      await this.endComposition();
+      if (this.range()) {
+        await this.fresh();
+        if (!this.selectionDeletable()) return "replace";
+      }
+      return await this.taken(() => this.typeText(text, LABELS.type));
+    });
   }
 
   /**
@@ -1148,7 +1278,7 @@ export class EditorSession {
    * the difference touches is not replaced. Answers whether it was made.
    */
   replaceAgainst(path: string, against: string, start: number, end: number, text: string): Promise<boolean> {
-    return this.run(async () => {
+    return this.told("replace", () => this.taken(async () => {
       await this.endComposition();
       const now = this.texts.get(path);
       if (now === undefined) return false;
@@ -1177,13 +1307,12 @@ export class EditorSession {
         }
       }
       if (text === "") return await this.deleteSelection(this.nextGroup()) === "deleted";
-      await this.typeText(text, LABELS.type);
-      return true;
-    }).then((made) => made ?? false);
+      return await this.typeText(text, LABELS.type);
+    }));
   }
 
   /** Splits the block at the caret, as Enter does. */
-  splitBlock(): Promise<void> {
+  splitBlock(): Promise<boolean> {
     return this.insertText("\n", LABELS.split);
   }
 
@@ -1193,7 +1322,7 @@ export class EditorSession {
    * the core writes `*..*` or `_.._`, takes them off, or splits them
    * around the selection. The selection stays on the same text. Resolves
    * with whether the core made it; where it refused (a selection across
-   * blocks, nothing to style), nothing changes and nothing is reported.
+   * blocks, nothing to style), nothing changes and `onRefused` is told.
    */
   toggleEmphasis(style: EmphasisStyle): Promise<boolean> {
     return this.structural(LABELS[style], (start, end) => [{ op: "toggleEmphasis", range: { start, end }, style }]);
@@ -1281,10 +1410,13 @@ export class EditorSession {
    * A transaction of the core's operations on text structure, made on the
    * selection (`start` to `end`, or the caret at both) as an undo step of
    * its own. The selection keeps its text: its start moves past what is
-   * written there, its end stays before it. A refusal is no error.
+   * written there, its end stays before it. A refusal is no error;
+   * `onRefused` is told.
    */
   private structural(label: string, ops: (start: number, end: number) => Op[]): Promise<boolean> {
-    return this.run(async () => {
+    const why = label === LABELS.strong || label === LABELS.emph ? "emphasis" : label === LABELS.block ? "block"
+      : label === LABELS.indent ? "indent" : label === LABELS.outdent ? "outdent" : "table";
+    return this.told(why, async () => {
       if (!this.focus) return false;
       await this.endComposition();
       this.typing = null;
@@ -1315,16 +1447,16 @@ export class EditorSession {
       }
       this.emit({ kind: "selection" });
       return true;
-    }).then((made) => made ?? false);
+    });
   }
 
   /** Deletes the selection, or the character before the caret (Backspace). */
-  deleteBackward(): Promise<void> {
+  deleteBackward(): Promise<boolean> {
     return this.deleteBy(false);
   }
 
   /** Deletes the selection, or the character after the caret (Delete). */
-  deleteForward(): Promise<void> {
+  deleteForward(): Promise<boolean> {
     return this.deleteBy(true);
   }
 
@@ -1332,13 +1464,16 @@ export class EditorSession {
    * Deletes from the caret to the neighbouring stop: only text the pages
    * show as written and the spaces between lines, never markup, and not
    * across blocks, which joining blocks (a later operation) will do.
+   * Resolves with false where it was refused, not at the file's ends,
+   * where there is nothing to delete.
    */
-  private deleteBy(forward: boolean): Promise<void> {
-    return this.run(async () => {
-      if (!this.focus) return;
+  private deleteBy(forward: boolean): Promise<boolean> {
+    return this.told("delete", async () => {
+      if (!this.focus) return true;
       await this.endComposition();
       this.typing = null;
-      if (await this.deleteSelection(this.nextGroup()) !== "none") return;
+      const deleted = await this.deleteSelection(this.nextGroup());
+      if (deleted !== "none") return deleted === "deleted";
       await this.fresh();
       const on = this.stop();
       if (on !== null) await this.neighbours(this.map.stops[on]!.page);
@@ -1350,14 +1485,14 @@ export class EditorSession {
         // The pages are not of this text (its layout failed): the grapheme
         // beside the caret, on its line of source.
         const other = forward ? graphemeAfter(text, offset) : graphemeBefore(text, offset);
-        if (other === null) return;
+        if (other === null) return true;
         const start = Math.min(offset, other);
         const end = Math.max(offset, other);
-        if (!this.deletable(path, start, end)) return;
+        if (!this.deletable(path, start, end)) return false;
         this.focus = { path, offset: start };
         this.anchor = { ...this.focus };
         await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
-        return;
+        return true;
       }
       // From the caret's own stop to the neighbouring stop at another
       // offset; from a caret at no stop (in markup), the grapheme beside it.
@@ -1375,7 +1510,7 @@ export class EditorSession {
       if (other === null || (forward ? other <= offset : other >= offset)) {
         other = forward ? graphemeAfter(text, offset) : graphemeBefore(text, offset);
       }
-      if (other === null) return;
+      if (other === null) return true;
       let start = Math.min(offset, other);
       let end = Math.max(offset, other);
       if (!map.shows(path, text, start, end)) {
@@ -1385,37 +1520,38 @@ export class EditorSession {
         const here = this.stop();
         const line = here === null ? null : map.stops[here]!.line;
         const beside = map.beside(path, offset, line, forward);
-        if (!beside) return;
+        if (!beside) return false;
         // Only past delimiters of inline markup, not a formula, a call
         // or an image, whose far side the user does not mean.
         const between = forward ? sliceBytes(text, offset, beside.start) : sliceBytes(text, beside.end, offset);
-        if (!/^[*_ \t]*$/u.test(between)) return;
+        if (!/^[*_ \t]*$/u.test(between)) return false;
         ({ start, end } = beside);
       }
       this.focus = { path, offset: start };
       this.anchor = { ...this.focus };
       await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
-    }).then(() => undefined);
+      return true;
+    });
   }
 
   /** Undoes the last step of the caret's file. */
-  undo(): Promise<void> {
+  undo(): Promise<boolean> {
     return this.history("undo");
   }
 
   /** Redoes the last undone step of the caret's file. */
-  redo(): Promise<void> {
+  redo(): Promise<boolean> {
     return this.history("redo");
   }
 
-  private history(which: "undo" | "redo"): Promise<void> {
-    return this.run(async () => {
+  private history(which: "undo" | "redo"): Promise<boolean> {
+    return this.told(which, async () => {
       this.sourceTyping = null;
       const path = this.focus?.path;
-      if (!path || this.composition) return;
+      if (!path || this.composition) return true;
       this.typing = null;
       const c = this.cancelled?.path === path ? this.cancelled : null;
-      if (which === "redo" && c && c.depth <= 1) return;
+      if (which === "redo" && c && c.depth <= 1) return false;
       const link = this.linked.find((l) => l.undone === (which === "redo")
         && l.revisions.get(path) === this.states.get(path)?.revision);
       const event = await (which === "undo" ? this.core.undo(path) : this.core.redo(path));
@@ -1432,7 +1568,8 @@ export class EditorSession {
         }
         link.undone = which === "undo";
       }
-    }).then(() => undefined);
+      return event.changes.length > 0;
+    });
   }
 
   /**
@@ -1446,7 +1583,7 @@ export class EditorSession {
       if (cut && selected !== "") {
         await this.endComposition();
         this.typing = null;
-        await this.deleteSelection(this.nextGroup(), LABELS.cut);
+        if (await this.deleteSelection(this.nextGroup(), LABELS.cut) === "refused") this.refuse("cut");
       }
       return selected;
     });
@@ -1458,17 +1595,17 @@ export class EditorSession {
    * for a cut whose text was put on the clipboard first.
    */
   cutIf(text: string): Promise<boolean> {
-    return this.run(async () => {
+    return this.told("cut", async () => {
       await this.fresh();
       if (text === "" || this.shownText() !== text) return false;
       await this.endComposition();
       this.typing = null;
       return await this.deleteSelection(this.nextGroup(), LABELS.cut) === "deleted";
-    }).then((done) => done ?? false);
+    });
   }
 
   /** Pastes plain text at the caret, as one undo step. */
-  paste(text: string): Promise<void> {
+  paste(text: string): Promise<boolean> {
     this.typing = null;
     return this.insertText(text, LABELS.paste);
   }
@@ -1516,8 +1653,8 @@ export class EditorSession {
   }
 
   /** Ends the composition with `text`: written as typed text, one undo step with the composition. */
-  compositionCommit(text: string): Promise<void> {
-    return this.run(() => this.commit(text)).then(() => undefined);
+  compositionCommit(text: string): Promise<boolean> {
+    return this.told("type", () => this.taken(() => this.commit(text)));
   }
 
   /** Commits a composition left open with its provisional text, before another edit. */
@@ -1556,7 +1693,12 @@ export class EditorSession {
           this.apply(await this.core.transact(comp.path, LABELS.type,
             [{ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" }], comp.group));
         }
-        throw error;
+        // The caret is drawn elsewhere, where text can go: typed there.
+        this.focus = { path: comp.path, offset: comp.start };
+        this.anchor = { ...this.focus };
+        if (text === "" || !refusesText(error) || !(await this.toDrawn())) throw error;
+        await this.typeText(text, LABELS.type);
+        return null;
       }
       this.apply(event);
       const last = event.changes[event.changes.length - 1];

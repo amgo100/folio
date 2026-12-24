@@ -3,8 +3,11 @@
 // open, keys go to the maths editor (arrows and Tab move through its slots,
 // `/`, `^`, `_` and `(` make structures, letters and digits are typed), a
 // click inside the formula places its caret, and Escape or a click outside
-// closes it. Keys with Ctrl or Cmd (save, undo) go on to the window. Its
-// caret is an overlay layer beside the drawing editor's and spelling's
+// closes it. Ctrl+S goes on to the window; undo and redo are made in turn
+// with the keys. Closed by Escape, the page's caret stands after the
+// formula, and what is typed goes on there: keys pressed while edits of the
+// formula are still being written wait for them (#2042). Its caret is an
+// overlay layer beside the drawing editor's and spelling's
 // marks. Every edit is made by the core as a transaction of this window and
 // taken into the session as an edit made elsewhere, so its text, pages,
 // undo and saving follow it. Format > Formula (Alt+=) puts a new formula at
@@ -51,6 +54,20 @@ export class MathEditing {
   /** Keys are given to the editor one after another. */
   private queue: Promise<unknown> = Promise.resolve();
   private waiting = 0;
+  /** How many of the tasks waiting write or read the formula: closing it waits for them, not for its speech. */
+  private writing = 0;
+  /** The formula is being closed: keys wait in the queue and go to the page after it. */
+  private leaving = false;
+  /** The page's caret has a place of its own since the formula began to close: an input method wrote there, or a press put it there. */
+  private placed = false;
+  /** How many keys, pasted texts and presses wait to go to the page. */
+  private held = 0;
+  /** The formula a press outside closed: keys pressed since, waiting for it, are the page's. */
+  private left: MathEditor | null = null;
+  /** Keys given back to the page, which this editor lets through. */
+  private readonly passed = new WeakSet<KeyboardEvent>();
+  /** The changes an undo or redo in the formula makes, while it is made. */
+  private stepping: EditEvent["changes"] | null = null;
   /** Counts edits made elsewhere: a key that waited across one is dropped, its offsets out of date. */
   private foreign = 0;
   /** The events of the maths editor's own edits, which it follows itself. */
@@ -88,6 +105,13 @@ export class MathEditing {
     on("dblclick", (e) => void this.openAt(e).catch(this.onError));
     on("pointerdown", (e) => this.down(e));
     on("keydown", (e) => this.key(e));
+    on("paste", (e) => {
+      if (!this.leaving) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (text !== "") this.hold(async () => { void this.session.paste(text); });
+    });
     this.stops.push(session.subscribe((change) => {
       const math = this.math;
       if (!math) return;
@@ -95,12 +119,17 @@ export class MathEditing {
         // An edit made elsewhere (the source pane, typing in another
         // window, undo): the formula is read again where it now stands.
         const event = change.event;
+        if (this.stepping) {
+          this.stepping.push(...event.changes);
+          return;
+        }
+        if (this.leaving && this.session.focus?.path === event.path) this.placed = true;
         this.foreign += 1;
-        this.run(() => this.follow(math, event));
+        void this.run(() => this.follow(math, event.changes));
       } else if (change.kind === "layout") {
         this.draw();
         // The formula's speech, from the pages laid out after an edit.
-        this.run(() => this.speak(math, false));
+        void this.run(() => this.speak(math, false), false);
       } else if (change.kind === "carets") {
         // The formula's page came into view: its caret has a place now.
         this.draw();
@@ -127,7 +156,7 @@ export class MathEditing {
     this.sourceBar.dispose();
   }
 
-  /** Closes the formula open, if any. */
+  /** Closes the formula open, if any, at once: keys still waiting write nothing. */
   close(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
@@ -144,10 +173,33 @@ export class MathEditing {
   }
 
   /**
+   * Closes the formula from a task of the queue, as a press outside it or
+   * an edit elsewhere took it away: the keys waiting, and those pressed
+   * until they are through, are the page's, in order.
+   */
+  private leftNow(math: MathEditor): void {
+    this.close();
+    this.left = math;
+    this.leaving = true;
+    this.status("");
+  }
+
+  /** Waits for a formula being closed or written, and for the page's text typed after it: whether there was one. */
+  private async through(): Promise<boolean> {
+    if (!this.leaving && this.writing === 0 && !this.sourceBar.busy) return false;
+    await this.drained();
+    await this.session.drained();
+    return true;
+  }
+
+  /**
    * Puts a new inline formula at the page's caret and opens it (Format >
    * Formula). Whether there was a caret to put it at.
    */
   async insertAtCaret(): Promise<boolean> {
+    // After what is typed in the formula being closed, and after it.
+    await this.through();
+    await this.session.drained();
     const focus = this.session.focus;
     if (!focus) return false;
     const anchor = this.session.anchor;
@@ -196,7 +248,7 @@ export class MathEditing {
       ? "Formula (LaTeX): edit its source below; Escape closes."
       : "Formula: type to edit; arrows and Tab move; / ^ _ ( make structures; F2 edits source; Escape closes.");
     if (f.tex) this.showSource(math);
-    this.run(() => this.speak(math, true));
+    void this.run(() => this.speak(math, true), false);
   }
 
   /** Says the formula open in words, where the build shows it: always on opening, else where it changed. */
@@ -228,10 +280,7 @@ export class MathEditing {
         this.status("Formula: type to edit; arrows and Tab move; F2 edits source; Escape closes.");
         return true;
       },
-      close: () => {
-        this.close();
-        this.status("");
-      },
+      close: () => this.leave(math),
     }, math.source ?? "", tex, focus);
   }
 
@@ -242,9 +291,102 @@ export class MathEditing {
     if (this.math === math) this.showSource(math);
   }
 
-  private run(task: () => Promise<unknown>): void {
+  private run(task: () => Promise<unknown>, writes = true): Promise<unknown> {
     this.waiting += 1;
-    this.queue = this.queue.then(task).catch(this.onError).finally(() => { this.waiting -= 1; });
+    if (writes) this.writing += 1;
+    this.queue = this.queue.then(task).catch(this.onError).finally(() => {
+      this.waiting -= 1;
+      if (writes) this.writing -= 1;
+      if (this.writing === 0) this.leaving = false;
+    });
+    return this.queue;
+  }
+
+  /**
+   * Closes the formula as the person leaves it, once what was typed in it
+   * is written, the page's caret after the formula, or left where it is
+   * (`after` false). Keys pressed meanwhile wait, and go to the page after it.
+   */
+  private leave(math: MathEditor, after = true): void {
+    if (this.leaving) return;
+    const select = async () => {
+      const path = this.path;
+      const end = math.state.formula?.range.end;
+      if (after && path && end !== undefined) await this.session.select(path, end, end);
+    };
+    const done = async (early: boolean) => {
+      if (this.math !== math) return;
+      // The caret put there early stays after what an input method wrote.
+      const stays = early && (this.session.composition !== null || this.placed);
+      const selected = stays ? null : select();
+      this.close();
+      this.status("");
+      await selected;
+    };
+    if (this.writing === 0 && !this.sourceBar.busy) {
+      void done(false).catch(this.onError);
+      return;
+    }
+    this.leaving = true;
+    this.placed = false;
+    // At once too, for an input method, whose text waits for nothing.
+    const early = select().catch(this.onError);
+    // From the source field, the keyboard is the page's from here on.
+    if (this.sourceBar.shown) this.editor.focus();
+    void this.run(async () => {
+      await this.sourceBar.drained();
+      await early;
+      await done(true);
+    });
+  }
+
+  /** Does `task`, which is the page's, once the formula is closed. */
+  private hold(task: () => Promise<unknown>): void {
+    this.held += 1;
+    void this.run(async () => {
+      this.held -= 1;
+      await task();
+    });
+  }
+
+  /** Gives the page a key pressed while the formula was being closed: text typed, or the key's command. */
+  private pass(e: KeyboardEvent, altGraph: boolean): void {
+    if (types(e, altGraph)) {
+      void this.session.typeOverSelection(e.key);
+      return;
+    }
+    const again = new KeyboardEvent("keydown", {
+      key: e.key, code: e.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+      bubbles: true, composed: true, cancelable: true,
+    });
+    this.passed.add(again);
+    this.editor.dispatchEvent(again);
+  }
+
+  /**
+   * Undoes or redoes the last step of the formula's file, in turn with the
+   * keys typed in the formula, which is read again where it now stands; it
+   * closes where the step takes it away, the page's caret where it was.
+   */
+  history(which: "undo" | "redo"): Promise<unknown> {
+    return this.run(async () => {
+      const math = this.math;
+      const path = this.path;
+      const formula = math?.state.formula;
+      if (!math || !path || !formula) {
+        await this.session[which]();
+        return;
+      }
+      if (this.session.focus?.path !== path) await this.session.select(path, formula.range.end, formula.range.end);
+      const changes: EditEvent["changes"] = [];
+      this.stepping = changes;
+      try {
+        await this.session[which]();
+      } finally {
+        this.stepping = null;
+      }
+      if (changes.length > 0) await this.follow(math, changes);
+    });
   }
 
   /** Whether edits of the open formula still wait to be written. */
@@ -261,17 +403,21 @@ export class MathEditing {
   }
 
   /** Reads the formula again after an edit made elsewhere, from where its caret stood. */
-  private async follow(math: MathEditor, event: EditEvent): Promise<void> {
+  private async follow(math: MathEditor, changes: EditEvent["changes"]): Promise<void> {
     if (this.math !== math) return;
-    const caret = math.state.caret;
-    const at = caret ? mapThrough(caret.at, event.changes) : null;
+    // A LaTeX formula has no caret of its own: it is found by its start.
+    const formula = math.state.formula;
+    const from = math.state.caret?.at ?? (formula ? formula.range.start + 1 : null);
+    const at = from === null ? null : mapThrough(from, changes);
     // A formula open as source stays so, its field showing the new source.
     const source = this.sourceBar.shown;
     if (at === null || !(await math.open(at)) || this.math !== math) {
-      this.close();
+      if (this.math !== math) return;
+      this.leftNow(math);
       return;
     }
-    if (!source) return;
+    // What is being typed in the field is still to be written: it stays.
+    if (!source || this.sourceBar.busy) return;
     if (math.state.mode !== "source" && (await math.toggleSource()) !== "source") return;
     if (this.math === math) this.showSource(math, false);
   }
@@ -290,9 +436,11 @@ export class MathEditing {
    * toolbar's Edit, #1569); whether there was one.
    */
   async openElement(path: string, offset: number): Promise<boolean> {
+    await this.through();
     let math: MathEditor | null = null;
     math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
-    if (!(await math.open(offset))) return false;
+    // Between its dollars, where the core finds it, not before the first.
+    if (!(await math.open(offset + 1))) return false;
     this.adopt(math, path);
     this.draw();
     this.opened(math);
@@ -303,22 +451,39 @@ export class MathEditing {
   private async openAt(e: MouseEvent): Promise<void> {
     const at = this.at(e);
     if (!at) return;
-    const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
-    if (!found) return;
-    const { path, range } = found.node;
-    let math: MathEditor | null = null;
-    math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
-    if (!(await math.open(range.start))) return;
+    // What was typed in the formula open before is written first. The lines
+    // may have moved since: the click's caret, which moved with the text,
+    // stands beside the formula then.
+    const waited = await this.through();
+    const focus = this.session.focus;
+    let path = focus?.path ?? "";
+    let math = waited && focus ? await this.reading(focus.path, [focus.offset, focus.offset + 1, focus.offset - 1]) : null;
+    if (!math) {
+      // A display formula has no caret beside it.
+      const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
+      if (!found) return;
+      path = found.node.path;
+      math = await this.reading(path, [found.node.range.start]);
+    }
+    if (!math) return;
     // Its page may just have come into view, its caret map on its way.
     const { start, end } = math.state.formula!.range;
     await this.session.showRange(path, start, end);
     this.adopt(math, path);
     const f = math.state.formula!;
-    const offset = mathHit(this.map(), path, f.range, at.page, at.x, at.y);
+    const offset = waited ? null : mathHit(this.map(), path, f.range, at.page, at.x, at.y);
     const caret = offset !== null ? stopAt(f, offset) : null;
     if (caret) await math.moveTo(caret);
     this.draw();
     this.opened(math);
+  }
+
+  /** A maths editor on the formula at the first of `places` where there is one. */
+  private async reading(path: string, places: number[]): Promise<MathEditor | null> {
+    let math: MathEditor | null = null;
+    math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
+    for (const place of places) if (place >= 0 && await math.open(place)) return math;
+    return null;
   }
 
   /** The caret map of the pages shown. */
@@ -374,40 +539,78 @@ export class MathEditing {
 
   /** A press inside the formula places its caret; one outside closes it. */
   private down(e: PointerEvent): void {
+    if (e.button > 0) return;
+    const at = this.at(e);
+    const take = () => {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    };
+    if (this.leaving) {
+      if (!at) return;
+      if (this.held === 0) {
+        // Nothing waits for the caret where it was: the press is the page's
+        // at once, with a drag that selects from it.
+        this.placed = true;
+        return;
+      }
+      // After the keys pressed before it, which wait for the formula to close.
+      take();
+      this.hold(this.session.pressed(at.page, at.x, at.y, e.shiftKey));
+      return;
+    }
     const math = this.math;
     const path = this.path;
     const f = math?.state.formula;
-    if (!math || !f || !path || e.button > 0) return;
-    const at = this.at(e);
-    if (at && !this.session.caretMap.has(at.page)) {
-      // The page came into view and its caret map is on its way: where the
-      // press is, is known once it is here.
-      e.stopImmediatePropagation();
-      e.preventDefault();
-      this.run(async () => {
-        await this.session.showRange(path, f.range.start, f.range.end);
+    if (!math || !f || !path) return;
+    if (!at) {
+      // Beside the pages: closed, what was typed in it written first.
+      this.leave(math);
+      return;
+    }
+    const known = this.session.caretMap.has(at.page);
+    const writing = this.writing > 0 || this.sourceBar.busy;
+    if (writing || !known) {
+      if (known && !this.inside(f, path, at)) {
+        // The page takes the press now, and a drag from it; the caret moves
+        // with the edits still coming.
+        this.leave(math, false);
+        return;
+      }
+      take();
+      const click = this.session.pressed(at.page, at.x, at.y, e.shiftKey);
+      // What the press is on is known once the formula's edits are written
+      // and its page's caret map is here, as the page may just have come
+      // into view. A key pressed after a press outside is the page's.
+      void this.run(async () => {
+        await this.sourceBar.drained();
+        const before = this.math === math ? math.state.formula : null;
+        if (before) await this.session.showRange(path, before.range.start, before.range.end);
         const now = this.math === math ? math.state.formula : null;
-        if (!now) return;
-        const offset = mathHit(this.map(), path, now.range, at.page, at.x, at.y);
-        if (offset !== null && this.inside(now, path, at)) {
+        if (!now) {
+          // Closed before the press had its turn: the press is the page's.
+          if (!this.math) await click();
+          return;
+        }
+        const offset = this.inside(now, path, at) ? mathHit(this.map(), path, now.range, at.page, at.x, at.y) : null;
+        if (offset !== null) {
           const caret = stopAt(now, offset);
           if (caret) await math.moveTo(caret);
           return;
         }
-        this.close();
-        await this.session.click(at.page, at.x, at.y, e.shiftKey);
+        this.leftNow(math);
+        await click();
       });
       return;
     }
-    const offset = at ? mathHit(this.map(), path, f.range, at.page, at.x, at.y) : null;
-    if (!at || offset === null || !this.inside(f, path, at)) {
+    const offset = this.inside(f, path, at) ? mathHit(this.map(), path, f.range, at.page, at.x, at.y) : null;
+    if (offset === null) {
       this.close();
+      this.status("");
       return;
     }
-    e.stopImmediatePropagation();
-    e.preventDefault();
+    take();
     const caret = stopAt(f, offset);
-    if (caret) this.run(() => math.moveTo(caret));
+    if (caret) void this.run(() => math.moveTo(caret));
   }
 
   /** Whether a point stands on a line of the formula, within its glyphs' extent. */
@@ -423,40 +626,70 @@ export class MathEditing {
   }
 
   private key(e: KeyboardEvent): void {
+    if (this.passed.has(e)) return;
+    // AltGr (Ctrl and Alt on Windows) types a character, as for ł.
+    const altGraph = Boolean(e.getModifierState?.("AltGraph")) || (e.ctrlKey && e.altKey);
+    if (this.leaving) {
+      // An input method's keys and the window's shortcuts wait for nothing;
+      // what they paste waits (`paste`).
+      if (e.isComposing || e.key === "Process" || e.key === "Dead" || !waits(e, altGraph)) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      this.hold(async () => this.pass(e, altGraph));
+      return;
+    }
     const math = this.math;
     if (!math?.state.formula) return;
     if (e.key === "Escape") {
       e.stopImmediatePropagation();
       e.preventDefault();
-      this.close();
-      this.status("");
+      this.leave(math);
       return;
     }
     if (e.isComposing) return;
-    // AltGr (Ctrl and Alt on Windows) types a character, as for ł.
-    const altGraph = e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey);
-    // The window's shortcuts (save, undo, redo) go on; no other key reaches
-    // the page editor, which would write at its own caret.
+    // Saving goes on to the window, and undo and redo take their turn with
+    // the keys; no other key reaches the page editor, which would write at
+    // its own caret.
     if ((e.ctrlKey || e.metaKey) && !altGraph) {
-      if (!e.altKey && ["s", "z", "y"].includes(e.key.toLowerCase())) return;
+      const key = e.altKey ? "" : e.key.toLowerCase();
+      if (key === "s") return;
       e.stopImmediatePropagation();
       e.preventDefault();
+      if (key === "z" || key === "y") void this.history(key === "y" || e.shiftKey ? "redo" : "undo");
       return;
     }
     e.stopImmediatePropagation();
     e.preventDefault();
     if (e.key === "F2") {
-      this.run(() => this.editAsSource(math));
+      void this.run(() => this.editAsSource(math));
       return;
     }
-    if (math.state.mode !== "structure") return;
+    const structure = math.state.mode === "structure";
     const key = e.key;
     const mods = { shift: e.shiftKey, alt: e.altKey && !altGraph };
     const foreign = this.foreign;
-    this.run(async () => {
-      if (foreign === this.foreign) await math.key(key, mods);
+    void this.run(async () => {
+      if (this.left === math) this.pass(e, altGraph);
+      else if (structure && foreign === this.foreign) await math.key(key, mods);
     });
   }
+}
+
+/** Whether a key types its character: with AltGr too, and with macOS's Option. */
+function types(e: KeyboardEvent, altGraph: boolean): boolean {
+  if ([...e.key].length !== 1) return false;
+  return altGraph || !(e.ctrlKey || e.metaKey || (e.altKey && !navigator.platform.startsWith("Mac")));
+}
+
+/**
+ * Whether a key pressed while a formula is closing is the page's, given to
+ * it afterwards: text, moves, deletions and the page's own shortcuts. The
+ * window's (saving, the clipboard, the menus') are the browser's to act on.
+ */
+function waits(e: KeyboardEvent, altGraph: boolean): boolean {
+  if (types(e, altGraph)) return true;
+  if ([...e.key].length > 1) return !e.altKey && /^(?:Arrow|Home$|End$|Backspace$|Delete$|Enter$|Escape$)/u.test(e.key);
+  return !e.altKey && (["z", "y", "a", "b", "i"].includes(e.key.toLowerCase()) || (e.shiftKey && /^Digit[0-8]$/u.test(e.code)));
 }
 
 const encoder = new TextEncoder();
