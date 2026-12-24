@@ -43,6 +43,9 @@ mod run;
 mod scripts;
 mod table;
 
+use std::borrow::Cow;
+use std::sync::Arc;
+
 use ecow::{EcoString, EcoVec};
 use folio_component::{
     Abs, Em, FontId, FragmentItem, Glyph, GlyphRun, Paint, Path, Point, Shape, SourceRef, Stroke,
@@ -54,7 +57,7 @@ use self::alphabet::Alphabet;
 use self::font::{Constant, Features};
 use self::fragment::{Axis, Frame, FrameFragment, FrameItem, GlyphFragment, MathFragment, Stretch};
 use crate::number::format_numbers;
-use crate::{Formula, Node, NumberFormat, Row};
+use crate::{Atom, Attach, Formula, Node, NumberFormat, Row, Styled};
 
 pub use self::font::{FontBytes, MathFont};
 
@@ -206,7 +209,7 @@ pub fn inline_chunks(formula: &Formula) -> usize {
 /// The nodes of an inline formula's row as layout sets them
 /// ([`Row::call_nodes`]), and for each whether a line may not break after
 /// it: every node of a call's body but its last.
-fn inline_nodes(row: &Row) -> (std::borrow::Cow<'_, [Node]>, Vec<bool>) {
+fn inline_nodes(row: &Row) -> (Cow<'_, [Node]>, Vec<bool>) {
     let flat = row.call_nodes();
     let mut whole = Vec::with_capacity(flat.len());
     for node in row.nodes() {
@@ -612,7 +615,8 @@ impl Ctx {
             if p.lspace > 0.0 {
                 fragments.push(MathFragment::Space(p.lspace * size));
             }
-            self.layout_node(&nodes[p.index], style, p, fragments);
+            let node = trimmed(&nodes[p.index], true, true);
+            self.layout_node(&node, style, p, fragments);
             if p.rspace > 0.0 {
                 fragments.push(MathFragment::Space(p.rspace * size));
             }
@@ -815,8 +819,9 @@ impl Ctx {
         let mut moved = vec![0.0; cells.len()];
         for (c, &start) in starts.iter().enumerate() {
             if c % 2 == 1
-                && !cells[c].is_empty()
-                && let Some(p) = prepared.iter_mut().find(|p| p.index == start)
+                && let Some(p) = prepared
+                    .iter_mut()
+                    .find(|p| (start..start + cells[c].len()).contains(&p.index))
             {
                 moved[c - 1] = p.lspace * size;
                 p.lspace = 0.0;
@@ -936,6 +941,11 @@ pub(crate) struct Prepared {
     /// Whether it brings its own space and takes none from its left
     /// neighbour: the differential.
     explicit: bool,
+    /// The space before it that Word and PowerPoint leave out, as a space
+    /// character of its width ([`office_row`]).
+    lost: Option<char>,
+    /// The space typed after it, where it ends the sequence.
+    end: Option<char>,
 }
 
 /// Whether a node is spaced from its neighbours like a word: quoted text,
@@ -952,6 +962,101 @@ fn is_word(node: &Node) -> bool {
         }
         _ => false,
     }
+}
+
+/// The spaces typed at the start and at the end of a node that is quoted
+/// text, each as one character: the gap there, in place of the one its
+/// neighbours would give it (SPEC §8.1, D-2023-1). Text with scripts after it
+/// has none at its end, where the space stands before the scripts.
+fn typed_spaces(node: &Node) -> (Option<char>, Option<char>) {
+    match node {
+        Node::Text(atom) => {
+            let text = atom.text.as_str();
+            let start = text.len() - text.trim_start().len();
+            let end = text.trim_end().len();
+            (widest(&text[..start]), widest(&text[end..]))
+        }
+        Node::Styled(styled) => styled.body.single().map_or((None, None), typed_spaces),
+        Node::Attach(attach) if attach.pre_sub.is_none() && attach.pre_sup.is_none() => {
+            match attach.base.single() {
+                Some(base) if !is_blank(base) => (typed_spaces(base).0, None),
+                _ => (None, None),
+            }
+        }
+        _ => (None, None),
+    }
+}
+
+/// The widest of several spaces, which stand for one: an ordinary space as
+/// a three-per-em space, the space between words.
+fn widest(spaces: &str) -> Option<char> {
+    spaces
+        .chars()
+        .map(|c| match space_width(c) == WORD_SPACE {
+            true => WORD_CHAR,
+            false => c,
+        })
+        .max_by(|&a, &b| space_width(a).total_cmp(&space_width(b)))
+}
+
+/// The width of several typed spaces, which count as one, in ems.
+pub(crate) fn typed_width(spaces: &str) -> f64 {
+    widest(spaces).map_or(0.0, space_width)
+}
+
+/// The wider of two spaces.
+fn wider(a: Option<char>, b: Option<char>) -> Option<char> {
+    let mut both = EcoString::new();
+    both.extend(a.into_iter().chain(b));
+    widest(&both)
+}
+
+/// Whether a node is quoted text of nothing but spaces, which is a space
+/// between its neighbours.
+fn is_blank(node: &Node) -> bool {
+    match node {
+        Node::Text(atom) => !atom.text.is_empty() && atom.text.trim().is_empty(),
+        Node::Styled(styled) => styled.body.single().is_some_and(is_blank),
+        _ => false,
+    }
+}
+
+/// A node without the spaces typed at its start and its end
+/// ([`typed_spaces`]).
+fn trimmed(node: &Node, start: bool, end: bool) -> Cow<'_, Node> {
+    let typed = typed_spaces(node);
+    let (start, end) = (start && typed.0.is_some(), end && typed.1.is_some());
+    if !start && !end {
+        return Cow::Borrowed(node);
+    }
+    let body = |row: &Row| {
+        let node = row.single().expect("text alone");
+        Row::new([trimmed(node, start, end).into_owned()])
+    };
+    Cow::Owned(match node {
+        Node::Text(atom) => {
+            let mut text = atom.text.as_str();
+            if start {
+                text = text.trim_start();
+            }
+            if end {
+                text = text.trim_end();
+            }
+            Node::Text(Atom {
+                text: text.into(),
+                ..atom.clone()
+            })
+        }
+        Node::Styled(styled) => Node::Styled(Arc::new(Styled {
+            body: body(&styled.body),
+            ..Styled::clone(styled)
+        })),
+        Node::Attach(attach) => Node::Attach(Arc::new(Attach {
+            base: body(&attach.base),
+            ..Attach::clone(attach)
+        })),
+        other => other.clone(),
+    })
 }
 
 /// The classes of a node: its own, and those its left and right sides
@@ -1017,12 +1122,21 @@ fn fenced_classes(open: bool, close: bool) -> (MathClass, MathClass, MathClass) 
 
 /// Resolves the classes of a sequence's nodes and the spaces between them
 /// (TeXbook, chapter 18). `closing` says whether a closing delimiter
-/// follows the sequence.
+/// follows the sequence. A space typed at an end of quoted text is the gap
+/// there, and text of nothing but spaces is a gap and not a node of its own
+/// (D-2023-1).
 pub(crate) fn prepare(nodes: &[Node], size: MathSize, closing: bool) -> Vec<Prepared> {
     let script = size <= MathSize::Script;
     let mut out: Vec<Prepared> = Vec::with_capacity(nodes.len());
+    // The space typed after the node before.
+    let mut typed: Option<char> = None;
     for (index, node) in nodes.iter().enumerate() {
         if matches!(node, Node::AlignPoint(_)) {
+            continue;
+        }
+        let (before, after) = typed_spaces(node);
+        typed = wider(typed, before);
+        if is_blank(node) {
             continue;
         }
         let (mut class, mut lclass, mut rclass) = classes(node);
@@ -1051,14 +1165,38 @@ pub(crate) fn prepare(nodes: &[Node], size: MathSize, closing: bool) -> Vec<Prep
             rspace: 0.0,
             spaced: is_word(node),
             explicit: matches!(node, Node::Differential(_)),
+            lost: typed,
+            end: None,
         };
-        if let Some(prev) = out.last_mut() {
-            if item.explicit {
-                item.lspace = THIN;
-            } else {
-                spacing(prev, &mut item, script);
+        match out.last_mut() {
+            Some(prev) => {
+                let by_class = if item.explicit {
+                    item.lspace = THIN;
+                    false
+                } else {
+                    spacing(prev, &mut item, script)
+                };
+                if let Some(c) = typed {
+                    // On the side the space was on, so that a line that
+                    // breaks after a relation drops it.
+                    if prev.rspace > 0.0 {
+                        prev.rspace = space_width(c);
+                    } else {
+                        item.lspace = space_width(c);
+                    }
+                }
+                item.lost = match typed {
+                    _ if by_class => None,
+                    Some(c) => Some(c),
+                    None if item.explicit => Some(SIXTH_CHAR),
+                    None if item.lspace == WORD_SPACE => Some(WORD_CHAR),
+                    None if item.spaced && prev.rspace == THIN => Some(SIXTH_CHAR),
+                    None => None,
+                };
             }
+            None => item.lspace = typed.map_or(0.0, space_width),
         }
+        typed = after;
         out.push(item);
     }
     if closing
@@ -1068,11 +1206,34 @@ pub(crate) fn prepare(nodes: &[Node], size: MathSize, closing: bool) -> Vec<Prep
     {
         last.rspace = THIN;
     }
+    if let Some(c) = typed {
+        match out.last_mut() {
+            Some(last) => {
+                last.rspace = space_width(c);
+                last.end = Some(c);
+            }
+            // Nothing but spaces: the first carries them.
+            None => out.extend(nodes.iter().position(is_blank).map(|index| Prepared {
+                index,
+                class: MathClass::Normal,
+                lclass: MathClass::Normal,
+                rclass: MathClass::Normal,
+                lspace: space_width(c),
+                rspace: 0.0,
+                spaced: false,
+                explicit: false,
+                lost: None,
+                end: Some(c),
+            })),
+        }
+    }
     out
 }
 
-/// The space between two neighbours, set on the one it belongs to.
-fn spacing(l: &mut Prepared, r: &mut Prepared, script: bool) {
+/// The space between two neighbours, set on the one it belongs to. Returns
+/// whether it is that of a relation or an operator, which Word and
+/// PowerPoint set by themselves.
+fn spacing(l: &mut Prepared, r: &mut Prepared, script: bool) -> bool {
     use MathClass::*;
     match (l.rclass, r.lclass) {
         // No space before punctuation; a thin space after it, unless in
@@ -1084,20 +1245,39 @@ fn spacing(l: &mut Prepared, r: &mut Prepared, script: bool) {
         // A thick space around relations, unless two are in a row or in
         // scripts.
         (Relation, Relation) => {}
-        (Relation, _) if !script => l.rspace = THICK,
-        (_, Relation) if !script => r.lspace = THICK,
+        (Relation, _) if !script => {
+            l.rspace = THICK;
+            return true;
+        }
+        (_, Relation) if !script => {
+            r.lspace = THICK;
+            return true;
+        }
         // A medium space around binary operators, unless in scripts.
-        (Binary, _) if !script => l.rspace = MEDIUM,
-        (_, Binary) if !script => r.lspace = MEDIUM,
+        (Binary, _) if !script => {
+            l.rspace = MEDIUM;
+            return true;
+        }
+        (_, Binary) if !script => {
+            r.lspace = MEDIUM;
+            return true;
+        }
         // A thin space around large operators, unless an opening delimiter
         // follows (TeXbook, p. 170).
         (Large, Opening | Fence) => {}
-        (Large, _) => l.rspace = THIN,
-        (_, Large) => r.lspace = THIN,
+        (Large, _) => {
+            l.rspace = THIN;
+            return true;
+        }
+        (_, Large) => {
+            r.lspace = THIN;
+            return true;
+        }
         // Words are spaced from what is around them.
         _ if l.spaced || r.spaced => r.lspace = WORD_SPACE,
         _ => {}
     }
+    false
 }
 
 /// The width of a space character in ems: the em, en and other fixed
@@ -1122,33 +1302,39 @@ pub(crate) fn space_width(c: char) -> f64 {
 /// The space around quoted text, in ems.
 const WORD_SPACE: f64 = 1.0 / 3.0;
 
-/// The spaces layout sets before the nodes of a row, in a script or not,
-/// that Word and PowerPoint leave out, each as a space character of its
-/// width: a third of an em between quoted text and what stands beside it, a
-/// sixth between punctuation and quoted text and before a differential. The
-/// nodes are those of calls themselves ([`crate::call_nodes`]).
-pub fn lost_spaces(nodes: &[Node], script: bool) -> Vec<Option<char>> {
-    const WORD: char = '\u{2004}';
-    const SIXTH: char = '\u{2006}';
+/// The space around quoted text as a character: a three-per-em space.
+const WORD_CHAR: char = '\u{2004}';
+
+/// A thin space as a character: a six-per-em space.
+const SIXTH_CHAR: char = '\u{2006}';
+
+/// The nodes of a row, in a script or not, as Word and PowerPoint need them:
+/// without the spaces typed at the ends of quoted text, and with the spaces
+/// layout sets that the two leave out, each as a space character of its
+/// width. There is one more space than there are nodes: one before each and
+/// one at the end. They are a typed space, a third of an em between quoted
+/// text and what stands beside it, and a sixth between punctuation and quoted
+/// text and before a differential. The nodes are those of calls themselves
+/// ([`crate::call_nodes`]).
+pub fn office_row(nodes: &[Node], script: bool) -> (Vec<Node>, Vec<Option<char>>) {
     let size = match script {
         true => MathSize::Script,
         false => MathSize::Text,
     };
-    let mut spaces = vec![None; nodes.len()];
-    let mut before: Option<Prepared> = None;
-    for item in prepare(nodes, size, false) {
-        spaces[item.index] = before.as_ref().and_then(|before| {
-            let comma = before.rclass == MathClass::Punctuation && before.rspace == THIN;
-            match item.spaced || before.spaced {
-                _ if item.explicit => Some(SIXTH),
-                true if item.lspace == WORD_SPACE => Some(WORD),
-                true if item.spaced && comma => Some(SIXTH),
-                _ => None,
-            }
-        });
-        before = Some(item);
+    let prepared = prepare(nodes, size, false);
+    let end = prepared.last().and_then(|last| last.end);
+    let mut prepared = prepared.into_iter().peekable();
+    let mut out = Vec::with_capacity(nodes.len());
+    let mut spaces = Vec::with_capacity(nodes.len() + 1);
+    for (i, node) in nodes.iter().enumerate() {
+        let item = prepared.next_if(|item| item.index == i);
+        if !is_blank(node) {
+            out.push(trimmed(node, true, true).into_owned());
+            spaces.push(item.and_then(|item| item.lost));
+        }
     }
-    spaces
+    spaces.push(end);
+    (out, spaces)
 }
 
 /// The places in a prepared sequence where a line may break: after a
