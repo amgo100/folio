@@ -684,3 +684,135 @@ fn a_title_in_an_area_leaves_the_flow_its_alignment() {
     assert!(at(&centred, 0, "First").1 > at(&top, 0, "First").1 + 20.0);
     assert_eq!(at(&centred, 0, "Title"), at(&top, 0, "Title"));
 }
+
+/// Two columns under a title and a `kicker` above, 150pt to 270pt down a
+/// slide of 300pt, and a rule of the layout.
+fn columns(rule: &str) -> String {
+    DECK.replace(
+        "body: area(5%, 25%, 60%, 65%);",
+        "body: area(5%, 50%, 60%, 40%);",
+    )
+    .replace(
+        "timer: area(70%, 30%, 25%, 40%);\n",
+        &format!("timer: area(70%, 50%, 25%, 40%);\n{rule}\n"),
+    )
+}
+
+/// A slide whose `body` holds two lines and whose `timer` one.
+const COLUMNS: &str = "#slide[\n  = Title\n\n  #note(class: \"timer\")[Minutes]\n\n  First\n\n  \
+                       Second\n\n  #note(class: \"kicker\")[Unit]\n]\n";
+
+#[test]
+fn areas_that_share_a_top_stand_as_one_row() {
+    let place = |rule: &str, style: &str| {
+        let pages = pages(&world(&(columns(rule) + style), COLUMNS));
+        ["Unit", "Title", "First", "Minutes"].map(|word| at(&pages, 0, word).1)
+    };
+    let centred = "slide { align-content: center; }\n";
+    let plain = place("", "");
+    let alone = place("", centred);
+    assert!(alone[3] > alone[2] + 4.0, "{alone:?}");
+    for value in ["center", "end"] {
+        let row = place(&format!("align-areas: {value};"), "");
+        // The tallest stands where its own `align-content` would set it, and
+        // the other starts level with it; no other area moves.
+        let own = place("", &format!("slide {{ align-content: {value}; }}\n"));
+        assert_eq!(row[2], own[2], "{value}");
+        assert_eq!(row[3] - plain[3], row[2] - plain[2], "{value}");
+        assert_eq!(row[..2], plain[..2], "{value}");
+    }
+    // `start` wins over the slide's `align-content` in the row alone, and
+    // `auto` leaves each area to itself.
+    let start = place("align-areas: start;", centred);
+    assert_eq!(start[2..], plain[2..]);
+    assert_eq!(start[0], alone[0]);
+    assert_eq!(place("align-areas: auto;", centred), alone);
+    // An area with a rule of its own stands by it, the rest as a row still.
+    let ruled = place("align-areas: center; timer { align-content: end; }", "");
+    assert_eq!(ruled[2], alone[2]);
+    assert!(ruled[3] > alone[3] + 20.0, "{ruled:?}");
+}
+
+#[test]
+fn a_row_stands_no_lower_than_its_areas_have_room() {
+    // The timer's area is 45pt tall, so its two lines have less room below
+    // them than the three of the body.
+    let deck = columns("align-areas: end;").replace("25%, 40%)", "25%, 15%)");
+    let text = "#slide[\n  = Title\n\n  #note(class: \"timer\")[\n    Minutes\n\n    Seconds\n  ]\n\n  \
+                First\n\n  Second\n\n  Third\n]\n";
+    let found = messages(&deck, text);
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world(&deck, text));
+    let (first, minutes) = (at(&pages, 0, "First").1, at(&pages, 0, "Minutes").1);
+    assert_eq!(first, minutes);
+    let last = at(&pages, 0, "Seconds").1;
+    assert!(last > 175.0 && last < 195.0, "{last}");
+    // One too tall for its area keeps the row at the top.
+    let long = text.replace("Third", &"More\n\n  ".repeat(12));
+    let pages = self::pages(&world(&deck, &long));
+    assert_starts(at(&pages, 0, "First"), (20.0, 150.0));
+    assert_starts(at(&pages, 0, "Minutes"), (280.0, 150.0));
+}
+
+#[test]
+fn every_step_of_a_row_stands_where_the_last_does() {
+    let text = "#slide[\n  = Title\n\n  First\n\n  #only(\"1\")[#note(class: \"timer\")[Minutes]]\n\n  \
+                #only(\"2-\")[Second]\n]\n";
+    let pages = pages(&world(&columns("align-areas: center;"), text));
+    assert_eq!(pages.pages.len(), 2);
+    assert_eq!(at(&pages, 0, "First"), at(&pages, 1, "First"));
+    assert_eq!(at(&pages, 0, "Minutes").1, at(&pages, 0, "First").1);
+}
+
+#[test]
+fn a_row_moves_by_whole_lines_of_the_baseline_grid() {
+    let deck = columns("align-areas: center;").replace(
+        "slide-size: 400pt 300pt;",
+        "slide-size: 400pt 300pt; baseline-grid: 7pt;",
+    );
+    let plain = deck.replace("align-areas: center;", "");
+    let (row, plain) = (
+        pages(&world(&deck, COLUMNS)),
+        pages(&world(&plain, COLUMNS)),
+    );
+    let by = |word| at(&row, 0, word).1 - at(&plain, 0, word).1;
+    assert!(by("First") > 7.0);
+    assert!(
+        (by("First") / 7.0)
+            .fract()
+            .min(1.0 - (by("First") / 7.0).fract())
+            < 1e-6
+    );
+    assert!((by("First") - by("Minutes")).abs() < 1e-6);
+}
+
+#[test]
+fn a_row_of_the_usual_areas_sets_its_slides_by_them() {
+    let deck = "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n\
+                slide-master \"M\" { slide-size: 400pt 300pt; }\n\
+                slide-layout \"L\" { title: area(5%, 10%, 90%, 10%); \
+                body: area(5%, 40%, 40%, 50%); picture: area(50%, 40%, 45%, 50%); \
+                align-areas: center; }\n\
+                heading { slide-role: title; space-before: 0pt; font-size: 10pt; }\n\
+                note { space-before: 0pt; padding: 0pt; slide-role: picture; }\n";
+    let text = "#slide[\n  = Title\n\n  First\n\n  Second\n\n  #note[Seen]\n]\n";
+    let pages = pages(&world(deck, text));
+    let (first, seen) = (at(&pages, 0, "First"), at(&pages, 0, "Seen"));
+    assert_eq!((first.0, seen.0), (20.0, 200.0));
+    assert!(first.1 > 180.0 && first.1 == seen.1, "{first:?} {seen:?}");
+}
+
+#[test]
+fn align_areas_takes_a_place_and_areas_to_put_there() {
+    let found = |rule: &str| messages(&columns(rule), COLUMNS);
+    assert!(found("align-areas: center;").is_empty());
+    assert_eq!(
+        found("align-areas: middle;"),
+        ["wrong value for `align-areas`: it takes `auto`, `start`, `center` or `end`"]
+    );
+    let apart = DECK.replace("timer: area", "align-areas: center; timer: area");
+    assert_eq!(
+        messages(&apart, COLUMNS),
+        ["`align-areas` does nothing here: no areas it could place share a top"]
+    );
+}

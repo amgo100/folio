@@ -170,6 +170,13 @@ pub struct Placeholder {
     pub declarations: EcoVec<Decl>,
 }
 
+/// The declaration of a slide layout that is no area: where the areas that
+/// share a top stand as one row (SPEC §11.3, D-2059-1).
+pub const ALIGN_AREAS: &str = "align-areas";
+
+/// The keywords [`ALIGN_AREAS`] takes, the initial one first.
+pub const ALIGN_AREAS_VALUES: [&str; 4] = ["auto", "start", "center", "end"];
+
 /// A slide layout (SPEC §11.3): `slide-layout "Title and Content" { title:
 /// area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -180,6 +187,9 @@ pub struct SlideLayout {
     pub span: Span,
     /// Its areas, in source order.
     pub areas: EcoVec<Area>,
+    /// Where the areas that share a top stand as one row (`align-areas`,
+    /// D-2059-1); `None` where each stands by itself.
+    pub align_areas: Option<AlignContent>,
 }
 
 impl SlideLayout {
@@ -200,6 +210,35 @@ impl SlideLayout {
             Point::new(size.width * x0, size.height * y0),
             Size::new(size.width * (x1 - x0), size.height * (y1 - y0)),
         ))
+    }
+
+    /// Where the row an area is in starts (`align-areas`, SPEC §11.3,
+    /// D-2059-1): the place in [`Self::areas`] of the first area as high as
+    /// it on the slide. `None` for one that stands by itself: `title`, one
+    /// with a rule of its own, one no other shares its top with, and any on
+    /// a layout without `align-areas`. An area with a rule of its own still
+    /// makes a row of those beside it.
+    fn row(&self, area: &Area) -> Option<usize> {
+        const SLACK: f64 = 1e-9;
+        self.align_areas?;
+        if area.name.as_str() == "title" || area.align.is_some() {
+            return None;
+        }
+        let mut beside = self.areas.iter().enumerate().filter(|(_, other)| {
+            other.name.as_str() != "title"
+                && (other.y.get() - area.y.get()).abs() <= SLACK
+                // The last of its name is the area.
+                && self
+                    .area(other.name.as_str())
+                    .is_some_and(|last| std::ptr::eq(last, *other))
+        });
+        let (first, _) = beside.next()?;
+        beside.next().map(|_| first)
+    }
+
+    /// Whether `align-areas` places any of its areas as a row.
+    pub(crate) fn has_rows(&self) -> bool {
+        self.areas.iter().any(|area| self.row(area).is_some())
     }
 
     /// Its area of a name: the last one it declares.
@@ -426,14 +465,15 @@ impl Slide {
         self.steps.saturating_sub(moments).max(1)
     }
 
-    /// Whether layout aligns any of its content (`align-content`).
+    /// Whether layout aligns any of its content (`align-content`), or
+    /// starts areas at one height (`align-areas`).
     pub fn aligns(&self) -> bool {
         self.align_content != AlignContent::Start
             || self
                 .areas
                 .iter()
                 .flat_map(|areas| &areas.areas)
-                .any(|area| area.align != AlignContent::Start)
+                .any(|area| area.align != AlignContent::Start || area.row.is_some())
     }
 }
 
@@ -458,6 +498,13 @@ impl SlideAreas {
             .map(|&(_, area)| area)
     }
 
+    /// Whether an area shares its row with another that holds something, so
+    /// that its content stands where the row's does.
+    pub fn in_row(&self, area: usize) -> bool {
+        let row = self.areas.get(area).and_then(|a| a.row);
+        row.is_some() && self.areas.iter().filter(|a| a.row == row).count() > 1
+    }
+
     /// The area `body`, which holds what no other does, if it holds
     /// anything.
     pub fn body(&self) -> Option<usize> {
@@ -472,8 +519,12 @@ pub struct PlacedArea {
     pub name: Name,
     /// Its box, from the top left of [`SlideLayout::content`].
     pub rect: Rect,
-    /// Where its content stands in it.
+    /// Where its content stands in it; for an area in a row, where the
+    /// tallest content of the row does.
     pub align: AlignContent,
+    /// The row it is in, by a number the areas of a row share
+    /// (`align-areas`, D-2059-1): their contents start at one height.
+    pub row: Option<usize>,
 }
 
 /// A deck section (SPEC §11.3, D-1014-3): a heading outside the slides and
@@ -914,6 +965,13 @@ pub(crate) fn split(
                 &mut unknown_areas,
             )
             .map(Arc::new);
+            // A body in a row stands as the row does.
+            if let Some(areas) = &slide.areas
+                && let Some(body) = areas.body().map(|body| &areas.areas[body])
+                && body.row.is_some()
+            {
+                slide.align_content = body.align;
+            }
         }
         let name = master_name(slide_master[i], layout, odd);
         let own = slide_master[i].and_then(|m| sheet.masters[m].background());
@@ -2131,6 +2189,7 @@ fn slide_area(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
 /// while no block names an area. Otherwise each block stands in the area it
 /// names, the title in `title`, a picture in `picture` and the rest in
 /// `body`; without a `body` area, the title and the rest flow as before.
+/// So do they on a layout whose `align-areas` makes a row (D-2059-1).
 /// `align` is the slide's `align-content`. A name the layout has no area
 /// of is warned of, once a layout, in `warned`.
 fn slide_areas(
@@ -2189,7 +2248,7 @@ fn slide_areas(
     let asked = asks
         .iter()
         .any(|ask| ask.area.as_ref().is_some_and(|name| found(name).is_some()));
-    if !asked && layout.areas.iter().all(Area::is_standard) {
+    if !asked && !layout.has_rows() && layout.areas.iter().all(Area::is_standard) {
         return None;
     }
     let body = found("body").map(|(_, i)| i);
@@ -2215,6 +2274,8 @@ fn slide_areas(
         .iter()
         .map(|&i| {
             let area = &layout.areas[i];
+            let row = layout.row(area);
+            let align = row.and(layout.align_areas).unwrap_or(align);
             PlacedArea {
                 name: area.name.clone(),
                 rect: Rect::new(
@@ -2234,6 +2295,7 @@ fn slide_areas(
                 } else {
                     align
                 }),
+                row,
             }
         })
         .collect();
