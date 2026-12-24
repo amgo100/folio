@@ -115,7 +115,7 @@ use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, LaterBytes, MadeBytes, Stats, SvgFontsRead};
 pub use self::flow::in_body;
-pub use self::flow::{BoxText, FlowStats, KEEP, UNBREAKABLE, WIDOW};
+pub use self::flow::{BoxText, FlowStats, KEEP, UNBREAKABLE, WIDOW, is_trailer};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::inline::draws_box;
 pub(crate) use self::inline::paints_box;

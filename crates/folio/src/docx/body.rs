@@ -647,19 +647,31 @@ impl<'a> Cx<'a> {
         if over {
             self.answer(block);
         }
+        // Where the child before began, and before it the block's content.
+        let mut before = content;
         for (at, child) in children.iter().enumerate() {
+            let first = self.drafts.len();
             match child {
                 TextFlow::Paragraph(index) => self.indexed(*index),
                 TextFlow::Block(child) => {
-                    let first = self.drafts.len();
                     self.block(child);
-                    if let Some(TextFlow::Block(before)) =
+                    if folio_core::layout::is_trailer(child, block.location, &children[..at])
+                        && self.drafts.len() > first
+                    {
+                        let from = match child.location == block.location {
+                            true => content,
+                            false => before,
+                        };
+                        super::tables::keep_trailer(self, from, first);
+                    }
+                    if let Some(TextFlow::Block(above)) =
                         at.checked_sub(1).and_then(|b| children.get(b))
                     {
-                        super::tables::take_closing(self, before, child, first);
+                        super::tables::take_closing(self, above, child, first);
                     }
                 }
             }
+            before = first;
         }
         self.place = place;
         // A display formula of the block, as Office Math (SPEC §8.3), or a

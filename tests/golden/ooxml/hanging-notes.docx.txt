@@ -360,6 +360,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
         <w:numPr>
           <w:ilvl w:val="1"/>
           <w:numId w:val="6"/>
@@ -382,6 +383,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
+        <w:keepNext/>
         <w:ind w:hanging="567" w:left="567"/>
       </w:pPr>
       <w:r>

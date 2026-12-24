@@ -253,6 +253,34 @@ fn a_total_is_a_paragraph_in_word_and_powerpoint() {
     }
 }
 
+/// Word keeps the last line before a total with it: the last paragraph, or
+/// the last row of a table, and a display formula.
+#[test]
+fn word_keeps_the_last_line_with_the_total() {
+    let sheet = QUESTION.replace("field(total) \" marks", "\"3 marks");
+    let kept = "<w:keepNext/>";
+    for (body, first, last) in [
+        (
+            "Ball.\n\n#exam.part(marks: 3)[Find it.]",
+            "Ball.",
+            "Find it.",
+        ),
+        ("#grid[\n| One | Two |\n| Three | Four |\n]", "One", "Three"),
+        ("Ball.\n\n$ x = 1 $", "Ball.", "<m:oMathPara "),
+    ] {
+        let w = world(&format!("#exam.question[\n{body}\n]\n"), &sheet);
+        let compiled = folio::compile(&w, Target::Docx, None).unwrap();
+        let parts = parts(&compiled.output.unwrap());
+        let document = &parts.iter().find(|p| p.0 == "word/document.xml").unwrap().1;
+        let paragraph = |text: &str| {
+            let at = document.find(text).unwrap_or_else(|| panic!("{document}"));
+            &document[document[..at].rfind("<w:p>").unwrap()..at]
+        };
+        assert!(paragraph(last).contains(kept), "{body}: {document}");
+        assert!(!paragraph(first).contains(kept), "{body}: {document}");
+    }
+}
+
 /// On a slide the total keeps its space above, and its rule, which
 /// PowerPoint has none of for a paragraph, is reported.
 #[test]
