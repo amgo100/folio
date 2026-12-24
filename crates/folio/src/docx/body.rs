@@ -774,7 +774,20 @@ impl<'a> Cx<'a> {
         };
         super::templates::unframed(self, Some(block));
         let breakable = kind != SpaceKind::Sized || self.space_breakable(block);
-        let flow = self.body_flow(self.framed_by(block, borders, shading));
+        let mut flow = self.body_flow(self.framed_by(block, borders, shading));
+        if kind == SpaceKind::Hidden
+            && let Some(space) = self.space_under(block).map(|space| space.in_row)
+        {
+            // On a baseline grid, whole lines hold the leading too.
+            let gridded = super::grid::gridded(self);
+            let row = |of: Option<InRow>| {
+                of.map(|of| InRow {
+                    lead: if gridded { Abs::zero() } else { of.lead },
+                    ..of
+                })
+            };
+            flow = flow.map(|flow| flow.with_hidden((row(space.0), row(space.1))));
+        }
         let framed = borders.is_some() || shading.is_some();
         let sides = self.place.sides(framed);
         // A box starts where layout sets it; what draws nothing, anywhere.

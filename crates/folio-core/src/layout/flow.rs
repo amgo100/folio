@@ -6499,6 +6499,7 @@ impl Builder<'_> {
                     kind: space.kind,
                     height,
                     over: EcoVec::new(),
+                    in_row: (None, None),
                 });
                 return (self.shared.block(Arc::new(sized), self.now), Some(blanks));
             }
@@ -6538,12 +6539,18 @@ impl Builder<'_> {
                 }
             }
         };
+        // Of the content's leaves, only the first and the last say so.
+        let in_row = (
+            blanks.leaves.first().and_then(|b| b.in_row.0),
+            blanks.leaves.last().and_then(|b| b.in_row.1),
+        );
         self.spaces.borrow_mut().push(SpaceHeight {
             location: block.location,
             part: block.part.clone(),
             kind: space.kind,
             height,
             over: EcoVec::new(),
+            in_row,
         });
         (self.shared.block(Arc::new(sized), self.now), Some(blanks))
     }
@@ -6991,6 +6998,7 @@ impl Builder<'_> {
                     kind: SpaceKind::Sized,
                     height: least.max(Abs::zero()),
                     over: EcoVec::new(),
+                    in_row: (None, None),
                 });
                 // Over the lines of an outer space, its content is set on
                 // those, and so is what it leaves empty: a page may break
@@ -7225,6 +7233,7 @@ impl Builder<'_> {
             kind: SpaceKind::Sized,
             height: (rules.spacing * rules.count as f64 - top).max(Abs::zero()),
             over: lying,
+            in_row: (None, None),
         });
         // The first of them; a space in the content has its own.
         let blanks = self.items.len() - first;

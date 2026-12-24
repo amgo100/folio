@@ -1034,10 +1034,11 @@ pub(super) struct Flow {
     /// Whether it holds lines of text, exact ones too, not a formula or a
     /// picture alone.
     text: bool,
-    /// For the table of a display that starts a list item, and a display
-    /// whose lines are not Word's to set, how it stands above and below
-    /// another display (D-1981-1).
-    display: Option<(Beside, Beside)>,
+    /// For the table of a display that starts a list item, a display whose
+    /// lines are not Word's to set, and the space of a hidden block that
+    /// starts or ends with one, how that stands above and below another
+    /// display (D-1981-1).
+    display: (Option<Beside>, Option<Beside>),
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
@@ -1564,7 +1565,7 @@ pub(super) fn flow(
         least: None,
         lines: Lines::Other,
         text: false,
-        display: None,
+        display: (None, None),
         story: (cell, None),
     }
 }
@@ -1586,8 +1587,15 @@ impl Flow {
 
     /// The same for a display as high as in Folio's layout, which stands so
     /// above and below another.
-    pub(super) fn with_display(mut self, (over, under): (InRow, InRow)) -> Self {
-        self.display = Some((Beside::new(over, 0), Beside::new(under, 0)));
+    pub(super) fn with_display(self, (over, under): (InRow, InRow)) -> Self {
+        self.with_hidden((Some(over), Some(under)))
+    }
+
+    /// The same for the space of a hidden block, as high as in Folio's
+    /// layout, with what the displays it starts and ends with take there.
+    pub(super) fn with_hidden(mut self, (over, under): (Option<InRow>, Option<InRow>)) -> Self {
+        let beside = |of: InRow| Beside::new(of, 0);
+        self.display = (over.map(beside), under.map(beside));
         self
     }
 
@@ -2277,8 +2285,10 @@ fn beside_formulas(
     };
     let block = |at: usize| Some(&paragraphs[at].flow.as_ref()?.blocks.last()?.key);
     let in_row = |at: usize| match lines(at) {
-        Lines::Formula(line) => line.in_row,
-        _ => paragraphs[at].flow.as_ref()?.display,
+        Lines::Formula(line) => line
+            .in_row
+            .map_or((None, None), |(a, b)| (Some(a), Some(b))),
+        _ => (paragraphs[at].flow.as_ref()).map_or((None, None), |flow| flow.display),
     };
     // How much less space each formula has above it than in Folio.
     let mut taken: HashMap<usize, u32> = HashMap::new();
@@ -2287,7 +2297,7 @@ fn beside_formulas(
         let space = after.max(signatures[i].paragraph.space_before.unwrap_or(0));
         // Across a frame's edge the frame takes the text's share.
         let within = frame(before) == frame(i);
-        let row = (in_row(before).zip(in_row(i))).filter(|_| block(before) != block(i));
+        let row = (in_row(before).1.zip(in_row(i).0)).filter(|_| block(before) != block(i));
         let changed = match (lines(before), lines(i)) {
             // The lines of one formula, each a paragraph.
             (Lines::Formula(_), Lines::Formula(line)) if block(before) == block(i) => {
@@ -2298,7 +2308,7 @@ fn beside_formulas(
             }
             // One display after another (D-1981-1).
             _ if row.is_some() => {
-                let Some(((_, under), (over, _))) = row else {
+                let Some((under, over)) = row else {
                     continue;
                 };
                 if !within || framed_between(paragraphs, before, i) {

@@ -277,3 +277,36 @@ fn word_keeps_the_space_above_a_formula_on_the_paragraph_before_it() {
     assert!(twips(&document, &styles, "One.", "after") > 300);
     assert_eq!(twips(&document, &styles, ">1</m:t>", "before"), 0);
 }
+
+/// The space of a hidden display is as high as the display, and has the room
+/// of a shown one on both sides (#1993).
+#[test]
+fn word_keeps_the_room_beside_a_hidden_display() {
+    let row = "$ 1 $\n\n#card[$ 2 $]\n\n$ 3 $\n";
+    for style in [
+        "card { display: hidden; }",
+        "card math { display: hidden; }",
+    ] {
+        let laid = pages(style, row);
+        let wanted = baseline(&laid, 0, "3") - baseline(&laid, 0, "1");
+        let (document, styles) = word(style, row);
+        let line = |document: &str| {
+            let (_, rest) = document.split_once("w:line=\"")?;
+            rest.split_once("\" w:lineRule=\"exact\"")?.0.parse().ok()
+        };
+        let line: u32 = line(&document).expect("the space has an exact line");
+        let hidden = format!("w:line=\"{line}\"");
+        let after = twips(&document, &styles, ">1</m:t>", "after");
+        let below = twips(&document, &styles, &hidden, "after");
+        let apart = f64::from(after + line + below) / 20.0 + 10.0 * (0.95 + 0.222);
+        assert!(
+            (apart - wanted).abs() < 0.2,
+            "{style}: {apart}, not {wanted}"
+        );
+    }
+    // Only the end of a hidden block that has a display there takes it.
+    let text = "$ 1 $\n\n#card[Two.\n\n$ 2 $]\n\n$ 3 $\n";
+    let (document, styles) = word("card { display: hidden; }", text);
+    let after = twips(&document, &styles, ">1</m:t>", "after");
+    assert!(after < 200, "{after}");
+}
