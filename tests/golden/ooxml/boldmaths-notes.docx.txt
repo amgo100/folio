@@ -58,7 +58,29 @@
             <w:b/>
             <w:bCs/>
           </w:rPr>
-          <m:t xml:space="preserve">=2.5</m:t>
+          <m:t xml:space="preserve">=2</m:t>
+        </m:r>
+        <m:r>
+          <m:rPr>
+            <m:nor/>
+          </m:rPr>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:b/>
+            <w:bCs/>
+          </w:rPr>
+          <m:t xml:space="preserve">.</m:t>
+        </m:r>
+        <m:r>
+          <m:rPr>
+            <m:sty m:val="b"/>
+          </m:rPr>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:b/>
+            <w:bCs/>
+          </w:rPr>
+          <m:t xml:space="preserve">5</m:t>
         </m:r>
       </m:oMath>
       <w:r>
@@ -353,7 +375,29 @@
             <w:b/>
             <w:bCs/>
           </w:rPr>
-          <m:t xml:space="preserve">=1.4</m:t>
+          <m:t xml:space="preserve">=1</m:t>
+        </m:r>
+        <m:r>
+          <m:rPr>
+            <m:nor/>
+          </m:rPr>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:b/>
+            <w:bCs/>
+          </w:rPr>
+          <m:t xml:space="preserve">.</m:t>
+        </m:r>
+        <m:r>
+          <m:rPr>
+            <m:sty m:val="b"/>
+          </m:rPr>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:b/>
+            <w:bCs/>
+          </w:rPr>
+          <m:t xml:space="preserve">4</m:t>
         </m:r>
         <m:r>
           <m:rPr>
@@ -1032,7 +1076,29 @@
               <w:b/>
               <w:bCs/>
             </w:rPr>
-            <m:t xml:space="preserve">=12.5</m:t>
+            <m:t xml:space="preserve">=12</m:t>
+          </m:r>
+          <m:r>
+            <m:rPr>
+              <m:nor/>
+            </m:rPr>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+              <w:b/>
+              <w:bCs/>
+            </w:rPr>
+            <m:t xml:space="preserve">.</m:t>
+          </m:r>
+          <m:r>
+            <m:rPr>
+              <m:sty m:val="b"/>
+            </m:rPr>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+              <w:b/>
+              <w:bCs/>
+            </w:rPr>
+            <m:t xml:space="preserve">5</m:t>
           </m:r>
           <m:r>
             <m:rPr>

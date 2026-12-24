@@ -1053,7 +1053,7 @@ impl Writer<'_, '_> {
     fn node(&mut self, node: &Node, align: bool) {
         match node {
             Node::Ident(atom) => self.atom(&atom.text, Kind::Letter),
-            Node::Number(atom) => self.atom(&atom.text, Kind::Plain),
+            Node::Number(atom) => self.digits(&atom.text),
             Node::Symbol(atom) | Node::Middle(atom) => {
                 // A unit's symbol (`kg`) and other letters that are no
                 // variable are upright, as layout sets them.
@@ -1296,14 +1296,38 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// A number, in a bold formula with its decimal marker as normal text:
+    /// Word and PowerPoint set a space after a point or a comma in the
+    /// math's bold styles (`2. 5`), as after punctuation (measured, #2056).
+    fn digits(&mut self, text: &str) {
+        let regular = matches!(self.style.scr, Some("double-struck" | "monospace"));
+        // PowerPoint sets normal text in smaller parts at full size.
+        let full = self.upright_text && self.small();
+        if !self.bold || regular || full {
+            return self.atom(text, Kind::Plain);
+        }
+        let marker = self.number.decimal_marker;
+        for piece in text.split_inclusive(marker) {
+            let digits = piece.strip_suffix(marker);
+            self.atom(digits.unwrap_or(piece), Kind::Plain);
+            if digits.is_some() {
+                self.atom(&piece[piece.len() - marker.len_utf8()..], Kind::Text);
+            }
+        }
+    }
+
+    /// Whether the nodes written now stand smaller than the formula's own.
+    fn small(&self) -> bool {
+        self.script || (self.fraction && !self.display)
+    }
+
     /// An atom: a run of text, joined to the run before where their
     /// properties are alike.
     fn atom(&mut self, text: &str, kind: Kind) {
         if text.is_empty() {
             return;
         }
-        let small = self.script || (self.fraction && !self.display);
-        if kind == Kind::Text && self.upright_text && small {
+        if kind == Kind::Text && self.upright_text && self.small() {
             return self.atom(&upright(text), Kind::Quoted);
         }
         let boxed = self.array && kind != Kind::Mark && text.contains(['&', '#']);

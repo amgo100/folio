@@ -528,6 +528,16 @@ fn bold_formulas_take_bold_styles() {
     for (latex, expected) in [
         ("x", run(&sty("bi"), 1, "x")),
         ("2", run(&sty("b"), 1, "2")),
+        // Its point as normal text, as the math's sets a space after it.
+        (
+            "2.5",
+            [
+                run(&sty("b"), 1, "2"),
+                run(nor, 1, "."),
+                run(&sty("b"), 1, "5"),
+            ]
+            .concat(),
+        ),
         ("\\mathrm{d}", run(&sty("b"), 1, "d")),
         ("\\mathit{d}", run(&sty("bi"), 1, "d")),
         ("\\text{if}", run(nor, 1, "if")),
