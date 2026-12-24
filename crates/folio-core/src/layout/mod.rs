@@ -281,9 +281,13 @@ fn broken_at(
     ))
 }
 
-/// The paragraphs of each note of `text`, by the note's location, by index
-/// into the text, those of its tables among them.
-pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
+/// The paragraphs of each note of `text` that the page builder reports,
+/// those of `placed`, by the note's location, by index into the text. The
+/// others may hold the same content, which only their place tells apart.
+pub(super) fn note_paragraphs(
+    text: &Text,
+    placed: &PlacedInNotes,
+) -> HashMap<Location, Vec<usize>> {
     let mut notes: Vec<&TextBlock> = text.notes.iter().collect();
     margin_blocks(&text.root, &mut notes);
     notes
@@ -291,6 +295,7 @@ pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
         .map(|note| {
             let mut out = Vec::new();
             flow_paragraphs(note, &mut out);
+            out.retain(|i| placed.paragraphs.contains(i));
             (note.location, out)
         })
         .collect()

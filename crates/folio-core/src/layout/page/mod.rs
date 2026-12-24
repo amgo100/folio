@@ -3739,7 +3739,10 @@ fn build_pages(
             }
         }
         for (note, line) in &set.lines {
-            let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
+            let index = by_note.get_or_insert_with(|| {
+                let placed = super::PlacedInNotes::of(text, props, containers);
+                super::note_paragraphs(text, &placed)
+            });
             let paragraphs = (note.as_ref())
                 .and_then(|note| index.get(note))
                 .map_or(&[][..], |list| list);

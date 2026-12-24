@@ -733,6 +733,20 @@ fn lines_of_a_table_in_a_footnote_are_reported_where_they_are_set() {
     assert_eq!(count(&format!("{style}{per_column}"), &text), 1);
 }
 
+/// Content that stands in a footnote's table and beside it is reported in
+/// both places.
+#[test]
+fn content_in_a_table_and_beside_it_is_reported_in_both() {
+    let word = "nominative".repeat(8);
+    let text =
+        |note: &str| format!("#let w = [{word}]\n\nText#footnote[Note.\n\n{note}\n\n] here.");
+    let table = "#grid(column-tracks: (30mm,))[\n#cell[#w]\n]";
+    let count = |note: &str| overfull(&world("doc { hyphenate: false; }\n", &text(note)));
+    let alone = count("#w");
+    assert_eq!(count(table), 1);
+    assert_eq!(count(&format!("#w\n\n{table}")), alone + 1);
+}
+
 /// A header row set again on a narrower page is reported there too, once.
 #[test]
 fn lines_of_a_header_set_again_in_a_footnote_are_reported() {

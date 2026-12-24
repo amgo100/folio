@@ -3173,7 +3173,8 @@ fn torn_row(run: &Run<'_>, leaves: &[Placed], out: &mut Reports) {
     let Leaf::Band(first) = &item.leaf else {
         return;
     };
-    // The table there, whose rows after this one report the same.
+    // The table there, whose rows after this one report the same where the
+    // tracks are lengths; other tracks are narrower in them.
     let there = placed_band(item, first, run.page.width - run.body);
     let by = grid::overflow(band.columns, there.width);
     if by > Abs::zero() {
