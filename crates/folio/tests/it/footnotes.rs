@@ -1205,6 +1205,92 @@ fn the_mark_of_a_note_continued_in_a_framed_table_stands_above_its_frame() {
 }
 
 #[test]
+fn the_mark_of_a_note_continued_in_ruled_lines_stands_in_their_block() {
+    // The lines are a part of a block of text, as its lines of text are
+    // (#2001).
+    let note = "Start.\n- An item with lines to write on";
+    let style = "list-item { rule-lines: 40; rule-spacing: 8mm; rule-stroke: 0.5pt solid \
+                 #000000; rule-breakable: true; }\n";
+    let world = across(&["plain", "wide"], style, note);
+    let pages = pages(&world);
+    let shown = pages_showing(&pages, text(&world).notes[0].location);
+    assert!(shown.len() > 1);
+    /// The boxes around the mark.
+    fn around(fragment: &Fragment) -> Option<Vec<Location>> {
+        fragment.items.iter().find_map(|(_, item)| match item {
+            FragmentItem::Text(run) if run.text == "(cont.)" => Some(Vec::new()),
+            FragmentItem::Group(g) => around(g).map(|mut outer| {
+                outer.push(g.location());
+                outer
+            }),
+            _ => None,
+        })
+    }
+    for page in &shown[1..] {
+        let boxes = around(&pages.pages[*page].fragment).unwrap();
+        // The item, its list and the note.
+        let note = text(&world).notes[0].location;
+        let depth = boxes.iter().position(|l| *l == note).unwrap();
+        assert_eq!(depth, 2, "{boxes:?}");
+    }
+}
+
+#[test]
+fn a_rounded_table_after_the_mark_of_a_continued_note_is_drawn_as_any_other() {
+    // Its cells' corners are fitted to its own box, without the mark's line
+    // above it (#2001).
+    fn read(fragment: &Fragment, words: &mut String, shapes: &mut String) {
+        for (at, item) in &fragment.items {
+            match item {
+                FragmentItem::Text(run) => words.push_str(&run.text),
+                FragmentItem::Shape { shape, .. } => shapes.push_str(&format!("{at:?}{shape:?}")),
+                FragmentItem::Group(g) => {
+                    shapes.push_str(&format!("{at:?}"));
+                    read(g, words, shapes);
+                }
+                _ => {}
+            }
+        }
+    }
+    /// The shapes of the table, the box whose text is its cells' and that
+    /// draws a frame, and whether the mark is right above it.
+    fn table(fragment: &Fragment) -> Option<(bool, String)> {
+        let mut marked = false;
+        for (_, item) in &fragment.items {
+            if let FragmentItem::Group(g) = item {
+                let framed = matches!(g.items.first(), Some((_, FragmentItem::Shape { .. })));
+                let (mut words, mut shapes) = (String::new(), String::new());
+                read(g, &mut words, &mut shapes);
+                if framed && words == "abcd" {
+                    return Some((marked, shapes));
+                }
+                if let Some(found) = table(g) {
+                    return Some(found);
+                }
+            }
+            marked = matches!(item, FragmentItem::Text(run) if run.text == "(cont.)");
+        }
+        None
+    }
+    let grid = "#grid(column-tracks: (1fr, 3fr))[\n| a | b |\n| c | d |\n]";
+    let style = "grid { border-radius: 50%; border: 2pt solid #ff0000; } \
+                 cell { background: #88aaff; }\n";
+    let drawn = |note: &str| {
+        let world = across(&["plain", "plain"], style, note);
+        let pages = pages(&world);
+        pages.pages.iter().find_map(|page| table(&page.fragment))
+    };
+    let (_, plain) = drawn(&format!("Start.\n\n{grid}")).unwrap();
+    // The table starts a page after a text of one of these lengths.
+    let carried = (100..600)
+        .step_by(8)
+        .filter_map(|words| drawn(&format!("{}\n\n{grid}", prose(3, words))))
+        .find(|(marked, _)| *marked);
+    let (_, carried) = carried.expect("a page starts with the table");
+    assert_eq!(carried, plain);
+}
+
+#[test]
 fn a_table_in_a_continued_note_keeps_its_rows_on_pages_with_margin_columns() {
     // The pages give a table that takes in the margin column several widths
     // (D-851-1): a note goes on at the row, or inside the row, where the

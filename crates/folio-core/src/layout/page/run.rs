@@ -1648,8 +1648,13 @@ impl<'a> Run<'a> {
         let mut before = std::mem::take(&mut first.before);
         first.before.parts.push(Part::Lead(mark.leading));
         let flow = &self.flow.items[item];
-        self.mark_before =
-            matches!(flow.leaf, Leaf::Band(_) | Leaf::Box(_)) && !flow.stack.is_empty();
+        // The ruled and blank lines of a block of text are not such a leaf.
+        self.mark_before = !flow.stack.is_empty()
+            && match &flow.leaf {
+                Leaf::Band(_) => true,
+                Leaf::Box(object) => object.display.is_some(),
+                _ => false,
+            };
         // Where the block starts on this page, it starts after the mark.
         if self.mark_before
             && let Some(open) = (before.parts.iter()).rposition(|p| matches!(p, Part::Open(..)))

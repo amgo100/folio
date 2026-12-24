@@ -68,6 +68,9 @@ pub(crate) struct Tagger<'a> {
     /// the current one, so that a box may continue one from the page
     /// before.
     leading: bool,
+    /// The node that the mark of a continued footnote is being drawn in,
+    /// with the `P` of the text it held directly before ([`Self::mark`]).
+    marking: Option<(usize, Option<usize>)>,
     /// The headings, as they are drawn.
     headings: Vec<Heading>,
     /// The sources of headings with content but no text, which cannot
@@ -336,6 +339,7 @@ impl<'a> Tagger<'a> {
             nodes: Vec::new(),
             page: 0,
             leading: true,
+            marking: None,
             headings: Vec::new(),
             untitled: Vec::new(),
             undescribed: Vec::new(),
@@ -513,6 +517,10 @@ impl<'a> Tagger<'a> {
     /// boxes that follow on the page start there.
     pub(crate) fn advance(&mut self) {
         self.leading = false;
+        // Text the node holds directly goes on where it was before the mark.
+        if let Some((node, text)) = self.marking.take() {
+            self.nodes[node].text = text;
+        }
     }
 
     /// Whether nothing but the boxes around the current one has been drawn
@@ -1369,10 +1377,14 @@ impl<'a> Tagger<'a> {
     /// Has the mark of a continued footnote, drawn next in `node`, go in a
     /// `P` of its own where the text `node` holds directly is not the last
     /// thing before it (SPEC §7.8): it stands where its page goes on, not
-    /// with text from before a table. Returns the `P` of that text, for
-    /// [`Self::end_mark`].
-    pub(crate) fn start_mark(&mut self, node: usize) -> Option<usize> {
+    /// with text from before a table. All the runs of the mark go in it,
+    /// until the walk passes other content ([`Self::advance`]).
+    pub(crate) fn mark(&mut self, node: usize) {
+        if self.marking.is_some() {
+            return;
+        }
         let text = self.nodes[node].text;
+        self.marking = Some((node, text));
         let last = text.is_some_and(|text| {
             let parent = self.nodes[text].parent;
             parent.is_some_and(|parent| self.is_last(parent, text))
@@ -1380,13 +1392,6 @@ impl<'a> Tagger<'a> {
         if !last {
             self.nodes[node].text = None;
         }
-        text
-    }
-
-    /// Ends the mark started in `node`: text that it holds directly goes on
-    /// in `text`, as before the mark.
-    pub(crate) fn end_mark(&mut self, node: usize, text: Option<usize>) {
-        self.nodes[node].text = text;
     }
 
     /// The tag tree, in the document's language, the headings for the

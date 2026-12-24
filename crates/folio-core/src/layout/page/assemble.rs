@@ -1299,7 +1299,9 @@ fn grid_whole(
         // their shifts onto the baseline grid, what stands between them,
         // floats placed here included, and its border and padding.
         let inset = block.inset();
-        let inside = |j: usize| (first..=last).contains(&run.leaves[j].item);
+        // A footnote's mark before the grid is not in it.
+        let from = usize::from(run.mark_before);
+        let inside = |j: usize| j >= from && (first..=last).contains(&run.leaves[j].item);
         let height = (0..end)
             .filter(|&j| inside(j))
             .fold(inset.top + inset.bottom, |sum, j| {

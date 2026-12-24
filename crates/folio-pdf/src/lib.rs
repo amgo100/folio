@@ -2340,13 +2340,11 @@ impl Writer<'_> {
                 !run.glyphs.is_empty() && run.glyphs.iter().all(|g| g.source.0 == foot.source)
             });
         if mark {
-            let text = self.tagger.start_mark(node);
-            self.text_run(surface, run, at, node);
-            self.tagger.end_mark(node, text);
+            self.tagger.mark(node);
         } else {
             self.tagger.advance();
-            self.text_run(surface, run, at, node);
         }
+        self.text_run(surface, run, at, node);
     }
 
     /// Draws the glyphs of [`Self::text`].
