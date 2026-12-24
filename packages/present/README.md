@@ -18,8 +18,11 @@ own audience and presenter windows and owns the keyboard and the clock.
   window's own coordinates with the box it draws the slide in, keys,
   navigation, `blank`, `laser`, `clock`, paint times) and keeps the latest
   state.
+- A place is `{ slide, step, part }`: `part` is the page of the step, from
+  0, for a slide longer than its page. A window draws `lists[part]` of its
+  step. `goTo` takes a `part` too; `LAST_PART` asks for a step's last page.
 - `<folio-slide>` (`./element`, for browsers and bundlers) shows a
-  window's step, or a presenter's next step (`show="next"`), drawn by
+  window's place, or a presenter's next one (`show="next"`), drawn by
   @folio/viewer's `<folio-page>`, with the blank screen and the pointer
   over it; with `interactive` its pointer input goes to the slide's
   elements, with `laser` it moves the pointer. It reports its paint times

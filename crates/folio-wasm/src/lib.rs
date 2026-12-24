@@ -581,9 +581,18 @@ impl Deck {
         Ok(object.into())
     }
 
-    /// A PNG of a step, `width` pixels wide.
-    pub fn thumbnail(&mut self, slide: u32, step: u32, width: u32) -> Result<Vec<u8>, JsError> {
-        self.deck.thumbnail(index(slide), step, width).map_err(js)
+    /// A PNG of a step, `width` pixels wide: of its first page, or of
+    /// `part`, a page of it counted from 0.
+    pub fn thumbnail(
+        &mut self,
+        slide: u32,
+        step: u32,
+        width: u32,
+        part: Option<u32>,
+    ) -> Result<Vec<u8>, JsError> {
+        self.deck
+            .thumbnail(index(slide), step, index(part.unwrap_or(0)), width)
+            .map_err(js)
     }
 
     /// The font a display list names by id, `{ data, index }`, or `null`.
@@ -615,10 +624,11 @@ impl Deck {
             .map_or(JsValue::NULL, |m| bytes(&m).into()))
     }
 
-    /// Moves to a step of a slide; whether it moved.
+    /// Moves to a step of a slide, at its first page or at `part`, a page of
+    /// it counted from 0; whether it moved.
     #[wasm_bindgen(js_name = goTo)]
-    pub fn go_to(&mut self, slide: u32, step: u32) -> bool {
-        self.deck.go_to(index(slide), step)
+    pub fn go_to(&mut self, slide: u32, step: u32, part: Option<u32>) -> bool {
+        self.deck.go_to(index(slide), step, part.map(index))
     }
 
     /// Moves to the first step of the slide a label names; fails for a
@@ -628,12 +638,13 @@ impl Deck {
         self.deck.go_to_label(label).map_err(js)
     }
 
-    /// The next step; whether it moved.
+    /// The next place: the next step, or the next page of a slide longer
+    /// than its page; whether it moved.
     pub fn forward(&mut self) -> bool {
         self.deck.forward()
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     pub fn back(&mut self) -> bool {
         self.deck.back()
     }

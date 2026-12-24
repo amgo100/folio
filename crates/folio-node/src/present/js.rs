@@ -117,7 +117,7 @@ impl JsPresent {
         crate::bindings::glyph_message(self.present.deck(), font, size, &glyphs)
     }
 
-    /// The slide shown painted at the session's time, or `null`.
+    /// The page shown painted at the session's time, or `null`.
     #[napi]
     pub fn painted(&mut self) -> Result<Option<Buffer>> {
         Ok(self
@@ -128,13 +128,14 @@ impl JsPresent {
             .map(Buffer::from))
     }
 
-    /// Moves to a step of a slide; whether it moved.
+    /// Moves to a step of a slide, at its first page or at `part`, a page of
+    /// it counted from 0; whether it moved.
     #[napi]
-    pub fn go_to(&mut self, slide: u32, step: u32) -> bool {
-        self.present.go_to(index(slide), step)
+    pub fn go_to(&mut self, slide: u32, step: u32, part: Option<u32>) -> bool {
+        self.present.go_to(index(slide), step, part.map(index))
     }
 
-    /// Moves to the first step of the slide a label names (a `#slide`, an
+    /// Moves to the first place of the slide a label names (a `#slide`, an
     /// element on one, or a deck section's heading); whether it moved.
     /// Throws when nothing on a slide has the label.
     #[napi]
@@ -151,13 +152,14 @@ impl JsPresent {
         self.present.reopen(&mut project.host).map_err(js)
     }
 
-    /// The next step; whether it moved.
+    /// The next place: the next step, or the next page of a slide longer
+    /// than its page; whether it moved.
     #[napi]
     pub fn next(&mut self) -> bool {
         self.present.next_step()
     }
 
-    /// The step before; whether it moved.
+    /// The place before; whether it moved.
     #[napi]
     pub fn previous(&mut self) -> bool {
         self.present.previous_step()

@@ -179,17 +179,22 @@ export interface Changes {
   lost: boolean;
 }
 
-/** Where a presentation starts (#1571): a slide counted from 0 and its step counted from 1. */
-export interface SlideStep { slide: number; step: number }
+/**
+ * Where a presentation starts (#1571): a slide counted from 0, its step
+ * counted from 1 and, on a slide longer than its page, the page of the step
+ * counted from 0.
+ */
+export interface SlideStep { slide: number; step: number; part?: number }
 
 /**
  * Where a window asks a presentation to start, as the main process takes
- * it from the window: a slide counted from 0 and its step from 1, or null
- * for the first slide (#1571).
+ * it from the window: a slide counted from 0, its step from 1 and the page
+ * of the step from 0, or null for the first slide (#1571).
  */
 export function slideStep(start: unknown): SlideStep | null {
   if (typeof start !== "object" || start === null) return null;
-  const { slide, step } = start as { slide?: unknown; step?: unknown };
+  const { slide, step, part = 0 } = start as { slide?: unknown; step?: unknown; part?: unknown };
   const whole = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
-  return whole(slide) && whole(step) && step >= 1 ? { slide, step } : null;
+  return whole(slide) && whole(step) && step >= 1 && whole(part)
+    ? { slide, step, part } : null;
 }

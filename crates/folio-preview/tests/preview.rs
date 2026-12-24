@@ -15,7 +15,7 @@ use common::{
 use crossbeam_channel::{Receiver, unbounded};
 use folio_preview::{Event, Options, Outputs, Preview, Update};
 use folio_render::wire;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
@@ -2351,7 +2351,7 @@ fn a_presentation_sends_its_slides_ahead() {
     let mut ws = present_socket(&presenter);
     let (mut slides, mut lists) = (Vec::new(), 0);
     let deck = present_message(&mut ws, "deck", &mut slides, &mut lists);
-    assert_eq!(deck["protocol"], 3);
+    assert_eq!(deck["protocol"], 4);
     assert_eq!(deck["variant"], "slides");
     assert_eq!(deck["steps"].as_array().unwrap().len(), 20);
     // The first slide and the next, before the place shown.
@@ -2383,6 +2383,70 @@ fn a_presentation_sends_its_slides_ahead() {
         .unwrap();
     let last = present_message(&mut other, "state", &mut seen, &mut count);
     assert_eq!(last["slide"], 19);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_shows_every_page_of_a_long_slide() {
+    // `tests/corpus/longslides` (#2044, D-2044-1).
+    let presenter = present_corpus("longslides");
+    let mut ws = present_socket(&presenter);
+    let (mut slides, mut lists) = (Vec::new(), 0);
+    present_message(&mut ws, "state", &mut slides, &mut lists);
+    let mut go = |to: Value, slide: u64, step: u64, part: u64| {
+        ws.send(Message::text(to.to_string())).unwrap();
+        loop {
+            let state = present_message(&mut ws, "state", &mut slides, &mut lists);
+            if (&state["slide"], &state["step"], &state["part"])
+                == (&json!(slide), &json!(step), &json!(part))
+            {
+                return;
+            }
+        }
+    };
+    // A page of a step, the last place of a step for a page past it, also
+    // of a slide not laid out yet, and the first without a page.
+    go(
+        json!({"type": "go", "slide": 1, "step": 2, "part": 1}),
+        1,
+        2,
+        1,
+    );
+    go(
+        json!({"type": "go", "slide": 3, "step": 1, "part": u32::MAX}),
+        3,
+        1,
+        1,
+    );
+    go(json!({"type": "go", "slide": 2, "step": 1}), 2, 1, 0);
+    // The slider is out of sight on the first page, and on the second.
+    let (views, _) = views_until(&mut ws, |v| v["slide"] == 2 && v["part"] == 0);
+    assert_eq!(views["elements"][0]["hidden"], true);
+    assert_eq!(views["mirror"], json!([]));
+    assert_eq!(views["regions"], json!([]));
+    ws.send(Message::text(
+        json!({"type": "go", "slide": 2, "step": 1, "part": 1}).to_string(),
+    ))
+    .unwrap();
+    let (views, _) = views_until(&mut ws, |v| v["slide"] == 2 && v["part"] == 1);
+    assert_eq!(views["elements"][0]["hidden"], false);
+    assert_eq!(views["regions"].as_array().unwrap().len(), 1);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_turns_the_pages_of_a_long_slide_in_chromium() {
+    // The audience and presenter views in Chromium (`tests/present.cjs
+    // pages`). Needs Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let presenter = present_corpus("longslides");
+    node(
+        "present.cjs",
+        &["pages", &presenter.url(), &presenter.presenter_url()],
+    );
     presenter.stop();
 }
 
@@ -3029,7 +3093,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     ws.send(Message::text(r#"{"type":"go","slide":2,"step":1,"seq":1}"#))
         .unwrap();
     // The table: 60 frames a second of its 4 s, the drawing's place in the
-    // slide's one step, and a binary message per frame but the last, the
+    // one page of the slide's one step, and a binary message per frame but the last, the
     // final state, which the layout draws.
     let mut frames = std::collections::BTreeSet::new();
     let table = loop {
@@ -3051,7 +3115,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     assert_eq!(animation["duration"], 4_000_000);
     assert_eq!(animation["start"], 1);
     assert_eq!(animation["frames"], 240);
-    let place = animation["steps"][0][0].as_array().expect("a place");
+    let place = animation["steps"][0][0][0].as_array().expect("a place");
     assert_eq!(place.len(), 4);
     let id = animation["id"].clone();
     while frames.len() < 240 {
@@ -3088,7 +3152,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     assert_eq!(views["page"], false);
     let running = &views["animations"][0];
     assert_eq!(running["id"], id);
-    assert_eq!(running["places"][0], animation["steps"][0][0]);
+    assert_eq!(running["places"][0], animation["steps"][0][0][0]);
     assert!(views["now"].as_u64().unwrap() >= views["clock"].as_u64().unwrap());
     assert!(running["elapsed"].as_u64().unwrap() < 1_000_000);
     // While it runs, no views and no painted page are sent, only the

@@ -88,17 +88,18 @@ fn steps_through_the_deck() {
         assert!(deck.step(i, slide.steps + 1).is_err());
         assert!(deck.step(i, 0).is_err());
     }
-    // The session walks the same steps, forward to the end.
+    // The session walks the same steps, forward to the end, and the second
+    // page of slide 16, whose text is longer than a page (#2044).
     let mut walked = 1;
     while deck.forward() {
         walked += 1;
     }
-    assert_eq!(walked, steps);
+    assert_eq!(walked, steps + 1);
     assert!(deck.step(deck.slide_count(), 1).is_err());
 
-    let png = deck.thumbnail(0, 1, 320).expect("a thumbnail");
+    let png = deck.thumbnail(0, 1, 0, 320).expect("a thumbnail");
     assert!(png.starts_with(b"\x89PNG"));
-    assert!(deck.thumbnail(0, 1, 0).is_err());
+    assert!(deck.thumbnail(0, 1, 0, 0).is_err());
     assert!(deck.font(0).expect("fonts").is_some());
 }
 
@@ -114,7 +115,7 @@ fn the_session_takes_events() {
     // The first slide with a dynamic element: the countdown.
     let slide = (0..deck.slide_count())
         .find(|&i| {
-            deck.go_to(i, 1);
+            deck.go_to(i, 1, 0);
             deck.views().is_some_and(|v| !v.elements.is_empty())
         })
         .expect("a slide with a dynamic element");
@@ -162,7 +163,7 @@ fn an_edit_does_not_wait_for_an_open_deck() {
     assert!(old.is_stale());
     assert!(old.outline().is_err());
     // It still draws what it holds, from the fonts it read when it opened.
-    assert!(old.thumbnail(0, 1, 100).is_ok());
+    assert!(old.thumbnail(0, 1, 0, 100).is_ok());
     assert!(old.glyphs(0, 24.0, &[(3, 0)]).expect("glyphs").is_some());
     // What the deck holds still answers, and its session still moves.
     assert!(old.step(0, 1).is_ok());
@@ -177,7 +178,7 @@ fn an_edit_does_not_wait_for_an_open_deck() {
         old.slide_count()
     );
     assert!(
-        new.thumbnail(0, 1, folio_node::host::MAX_THUMBNAIL + 1)
+        new.thumbnail(0, 1, 0, folio_node::host::MAX_THUMBNAIL + 1)
             .is_err()
     );
 }

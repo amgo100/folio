@@ -1582,6 +1582,26 @@ impl super::Page {
         page
     }
 
+    /// What the page, or its form with what a state hides
+    /// ([`Page::whole`](super::Page::whole)), shows of the document: a
+    /// fragment of it without what its master puts on it, which is its
+    /// background, its backdrop, and its header and footer (SPEC §7.1).
+    pub fn without_master(&self, fragment: &Fragment) -> Fragment {
+        let mut own = fragment.clone();
+        let mut background = self.master.background.is_some();
+        own.items = fragment
+            .items
+            .iter()
+            .filter(|(_, item)| match item {
+                FragmentItem::Shape { .. } => !std::mem::take(&mut background),
+                FragmentItem::Group(group) => !(group.artifact && group.size == self.master.size),
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        own
+    }
+
     /// A page of a master that shows nothing but its background.
     pub fn empty(master: PageMaster) -> Self {
         let mut fragment = Fragment::new(master.size);

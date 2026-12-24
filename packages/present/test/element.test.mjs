@@ -27,8 +27,8 @@ const here = import.meta.dirname;
 const roots = { present: join(here, "../src"), viewer: join(here, "../../viewer/dist") };
 
 // A display list of a 100 × 50 point slide with a red rectangle over its
-// left half, as `folio_render::wire` writes it.
-function slideList() {
+// left half, or its right half, as `folio_render::wire` writes it.
+function slideList(x0 = 0) {
   const b = [];
   const u8 = (v) => b.push(v);
   const f32 = (v) => {
@@ -45,7 +45,7 @@ function slideList() {
   };
   bu8(0); bu8(0); // Its span.
   bu8(5); // Five segments: a closed rectangle.
-  for (const [seg, x, y] of [[0, 0, 0], [1, 50, 0], [1, 50, 50], [1, 0, 50]]) { bu8(seg); bf32(x); bf32(y); }
+  for (const [seg, x, y] of [[0, x0, 0], [1, x0 + 50, 0], [1, x0 + 50, 50], [1, x0, 50]]) { bu8(seg); bf32(x); bf32(y); }
   bu8(3);
   bu8(1); bu8(0); bu8(255); bu8(0); bu8(0); bu8(255); // A red fill.
   bu8(0); bu8(0); // Non-zero; no stroke.
@@ -70,18 +70,22 @@ const page = `<!doctype html>
   import { defineFolioSlide } from "/present/element.ts";
   defineFolioSlide();
   const list = Uint8Array.from(${JSON.stringify(slideList())});
+  const second = Uint8Array.from(${JSON.stringify(slideList(50))});
   const log = [];
+  // One step longer than its page: its second page is a place of its own.
+  let part = 0;
   const core = {
     isStale: false,
     outline: () => ({ slides: [{ steps: 1 }] }),
-    step: () => ({ width: 100, height: 50, lists: [list.slice()] }),
+    step: () => ({ width: 100, height: 50, lists: [list.slice(), second.slice()] }),
     painted: () => null,
-    goTo: () => true, next: () => false, previous: () => false,
+    goTo: () => true, next: () => part === 0 && ((part = 1), true), previous: () => false,
     start() {}, pause() {}, tick() {}, key() {}, tab() {}, blur() {},
     pointer: (kind, x, y, vp) => log.push({ kind, x: (x - vp.x) / vp.width * 100, y: (y - vp.y) / vp.height * 50 }),
     frame: (took, painted) => (log.push({ frame: painted }), true),
-    audience: () => ({ place: { slide: 0, step: 1 }, now: 0, elements: [] }),
-    presenter: () => ({ place: { slide: 0, step: 1 }, next: null, now: 0, elements: [], waiting: [],
+    audience: () => ({ place: { slide: 0, step: 1, part }, now: 0, elements: [] }),
+    presenter: () => ({ place: { slide: 0, step: 1, part },
+      next: part === 0 ? { slide: 0, step: 1, part: 1 } : null, now: 0, elements: [], waiting: [],
       held: false, missed_count: 0, missed: [] }),
     checkLeaks: () => ({ hasErrors: false, diagnostics: "[]" }),
   };
@@ -99,8 +103,8 @@ const page = `<!doctype html>
   // A tick of the host's clock right away: a state that keeps the step
   // reaches the windows before they paint, and their paints still count.
   controller.tick(1);
-  // A next-step view attached after its window had its first state: the
-  // deck has no next step, so it shows nothing.
+  // A next-place view attached after its window had its first state: it
+  // shows the second page, and nothing once that page is on screen.
   setTimeout(() => {
     const next = document.getElementById("c");
     next.source = { glyphs: async () => null };
@@ -169,6 +173,19 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
       assert.deepEqual(left, [255, 0, 0, 255]);
       assert.deepEqual(right, [255, 255, 255, 255]);
     }
+    // The next-place view shows the step's second page (#2044), and the next
+    // press brings it on screen in both windows.
+    const secondPage = (id) => tab.waitForFunction((id) => {
+      const canvas = document.getElementById(id).shadowRoot?.querySelector("folio-page")?.shadowRoot?.querySelector("canvas");
+      if (!canvas?.width) return false;
+      const at = (fx) => [...canvas.getContext("2d")
+        .getImageData(Math.floor(canvas.width * fx), Math.floor(canvas.height / 2), 1, 1).data].join();
+      return at(0.75) === "255,0,0,255" && at(0.25) === "255,255,255,255";
+    }, id, { timeout: 10000 });
+    await secondPage("c");
+    await tab.evaluate(() => window.test.windows.b.send({ type: "next" }));
+    await secondPage("a");
+    await secondPage("b");
     // A press on the small window at three quarters of the slide reaches the
     // core as that point of the slide.
     const box = await tab.locator("#b").boundingBox();

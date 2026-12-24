@@ -85,7 +85,7 @@ interface Bridge {
   /** Asks the window for what it still holds before it closes or another project opens (#2033). */
   onFlush(listener: (core: boolean) => Promise<string[]>): void;
   /** Presents a variant's slides (#154), from a slide and step where given (#1571). */
-  present(variant: string | null, start?: { slide: number; step: number } | null): void;
+  present(variant: string | null, start?: { slide: number; step: number; part?: number } | null): void;
   /** Asks for an image or a data file to bring into the project (#160). */
   chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null>;
 }
@@ -1230,13 +1230,13 @@ export class StudioWindow {
     this.status("Presenting: Escape in a presentation window ends it.");
   }
 
-  /** The slide and step in view (the caret's, where it is in view), in a deck build; null elsewhere, which starts at the first. */
-  presentFrom(): { slide: number; step: number } | null {
+  /** The slide, step and page of the step in view (the caret's, where it is in view), in a deck build; null elsewhere, which starts at the first. */
+  presentFrom(): { slide: number; step: number; part?: number } | null {
     // The slide in view, else the caret's (#1570).
     const steps = this.panels?.steps;
     const at = steps?.current ?? null;
     const page = this.views.placeInView() ?? (at === null ? null : steps?.manifest?.pages[at] ?? null);
-    return page ? { slide: page.slide, step: Math.max(1, page.step) } : null;
+    return page ? { slide: page.slide, step: Math.max(1, page.step), part: page.part ?? 0 } : null;
   }
 
   /** Runs a Format menu command on the page's caret, then gives the page the keyboard. */
