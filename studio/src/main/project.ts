@@ -220,9 +220,16 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
       await writeFile(temporary, bytes, { flag: "wx" });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      await rm(temporary, { force: true }).catch(() => {});
       throw error;
     }
-    return rename(temporary, file);
+    try {
+      return await rename(temporary, file);
+    } catch (error) {
+      // An autosave tries again and again: it leaves no copy each time.
+      await rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
   }
 }
 

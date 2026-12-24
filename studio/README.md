@@ -110,7 +110,7 @@ a file that changed on disk. Before the last window closes, Studio quits or
 another project opens, the main process (`Studio.leave`) has each window hand
 over what it still holds (`StudioWindow.flush`) and the core save its buffers
 (`StudioCore.saveAll`), and asks only where a file changed on disk or could
-not be written, or where no answer comes within ten seconds. A crash loses
+not be written, or where no answer comes in time (five seconds for a window, ten for the core). A crash loses
 what was typed since the last save, normally the last second or so.
 `FOLIO_STUDIO_AUTOSAVE=off` turns the autosave off, for tests of what is not
 saved yet.

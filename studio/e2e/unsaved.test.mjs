@@ -7,7 +7,7 @@
 
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { launch, missing, repository } from "./harness.mjs";
@@ -110,6 +110,25 @@ test("quitting saves what is typed, keys still on their way too", { skip }, asyn
   await quit(app);
   assert.ok(await soon(exited), "Studio quits without a question");
   assert.equal(read(), disk.replace(word, `Keptabcdef${word}`));
+});
+
+test("quitting waits for a file on its way to be removed", { skip }, async () => {
+  const { app, window, root, exited } = await typed();
+  await window.evaluate(() => window.folioStudio.client.newFile("extra.fol", "More.\n"));
+  assert.ok(existsSync(join(root, "extra.fol")));
+  await app.evaluate(() => {
+    const fs = process.getBuiltinModule("node:fs/promises");
+    const { rm } = fs;
+    fs.rm = async (...args) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return rm(...args);
+    };
+    process.getBuiltinModule("node:module").syncBuiltinESMExports();
+  });
+  await window.evaluate(() => window.folioStudio.client.deleteFile("extra.fol"));
+  await quit(app);
+  assert.ok(await soon(exited));
+  assert.ok(!existsSync(join(root, "extra.fol")), "the file is gone");
 });
 
 test("a field being typed in is written before the window closes", { skip }, async () => {
@@ -216,7 +235,7 @@ test("a page loaded again keeps what was typed", { skip }, async () => {
 });
 
 test("a file that cannot be written is asked about: cancel, try again, close without saving", { skip }, async () => {
-  const { app, window, until, state, read, want, disk, exited } = await typed();
+  const { app, window, root, until, state, read, want, disk, exited } = await typed();
   await answering(app, "Cancel", "Try Again", "Cancel", "Close Without Saving");
   await failWrites(app, true);
   await closeWindow(app);
@@ -239,6 +258,7 @@ test("a file that cannot be written is asked about: cancel, try again, close wit
   await closeWindow(app);
   assert.ok(await soon(exited), "closed without saving");
   assert.equal(read(), disk);
+  assert.deepEqual(readdirSync(root).filter((name) => name.endsWith(".tmp")), [], "no copy is left behind");
 });
 
 test("a file changed on disk is asked about, and saved over only where told to", { skip }, async () => {
@@ -297,12 +317,13 @@ test("text typed after the core stopped is asked about, and quitting without it 
 });
 
 test("a page that hangs is given a time limit, then asked about", { skip }, async () => {
-  const { app, window, exited } = await typed();
+  const { app, window, read, want, exited } = await typed();
   await answering(app, "Cancel", "Close Without Saving");
   void window.evaluate(() => { for (;;); }).catch(() => {});
   await closeWindow(app);
   const [first] = await questions(app, 1);
   assert.match(first.message, /could not save your changes in time/u);
+  assert.equal(read(), want, "what the core held is saved all the same");
   await closeWindow(app);
   assert.ok(await soon(exited));
 });

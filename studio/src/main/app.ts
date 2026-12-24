@@ -55,6 +55,11 @@ export function findAddon(): string | null {
 
 /** How long the windows, the core and the disk have to save what is unsaved before Studio asks, in ms. */
 const ANSWER_LIMIT = 10_000;
+/** How long a window has of that to hand over what it holds, in ms: the core saves what it has all the same. */
+const WINDOW_LIMIT = 5_000;
+
+/** What saving everything left: the files not saved, and whether a window did not answer. */
+interface Left { unsaved: Unsaved[]; silent: boolean }
 
 /** `promise`, or null once `ms` have passed. */
 async function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
@@ -137,7 +142,7 @@ export class Studio {
       guardContents(contents, open);
     });
     app.on("window-all-closed", () => app.quit());
-    let written = false;
+    let written: "no" | "waiting" | "yes" = "no";
     app.on("before-quit", (event) => {
       // What is unsaved is saved first, or Studio asks (#2033). An update
       // is installed on `quit` (`update.ts`), so after this too.
@@ -157,12 +162,17 @@ export class Studio {
       this.watcher?.close();
       // Writes still on their way finish first, but a disk that does not
       // answer does not keep Studio open.
-      if (!written && this.writes.size > 0) {
+      // Asked to quit again meanwhile (the last window closed), it still waits.
+      if (written === "waiting" || (written === "no" && this.writes.size > 0)) {
         event.preventDefault();
-        written = true;
+        if (written === "waiting") return;
+        written = "waiting";
         void within((async () => {
           while (this.writes.size > 0) await Promise.allSettled([...this.writes.values()]);
-        })(), ANSWER_LIMIT).then(() => app.quit());
+        })(), ANSWER_LIMIT).then(() => {
+          written = "yes";
+          app.quit();
+        });
         return;
       }
       this.core?.kill();
@@ -282,20 +292,23 @@ export class Studio {
     let over: string[] = [];
     for (;;) {
       const open = windows.filter((w) => !w.isDestroyed());
-      const unsaved: Unsaved[] | null = await within(this.saveAll(open, over), ANSWER_LIMIT);
-      if (unsaved?.length === 0) return "saved";
-      const changed = (unsaved ?? []).filter((u) => u.reason === "changed").map((u) => u.path);
+      const left: Left | null = await within(this.saveAll(open, over), ANSWER_LIMIT);
+      const unsaved = left?.unsaved ?? [];
+      if (left && unsaved.length === 0 && !left.silent) return "saved";
+      const late = !left || left.silent;
+      const changed = unsaved.filter((u) => u.reason === "changed").map((u) => u.path);
       const go = `${how} Without Saving`;
       const again = changed.length > 0 ? "Save Anyway" : "Try Again";
       const question = {
         type: "warning" as const,
         title: "Folio Studio",
-        message: unsaved ? "Some changes are not saved." : "Folio Studio could not save your changes in time.",
-        detail: unsaved
-          ? unsaved.map((u) => (u.reason === "changed"
+        message: unsaved.length > 0 ? "Some changes are not saved." : "Folio Studio could not save your changes in time.",
+        detail: [
+          ...unsaved.map((u) => (u.reason === "changed"
             ? `${u.path} changed on disk while it had unsaved changes here. Saving replaces what is on disk.`
-            : `${u.path} was not saved: ${u.message}.`)).join("\n")
-          : "What you typed last may be lost.",
+            : `${u.path} was not saved: ${u.message}.`)),
+          ...(late ? ["What you typed last may be lost."] : []),
+        ].join("\n"),
         buttons: [again, go, "Cancel"],
         defaultId: 0,
         cancelId: 2,
@@ -315,21 +328,24 @@ export class Studio {
    * the core saves its buffers. While another window stays open, the core
    * keeps the buffers and saves them as before.
    */
-  private async saveAll(windows: BrowserWindow[], over: string[]): Promise<Unsaved[]> {
-    const typed = await Promise.all(windows.map((w) => this.flush(w)));
+  private async saveAll(windows: BrowserWindow[], over: string[]): Promise<Left> {
+    // A window that hangs keeps no other window's text, nor the core's, from being saved.
+    const typed = await Promise.all(windows.map((w) => within(this.flush(w), WINDOW_LIMIT)));
+    const silent = typed.includes(null);
     if (this.core) {
-      if (windows.length > 0 && !this.quitting && [...this.windows].some((w) => !windows.includes(w))) return [];
+      if (windows.length > 0 && !this.quitting && [...this.windows].some((w) => !windows.includes(w))) return { unsaved: [], silent };
       const id = ++this.asked;
       const unsaved = await new Promise<Unsaved[] | null>((done) => {
         this.saves.set(id, done);
         this.send({ type: "save-all", id, over });
       });
       this.saves.delete(id);
-      if (unsaved) return unsaved;
+      if (unsaved) return { unsaved, silent };
     }
     // Without the core, its buffers are gone: only the windows know what they showed.
-    return [...new Set(typed.flat())].map((path) => ({ path, reason: "failed",
-      message: "the Folio core stopped, so Studio cannot save it. Cancel to copy your text from the window" }));
+    const paths = new Set(typed.flatMap((t) => t ?? []));
+    return { silent, unsaved: [...paths].map((path) => ({ path, reason: "failed",
+      message: "the Folio core stopped, so Studio cannot save it. Cancel to copy your text from the window" })) };
   }
 
   /** Has a window hand the core every edit it still holds; answers the files it shows as unsaved. */
@@ -392,8 +408,8 @@ export class Studio {
         // folder, which may be the same one, read again.
         // `leave` asks about what that could not save.
         if (left === "lost" || !this.root) break;
-        const unsaved = await within(this.saveAll([...this.windows], []), ANSWER_LIMIT);
-        if (unsaved?.length === 0 && this.saved === saved) break;
+        const again = await within(this.saveAll([...this.windows], []), ANSWER_LIMIT);
+        if (again?.unsaved.length === 0 && !again.silent && this.saved === saved) break;
       }
       // The old project's changes stop before the new one goes to the core.
       this.watcher?.close();
