@@ -187,7 +187,16 @@ pub(crate) fn layouts(read: &Template) -> Vec<Layout> {
                         other => (3, PlaceholderKind::Other(other.to_owned())),
                     };
                     let frame = read.frame(ph)?;
-                    Some((rank, ph.idx, LayoutPlaceholder { kind, frame }))
+                    let anchor = None;
+                    Some((
+                        rank,
+                        ph.idx,
+                        LayoutPlaceholder {
+                            kind,
+                            frame,
+                            anchor,
+                        },
+                    ))
                 })
                 .collect();
             // The body slides fill is the one of the lowest index; pictures

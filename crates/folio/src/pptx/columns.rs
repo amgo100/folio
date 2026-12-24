@@ -6,7 +6,7 @@
 //! set in its first column. In a box shorter than its text it shares the
 //! text out over the columns, as evenly as it can. So a box a little too
 //! short sets the columns layout does, and one a line too tall does not:
-//! the heights here are PowerPoint's own, of its single line spacing, and
+//! the heights here are PowerPoint's own, of the spacing its lines have, and
 //! err on the short side.
 
 use super::*;
@@ -124,7 +124,7 @@ fn text_height(
     measured: Measured<'_>,
     scale: (f64, f64),
 ) -> i64 {
-    let tighter = measured.tighter.get(&owner).copied().unwrap_or(1.0);
+    let tighter = measured.tighter(owner);
     let squeezed = (frame.height as f64 * scale.1 * tighter) as i64;
     let first = measured.extents.first_lines.get(&owner);
     let whole = measured.extents.get(&owner).and_then(|e| e.first());
@@ -138,9 +138,10 @@ fn text_height(
     // The lines of a later box, in proportion to the first's.
     let share = frame.height as f64 / whole.height as f64;
     let lines = (first.lines as f64 * share).round().max(1.0);
+    let spaced = percent_share(measured.percent(owner));
     let line = match (paragraph.line_spacing, measured.singles.get(&owner)) {
         (Some(exact), _) => i64::from(exact) * 127,
-        (None, Some(single)) => *single,
+        (None, Some(single)) => (*single as f64 * spaced).round() as i64,
         (None, None) => return squeezed,
     };
     if paragraph.line_spacing.is_some() {
@@ -152,7 +153,9 @@ fn text_height(
     let runs = paragraph.runs.iter().filter(|r| !r.text.trim().is_empty());
     let sizes: Vec<Option<u32>> = runs.map(|r| r.style.size).collect();
     let largest = sizes.iter().flatten().max().copied();
-    let tall = largest.map_or(line, |size| i64::from(size) * 127 * 6 / 5);
+    let tall = largest.map_or(line, |size| {
+        (f64::from(size) * 127.0 * 1.2 * spaced).round() as i64
+    });
     let line = match sizes.contains(&None) {
         true => line,
         false => line.min(tall),
