@@ -603,6 +603,35 @@ assert.equal(session.text(source), original);
   assert.ok(performance.now() - started < 5_000);
 }
 
+// Enter goes into an empty answer below, past a note from a cell of only a
+// formula, and not to a copy of the table on a later page.
+for (const [doc, moves] of [
+  ["#grid(column-tracks: 2)[\n  | a | b |\n  | #answer(lines: 2)[] | c |\n  | d | e |\n]\n",
+    [["| a", "(lines: 2)["], ["(lines: 2)[] | c", "| e"]]],
+  ["#grid(column-tracks: 2)[\n  | $x$#footnote[note] | b |\n  | c | d |\n]\n", [["$x$", "| c"], ["| b", "| d"]]],
+  [`#for i in (1, 2) [\n#grid(column-tracks: 2)[\n  | a | b |\n  | c | d |\n]\n\n${"Between.\n\n".repeat(45)}]\n`,
+    [["| a", "| c"], ["| c", "| c"]]],
+  [`#grid(column-tracks: 2)[\n${Array.from({ length: 60 }, (_, i) => `  | ${i === 0 ? "$x$" : `l${i}.`} | r${i}. |\n`).join("")}]\n`,
+    [["$x$", "| l1."]]],
+]) {
+  const project = new Project([
+    "[project]", 'entry = "main.fol"', 'edition = "2027"', 'compiler = "0.0.0"', "",
+    "[components]", "exam = {}", "", "[variants.markscheme]", 'targets = ["pdf"]', "",
+  ].join("\n"), null);
+  project.setSource(source, doc);
+  const session = new EditorSession(addonCore(project, new Editor(), { target: "pdf", variant: "markscheme", version: null }));
+  session.onError = (e) => failures.push(e);
+  await session.open(source);
+  await session.settled();
+  const after = (text) => doc.indexOf(text) + text.length;
+  for (const [from, to] of moves) {
+    await session.select(source, after(from), after(from));
+    await session.splitBlock();
+    assert.equal(session.text(source), doc);
+    assert.equal(session.focus.offset, after(to), `Enter after ${from}`);
+  }
+}
+
 // While the pages cannot be laid out, a row's outer pipes stay too.
 {
   const doc = "#grid(column-tracks: 2)[\n  | a | b |\n]\n";
@@ -621,6 +650,12 @@ assert.equal(session.text(source), original);
   await session.select(source, first, first);
   await session.deleteForward();
   assert.equal(session.text(source), `${doc}\nx`);
+  // A letter typed over bold text there takes its place, delimiters and all.
+  const text = `${doc}\n*strong*`;
+  await session.edit(source, "Edit", [{ op: "editSource", range: { start: text.length - 8, end: text.length - 7 }, text: "*strong*" }]);
+  await session.select(source, text.length - 8, text.length);
+  await session.insertText("y");
+  assert.equal(session.text(source), `${doc}\ny`);
 }
 
 assert.deepEqual(failures, []);

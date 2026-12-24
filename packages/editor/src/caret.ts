@@ -305,9 +305,9 @@ export class CaretMap {
     return to.reduce((a, b) => (away(b) < away(a) ? b : a));
   }
 
-  /** Whether the pages it holds show a stop in `cell`: none in one of only a formula. */
+  /** Whether the pages it holds show a stop in `cell`: none in one of only a formula, a note in it aside. */
   takesCaret(cell: CellPlace): boolean {
-    return this.lastStops(cell).length > 0;
+    return this.lastStops(cell).some((i) => this.boxesAround(i, cell).length > 0);
   }
 
   /** The stops at one offset, one for each copy of its text. */
@@ -357,7 +357,8 @@ export class CaretMap {
         if (!box || box[0] > edge || box[2] < edge || (later === 0 && box[1] < own[3] - 1)) continue;
         // A row written before this one is below it as a loop makes it, or
         // in the whole table shown again, which stands apart.
-        if (later === 0 && c.start <= cell.start && !this.joined(page, edge, own[3], box[1])) continue;
+        if (c.start <= cell.start
+          && !(later === 0 ? this.joined(page, edge, own[3], box[1]) : this.goesOn(from, stop, cell))) continue;
         if (!best || box[1] < best.top) best = { stop, top: box[1] };
       }
     }
@@ -374,9 +375,15 @@ export class CaretMap {
     return reached >= bottom - 1;
   }
 
+  /** Whether no text written after `cell`'s table is shown from stop `from` to stop `to`, on a later page. */
+  private goesOn(from: number, to: number, cell: CellPlace): boolean {
+    const end = Math.max(...this.table(cell).map((c) => c.end));
+    return !this.stops.slice(from, to).some((s) => s.file === cell.file && s.offset > end);
+  }
+
   /** The boxes of table cells around stop `stop`, which stands in `cell`, the smallest first. */
   private boxesAround(stop: number, cell: CellPlace): Box[] {
-    const { page, line, file } = this.stops[stop]!;
+    const { page, line, file, offset } = this.stops[stop]!;
     const { top, bottom, cell: empty } = this.lines[line]!;
     // Just after the start of the cell's text on the line, as its ends may
     // stand on an edge that two cells share.
@@ -388,7 +395,10 @@ export class CaretMap {
     const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
     const around = this.cells.filter((c) => c.page === page).map((c) => c.box)
       .filter((b) => b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3]);
-    return (empty ? [empty, ...around] : around).sort((a, b) => area(a) - area(b));
+    // The text of an empty cell goes at its start, or after its first space;
+    // the box of an empty body in a cell (`#answer[]`) is not a cell's.
+    const own = empty && this.places.some((p) => p.file === file && p.start <= offset && offset <= Math.min(p.end, p.start + 1));
+    return (own ? [empty, ...around] : around).sort((a, b) => area(a) - area(b));
   }
 
   /** The stop after `index` in reading order. */

@@ -1352,6 +1352,8 @@ export class EditorSession {
     // before other text the usual way types over it.
     const next = sliceBytes(source, range.end, Math.min(byteLength(source), range.end + 1));
     if (!/(^|\n)[ \t]*$/u.test(head) || !(next === "" || /\s/u.test(next))) return false;
+    // Behind bold or italic text the core puts the text inside it, which is deleted.
+    if (/(?:^|[^\\])(?:\\\\)*[*_]$/u.test(sliceBytes(source, range.start, range.end))) return false;
     this.focus = { path: range.path, offset: range.end };
     this.anchor = { ...this.focus };
     try {
@@ -1716,8 +1718,7 @@ export class EditorSession {
     const from = this.map.cellAt(path, this.back(path, offset, this.mapSeq));
     if (!from) return;
     if (!this.map.takesCaret(from)) {
-      const here = this.stop();
-      const stop = here === null ? null : this.rowBelow(path, from, here);
+      const stop = await this.rowBelow(path, from);
       if (stop !== null) await this.placeEnd(stop, false);
       return;
     }
@@ -1743,15 +1744,19 @@ export class EditorSession {
   /**
    * The last stop of the cell as far along the next row written below
    * `cell`'s as `cell` is along its own, which holds no stop to be placed on
-   * the page by (one of only a formula), or null.
+   * the page by (one of only a formula), or null. The rows a loop makes are written
+   * once, and count as one.
    */
-  private rowBelow(path: string, cell: CellPlace, here: number): number | null {
+  private async rowBelow(path: string, cell: CellPlace): Promise<number | null> {
+    const later = await this.cellsBeside(path, cell, false);
+    const here = this.stop();
+    if (here === null) return null;
     const text = this.texts.get(path) ?? "";
     const line = (c: CellPlace) => text.lastIndexOf("\n", utf16At(text, c.start) - 1);
     const own = line(cell);
     const before = new Set(this.map.cellsBeside(cell, true).filter((c) => line(c) === own).map((c) => c.start)).size;
     const rows = new Map<number, Map<number, CellPlace>>();
-    for (const c of this.map.cellsBeside(cell, false)) {
+    for (const c of later) {
       const at = line(c);
       if (at === own) continue;
       const row = rows.get(at) ?? new Map<number, CellPlace>();
