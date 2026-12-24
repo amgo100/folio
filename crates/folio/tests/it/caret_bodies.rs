@@ -245,3 +245,50 @@ fn a_space_or_a_line_typed_first_keeps_the_caret_in_the_body() {
         assert!(map.at("main.fol", end).is_some(), "{blank:?}");
     }
 }
+
+#[test]
+fn a_click_low_in_a_cell_is_its_empty_answers() {
+    let text = "#grid[\n  #cell[One. \\ Two. \\ Three. \\ Four. \\ Five.]\n  \
+                #cell[#answer(lines: 2)[]]\n]\n";
+    let world = world("grid { column-tracks: 1fr 1fr; }\n", text);
+    let map = map(&world, "markscheme");
+    let answer = inside(text, "#answer(lines: 2)[]");
+    let five = map.at("main.fol", text.find("Five").unwrap()).unwrap();
+    let five = map.caret(five).unwrap();
+    let y = five.pos.y + five.height / 2.0;
+    let own = map.caret(map.at("main.fol", answer).unwrap()).unwrap();
+    assert!(own.pos.y + own.height < y);
+    let hit = |x: Abs| {
+        map.stop(map.hit(0, Point::new(x, y)).unwrap())
+            .unwrap()
+            .offset
+    };
+    assert_eq!(hit(own.pos.x + Abs::pt(60.0)), answer);
+    // The cell with text beside it keeps its clicks.
+    let last = text.find("Five.").unwrap() + "Five.".len();
+    assert_eq!(hit(own.pos.x - Abs::pt(60.0)), last);
+}
+
+#[test]
+fn the_brackets_that_are_the_body_take_the_text() {
+    for (call, body) in [
+        ("#figure[][]", "#figure[]"),
+        ("#figure[][Caption.]", "#figure[]"),
+        (
+            "#figure(caption: [Caption.])[]",
+            "#figure(caption: [Caption.])[]",
+        ),
+    ] {
+        let text = format!("Before.\n\n{call}\n");
+        let world = world("figure { padding: 8pt; }\n", &text);
+        let map = map(&world, "markscheme");
+        let stops: Vec<usize> = map.stops().iter().map(|s| s.offset).collect();
+        assert!(stops.contains(&inside(&text, body)), "{call}: {stops:?}");
+        if call == "#figure[][]" {
+            assert!(
+                !stops.contains(&(text.len() - 2)),
+                "the caption is not the body"
+            );
+        }
+    }
+}

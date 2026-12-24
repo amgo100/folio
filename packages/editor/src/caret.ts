@@ -348,10 +348,24 @@ export class CaretMap {
     const distance = (low: number, high: number, at: number) => Math.max(low - at, at - high, 0);
     const inside = (c: [number, number, number, number]) => c[0] <= x && x <= c[2] && c[1] <= y && y <= c[3];
     const inFilled = this.cells.some((c) => c.page === page && inside(c.box));
+    // Where the innermost cell that holds the point holds an empty body
+    // too, only the lines in it take the click.
+    type Box = [number, number, number, number];
+    const within = (b: Box, c: Box) =>
+      c[0] - 0.01 <= b[0] && b[2] <= c[2] + 0.01 && c[1] - 0.01 <= b[1] && b[3] <= c[3] + 0.01;
+    let own: Box | null = null;
+    for (const { page: p, box } of this.cells) {
+      if (p !== page || !inside(box)) continue;
+      const [h, w] = [box[3] - box[1], box[2] - box[0]];
+      if (own === null || h < own[3] - own[1] || (h === own[3] - own[1] && w < own[2] - own[0])) own = box;
+    }
+    if (own !== null && !this.lines.some((l) => l.page === page && l.cell !== undefined && within(l.cell, own!))) own = null;
     let best = -1;
     let key: [number, number] = [Infinity, Infinity];
     this.lines.forEach((l, i) => {
       if (l.page !== page || (this.lineStops[i]?.length ?? 0) === 0) return;
+      const middle = (l.top + l.bottom) / 2;
+      if (own !== null && !within(l.cell ?? [l.left, middle, l.right, middle], own)) return;
       // An empty cell's line takes a click anywhere in its box; a click in
       // the blank of a cell that holds text stays in that cell; elsewhere
       // it goes by how far the box is.
@@ -361,7 +375,7 @@ export class CaretMap {
           ? [distance(l.top, l.bottom, y), distance(l.left, l.right, x)]
           : inside(c)
             ? [0, 0]
-            : inFilled
+            : inFilled && own === null
               ? [Infinity, 0]
               : [distance(c[1], c[3], y), distance(c[0], c[2], x)];
       if (k[0] < key[0] || (k[0] === key[0] && k[1] < key[1])) {
@@ -429,8 +443,11 @@ export class CaretMap {
   shows(path: string, text: string, start: number, end: number): boolean {
     const file = this.fileOf.get(path);
     if (file === undefined || start >= end) return false;
+    // Only glyphs whose whole text is among them: a number or a word that
+    // a template writes stands for its element's whole call, from which a
+    // part cut out would leave broken markup.
     const covered = this.segments
-      .filter((s) => s.file === file && s.end > start && s.start < end)
+      .filter((s) => s.file === file && s.start >= start && s.end <= end && s.end > start)
       .map((s) => [s.start, s.end] as const)
       .sort((a, b) => a[0] - b[0]);
     const bytes = new TextEncoder().encode(text);

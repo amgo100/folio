@@ -19,6 +19,18 @@ import {
   applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, unmapOffset, utf16At,
 } from "./text.ts";
 
+/**
+ * How much of the blank before byte `offset` of `text` one Backspace takes
+ * where nothing but blanks stand in the brackets around it (an element's
+ * empty body): the space or the break last typed. Null anywhere else.
+ */
+function blankBefore(text: string, offset: number): number | null {
+  const at = utf16At(text, offset);
+  const blanks = /\[(\s+)$/u.exec(text.slice(0, at))?.[1];
+  if (blanks === undefined || text[at] !== "]") return null;
+  return /(?:(?:\n[ \t]*){1,2}|\s)$/u.exec(blanks)![0].length;
+}
+
 /** A place in a source: a file's project path and a byte offset in its text. */
 export interface Position { path: string; offset: number }
 
@@ -1396,7 +1408,13 @@ export class EditorSession {
       if (other === null) return;
       let start = Math.min(offset, other);
       let end = Math.max(offset, other);
-      if (!map.shows(path, text, start, end)) {
+      const blank = forward ? null : blankBefore(text, offset);
+      if (blank !== null && !map.shows(path, text, start, end)) {
+        // Nothing on the page stands for the space or the break typed first
+        // in an empty body.
+        start = offset - blank;
+        end = offset;
+      } else if (!map.shows(path, text, start, end)) {
         // Markup stands between the caret and the character beside it on
         // its line (the `*` of `*bold*`): that character goes, the markup
         // stays.

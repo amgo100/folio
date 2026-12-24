@@ -379,10 +379,11 @@ impl Index {
             .filter(move |g| Some(g.file) == file)
             .map(|g| (g.page, g.whole.clone()));
         // An empty cell is a pipe row's blank or the call `cell`, and an
-        // empty body the blank brackets that end a call.
-        let empty = |t: &str| {
-            t.strip_suffix(']')
-                .is_some_and(|t| t.trim_end().ends_with('['))
+        // empty body blank brackets that end a call, or stand before others.
+        let blank = |t: &str| t.trim_end().ends_with('[');
+        let empty = move |t: &str| {
+            t.strip_suffix(']').is_some_and(blank)
+                || t.ends_with(']') && t.match_indices("][").any(|(at, _)| blank(&t[..at]))
         };
         let cells = self
             .boxes

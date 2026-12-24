@@ -291,6 +291,54 @@ test("a click in the space of content left out takes the caret away", async () =
   assert.equal(session.focus.offset, 7);
 });
 
+test("Backspace takes back a space or a break typed first in an empty body", async () => {
+  for (const [before, after] of [["[ ]", "[]"], ["[\n\n]", "[]"], ["[\n\n\n\n]", "[\n\n]"], ["[\n  ]", "[]"], ["[]", "[]"]]) {
+    const source = (body) => `ab #c${body}\n`;
+    const core = toyCore({ "main.fol": source(before) });
+    // The pages show "ab" and the empty body's box, with one stop.
+    core.layout = () => {
+      const text = core.files.get("main.fol");
+      const line = (top, right, cell) => ({ page: 0, top, bottom: top + 12, left: 10, right, size: 10, ...(cell ? { cell } : {}) });
+      const stop = (line, x, offset) => ({ page: 0, line, x, file: 0, offset, rtl: false });
+      return {
+        lists: [blankList(PAGE.width, PAGE.height)],
+        caret: {
+          paths: ["main.fol"],
+          lines: [line(10, 22), line(30, 15, [10, 28, 200, 44])],
+          stops: [stop(0, 10, 0), stop(0, 16, 1), stop(0, 22, 2), stop(1, 15, text.indexOf("]"))],
+          segments: [
+            { line: 0, file: 0, start: 0, end: 1, left: 10, right: 16 },
+            { line: 0, file: 0, start: 1, end: 2, left: 16, right: 22 },
+            // The number of the element around both stands for its call.
+            { line: 0, file: 0, start: 0, end: text.length, left: 4, right: 10 },
+          ],
+        },
+      };
+    };
+    const session = new EditorSession(core);
+    session.onError = (e) => failures.push(e);
+    await session.open("main.fol");
+    await session.click(0, 100, 35);
+    await session.deleteBackward();
+    assert.equal(core.files.get("main.fol"), source(after), JSON.stringify(before));
+    assert.equal(session.focus.offset, source(after).indexOf("]"));
+  }
+});
+
+test("in a table cell with an empty body, a click anywhere is the body's", () => {
+  const line = (left, top, extra) => ({ page: 0, top, bottom: top + 12, left, right: left + 40, size: 10, ...extra });
+  const stop = (line, x, offset) => ({ page: 0, line, x, file: 0, offset, rtl: false });
+  const map = new CaretMap({
+    paths: ["main.fol"],
+    lines: [line(10, 10), line(10, 60), line(105, 10, { cell: [100, 8, 200, 24] })],
+    stops: [stop(0, 10, 1), stop(1, 10, 9), stop(2, 105, 30)],
+    segments: [],
+    cells: [{ page: 0, box: [0, 0, 100, 80] }, { page: 0, box: [100, 0, 200, 80] }],
+  });
+  assert.equal(map.hit(0, 150, 65), 2);
+  assert.equal(map.hit(0, 90, 65), 1);
+});
+
 test("a composition cancelled after an autosave split it leaves nothing", async () => {
   const { core, session, text } = await opened("ab\n");
   await session.move("right");

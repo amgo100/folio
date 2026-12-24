@@ -82,11 +82,13 @@ use std::sync::{Arc, OnceLock};
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, Fragment, FragmentItem, Glyph, GlyphRun, Location, Point, Rect, Size, SourceRef, Target,
+    Abs, BODY, ElementSchema, Fragment, FragmentItem, Glyph, GlyphRun, Location, Point,
+    QualifiedName, Rect, Size, SourceRef, Target,
 };
 use folio_core::db::Build;
 use folio_core::eval::{Element, Node, Value};
 use folio_core::style::StyledNode;
+use folio_edit::{given_by_name, may_be_content};
 use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind};
 use icu_segmenter::GraphemeClusterSegmenter;
 
@@ -186,9 +188,9 @@ pub struct CaretMap {
 /// the build the pages are of, before the next edit.
 #[derive(Debug, Clone, Default)]
 pub struct Bodies {
-    /// The elements shown whose body has nothing in it. Whether the body
-    /// is written as an empty `[]` is read from the source by a map.
-    empty: HashSet<Location>,
+    /// The elements shown whose body has nothing in it, with their schemas,
+    /// by which a map finds the body's empty `[]` in the source.
+    empty: HashMap<Location, Arc<ElementSchema>>,
     /// The elements whose content `display: hidden`, `space` or
     /// `placeholder(..)` leaves out, with a box in its place.
     closed: HashSet<Location>,
@@ -219,8 +221,9 @@ impl Bodies {
                 return bodies;
             };
             let mut elements = HashSet::new();
+            let mut bare = Vec::new();
             if let Some(root) = folio_core::pipeline::selected_root(db, build) {
-                bodies.walk(root, &mut elements);
+                walk(root, &mut elements, &mut bare);
             }
             // The space of a part has the location of its element, which
             // may show the rest, and that of a template's block its own.
@@ -234,57 +237,69 @@ impl Bodies {
             bodies.closed.extend(selected.replaced.iter().copied());
             let mut unplaced = HashSet::new();
             leave_body_out(&selected.styled.root, &mut unplaced);
-            let closed = &bodies.closed;
-            bodies
-                .empty
-                .retain(|at| !closed.contains(at) && !unplaced.contains(at));
+            let mut schemas: HashMap<&QualifiedName, Option<Arc<ElementSchema>>> = HashMap::new();
+            for element in bare {
+                let at = element.location;
+                if bodies.closed.contains(&at) || unplaced.contains(&at) {
+                    continue;
+                }
+                let schema = schemas.entry(&element.name).or_insert_with(|| {
+                    folio_core::model::schema(db, project, &element.name)
+                        .cloned()
+                        .map(Arc::new)
+                });
+                if let Some(schema) = schema {
+                    bodies.empty.insert(at, schema.clone());
+                }
+            }
             bodies
         })
     }
 
-    /// Notes the empty bodies of `element` and the elements in it, and in
-    /// `elements` where they all are.
-    fn walk(&mut self, element: &Element, elements: &mut HashSet<Location>) {
-        elements.insert(element.location);
-        // A drawing and a table hold primitives and cells, not text.
-        let textless = element.name.namespace.is_none()
-            && matches!(element.name.name.as_str(), "draw" | "group" | "grid");
-        for (name, value) in element.fields.iter() {
-            let Value::Content(content) = value else {
-                continue;
-            };
-            let mut empty = !textless && name.as_str() == folio_component::BODY;
-            for node in content.nodes() {
-                match node {
-                    Node::Element(child) => {
-                        empty = false;
-                        self.walk(child, elements);
-                    }
-                    Node::Space(_) | Node::Parbreak(_) => {}
-                    _ => empty = false,
-                }
-            }
-            if empty {
-                self.empty.insert(element.location);
-            }
-        }
-    }
-
     /// Takes the new numbers a reparse gave the nodes that name elements.
     pub(crate) fn renumber(&mut self, renumbered: &HashMap<SourceRef, SourceRef>) {
-        for set in [&mut self.empty, &mut self.closed] {
-            let moved: Vec<(Location, SourceRef)> = set
-                .iter()
-                .filter_map(|at| Some((*at, *renumbered.get(&at.source)?)))
-                .collect();
-            for (old, _) in &moved {
-                set.remove(old);
+        let new = |at: &Location| {
+            let source = *renumbered.get(&at.source)?;
+            Some((*at, Location { source, ..*at }))
+        };
+        let moved: Vec<_> = self.closed.iter().filter_map(new).collect();
+        for (old, _) in &moved {
+            self.closed.remove(old);
+        }
+        self.closed.extend(moved.into_iter().map(|(_, at)| at));
+        let moved: Vec<_> = self.empty.keys().filter_map(new).collect();
+        let moved: Vec<_> = moved
+            .into_iter()
+            .filter_map(|(old, at)| Some((at, self.empty.remove(&old)?)))
+            .collect();
+        self.empty.extend(moved);
+    }
+}
+
+/// Adds to `bare` the elements with an empty body among `element` and those
+/// in it, and to `elements` where they all are.
+fn walk<'a>(element: &'a Element, elements: &mut HashSet<Location>, bare: &mut Vec<&'a Element>) {
+    elements.insert(element.location);
+    // A drawing and a table hold primitives and cells, not text.
+    let textless = element.name.namespace.is_none()
+        && matches!(element.name.name.as_str(), "draw" | "group" | "grid");
+    for (name, value) in element.fields.iter() {
+        let Value::Content(content) = value else {
+            continue;
+        };
+        let mut empty = !textless && name.as_str() == BODY;
+        for node in content.nodes() {
+            match node {
+                Node::Element(child) => {
+                    empty = false;
+                    walk(child, elements, bare);
+                }
+                Node::Space(_) | Node::Parbreak(_) => {}
+                _ => empty = false,
             }
-            set.extend(
-                moved
-                    .into_iter()
-                    .map(|(at, source)| Location { source, ..at }),
-            );
+        }
+        if empty {
+            bare.push(element);
         }
     }
 }
@@ -683,6 +698,19 @@ impl CaretMap {
     pub fn hit(&self, page: usize, point: Point) -> Option<usize> {
         let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
         let inside = |cell: Rect| holds(cell, point);
+        // Where the innermost cell that holds the point holds an empty body
+        // too, only the lines in it take the click.
+        let own = self
+            .cells
+            .iter()
+            .filter(|&&(p, cell)| p == page && inside(cell))
+            .map(|&(_, cell)| cell)
+            .min_by_key(|cell| (cell.size.height, cell.size.width))
+            .filter(|&cell| {
+                self.lines
+                    .iter()
+                    .any(|l| l.page == page && l.cell.is_some_and(|b| within(b, cell)))
+            });
         let in_filled = self
             .cells
             .iter()
@@ -691,13 +719,20 @@ impl CaretMap {
             .lines
             .iter()
             .filter(|l| l.page == page && !l.stops.is_empty())
+            .filter(|l| {
+                let line = Rect::new(
+                    Point::new(l.left, (l.top + l.bottom) / 2.0),
+                    Size::new(l.right - l.left, Abs::zero()),
+                );
+                own.is_none_or(|own| within(l.cell.unwrap_or(line), own))
+            })
             .map(|l| {
                 // An empty cell's line takes a click anywhere in its box.
                 match l.cell {
                     Some(cell) if inside(cell) => return ((Abs::zero(), Abs::zero()), l),
                     // A click in the blank of a cell that holds text stays
                     // in that cell.
-                    Some(_) if in_filled => return ((Abs::inf(), Abs::zero()), l),
+                    Some(_) if in_filled && own.is_none() => return ((Abs::inf(), Abs::zero()), l),
                     // Elsewhere, by how far the box is.
                     Some(cell) => {
                         let far = (
@@ -1451,7 +1486,7 @@ impl<'a> Builder<'a> {
             fragment,
             Point::zero(),
             page,
-            &self.bodies.empty,
+            &|at| self.bodies.empty.contains_key(at),
             &mut found,
         );
         let mut out = Vec::new();
@@ -1459,11 +1494,11 @@ impl<'a> Builder<'a> {
             if self.cell(group.source).is_some() {
                 continue;
             }
-            let Some(offset) = span(group.source)
-                .id()
-                .and_then(|id| self.file(id))
-                .and_then(|file| empty_body(&file.source, group.source))
-            else {
+            let bodies = self.bodies;
+            let Some(offset) = bodies.empty.get(&group.location()).and_then(|schema| {
+                let file = self.file(span(group.source).id()?)?;
+                empty_body(&file.source, group.source, schema)
+            }) else {
                 continue;
             };
             let mut best = None;
@@ -1696,7 +1731,7 @@ impl<'a> Builder<'a> {
                 fragment,
                 Point::zero(),
                 whole,
-                &self.bodies.closed,
+                &|at| self.bodies.closed.contains(at),
                 &mut spaces,
             );
         }
@@ -1874,7 +1909,7 @@ fn leave_body_out(node: &StyledNode, out: &mut HashSet<Location>) {
         && !template
             .shown_placements()
             .iter()
-            .any(|(name, only)| only.is_none() && name.as_str() == folio_component::BODY)
+            .any(|(name, only)| only.is_none() && name.as_str() == BODY)
     {
         out.insert(node.location);
     }
@@ -1888,12 +1923,12 @@ fn leave_body_out(node: &StyledNode, out: &mut HashSet<Location>) {
 type BodyBox = ((bool, bool, usize, Abs), Rect, Rect);
 
 /// The outermost groups in a fragment, outside artifacts, that name an
-/// element of `elements`, each with its box and the box around it.
+/// element `named` holds for, each with its box and the box around it.
 fn outer_boxes<'f>(
     fragment: &'f Fragment,
     at: Point,
     parent: Rect,
-    elements: &HashSet<Location>,
+    named: &dyn Fn(&Location) -> bool,
     out: &mut Vec<(&'f Fragment, Rect, Rect)>,
 ) {
     for (pos, item) in &fragment.items {
@@ -1902,13 +1937,22 @@ fn outer_boxes<'f>(
         {
             let origin = Point::new(at.x + pos.x, at.y + pos.y);
             let rect = Rect::new(origin, group.size);
-            if elements.contains(&group.location()) {
+            if named(&group.location()) {
                 out.push((group, rect, parent));
             } else {
-                outer_boxes(group, origin, rect, elements, out);
+                outer_boxes(group, origin, rect, named, out);
             }
         }
     }
+}
+
+/// Whether a rectangle stands in another, but for a hair of rounding.
+fn within(rect: Rect, outer: Rect) -> bool {
+    let slack = Abs::pt(0.01);
+    outer.origin.x - slack <= rect.origin.x
+        && rect.origin.x + rect.size.width <= outer.origin.x + outer.size.width + slack
+        && outer.origin.y - slack <= rect.origin.y
+        && rect.origin.y + rect.size.height <= outer.origin.y + outer.size.height + slack
 }
 
 /// Whether a rectangle holds a point, its edges included.
@@ -1919,21 +1963,47 @@ fn holds(rect: Rect, point: Point) -> bool {
         && point.y <= rect.origin.y + rect.size.height
 }
 
-/// Where typing writes the body of the element that the call `node` makes,
-/// where that body is written empty: in the call's last brackets, which
-/// evaluation gives to the body, with nothing but spaces in them: after
-/// these, where a space or a break typed first leaves the caret.
-fn empty_body(source: &Source, node: SourceRef) -> Option<usize> {
+/// Where typing writes the body of the element of `schema` that the call
+/// `node` makes, where that body is written empty: in the brackets after
+/// the call's parentheses that evaluation gives to the body, with nothing
+/// but spaces in them: after these, where a space or a break typed first
+/// leaves the caret.
+fn empty_body(source: &Source, node: SourceRef, schema: &ElementSchema) -> Option<usize> {
     let found = source.find(span(node))?;
     if found.kind() != SyntaxKind::FuncCall {
         return None;
     }
     let args = found.children().find(|c| c.kind() == SyntaxKind::Args)?;
-    let block = args.children().next_back()?;
-    if block.kind() != SyntaxKind::ContentBlock {
-        return None;
+    let mut named = Vec::new();
+    // The arguments by position, each with whether it may be content.
+    let mut given = Vec::new();
+    let mut closed = false;
+    for arg in args.children() {
+        match arg.kind() {
+            SyntaxKind::Spread => return None,
+            SyntaxKind::Named => {
+                // `override@exam:` names no field.
+                if arg.children().all(|c| c.kind() != SyntaxKind::At) {
+                    named.extend(arg.children().next().map(|c| c.get().full_text()));
+                }
+            }
+            SyntaxKind::RightParen => closed = true,
+            SyntaxKind::LeftParen | SyntaxKind::Comma => {}
+            kind if kind.is_trivia() => {}
+            kind => {
+                let block = kind == SyntaxKind::ContentBlock;
+                let after = closed || args.children().next()?.kind() == SyntaxKind::ContentBlock;
+                given.push((arg.range(), may_be_content(arg.get()), block && after));
+            }
+        }
     }
-    let range = block.range();
+    let named: Vec<&str> = named.iter().map(EcoString::as_str).collect();
+    let content: Vec<bool> = given.iter().map(|&(_, content, _)| content).collect();
+    let bound = schema.bind_positional(&given_by_name(schema, named), &content);
+    let body = bound.iter().position(|field| *field == Some(BODY))?;
+    let (range, _, true) = given.get(body)? else {
+        return None;
+    };
     let end = range.end.checked_sub(1)?;
     let inner = source.text().get(range.start + 1..end)?;
     inner.trim().is_empty().then_some(end)

@@ -99,6 +99,19 @@ test("a new question's empty answer is clicked, reached by keys and typed in", {
   await window.keyboard.press("ArrowDown");
   await settled();
   await typed("a space first", "#answer(lines: 2)[ Its weight.]", " Its weight.");
+  // Backspace takes a space, then a new line, back.
+  for (const key of ["Space", "Enter"]) {
+    const { text } = await studio.state();
+    await endOfQuestion();
+    await window.keyboard.press("ArrowDown");
+    await settled();
+    await window.keyboard.press(key);
+    await settled();
+    await until(`${key} is written`, (s) => s.text !== text && s.laidOut);
+    await window.keyboard.press("Backspace");
+    await settled();
+    await until(`Backspace takes ${key} back`, (s) => s.text === text && s.laidOut);
+  }
 });
 
 test("a click in the paper's answer space writes nothing into the question", { skip }, async () => {
