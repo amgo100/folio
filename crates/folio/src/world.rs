@@ -2127,10 +2127,10 @@ mod tests {
                     && d.message.contains("`never-parsed`")),
             "{diagnostics:?}"
         );
-        // Declared, its content files are read; its stylesheet is read as
-        // a component's default sheet, from its text.
+        // Declared, its content files are read, and its stylesheet, a file
+        // of the cascade (D-2048-1).
         let (world, _) = build("exam = {}\n", "#never-parsed[A block.]\n");
-        assert_eq!(parsed(&world), [true, false]);
+        assert_eq!(parsed(&world), [true, true]);
     }
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
