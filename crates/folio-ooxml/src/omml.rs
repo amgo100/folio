@@ -130,20 +130,29 @@ pub enum PositionTab {
     Center,
     /// To the end of the text's width: what follows ends there.
     End,
+    /// To the middle of the paragraph's own width, between its indents,
+    /// which may reach past the text (D-2051-1).
+    OwnCenter,
+    /// To the end of the paragraph's own width.
+    OwnEnd,
 }
 
 impl PositionTab {
     /// Writes the tab, in a run of its own.
     pub(crate) fn write(self, w: &mut XmlWriter) {
         let alignment = match self {
-            Self::Center => "center",
-            Self::End => "right",
+            Self::Center | Self::OwnCenter => "center",
+            Self::End | Self::OwnEnd => "right",
+        };
+        let relative = match self {
+            Self::Center | Self::End => "margin",
+            Self::OwnCenter | Self::OwnEnd => "indent",
         };
         w.start("w:r", &[]);
         w.empty(
             "w:ptab",
             &[
-                ("w:relativeTo", "margin"),
+                ("w:relativeTo", relative),
                 ("w:alignment", alignment),
                 ("w:leader", "none"),
             ],

@@ -32,7 +32,7 @@ use std::collections::HashMap;
 
 use ecow::EcoString;
 use folio_component::{Abs, Location, Value};
-use folio_core::layout::PageMaster;
+use folio_core::layout::{Extend, PageMaster, Region};
 use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
 use folio_core::text::{TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
@@ -819,6 +819,7 @@ pub(super) fn make(
         matches!(value(&default.page, "sides"), Some(Value::Keyword(k)) if k.as_str() == "two");
     let differs = |a: &ComputedStyle, b: &ComputedStyle| {
         value(a, "content") != value(b, "content")
+            || value(a, "extend") != value(b, "extend")
             || styles::run_format(props, a, &refs) != styles::run_format(props, b, &refs)
             || styles::paragraph_format(props, a) != styles::paragraph_format(props, b)
     };
@@ -831,6 +832,7 @@ pub(super) fn make(
             );
             differs(&right.header, &left.header)
                 || differs(&right.footer, &left.footer)
+                || right.parts != left.parts
                 || right.backdrop != left.backdrop
         });
 
@@ -852,6 +854,7 @@ pub(super) fn make(
         let title_page = index == 0
             && (differs(&first.header, &right.header)
                 || differs(&first.footer, &right.footer)
+                || first.parts != right.parts
                 || first.backdrop != right.backdrop);
         let label = |prefix: &str| match name {
             Some(name) => format!("page.{name}{prefix}"),
@@ -887,36 +890,46 @@ pub(super) fn make(
         // it lays pages out.
         let numbers = [1, 1, 2];
         let mut drafts = [None; 6];
+        let left_master = PageMaster::of(&left.page, props);
+        let left_master = match mirrored {
+            true => left_master.mirrored(),
+            false => left_master,
+        };
         for (at, part) in [(0, "header"), (3, "footer")] {
             let of = |m: &MasterStyle| match part {
                 "header" => m.header.clone(),
                 _ => m.footer.clone(),
             };
-            drafts[at] = furniture(cx, part, &of(right), &right.parts, numbers[0], &mut pending);
+            drafts[at] = furniture(
+                cx,
+                part,
+                &of(right),
+                &right.parts,
+                numbers[0],
+                &master,
+                &mut pending,
+            );
             if title_page {
-                drafts[at + 1] =
-                    furniture(cx, part, &of(first), &first.parts, numbers[1], &mut pending);
+                drafts[at + 1] = furniture(
+                    cx,
+                    part,
+                    &of(first),
+                    &first.parts,
+                    numbers[1],
+                    &PageMaster::of(&first.page, props),
+                    &mut pending,
+                );
             }
             if even_and_odd {
-                drafts[at + 2] =
-                    furniture(cx, part, &of(left), &left.parts, numbers[2], &mut pending);
-            }
-            // A header or footer widened over the margin column stays as
-            // wide as the text (D-2051-1).
-            let set = |style: &ComputedStyle, name: &str| {
-                !matches!(
-                    style.value(cx.props, cx.props.builtin(name)),
-                    None | Some(Value::None)
-                )
-            };
-            let widened = [right, first, left]
-                .iter()
-                .zip(&drafts[at..at + 3])
-                .any(|(m, draft)| {
-                    draft.is_some() && set(&m.page, "margin-column") && set(&of(m), "extend")
-                });
-            if widened {
-                omit(cx, "extend", &format!("page {part}"));
+                drafts[at + 2] = furniture(
+                    cx,
+                    part,
+                    &of(left),
+                    &left.parts,
+                    numbers[2],
+                    &left_master,
+                    &mut pending,
+                );
             }
         }
         furnished.push(drafts);
@@ -1282,6 +1295,7 @@ fn furniture(
     style: &ComputedStyle,
     parts: &FurnitureParts,
     page: u32,
+    master: &PageMaster,
     pending: &mut Vec<Pending>,
 ) -> Option<usize> {
     let props = cx.props;
@@ -1301,6 +1315,22 @@ fn furniture(
     let run = styles::run_format(props, style, &cx.refs);
     let mut paragraph = styles::paragraph_format(props, style);
     paragraph.line = Some(styles::line_height(props, style, cx.faces).at_least());
+    // Out over the margin column by indents past the text (D-2051-1), with
+    // the tabs of its items between them.
+    let body = master.region(Region::Body);
+    let wide = master.furniture_region(Region::Header, Extend::of(style, props));
+    let widened = wide.size.width > body.size.width;
+    if widened {
+        let start = body.origin.x - wide.origin.x;
+        let end = wide.size.width - body.size.width - start;
+        let out = |by: Abs| (by > Abs::zero()).then(|| -(twips(by) as i32));
+        paragraph.indent_start = out(start);
+        paragraph.indent_end = out(end);
+    }
+    let (center, end) = match widened {
+        true => (PositionTab::OwnCenter, PositionTab::OwnEnd),
+        false => (PositionTab::Center, PositionTab::End),
+    };
     let shown = match has_items {
         true => Value::Array(
             item_values
@@ -1331,8 +1361,8 @@ fn furniture(
     if has_items {
         for (i, (item_style, value)) in items.iter().zip(&item_values).enumerate() {
             match i {
-                1 => content.push(Item::Inline(Inline::PositionTab(PositionTab::Center))),
-                2 => content.push(Item::Inline(Inline::PositionTab(PositionTab::End))),
+                1 => content.push(Item::Inline(Inline::PositionTab(center))),
+                2 => content.push(Item::Inline(Inline::PositionTab(end))),
                 _ => {}
             }
             let Some(value) = value else { continue };
@@ -1560,13 +1590,18 @@ fn write_furniture(
                     }
                 }
                 "piece" => {
-                    // Its text and the document's fields it prints; its
-                    // drawings are left out, as those beside it.
+                    let classes = match args.get(1) {
+                        Some(Value::Str(classes)) => classes.as_str(),
+                        _ => "",
+                    };
+                    // Its text and the document's fields it prints, and its
+                    // drawings.
                     let held = match args.first() {
                         Some(Value::Array(items)) => items.as_slice(),
                         Some(single) => std::slice::from_ref(single),
                         None => &[],
                     };
+                    let mut shown = Vec::new();
                     let mut text = EcoString::new();
                     for item in held {
                         match item {
@@ -1577,43 +1612,44 @@ fn write_furniture(
                                         omit(cx, "piece", element);
                                     }
                                 } else if let Some(Value::Keyword(name)) = inner.first() {
-                                    text.push_str(
-                                        &crate::pipeline::doc_field(cx.db, cx.build, name.as_str())
-                                            .unwrap_or_default(),
-                                    );
+                                    let field =
+                                        crate::pipeline::doc_field(cx.db, cx.build, name.as_str());
+                                    text.push_str(&field.unwrap_or_default());
                                 }
                             }
-                            Value::Call(name, _)
-                                if name.as_str() == folio_component::DRAWING_FURNITURE =>
-                            {
-                                omit(cx, "drawing", element);
+                            _ => {
+                                let pictures =
+                                    furniture_pictures(cx, parts, footer, place.item, item);
+                                if !pictures.is_empty() {
+                                    shown.push(PieceItem::Text(std::mem::take(&mut text)));
+                                    shown.extend(pictures.into_iter().map(PieceItem::Picture));
+                                }
                             }
-                            _ => {}
                         }
                     }
-                    // The space that parted a drawing left out from the text.
-                    let text = match held.len() {
-                        0 | 1 => text,
-                        _ => text.trim().into(),
-                    };
-                    if text.trim().is_empty() {
+                    shown.push(PieceItem::Text(text));
+                    shown.retain(|s| !matches!(s, PieceItem::Text(text) if text.is_empty()));
+                    if (shown.iter())
+                        .all(|s| matches!(s, PieceItem::Text(text) if text.trim().is_empty()))
+                    {
                         continue;
                     }
-                    let text = &text;
-                    let classes = args.get(1);
-                    let classes = match classes {
-                        Some(Value::Str(classes)) => classes.as_str(),
-                        _ => "",
-                    };
                     let Some(piece_style) = parts.piece(footer, place.item, classes) else {
-                        text_run(cx, text, content);
+                        for item in shown {
+                            match item {
+                                PieceItem::Text(text) => text_run(cx, &text, content),
+                                PieceItem::Picture(picture) => {
+                                    content.push(Item::Inline(Inline::Picture(picture)));
+                                }
+                            }
+                        }
                         continue;
                     };
-                    content.push(piece_item(
+                    content.extend(piece_items(
                         cx,
                         piece_style,
                         style,
-                        text,
+                        shown,
                         classes,
                         place,
                         provenance,
@@ -1641,7 +1677,11 @@ fn write_furniture(
                     }
                 }
                 // A graphic primitive (D-2058-1).
-                folio_component::DRAWING_FURNITURE => omit(cx, "drawing", element),
+                folio_component::DRAWING_FURNITURE => {
+                    let pictures = furniture_pictures(cx, parts, footer, place.item, piece);
+                    content
+                        .extend((pictures.into_iter()).map(|p| Item::Inline(Inline::Picture(p))));
+                }
                 function => {
                     omit(cx, function, element);
                     if cx.warned.insert("furniture") {
@@ -1678,16 +1718,17 @@ fn has_slides(cx: &Cx<'_>) -> bool {
 /// piece's export name, or else its classes, with its border around the
 /// run. Word has one border for a run's four sides and no padding above
 /// and below it, nor rounded corners or a fill, which the export report
-/// lists.
-fn piece_item(
+/// lists. A drawing in it is a picture between its runs, in the same
+/// border.
+fn piece_items(
     cx: &mut Cx<'_>,
     piece: &ComputedStyle,
     around: &ComputedStyle,
-    text: &str,
+    shown: Vec<PieceItem>,
     classes: &str,
     place: &Place<'_>,
     provenance: ProvenanceId,
-) -> Item {
+) -> Vec<Item> {
     let props = cx.props;
     let own = styles::complete_run(&styles::run_format(props, piece, &cx.refs), &cx.defaults);
     let outer = styles::complete_run(&styles::run_format(props, around, &cx.refs), &cx.defaults);
@@ -1746,18 +1787,73 @@ fn piece_item(
     signature.border = border;
     let character = cx.styles.character_unplaced(&name, signature);
     let format = RunFormat { border, ..own };
-    Item::Styled {
-        run: Run {
-            text: text.to_owned(),
-            format,
-            provenance,
-        },
-        math: None,
-        character: Some(character),
-        mask: 0,
-        otherwise: DirectReason::NoStyleEquivalent,
-        element,
+    shown
+        .into_iter()
+        .map(|item| match item {
+            PieceItem::Text(text) => Item::Styled {
+                run: Run {
+                    text: text.into(),
+                    format: format.clone(),
+                    provenance,
+                },
+                math: None,
+                character: Some(character),
+                mask: 0,
+                otherwise: DirectReason::NoStyleEquivalent,
+                element: element.clone(),
+            },
+            PieceItem::Picture(picture) => Item::Inline(Inline::FormattedPicture(
+                picture,
+                RunFormat {
+                    border,
+                    ..RunFormat::default()
+                },
+            )),
+        })
+        .collect()
+}
+
+/// What a piece of furniture holds in Word: its text, or a drawing in it.
+enum PieceItem {
+    Text(EcoString),
+    Picture(folio_ooxml::content::Picture),
+}
+
+/// The drawings that start at `value`, a graphic primitive of a header's or
+/// footer's `content`, as pictures in its line, decoration without a
+/// description (D-2058-1).
+fn furniture_pictures(
+    cx: &mut Cx<'_>,
+    parts: &FurnitureParts,
+    footer: bool,
+    item: Option<usize>,
+    value: &Value,
+) -> Vec<folio_ooxml::content::Picture> {
+    let place = match value {
+        Value::Call(name, args) if name.as_str() == folio_component::DRAWING_FURNITURE => {
+            match args.first() {
+                Some(Value::Int(n)) => usize::try_from(*n).ok(),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let Some(place) = place else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for drawing in parts.drawings(footer, item, place) {
+        let Some(drawn) = folio_core::layout::drawn_furniture(cx.db, cx.build, drawing) else {
+            continue;
+        };
+        let (span, location) = (drawn.drawing.items.first())
+            .map_or((folio_syntax::Span::detached(), Location::DETACHED), |i| {
+                (i.provenance.span, i.provenance.location)
+            });
+        let provenance = cx.id(span, location);
+        out.extend(cx.render.export(&drawn.fragment(), "", provenance));
     }
+    out
 }
 
 /// Trims furniture as Folio prints it, where text beside a function that

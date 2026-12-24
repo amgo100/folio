@@ -3673,26 +3673,46 @@ fn the_master_s_footer_reads_its_slide() {
     assert!(all.contains("Practice 2/2"), "{all}");
 }
 
-/// A drawing in a slide's header is left out of its text box, which the
-/// export report says (D-2058-1).
+/// The graphic primitives of a header are shapes on each slide, where
+/// Folio draws them, beside text boxes of its text (D-2058-2).
 #[test]
-fn a_header_s_drawing_is_left_out_and_reported() {
+fn a_header_s_drawing_is_a_shape() {
     let world = world(
-        "page header { content: shape(circle((0, 0), 1)) \" Physics\"; }\n",
+        "page header { content: \"Go\" shape(circle((0, 0), 1), label: \"7\") \" Physics\"; }\n",
         "#slide[Alpha.]\n",
     );
     let (parts, _) = compile(&world);
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    assert!(slide.contains("Physics<"), "{slide}");
+    for text in ["Go<", "Physics<", ">7<", "\"Folio: header drawing\""] {
+        assert!(slide.contains(text), "{text}: {slide}");
+    }
+    let offset = |before: &str| -> i64 {
+        let start = slide[..slide.find(before).unwrap()]
+            .rfind("<a:off x=\"")
+            .unwrap()
+            + 10;
+        let end = slide[start..].find('"').unwrap();
+        slide[start..start + end].parse().unwrap()
+    };
+    let drawing = {
+        let own = &slide[slide.find("Folio: header drawing").unwrap()..];
+        let own = &own[own.find("<a:off x=\"").unwrap() + 10..];
+        own[..own.find('"').unwrap()].parse::<i64>().unwrap()
+    };
+    assert!(offset(">Go<") < drawing && drawing < offset("Physics<"));
+    // Every shape of the slide has an id of its own.
+    let ids: Vec<&str> = (slide.split("<p:cNvPr id=\"").skip(1))
+        .map(|s| &s[..s.find('"').unwrap()])
+        .collect();
+    let own: std::collections::BTreeSet<&&str> = ids.iter().collect();
+    assert_eq!(own.len(), ids.len(), "{ids:?}");
     let key = folio::BuildKey {
         variant: None,
         version: None,
         target: Target::Pptx,
     };
     let reports = folio::export_report(&world, [key]).unwrap();
-    let left_out = reports[0].items.iter().filter(|item| {
-        matches!(&item.item, folio::ReportItem::Unsupported { property, element, .. }
-            if property == "drawing" && element == "page header")
-    });
-    assert_eq!(left_out.count(), 1);
+    assert!(!reports[0].items.iter().any(|item| {
+        matches!(&item.item, folio::ReportItem::Unsupported { property, .. } if property == "drawing")
+    }));
 }

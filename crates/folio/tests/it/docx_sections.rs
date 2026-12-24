@@ -704,48 +704,107 @@ fn a_header_prints_the_document_s_own_fields() {
     assert!(header.contains("Worksheet"), "{header}");
 }
 
-/// A header's drawings are left out of Word's, and its text kept, the text
-/// of a piece among them, which the export report says (D-2058-1).
+/// The graphic primitives of a header are small pictures in its line, one
+/// in a piece within the piece's border (D-2058-2).
 #[test]
-fn a_header_s_drawings_are_left_out_and_reported() {
+fn a_header_s_drawings_are_pictures_in_its_line() {
     let world = world(
-        "page header start { content: shape(circle((0, 0), 1)) \" Physics\"; }\n\
-         page header end { content: piece(path((0, 0), (1, 1)) \" Quiz\", class: \"chip\"); }\n",
+        "page header start { content: shape(circle((0, 0), 0.5)) \" Physics\"; }\n\
+         page header end { content: piece(path((0, 0), (1, 1)) \" Quiz\", class: \"chip\"); }\n\
+         page header piece.chip { border: 1pt solid #000000; }\n",
         BODY,
     );
     let (parts, messages) = compile(&world);
-    assert!(
-        !messages.iter().any(|m| m.contains("components")),
-        "{messages:?}"
-    );
+    assert!(messages.is_empty(), "{messages:?}");
     let found = sections(part(&parts, "word/document.xml"));
     let header = referenced(&parts, found[0], "headerReference", "default");
-    assert!(header.contains(">Physics<"), "{header}");
-    assert!(header.contains(">Quiz<"), "{header}");
-    let report = report(&world);
-    for element in ["page header start", "page header end"] {
-        assert!(
-            report
-                .iter()
-                .any(|(kind, p, e)| *kind == "omitted" && p == "drawing" && e.contains(element)),
-            "{report:?}"
-        );
-    }
+    let at = |what: &str| {
+        header
+            .find(what)
+            .unwrap_or_else(|| panic!("{what}: {header}"))
+    };
+    let pictures: Vec<usize> = header
+        .match_indices("<w:drawing>")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(pictures.len(), 2, "{header}");
+    assert!(pictures[0] < at("> Physics<"), "{header}");
+    assert!(at("> Physics<") < pictures[1] && pictures[1] < at("> Quiz<"));
+    let before = |i: usize| &header[header[..i].rfind("<w:r>").unwrap()..i];
+    assert!(before(pictures[1]).contains("<w:bdr "), "{header}");
+    assert!(
+        !report(&world).iter().any(|(_, p, _)| p == "drawing"),
+        "{:?}",
+        report(&world)
+    );
 }
 
-/// A header widened over the margin column is as wide as the text in Word,
-/// which the export report says; one on a page without a column is not
-/// widened (D-2051-1).
+/// A header widened over the margin column reaches past the text by a
+/// negative indent on the column's side, on the other side on left-hand
+/// pages, with its tabs between its own edges; one on a page without a
+/// column is as wide as the text (D-2051-2).
 #[test]
-fn a_widened_header_is_reported() {
-    let widened = "page header { content: \"Physics\"; extend: outer; }\n";
-    let column = "page { margin-outer: 60mm; margin-column: outer, width 40mm; }\n";
-    let extends = |style: &str| {
-        report(&world(style, BODY))
-            .iter()
-            .filter(|(kind, p, e)| *kind == "omitted" && p == "extend" && e == "page header")
-            .count()
+fn a_widened_header_reaches_past_the_text() {
+    let widened = "page header { extend: outer; }\n\
+                   page header start { content: \"Physics\"; }\n\
+                   page header end { content: \"Quiz\"; }\n";
+    let column = "margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm;";
+    let header = |style: &str, kind: &str| {
+        let world = world(style, BODY);
+        assert!(!report(&world).iter().any(|(_, p, _)| p == "extend"));
+        let (parts, _) = compile(&world);
+        let found = sections(part(&parts, "word/document.xml"));
+        let header = referenced(&parts, found[0], "headerReference", kind).to_owned();
+        let id = header.split("<w:pStyle w:val=\"").nth(1).unwrap();
+        let id = &id[..id.find('"').unwrap()];
+        let styles = part(&parts, "word/styles.xml");
+        let style = styles
+            .split("<w:style ")
+            .find(|s| s.contains(&format!("w:styleId=\"{id}\"")))
+            .unwrap()
+            .to_owned();
+        (header, style)
     };
-    assert_eq!(extends(&format!("{column}{widened}")), 1);
-    assert_eq!(extends(widened), 0);
+    // 45 mm in twentieths of a point.
+    let one = format!("page {{ {column} }}\n{widened}");
+    let (text, style) = header(&one, "default");
+    assert!(style.contains("w:right=\"-2551\""), "{style}");
+    assert!(!style.contains("w:left=\"-"), "{style}");
+    assert_eq!(text.matches("w:relativeTo=\"indent\"").count(), 2, "{text}");
+
+    let two = format!("page {{ sides: two; {column} }}\n{widened}");
+    let (_, style) = header(&two, "default");
+    assert!(style.contains("w:right=\"-2551\""), "{style}");
+    let (_, style) = header(&two, "even");
+    assert!(style.contains("w:left=\"-2551\""), "{style}");
+    assert!(!style.contains("w:right=\"-"), "{style}");
+
+    let (text, style) = header(widened, "default");
+    assert!(!style.contains("=\"-"), "{style}");
+    assert!(!text.contains("\"indent\""), "{text}");
+
+    // A first page that only widens its header has one of its own.
+    let first = format!(
+        "page {{ {column} }}\npage header {{ content: \"Physics\"; }}\n\
+         page:first header {{ extend: outer; }}\n"
+    );
+    let (_, style) = header(&first, "first");
+    assert!(style.contains("w:right=\"-2551\""), "{style}");
+}
+
+/// A first page whose header differs only in an item has a header of its
+/// own.
+#[test]
+fn a_first_page_s_own_items_are_its_own_header() {
+    let world = world(
+        "page header start { content: \"Physics\"; }\n\
+         page:first header start { content: \"Welcome\"; }\n",
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let first = referenced(&parts, found[0], "headerReference", "first");
+    assert!(first.contains(">Welcome<"), "{first}");
+    let rest = referenced(&parts, found[0], "headerReference", "default");
+    assert!(rest.contains(">Physics<"), "{rest}");
 }

@@ -7,10 +7,14 @@
 
 use std::ops::Range;
 
-use folio_component::FragmentItem;
-use folio_core::layout::{Pages, PartAlign};
+use folio_component::{Abs, FragmentItem, Point};
+use folio_core::layout::{FurniturePart, Pages, PartAlign};
 use folio_core::pipeline::slides::Slides;
-use folio_ooxml::deck::{Align, DeckRun, DeckSlide, Frame, FurnitureBox, Paragraph, TextBody};
+use folio_core::style::TemplateDrawing;
+use folio_ooxml::deck::{
+    Align, BackdropShape, DeckRun, DeckSlide, Frame, FurnitureBox, Paragraph, TextBody,
+};
+use folio_ooxml::provenance::ProvenanceId;
 
 use super::{Cx, ThemeFonts, emu, run_style};
 use crate::docx::embed::Extra;
@@ -45,6 +49,7 @@ pub(super) fn apply(
             continue;
         };
         let mut boxes = Vec::new();
+        let mut drawings = Vec::new();
         for part in &page.furniture {
             // What names the text: the first glyph's node and instance.
             let (span, location) = first_glyph(&part.fragment).unwrap_or((
@@ -60,12 +65,17 @@ pub(super) fn apply(
                     .unsupported
                     .push(("piece", format!("page {}", part.part), provenance));
             }
-            // Nor are its drawings (D-2058-1).
-            if part.drawings && !reported.contains(&("drawing", part.part.clone())) {
-                reported.push(("drawing", part.part.clone()));
-                cx.render
-                    .unsupported
-                    .push(("drawing", format!("page {}", part.part), provenance));
+            if let Some(drawing) = &part.drawing {
+                match shapes(cx, part, drawing, scale, &mut text) {
+                    Ok(shown) => drawings.extend(shown),
+                    Err(at) if !reported.contains(&("drawing", part.part.clone())) => {
+                        reported.push(("drawing", part.part.clone()));
+                        let element = format!("page {}", part.part);
+                        cx.render.unsupported.push(("drawing", element, at));
+                    }
+                    Err(_) => {}
+                }
+                continue;
             }
             // A page's number or count among other text is Folio's, as its
             // pages number the slide, not PowerPoint's own.
@@ -103,7 +113,7 @@ pub(super) fn apply(
             if runs.is_empty() {
                 continue;
             }
-            let scaled = |abs: folio_component::Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
+            let scaled = |abs: Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
             boxes.push(FurnitureBox {
                 name: format!("Folio: {}", part.part),
                 frame: Frame {
@@ -135,9 +145,80 @@ pub(super) fn apply(
         }
         for slide in fitted.get_mut(range.clone()).into_iter().flatten() {
             slide.furniture = boxes.clone();
+            slide.furniture_drawings = drawings.clone();
         }
     }
     text
+}
+
+/// A drawing of page furniture as shapes where Folio draws it on the slide
+/// (D-2058-1), decoration without a description; `None` for one that draws nothing,
+/// and an error where shapes cannot show it.
+fn shapes(
+    cx: &mut Cx<'_>,
+    part: &FurniturePart,
+    drawing: &TemplateDrawing,
+    scale: (f64, f64),
+    text: &mut Vec<Extra>,
+) -> Result<Option<BackdropShape>, ProvenanceId> {
+    let (db, build) = (cx.db, cx.render.build);
+    let Some(drawn) = folio_core::layout::drawn_furniture(db, build, drawing) else {
+        return Ok(None);
+    };
+    let Some(first) = drawn.drawing.items.first() else {
+        return Ok(None);
+    };
+    let provenance = cx.id(first.provenance.span, first.provenance.location);
+    let fonts = folio_core::fonts::fonts(db, build.project(db));
+    let props = cx.props;
+    let size = part.fragment.size;
+    let made = crate::office_shapes::drawing(
+        drawn.drawing,
+        size,
+        Point::new(Abs::zero(), size.height),
+        &format!("Folio: {} drawing", part.part),
+        provenance,
+        &mut crate::office_shapes::Names {
+            id: &mut |span, location| cx.id(span, location),
+            label: &mut |label| {
+                let paragraph = drawn.text.paragraphs.get(label.paragraph)?;
+                Some(crate::office_backdrops::runs(
+                    std::slice::from_ref(paragraph),
+                    props,
+                    fonts,
+                    provenance,
+                ))
+            },
+        },
+    );
+    if folio_ooxml::shapes::coverage(&made).is_err() {
+        return Err(provenance);
+    }
+    // Its labels' text in its fonts, for the faces embedded.
+    for piece in made.labels().iter().flat_map(|label| &label.pieces) {
+        if let folio_ooxml::shapes::Piece::Run {
+            text: own, look, ..
+        } = piece
+        {
+            text.push(Extra {
+                family: look.font.clone(),
+                bold: look.bold,
+                italic: look.italic,
+                text: own.clone(),
+                span: Some(first.provenance.span),
+            });
+        }
+    }
+    let scaled = |abs: Abs, by: f64| (emu(abs) as f64 * by).round() as i64;
+    Ok(Some(BackdropShape {
+        frame: Frame {
+            x: scaled(part.at.x, scale.0),
+            y: scaled(part.at.y, scale.1),
+            width: scaled(size.width, scale.0),
+            height: scaled(size.height, scale.1),
+        },
+        drawing: made,
+    }))
 }
 
 /// The source node and instance of the first glyph a fragment shows.

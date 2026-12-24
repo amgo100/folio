@@ -6644,6 +6644,7 @@ fn split(
             advance: _,
             footer,
             furniture,
+            furniture_drawings,
             backdrop,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
@@ -6674,6 +6675,7 @@ fn split(
             slide.master = master;
             slide.footer = footer.clone();
             slide.furniture = furniture.clone();
+            slide.furniture_drawings = furniture_drawings.clone();
             slide.backdrop = backdrop.clone();
             if k == 0 {
                 slide.transition = transition;
