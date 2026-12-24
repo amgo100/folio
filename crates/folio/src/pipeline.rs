@@ -1805,9 +1805,9 @@ pub(crate) fn unsupported(db: &dyn Db, build: Build<'_>, message: impl Into<EcoS
     diag::report(db, Diagnostic::warning(span, message));
 }
 
-/// The export report's entries of the text of an Office build that has a
-/// `line-height`, which the file does not take yet (#2052): one for each
-/// kind of element.
+/// The export report's entries of the text of a deck that has a
+/// `line-height`, for one written on a PowerPoint template, which spaces its
+/// lines itself (#2052): one for each kind of element.
 pub(crate) fn line_heights(db: &dyn Db, build: Build<'_>) -> Vec<crate::ExportItem> {
     fn walk<'t>(block: &'t TextBlock, out: &mut Vec<&'t TextBlock>) {
         out.push(block);

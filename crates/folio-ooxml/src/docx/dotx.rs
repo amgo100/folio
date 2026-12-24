@@ -677,7 +677,7 @@ fn read_paragraph_property(paragraph: &mut ParagraphFormat, name: &str, start: &
                 paragraph.space_after = Some(v);
             }
             match attr(start, "lineRule").as_deref() {
-                Some("exact") => paragraph.line_exact = twips("line"),
+                Some("exact") => paragraph.line = twips("line").map(LineHeight::Exact),
                 Some("atLeast") => paragraph.line = twips("line").map(LineHeight::AtLeast),
                 // Without a rule it is a multiple too (ECMA-376 §17.3.1.33).
                 Some("auto") | None => {
@@ -1692,6 +1692,7 @@ fn differences(
         flag(paragraph.page_break_before) != flag(t_paragraph.page_break_before),
         "break-before",
     );
+    let lines = |p: &ParagraphFormat| p.line_exact.map(LineHeight::Exact).or(p.line);
     check(
         paragraph.space_before.unwrap_or(0) != t_paragraph.space_before.unwrap_or(0),
         "space-before",
@@ -1700,10 +1701,7 @@ fn differences(
         paragraph.space_after.unwrap_or(0) != t_paragraph.space_after.unwrap_or(0),
         "space-after",
     );
-    check(
-        paragraph.line_exact != t_paragraph.line_exact || paragraph.line != t_paragraph.line,
-        "leading",
-    );
+    check(lines(paragraph) != lines(t_paragraph), "leading");
     check(
         paragraph.indent_start.unwrap_or(0) != t_paragraph.indent_start.unwrap_or(0),
         "padding-start",

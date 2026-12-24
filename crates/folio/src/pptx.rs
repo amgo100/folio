@@ -39,7 +39,7 @@ use folio_component::{
 use folio_core::db::{Build, Db, Played};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
-use folio_core::layout::AlignContent;
+use folio_core::layout::{AlignContent, LineHeightKind, TextLineBox};
 use folio_core::mapping::ComponentExports;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::steps::{Effect, part_path};
@@ -193,6 +193,18 @@ fn emu(abs: Abs) -> i64 {
 /// document could not be styled.
 pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     deck_of(db, build, &|_| true)
+}
+
+/// Whether a deck's slide master names a PowerPoint template, which spaces
+/// its lines itself.
+pub(crate) fn on_template(db: &dyn Db, build: Build<'_>) -> bool {
+    let Some(styled) = step_styled(db, build) else {
+        return false;
+    };
+    let props = &styled.properties;
+    let named = (styled.root.style).value(props, props.builtin("slide-master"));
+    let master = styled.slides.deck_master(named);
+    master.is_some_and(|i| styled.slides.masters[i].template.is_some())
 }
 
 /// The deck of a build with only those of its slides that `wanted_slide`
@@ -1623,10 +1635,12 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 };
                 let laid = lines;
                 let lines = &laid.paragraphs.get(*index)?.lines;
-                let (size, leading) = (length("font-size"), length("leading"));
+                let size = length("font-size");
                 let paragraph = text.paragraphs.get(*index)?;
                 let mut input = folio_core::layout::input(paragraph, props, cx.render.fonts);
                 input.objects = laid.maths.metrics(&paragraph.objects);
+                let of_style =
+                    folio_core::layout::text_line_box(cx.render.fonts, &paragraph.style, props);
                 // Its text on the line, not raised, and no objects, which
                 // have no face.
                 let ranges = paragraph.shaped.paragraph.segments.iter();
@@ -1640,7 +1654,13 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                             let spacing = font.office_spacing();
                             (spacing > 0.0).then(|| 1.0 - font.office_descent() / spacing)
                         });
-                        Some((&t.range, TextLine::of(m.size, m.ascent, m.descent, drop)))
+                        // A `line-height` sets how far its line reaches,
+                        // whatever its font does.
+                        let (ascent, descent) = match &input.style.strut {
+                            Some(strut) => strut.text(&input.style, m.size),
+                            None => (m.ascent, m.descent),
+                        };
+                        Some((&t.range, TextLine::of(m.size, ascent, descent, drop)))
                     })
                     .collect();
                 let texts = || texts.iter().copied();
@@ -1656,7 +1676,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 let own = texts()
                     .map(|(_, text)| text)
                     .find(|t| t.size == size.to_pt());
-                let mut set = LineSet::of(lines, on, own, size, leading, scale)?;
+                let mut set = LineSet::of(lines, on, own, size, of_style, scale)?;
                 // A template spaces its lines itself, and the percentage would
                 // widen a line that holds a tall formula by more than
                 // layout's leading: a block without a second line does not
@@ -1862,7 +1882,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         (&cx.in_text, &cx.opened),
         (before, in_lines, |text, opens| {
             let block = cx.blocks.get(&text);
-            let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
+            let leading = block.map_or(0, |b| leading_of(cx.render.fonts, props, b));
             let half = if opens { 0 } else { leading / 2 };
             half + line_sets.get(&text).map_or(0, LineSet::lower)
         }),
@@ -1991,9 +2011,13 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                 _ => None,
             };
             let size = length("font-size")?;
-            let leading = length("leading").unwrap_or(0.0).max(0.0);
+            let line = folio_core::layout::text_line_box(cx.render.fonts, &block.style, props);
             let single = 1.2 * size;
-            (single > 0.0).then(|| (owner, single / (single + leading)))
+            let pitch = match line.set {
+                Some(_) => line.height().to_pt(),
+                None => single + line.leading.to_pt().max(0.0),
+            };
+            (single > 0.0 && pitch > 0.0).then(|| (owner, single / pitch))
         })
         .collect();
     // How tall a line of each block is in PowerPoint's single spacing.
@@ -2014,7 +2038,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         .iter()
         .flat_map(|made| made.blocks().copied().chain(made.grouped_owners()))
         .filter_map(|owner| {
-            let leading = leading_of(props, cx.blocks.get(&owner)?)? as f64;
+            let leading = leading_of(cx.render.fonts, props, cx.blocks.get(&owner)?) as f64;
             let share = shrunk_blocks.get(&owner).copied().unwrap_or(1.0);
             Some((owner, (leading * share).round() as i64))
         })
@@ -2026,12 +2050,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         .flat_map(|owner| std::iter::once(owner).chain(cx.boxed_in.get(&owner).copied()))
         .filter_map(|at| {
             let block = cx.blocks.get(&at)?;
-            let size = match block.style.value(props, props.builtin("font-size")) {
-                Some(Value::Length(l)) => emu(*l),
-                _ => 0,
-            };
-            let leading = leading_of(props, block).unwrap_or(0);
-            let pitch = (1.2 * size as f64).round() as i64 + leading;
+            let pitch = pitch_of(cx.render.fonts, props, block);
             let inside = Inside::of(props, block, cx.around.contains(&at), pitch);
             Some((at, inside))
         })
@@ -2181,12 +2200,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     if !on_template {
         let above = title_spaces(&deck_slides, &extents, &line_sets, &title_sizes, |owner| {
             let block = cx.blocks.get(&owner)?;
-            let leading = leading_of(props, block).unwrap_or(0);
-            let size = match block.style.value(props, props.builtin("font-size")) {
-                Some(Value::Length(l)) => emu(*l),
-                _ => 0,
-            };
-            let pitch = (1.2 * size as f64).round() as i64 + leading;
+            let leading = leading_of(cx.render.fonts, props, block);
+            let pitch = pitch_of(cx.render.fonts, props, block);
             Some((Inside::of(props, block, false, pitch), leading))
         });
         for (made, spaces) in deck_slides.iter_mut().zip(above) {
@@ -3919,10 +3934,22 @@ impl Fitting {
 }
 
 /// The leading of a block's lines, in EMU.
-fn leading_of(props: &Properties, block: &TextBlock) -> Option<i64> {
-    match block.style.value(props, props.builtin("leading")) {
-        Some(Value::Length(l)) => Some(emu(*l).max(0)),
-        _ => None,
+fn leading_of(fonts: &folio_core::fonts::Fonts, props: &Properties, block: &TextBlock) -> i64 {
+    let line = folio_core::layout::text_line_box(fonts, &block.style, props);
+    emu(line.leading).max(0)
+}
+
+/// How far apart a block's lines are, in EMU: its `line-height`, or
+/// PowerPoint's single spacing and its leading.
+fn pitch_of(fonts: &folio_core::fonts::Fonts, props: &Properties, block: &TextBlock) -> i64 {
+    let line = folio_core::layout::text_line_box(fonts, &block.style, props);
+    let size = match block.style.value(props, props.builtin("font-size")) {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::zero(),
+    };
+    match line.set {
+        Some(_) => emu(line.height()),
+        None => emu(size * 1.2) + emu(line.leading).max(0),
     }
 }
 
@@ -4288,6 +4315,8 @@ struct LineSet {
     baselines: Vec<f64>,
     /// The space between its lines, in points.
     leading: f64,
+    /// What a `line-height` sets them apart by, if one does.
+    set: Option<LineHeightKind>,
     /// From one line's baseline to the next's, in points, where no line is
     /// taller than its text: its height and `leading`.
     pitch: f64,
@@ -4554,9 +4583,10 @@ impl LineSet {
         on: impl Fn(&folio_core::layout::Line) -> Option<TextLine>,
         own: Option<TextLine>,
         size: Abs,
-        leading: Abs,
+        of_style: TextLineBox,
         scale: (f64, f64),
     ) -> Option<Self> {
+        let leading = of_style.leading;
         let (line, last) = (lines.first()?, lines.last()?);
         let tall = (line.ascent + line.descent).to_pt();
         let pitch = tall + leading.to_pt();
@@ -4574,6 +4604,7 @@ impl LineSet {
                 .map(|l| (l.baseline - line.baseline).to_pt())
                 .collect(),
             leading: leading.to_pt(),
+            set: of_style.set,
             pitch,
             ascent: line.ascent.to_pt() / tall,
             size: size.to_pt(),
@@ -4608,8 +4639,14 @@ impl LineSet {
         (set.first.size, set.rest.size) = (size, size);
         set.more = 0;
         if !self.single && self.first.size > 0.0 && self.rest.size > 0.0 {
-            let height = self.rest.height() * size / self.rest.size;
-            set.percent = percent_for(height + self.leading, set.rest.single(set.scale).0);
+            let times = size / self.rest.size;
+            let pitch = match self.set {
+                None => self.rest.height() * times + self.leading,
+                // Of its own size, or as far apart at every size.
+                Some(LineHeightKind::Number) => (self.rest.height() + self.leading) * times,
+                Some(LineHeightKind::Length) => self.rest.height() + self.leading,
+            };
+            set.percent = percent_for(pitch, set.rest.single(set.scale).0);
             let wider = percent_share(set.percent) / percent_share(self.percent);
             for (i, height) in set.heights.iter_mut().enumerate() {
                 let own = if i == 0 { self.first } else { self.rest };

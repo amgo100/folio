@@ -2339,8 +2339,10 @@ pub fn export_report(
                         span: (!span.is_detached()).then_some(span),
                     },
                 ));
+                if pptx::on_template(db, build) {
+                    items.extend(pipeline::line_heights(db, build));
+                }
             }
-            items.extend(pipeline::line_heights(db, build));
             out.push(ExportReport {
                 build: key.clone(),
                 items,

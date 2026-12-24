@@ -821,7 +821,7 @@ const LEAST_SHIFT: u32 = 20;
 /// in a cell, in twentieths of a point.
 #[derive(Debug, Clone, Copy)]
 enum First {
-    /// Of a line of text: in lines of a least height, and in a multiple of
+    /// Of a line of text: in lines of a least or an exact height, and in a multiple of
     /// single spacing.
     Text(i32, i32),
     /// Of a display formula, as in layout, but for what Word leaves more
@@ -864,7 +864,7 @@ fn first_line(cx: &Cx<'_>, laid: &Lines, flow: &TextFlow, own: bool) -> Option<F
     {
         let text = super::styles::line_height(cx.props, &block.style, cx.faces);
         let lower =
-            text.word_baseline(text.at_least()) - f64::from(text.extra() / 2) - text.baseline();
+            text.word_baseline(text.lines()) - f64::from(text.extra() / 2) - text.baseline();
         let first = signed(space.first?) + lower.round() as i32;
         // Its place counts from its own top edge, that of a cell too.
         return Some(First::Hidden(match own {
@@ -927,7 +927,10 @@ fn text_line(cx: &Cx<'_>, laid: &Lines, index: usize) -> Option<First> {
         return None;
     }
     let height = |style| super::styles::line_height(cx.props, style, cx.faces);
-    let own = height(&paragraph.style);
+    let mut own = height(&paragraph.style);
+    if cx.grows(paragraph, Some(index)) {
+        own = own.growing();
+    }
     let mut text = own;
     for (segment, part) in paragraph.paragraph.segments.iter().zip(&paragraph.segments) {
         if matches!(segment.kind, folio_text::SegmentKind::Text { .. })
@@ -953,8 +956,8 @@ fn text_line(cx: &Cx<'_>, laid: &Lines, index: usize) -> Option<First> {
     }
     let text = text.holding(reach.0, reach.1);
     let at = |line| text.word_baseline(line).round() as i32;
-    let multiple = own.multiple().unwrap_or(own.at_least());
-    Some(First::Text(at(own.at_least()), at(multiple)))
+    let multiple = own.multiple().unwrap_or(own.lines());
+    Some(First::Text(at(own.lines()), at(multiple)))
 }
 
 /// Whether a line set below a grid would stand in its last cell, `last` of
@@ -1977,7 +1980,10 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 let (top, bottom) = (margins.top, margins.bottom);
                 // What the row above gives.
                 let mut given = 0;
-                let keeps = (high.iter()).any(|p| Some(p.story) == story && p.half > 0);
+                // Exact lines stay so too.
+                let exact = placed.iter().filter_map(|(_, p)| p.filter(|p| !p.multiple));
+                let mut keep = high.iter().copied().chain(exact);
+                let keeps = keep.any(|p| Some(p.story) == story && p.half > 0);
                 if keeps && let Some(over) = &mut over {
                     let mut foot = over.unwrap_or(common);
                     given = above.saturating_sub(top).min(foot.bottom);

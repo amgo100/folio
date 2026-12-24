@@ -790,9 +790,9 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     // break, spaces and keeps (SPEC §11.2), as a heading's style is Word's
     // heading's.
     let run = super::styles::run_format(cx.props, &block.style, &cx.refs);
+    let line = super::styles::line_height(cx.props, &block.style, cx.faces);
     let look = ParagraphFormat {
         align: super::styles::paragraph_format(cx.props, &block.style).align,
-        line: Some(super::styles::line_height(cx.props, &block.style, cx.faces).at_least()),
         first_line: super::styles::first_line(cx.props, &block.style),
         indent_start: Some(sides.0),
         indent_end: Some(sides.1),
@@ -803,6 +803,14 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         let builtin = match &what {
             Contents::Headings(_) => BuiltinStyle::Toc(entry.level.clamp(1, 9) as u8),
             Contents::Sequence(_) => BuiltinStyle::TableOfFigures,
+        };
+        let formula = |piece: &TitlePiece| matches!(piece, TitlePiece::Formula { .. });
+        let look = ParagraphFormat {
+            line: Some(match entry.title.iter().any(formula) {
+                true => line.at_least(),
+                false => line.lines(),
+            }),
+            ..look.clone()
         };
         let signature = super::styles::Signature::new(&run, &look, &cx.defaults);
         let flow = super::styles::flow(

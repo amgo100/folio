@@ -871,14 +871,8 @@ fn input_with<'a>(
     metrics: &mut FaceMetrics<'_>,
 ) -> ParagraphInput<'a> {
     let mut style = paragraph_style(paragraph, props);
-    if paragraph.line_height
-        && let Some(height) = line_height(&paragraph.style, props, style.font_size)
-    {
-        let heights = metrics.of_style(&paragraph.style, props);
-        let font = (
-            style.font_size * heights.ascent,
-            style.font_size * heights.descent,
-        );
+    if let Some(height) = line_height(&paragraph.style, props, style.font_size) {
+        let font = metrics.reach(&paragraph.style, props, style.font_size);
         let (strut, leading) = paragraph::LineStrut::of(height, font);
         style.strut = Some(strut);
         style.leading = leading;
@@ -982,6 +976,80 @@ impl<'a> FaceMetrics<'a> {
             .and_then(|face| self.get(face))
             .unwrap_or(FALLBACK_HEIGHTS)
     }
+
+    /// How far text of that face reaches above and below its baseline at
+    /// `size`.
+    fn reach(&mut self, style: &ComputedStyle, props: &Properties, size: Abs) -> (Abs, Abs) {
+        let heights = self.of_style(style, props);
+        (size * heights.ascent, size * heights.descent)
+    }
+}
+
+/// How layout sets a line of plain text in a style, for the Office writers
+/// (SPEC §7.2, §11.2, §11.3).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct TextLineBox {
+    /// How far it reaches above its baseline, without its leading.
+    pub ascent: Abs,
+    /// How far it reaches below it.
+    pub descent: Abs,
+    /// What stands between two of them, half above and half below each.
+    pub leading: Abs,
+    /// What `line-height` sets it by, `None` for `auto`.
+    pub set: Option<LineHeightKind>,
+}
+
+/// What a `line-height` other than `auto` is.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum LineHeightKind {
+    /// A number of the font size.
+    Number,
+    /// A length.
+    Length,
+}
+
+impl TextLineBox {
+    /// From one line's baseline to the next's.
+    pub fn height(&self) -> Abs {
+        self.ascent + self.descent + self.leading
+    }
+}
+
+/// The [`TextLineBox`] of a style.
+pub fn text_line_box(fonts: &Fonts, style: &ComputedStyle, props: &Properties) -> TextLineBox {
+    let size = length(style, props, "font-size");
+    let font = FaceMetrics::new(fonts).reach(style, props, size);
+    let Some(height) = line_height(style, props, size) else {
+        return TextLineBox {
+            ascent: font.0,
+            descent: font.1,
+            leading: length(style, props, "leading"),
+            set: None,
+        };
+    };
+    let (strut, leading) = paragraph::LineStrut::of(height, font);
+    TextLineBox {
+        ascent: strut.ascent,
+        descent: strut.descent,
+        leading,
+        set: match style.value(props, builtin(props, "line-height")) {
+            Some(Value::Length(_)) => Some(LineHeightKind::Length),
+            _ => Some(LineHeightKind::Number),
+        },
+    }
+}
+
+/// How far raised or lowered text of a style reaches above and below its
+/// line's baseline, as a line counts it, by its capitals: zero for text that
+/// is neither.
+pub fn shifted_reach(fonts: &Fonts, style: &ComputedStyle, props: &Properties) -> (Abs, Abs) {
+    let shift = length(style, props, "baseline-shift");
+    if shift <= Abs::zero() {
+        return (Abs::zero(), -shift);
+    }
+    let size = length(style, props, "font-size");
+    let capitals = size * FaceMetrics::new(fonts).of_style(style, props).cap_height;
+    (capitals + shift, Abs::zero())
 }
 
 /// How far apart `line-height` sets the lines of text `size` high (SPEC

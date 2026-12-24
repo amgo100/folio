@@ -118,7 +118,9 @@ pub(super) struct Draft {
 /// What the lines of a paragraph hold ([`Cx::style_for`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Holds {
-    Text,
+    /// Lines of text, which grow where one holds what an exact line would
+    /// cut off ([`Cx::grows`]).
+    Text { grows: bool },
     /// A display formula, as Office Math, with how far it reaches in Folio's
     /// layout and in Word, where that is known.
     Formula(Option<styles::Reach>),
@@ -523,7 +525,7 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if own => {
                 let provenance = self.id(block.span, block.location);
-                let style = self.text_style(&block.style);
+                let style = self.text_style(&block.style, &[]);
                 self.drafts.push(Draft {
                     style,
                     format: ParagraphFormat::default(),
@@ -1277,9 +1279,54 @@ impl<'a> Cx<'a> {
     /// enclosing block that gives one, else `Normal` (D-988-1), with the
     /// paragraph's signature, the source of the nearest exported block
     /// around that one and, in the body, the blocks around it; and the
-    /// fields content overrides around it set.
-    fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
-        self.style_for(&paragraph.style, Holds::Text)
+    /// fields content overrides around it set. `at` is the paragraph's index
+    /// among those laid out, where it is one.
+    fn style_of(
+        &mut self,
+        paragraph: &CollectedParagraph,
+        at: Option<usize>,
+    ) -> (Option<Noted>, Mask) {
+        let grows = self.grows(paragraph, at);
+        self.style_for(&paragraph.style, Holds::Text { grows })
+    }
+
+    /// Whether a paragraph, laid out as the `at`th, with what runs in to it,
+    /// holds a
+    /// formula, a picture or text larger than its own, whose top Word cuts
+    /// off in an exact line and whose line grows in Folio (#2052).
+    pub(super) fn grows(&self, paragraph: &CollectedParagraph, at: Option<usize>) -> bool {
+        let own = styles::font_size(self.props, &paragraph.style);
+        let line = folio_core::layout::text_line_box(self.faces, &paragraph.style, self.props);
+        let above = line.height() * styles::EXACT_BASELINE;
+        let below = line.height() - above;
+        // Raised text counts by its capitals, as in Folio.
+        let tall = |style: &ComputedStyle| {
+            let (up, down) = folio_core::layout::shifted_reach(self.faces, style, self.props);
+            styles::font_size(self.props, style) > own || up > above || down > below
+        };
+        let grows = |of: &CollectedParagraph| {
+            let segments = of.paragraph.segments.iter().zip(&of.segments);
+            let larger = segments.clone().any(|(s, style)| {
+                matches!(s.kind, folio_text::SegmentKind::Text { .. }) && tall(&style.style)
+            });
+            let hidden =
+                |at: usize| (segments.clone()).any(|(s, _)| s.range.contains(&at) && s.is_hidden());
+            // A quantity alone is written as text.
+            let text = |object: &folio_core::text::TextObject| {
+                let mut style = segments.clone();
+                if style.any(|(s, style)| s.range.contains(&object.at) && tall(&style.style)) {
+                    return false;
+                }
+                let math = object
+                    .math
+                    .map(|m| &self.collected.maths[m.formula].formula);
+                math.is_some_and(|formula| lone_quantity(formula).is_some())
+            };
+            larger || (of.objects.iter()).any(|object| !hidden(object.at) && !text(object))
+        };
+        let parts = at.map(|at| self.run_ins.parts_of(at));
+        grows(paragraph)
+            || (parts.into_iter().flatten()).any(|(at, _)| grows(&self.collected.paragraphs[at]))
     }
 
     /// The style of a paragraph in the computed style `style`, written now,
@@ -1292,12 +1339,17 @@ impl<'a> Cx<'a> {
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
         let (props, refs) = (self.props, &self.refs);
-        let run = styles::run_format(props, style, refs);
-        // Its lines at least as high as Folio sets them.
-        let height = styles::line_height(props, style, self.faces);
-        let line = Some(height.at_least());
+        let mut run = styles::run_format(props, style, refs);
+        // Its lines as high as Folio sets them, or at least so.
+        let mut height = styles::line_height(props, style, self.faces);
+        let mut alone = None;
+        if holds != (Holds::Text { grows: false }) {
+            alone = height.exact().then_some(height.lines());
+            height = height.growing();
+        }
+        let line = Some(height.lines());
         let first_line = match holds {
-            Holds::Text => styles::first_line(props, style),
+            Holds::Text { .. } => styles::first_line(props, style),
             Holds::Formula(_) | Holds::Other => None,
         };
         if self.note_style {
@@ -1365,8 +1417,12 @@ impl<'a> Cx<'a> {
         // spacing (D-1763-1). Lines over ruled ones and on a baseline grid
         // are exact.
         let free = self.over.is_empty() && !super::grid::gridded(self);
+        if free && height.exact() && format.shading.flatten().is_some() {
+            let tails = styles::tails(props, style, self.faces);
+            (height, run.position) = height.shaded(tails);
+        }
         let (lines, extra) = match holds {
-            Holds::Text if free => (styles::Lines::Text(height.multiple()), height.extra()),
+            Holds::Text { .. } if free => (styles::Lines::Text(height.multiple()), height.extra()),
             Holds::Formula(reach) if free => {
                 // At least as high as Folio's text, Word would leave what
                 // the line has beyond a low formula above it (D-1780-1).
@@ -1376,16 +1432,21 @@ impl<'a> Cx<'a> {
             }
             _ => (styles::Lines::Other, 0),
         };
-        if extra > 0 && frame.is_some() {
-            format.line = height.multiple();
+        if extra > 0
+            && frame.is_some()
+            && let Some(multiple) = height.multiple()
+        {
+            format.line = Some(multiple);
             // Of a frame an override makes, the lines are direct too.
             mask = styles::with_frame_lines(mask);
         }
         let Some((source, block, above)) = found else {
             let flow = self
                 .flow(None, frame)
-                .with_lines(lines, holds == Holds::Text, extra)
-                .with_least(line);
+                .with_lines(lines, matches!(holds, Holds::Text { .. }), extra)
+                .with_least(line)
+                .with_dropped(height.dropped().filter(|_| free))
+                .with_alone(alone);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             let within = styles::Within::Body(Box::new(flow));
@@ -1415,8 +1476,10 @@ impl<'a> Cx<'a> {
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
         let flow = self
             .flow(at, frame)
-            .with_lines(lines, holds == Holds::Text, extra)
-            .with_least(line);
+            .with_lines(lines, matches!(holds, Holds::Text { .. }), extra)
+            .with_least(line)
+            .with_dropped(height.dropped().filter(|_| free))
+            .with_alone(alone);
         let within = styles::Within::Body(Box::new(flow));
         (Some((source, signature, ancestor, within)), mask)
     }
@@ -1432,7 +1495,7 @@ impl<'a> Cx<'a> {
         holds: Holds,
         height: styles::TextLine,
     ) -> (styles::Within, Option<folio_ooxml::docx::LineHeight>) {
-        let text = Some(height.at_least());
+        let text = Some(height.lines());
         let note = self
             .enclosing
             .iter()
@@ -1444,7 +1507,7 @@ impl<'a> Cx<'a> {
         let starts = !self.styles.goes_on(place);
         let free = self.over.is_empty() && !super::grid::gridded(self);
         let lines = match holds {
-            Holds::Text if free => styles::Lines::Text(None),
+            Holds::Text { .. } if free => styles::Lines::Text(None),
             Holds::Formula(reach) if free && !starts => {
                 styles::Lines::Formula(styles::FormulaLine::new(self.props, style, height, reach))
             }
@@ -1572,17 +1635,18 @@ impl<'a> Cx<'a> {
         style
     }
 
-    /// The same for a paragraph with lines of text, such as those of a
-    /// component's output.
-    pub(super) fn text_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style, Holds::Text);
+    /// The same for a paragraph with lines of text that holds `items`, such
+    /// as those of a component's output.
+    pub(super) fn text_style(&mut self, style: &ComputedStyle, items: &[Item]) -> String {
+        let grows = grows_lines(items);
+        let (noted, mask) = self.style_for(style, Holds::Text { grows });
         self.note_paragraph(noted, mask)
     }
 
     /// The indent of such a paragraph where it is written now, in twentieths
     /// of a point, from its frame where its style has one.
     pub(super) fn text_indent(&mut self, style: &ComputedStyle) -> i32 {
-        let (noted, _) = self.style_for(style, Holds::Text);
+        let (noted, _) = self.style_for(style, Holds::Text { grows: false });
         let (bordered, framed) = framed(noted.as_ref());
         self.place.indent(bordered, framed).unwrap_or(0)
     }
@@ -1591,7 +1655,7 @@ impl<'a> Cx<'a> {
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
         let at = self.paragraph_at.take();
-        let (noted, mask) = self.style_of(paragraph);
+        let (noted, mask) = self.style_of(paragraph, at);
         let place = self.place;
         let (bordered, framed) = framed(noted.as_ref());
         let mut format = ParagraphFormat {
@@ -3260,6 +3324,27 @@ pub(super) fn enlarge(math: &folio_core::text::TextMath) -> Option<folio_ooxml::
         .then_some(folio_ooxml::omml::Enlarge::Word(size))
 }
 
+/// Whether a paragraph of `items` holds a formula or a picture, which Word
+/// cuts off in a line of an exact height.
+pub(super) fn grows_lines(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Styled { math, .. } => math.is_some(),
+        Item::Inline(inline) => matches!(
+            inline,
+            Inline::Math(_)
+                | Inline::Picture(_)
+                | Inline::FormattedPicture(..)
+                | Inline::Drawing(_)
+        ),
+        Item::Laid { .. }
+        | Item::Native(_)
+        | Item::Missing(..)
+        | Item::Dynamic(..)
+        | Item::Slide { .. } => true,
+        Item::Space { .. } | Item::Line(_) | Item::Table(_) => false,
+    })
+}
+
 /// The quantity a formula is, when it is one quantity alone and nothing
 /// else (D-969-1).
 fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::MathCall> {
@@ -3288,6 +3373,22 @@ fn in_footnote(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes
             reason: "it stands in a footnote, where Word has no text boxes".into(),
             provenance,
         },
+    }
+}
+
+/// Raises the text of a paragraph by `up` half points
+/// ([`styles::TextLine::shaded`]), but for scripts and what has a place of
+/// its own.
+fn raise_text(content: &mut [Inline], up: i32) {
+    for inline in content {
+        let format = match inline {
+            Inline::Run(run) => &mut run.format,
+            Inline::Field(field) => &mut field.format,
+            _ => continue,
+        };
+        if format.vert.is_none() {
+            format.position.get_or_insert(up);
+        }
     }
 }
 
@@ -3862,6 +3963,9 @@ pub(super) fn finish(
                 }
             }
         }
+        if let Some(up) = para_run.as_ref().and_then(|run| run.position) {
+            raise_text(&mut paragraph.content, up);
+        }
         if empty_space && only_space {
             carried |= made.starts_page(&draft_style);
         } else if mark.is_none() {
@@ -4413,7 +4517,13 @@ fn anchor_floats(
                 let Block::Paragraph(paragraph) = &body[at] else {
                     return None;
                 };
-                let (baseline, height) = word_line(paragraph, line.ascent, line.descent);
+                // Tight lines that grow in Word are as high as their font.
+                let of = cx.collected.paragraphs.get(line.paragraph);
+                let (ascent, descent) = of.map_or((line.ascent, line.descent), |of| {
+                    let own = styles::line_height(cx.props, &of.style, cx.faces);
+                    own.whole((line.ascent, line.descent))
+                });
+                let (baseline, height) = word_line(paragraph, ascent, descent);
                 // Word sets it from where the line that anchors it stands
                 // before the text wraps around it, and leaves it there when
                 // that moves the line: from its own line, or, where that

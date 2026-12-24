@@ -90,6 +90,18 @@ impl LineStrut {
         (strut, (height - own).max(Abs::zero()))
     }
 
+    /// How far text at `size` makes a line reach above and below its
+    /// baseline: larger text takes a line as much taller, with what its lines
+    /// have of leading beyond the paragraph's.
+    pub fn text(&self, style: &ParagraphStyle, size: Abs) -> (Abs, Abs) {
+        if size <= style.font_size {
+            return (self.ascent, self.descent);
+        }
+        let scale = size.to_pt() / style.font_size.to_pt();
+        let more = style.leading * ((scale - 1.0) / 2.0);
+        (self.ascent * scale + more, self.descent * scale + more)
+    }
+
     /// How far a line reaches above and below its baseline, whose text is
     /// that of `segments` in `range` and which holds objects reaching as
     /// far as `objects` say.
@@ -108,12 +120,9 @@ impl LineStrut {
                 continue;
             }
             if m.size > style.font_size {
-                // Larger text takes a line as much taller.
-                let scale = m.size.to_pt() / style.font_size.to_pt();
-                // What its lines have of leading beyond the paragraph's.
-                let more = style.leading * ((scale - 1.0) / 2.0);
-                ascent = ascent.max(self.ascent * scale + more + m.shift);
-                descent = descent.max(self.descent * scale + more - m.shift);
+                let (above, below) = self.text(style, m.size);
+                ascent = ascent.max(above + m.shift);
+                descent = descent.max(below - m.shift);
             } else if m.shift != Abs::zero() {
                 // Raised and lowered text counts by its capitals, so that
                 // a note's marker does not move the lines apart.
