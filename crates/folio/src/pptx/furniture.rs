@@ -119,36 +119,27 @@ pub(super) fn apply(
                 width: scaled(size.width, scale.0).max(1),
                 height: scaled(size.height, scale.1).max(1),
             };
-            // How far below layout's baseline PowerPoint sets the line of the
-            // text between two places along the part, centred in the part
-            // of a box from `top`, `tall`: it shares its single spacing by
-            // the metrics of the largest font.
-            let mut shown = Vec::new();
-            lines_of(&part.fragment, Point::zero(), &mut shown);
-            let faces = cx.render.fonts.faces();
-            let lower = |(from, to): (Abs, Abs), (top, tall): (i64, i64)| -> i64 {
-                let inside = shown.iter().filter(|(at, _)| at.x >= from && at.x < to);
-                let mut baselines = inside.clone().map(|(at, _)| at.y);
-                let Some(baseline) = baselines.next() else {
-                    return 0;
-                };
-                // Text on several lines stays centred.
-                if baselines.any(|y| (y - baseline).to_pt().abs() > 0.01) {
-                    return 0;
+            // How far below layout's baseline PowerPoint sets the line of some
+            // of the part's runs, centred in the part of a box from `top`,
+            // `tall`: the metrics of the largest font share its single
+            // spacing. Text that is raised itself stays centred.
+            let lower = |of: Range<usize>, (top, tall): (i64, i64)| -> Option<i64> {
+                let baseline = scaled(part.at.y + part.baseline?, scale.1);
+                let runs = part.runs.get(of)?.iter();
+                let runs = runs.filter(|(text, _)| !text.is_empty());
+                let styles = runs.map(|(_, style)| (run_style(cx.props, style), style));
+                let styles: Vec<_> = styles.collect();
+                if styles.iter().any(|(own, _)| own.baseline.is_some()) {
+                    return None;
                 }
-                let largest = inside.map(|(_, run)| run);
-                let largest = largest.reduce(|a, b| if b.size > a.size { b } else { a });
-                let line = largest.and_then(|run| {
-                    let font = faces.get(run.font.0 as usize)?.font()?;
-                    let spacing = Some(font.office_spacing()).filter(|s| *s > 0.0)?;
-                    let drop = 1.0 - font.office_descent() / spacing;
-                    Some(TextLine::of(run.size, run.size, Abs::zero(), Some(drop)).single(1.0))
-                });
-                let Some((single, drop)) = line else {
-                    return 0;
-                };
-                let set = top + (tall - emu(Abs::pt(single))) / 2 + emu(Abs::pt(drop));
-                set - scaled(part.at.y + baseline, scale.1)
+                let (own, style) = styles.into_iter().max_by_key(|(own, _)| own.size)?;
+                let font = crate::office_shapes::text_font(cx.props, style, cx.render.fonts)?;
+                let spacing = Some(font.office_spacing()).filter(|s| *s > 0.0)?;
+                let drop = 1.0 - font.office_descent() / spacing;
+                let size = Abs::pt(f64::from(own.size?) / 100.0);
+                let line = TextLine::of(size, size, Abs::zero(), Some(drop));
+                let (single, drop) = line.single(1.0);
+                Some(top + (tall - emu(Abs::pt(single))) / 2 + emu(Abs::pt(drop)) - baseline)
             };
             let name = format!("Folio: {}", part.part);
             // Each piece in a box of its own (D-2061-2), the text between
@@ -166,7 +157,8 @@ pub(super) fn apply(
                     };
                     let size = Size::new(to - from.1, height);
                     let mut frame = frame(Point::new(from.1, Abs::zero()), size);
-                    frame.y -= lower((from.1, to), (frame.y, frame.height));
+                    let lower = lower(from.0.min(run)..run, (frame.y, frame.height));
+                    frame.y -= lower.unwrap_or(0);
                     boxes.push(FurnitureBox {
                         name: name.clone(),
                         frame,
@@ -196,7 +188,7 @@ pub(super) fn apply(
                 // The room above and below its text sets where it is centred.
                 let [_, above, _, below] = &mut panel.insets;
                 let inside = panel.frame.height - *above - *below;
-                let by = lower((piece.at.x, from.1), (panel.frame.y + *above, inside));
+                let by = lower(run..run + 1, (panel.frame.y + *above, inside)).unwrap_or(0);
                 match by > 0 {
                     true => *below += 2 * by,
                     false => *above -= 2 * by,
@@ -215,23 +207,6 @@ pub(super) fn apply(
         }
     }
     text
-}
-
-/// The runs of glyphs a fragment shows at `at`, each with where its baseline
-/// starts.
-fn lines_of<'f>(
-    fragment: &'f folio_component::Fragment,
-    at: Point,
-    out: &mut Vec<(Point, &'f folio_component::GlyphRun)>,
-) {
-    for (pos, item) in &fragment.items {
-        let at = Point::new(at.x + pos.x, at.y + pos.y);
-        match item {
-            FragmentItem::Text(run) => out.push((at, run)),
-            FragmentItem::Group(group) => lines_of(group, at, out),
-            _ => {}
-        }
-    }
 }
 
 /// The source node and instance of the first glyph a fragment shows.

@@ -180,8 +180,9 @@ impl DeckSections {
 }
 
 /// Furniture set on one line: its items from the top-left of the line's
-/// box, and how wide and tall the line is.
-type SetRow = (Vec<(Point, FragmentItem)>, Abs, Abs, EcoVec<PieceBox>);
+/// box, how wide and tall the line is, the boxes of its pieces and how far
+/// down its baseline is.
+type SetRow = (Vec<(Point, FragmentItem)>, Abs, Abs, EcoVec<PieceBox>, Abs);
 
 /// A part of a page's furniture as it is set (#1638): a header's or a
 /// footer's line, or each of its items, which writers that place text
@@ -202,6 +203,9 @@ pub struct FurniturePart {
     pub runs: EcoVec<(EcoString, ComputedStyle)>,
     /// The boxes of the pieces it prints (D-1331-1), in its line's order.
     pub pieces: EcoVec<PieceBox>,
+    /// How far below its top its text's baseline is, where the text is on
+    /// one line.
+    pub baseline: Option<Abs>,
     /// Whether it draws graphic primitives (D-2058-1), which a writer of
     /// text boxes leaves out.
     pub drawings: bool,
@@ -260,20 +264,29 @@ type PartBox = (
     StyledRuns,
 );
 
-/// Runs with their styles, the boxes of the pieces among them, and whether
-/// any draws.
-type StyledRuns = (EcoVec<(EcoString, ComputedStyle)>, EcoVec<PieceBox>, bool);
+/// The runs of a line.
+#[derive(Default)]
+struct StyledRuns {
+    /// Their text and styles.
+    runs: EcoVec<(EcoString, ComputedStyle)>,
+    /// The boxes of the pieces among them.
+    pieces: EcoVec<PieceBox>,
+    /// Whether any draws.
+    drawings: bool,
+    /// How far down their baseline is, where they are on one line.
+    baseline: Option<Abs>,
+}
 
 /// Runs with the styles they are set in: `style`, or a piece's; `pieces`
 /// are the boxes of those.
 fn styled_runs(
-    (runs, pieces): (&[Run], EcoVec<PieceBox>),
+    (runs, pieces, baseline): (&[Run], EcoVec<PieceBox>, Abs),
     style: &ComputedStyle,
     parts: &FurnitureParts,
     footer: bool,
     item: Option<usize>,
 ) -> StyledRuns {
-    let styled = runs
+    let set = runs
         .iter()
         .map(|run| {
             let own = match &run.piece {
@@ -283,7 +296,23 @@ fn styled_runs(
             (run.text(), own.clone())
         })
         .collect();
-    (styled, pieces, runs.iter().any(Run::draws))
+    StyledRuns {
+        runs: set,
+        pieces,
+        drawings: runs.iter().any(Run::draws),
+        baseline: Some(baseline),
+    }
+}
+
+/// The baseline of the text of `items`, where all of it is on one.
+fn one_baseline(items: &[(Point, FragmentItem)]) -> Option<Abs> {
+    let text = |(at, item): &(Point, FragmentItem)| match item {
+        FragmentItem::Text(_) => Some(at.y),
+        _ => None,
+    };
+    let mut lines = items.iter().filter_map(text);
+    let first = lines.next()?;
+    lines.all(|y| y == first).then_some(first)
 }
 
 /// The left and right edges of what items show, `None` for none.
@@ -487,13 +516,13 @@ impl Furnisher<'_, '_> {
                             Abs::zero(),
                             Abs::zero(),
                             (false, false, PartAlign::Start),
-                            (EcoVec::new(), EcoVec::new(), false),
+                            StyledRuns::default(),
                         ),
                     );
                     let Some(runs) = runs else {
                         return none;
                     };
-                    let Some((items, w, h, pieces)) =
+                    let Some((items, w, h, pieces, baseline)) =
                         self.set_row(&runs, item_style, part, &style.parts, in_footer, Some(i))
                     else {
                         return none;
@@ -508,7 +537,7 @@ impl Furnisher<'_, '_> {
                         .map(|(pos, item)| (Point::new(pos.x + x, pos.y), item))
                         .collect();
                     let styled = styled_runs(
-                        (&runs, pieces),
+                        (&runs, pieces, baseline),
                         item_style,
                         &style.parts,
                         in_footer,
@@ -555,9 +584,10 @@ impl Furnisher<'_, '_> {
                         continue;
                     }
                     let dy = (height - h) / 2.0;
-                    for piece in styled.1.make_mut() {
+                    for piece in styled.pieces.make_mut() {
                         piece.at.y += dy;
                     }
+                    styled.baseline = styled.baseline.map(|y| y + dy);
                     boxes.push((
                         x,
                         w,
@@ -601,15 +631,15 @@ impl Furnisher<'_, '_> {
                             align_of(part_style, self.props),
                         ),
                         0..items.len(),
-                        (
-                            EcoVec::from([(text, part_style.clone())]),
-                            EcoVec::new(),
-                            false,
-                        ),
+                        StyledRuns {
+                            runs: EcoVec::from([(text, part_style.clone())]),
+                            baseline: one_baseline(&items),
+                            ..StyledRuns::default()
+                        },
                     ));
                     (items, height)
                 } else {
-                    let Some((items, w, h, pieces)) =
+                    let Some((items, w, h, pieces, baseline)) =
                         self.set_row(&runs, part_style, part, &style.parts, in_footer, None)
                     else {
                         continue;
@@ -639,7 +669,13 @@ impl Furnisher<'_, '_> {
                             align_of(part_style, self.props),
                         ),
                         0..items.len(),
-                        styled_runs((&runs, pieces), part_style, &style.parts, in_footer, None),
+                        styled_runs(
+                            (&runs, pieces, baseline),
+                            part_style,
+                            &style.parts,
+                            in_footer,
+                            None,
+                        ),
                     ));
                     (items, h)
                 }
@@ -664,9 +700,10 @@ impl Furnisher<'_, '_> {
                     part: name.clone(),
                     at: Point::new(rect.origin.x + x, y),
                     fragment: own,
-                    pieces: runs.1,
-                    drawings: runs.2,
-                    runs: runs.0,
+                    pieces: runs.pieces,
+                    baseline: runs.baseline,
+                    drawings: runs.drawings,
+                    runs: runs.runs,
                     number,
                     numbered: numbered && !number,
                     align,
@@ -958,7 +995,7 @@ impl Furnisher<'_, '_> {
             }
             x += set.width + outset;
         }
-        Some((out, x, baseline + below, pieces))
+        Some((out, x, baseline + below, pieces, baseline))
     }
 
     /// Text of furniture in `style`, in the part `part` of the page, set on

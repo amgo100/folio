@@ -283,6 +283,26 @@ fn starts(shapes: &[Shape], text: &str) -> f64 {
     shape.at[1] + shape.insets[1]
 }
 
+/// A drawing with a label among a header's text moves the text no more than
+/// one without, and text that is raised itself is not raised again.
+#[test]
+fn header_text_stands_on_its_line_beside_a_drawing() {
+    let top = |content: &str, style: &str| {
+        let style = format!(
+            "page {{ margin-top: 20mm; }}\npage header {{ content: {content}; {style} }}\n"
+        );
+        let shapes = shapes(&slide(&world(&style, "Text.\n")));
+        let text = shapes.iter().find(|s| s.text.contains("Waves")).unwrap();
+        text.at[1] + text.at[3] / 2.0
+    };
+    let plain = top("\"Topic \" shape(circle((0, 0), 4)) \" Waves\"", "");
+    let labelled = "\"Topic \" shape(circle((0, 0), 4), label: \"1\") \" Waves\"";
+    assert!((top(labelled, "") - plain).abs() < 0.1);
+    let level = top("\"Waves\"", "");
+    let raised = top("\"Waves\"", "baseline-shift: 4pt;");
+    assert!((raised - level).abs() < 3.0, "{raised} {level}");
+}
+
 /// The parts of a template share their element's place, which is the first
 /// text's alone: the text of a later cell starts in its own box.
 #[test]
