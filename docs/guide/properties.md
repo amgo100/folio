@@ -65,8 +65,8 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `space-before` | A length | `0pt` | no | yes |
-| `space-after` | A length | `0pt` | no | yes |
+| `space-before` | `auto`, or a length. `auto` is no space, but half an em above a display formula where another one is next to it, so that formulas in a row stand apart as paragraphs do; the base stylesheet gives it to display formulas | `0pt` | no | yes |
+| `space-after` | `auto`, or a length. `auto` is no space, but half an em below a display formula where another one is next to it, so that formulas in a row stand apart as paragraphs do; the base stylesheet gives it to display formulas | `0pt` | no | yes |
 | `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm`; none negative | `0pt` | no | yes |
 | `padding-start` | `auto`, or a length, not negative: the padding at the start of the lines, the left in a language written left to right and the right in one written right to left, by the block's `lang`. `auto` takes the side from `padding`; a `padding` declaration that outranks this one sets the side too | `auto` | no | yes |
 | `padding-end` | As `padding-start`, at the end of the lines | `auto` | no | yes |
