@@ -463,6 +463,8 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             .unwrap_or_else(|| "Folio".to_owned()),
         background: slide_background,
         title: title_master.clone(),
+        title_align: None,
+        layout_titles: Vec::new(),
         body: body_master.clone(),
         // Read from its slides once they are made.
         space_before: None,
@@ -476,6 +478,17 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
     // deck's, as it does in Folio's layout, and its `title` placeholder.
     // A template's master is every slide's (D-903-2).
     let mut others: Vec<(EcoString, Master)> = Vec::new();
+    // How each of these masters says its titles are aligned: by its `title`
+    // placeholder, or as the text of its slides.
+    let text_align = master_decl
+        .and_then(|master| placeholder_align(props, master, "body", root_size))
+        .or_else(|| grid::alignment(props, &styled.root.style))
+        .unwrap_or(folio_ooxml::deck::Align::Start);
+    let mut title_aligns = vec![
+        master_decl
+            .and_then(|master| placeholder_align(props, master, "title", root_size))
+            .unwrap_or(text_align),
+    ];
     if template.is_none() {
         // Only the slides that are slides: one that holds nothing is none
         // (below).
@@ -513,12 +526,16 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             // Its slides' text inherits its `body` placeholder, which
             // styles them as a rule on the `#slide`, titles included.
             let slide_base = merge(&body, &merge(&body_style, &base));
+            let align = |name| placeholder_align(props, other, name, root_size);
+            title_aligns.push(align("title").or(align("body")).unwrap_or(text_align));
             others.push((
                 other.name.clone(),
                 Master {
                     name: other.name.to_string(),
                     background: background(other),
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
+                    title_align: None,
+                    layout_titles: Vec::new(),
                     body: fonts.refer(&slide_base),
                     space_before: None,
                     raises: Vec::new(),
@@ -3098,8 +3115,14 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     master.raises.extend(raised);
                 }
                 master.line_percent = common_lines(body_texts(&mut deck_slides, &layouts, n));
-                let titles = title_texts(&mut deck_slides, &layouts, n);
-                master.title_line_percent = common_lines(titles);
+                title_looks(
+                    (master, title_aligns[n]),
+                    &mut deck_slides,
+                    &layouts,
+                    &groups,
+                    n,
+                );
+                title_lines(master, &mut deck_slides, &layouts, n);
             }
         }
     }
@@ -3326,6 +3349,9 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
     for master in std::iter::once(&mut deck.master).chain(&mut deck.others) {
         scheme(&mut master.background);
         scheme(&mut master.title.color);
+        for own in &mut master.layout_titles {
+            scheme(&mut own.style.color);
+        }
         scheme(&mut master.body.color);
     }
     for slide in &mut deck.slides {
@@ -7027,21 +7053,40 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
 
 /// The values of a placeholder's declarations, computed at the document's
 /// font size.
-fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size: Abs) -> TextStyle {
-    let Some(placeholder) = master.placeholder(name) else {
-        return TextStyle::default();
-    };
-    let values: HashMap<String, Value> = placeholder
-        .declarations
-        .iter()
+fn placeholder_values(
+    props: &Properties,
+    master: &SlideMaster,
+    name: &str,
+    size: Abs,
+) -> HashMap<String, Value> {
+    let declarations = master.placeholder(name).into_iter();
+    declarations
+        .flat_map(|placeholder| &placeholder.declarations)
         .filter_map(|decl| match &decl.value {
             DeclValue::Value(declared) => compute(declared, size)
                 .ok()
                 .map(|v| (props.get(decl.prop).name.name.to_string(), v)),
             DeclValue::Template(_) => None,
         })
-        .collect();
+        .collect()
+}
+
+/// The text style those values make.
+fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size: Abs) -> TextStyle {
+    let values = placeholder_values(props, master, name, size);
     values_style(&|name| values.get(name).cloned())
+}
+
+/// The alignment a placeholder declares, if any.
+fn placeholder_align(
+    props: &Properties,
+    master: &SlideMaster,
+    name: &str,
+    size: Abs,
+) -> Option<folio_ooxml::deck::Align> {
+    let values = placeholder_values(props, master, name, size);
+    let align = values.get("align")?;
+    Some(grid::align_of(align).unwrap_or(folio_ooxml::deck::Align::Start))
 }
 
 /// The master's `background`, where it is a colour.
@@ -8481,26 +8526,10 @@ fn body_texts<'a>(
         .collect()
 }
 
-/// The titles on the slides of the `master`th master that take their style
-/// from it.
-fn title_texts<'a>(
-    slides: &'a mut [DeckSlide],
-    layouts: &[Layout],
-    master: usize,
-) -> Vec<&'a mut TextBody> {
-    let follows = |slide: &&mut DeckSlide| {
-        // A title in a box of its own does not follow the master.
-        let layout = layouts.get(slide.layout);
-        slide.master == master && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
-    };
-    let slides = slides.iter_mut().filter(follows);
-    slides.filter_map(|slide| slide.title.as_mut()).collect()
-}
-
-/// The spacing of the lines of most paragraphs of the `texts` of a master, its
-/// slides' body text or their titles, that are not in single spacing, in
-/// thousandths of a percent of it, taken off those that have it; `None` where
-/// all are. The others say theirs, single spacing too.
+/// The spacing of the lines of most paragraphs of the body `texts` of a
+/// master's slides that are not in single spacing, in thousandths of a percent
+/// of it, taken off those that have it; `None` where all are. The others say
+/// theirs, single spacing too.
 fn common_lines(mut texts: Vec<&mut TextBody>) -> Option<u32> {
     let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
     let paragraphs = texts.iter().flat_map(|text| &text.paragraphs);
@@ -8518,6 +8547,80 @@ fn common_lines(mut texts: Vec<&mut TextBody>) -> Option<u32> {
         paragraph.line_percent = (percent != common).then_some(percent);
     }
     (common != SINGLE).then_some(common)
+}
+
+/// Gives the title style of the `n`th master the spacing most of its slides'
+/// titles have, and a layout's title what most of its own have where that is
+/// another, and takes both off the titles, as [`common_lines`] does for body
+/// text (D-2014-1). Of two as common, the one of titles in the size the style
+/// has, which [`title_looks`] gave it.
+fn title_lines(master: &mut Master, slides: &mut [DeckSlide], layouts: &[Layout], n: usize) {
+    use folio_ooxml::deck::LayoutTitle;
+    let count = layouts.len().max(1);
+    let own_size = |layout| {
+        let own = master.layout_titles.iter().find(|own| own.layout == layout);
+        own.and_then(|own| own.style.size).or(master.title.size)
+    };
+    let sizes: Vec<Option<u32>> = (0..count).map(own_size).collect();
+    // Each paragraph with its slide's layout and its size.
+    let mut paragraphs: Vec<(usize, Option<u32>, &mut Paragraph)> = slides
+        .iter_mut()
+        .filter(|slide| {
+            // A title in a box of its own does not follow the master.
+            let layout = layouts.get(slide.layout);
+            slide.master == n && layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+        })
+        .flat_map(|slide| {
+            let (layout, size) = (slide.layout, sizes.get(slide.layout).copied().flatten());
+            let paragraphs = slide.title.iter_mut().flat_map(|t| &mut t.paragraphs);
+            paragraphs.map(move |p| {
+                let own = p.runs.first().and_then(|run| run.style.size);
+                (layout, own.or(size), p)
+            })
+        })
+        .filter(|(_, _, p)| p.line_spacing.is_none())
+        .collect();
+    let most = |on: Option<usize>, size: Option<u32>| {
+        let mut counts: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
+        for (layout, own, paragraph) in &paragraphs {
+            // Not the single spacing of titles with formulas.
+            let percent = paragraph.line_percent.filter(|p| *p != SINGLE);
+            if let Some(percent) = percent.filter(|_| on.is_none_or(|on| on == *layout)) {
+                let (all, sized) = counts.entry(percent).or_default();
+                *all += 1;
+                *sized += usize::from(*own == size);
+            }
+        }
+        let common = counts
+            .into_iter()
+            .max_by_key(|(percent, count)| (*count, std::cmp::Reverse(*percent)));
+        common.map(|(percent, _)| percent)
+    };
+    let common = most(None, master.title.size);
+    let looks: Vec<Option<u32>> = (0..count)
+        .map(|layout| most(Some(layout), sizes[layout]).or(common))
+        .collect();
+    for (layout, _, paragraph) in &mut paragraphs {
+        let percent = paragraph.line_percent.unwrap_or(SINGLE);
+        let style = looks.get(*layout).copied().flatten().or(common);
+        paragraph.line_percent = (percent != style.unwrap_or(SINGLE)).then_some(percent);
+    }
+    master.title_line_percent = common;
+    for (layout, percent) in looks.into_iter().enumerate() {
+        let Some(percent) = percent.filter(|_| percent != common) else {
+            continue;
+        };
+        let titles = &mut master.layout_titles;
+        match titles.iter_mut().find(|own| own.layout == layout) {
+            Some(own) => own.line_percent = Some(percent),
+            None => titles.push(LayoutTitle {
+                layout,
+                style: TextStyle::default(),
+                align: None,
+                line_percent: Some(percent),
+            }),
+        }
+    }
 }
 
 /// The space above most paragraphs of the body text on the slides of the
@@ -8543,6 +8646,158 @@ fn common_space(slides: &mut [DeckSlide], layouts: &[Layout], master: usize) -> 
         }
     }
     (common > 0).then_some(common)
+}
+
+/// A title's look, the properties its master and layout may hold for it: the
+/// font, size, colour, weight, italics and capitals, all said, and the
+/// alignment.
+type TitleLook = (TextStyle, folio_ooxml::deck::Align);
+
+/// Gives the title style of the `master`th master what most of its slides'
+/// titles have, and a layout's title what most of its own have beyond that,
+/// and takes both off the titles, which say only what differs (D-1996-1): a
+/// slide added in PowerPoint then has a title as the deck's own, and a change
+/// of the master reaches them. Each slide of the document counts once, by the
+/// first of the slides it makes (`groups`). `align` is how the master says
+/// its titles are aligned.
+fn title_looks(
+    (master, align): (&mut Master, folio_ooxml::deck::Align),
+    slides: &mut [DeckSlide],
+    layouts: &[Layout],
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+    n: usize,
+) {
+    use folio_ooxml::deck::{Align, LayoutTitle};
+    // A title in a text box of its own takes the master's style, which the
+    // writer repeats on it, but no alignment and nothing of a layout.
+    let follows = |slide: &DeckSlide| {
+        let layout = layouts.get(slide.layout);
+        layout.is_none_or(|l| l.frame(&PlaceholderKind::Title).is_some())
+    };
+    let declared: TitleLook = (all_said(&master.title_on(0)), align);
+    let counted: Vec<(usize, Vec<TitleLook>)> = groups
+        .iter()
+        .filter_map(|(_, range, _)| {
+            slides
+                .get(range.clone())?
+                .iter()
+                .find(|s| s.title.is_some())
+        })
+        .filter(|slide| slide.master == n && follows(slide))
+        .map(|slide| {
+            let paragraphs = slide.title.iter().flat_map(|title| &title.paragraphs);
+            let runs = paragraphs.flat_map(|p| {
+                let align = p.align.unwrap_or(Align::Start);
+                // Not a space that keeps room for something.
+                let text = p.runs.iter().filter(|run| !run.text.trim().is_empty());
+                text.map(move |run| (run, align))
+            });
+            let look =
+                |(run, align): (&DeckRun, _)| (all_said(&merge(&run.style, &declared.0)), align);
+            (slide.layout, runs.map(look).collect())
+        })
+        .collect();
+    let all: Vec<&[TitleLook]> = counted.iter().map(|(_, title)| &**title).collect();
+    let common = common_look(&all, &declared);
+    // Only what the master's style does not say already.
+    master.title = merge(&diff(&common.0, &declared.0), &master.title);
+    master.title_align = (common.1 != Align::Start).then_some(common.1);
+    let looks: Vec<TitleLook> = (0..layouts.len().max(1))
+        .map(|layout| {
+            let own = counted.iter().filter(|(on, _)| *on == layout);
+            let own: Vec<&[TitleLook]> = own.map(|(_, title)| &**title).collect();
+            common_look(&own, &common)
+        })
+        .collect();
+    master.layout_titles = looks
+        .iter()
+        .enumerate()
+        .filter(|(_, look)| **look != common)
+        .map(|(layout, look)| LayoutTitle {
+            layout,
+            style: diff(&look.0, &common.0),
+            align: (look.1 != common.1).then_some(look.1),
+            line_percent: None,
+        })
+        .collect();
+    for slide in slides.iter_mut().filter(|s| s.master == n) {
+        let follows = follows(slide);
+        let look = looks.get(slide.layout).filter(|_| follows);
+        let (style, align) = look.unwrap_or(&common);
+        for paragraph in slide.title.iter_mut().flat_map(|t| &mut t.paragraphs) {
+            for run in &mut paragraph.runs {
+                run.style = diff(&all_said(&merge(&run.style, &declared.0)), style);
+            }
+            for math in &mut paragraph.math {
+                // A formula in bold text or in capitals stays as it is.
+                let off = |on: Option<bool>| (on == Some(true)).then_some(false);
+                math.style.bold = math.style.bold.or(off(style.bold));
+                math.style.caps = math.style.caps.or(off(style.caps));
+            }
+            if !follows {
+                continue;
+            }
+            let own = paragraph.align.unwrap_or(Align::Start);
+            paragraph.align = (own != *align).then_some(own);
+            // The master's title style has no marker and no indent.
+            if paragraph.bullet == Bullet::None
+                && paragraph.level == 0
+                && paragraph.hang.is_none()
+                && paragraph.inset.0 <= 0
+                && !paragraph.hidden
+            {
+                paragraph.bullet = Bullet::Inherit;
+            }
+        }
+    }
+}
+
+/// `style` with what it leaves out said: not bold, not italic, no capitals.
+fn all_said(style: &TextStyle) -> TextStyle {
+    TextStyle {
+        bold: Some(style.bold == Some(true)),
+        italic: Some(style.italic == Some(true)),
+        caps: Some(style.caps == Some(true)),
+        ..style.clone()
+    }
+}
+
+/// For each property of a look, what most of `titles` have, each the looks of
+/// its runs, those with one value in all of them: `base`'s where as many have
+/// it, else the first of those as common.
+fn common_look(titles: &[&[TitleLook]], base: &TitleLook) -> TitleLook {
+    fn most<T: PartialEq + Clone>(
+        titles: &[&[TitleLook]],
+        base: &TitleLook,
+        of: impl Fn(&TitleLook) -> &T,
+    ) -> T {
+        let mut counts: Vec<(&T, usize)> = vec![(of(base), 0)];
+        for title in titles {
+            let Some(value) = title.first().map(&of) else {
+                continue;
+            };
+            if title.iter().any(|look| of(look) != value) {
+                continue;
+            }
+            match counts.iter_mut().find(|(other, _)| *other == value) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((value, 1)),
+            }
+        }
+        let most = counts.iter().map(|(_, count)| *count).max();
+        let found = counts.iter().find(|(_, count)| Some(*count) == most);
+        found.map_or_else(|| of(base).clone(), |(value, _)| (*value).clone())
+    }
+    let style = TextStyle {
+        font: most(titles, base, |(style, _)| &style.font),
+        size: most(titles, base, |(style, _)| &style.size),
+        color: most(titles, base, |(style, _)| &style.color),
+        bold: most(titles, base, |(style, _)| &style.bold),
+        italic: most(titles, base, |(style, _)| &style.italic),
+        caps: most(titles, base, |(style, _)| &style.caps),
+        ..base.0.clone()
+    };
+    (style, most(titles, base, |(_, align)| align))
 }
 
 /// The box around a path's points, in points; `None` for an empty path.
@@ -12838,6 +13093,7 @@ fn omml(
         enlarge: math
             .display_style()
             .then_some(folio_ooxml::omml::Enlarge::PowerPoint),
+        upright_text: true,
         paragraph: false,
         provenance,
     }

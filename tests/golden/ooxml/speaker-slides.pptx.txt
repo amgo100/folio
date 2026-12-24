@@ -189,7 +189,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -203,7 +203,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -217,7 +217,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -231,7 +231,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -245,7 +245,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -259,7 +259,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -273,7 +273,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -287,7 +287,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -301,7 +301,7 @@
           <a:spcPct val="148100"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -1101,14 +1101,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Moving in a circle</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1263,14 +1260,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Centripetal force</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1581,14 +1575,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Questions</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>

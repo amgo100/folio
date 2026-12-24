@@ -296,7 +296,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -310,7 +310,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -324,7 +324,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -338,7 +338,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -352,7 +352,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -366,7 +366,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -380,7 +380,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -394,7 +394,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -408,7 +408,7 @@
           <a:spcPct val="144400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3200">
+        <a:defRPr b="1" sz="3200">
           <a:solidFill>
             <a:srgbClr val="1F5FA8"/>
           </a:solidFill>
@@ -1289,7 +1289,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1303,7 +1303,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1317,7 +1317,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1331,7 +1331,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1345,7 +1345,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1359,7 +1359,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1373,7 +1373,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1387,7 +1387,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1401,7 +1401,7 @@
           <a:spcPct val="140600"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3600">
+        <a:defRPr b="1" sz="3600">
           <a:solidFill>
             <a:srgbClr val="FFFFFF"/>
           </a:solidFill>
@@ -1968,9 +1968,9 @@
 </Relationships>
 == ppt/theme/theme3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Lesson">
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Recap">
   <a:themeElements>
-    <a:clrScheme name="Lesson">
+    <a:clrScheme name="Recap">
       <a:dk1>
         <a:srgbClr val="000000"/>
       </a:dk1>
@@ -2008,7 +2008,7 @@
         <a:srgbClr val="954F72"/>
       </a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="Lesson">
+    <a:fontScheme name="Recap">
       <a:majorFont>
         <a:latin typeface="Source Sans 3"/>
         <a:ea typeface=""/>
@@ -2400,14 +2400,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Describing a wave</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -2647,14 +2644,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Measuring a wave</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3112,14 +3106,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A displacement graph</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3384,14 +3375,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A circuit</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3565,14 +3553,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>The wave equation</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3805,14 +3790,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Superposition</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -3968,14 +3950,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Superposition</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -4133,14 +4112,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Superposition</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -4302,14 +4278,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A worked example</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -4574,14 +4547,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Recap</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>

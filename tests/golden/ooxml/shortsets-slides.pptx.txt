@@ -180,7 +180,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -194,7 +194,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -208,7 +208,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -222,7 +222,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -236,7 +236,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -250,7 +250,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -264,7 +264,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -278,7 +278,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -292,7 +292,7 @@
           <a:spcPct val="124200"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2520">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -799,14 +799,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB" sz="2520"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A short set</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="2520"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -892,14 +889,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB" sz="2520"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A short set after other text</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="2520"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1005,14 +999,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB" sz="2520"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A long set</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="2520"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>

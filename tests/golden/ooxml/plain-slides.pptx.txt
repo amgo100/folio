@@ -185,7 +185,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -199,7 +199,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -213,7 +213,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -227,7 +227,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -241,7 +241,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -255,7 +255,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -269,7 +269,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -283,7 +283,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -297,7 +297,7 @@
           <a:spcPct val="150400"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -899,7 +899,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -913,7 +913,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -927,7 +927,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -941,7 +941,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -955,7 +955,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -969,7 +969,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -983,7 +983,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -997,7 +997,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -1011,7 +1011,7 @@
           <a:spcPct val="152900"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="1800">
+        <a:defRPr b="1" sz="2800">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -1352,9 +1352,9 @@
 </Relationships>
 == ppt/theme/theme3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Lesson">
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Wide">
   <a:themeElements>
-    <a:clrScheme name="Lesson">
+    <a:clrScheme name="Wide">
       <a:dk1>
         <a:srgbClr val="000000"/>
       </a:dk1>
@@ -1392,7 +1392,7 @@
         <a:srgbClr val="954F72"/>
       </a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="Lesson">
+    <a:fontScheme name="Wide">
       <a:majorFont>
         <a:latin typeface="Source Serif 4"/>
         <a:ea typeface=""/>
@@ -1491,14 +1491,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Text and an image</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1614,14 +1611,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Text alone</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1701,14 +1695,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB" sz="2800"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Other margins</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="2800"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>

@@ -2878,7 +2878,8 @@ fn a_padded_title_stands_inside_its_padding() {
     };
     let text = "#banner[\n    First\n\n    #inner[Second]\n  ]";
     let plain = slides(&block_title("", text)).remove(0);
-    assert_eq!(margins(&plain, "First"), [Some(0.0), None]);
+    // As the master's title style.
+    assert_eq!(margins(&plain, "First"), [None, None]);
     let styles = "banner { padding: 6pt 30pt 0pt 10pt; }\ninner { padding-start: 8pt; }\n";
     let padded = slides(&block_title(styles, text)).remove(0);
     assert_eq!(margins(&padded, "First"), [Some(10.0), Some(30.0)]);
@@ -2892,7 +2893,7 @@ fn a_padded_title_stands_inside_its_padding() {
     let styles = "banner { padding-start: 10pt; }\ninner { align-box: body; }\n";
     let around = slides(&block_title(styles, text)).remove(0);
     assert_eq!(margins(&around, "First"), [Some(10.0), None]);
-    assert_eq!(margins(&around, "Second"), [Some(0.0), None]);
+    assert_eq!(margins(&around, "Second"), [None, None]);
     // A heading's padding likewise.
     let heading = slides(&world(
         "heading { padding-start: 12pt; }\n",

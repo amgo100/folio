@@ -182,7 +182,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -196,7 +196,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -210,7 +210,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -224,7 +224,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -238,7 +238,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -252,7 +252,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -266,7 +266,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -280,7 +280,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -294,7 +294,7 @@
           <a:spcPct val="143000"/>
         </a:lnSpc>
         <a:buNone/>
-        <a:defRPr sz="3000">
+        <a:defRPr b="1" sz="3000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -912,14 +912,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Two methods</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1088,14 +1085,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>Quantities and units</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1307,14 +1301,11 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
-              <a:rPr b="1" lang="en-GB"/>
+              <a:rPr lang="en-GB"/>
               <a:t>A slide without areas</a:t>
             </a:r>
-            <a:endParaRPr b="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
         </p:txBody>
       </p:sp>

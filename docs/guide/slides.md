@@ -392,7 +392,9 @@ own:
   goes on to a second page, with a `page-overflow` warning.
 - **PowerPoint.** The deck has the master and its layouts, with titles
   and body text in their placeholders, so a change to the master in
-  PowerPoint restyles every slide. Lists become PowerPoint bullets and
+  PowerPoint restyles every slide. The master and its layouts hold the look
+  most of your titles have, whichever rule gives it, so a slide you add in
+  PowerPoint gets a title like the others. Lists become PowerPoint bullets and
   numbers, tables PowerPoint tables, and speaker notes go on the notes
   pages. Drawings, plots and display formulas are pictures, placed where
   Folio's layout of the slide puts them. A step that moves text, as

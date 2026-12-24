@@ -1113,9 +1113,6 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Question 1 (6 marks)</a:t>
@@ -2519,9 +2516,6 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Question 2 (8 marks)</a:t>
@@ -3900,9 +3894,6 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Question 3 (7 marks)</a:t>
@@ -5559,9 +5550,6 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Question 4 (7 marks)</a:t>
@@ -7250,9 +7238,6 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Question 5 (8 marks)</a:t>
@@ -8410,9 +8395,6 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Question 6 (6 marks)</a:t>
@@ -10087,9 +10069,6 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>Question 7 (8 marks)</a:t>
