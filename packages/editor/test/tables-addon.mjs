@@ -204,6 +204,10 @@ assert.equal(session.text(source), original);
     "",
     "- one",
     "",
+    "#grid(column-tracks: 2)[",
+    "  #for i in range(3) [#cell[k ] #cell[l ]]",
+    "]",
+    "",
     "#grid(column-tracks: 2)[#cell[g] #cell[h#footnote[note]]]",
     "",
     "- #grid(column-tracks: 2)[#cell[p] #cell[q]]",
@@ -288,6 +292,21 @@ assert.equal(session.text(source), original);
     assert.ok(caret.x > Math.max(...stops.filter((s) => s.line === stops[first].line).map((s) => s.x)) + 1, end);
     project.setSource(source, doc);
   }
+
+  // The copy of a cell stays the caret's after the space that ends it.
+  const third = session.caretMap.stops.filter((s) => s.offset === after("#cell[k"))[2];
+  await session.click(third.page, third.x, session.caretMap.caret(session.caretMap.stops.indexOf(third)).y + 2);
+  const { y } = session.view().caret;
+  await tabs(false, "#cell[l ");
+  assert.ok(Math.abs(session.view().caret.y - y) < 1, "the third row");
+
+  // A row the pages do not show yet is a table's too.
+  const rowEnd = after("| d | e |");
+  await session.edit(source, "Insert row", [{ op: "editSource", range: { start: rowEnd, end: rowEnd }, text: "\n    | m | n |" }],
+    { caret: "end" });
+  assert.equal(session.inCell(), true);
+  await session.undo();
+  await session.settled();
 
   // To the end of a cell's text, not of the note in it.
   await put("#cell[g");

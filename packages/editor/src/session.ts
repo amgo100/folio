@@ -553,7 +553,7 @@ export class EditorSession {
     await this.place(stop, extend);
     if (end === null || this.focus?.offset !== this.map.stops[stop]?.offset) return;
     this.focus = { path: this.focus!.path, offset: end };
-    this.hint = null;
+    // The hint stays: it tells which copy of repeated text the caret is in.
     if (!extend) this.anchor = { ...this.focus };
     this.emit({ kind: "selection" });
   }
@@ -773,11 +773,14 @@ export class EditorSession {
     if (hint && hint.offset === focus.offset && this.map.path(this.hint!) === focus.path) return this.hint;
     const exact = this.map.at(focus.path, focus.offset);
     if (exact !== null) return exact;
+    const before = this.stopBefore(focus.path, focus.offset);
+    if (hint && before !== null && hint.offset === this.map.stops[before]!.offset && this.trailing(this.hint!) > 0) {
+      return this.hint;
+    }
     // After spaces the pages do not show, at the end of a line or a cell,
     // the end of the word before them.
     const { map } = this;
     const near = map.near(focus.path, focus.offset);
-    const before = this.stopBefore(focus.path, focus.offset);
     if (near === null || before === null || this.trailing(before) === 0) return near;
     const cell = (stop: number) => map.cellAt(focus.path, map.stops[stop]!.offset);
     return map.stops[near]!.line === map.stops[before]!.line && cell(near) === cell(before) ? near : before;
@@ -1405,7 +1408,12 @@ export class EditorSession {
    */
   inCell(): boolean {
     const { focus } = this;
-    return focus !== null && this.map.cellAt(focus.path, this.back(focus.path, focus.offset, this.mapSeq)) !== null;
+    if (!focus) return false;
+    if (this.map.cellAt(focus.path, this.back(focus.path, focus.offset, this.mapSeq))) return true;
+    // In a table's row that the pages do not show yet.
+    if (this.mapSeq === this.edits.length + this.editsDropped) return false;
+    const text = this.texts.get(focus.path) ?? "";
+    return /^[ \t]*\|/u.test(text.slice(utf16At(text, this.lineStart(focus))));
   }
 
   /**
