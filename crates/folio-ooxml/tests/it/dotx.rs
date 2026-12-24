@@ -532,6 +532,7 @@ fn the_larger_parts_of_a_formula_go_by_the_templates_size() {
                 line: None,
                 display: false,
                 enlarge: Some(Enlarge::Word(28)),
+                upright_text: false,
                 paragraph: false,
                 provenance: ProvenanceId(2),
             }
