@@ -3110,3 +3110,151 @@ fn a_cell_over_every_column_keeps_its_width() {
     let right: f64 = right.split('"').next().unwrap().parse().unwrap();
     assert!(right / 12_700.0 > width / 2.0, "{right} {width}");
 }
+
+/// A slide with a card `height` points tall, a shape of its own beside the
+/// text, and `after` below it.
+fn below_card(height: u32, styles: &str, after: &str) -> World {
+    let styles = format!(
+        "slide {{ slide-layout: \"L\"; }}\n\
+         render card {{ header: \"Card\"; body: slot(); }}\n\
+         card {{ background: #cfe3f5; min-height: {height}pt; }}\n{styles}"
+    );
+    world(
+        &styles,
+        &format!("  = Title\n\n  #card[Inside]\n\n  {after}\n"),
+    )
+}
+
+/// The top and the foot of the card on a slide, in points.
+fn card(slide: &str) -> [f64; 2] {
+    let group = slide.split("<p:grpSp>").nth(1).expect("the card");
+    let [_, top, _, height] = frame(group);
+    [top, top + height]
+}
+
+/// Text below a shape stands where layout sets it, however little room the
+/// shape leaves (#2082).
+#[test]
+fn text_below_a_tall_shape_stands_below_it() {
+    for height in [150, 180, 185, 190, 195] {
+        let world = below_card(height, "", "Below");
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 1, "{height}");
+        let text = shape(&slides[0], "Below");
+        let [top, tall] = stretch(text);
+        assert!(top + 3.6 >= card(&slides[0])[1], "{height}: {top}");
+        // To the placeholder's foot, or a little past it for a last line.
+        let foot = top + tall;
+        assert!((273.5..283.0).contains(&foot), "{height}: {foot}");
+        assert!(!text.contains("fontScale"), "{height}: {text}");
+        near(
+            first_baseline(&world, &slides[0], "Below"),
+            baseline(&world, "Below"),
+        );
+    }
+}
+
+/// So does text that a step adds, on the one slide its steps make.
+#[test]
+fn text_a_step_adds_below_a_tall_shape_stands_below_it() {
+    for height in [150, 185] {
+        let world = below_card(height, "", "#pause\n\n  Below");
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 1, "{height}");
+        assert!(slides[0].contains("<p:timing"), "{}", slides[0]);
+        let [top, _] = stretch(shape(&slides[0], "Below"));
+        assert!(top + 3.6 >= card(&slides[0])[1], "{height}: {top}");
+    }
+}
+
+/// And the text of an area, which is never split.
+#[test]
+fn text_below_a_tall_shape_in_an_area_stands_below_it() {
+    let styles = "slide-layout \"Two\" { title: area(5%, 5%, 90%, 15%); \
+                  body: area(5%, 25%, 42%, 65%); aside: area(53%, 25%, 42%, 65%); }\n\
+                  slide { slide-layout: \"Two\"; }\nsection { slide-area: aside; }\n";
+    for height in [160, 180, 190] {
+        let styles = format!(
+            "{styles}render card {{ header: \"Card\"; body: slot(); }}\n\
+             card {{ background: #cfe3f5; min-height: {height}pt; }}\n"
+        );
+        let text = "  = Title\n\n  #section[\n  #card[Inside]\n\n  Below\n  ]\n";
+        let slides = slides(&world(&styles, text));
+        assert_eq!(slides.len(), 1, "{height}");
+        let [top, _] = stretch(shape(&slides[0], "Below"));
+        assert!(top + 3.6 >= card(&slides[0])[1], "{height}: {top}");
+    }
+}
+
+/// Text after a shape that breaks across the pages of its PDF slide stands
+/// below the part of it that is drawn.
+#[test]
+fn text_after_a_tall_shape_across_pages_stands_below_what_is_drawn() {
+    let world = below_card(300, "", "Below\n\n  More");
+    let slides = slides(&world);
+    let [top, _] = stretch(shape(&slides[0], "Below"));
+    let foot = card(&slides[0])[1];
+    assert!((foot - 3.6..foot + 20.0).contains(&top), "{top} {foot}");
+    assert!(!slides[0].contains("fontScale"), "{}", slides[0]);
+}
+
+/// Text that does not fit below the shape follows `slide-overflow`: shrunk
+/// where that is enough, else on a slide of its own, never over the shape.
+#[test]
+fn text_that_does_not_fit_below_a_tall_shape_follows_slide_overflow() {
+    let below = |slide: &str, text: &str| {
+        let [top, _] = stretch(shape(slide, text));
+        assert!(top + 3.6 >= card(slide)[1], "{top}: {slide}");
+    };
+    // On a second page of the PDF slide, with room for smaller lines.
+    let long = "Below ".repeat(60);
+    let slides_of = |height, styles: &str, after: &str| slides(&below_card(height, styles, after));
+    let shrunk = slides_of(145, "", &long);
+    assert_eq!(shrunk.len(), 1);
+    assert!(shape(&shrunk[0], "Below").contains("fontScale"));
+    below(&shrunk[0], "Below");
+    // With room for none, below a second card at the foot.
+    let low = "card.low { min-height: 0pt; }\n";
+    let second = "#card(class: \"low\")[Second]\n\n  Below";
+    let split = slides_of(175, low, second);
+    assert_eq!(split.len(), 2);
+    assert!(!split[0].contains("Below") && split[0].contains("Inside"));
+    assert!(split[1].contains("Below") && !split[1].contains("Inside"));
+    assert!(!split[1].contains("fontScale"), "{}", split[1]);
+    let split = slides_of(150, "doc { slide-overflow: split; }\n", &long);
+    assert!(split.len() > 1 && !split[0].contains("Below"));
+    // Shrunk below it all the same, where nothing else is allowed.
+    let shrink = format!("{low}doc {{ slide-overflow: shrink; }}\n");
+    let kept = slides_of(175, &shrink, second);
+    assert_eq!(kept.len(), 1);
+    below(&kept[0], "Below");
+    // Or an error.
+    let error = format!("{low}doc {{ slide-overflow: error; }}\n");
+    let world = below_card(175, &error, second);
+    let compiled = folio::compile(&world, Target::Pptx, Name::new("a").as_ref()).unwrap();
+    let codes = compiled
+        .diagnostics
+        .iter()
+        .filter_map(|d| d.code.as_deref());
+    assert!(codes.into_iter().any(|code| code == "pptx-slide-overflow"));
+}
+
+/// Below a title in the body's own area, the later slides of a split one start
+/// under the title, not where the shape of the first ends.
+#[test]
+fn the_text_after_a_tall_shape_starts_under_a_title_in_its_area() {
+    let styles = "slide-layout \"S\" { body: area(5%, 5%, 90%, 85%); }\n\
+                  slide { slide-layout: \"S\"; }\nheading { slide-area: body; }\n\
+                  render card { header: \"Card\"; body: slot(); }\n\
+                  card { background: #cfe3f5; min-height: 180pt; }\n";
+    let text = "  = Title\n\n  #card[Inside]\n\n  One\n\n  Two\n\n  Three\n\n  Four\n";
+    let slides = slides(&world(styles, text));
+    assert_eq!(slides.len(), 2);
+    assert!(slides[0].contains("One") && !slides[0].contains("Two"));
+    let later = shape(&slides[1], "Two");
+    assert!(later.contains("Four") && !later.contains("fontScale"));
+    let title = frame(shape(&slides[1], "Title"));
+    let [top, tall] = stretch(later);
+    assert!(top + 3.6 >= title[1] + title[3] - 3.6, "{top} {title:?}");
+    assert!(top < 80.0 && tall > 150.0, "{top} {tall}");
+}

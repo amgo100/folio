@@ -2480,7 +2480,6 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     align,
                     moved: moved_in(None),
                     alone: alone && below_title(&owners),
-                    least: LEAST_BODY,
                 };
                 own_lift = Some(part.set(body, body_frame, measured, scale));
                 placed_text |= moved_in(None).is_some_and(|(_, uneven)| uneven);
@@ -2500,7 +2499,6 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
                     align,
                     moved: moved_in(Some(part.area)),
                     alone: alone && below_title(&part.owners),
-                    least: LEAST_AREA,
                 };
                 let lift = seat.set(&mut text.body, text.frame, measured, scale);
                 if seat.moved.is_some_and(|(_, uneven)| uneven) {
@@ -2805,9 +2803,22 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             && step_laid.iter().all(Vec::is_empty)
             && !step_lined.contains(&true);
         let keeps_body = body_shared || text_alone;
+        // Below the title, not below shapes that take most of the room, which
+        // the later slides do not have (#2082).
+        let rest = match own_title.filter(|_| body_shared && !text_alone) {
+            Some(title) => {
+                let y = title.y + title.height - INSET_Y;
+                let below = lowered(first_frame, y - first_frame.y);
+                match 2 * frame.height < below.height {
+                    true => below,
+                    false => frame,
+                }
+            }
+            None => frame,
+        };
         let kept = Kept {
             title: own_title,
-            body: keeps_body.then_some(frame),
+            body: keeps_body.then_some(rest),
             lines: lines(body_area),
             there: lifts.contains(&Lift::There),
         };
@@ -2868,7 +2879,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let later = fit(
             db,
             steps,
-            [frame, if keeps_body { frame } else { first_frame }],
+            [frame, if keeps_body { rest } else { first_frame }],
             kept,
             (fitting, laid_for.get(&group).copied()),
             span,
@@ -5782,16 +5793,12 @@ enum Lift {
     There,
     /// Where layout sets the text, in this frame.
     At(Frame),
-    /// Pictures stand above the text, but leave the body too little room
-    /// below them: the body keeps its frame.
-    Cramped,
 }
 
 impl Lift {
     /// The frame of a step's text whose lift this is, where a step of the
     /// slide is lifted to `lowest`: its own where every step has its own
-    /// layout (`stepped`). A step too cramped below its own pictures takes
-    /// the frame the others share, as before steps had their own.
+    /// layout (`stepped`).
     fn frame(self, stepped: bool, lowest: Frame) -> Option<Frame> {
         match (stepped, self) {
             (true, Self::At(own)) => Some(own),
@@ -5814,10 +5821,13 @@ fn lowest(lifts: &[Lift]) -> Option<Frame> {
     lowest
 }
 
-/// The least height of a body lifted to its text, half an inch, and of an
-/// area's text, a small line, in EMU inside the insets.
-const LEAST_BODY: i64 = 457_200;
-const LEAST_AREA: i64 = 101_600;
+/// The least height, inside its insets, of the frame of a text that is set
+/// where layout sets it with nothing above it: 8pt, a small line, in EMU.
+const LEAST_ROOM: i64 = 101_600;
+/// The height below which the frame of a text under a shape reaches past the
+/// placeholder's foot to where layout ends the text, where that is lower: half
+/// an inch.
+const LOW_ROOM: i64 = 457_200;
 
 /// A text of a step's slide, its body or an area's, and where layout sets
 /// it and what is beside it.
@@ -5841,8 +5851,6 @@ struct Seat<'a> {
     /// (D-1969-1), not where its placeholder starts, as on a template and
     /// beside a picture in its placeholder.
     alone: bool,
-    /// How tall its frame must be inside its insets.
-    least: i64,
 }
 
 impl Seat<'_> {
@@ -5882,13 +5890,12 @@ impl Seat<'_> {
                 None => (0, self.alone),
                 Some(moved) => moved,
             },
-            self.least,
         );
         // Text in columns spans its column set, which PowerPoint divides.
         let stands = match lift {
             Lift::At(at) => Some(at),
             Lift::There => Some(frame),
-            Lift::Nothing | Lift::Cramped => None,
+            Lift::Nothing => None,
         };
         let lift = match (stands, text.columns) {
             (Some(at), Some(columns)) if self.lined => {
@@ -6049,10 +6056,11 @@ type Sides = Option<(i64, i64)>;
 /// the text and what is placed beside it stand as on the PDF slide, and
 /// never above the foot of the pictures, tables and drawings layout sets
 /// above all its text, beside the body (D-907-1, D-1432-1). Its frame runs
-/// from there to the placeholder's foot. `Nothing` where no such content
-/// is on the slide; `There` where the text starts where the placeholder
-/// does; `Cramped` where what stands above the text leaves the body too
-/// little room.
+/// from there to the placeholder's foot, however little that leaves, as the
+/// text is fitted to it by `slide-overflow` (#2082). Text that layout sets on
+/// a later page than what stands above it starts below that. `Nothing` where
+/// no such content is on the slide; `There` where the text starts where the
+/// placeholder does.
 /// `laid` are the slide's free items, placed where layout puts them.
 /// `sides` is there where shapes stand on the text's own lines, as inline
 /// boxes do (SPEC §7.2), or behind them, which the text must then start
@@ -6062,8 +6070,6 @@ type Sides = Option<(i64, i64)>;
 /// (`align-content`), whose frame is then as tall as before the move, as far
 /// as the slide's body can be, and `alone` whether text with nothing beside it
 /// is placed too.
-/// `least` is how tall the frame must be inside its insets.
-#[allow(clippy::too_many_arguments)]
 fn body_at_text(
     frame: Frame,
     owners: &[Location],
@@ -6071,7 +6077,6 @@ fn body_at_text(
     measured: Measured<'_>,
     scale: (f64, f64),
     (moved, alone): (i64, bool),
-    least: i64,
 ) -> Lift {
     let laid = measured.laid(owners, laid);
     let lined = sides.is_some();
@@ -6087,24 +6092,31 @@ fn body_at_text(
     // Layout's positions on the slide, as `boxes` scales them.
     let x = |v: i64| (v as f64 * scale.0).round() as i64;
     let y = |v: i64| (v as f64 * scale.1).round() as i64;
-    let foot = laid
-        .iter()
-        .map(|(_, p, f)| (p, f))
-        .filter(|(p, f)| {
-            **p == page
-                && f.y + f.height <= top
-                && x(f.x) < frame.x + frame.width
-                && x(f.x + f.width) > frame.x
-        })
-        .map(|(_, f)| y(f.y + f.height))
-        .max();
+    let above_text = laid.iter().filter(|(_, p, f)| {
+        (*p < page || (*p == page && f.y + f.height <= top))
+            && x(f.x) < frame.x + frame.width
+            && x(f.x + f.width) > frame.x
+    });
+    // On a page after what stands above it, which PowerPoint's one slide
+    // does not have.
+    let later = above_text.clone().any(|(_, p, _)| *p < page);
+    // What breaks across pages is drawn where it starts.
+    let drawn = |(l, _, f): &(Location, usize, Frame)| match later {
+        true => laid.iter().find(|(of, ..)| of == l).map_or(*f, |l| l.2),
+        false => *f,
+    };
+    let foot = above_text.map(drawn).map(|f| y(f.y + f.height)).max();
     // Its first line is below half its leading, which PowerPoint leaves out
     // but where the lines have layout's spacing.
     let top = top + above;
     // The placeholder's text starts its inset below its top. What is above
     // the text in its line may overlap what stands above, its inset too.
     let over = if blank > 0 { y(blank) + INSET_Y } else { 0 };
-    let at = foot.map_or(y(top) - INSET_Y, |foot| (foot - over).max(y(top) - INSET_Y));
+    let at = match foot {
+        Some(foot) if later => foot,
+        Some(foot) => (foot - over).max(y(top) - INSET_Y),
+        None => y(top) - INSET_Y,
+    };
     // Where shapes stand on the text's lines, across the page too, as wide
     // as layout sets the text, its inset either side.
     let (left, width) = match sides.flatten() {
@@ -6125,13 +6137,34 @@ fn body_at_text(
     if starts_alike(stands, frame) {
         return Lift::There;
     }
-    match stands.height > 2 * INSET_Y + least {
-        true => Lift::At(stands),
-        false if foot.is_some_and(|foot| foot > frame.y) => Lift::Cramped,
-        // Too little room below where layout sets the text, though nothing
-        // above it pushes it there: the placeholder's frame.
-        false => Lift::Nothing,
+    let inside = stands.height - 2 * INSET_Y;
+    if foot.is_none_or(|foot| foot <= frame.y) {
+        return match inside > LEAST_ROOM {
+            true => Lift::At(stands),
+            // Too little room below where layout sets the text, though
+            // nothing above it pushes it there: the placeholder's frame.
+            false => Lift::Nothing,
+        };
     }
+    if inside > LOW_ROOM {
+        return Lift::At(stands);
+    }
+    // Near the placeholder's foot, or past that of a template's, which may
+    // end higher than layout's: down to where layout ends the text. A last line
+    // that fits there keeps its size: PowerPoint counts the whole leading
+    // above it, and `slide-fit-margin` takes less than an inset's height.
+    let ends = owners
+        .iter()
+        .filter_map(|owner| measured.extents.get(owner))
+        .flatten()
+        .filter(|(p, _)| *p == page && !later)
+        .map(|(_, f)| y(f.y + f.height + above.max(0)) + 2 * INSET_Y)
+        .max();
+    let height = ends.map_or(stands.height, |ends| stands.height.max(ends - at));
+    Lift::At(Frame {
+        height: height.max(2 * INSET_Y),
+        ..stands
+    })
 }
 
 /// For each body paragraph that starts a block after another on the same
@@ -6769,6 +6802,17 @@ fn split(
         let end = (i + 1..reference.len())
             .find(|&j| reference[j] != *owner)
             .map_or(total, |j| starts[j]);
+        // What stands above the text takes more than half its room and leaves
+        // its first block less than text that is still easy to read needs:
+        // the first slide holds no text (#2082).
+        if i == 0
+            && around.is_none()
+            && 2 * first_room < rest_room
+            && (first_room as f64) < end as f64 * WARN_SCALE
+        {
+            tops.push(0);
+            openers.push(*owner);
+        }
         let top = *tops.last().expect("never empty");
         if new_block && i > 0 && end - top > room(tops.len() - 1, &openers) && starts[i] > top {
             tops.push(starts[i]);
@@ -6863,7 +6907,7 @@ fn split(
                     None => shapes.clone(),
                 };
                 slide.behind = behind.clone();
-                slide.body_frame = body_frame;
+                slide.body_frame = body_frame.filter(|_| !paragraphs.is_empty());
                 slide.title_frame = title_frame;
             } else {
                 slide.title_frame = kept.title.filter(|_| slide.title.is_some());
