@@ -495,6 +495,16 @@ One space whose character spacing makes it 2, 6, 18 or 60pt wide, in 12pt and 24
 - **Line ends.** One that ends a line takes no room, right-aligned and justified lines included, and with a no-break one the words on both sides go to the next line together.
 - **LibreOffice** draws one narrower than a plain space as a plain space.
 
+### Quoted text in small parts of formulas (§8.3, #1982): confirmed
+
+Word 16.0 and PowerPoint 16.0 on Windows 11, 23 and 24 December 2026, on decks and a document of formulas with quoted text in scripts, limits, fractions and cases, exported as PDF and measured.
+
+- **PowerPoint never makes normal text (`m:nor`) smaller**: it stands at its run's `sz`, 19pt beside letters of 13.9 and 11.4, in scripts and in the fractions of a line. `m:box` with an `m:argSz` and a run without `sz` do not change that. Word makes it as small as the letters beside it.
+- **Upright letters (`m:sty` `p`) take the letters' size** at every level, and keep it when the formula is set to 40pt, where normal text in a smaller size of its own goes to 40pt beside 29.2.
+- **PowerPoint's own sizes** are 0.73 of the text in a script and 0.6 further down and in a root's index. Each fraction of an inline formula goes one step down; a display's do not.
+- **Characters.** A typed hyphen is a minus sign in normal text and upright letters alike, and U+2010 a hyphen in both; a straight apostrophe is a prime and U+2019 an apostrophe. In upright letters the space after a comma or a full stop is lost, a no-break one too, and U+2004 stays (4.6pt); other spaces stay (2.9pt).
+- **`m:lit`** beside `m:sty` fails the repair check: PowerPoint drops the upright style when it saves.
+
 ## Notes for the writers
 
 What a writer must do that the specification does not spell out:

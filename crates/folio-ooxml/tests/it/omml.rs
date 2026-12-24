@@ -16,6 +16,7 @@ fn math(latex: &str) -> Math {
         line: None,
         display: false,
         enlarge: None,
+        upright_text: false,
         paragraph: false,
         provenance: ProvenanceId(0),
     }
@@ -416,4 +417,42 @@ fn a_formula_goes_up_in_its_line_by_its_kind() {
     let first = |latex: &str| omml::lift(&math(latex).formula, true);
     assert_eq!(first(r"a \\ \sum_{k=1}^n k"), None);
     assert_eq!(first(r"\sqrt{x} \\ a"), Some((root, further)));
+}
+
+/// Quoted text in scripts and inline fractions is upright letters of the
+/// math for PowerPoint, which never makes normal text smaller, and normal
+/// text everywhere else (D-1982-1).
+#[test]
+fn small_quoted_text_is_upright_letters_for_powerpoint() {
+    let runs = |latex: &str, upright_text: bool, display: bool| {
+        write(&Math {
+            upright_text,
+            display,
+            ..math(latex)
+        })
+        .0
+    };
+    let upright = "<m:rPr><m:sty m:val=\"p\"/></m:rPr>";
+    let normal = "<m:rPr><m:nor/></m:rPr>";
+    for (latex, display, small) in [
+        ("x_{\\text{if}}", false, true),
+        ("x_{\\text{if}}", true, true),
+        ("\\frac{\\text{if}}{c}", false, true),
+        ("\\frac{\\text{if}}{c}", true, false),
+        ("\\frac{x_{\\text{if}}}{c}", true, true),
+        ("\\text{if}", false, false),
+        ("\\frac{a}{c} \\text{if}", false, false),
+        ("x_a \\text{if}", false, false),
+    ] {
+        let xml = runs(latex, true, display);
+        assert_eq!(xml.contains(upright), small, "{latex} {display}: {xml}");
+        assert_eq!(xml.contains(normal), !small, "{latex} {display}: {xml}");
+        // Word makes normal text smaller by itself.
+        let xml = runs(latex, false, display);
+        assert!(xml.contains(normal) && !xml.contains(upright), "{xml}");
+    }
+    // What PowerPoint would read as math in the letters.
+    let xml = runs("x_{\\text{first, half-life don't}}", true, false);
+    let text = "first,\u{2004}half\u{2010}life don\u{2019}t";
+    assert!(xml.contains(&format!(">{text}</m:t>")), "{xml}");
 }

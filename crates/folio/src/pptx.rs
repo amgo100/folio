@@ -12747,6 +12747,7 @@ fn omml(
         enlarge: math
             .display_style()
             .then_some(folio_ooxml::omml::Enlarge::PowerPoint),
+        upright_text: true,
         paragraph: false,
         provenance,
     }

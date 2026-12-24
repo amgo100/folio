@@ -3203,6 +3203,7 @@ fn omml(
         line,
         display,
         enlarge: enlarge(math),
+        upright_text: false,
         paragraph: false,
         provenance,
     }

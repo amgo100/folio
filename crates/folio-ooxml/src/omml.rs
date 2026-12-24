@@ -60,6 +60,12 @@ pub struct Math {
     /// one in text style. Read only where [`display`](Self::display) is
     /// off: a display has its size from the application.
     pub enlarge: Option<Enlarge>,
+    /// Whether quoted text that stands smaller than the formula's own, in
+    /// scripts and in the fractions of an inline formula, is written as
+    /// upright letters of the math, for PowerPoint: it sets normal text
+    /// (`m:nor`) at the size its run says, whatever it stands in, where
+    /// Word makes it smaller (D-1982-1).
+    pub upright_text: bool,
     /// Whether it is a paragraph of its own (`m:oMathPara`), or stands in
     /// a paragraph's line (`m:oMath`).
     pub paragraph: bool,
@@ -488,6 +494,8 @@ pub fn write_numbered(
         },
         style: Style::default(),
         script: false,
+        fraction: false,
+        upright_text: math.upright_text,
         cases: false,
         array: false,
         pending: None,
@@ -562,6 +570,8 @@ pub fn write_display_numbered(
         },
         style: Style::default(),
         script: false,
+        fraction: false,
+        upright_text: math.upright_text,
         cases: false,
         array: true,
         pending: None,
@@ -696,6 +706,10 @@ struct Writer<'a, 'w> {
     style: Style,
     /// Whether the nodes written now are in a script or a limit.
     script: bool,
+    /// Whether the nodes written now are in a fraction.
+    fraction: bool,
+    /// [`Math::upright_text`].
+    upright_text: bool,
     /// Whether the rows of an array written now are cases, whose parts each
     /// start at one place. An array sets what is before an odd `&` flush
     /// right at it and what follows flush left, so each part starts with one,
@@ -731,6 +745,7 @@ impl Writer<'_, '_> {
     /// denominator, enlarged where it is set as a display's (SPEC §8.3).
     fn parts(&mut self, num: &Row, den: &Row) {
         let larger = self.enlarge == Some(Enlarge::PowerPoint) && self.level == Level::Display;
+        let saved = std::mem::replace(&mut self.fraction, true);
         self.at(self.level.part(), |this| {
             for (name, row) in [("m:num", num), ("m:den", den)] {
                 if row.nodes().is_empty() {
@@ -748,6 +763,7 @@ impl Writer<'_, '_> {
                 this.w.end(name);
             }
         });
+        self.fraction = saved;
     }
 
     /// One `m:oMath` of a row.
@@ -1020,8 +1036,10 @@ impl Writer<'_, '_> {
                     self.w.start("m:fPr", &[]);
                     self.w.empty("m:type", &[("m:val", "lin")]);
                     self.w.end("m:fPr");
+                    let saved = std::mem::replace(&mut self.fraction, true);
                     self.arg("m:num", frac.num.nodes(), false);
                     self.arg("m:den", frac.den.nodes(), false);
+                    self.fraction = saved;
                 } else {
                     self.parts(&frac.num, &frac.den);
                 }
@@ -1238,6 +1256,10 @@ impl Writer<'_, '_> {
         if text.is_empty() {
             return;
         }
+        let small = self.script || (self.fraction && !self.display);
+        if kind == Kind::Text && self.upright_text && small {
+            return self.atom(&upright(text), Kind::Quoted);
+        }
         let boxed = self.array && kind != Kind::Mark && text.contains(['&', '#']);
         let props = match kind {
             Kind::Text => RunProps {
@@ -1245,6 +1267,13 @@ impl Writer<'_, '_> {
                 sty: None,
                 scr: None,
                 nor: true,
+                letter: false,
+            },
+            Kind::Quoted => RunProps {
+                boxed,
+                sty: Some(Sty::Plain),
+                scr: None,
+                nor: false,
                 letter: false,
             },
             _ => RunProps {
@@ -1595,9 +1624,28 @@ enum Kind {
     Upright,
     /// Quoted text, as normal text.
     Text,
+    /// Quoted text as upright letters of the math ([`upright`]).
+    Quoted,
     /// An `&` or a `#` that an `m:eqArr` reads: an alignment point, or the
     /// start of a row's number.
     Mark,
+}
+
+/// Quoted text as letters of the math ([`Math::upright_text`]), with the
+/// characters that PowerPoint reads as math changed for ones it draws as
+/// text does: a hyphen would be a minus sign and an apostrophe a prime,
+/// and a space after a comma or a full stop is lost, a no-break one too,
+/// where a three-per-em space stays.
+fn upright(text: &str) -> String {
+    let mut before = None;
+    text.chars()
+        .map(|c| match (before.replace(c), c) {
+            (Some(',' | '.'), ' ') => '\u{2004}',
+            (_, '-') => '\u{2010}',
+            (_, '\'') => '\u{2019}',
+            (_, c) => c,
+        })
+        .collect()
 }
 
 fn script(scr: &'static str) -> Style {
@@ -1848,6 +1896,7 @@ mod tests {
                 line: None,
                 display: false,
                 enlarge: None,
+                upright_text: false,
                 paragraph: false,
                 provenance: ProvenanceId(0),
             };
