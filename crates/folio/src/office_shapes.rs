@@ -692,3 +692,45 @@ pub(crate) fn picture_clip(
         offset,
     }
 }
+
+/// The face that text in a computed style is set in: the first family of
+/// its `font` that the project has, in its weight and style.
+pub(crate) fn text_font(
+    props: &Properties,
+    style: &ComputedStyle,
+    fonts: &folio_core::fonts::Fonts,
+) -> Option<folio_fonts::Font> {
+    use folio_component::Value;
+    use folio_fonts::{FontStyle, FontVariant};
+    let value = |name: &str| style.value(props, props.builtin(name));
+    let families: Vec<&str> = match value("font") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Str(s)) => vec![s.as_str()],
+        _ => Vec::new(),
+    };
+    let weight = match value("font-weight") {
+        Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
+        Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
+        _ => 400,
+    };
+    let italic = match value("font-style") {
+        Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
+        Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
+        _ => FontStyle::Normal,
+    };
+    let variant = FontVariant {
+        weight,
+        style: italic,
+        stretch: 1000,
+    };
+    let face = families
+        .iter()
+        .find_map(|family| fonts.select(family, variant))?;
+    fonts.faces()[face].font()
+}

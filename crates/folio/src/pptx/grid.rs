@@ -13,7 +13,6 @@
 //! so that each comes in by its own effect.
 
 use folio_core::layout::BlockBox;
-use folio_ooxml::deck::CELL_INSET;
 
 use super::*;
 use crate::office_shapes::line_wants;
@@ -158,6 +157,8 @@ struct CellText {
     /// How far below the top of the cell it starts, in EMU, once layout is
     /// known ([`settle`]).
     top: Option<i64>,
+    /// How far below the top of the cell it ends, likewise.
+    reach: i64,
     /// How far in from the cell's left and right its text stands, likewise.
     sides: Option<(i64, i64)>,
 }
@@ -168,11 +169,15 @@ pub(super) struct TablePlace {
     pub(super) col: usize,
     /// Whether it reaches the end of the last column.
     pub(super) ends: bool,
-    /// The borders and padding at its left and at its right.
+    /// The borders and padding at its left and at its right, and those at
+    /// its top and at its bottom.
     pub(super) insets: (Abs, Abs),
+    pub(super) heads: (Abs, Abs),
     /// Its line that needs the most room to stay whole, once layout is
     /// known ([`settle`]).
     pub(super) whole: Option<Whole>,
+    /// Where its text stands, likewise.
+    pub(super) stands: Option<Stands>,
     /// The cell's instance.
     pub(super) at: Location,
     /// The block each of its paragraphs is the content of.
@@ -181,13 +186,23 @@ pub(super) struct TablePlace {
     pub(super) over: Vec<Location>,
 }
 
+/// Where the text of a table's cell stands, in EMU on the slide.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stands {
+    /// How far below the top of its cell in layout it starts.
+    top: i64,
+    /// How tall PowerPoint sets it, and how much less of that it counts
+    /// where it places the text in its row ([`LineSet::cut`]).
+    height: i64,
+    cut: i64,
+}
+
 impl TablePlace {
-    /// The boxes that place its text, where pictures stand over it.
+    /// The boxes that place its text, clear of the pictures that stand over
+    /// it.
     pub(super) fn measured(&self) -> impl Iterator<Item = Location> + '_ {
         let text = std::iter::once(&self.at).chain(&self.owners);
-        text.filter(|_| !self.over.is_empty())
-            .chain(&self.over)
-            .copied()
+        text.chain(&self.over).copied()
     }
 }
 
@@ -228,15 +243,16 @@ pub(super) fn reaches(boxed: &BlockBox) -> bool {
 
 /// Sizes a table's columns and rows as layout set its cells: each track
 /// from where the cells that start in it start, the last to where its cells
-/// end; equal shares where layout has no box for a cell. Gives the table's
-/// width: `frame`'s, or less where the table ends with its tracks (#1869).
-/// `scale` is that of the boxes' widths.
+/// end; equal shares where layout has no box for a cell. Gives the cells
+/// the margins that set their text where layout has it (D-1986-1), and the
+/// table's width: `frame`'s, or less where the table ends with its tracks
+/// (#1869). `scale` is that of the boxes' widths and heights.
 pub(super) fn size_tracks(
     table: &mut Table,
     cells: &TableCells,
     frame: Frame,
     boxes: &Boxes,
-    scale: f64,
+    scale: (f64, f64),
 ) -> i64 {
     let columns = table.columns.len();
     let rows = table.rows.len();
@@ -254,7 +270,8 @@ pub(super) fn size_tracks(
             }
         }
     }
-    let tracks = |starts: &[Option<i64>], total: i64| -> Vec<i64> {
+    // The size of each track, and whether they are layout's.
+    let tracks = |starts: &[Option<i64>], total: i64| -> (Vec<i64>, bool) {
         let n = starts.len().max(1) as i64;
         // Every track needs a cell that starts in it, in order; otherwise
         // the tracks take equal shares.
@@ -262,7 +279,7 @@ pub(super) fn size_tracks(
         let ordered =
             known.first().is_some_and(|f| *f >= 0) && known.windows(2).all(|w| w[1] > w[0]);
         if !ordered {
-            return vec![total / n; starts.len()];
+            return (vec![total / n; starts.len()], false);
         }
         let mut out = Vec::with_capacity(starts.len());
         for (i, start) in known.iter().enumerate() {
@@ -271,70 +288,156 @@ pub(super) fn size_tracks(
             let end = known.get(i + 1).copied().unwrap_or(total);
             out.push((end - start).max(0));
         }
-        out
+        (out, true)
     };
-    let heights = tracks(&ys, frame.height);
+    let (heights, rows_laid) = tracks(&ys, frame.height);
     for (row, height) in table.rows.iter_mut().zip(heights) {
         row.0 = height;
     }
 
     // Tracks narrower than the grid's box leave room at its end, but for
     // what rounding makes.
-    let own = |length: Abs| emu(length * scale);
+    let own = |length: Abs| emu(length * scale.0);
     let end = end.unwrap_or(frame.width);
     let room = frame.width - own(cells.inset) - end;
-    table.columns = tracks(&xs, end);
+    let (widths, columns_laid) = tracks(&xs, end);
+    table.columns = widths;
     // The lines of a track as wide as its content just fit, where PowerPoint,
-    // which sets text a little wider and has margins of its own, would break
-    // them.
+    // which sets text a little wider, would break them.
     let last = table.columns.last().copied().unwrap_or(0);
     let wants = match cells.fitted {
         true => emu(line_wants(Abs::pt(last as f64 / EMU_PER_PT))),
         false => 0,
     };
-    let ends = || cells.places.iter().filter(|place| place.ends);
-    let insets = ends()
-        .map(|p| own(p.insets.0 + p.insets.1))
-        .min()
-        .unwrap_or(0);
-    let placed_in = |p: &Paragraph| {
-        use folio_ooxml::deck::Align;
-        matches!(p.align, Some(Align::Center | Align::End))
-    };
-    let slack = match cells.fitted {
-        true => wants + (2 * CELL_INSET - insets).max(0),
-        false => 0,
-    };
-    let width = match room > slack + MIN_ROOM {
-        // What the grid draws goes on over the room, which is the right
-        // margin of the last column's cells: their text is as wide as in
-        // layout.
-        true if cells.goes_on => {
-            for place in ends() {
-                let margin =
-                    frame.width - end + own(place.insets.0 + place.insets.1) - CELL_INSET - wants;
-                let row = table.rows.get_mut(place.row);
-                if let Some(TableCell::Cell { body, right, .. }) =
-                    row.and_then(|(_, cells)| cells.get_mut(place.col))
-                    // A track as wide as its content breaks no line, in
-                    // whatever font PowerPoint shows it, so the margin only
-                    // places text that does not start at the left.
-                    && (!cells.fitted || body.paragraphs.iter().any(placed_in))
-                {
-                    *right = Some(margin.max(0));
-                }
-            }
-            frame.width
-        }
-        true => end + slack,
-        false => frame.width,
+    // What the grid draws goes on over the room, which is in the right
+    // margin of the last column's cells: their text is as wide as in layout.
+    let (beside, width) = match room > wants + MIN_ROOM {
+        true if cells.goes_on => (Some(frame.width - end - wants), frame.width),
+        true => (None, end + wants),
+        false => (None, frame.width),
     };
     if let Some(last) = table.columns.last_mut() {
         *last += width - end;
     }
-    keep_whole(table, cells, boxes, scale);
+    set_margins(
+        table,
+        cells,
+        (frame.x, frame.y),
+        boxes,
+        (columns_laid, rows_laid),
+        scale,
+        (beside, wants),
+    );
+    keep_whole(table, cells, boxes, scale.0);
     width
 }
+
+/// Gives the cells of a table whose tracks have their sizes the margins that
+/// set their text where layout has it (D-1986-1), from the table's `origin`:
+/// at the sides, their padding and what their track has beside them; above
+/// and below, what puts the first line on layout's baseline. Tracks that are
+/// not layout's (`laid`) leave the cells their padding. The last column has
+/// the room `wants` that its lines need and, where what the grid draws goes on
+/// past its tracks, the room `beside` them.
+fn set_margins(
+    table: &mut Table,
+    cells: &TableCells,
+    origin: (i64, i64),
+    boxes: &Boxes,
+    laid: (bool, bool),
+    scale: (f64, f64),
+    (beside, wants): (Option<i64>, i64),
+) {
+    use folio_ooxml::deck::{Align, Anchor};
+    let ends = |sizes: &mut dyn Iterator<Item = i64>, first: usize, span: usize| {
+        let (mut from, mut to) = (0, 0);
+        for (i, size) in sizes.enumerate().take(first + span) {
+            from += if i < first { size } else { 0 };
+            to += size;
+        }
+        (from, to)
+    };
+    for place in &cells.places {
+        let Some(TableCell::Cell {
+            body,
+            colspan,
+            rowspan,
+            ..
+        }) = (table.rows.get(place.row)).and_then(|(_, cells)| cells.get(place.col))
+        else {
+            continue;
+        };
+        let (l, r) = (emu(place.insets.0 * scale.0), emu(place.insets.1 * scale.0));
+        let (above, below) = (emu(place.heads.0 * scale.1), emu(place.heads.1 * scale.1));
+        let boxed = boxes.get(&place.at).map(|(at, size, _)| {
+            let (x, y) = (emu(at.x) - origin.0, emu(at.y) - origin.1);
+            (x, y, x + emu(size.width))
+        });
+        // A track as wide as its content breaks no line, in whatever font
+        // PowerPoint shows it, so the room beside it is only in the margin of
+        // text that does not start at the left.
+        let placed = |p: &Paragraph| matches!(p.align, Some(Align::Center | Align::End));
+        let free = beside.is_some() && cells.fitted && !body.paragraphs.iter().any(placed);
+        let mut sides = (l, r);
+        if let Some((x, _, to)) = boxed.filter(|_| laid.0) {
+            let columns = &mut table.columns.iter().copied();
+            let (from, until) = ends(columns, place.col, *colspan as usize);
+            sides.0 += (x - from).max(0);
+            if !(place.ends && free) {
+                let wants = if place.ends { wants } else { 0 };
+                sides.1 = (sides.1 + until - to - wants).max(0);
+            }
+        } else if place.ends && !free {
+            sides.1 += beside.unwrap_or(0);
+        }
+        let rows = &mut table.rows.iter().map(|(height, _)| *height);
+        let (from, until) = ends(rows, place.row, *rowspan as usize);
+        let mut heads = (above, below);
+        if body.is_empty() {
+            // Its row grows for no more than its empty line.
+            let spare = (until - from - EMPTY_LINE).max(0);
+            heads = (above.min(spare / 2), below.min(spare / 2));
+        }
+        if let Some(stands) = place.stands {
+            let start = stands.top.max(0);
+            heads = (start, above + below - start);
+            if let Some((_, y, _)) = boxed.filter(|_| laid.1) {
+                let start = (stands.top + (y - from).max(0)).max(0);
+                let kept = stands.height - stands.cut;
+                // What is left beside the text in its rows, and below it.
+                let spare = (until - from - kept).max(0);
+                heads = match body.anchor {
+                    None | Some(Anchor::Top) => {
+                        let left = until - from - start - stands.height;
+                        (start, left.min(above + below - stands.top))
+                    }
+                    // Half of what is between the margins is above it.
+                    Some(Anchor::Middle) => {
+                        let apart = (2 * start - spare).clamp(-spare, spare);
+                        let both = (above + below).clamp(apart.abs(), spare.max(apart.abs()));
+                        ((both + apart) / 2, (both - apart) / 2)
+                    }
+                    Some(Anchor::Bottom) => (above.min(start), spare - start),
+                };
+            }
+        }
+        if let Some(TableCell::Cell {
+            top,
+            bottom,
+            left,
+            right,
+            ..
+        }) = (table.rows.get_mut(place.row)).and_then(|(_, cells)| cells.get_mut(place.col))
+        {
+            (*left, *right) = (Some(sides.0), Some(sides.1));
+            (*top, *bottom) = (Some(heads.0.max(0)), Some(heads.1.max(0)));
+        }
+    }
+}
+
+/// How tall PowerPoint sets the line of a cell without text, in its own 18pt,
+/// in EMU.
+const EMPTY_LINE: i64 = 274_320;
 
 /// Says of the text of a table's header row that is not bold that it is not:
 /// PowerPoint's table style makes the row bold, where the stylesheet did not
@@ -358,94 +461,41 @@ pub(super) fn own_weight(table: &mut Table) {
 /// Gives the lines of a table's cells that just fit their columns in layout
 /// the room PowerPoint needs to keep them whole, from the cells' margins
 /// (D-1890-1): on the side that a line does not stand at, so that nothing
-/// moves. PowerPoint's own margins may be wider than the cell's padding; where
-/// they leave too little, the cells of the column have their padding, which
-/// sets their text where layout has it.
+/// moves.
 fn keep_whole(table: &mut Table, cells: &TableCells, boxes: &Boxes, scale: f64) {
     let own = |length: Abs| emu(length * scale);
-    /// A cell with such a line: its left and right margins, what its line
-    /// lacks beside them and the sides that can give it.
-    struct Tight {
-        margins: (i64, i64),
-        lacking: i64,
-        open: Option<(bool, bool)>,
-    }
-    let tight = |table: &Table, place: &TablePlace, margins: (i64, i64)| -> Option<Tight> {
-        let (whole, (_, size, _)) = (place.whole?, boxes.get(&place.at)?);
-        let TableCell::Cell { body, colspan, .. } = table.rows.get(place.row)?.1.get(place.col)?
+    for place in &cells.places {
+        let cell = table.rows.get_mut(place.row);
+        let (
+            Some(whole),
+            Some((_, size, _)),
+            Some(TableCell::Cell {
+                body,
+                colspan,
+                left: Some(left),
+                right: Some(right),
+                ..
+            }),
+        ) = (
+            place.whole,
+            boxes.get(&place.at),
+            cell.and_then(|(_, cells)| cells.get_mut(place.col)),
+        )
         else {
-            return None;
+            continue;
         };
         let columns = table.columns.iter().skip(place.col).take(*colspan as usize);
         // What stands beside the line in its cell in layout, such as the
         // indent of a list item.
         let laid = own(place.insets.0 + place.insets.1 + whole.slot);
         let beside = (emu(size.width) - laid).max(0);
-        let room = columns.sum::<i64>() - margins.0 - margins.1;
+        let room = columns.sum::<i64>() - *left - *right;
         // PowerPoint does not scale text with its slide.
         let lacking = emu(whole.text + whole.wants) + beside - room;
-        (lacking > MIN_ROOM).then(|| Tight {
-            margins,
-            lacking,
-            open: open_sides(body),
-        })
-    };
-    let margins = |table: &Table, place: &TablePlace| {
-        let cell = table
-            .rows
-            .get(place.row)
-            .and_then(|(_, r)| r.get(place.col));
-        match cell {
-            Some(TableCell::Cell { left, right, .. }) => {
-                (left.unwrap_or(CELL_INSET), right.unwrap_or(CELL_INSET))
-            }
-            _ => (CELL_INSET, CELL_INSET),
-        }
-    };
-    // The columns in which a line lacks more than its side has.
-    let short: HashSet<usize> = (cells.places.iter())
-        .filter(|place| {
-            let tight = tight(table, place, margins(table, place));
-            tight.is_some_and(|t| {
-                t.open
-                    .is_some_and(|open| give(t.lacking, open, t.margins).1 > 0)
-            })
-        })
-        .map(|place| place.col)
-        .collect();
-    for place in &cells.places {
-        let now = margins(table, place);
-        let padded = match short.contains(&place.col) {
-            true => {
-                let left = own(place.insets.0).min(now.0);
-                // Room beside the table's tracks stays as wide.
-                let beside = table.rows.get(place.row).is_some_and(|(_, cells)| {
-                    let cell = cells.get(place.col);
-                    matches!(cell, Some(TableCell::Cell { right: Some(_), .. }))
-                });
-                let right = match beside {
-                    true => now.1 + now.0 - left,
-                    false => own(place.insets.1).min(now.1),
-                };
-                (left, right)
-            }
-            false => now,
-        };
-        let tight = tight(table, place, padded);
-        let (l, r) = match tight.and_then(|t| Some((t.lacking, t.open?, t.margins))) {
-            Some((lacking, open, margins)) => give(lacking, open, margins).0,
-            None => padded,
-        };
-        let cell = table.rows.get_mut(place.row);
-        if let Some(TableCell::Cell { left, right, .. }) =
-            cell.and_then(|(_, cells)| cells.get_mut(place.col))
+        if lacking > MIN_ROOM
+            && let Some(open) = open_sides(body)
         {
-            if l != now.0 {
-                *left = Some(l);
-            }
-            if r != now.1 {
-                *right = Some(r);
-            }
+            (*left, *right) = give(lacking, open, (*left, *right)).0;
         }
     }
 }
@@ -491,9 +541,10 @@ fn give(lacking: i64, open: (bool, bool), (left, right): (i64, i64)) -> ((i64, i
 /// EMU: a tenth of a point.
 const MIN_ROOM: i64 = 1_270;
 
-/// Sets the text of a table's cells that pictures stand over where layout has
-/// it, clear of them, as that of a cell written as a shape (#1797), and
-/// notes the line of each cell that needs the most room.
+/// Sets the text of a table's cells as that of a cell written as a shape, its
+/// lines as far apart as layout has them (D-1986-1) and clear of the pictures
+/// that stand over it (#1797), and notes where it stands and the line of each
+/// cell that needs the most room.
 fn settle_table(
     table: &mut Table,
     places: &mut [TablePlace],
@@ -501,39 +552,65 @@ fn settle_table(
     scale: (f64, f64),
     pad: &dyn Fn(Location) -> [i64; 4],
 ) {
-    // A table's rows are as tall as PowerPoint's lines make them, which keep
-    // its own spacing.
-    let measured = Measured {
+    let single = Measured {
         natural: true,
         ..measured
     };
     for place in places.iter_mut() {
         place.whole = measured.whole(&place.owners);
-    }
-    for place in places.iter().filter(|place| !place.over.is_empty()) {
         let cell = table.rows.get_mut(place.row);
         let cell = cell.and_then(|(_, cells)| cells.get_mut(place.col));
-        let Some(TableCell::Cell { body, top, .. }) = cell else {
+        let Some(TableCell::Cell { body, .. }) = cell else {
             continue;
         };
-        if body.paragraphs.len() != place.owners.len() {
+        if place.owners.is_empty() || body.paragraphs.len() != place.owners.len() {
             continue;
         }
-        let mut text = CellText {
-            body: std::mem::take(body),
-            owners: place.owners.clone(),
-            listed: HashSet::new(),
-            lined: false,
-            elsewhere: place.over.clone(),
-            top: None,
-            sides: None,
+        let settled = |body: TextBody, measured: Measured<'_>| {
+            let mut text = CellText {
+                body,
+                owners: place.owners.clone(),
+                listed: HashSet::new(),
+                lined: false,
+                elsewhere: place.over.clone(),
+                top: None,
+                reach: 0,
+                sides: None,
+            };
+            settle_text(&mut text, place.at, measured, scale, pad);
+            text
         };
-        settle_text(&mut text, place.at, measured, scale, pad);
-        // Its text is where layout aligns it.
-        if text.top.is_some() {
+        let on_slide = |v: i64| (v as f64 * scale.1).round() as i64;
+        let mut cut = 0;
+        // Wrapped text with a tall formula, whose line the percentage would
+        // widen as a whole, keeps PowerPoint's own spacing.
+        let mut text = if let Some(rise) = measured.grows(&place.owners) {
+            let mut text = settled(std::mem::take(body), single);
+            text.top = text.top.map(|top| top - on_slide(rise));
+            text
+        } else {
+            let one = measured.is_one_line(&place.owners).then(|| body.clone());
+            let text = settled(std::mem::take(body), measured);
+            // So does a line that would start above its cell, which has too
+            // little padding.
+            match one.filter(|_| text.top.is_some_and(|top| top < 0)) {
+                Some(body) => settled(body, single),
+                None => {
+                    cut = place.owners.last().map_or(0, |last| measured.cut(*last));
+                    text
+                }
+            }
+        };
+        place.stands = text.top.map(|top| Stands {
+            top,
+            height: text.reach - top,
+            cut: on_slide(cut),
+        });
+        // Beside pictures its text is where layout aligns it.
+        if text.top.is_some() && !place.over.is_empty() {
             text.body.anchor = None;
         }
-        (*body, *top) = (text.body, text.top);
+        *body = text.body;
     }
 }
 
@@ -740,6 +817,7 @@ fn settle_text(
             let alone = !text.owners[i + 1..].contains(owner);
             let line = measured
                 .on_first_line(*owner)
+                .or_else(|| measured.on_lone(*owner))
                 .filter(|(p, ..)| !text.lined && *p == page);
             let opens = measured.text_top(&text.owners, *owner, page, inside, &laid);
             let (top, foot, fits) = match (on_lines.filter(|_| exact), line) {
@@ -819,6 +897,9 @@ fn settle_text(
         };
         let height = height * tighter;
         reached = Some(reached.map_or(*top, |r: i64| r.max(*top)) + height as i64);
+    }
+    if let Some(reached) = reached {
+        text.reach = ((reached - whole.y) as f64 * scale.1).round() as i64;
     }
 }
 
@@ -1137,6 +1218,7 @@ impl<'a> Cx<'a> {
                     .collect(),
                 owners,
                 top: None,
+                reach: 0,
                 sides: None,
             });
             let made = |draws_box: bool, text: Option<CellText>| Cell {

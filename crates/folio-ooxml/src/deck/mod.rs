@@ -588,6 +588,9 @@ pub enum TableCell {
         /// How far below its top its text starts, in EMU (`marT`), where
         /// not as far as PowerPoint's own inset.
         top: Option<i64>,
+        /// How far above its bottom its text ends at the lowest, in EMU
+        /// (`marB`), likewise.
+        bottom: Option<i64>,
         /// How far in from its left edge its text starts, in EMU (`marL`),
         /// likewise.
         left: Option<i64>,
@@ -3837,6 +3840,7 @@ impl Deck {
                     colspan: 1,
                     rowspan: 1,
                     top: None,
+                    bottom: None,
                     left: None,
                     right: None,
                 });
@@ -3878,13 +3882,22 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                let (top, left, right) = match &cell {
+                let margins = match &cell {
                     TableCell::Cell {
-                        top, left, right, ..
-                    } => (*top, *left, *right),
-                    TableCell::Covered { .. } => (None, None, None),
+                        top,
+                        bottom,
+                        left,
+                        right,
+                        ..
+                    } => [
+                        ("marL", *left),
+                        ("marR", *right),
+                        ("marT", *top),
+                        ("marB", *bottom),
+                    ],
+                    TableCell::Covered { .. } => [("", None); 4],
                 };
-                let margins: Vec<(&str, String)> = [("marL", left), ("marR", right), ("marT", top)]
+                let margins: Vec<(&str, String)> = margins
                     .into_iter()
                     .filter_map(|(name, by)| Some((name, by?.max(0).to_string())))
                     .collect();
