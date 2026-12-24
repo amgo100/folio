@@ -226,6 +226,10 @@ Display maths has spaces inside the dollar signs:
 $ s = u t + 1/2 a t^2 $
 ```
 
+Display formulas written one after another stand as far apart as paragraphs
+do. To set them further apart, give them a space in a stylesheet:
+`math { space-before: 1em; }`.
+
 Single letters are variables, set in italics. Write a product with spaces:
 `a t` is *a* times *t*, while `at` is an error, since no name `at` exists.
 Text in quotes is set upright: `$v_"max"$`. A number with its unit is a

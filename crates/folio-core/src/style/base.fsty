@@ -27,6 +27,13 @@ list-item > paragraph, enum-item > paragraph, terms-item > paragraph {
 }
 terms-item > term { font-weight: bold; }
 
+// Displays in a row stand apart as paragraphs do (SPEC §8.2, D-1981-1):
+// `auto` is no space beside anything but another display.
+math[block=true] { space-before: auto; space-after: auto; }
+list-item > math[block=true], enum-item > math[block=true], terms-item > math[block=true] {
+  space-before: 0.2em; space-after: 0.2em;
+}
+
 // List markers and enum numbers vary by depth (decision D-327-2): bullets
 // •, – and ◦; numbers 1., (a) and (i). An `enum` item takes its enum's
 // pattern, and enums are counted as if scoped to `enum` (SPEC §4.5), so
@@ -110,6 +117,9 @@ footnote > figure {
   font-size: 1.143em; baseline-shift: 0pt;
 }
 footnote paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; }
+footnote math[block=true], sidenote math[block=true], marginfigure math[block=true] {
+  space-before: 0pt; space-after: 0pt;
+}
 
 // Sidenotes (SPEC §7.6): unmarked (D-81-2), level with the line of their
 // anchor, set in the margin column at 0.8 of the size of the text around

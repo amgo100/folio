@@ -1376,7 +1376,7 @@ pub(super) fn formula_item<'a>(
             _ => 0,
         }
     });
-    let style = cx.table_mark();
+    let style = cx.item_mark(block);
     cx.drafts.push(Draft {
         style,
         format: Default::default(),

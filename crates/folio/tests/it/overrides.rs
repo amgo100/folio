@@ -757,7 +757,7 @@ fn override_diagnostics_name_the_property_once() {
         // A string that could not be a keyword is described as a string.
         (
             "#figure(override: (space-before: \"12 pt\"))[]\n",
-            "wrong value for `space-before` in `override`: expected length, found string",
+            "wrong value for `space-before` in `override`: expected auto | length, found string",
         ),
         // Content writes a keyword as a string: the message says which.
         (

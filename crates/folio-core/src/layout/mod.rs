@@ -127,7 +127,9 @@ pub use self::master::{
 pub(crate) use self::math::aspect_ratio;
 use self::math::maths;
 pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
-pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
+pub use self::math::{
+    Display, InRow, LaidMath, Maths, Number, image_radii, image_size, image_view, in_row,
+};
 pub use self::math::{
     MAX_BACKDROP_STACK, Refit, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     background_grid, clip_below, drawing_items, grid_slice, refitted, resolve_backdrop, resolved,
