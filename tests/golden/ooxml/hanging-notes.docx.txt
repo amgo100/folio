@@ -783,6 +783,13 @@
       <w:pStyle w:val="Normal6"/>
       <w:lvlText w:val="%1"/>
       <w:lvlJc w:val="left"/>
+      <w:rPr>
+        <w:b/>
+        <w:bCs/>
+        <w:color w:val="1F5FA8"/>
+        <w:sz w:val="24"/>
+        <w:szCs w:val="24"/>
+      </w:rPr>
     </w:lvl>
     <w:lvl w:ilvl="1">
       <w:start w:val="1"/>

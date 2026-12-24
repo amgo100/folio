@@ -299,6 +299,46 @@ pub enum Bullet {
     Number(u32),
 }
 
+/// What the marker of a paragraph has beyond the look of its first run,
+/// which PowerPoint gives it (SPEC §4.5, D-2050-1). A marker has no weight
+/// or slant of its own there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct MarkerLook {
+    /// Its colour (`a:buClr`).
+    pub color: Option<Color>,
+    /// Its size, in percent of the text's (`a:buSzPct`), from 25 to 400.
+    pub size: Option<u32>,
+    /// Its font (`a:buFont`).
+    pub font: Option<FontRef>,
+}
+
+impl MarkerLook {
+    /// Writes its colour, unless a `hidden` one stands in its place, and
+    /// its size and font, `usual` where it has none of its own.
+    fn write(&self, w: &mut XmlWriter, hidden: bool, usual: Option<&str>) {
+        if let Some(color) = self.color
+            && !hidden
+        {
+            w.start("a:buClr", &[]);
+            write_color(w, color);
+            w.end("a:buClr");
+        }
+        if let Some(size) = self.size {
+            let size = (size.clamp(25, 400) * 1000).to_string();
+            w.empty("a:buSzPct", &[("val", &size)]);
+        }
+        let font = match &self.font {
+            Some(FontRef::Major) => Some("+mj-lt"),
+            Some(FontRef::Minor) => Some("+mn-lt"),
+            Some(FontRef::Family(family)) => Some(family.as_str()),
+            None => usual,
+        };
+        if let Some(font) = font {
+            w.empty("a:buFont", &[("typeface", font)]);
+        }
+    }
+}
+
 /// A paragraph's alignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Align {
@@ -333,6 +373,8 @@ pub struct Paragraph {
     pub level: u8,
     /// Its marker.
     pub bullet: Bullet,
+    /// The look of its marker, where it has one of its own.
+    pub marker: MarkerLook,
     /// Its alignment, where it sets one.
     pub align: Option<Align>,
     /// Whether its marker is hidden, its space kept, as its runs are when
@@ -396,6 +438,7 @@ impl Paragraph {
             runs,
             level: 0,
             bullet: Bullet::None,
+            marker: MarkerLook::default(),
             align: None,
             hidden: false,
             math: Vec::new(),
@@ -1987,14 +2030,15 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::Inherit if own => {
             w.start("a:pPr", &attrs);
             hide(w);
-            w.empty("a:buFont", &[("typeface", "Arial")]);
+            paragraph.marker.write(w, paragraph.hidden, Some("Arial"));
             w.empty("a:buChar", &[("char", "\u{2022}")]);
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
-        Bullet::Inherit if paragraph.hidden => {
+        Bullet::Inherit if paragraph.hidden || paragraph.marker != MarkerLook::default() => {
             w.start("a:pPr", &attrs);
             hide(w);
+            paragraph.marker.write(w, paragraph.hidden, None);
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
@@ -2037,6 +2081,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             let start = start.max(1).to_string();
             w.start("a:pPr", &attrs);
             hide(w);
+            paragraph.marker.write(w, paragraph.hidden, None);
             let mut num = vec![("type", "arabicPeriod")];
             if start != "1" {
                 num.push(("startAt", &start));

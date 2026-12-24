@@ -51,8 +51,8 @@ use folio_core::text::{
 };
 use folio_ooxml::deck::{
     AreaPlaceholder, AreaText, Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef,
-    FooterPiece, Frame, InlineMath, Layout, LayoutPlaceholder, Master, Paragraph, PlaceholderKind,
-    Shape, Shrink, Table, TableCell, TextBody, TextStyle,
+    FooterPiece, Frame, InlineMath, Layout, LayoutPlaceholder, MarkerLook, Master, Paragraph,
+    PlaceholderKind, Shape, Shrink, Table, TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
@@ -9783,6 +9783,36 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// What the marker of a list item, set in `style`, has beyond its text
+    /// on the step being written (SPEC §4.5, D-2050-1), as PowerPoint's
+    /// bullet or number takes it. Its weight, slant and capitals follow the
+    /// text's there, so where they differ, the export report says so.
+    fn marker_look(
+        &mut self,
+        item: &TextBlock,
+        style: &ComputedStyle,
+        fonts: &ThemeFonts,
+    ) -> MarkerLook {
+        let text = run_style(self.props, self.step_style(item.location, &item.style));
+        let marker = self.step_text(item.location, style);
+        if marker.bold != text.bold || marker.italic != text.italic || marker.caps != text.caps {
+            self.leaves_out("marker", item);
+        }
+        let marker = fonts.refer(&marker);
+        let text = fonts.refer(&text);
+        let size = match (marker.size, text.size) {
+            (Some(own), Some(of)) if own != of && of > 0 => {
+                Some(((u64::from(own) * 100 + u64::from(of) / 2) / u64::from(of)).min(400) as u32)
+            }
+            _ => None,
+        };
+        MarkerLook {
+            color: marker.color.filter(|_| marker.color != text.color),
+            size,
+            font: marker.font.filter(|font| text.font.as_ref() != Some(font)),
+        }
+    }
+
     /// Notes a run of `text` that a step sets in `style` where the text
     /// stage set it in `plain`, which needs a face the text stage did not
     /// set it in: another family, or bold or italic where it was not
@@ -10371,8 +10401,16 @@ impl<'a> Cx<'a> {
             && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location))
         {
             self.room_left_out(block);
-            self.trailer_left_out(block);
             self.export_blocks(blocks, block, base, fonts, depth, body, free, lists);
+            // The trailer below what the element holds is no part of what
+            // its component writes (SPEC §5.1, D-2054-1).
+            if let Some(TextFlow::Block(last)) = block.children.last()
+                && last.location == block.location
+                && (last.part.as_ref())
+                    .is_some_and(|part| part.as_str() == folio_core::style::TRAILER_PART)
+            {
+                self.block(last, base, fonts, depth, body, free, lists);
+            }
             return;
         }
         // The fallbacks the target mappings chose (SPEC §3.5): a picture of
@@ -10627,18 +10665,17 @@ impl<'a> Cx<'a> {
                     self.first_paragraphs
                         .entry(block.location)
                         .or_insert((*index, block));
+                    let mut look = MarkerLook::default();
                     if let Some(marker) = &strip {
-                        // PowerPoint's bullet takes the look of its text
-                        // (#2050).
                         let item = self.enclosing_blocks.iter().rev().copied().find(|b| {
                             b.part.is_none()
                                 && matches!(b.element.name.as_str(), "list-item" | "enum-item")
                         });
                         if paragraph.paragraph.text.starts_with(marker.as_str())
                             && let Some(item) = item
-                            && crate::docx::marker_styled(self.props, paragraph, &item.style)
+                            && let Some(segment) = paragraph.segments.first()
                         {
-                            self.leaves_out("marker", item);
+                            look = self.marker_look(item, &segment.style, fonts);
                         }
                         self.markers.insert(block.location, marker.as_str().into());
                     }
@@ -10685,6 +10722,7 @@ impl<'a> Cx<'a> {
                             runs,
                             level,
                             bullet,
+                            marker: look,
                             align: None,
                             hidden,
                             math,
@@ -11946,22 +11984,6 @@ impl<'a> Cx<'a> {
                 .children
                 .iter()
                 .any(|child| matches!(child, TextFlow::Block(b) if self.keeps_space(b)))
-    }
-
-    /// Notes for the export report that a component's own output has no
-    /// trailer below the element's content (`trailer-position: below`,
-    /// SPEC §5.1, #2054).
-    fn trailer_left_out(&mut self, block: &TextBlock) {
-        let trailer = folio_core::style::TRAILER_PART;
-        if let Some(TextFlow::Block(last)) = block.children.last()
-            && last.location == block.location
-            && last
-                .part
-                .as_ref()
-                .is_some_and(|part| part.as_str() == trailer)
-        {
-            self.leaves_out("trailer", block);
-        }
     }
 
     /// Notes for the export report, once, that `property` of a block is not

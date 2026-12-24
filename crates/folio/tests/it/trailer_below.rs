@@ -214,28 +214,43 @@ fn the_part_trailer_styles_a_trailer_in_a_line_too() {
     assert_eq!(sizes("exam.part > trailer { font-size: 7pt; }"), 7.0);
 }
 
-/// Word has the total as a paragraph. A question's own PowerPoint slide has
-/// none yet, and the export report says so.
+/// The total is an ordinary paragraph after the question in both files,
+/// under its rule in Word, and the export report leaves nothing out.
 #[test]
-fn an_exams_slide_reports_the_trailer_it_leaves_out() {
-    let main = "#exam.question[\n#exam.part(marks: 3)[Find its speed.]\n]\n";
-    let w = world(main, QUESTION);
-    let left_out = |target| {
+fn a_total_is_a_paragraph_in_word_and_powerpoint() {
+    let main = "#exam.question[\nA ball falls.\n\n#exam.part(marks: 3)[Find its speed.]\n]\n";
+    let sheet = format!("{QUESTION}exam.question > trailer {{ border-top: 0.5pt solid; }}\n");
+    let w = world(main, &sheet);
+    for (target, name) in [
+        (Target::Docx, "word/document.xml"),
+        (Target::Pptx, "ppt/slides/slide1.xml"),
+    ] {
+        let compiled = folio::compile(&w, target, None).unwrap();
+        let parts = parts(&compiled.output.unwrap());
+        let xml = &parts.iter().find(|p| p.0 == name).unwrap().1;
+        let total = xml
+            .find("(Total for Question ")
+            .unwrap_or_else(|| panic!("{xml}"));
+        assert!(xml.find("Find its speed.").unwrap() < total);
+        if target == Target::Docx {
+            let paragraph = &xml[xml[..total].rfind("<w:p>").unwrap()..total];
+            let styles = &parts.iter().find(|p| p.0 == "word/styles.xml").unwrap().1;
+            assert!(
+                paragraph.contains("<w:pBdr>") || styles.contains("<w:pBdr>"),
+                "{paragraph}"
+            );
+        }
         let key = BuildKey {
             variant: None,
             version: None,
             target,
         };
         let reports = folio::export_report(&w, [key]).unwrap();
-        let items = reports.iter().flat_map(|report| &report.items);
-        items
-            .filter(|item| {
-                matches!(&item.item, ReportItem::Unsupported { property, .. } if property == "trailer")
-            })
-            .count()
-    };
-    assert_eq!(left_out(Target::Pptx), 1);
-    assert_eq!(left_out(Target::Docx), 0);
+        let left = reports.iter().flat_map(|r| &r.items).filter(|item| {
+            matches!(&item.item, ReportItem::Unsupported { property, .. } if property == "trailer")
+        });
+        assert_eq!(left.count(), 0);
+    }
 }
 
 /// A table shown as a space takes the room of the trailer below it too.
