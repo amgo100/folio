@@ -9363,6 +9363,22 @@ impl Look {
         }
     }
 
+    /// The panels of this look at `frame` with its text, as [`Self::panel`]
+    /// gives one: a second for the text where a marker hangs out of the box.
+    fn text_panels(
+        &self,
+        frame: Frame,
+        above: Option<i64>,
+        body: TextBody,
+        lines: &mut Vec<folio_ooxml::deck::Line>,
+    ) -> Vec<folio_ooxml::deck::Panel> {
+        if hangs_out(&body) == 0 || !self.draws() {
+            return vec![self.panel(frame, above, body, lines)];
+        }
+        let own = self.panel(frame, None, TextBody::default(), lines);
+        vec![own, self.bare().panel(frame, above, body, lines)]
+    }
+
     /// A panel of this look at `frame`, with its text, which starts
     /// `above` from its top where that is given (below a header that
     /// stands inside its padding); borders that are not alike on all four
@@ -9371,7 +9387,7 @@ impl Look {
         &self,
         frame: Frame,
         above: Option<i64>,
-        body: TextBody,
+        mut body: TextBody,
         lines: &mut Vec<folio_ooxml::deck::Line>,
     ) -> folio_ooxml::deck::Panel {
         let [top, right, bottom, left] = self.borders;
@@ -9457,7 +9473,7 @@ impl Look {
         // A whole outline: the shape drawn half its width inside the box,
         // its insets that much smaller.
         let half = whole.map_or(0, |o| o.width / 2);
-        let frame = Frame {
+        let mut frame = Frame {
             x: frame.x + half,
             y: frame.y + half,
             width: (frame.width - 2 * half).max(0),
@@ -9468,6 +9484,20 @@ impl Look {
         // The shape's outline runs along the middle of the border, so its
         // corners are rounded by the radius less half the border.
         let radii = radii.map(|r| ((r * EMU_PER_PT).round() as i64 - half).max(0));
+        let mut left = inset(l);
+        // Its text starts before it where a marker hangs out of it: its
+        // shape does where it draws nothing, and the marker stays inside
+        // where it does ([`Self::text_panels`] sets them apart).
+        let past = hangs_out(&body);
+        if past > 0 {
+            match self.fill.is_none() && whole.is_none() {
+                true => (frame.x, frame.width) = (frame.x - past, frame.width + past),
+                false => left = (left - past).max(0),
+            }
+            for paragraph in &mut body.paragraphs {
+                paragraph.inset.0 += past;
+            }
+        }
         folio_ooxml::deck::Panel {
             frame,
             fill: self.fill,
@@ -9475,7 +9505,7 @@ impl Look {
             radii,
             // What its first line has above the text may be over its box.
             insets: [
-                inset(l),
+                left,
                 above.map_or(inset(t), |above| above - half),
                 inset(r),
                 inset(b),
@@ -9484,6 +9514,14 @@ impl Look {
             master_text: false,
         }
     }
+}
+
+/// How far out of the box a text starts the marker of its first line hangs:
+/// that of a list item that starts with the box, which layout sets before it
+/// (#2061).
+fn hangs_out(body: &TextBody) -> i64 {
+    let past = |p: &Paragraph| p.hang.map_or(0, |(start, gutter)| gutter - start);
+    (body.paragraphs.iter().map(past).max()).map_or(0, |past| past.max(0))
 }
 
 /// What makes a deck's dynamic elements of its blocks.
@@ -10511,7 +10549,7 @@ impl<'a> Cx<'a> {
                     let hang = paragraph.hang.map(|h| {
                         let blocks = self.enclosing_blocks[inside..].iter().copied();
                         let start = crate::docx::hanging_start(self.props, blocks);
-                        // Out of its box, which takes it in (`Laid::texts`).
+                        // Out of its box, which takes it in ([`Look::panel`]).
                         let least = if outside { Abs::zero() } else { h.gutter };
                         (emu(start.max(least)), emu(h.gutter))
                     });
@@ -11503,7 +11541,8 @@ impl<'a> Cx<'a> {
             divided(&mut body_inner);
         }
         let boxes = inner.iter().chain(&body_inner).map(|inner| inner.block);
-        let drawn: HashSet<BlockId> = boxes.chain(header.map(block_id)).collect();
+        let own = header.into_iter().chain([block]).map(block_id);
+        let drawn: HashSet<BlockId> = boxes.chain(own).collect();
         let drawn = std::mem::replace(&mut self.inner_drawn, drawn);
         let base = TextStyle::default();
         // The group's paragraphs are not the slide body's, and a list
@@ -14411,7 +14450,7 @@ fn place(
                 };
                 let laid = Laid::new(body_inner, found);
                 let mut panels = match laid.is_empty() && body_cells.is_empty() {
-                    true => vec![body_look.panel(frame, above, body.body, &mut lines)],
+                    true => body_look.text_panels(frame, above, body.body, &mut lines),
                     false => {
                         let text = (body, body_cells);
                         let foot = headed.then_some(header_frame.y + header_frame.height);
@@ -14423,7 +14462,8 @@ fn place(
                     if laid.is_empty() && head.cells.is_empty() {
                         let above = head.top.and_then(|top| on_line(top, header_frame));
                         let text = head.text.body;
-                        panels.push(head.look.panel(header_frame, above, text, &mut lines));
+                        let look = &head.look;
+                        panels.extend(look.text_panels(header_frame, above, text, &mut lines));
                     } else {
                         let text = (head.text, head.cells);
                         let at = header_frame;

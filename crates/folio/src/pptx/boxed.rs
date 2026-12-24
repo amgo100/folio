@@ -87,7 +87,7 @@ impl Laid {
         lines: &mut Vec<folio_ooxml::deck::Line>,
     ) -> Vec<Panel> {
         let mut out = Vec::new();
-        for mut piece in pieces {
+        for piece in pieces {
             if piece.text.paragraphs.is_empty() {
                 continue;
             }
@@ -95,17 +95,6 @@ impl Laid {
                 Some((inner, at)) => (*at, inner.look.bare()),
                 None => (own.0, own.1.bare()),
             };
-            // The marker of an item that the box starts hangs out of the box,
-            // so its text starts that much before it.
-            let past = |p: &Paragraph| p.hang.map(|(start, gutter)| gutter - start);
-            let hangs = piece.text.paragraphs.iter().filter_map(past).max();
-            let hangs = hangs.filter(|by| *by > 0 && piece.inside.is_some());
-            if let Some(by) = hangs {
-                (at.x, at.width) = (at.x - by, at.width + by);
-                for paragraph in &mut piece.text.paragraphs {
-                    paragraph.inset.0 += by;
-                }
-            }
             let below = piece.below.and_then(|i| self.0.get(i));
             // Where nothing says where its first line is, it starts as layout
             // starts a text: at the box's foot, or inside the padding. What
