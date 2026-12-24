@@ -464,7 +464,7 @@ fn a_title_on_a_template_ends_above_what_layout_sets_below_it() {
 #[test]
 fn text_below_a_tall_shape_stands_below_it_on_a_template() {
     // The template's body ends 482pt down, Folio's 497pt (#2082).
-    for height in [320, 340, 350, 360] {
+    for height in [320, 328, 334, 340, 345, 350, 355, 360] {
         let mut world = world(Some(template()));
         let sheet = format!(
             "{STYLES}\nrender card {{ header: \"Card\"; body: slot(); }}\n\
@@ -489,5 +489,6 @@ fn text_below_a_tall_shape_stands_below_it_on_a_template() {
         let below = slide.split("<p:sp>").find(|s| s.contains("Below")).unwrap();
         let (own, _) = stretch(below);
         assert!(own + 45_720 >= top + tall, "{height}: {own} {top} {tall}");
+        assert!(!below.contains("fontScale"), "{height}: {below}");
     }
 }

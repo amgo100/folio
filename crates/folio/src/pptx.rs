@@ -2770,9 +2770,22 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
             && step_laid.iter().all(Vec::is_empty)
             && !step_lined.contains(&true);
         let keeps_body = body_shared || text_alone;
+        // Below the title, not below shapes that take most of the room, which
+        // the later slides do not have (#2082).
+        let rest = match own_title.filter(|_| body_shared && !text_alone) {
+            Some(title) => {
+                let y = title.y + title.height - INSET_Y;
+                let below = lowered(first_frame, y - first_frame.y);
+                match 2 * frame.height < below.height {
+                    true => below,
+                    false => frame,
+                }
+            }
+            None => frame,
+        };
         let kept = Kept {
             title: own_title,
-            body: keeps_body.then_some(frame),
+            body: keeps_body.then_some(rest),
             lines: lines(body_area),
             there: lifts.contains(&Lift::There),
         };
@@ -2833,7 +2846,7 @@ fn deck_of(db: &dyn Db, build: Build<'_>, wanted_slide: &dyn Fn(usize) -> bool) 
         let later = fit(
             db,
             steps,
-            [frame, if keeps_body { frame } else { first_frame }],
+            [frame, if keeps_body { rest } else { first_frame }],
             kept,
             (fitting, laid_for.get(&group).copied()),
             span,
@@ -5676,8 +5689,12 @@ fn lowest(lifts: &[Lift]) -> Option<Frame> {
 }
 
 /// The least height, inside its insets, of the frame of a text that is set
-/// where layout sets it: 8pt, a small line, in EMU.
+/// where layout sets it with nothing above it: 8pt, a small line, in EMU.
 const LEAST_ROOM: i64 = 101_600;
+/// The height below which the frame of a text under a shape reaches past the
+/// placeholder's foot to where layout ends the text, where that is lower: half
+/// an inch.
+const LOW_ROOM: i64 = 457_200;
 
 /// A text of a step's slide, its body or an area's, and where layout sets
 /// it and what is beside it.
@@ -5978,22 +5995,28 @@ fn body_at_text(
     if starts_alike(stands, frame) {
         return Lift::There;
     }
-    if stands.height > 2 * INSET_Y + LEAST_ROOM {
+    let inside = stands.height - 2 * INSET_Y;
+    if foot.is_none_or(|foot| foot <= frame.y) {
+        return match inside > LEAST_ROOM {
+            true => Lift::At(stands),
+            // Too little room below where layout sets the text, though
+            // nothing above it pushes it there: the placeholder's frame.
+            false => Lift::Nothing,
+        };
+    }
+    if inside > LOW_ROOM {
         return Lift::At(stands);
     }
-    // Too little room below where layout sets the text, though nothing above
-    // it pushes it there: the placeholder's frame.
-    if foot.is_none_or(|foot| foot <= frame.y) {
-        return Lift::Nothing;
-    }
-    // At the placeholder's foot, or past that of a template's, which may end
-    // higher than layout's: down to where layout ends the text.
+    // Near the placeholder's foot, or past that of a template's, which may
+    // end higher than layout's: down to where layout ends the text. A last line
+    // that fits there keeps its size: PowerPoint counts the whole leading
+    // above it, and `slide-fit-margin` takes less than an inset's height.
     let ends = owners
         .iter()
         .filter_map(|owner| measured.extents.get(owner))
         .flatten()
         .filter(|(p, _)| *p == page && !later)
-        .map(|(_, f)| y(f.y + f.height) + INSET_Y)
+        .map(|(_, f)| y(f.y + f.height + above.max(0)) + 2 * INSET_Y)
         .max();
     let height = ends.map_or(stands.height, |ends| stands.height.max(ends - at));
     Lift::At(Frame {
@@ -6637,12 +6660,12 @@ fn split(
         let end = (i + 1..reference.len())
             .find(|&j| reference[j] != *owner)
             .map_or(total, |j| starts[j]);
-        // What stands above the text leaves its first block less room than
-        // text that is still easy to read takes: the first slide holds no
-        // text (#2082).
+        // What stands above the text takes more than half its room and leaves
+        // its first block less than text that is still easy to read needs:
+        // the first slide holds no text (#2082).
         if i == 0
             && around.is_none()
-            && first_room < rest_room
+            && 2 * first_room < rest_room
             && (first_room as f64) < end as f64 * WARN_SCALE
         {
             tops.push(0);

@@ -3143,7 +3143,9 @@ fn text_below_a_tall_shape_stands_below_it() {
         let text = shape(&slides[0], "Below");
         let [top, tall] = stretch(text);
         assert!(top + 3.6 >= card(&slides[0])[1], "{height}: {top}");
-        assert!((top + tall - 273.6).abs() < 0.1, "{height}: {top} {tall}");
+        // To the placeholder's foot, or a little past it for a last line.
+        let foot = top + tall;
+        assert!((273.5..283.0).contains(&foot), "{height}: {foot}");
         assert!(!text.contains("fontScale"), "{height}: {text}");
         near(
             first_baseline(&world, &slides[0], "Below"),
@@ -3223,4 +3225,24 @@ fn text_that_does_not_fit_below_a_tall_shape_follows_slide_overflow() {
         .iter()
         .filter_map(|d| d.code.as_deref());
     assert!(codes.into_iter().any(|code| code == "pptx-slide-overflow"));
+}
+
+/// Below a title in the body's own area, the later slides of a split one start
+/// under the title, not where the shape of the first ends.
+#[test]
+fn the_text_after_a_tall_shape_starts_under_a_title_in_its_area() {
+    let styles = "slide-layout \"S\" { body: area(5%, 5%, 90%, 85%); }\n\
+                  slide { slide-layout: \"S\"; }\nheading { slide-area: body; }\n\
+                  render card { header: \"Card\"; body: slot(); }\n\
+                  card { background: #cfe3f5; min-height: 180pt; }\n";
+    let text = "  = Title\n\n  #card[Inside]\n\n  One\n\n  Two\n\n  Three\n\n  Four\n";
+    let slides = slides(&world(styles, text));
+    assert_eq!(slides.len(), 2);
+    assert!(slides[0].contains("One") && !slides[0].contains("Two"));
+    let later = shape(&slides[1], "Two");
+    assert!(later.contains("Four") && !later.contains("fontScale"));
+    let title = frame(shape(&slides[1], "Title"));
+    let [top, tall] = stretch(later);
+    assert!(top + 3.6 >= title[1] + title[3] - 3.6, "{top} {title:?}");
+    assert!(top < 80.0 && tall > 150.0, "{top} {tall}");
 }
