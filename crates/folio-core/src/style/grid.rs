@@ -252,6 +252,21 @@ pub fn place(cells: &[CellSpec], columns: usize) -> (Vec<Place>, usize) {
     (out, taken.len())
 }
 
+/// How many rows a grid's header takes, those that cells spanning from
+/// its `header_rows` join to them included.
+pub fn headers(places: &[Place], header_rows: usize) -> usize {
+    let mut headers = header_rows;
+    while let Some(more) = places
+        .iter()
+        .filter(|p| p.row < headers && p.row + p.rowspan > headers)
+        .map(|p| p.row + p.rowspan)
+        .max()
+    {
+        headers = more;
+    }
+    headers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

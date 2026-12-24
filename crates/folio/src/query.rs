@@ -28,7 +28,8 @@ use folio_component::{Abs, Em, Location as Location2, Name, QualifiedName, Ratio
 use folio_core::eval::{self, Content, Element, Length};
 use folio_core::resolve::Target as ResolveTarget;
 use folio_core::style::{
-    AttrTest, Combinator, Compound, NodeName, NodeView, Position, Pseudo, Selector, Subject,
+    AttrTest, CellPlace, Combinator, Compound, NodeName, NodeView, Position, Pseudo, Selector,
+    Subject,
 };
 use folio_syntax::DiagSpan;
 use folio_syntax::ast::{self, AstNode, StyleItem};
@@ -44,9 +45,10 @@ pub struct Query {
     selectors: Vec<Selector>,
     /// How many previous siblings a selector looks back through (`+`).
     prev: usize,
-    /// Whether a selector tests a cell's column (`:nth-col(n)`): only then
+    /// Whether a selector tests a cell's place (`:nth-col(n)`, `:nth-row(n)`,
+    /// `:header`): only then
     /// are the build's grids placed for it (#644).
-    columns: bool,
+    places: bool,
 }
 
 /// Why a query's text is not a query: an error in the command line, not
@@ -162,10 +164,10 @@ impl Query {
         }
         Ok(Self {
             text: text.trim().into(),
-            columns: selectors.iter().any(|s| {
+            places: selectors.iter().any(|s| {
                 s.steps
                     .iter()
-                    .any(|(_, c)| c.pseudos.iter().any(tests_column))
+                    .any(|(_, c)| c.pseudos.iter().any(tests_place))
             }),
             selectors,
             prev,
@@ -345,8 +347,10 @@ impl Compiler<'_> {
                 })?;
                 Pseudo::Not(Box::new(self.compound(inner)?))
             }
-            // A cell's column, as the style stage places it (#644).
+            // A cell's place, as the style stage finds it (#644).
             "nth-col" => Pseudo::NthCol(position()?),
+            "nth-row" => Pseudo::NthRow(position()?),
+            "header" => Pseudo::Header,
             "step" => {
                 return Err(QueryError::new(
                     "`:step(..)` belongs to slides, which a query does not step through",
@@ -355,18 +359,18 @@ impl Compiler<'_> {
             other => {
                 return Err(
                     QueryError::new(eco_format!("unknown pseudo-class `:{other}`"))
-                        .hint("a query takes `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:not(..)`"),
+                        .hint("a query takes `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:nth-row(n)`, `:header`, `:has(..)` and `:not(..)`"),
                 );
             }
         })
     }
 }
 
-/// Whether a pseudo-class tests a cell's column, in a `:not` too.
-fn tests_column(pseudo: &Pseudo) -> bool {
+/// Whether a pseudo-class tests a cell's place, in a `:not` too.
+fn tests_place(pseudo: &Pseudo) -> bool {
     match pseudo {
-        Pseudo::NthCol(_) => true,
-        Pseudo::Not(inner) => inner.pseudos.iter().any(tests_column),
+        Pseudo::NthCol(_) | Pseudo::NthRow(_) | Pseudo::Header => true,
+        Pseudo::Not(inner) => inner.pseudos.iter().any(tests_place),
         _ => false,
     }
 }
@@ -536,10 +540,10 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
                     copies.entry(written).or_default().push(copy);
                 }
             }
-            // The columns the style stage placed the build's grid blocks
-            // in, which `:nth-col(n)` tests.
-            let columns = if query.columns {
-                folio_core::style::cell_columns(db, key)
+            // Where the style stage placed the build's grid blocks, which
+            // `:nth-col(n)`, `:nth-row(n)` and `:header` test.
+            let places = if query.places {
+                folio_core::style::cell_places(db, key)
                     .iter()
                     .copied()
                     .collect()
@@ -553,7 +557,7 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
                 resolution: &resolved.resolution,
                 shown,
                 copies,
-                columns,
+                places,
                 out: Vec::new(),
                 depths: Vec::new(),
                 instances: Vec::new(),
@@ -720,9 +724,9 @@ struct Walk<'a> {
     /// The copies printed of each element in the body of a `#collected`,
     /// one for each entry (SPEC §6.2).
     copies: HashMap<Location2, Vec<Location2>>,
-    /// The column each block of a grid starts in, as the style stage
-    /// placed it, by location: what `:nth-col(n)` tests (#644).
-    columns: HashMap<Location2, u32>,
+    /// Where each block of a grid starts, as the style stage placed it, by
+    /// location: what `:nth-col(n)`, `:nth-row(n)` and `:header` test (#644).
+    places: HashMap<Location2, CellPlace>,
     out: Vec<Match>,
     /// How many matches the tree holds each of `out` in.
     depths: Vec<usize>,
@@ -846,11 +850,12 @@ impl Walk<'_> {
                 first: i == body.start,
                 last: i + 1 == body.end,
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
-                column: match siblings[i] {
+                cell: match siblings[i] {
                     Child::Element(element) => {
-                        self.columns.get(&element.location).copied().unwrap_or(0)
+                        let place = self.places.get(&element.location);
+                        place.copied().unwrap_or_default()
                     }
-                    Child::Part(..) => 0,
+                    Child::Part(..) => CellPlace::default(),
                 },
                 ..Position::default()
             };

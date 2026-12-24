@@ -220,21 +220,6 @@ pub(super) struct TableCells {
     pub(super) fitted: bool,
 }
 
-/// How many rows a grid's header takes, those that cells spanning from
-/// its `header_rows` join to them included, as in layout.
-pub(super) fn headers(places: &[folio_core::layout::Place], header_rows: usize) -> usize {
-    let mut headers = header_rows;
-    while let Some(more) = places
-        .iter()
-        .filter(|p| p.row < headers && p.row + p.rowspan > headers)
-        .map(|p| p.row + p.rowspan)
-        .max()
-    {
-        headers = more;
-    }
-    headers
-}
-
 /// Whether a box draws lines or a fill that reach its right edge.
 pub(super) fn reaches(boxed: &BlockBox) -> bool {
     let b = &boxed.border;
@@ -1077,7 +1062,7 @@ impl<'a> Cx<'a> {
         )
         .filter(|_| header_rows > 0)
         .map(|outline| {
-            let headers = headers(&places, header_rows);
+            let headers = folio_core::style::headers(&places, header_rows);
             let above = blocks.iter().zip(&places).filter(|(_, p)| p.row < headers);
             (outline, above.map(|(c, _)| c.location).collect())
         });

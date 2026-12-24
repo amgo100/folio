@@ -3250,6 +3250,8 @@ impl<'a> Compiler<'a> {
                         "last" => out.pseudos.push(Pseudo::Last),
                         "nth" => out.pseudos.push(Pseudo::Nth(position("nth")?)),
                         "nth-col" => out.pseudos.push(Pseudo::NthCol(position("nth-col")?)),
+                        "nth-row" => out.pseudos.push(Pseudo::NthRow(position("nth-row")?)),
+                        "header" => out.pseudos.push(Pseudo::Header),
                         "has" => {
                             let Some(inner) = pseudo.has() else {
                                 self.error(
@@ -3380,7 +3382,7 @@ impl<'a> Compiler<'a> {
                                 return None;
                             }
                             self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)`, `:not(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `slider:dragging`"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:nth-row(n)`, `:header`, `:has(..)`, `:not(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `slider:dragging`"),
                             );
                             return None;
                         }

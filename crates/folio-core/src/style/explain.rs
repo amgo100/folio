@@ -300,6 +300,8 @@ fn compound_text(compound: &Compound, out: &mut EcoString) {
             Pseudo::Last => out.push_str(":last"),
             Pseudo::Nth(n) => out.push_str(&eco_format!(":nth({n})")),
             Pseudo::NthCol(n) => out.push_str(&eco_format!(":nth-col({n})")),
+            Pseudo::NthRow(n) => out.push_str(&eco_format!(":nth-row({n})")),
+            Pseudo::Header => out.push_str(":header"),
             Pseudo::Has(inner) => {
                 out.push_str(":has(");
                 compound_text(inner, out);

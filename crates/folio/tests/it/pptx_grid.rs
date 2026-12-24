@@ -608,3 +608,25 @@ fn every_paragraph_of_a_cell_counts() {
     assert!(right[0] < 80_000, "{right:?}");
     assert_eq!(right[1], 127_000, "{right:?}");
 }
+
+/// Rules on header rows and rows reach PowerPoint's tables and the shapes
+/// of a grid (D-2049-1).
+#[test]
+fn header_cells_and_rows_take_their_look() {
+    let look = "cell:header { color: #112233; font-weight: 700; }\n\
+                cell:nth-row(3) { color: #445566; }\n";
+    let text =
+        "  #grid(column-tracks: 2)[\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n  | 3 | 4 |\n  ]";
+    let (slides, ..) = build(&world(look, text));
+    let rows: Vec<&str> = slides[0].split("</a:tr>").collect();
+    let runs = |of: &str| [0, 1, 2].map(|r| rows[r].matches(of).count());
+    // Each cell's text and the mark of its paragraph's end.
+    let coloured = |of: &str| runs(of).map(|n| n > 0);
+    assert_eq!(coloured("112233"), [true, false, false], "{}", slides[0]);
+    assert_eq!(coloured("445566"), [false, false, true], "{}", slides[0]);
+    let shapes = "grid { pptx-grid: shapes; }\ncell:header { background: #112233; }\n\
+                  cell:nth-row(3) { background: #445566; }\n";
+    let (slides, ..) = build(&world(shapes, text));
+    let fills = |of: &str| slides[0].matches(of).count();
+    assert_eq!((fills("112233"), fills("445566")), (2, 2), "{}", slides[0]);
+}
