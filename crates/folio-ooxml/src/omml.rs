@@ -1635,12 +1635,13 @@ enum Kind {
 /// characters that PowerPoint reads as math changed for ones it draws as
 /// text does: a hyphen would be a minus sign and an apostrophe a prime,
 /// and a space after a comma or a full stop is lost, a no-break one too,
-/// where a three-per-em space stays.
+/// where a three-per-em space stays. One that starts the text may stand
+/// after such a character of the formula, so it is written alike.
 fn upright(text: &str) -> String {
     let mut before = None;
     text.chars()
         .map(|c| match (before.replace(c), c) {
-            (Some(',' | '.'), ' ') => '\u{2004}',
+            (None | Some(',' | '.'), ' ' | '\u{a0}') => '\u{2004}',
             (_, '-') => '\u{2010}',
             (_, '\'') => '\u{2019}',
             (_, c) => c,

@@ -455,4 +455,8 @@ fn small_quoted_text_is_upright_letters_for_powerpoint() {
     let xml = runs("x_{\\text{first, half-life don't}}", true, false);
     let text = "first,\u{2004}half\u{2010}life don\u{2019}t";
     assert!(xml.contains(&format!(">{text}</m:t>")), "{xml}");
+    let xml = runs("x_{\\text{approx.~max}}", true, false);
+    assert!(xml.contains(">approx.\u{2004}max</m:t>"), "{xml}");
+    let xml = runs("x_{i,\\text{ odd}}", true, false);
+    assert!(xml.contains("\u{2004}odd</m:t>"), "{xml}");
 }
