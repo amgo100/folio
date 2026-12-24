@@ -244,7 +244,8 @@ fn pptx_embeds_the_faces_its_text_uses() {
     assert_cff_warnings(&messages);
     let presentation = text(&pptx, "ppt/presentation.xml");
     assert!(
-        presentation.contains("embedTrueTypeFonts=\"1\""),
+        presentation.contains("embedTrueTypeFonts=\"1\"")
+            && !presentation.contains("saveSubsetFonts"),
         "{presentation}"
     );
     let list = &presentation[presentation.find("<p:embeddedFontLst>").unwrap()..];

@@ -2380,7 +2380,9 @@ impl Deck {
         let embed: &[(&str, &str)] = if fonts.is_empty() {
             &[("saveSubsetFonts", "1")]
         } else {
-            &[("embedTrueTypeFonts", "1"), ("saveSubsetFonts", "1")]
+            // Without `saveSubsetFonts`, which asks PowerPoint to keep only
+            // the characters used when it saves (D-2006-1).
+            &[("embedTrueTypeFonts", "1")]
         };
         start_part(&mut w, "p:presentation", embed);
         w.start("p:sldMasterIdLst", &[]);
