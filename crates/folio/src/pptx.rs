@@ -5799,6 +5799,10 @@ impl Seat<'_> {
         if let Some(spaces) = measured.spaces {
             for (i, (paragraph, owner)) in text.paragraphs.iter_mut().zip(owners).enumerate() {
                 paragraph.own_space = match owners[..i].contains(owner) {
+                    // A trailer below its element, which keeps its own.
+                    _ if paragraph.own_space.is_some() => paragraph
+                        .own_space
+                        .map(|space| (f64::from(space) * scale.1).round() as u32),
                     true => Some(0),
                     false => spaces.get(owner).map(|space| rounded_space(*space, scale)),
                 };
@@ -9783,23 +9787,59 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// What the marker of a list item, set in `style`, has beyond its text
-    /// on the step being written (SPEC §4.5, D-2050-1), as PowerPoint's
-    /// bullet or number takes it. Its weight, slant and capitals follow the
-    /// text's there, so where they differ, the export report says so.
+    /// The space above paragraph `index` of `block`, in hundredths of a
+    /// point, where it starts the trailer below its element's content
+    /// (SPEC §5.1, D-2054-1), whose element's own space is another.
+    fn trailer_space(&self, block: &TextBlock, index: usize) -> Option<u32> {
+        let trailer = (block.part.as_ref())
+            .is_some_and(|part| part.as_str() == folio_core::style::TRAILER_PART);
+        if !trailer
+            || !matches!(block.children.first(), Some(TextFlow::Paragraph(i)) if *i == index)
+        {
+            return None;
+        }
+        let space = block
+            .style
+            .value(self.props, self.props.builtin("space-before"));
+        Some(match space {
+            Some(Value::Length(space)) => (space.to_pt() * 100.0).round().max(0.0) as u32,
+            _ => 0,
+        })
+    }
+
+    /// What the marker of a list item, set in `style`, has beyond `text`,
+    /// the look of its paragraph's first run, on the step being written
+    /// (SPEC §4.5, D-2050-1), as PowerPoint's bullet or number takes it.
+    /// Its weight, slant and capitals are the text's there, and it has no
+    /// tracking or shift, so where they differ, the export report says so.
     fn marker_look(
         &mut self,
         item: &TextBlock,
         style: &ComputedStyle,
+        text: Option<&TextStyle>,
         fonts: &ThemeFonts,
     ) -> MarkerLook {
-        let text = run_style(self.props, self.step_style(item.location, &item.style));
-        let marker = self.step_text(item.location, style);
-        if marker.bold != text.bold || marker.italic != text.italic || marker.caps != text.caps {
+        // Without a rule for it, it follows its text, as PowerPoint has it.
+        if *style == item.style {
+            return MarkerLook::default();
+        }
+        let own = run_style(self.props, self.step_style(item.location, &item.style));
+        let own = fonts.refer(&own);
+        let text = text.map_or_else(|| own.clone(), |text| merge(text, &own));
+        let marker = fonts.refer(&self.step_text(item.location, style));
+        let set = |on: Option<bool>| on == Some(true);
+        if set(marker.bold) != set(text.bold)
+            || set(marker.italic) != set(text.italic)
+            || set(marker.caps) != set(text.caps)
+            || crate::docx::differ(
+                self.props,
+                style,
+                &item.style,
+                &["tracking", "features", "baseline-shift"],
+            )
+        {
             self.leaves_out("marker", item);
         }
-        let marker = fonts.refer(&marker);
-        let text = fonts.refer(&text);
         let size = match (marker.size, text.size) {
             (Some(own), Some(of)) if own != of && of > 0 => {
                 Some(((u64::from(own) * 100 + u64::from(of) / 2) / u64::from(of)).min(400) as u32)
@@ -10665,22 +10705,24 @@ impl<'a> Cx<'a> {
                     self.first_paragraphs
                         .entry(block.location)
                         .or_insert((*index, block));
-                    let mut look = MarkerLook::default();
                     if let Some(marker) = &strip {
-                        let item = self.enclosing_blocks.iter().rev().copied().find(|b| {
-                            b.part.is_none()
-                                && matches!(b.element.name.as_str(), "list-item" | "enum-item")
-                        });
-                        if paragraph.paragraph.text.starts_with(marker.as_str())
-                            && let Some(item) = item
-                            && let Some(segment) = paragraph.segments.first()
-                        {
-                            look = self.marker_look(item, &segment.style, fonts);
-                        }
                         self.markers.insert(block.location, marker.as_str().into());
                     }
                     let before = free.len();
                     let runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
+                    let item = self.enclosing_blocks.iter().rev().copied().find(|b| {
+                        b.part.is_none()
+                            && matches!(b.element.name.as_str(), "list-item" | "enum-item")
+                    });
+                    let look = match (item, paragraph.segments.first(), &strip) {
+                        (Some(item), Some(segment), Some(marker))
+                            if paragraph.paragraph.text.starts_with(marker.as_str()) =>
+                        {
+                            let first = runs.first().map(|run| merge(&run.style, base));
+                            self.marker_look(item, &segment.style, first.as_ref(), fonts)
+                        }
+                        _ => MarkerLook::default(),
+                    };
                     let around = self.enclosing.iter().rev().nth(1).copied();
                     let drawn = (paragraph.objects.iter())
                         .map(|o| o.location)
@@ -10728,7 +10770,7 @@ impl<'a> Cx<'a> {
                             math,
                             tabs: Vec::new(),
                             space_before: None,
-                            own_space: None,
+                            own_space: self.trailer_space(block, *index),
                             inset: (0, 0),
                             line_spacing: None,
                             line_percent: None,

@@ -253,6 +253,42 @@ fn a_total_is_a_paragraph_in_word_and_powerpoint() {
     }
 }
 
+/// On a slide the total keeps its space above, and its rule, which
+/// PowerPoint has none of for a paragraph, is reported.
+#[test]
+fn a_total_on_a_slide_keeps_its_space() {
+    let sheet = format!("{QUESTION}exam.question > trailer {{ border-top: 0.5pt solid; }}\n");
+    let w = world("#exam.question(marks: 3)[Find its speed.]\n", &sheet);
+    let compiled = folio::compile(&w, Target::Pptx, None).unwrap();
+    let parts = parts(&compiled.output.unwrap());
+    let slide = &parts
+        .iter()
+        .find(|p| p.0 == "ppt/slides/slide1.xml")
+        .unwrap()
+        .1;
+    assert!(slide.contains("(Total for Question "), "{slide}");
+    // It is the only space above a paragraph, so the master holds it.
+    let master = &parts
+        .iter()
+        .find(|p| p.0 == "ppt/slideMasters/slideMaster1.xml")
+        .unwrap()
+        .1;
+    assert!(!slide.contains("<a:spcBef>"), "{slide}");
+    assert!(
+        master.contains("<a:spcBef><a:spcPts val=\"600\"/>"),
+        "{master}"
+    );
+    let key = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&w, [key]).unwrap();
+    assert!(reports.iter().flat_map(|r| &r.items).any(|item| {
+        matches!(&item.item, ReportItem::Unsupported { property, .. } if property == "border")
+    }));
+}
+
 /// A table shown as a space takes the room of the trailer below it too.
 #[test]
 fn a_hidden_table_keeps_the_room_of_its_trailer() {

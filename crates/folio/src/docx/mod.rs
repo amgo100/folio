@@ -74,7 +74,7 @@ mod tables;
 mod templates;
 
 /// The columns of a block or page (SPEC §13.2), which PPTX reads too.
-pub(crate) use numbering::{content_start, hanging_start};
+pub(crate) use numbering::{content_start, differ, hanging_start};
 pub(crate) use sections::{columns_of, fills_in_order, spans_columns};
 
 use std::collections::{HashMap, HashSet};

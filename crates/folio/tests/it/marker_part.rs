@@ -309,6 +309,32 @@ fn powerpoints_bullets_take_the_look_of_markers() {
     assert_eq!(left_out(&bold, Target::Pptx), entry);
 }
 
+/// PowerPoint sizes a bullet by the first run, and draws it in that run's
+/// colour where it says none; Word takes the paragraph's look.
+#[test]
+fn a_label_is_set_against_the_text_it_starts() {
+    let look =
+        "marker { font-size: 15pt; color: #000001; }\nstrong { font-size: 20pt; color: #fe0000; }";
+    let w = world("#slide[\n- *One* two\n]\n", look);
+    let slide = part(&w, Target::Pptx, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:buSzPct val=\"75000\"/>"), "{slide}");
+    let sheet = "enum-item { color: #000001; }\nenum-item paragraph { color: #c00000; }\n\
+                 enum-item > marker { color: #000001; font-weight: bold; }";
+    let w = world("+ One\n\n  Two\n", sheet);
+    let numbering = part(&w, Target::Docx, "word/numbering.xml");
+    assert!(numbering.contains("000001"), "{numbering}");
+}
+
+/// What neither file has for a label is named in the export report.
+#[test]
+fn a_look_no_label_has_is_reported() {
+    let w = world("- One\n", "marker { tracking: 1pt; }");
+    let entry = [("marker".to_owned(), "list-item".to_owned(), 1)];
+    assert_eq!(left_out(&w, Target::Docx), entry);
+    let w = world("#slide[\n- One\n]\n", "marker { baseline-shift: 3pt; }");
+    assert_eq!(left_out(&w, Target::Pptx), entry);
+}
+
 /// Every mode that shows no marker leaves it out, and the element stays
 /// one that references link to.
 #[test]

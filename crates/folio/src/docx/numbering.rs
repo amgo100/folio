@@ -706,7 +706,7 @@ fn marked(
     // stands beside a formula is a paragraph of its own.
     let set = marks.map_or(paragraph, |lead| &cx.collected.paragraphs[lead]);
     let look = Look {
-        run: marker_run(cx, set, &block.style),
+        run: marker_run(cx, set, &set.style, block, provenance),
         tabbed,
     };
     match plan(cx, block, kind, &joined, look, provenance) {
@@ -737,17 +737,41 @@ fn marked(
     }
 }
 
-/// What the marker that starts `paragraph` has beyond text styled `text`,
-/// that of its element, where a rule for its part `marker` gives it a look
+/// Whether two styles differ in one of the properties `names`.
+pub(crate) fn differ(
+    props: &Properties,
+    one: &folio_core::style::ComputedStyle,
+    other: &folio_core::style::ComputedStyle,
+    names: &[&str],
+) -> bool {
+    let value = |style: &folio_core::style::ComputedStyle, name: &str| {
+        style.value(props, props.builtin(name)).cloned()
+    };
+    (names.iter()).any(|name| value(one, name) != value(other, name))
+}
+
+/// What the marker of `block` that starts `paragraph` has beyond text styled
+/// `text`, that of the paragraph, where a rule for its part `marker` gives it a look
 /// of its own (SPEC §4.5, D-2050-1): the run properties of Word's label.
+/// The tracking and font features a rule gives it are left out, as in all
+/// text, and named in the export report.
 fn marker_run(
-    cx: &Cx<'_>,
+    cx: &mut Cx<'_>,
     paragraph: &CollectedParagraph,
     text: &folio_core::style::ComputedStyle,
+    block: &TextBlock,
+    at: ProvenanceId,
 ) -> RunFormat {
     let Some(segment) = paragraph.segments.first() else {
         return RunFormat::default();
     };
+    if differ(cx.props, &segment.style, text, &["tracking", "features"]) {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "marker".into(),
+            element: block.element.to_string(),
+            at: Some(at),
+        });
+    }
     let own = super::styles::run_format(cx.props, &segment.style, &cx.refs);
     let text = super::styles::run_format(cx.props, text, &cx.refs);
     fn beyond<T: PartialEq>(own: Option<T>, text: Option<T>) -> Option<T> {
@@ -1126,7 +1150,7 @@ fn caption_field(
             };
             // In the look of the marker, as the text beside it (D-2050-1).
             if let Inline::Field(field) = &mut field {
-                field.format = marker_run(cx, paragraph, &paragraph.style);
+                field.format = marker_run(cx, paragraph, &paragraph.style, block, provenance);
             }
             let from = at + shown.prefix;
             Start {
