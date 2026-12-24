@@ -588,9 +588,9 @@ impl RegionRenderer {
         );
         let found = |pages: Option<Vec<Page>>| {
             let pages = pages?;
-            let boxes = pages.iter().filter_map(|page| {
+            let boxes = pages.iter().enumerate().filter_map(|(part, page)| {
                 let (_, group) = find_box(&page.fragment, location, Point::default())?;
-                Some(group.clone())
+                Some((part, group.clone()))
             });
             Some(boxes.collect::<Vec<_>>()).filter(|boxes| !boxes.is_empty())
         };
@@ -629,19 +629,29 @@ impl RegionRenderer {
                 self.unscoped.remove(&start.0);
             }
         }
-        let groups = group?;
+        let mut groups = group?;
         let tall = groups
             .iter()
-            .fold(Abs::zero(), |sum, group| sum + group.size.height);
+            .fold(Abs::zero(), |sum, (_, group)| sum + group.size.height);
         // Each page the region stands on shows the rendering's box there:
-        // nothing, where the rendering ends on an earlier page, and what
-        // goes on past the last page is lost, as what a box clips is.
-        let mut empty = groups[0].clone();
+        // nothing, where the rendering has none on that page, and what it
+        // has on another page is lost, as what a box clips is. A rendering
+        // on none of those pages is one that moved on whole, such as one
+        // grown too tall for its page: it is clipped to the first box.
+        let mut empty = groups[0].1.clone();
         empty.items = ecow::EcoVec::new();
-        let mut lost = groups.len() > heights.len();
-        let mut groups = groups.into_iter();
+        if !groups
+            .iter()
+            .any(|(on, _)| heights.iter().any(|(part, _)| part == on))
+        {
+            groups[0].0 = heights[0].0;
+        }
+        let mut lost = groups
+            .iter()
+            .any(|(on, _)| heights.iter().all(|(part, _)| part != on));
         let mut boxes = heights.into_iter().map(|(part, height)| {
-            let group = groups.next().unwrap_or_else(|| empty.clone());
+            let group = groups.iter().find(|(on, _)| *on == part);
+            let group = group.map_or_else(|| empty.clone(), |(_, group)| group.clone());
             let (fragment, clipped) = self.clipped(group, height);
             lost |= clipped;
             (part, fragment)

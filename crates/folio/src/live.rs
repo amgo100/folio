@@ -96,6 +96,10 @@ pub struct LiveSlide {
     /// chain the indices in [`Slide::controls`] of the controls that hold
     /// an element, nearest first. The first chain is empty.
     pub chains: Vec<Vec<u32>>,
+    /// For each step, from the first, and each page of it, a number for
+    /// what the page shows of the slide: the same for pages that show the
+    /// same. Empty for a slide that fits its page.
+    looks: Vec<places::StepPages<usize>>,
 }
 
 impl LiveSlide {
@@ -139,15 +143,19 @@ impl LiveSlide {
     /// The place of the slide that shows page `part` at step `step`, for a
     /// jump to a page that is on screen elsewhere, as an editor's: that
     /// page on the step where the slide stops there, else the last place
-    /// before that shows the page, since the step left it as it was; for a
-    /// page the slide shows on no step so far, as [`LiveSlide::settled`].
+    /// before it, or the first after it, that shows the page as it stands
+    /// at the step; for a page the slide has not, or that shows nothing, as
+    /// [`LiveSlide::settled`].
     pub fn showing(&self, step: u32, part: usize) -> Position {
-        let at = self
-            .places
-            .iter()
-            .rev()
-            .find(|&&(s, p)| s <= step && p == part);
-        match at {
+        let look = |step: u32| {
+            let i = usize::try_from(step.checked_sub(1)?).ok()?;
+            *self.looks.get(i)?.get(part)?
+        };
+        let same = |s: u32| s == step || look(s).is_some_and(|l| Some(l) == look(step));
+        let shows = |&&(s, p): &&(u32, usize)| p == part && same(s);
+        let mut before = self.places.iter().rev().filter(|(s, _)| *s <= step);
+        let mut after = self.places.iter().filter(|(s, _)| *s > step);
+        match before.find(shows).or_else(|| after.find(shows)) {
             Some(&(step, part)) => Position {
                 slide: self.index,
                 step,
@@ -175,17 +183,19 @@ impl LiveSlide {
     }
 }
 
-/// The places of a slide laid out ([`LiveSlide::places`]).
+/// The places of a slide laid out ([`LiveSlide::places`]), and what each
+/// page of its steps shows ([`LiveSlide::looks`]).
 fn slide_places(
     db: &dyn folio_core::db::Db,
     build: folio_core::db::Build<'_>,
     index: usize,
     layouts: &[StepLayout],
     steps: &[usize],
-) -> Vec<(u32, usize)> {
+) -> (Vec<(u32, usize)>, Vec<places::StepPages<usize>>) {
     let number = |s: usize| u32::try_from(s + 1).unwrap_or(u32::MAX);
     if layouts.iter().all(|layout| layout.lists.len() <= 1) {
-        return (0..steps.len()).map(|s| (number(s), 0)).collect();
+        let places = (0..steps.len()).map(|s| (number(s), 0)).collect();
+        return (places, Vec::new());
     }
     let sites: Vec<_> = folio_core::runtime::sites(db, build)
         .into_iter()
@@ -228,9 +238,19 @@ fn slide_places(
             || live(&page.fragment);
         shows.then_some(look)
     };
-    let looks: Vec<places::StepPages<_>> = layouts
+    // Each look once, by its number.
+    let mut seen = Vec::new();
+    let mut numbered = |page: &Page| {
+        let look = looks(page)?;
+        let known = seen.iter().position(|l| *l == look);
+        Some(known.unwrap_or_else(|| {
+            seen.push(look);
+            seen.len() - 1
+        }))
+    };
+    let looks: Vec<places::StepPages<usize>> = layouts
         .iter()
-        .map(|layout| layout.pages.iter().map(looks).collect())
+        .map(|layout| layout.pages.iter().map(&mut numbered).collect())
         .collect();
     let mut started = std::collections::BTreeSet::new();
     let mut start = |start: Option<&folio_core::runtime::StartSite>,
@@ -256,11 +276,9 @@ fn slide_places(
             folio_core::runtime::frame_area(&page.fragment, animation).is_some()
         });
     }
-    let shown: Vec<places::StepPages<&_>> = steps
-        .iter()
-        .map(|&layout| looks[layout].iter().map(Option::as_ref).collect())
-        .collect();
-    places::places(&shown, &started)
+    let shown: Vec<places::StepPages<usize>> =
+        steps.iter().map(|&layout| looks[layout].clone()).collect();
+    (places::places(&shown, &started), shown)
 }
 
 /// Lays out every step of slide `slide` (counted from 0) of a variant of
@@ -344,7 +362,7 @@ fn live_slide(
         steps.push(at);
     }
     let chains = holding.chains;
-    let places = slide_places(db, build, index, &layouts, &steps);
+    let (places, looks) = slide_places(db, build, index, &layouts, &steps);
     Some(LiveSlide {
         index,
         slide,
@@ -352,6 +370,7 @@ fn live_slide(
         steps,
         places,
         chains,
+        looks,
     })
 }
 

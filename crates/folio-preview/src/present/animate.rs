@@ -461,9 +461,9 @@ mod tests {
         let mut world = World::new(manifest).unwrap();
         world.set_source("main.fsty", "").unwrap();
         world.set_source("main.fol", &text).unwrap();
-        let laid = folio::live::slide(&world, None, 0).unwrap().unwrap();
+        let laid = live::slide(&world, None, 0).unwrap().unwrap();
         let slide = |_| Ok(Some(Arc::new(laid.clone())));
-        let dynamics = folio::live::Dynamics::new(&world, None, slide).unwrap();
+        let dynamics = live::Dynamics::new(&world, None, slide).unwrap();
         let animations = Animations::new(&world, None, &dynamics, slide).unwrap();
         let table = table(&world, &animations, 0, &laid, &AtomicBool::new(false)).unwrap();
         let mut drawn = std::collections::BTreeSet::new();

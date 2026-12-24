@@ -508,7 +508,7 @@ impl Session {
 
     /// The `on-step` starts of the step shown that waited for page `part`
     /// of it to be shown, or for any page. One that an edit gave another
-    /// start since no longer starts so.
+    /// start since, or moved to another slide, no longer starts so.
     pub(super) fn late_triggers(
         &mut self,
         part: Option<usize>,
@@ -520,11 +520,14 @@ impl Session {
         self.triggers.late = late;
         for (id, n) in due {
             let start = match (self.placements.get(&id), self.triggers.timelines.get(&id)) {
-                (Some(placement), _) => placement.start.as_ref(),
-                (None, Some((timeline, _))) => Some(&timeline.start),
+                (Some(placement), _) => placement.start.as_ref().zip(Some(placement.slide)),
+                (None, Some((timeline, _))) => Some((&timeline.start, timeline.slide)),
                 (None, None) => None,
             };
-            if start == Some(&Start::Step(n)) && !self.is_active(id) {
+            let shown = self.current.map(|(slide, _)| slide);
+            if start.is_some_and(|(start, on)| *start == Start::Step(n) && shown == Some(on))
+                && !self.is_active(id)
+            {
                 self.push_trigger(id, Trigger::Step(n), events);
             }
         }

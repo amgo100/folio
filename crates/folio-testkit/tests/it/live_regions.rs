@@ -609,3 +609,19 @@ fn a_page_whose_region_is_still_empty_is_shown() {
     assert_eq!(on, Some(1), "of {} pages", slide.at(1).pages.len());
     assert_eq!(slide.places, [(1, 0), (1, 1)]);
 }
+
+#[test]
+fn a_jump_to_a_page_shows_it_as_it_stands_there() {
+    // Step 2 changes both pages and step 3 the first one again, so the
+    // second page's step 2 is first shown on step 3 (#2044).
+    let world = long_slide(&format!(
+        "  #uncover(\"2-\")[Early.]\n\n  #uncover(\"3-\")[Later.]\n\n{}  #uncover(\"2-\")[Below.]\n",
+        filler(7)
+    ));
+    let slide = live::slide(&world, None, 0).unwrap().unwrap();
+    assert_eq!(slide.places, [(1, 0), (1, 1), (2, 0), (3, 0), (3, 1)]);
+    let place = |at: live::Position| (at.step, at.part);
+    assert_eq!(place(slide.showing(2, 1)), (3, 1));
+    assert_eq!(place(slide.showing(2, 0)), (2, 0));
+    assert_eq!(place(slide.showing(3, 9)), (3, 1));
+}

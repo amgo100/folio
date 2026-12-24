@@ -628,8 +628,7 @@ impl Deck {
     /// it counted from 0; whether it moved.
     #[wasm_bindgen(js_name = goTo)]
     pub fn go_to(&mut self, slide: u32, step: u32, part: Option<u32>) -> bool {
-        self.deck
-            .go_to(index(slide), step, index(part.unwrap_or(0)))
+        self.deck.go_to(index(slide), step, part.map(index))
     }
 
     /// Moves to the first step of the slide a label names; fails for a

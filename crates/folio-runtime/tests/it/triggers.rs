@@ -906,13 +906,16 @@ fn an_edit_that_brings_an_element_onto_the_page_shown_starts_it() {
         (at(0, 0.0).start(Start::Step(1)).standing(second()), 0),
         // The edit gave it another start.
         (at(0, 0.0).start(Start::Manual), 0),
+        // The edit moved it to the next slide.
+        (at(1, 0.0).start(Start::Step(1)), 0),
     ] {
-        let mut session = Session::new([Slide::new(1)]);
+        let slides = || [Slide::new(1), Slide::new(1)];
+        let mut session = Session::new(slides());
         let before = at(0, 0.0).start(Start::Step(1)).standing(second());
-        session.recompile([Slide::new(1)], [entry(1, "run", before)], None);
+        session.recompile(slides(), [entry(1, "run", before)], None);
         session.start();
         assert_eq!(triggers(&mut session), []);
-        session.recompile([Slide::new(1)], [entry(1, "run", after)], Some(0));
+        session.recompile(slides(), [entry(1, "run", after)], Some(0));
         session.go_to_part(0, 1, 0);
         assert_eq!(triggers(&mut session).len(), started);
         assert_eq!(session.log().replay().part(), session.part());
