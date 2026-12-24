@@ -481,3 +481,21 @@ test("the keyboard stays in the toolbar where its buttons change with the select
   await window.waitForFunction(() => document.getElementById("semantic").shadowRoot.activeElement?.dataset.key === "strong",
     null, { timeout: 5_000 });
 });
+
+test("Tab pressed at once after a formula in a list item nests the item, and the formula keeps its keys", { skip }, async () => {
+  const { window } = studio;
+  await window.evaluate(async () => {
+    const { session } = window.folioStudio;
+    const line = "The first sum $a + b$ stands here.";
+    const at = session.text("main.fol").indexOf(line);
+    await session.edit("main.fol", "Items", [{ op: "editSource", range: { start: at, end: at + line.length },
+      text: "- One item.\n- The first sum $a + b$ stands here." }]);
+    await session.settled();
+  });
+  await openFormula();
+  await window.keyboard.type("+c+d");
+  await window.keyboard.press("Escape");
+  await window.keyboard.press("Tab");
+  await window.keyboard.type(" now");
+  await has("all of it is written, in order", "\n  - The first sum $a + b + c + d$ now stands here.");
+});

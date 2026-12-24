@@ -124,7 +124,12 @@ export class MathEditing {
           return;
         }
         if (this.leaving && this.session.focus?.path === event.path) this.placed = true;
-        this.foreign += 1;
+        // What the page writes after the formula being closed moves none of
+        // the offsets of the keys still waiting.
+        const end = math.state.formula?.range.end;
+        const after = this.leaving && end !== undefined
+          && event.changes.every((edit) => edit.every((r) => r.start >= end));
+        if (!after) this.foreign += 1;
         void this.run(() => this.follow(math, event.changes));
       } else if (change.kind === "layout") {
         this.draw();
@@ -632,7 +637,11 @@ export class MathEditing {
     if (this.leaving) {
       // An input method's keys and the window's shortcuts wait for nothing;
       // what they paste waits (`paste`).
-      if (e.isComposing || e.key === "Process" || e.key === "Dead" || !waits(e, altGraph)) return;
+      if (e.isComposing || e.key === "Process" || e.key === "Dead") return;
+      // Tab is the page's in a list item or a table cell; else it leaves it.
+      const tab = e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey
+        && (this.session.inListItem() || this.session.inCell());
+      if (!tab && !waits(e, altGraph)) return;
       e.stopImmediatePropagation();
       e.preventDefault();
       this.hold(async () => this.pass(e, altGraph));
