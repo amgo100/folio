@@ -141,6 +141,8 @@ pub(crate) fn bolder(c: char) -> char {
     let offset = match c {
         '\u{1D7E2}'..='\u{1D7EB}' => 0x1D7EC - 0x1D7E2,
         '\u{1D5A0}'..='\u{1D5D3}' => 0x1D5D4 - 0x1D5A0,
+        // The micro sign of units, a character apart from the letter mu.
+        '\u{B5}' => 0x1D6CD - 0xB5,
         _ => 0,
     };
     if offset > 0 {
@@ -227,7 +229,7 @@ mod tests {
         assert_eq!(map('2', Alphabet::Italic), '2');
         assert_eq!(map('+', Alphabet::Bold), '+');
         assert_eq!(auto('Γ'), Alphabet::Upright);
-        for (c, bold) in "x2ΔΩ𝑥ℎ𝛼𝛺ℒ𝒜𝒶ℭ𝔤𝖠𝟤".chars().zip("𝐱𝟐𝚫𝛀𝒙𝒉𝜶𝜴𝓛𝓐𝓪𝕮𝖌𝗔𝟮".chars())
+        for (c, bold) in "x2ΔΩµ𝑥ℎ𝛼𝛺ℒ𝒜𝒶ℭ𝔤𝖠𝟤".chars().zip("𝐱𝟐𝚫𝛀𝛍𝒙𝒉𝜶𝜴𝓛𝓐𝓪𝕮𝖌𝗔𝟮".chars())
         {
             assert_eq!(bolder(c), bold, "{c}");
         }

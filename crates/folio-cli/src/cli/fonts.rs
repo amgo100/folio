@@ -204,7 +204,7 @@ fn lock(args: &LockArgs) -> ExitCode {
             // Formulas are set in the first available family of their
             // `math-font` chain, bold ones in its bold face (SPEC §8.2).
             for math in &text.maths {
-                used.extend(fonts.math_face(&math.settings.families, math.settings.bold));
+                used.extend(fonts.math_faces(&math.settings.families, math.settings.bold));
             }
             for face in used {
                 want(face);

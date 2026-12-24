@@ -18,7 +18,8 @@ use folio_component::{
     Shape, Size, SourceRef, Stroke, Value,
 };
 use folio_math::layout::{
-    DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
+    DisplayMath, InlineMath, MathFont, MathOptions, MissingGlyph, layout_display, layout_inline,
+    layout_text,
 };
 use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
@@ -212,6 +213,16 @@ pub enum LaidMath {
     Inline(Arc<InlineMath>),
     /// A display, with its numbers.
     Display(Arc<Display>),
+}
+
+impl LaidMath {
+    /// What its font could not set.
+    fn missing(&self) -> &[MissingGlyph] {
+        match self {
+            Self::Inline(math) => &math.missing,
+            Self::Display(display) => &display.math.missing,
+        }
+    }
 }
 
 /// A display and the numbers of its lines.
@@ -489,12 +500,10 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
                 .or_insert_with(|| choose_font(db, fonts, &m.settings.families, m.span))
                 .clone()?;
             let bold = m.settings.bold;
-            let heavy = chosen.bold.filter(|_| bold);
-            let options = MathOptions {
-                // Bold in a bold face of the font, else by its letters and
-                // digits (D-2056-1).
-                bold: bold && heavy.is_none(),
-                font: heavy.unwrap_or_else(|| chosen.font.clone()),
+            let (name, regular) = (chosen.name, chosen.font);
+            let mut options = MathOptions {
+                bold,
+                font: regular.clone(),
                 size: m.settings.size,
                 fill: m.settings.fill.clone(),
                 leading: m.settings.leading,
@@ -503,7 +512,21 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
                 display_style: m.display_style(),
                 limits_beside: office && !m.display,
             };
-            let (name, regular) = (chosen.name, chosen.font);
+            // Bold in a bold face of the font, where it has every sign of the
+            // formula, else by the letters and digits of the regular one
+            // (D-2056-1).
+            if let Some(heavy) = chosen.bold.filter(|_| bold) {
+                let whole = MathOptions {
+                    bold: false,
+                    font: heavy,
+                    ..options.clone()
+                };
+                let cache = db.layout_cache();
+                let (laid, _) = lay_out(cache, m, &whole, regular.clone(), resolution);
+                if laid.missing().is_empty() {
+                    options = whole;
+                }
+            }
             let (laid, unset) = lay_out(db.layout_cache(), m, &options, regular, resolution);
             // Each number once a build, however many formulas it numbers.
             for text in unset
@@ -521,11 +544,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
                     ),
                 );
             }
-            let missing = match &laid {
-                LaidMath::Inline(math) => &math.missing,
-                LaidMath::Display(display) => &display.math.missing,
-            };
-            for glyph in missing {
+            for glyph in laid.missing() {
                 if reported.insert((glyph.span, glyph.text.clone())) {
                     let at = if glyph.span.is_detached() {
                         m.span.into()

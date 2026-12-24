@@ -2526,6 +2526,10 @@ impl<'a> Cx<'a> {
         self.inline_boxes(context.paragraph, at..at + 1, &mut run);
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
+            // Its run has the weight of its text, not its `math-weight`.
+            if set.bold != Some(true) {
+                self.report_weight(math, provenance);
+            }
             let narrow = self.narrow_space(&set);
             for piece in quantity
                 .plain_pieces(&math.settings.number)
@@ -2570,7 +2574,7 @@ impl<'a> Cx<'a> {
 
     /// Reports a bold formula, which Office Math does not show in bold
     /// yet (D-2056-1).
-    fn report_weight(&mut self, math: &folio_core::text::TextMath, at: ProvenanceId) {
+    pub(super) fn report_weight(&mut self, math: &folio_core::text::TextMath, at: ProvenanceId) {
         if math.settings.bold {
             self.omitted.push(folio_ooxml::docx::Omitted {
                 property: "math-weight".into(),

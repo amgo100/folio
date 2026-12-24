@@ -456,8 +456,8 @@ fn bold_formulas_keep_what_has_no_bold_form_and_the_bold_that_means_something() 
 #[test]
 fn bold_formulas_are_set_in_the_bold_face_of_their_font() {
     let family = "math { math-font: \"Source Serif 4\"; }\n";
-    let regular = first_runs(family, "At $x = 2$ here.\n", Target::Pdf);
-    let bold = first_runs(family, "*At $x = 2$ here.*\n", Target::Pdf);
+    let regular = first_runs(family, "At $1 + 1 = 2$ here.\n", Target::Pdf);
+    let bold = first_runs(family, "*At $1 + 1 = 2$ here.*\n", Target::Pdf);
     assert_eq!(bold.0, regular.0);
     assert!(
         bold.2.iter().all(|font| !regular.2.contains(font)),
@@ -466,25 +466,44 @@ fn bold_formulas_are_set_in_the_bold_face_of_their_font() {
 }
 
 #[test]
+fn contents_in_word_report_their_bold_formulas() {
+    let text = "#outline(target: heading)\n\n= Motion with #styled(font-weight: 400)[$a = 2$]\n";
+    let reported = |style: &str| weights_reported(&world(style, text), Target::Docx);
+    assert_eq!(reported("outline { font-weight: bold; }\n"), [1]);
+    assert!(reported("").is_empty());
+}
+
+/// How many formulas the export report says lose their weight.
+fn weights_reported(world: &World, target: Target) -> Vec<u32> {
+    let build = folio::BuildKey {
+        target,
+        variant: None,
+        version: None,
+    };
+    let reports = folio::export_report(world, [build]).unwrap();
+    (reports[0].items.iter())
+        .filter_map(|item| match &item.item {
+            folio::ReportItem::Unsupported {
+                property, count, ..
+            } if property == "math-weight" => Some(*count),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
 fn office_reports_name_the_bold_formulas_they_do_not_write() {
-    let text = "*At $x = 2$ and #qty(3, \"m\")* and $y$.\n";
-    for target in [Target::Docx, Target::Pptx] {
-        let world = world("", text);
-        let build = folio::BuildKey {
-            target,
-            variant: None,
-            version: None,
-        };
-        let reports = folio::export_report(&world, [build]).unwrap();
-        let counts: Vec<u32> = (reports[0].items.iter())
-            .filter_map(|item| match &item.item {
-                folio::ReportItem::Unsupported {
-                    property, count, ..
-                } if property == "math-weight" => Some(*count),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(counts, [1], "{target:?}");
+    // Its contents entry in Word too; a quantity where it is bold against
+    // its text.
+    let bold = "*At $x = 2$ and #qty(3, \"m\")* and $y$.\n";
+    let quantity = "At #qty(3, \"m\") and *#qty(4, \"m\")*.\n";
+    let weight = "math { math-weight: bold; }\n";
+    for (target, style, text) in [Target::Docx, Target::Pptx]
+        .into_iter()
+        .flat_map(|target| [(target, "", bold), (target, weight, quantity)])
+    {
+        let counts = weights_reported(&world(style, text), target);
+        assert_eq!(counts, [1], "{target:?} {text}");
     }
 }
 

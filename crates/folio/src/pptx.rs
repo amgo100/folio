@@ -12429,6 +12429,11 @@ impl<'a> Cx<'a> {
                                 // capitals would be another unit.
                                 style.caps = style.caps.and(Some(false));
                                 let set = merge(&style, base);
+                                // It has the weight of its text, not its
+                                // `math-weight`.
+                                if set.bold != Some(true) {
+                                    self.report_weight(math, id);
+                                }
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
                                     quantity,

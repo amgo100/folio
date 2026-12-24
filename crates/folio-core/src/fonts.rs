@@ -206,17 +206,21 @@ impl Fonts {
             .map(|i| self.system_faces[i])
     }
 
-    /// The face formulas set with a `math-font` chain are set in (SPEC
+    /// The faces formulas set with a `math-font` chain are set in (SPEC
     /// §8.2): that of its first available family, else New Computer Modern
-    /// Math, and for bold formulas the family's bold face where it has one
-    /// ([`Self::bold_math_face`]).
-    pub fn math_face(&self, families: &[EcoString], bold: bool) -> Option<usize> {
-        let (face, family) = chosen_family(self, families).or_else(|| {
+    /// Math, and for bold formulas also the family's bold face where it has
+    /// one ([`Self::bold_math_face`]), beside the regular one, which sets
+    /// equation numbers and formulas the bold face lacks a sign of.
+    pub fn math_faces(&self, families: &[EcoString], bold: bool) -> Vec<usize> {
+        let found = chosen_family(self, families).or_else(|| {
             let face = self.select(MATH_FONT, FontVariant::default())?;
             Some((face, MATH_FONT.into()))
-        })?;
+        });
+        let Some((face, family)) = found else {
+            return Vec::new();
+        };
         let heavy = bold.then(|| self.bold_math_face(&family, face)).flatten();
-        Some(heavy.unwrap_or(face))
+        [face].into_iter().chain(heavy).collect()
     }
 
     /// The upright bold face of a math family whose regular face is
@@ -927,10 +931,10 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     // text are.
     if matches!(build.target(db), Target::Pdf | Target::Live) {
         for math in &text.maths {
-            if let Some(face) = fonts.math_face(&math.settings.families, math.settings.bold)
-                && used.insert(face)
-            {
-                check_face(db, &fonts.faces[face], math.span, mode, strict, pdf);
+            for face in fonts.math_faces(&math.settings.families, math.settings.bold) {
+                if used.insert(face) {
+                    check_face(db, &fonts.faces[face], math.span, mode, strict, pdf);
+                }
             }
         }
     }
